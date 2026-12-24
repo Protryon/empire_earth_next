@@ -6,7 +6,7 @@ use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHi
 use ee_sim::game_ids::{ResourceType, TerrainType};
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::{EngineMessageKind, GameMessageKind, MessageKind};
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
@@ -16,10 +16,12 @@ use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
-const CLEAR: u8 = EEMessageID::kMessageUnselectAllUnits as u8;
-const STOCK: u8 = EEMessageID::kMessageAddRemoveResources as u8;
-const COLLISION: u8 = EEMessageID::kMessageToggleCollisionDetection as u8;
-const REMOVE: u8 = 0x2b;
+const CLEAR: GameMessageKind = GameMessageKind::UnselectAllUnits;
+const STOCK: GameMessageKind = GameMessageKind::AddRemoveResources;
+const COLLISION: GameMessageKind = GameMessageKind::ToggleCollisionDetection;
+const REMOVE: MessageKind = MessageKind::Engine(EngineMessageKind::RemovePlayer);
+/// A type that no batch executes.
+const NO_COMMAND: MessageKind = MessageKind::Engine(EngineMessageKind::ServerIsAlive);
 const BROADCAST: u8 = 0xff;
 
 type Fields = [u8; EE_NETMSG_RECORD_BYTES];
@@ -30,7 +32,7 @@ fn stock(amount: u32, add: bool) -> Fields {
     record.set_u32(1, amount);
     record.set_i32(2, 1);
     record.set_i32(3, ResourceType::WOOD.raw());
-    fields[record_member(STOCK, 4).offset as usize] = u8::from(add);
+    fields[record_member(STOCK, 4).unwrap().offset] = u8::from(add);
     fields
 }
 
@@ -89,10 +91,10 @@ impl Session {
     }
 
     // One remote sender, no client-side preview or competing network thread.
-    fn execute(&mut self, frame: Framing, kind: u8, fast: u8, mut fields: Fields, list: &[u8]) {
+    fn execute(&mut self, frame: Framing, kind: GameMessageKind, fast: u8, mut fields: Fields, list: &[u8]) {
         use SelectionStep::*;
         let sender = self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().handle());
-        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
+        let mut sequence = FastSelection::new(frame, kind.into(), fast, true, false);
         while let Some(step) = sequence.next_step() {
             match step {
                 CurrentId => sequence.provide_id(0),
@@ -138,11 +140,11 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     // The debit initially exceeds stock. Exchanging the order with the
     // credit changes the outcome. The targeted edit still executes.
     let inputs = [
-        (CLEAR, BROADCAST, 7, empty),
-        (STOCK, BROADCAST, 7, stock(8, false)),
-        (STOCK, 1, 7, stock(10, true)),
-        (COLLISION, BROADCAST, 6, collision(99)),
-        (COLLISION, BROADCAST, 7, collision(16)),
+        (CLEAR.into(), BROADCAST, 7, empty),
+        (STOCK.into(), BROADCAST, 7, stock(8, false)),
+        (STOCK.into(), 1, 7, stock(10, true)),
+        (COLLISION.into(), BROADCAST, 6, collision(99)),
+        (COLLISION.into(), BROADCAST, 7, collision(16)),
         (REMOVE, BROADCAST, 0, removal),
     ];
     // Select ID 6 in the second session and reverse the two stock edits.
@@ -176,7 +178,7 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
                     Step::Log(frame) => {
                         traces[lane].push((frame, session.last_selection, session.wood(), session.collision_unit()))
                     }
-                    Step::Execute(frame) => session.execute(frame, kind, fast, fields, &[]),
+                    Step::Execute(frame) => session.execute(frame, kind.game().unwrap(), fast, fields, &[]),
                     Step::RemovePlayer => {
                         let flags: [u8; 4] = fields[..4].try_into().unwrap();
                         let removal = Removal::from(flags);
@@ -229,8 +231,8 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
 
 const FIRST: u32 = 0x0100_0001;
 const SECOND: u32 = 0x0100_0002;
-const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
-const LOCK: u8 = EEMessageID::kMessageLockUnlock as u8;
+const SELECT: GameMessageKind = GameMessageKind::SelectTheseUnits;
+const LOCK: GameMessageKind = GameMessageKind::LockUnlock;
 
 impl Session {
     fn gates(&self) -> [UnitId; 2] {
@@ -284,7 +286,7 @@ fn selected_members_receive_commands_only_in_their_own_session() {
     let right = b.gates();
     let empty = [0; EE_NETMSG_RECORD_BYTES];
     let mut lock = empty;
-    lock[record_member(LOCK, 1).offset as usize] = 1;
+    lock[record_member(LOCK, 1).unwrap().offset] = 1;
     // A missing ID in the middle and a duplicate cannot add phantom references.
     let list: Vec<_> = [SECOND, FIRST + 99, FIRST, SECOND].into_iter().flat_map(u32::to_le_bytes).collect();
     a.execute(Framing::Selection, SELECT, 17, empty, &list);
@@ -307,8 +309,8 @@ fn selected_members_receive_commands_only_in_their_own_session() {
 
 #[test]
 fn saved_recall_restores_members_and_formation_before_the_next_command() {
-    const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
-    const RECALL: u8 = EEMessageID::kMessageSavedGroupSelect as u8;
+    const SAVE: GameMessageKind = GameMessageKind::SavedGroupCreate;
+    const RECALL: GameMessageKind = GameMessageKind::SavedGroupSelect;
     let mut world = World::new();
     let slot = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
@@ -322,21 +324,21 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     let empty = [0; EE_NETMSG_RECORD_BYTES];
     session.execute(Framing::Selection, SELECT, 17, empty, &SECOND.to_le_bytes());
     let mut save = empty;
-    save[record_member(SAVE, 1).offset as usize] = 3;
+    save[record_member(SAVE, 1).unwrap().offset] = 3;
     session.store.update(|sim_world| {
         AcceptedSelection::decode(1, SAVE, &mut save, &[], false).unwrap().apply(&session.store, sim_world)
     });
     session.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
 
     let mut recall = empty;
-    recall[record_member(RECALL, 1).offset as usize] = 3;
-    recall[record_member(RECALL, 2).offset as usize] = 1;
+    recall[record_member(RECALL, 1).unwrap().offset] = 3;
+    recall[record_member(RECALL, 2).unwrap().offset] = 1;
     let projection = AcceptedSelection::decode(1, RECALL, &mut recall, &[], false).unwrap().recall().unwrap();
     assert_eq!(projection.slot, 1);
     assert!(projection.center_camera);
     session.execute(Framing::Selection, RECALL, 19, recall, &[]);
     let mut lock = empty;
-    lock[record_member(LOCK, 1).offset as usize] = 1;
+    lock[record_member(LOCK, 1).unwrap().offset] = 1;
     session.execute(Framing::Command, LOCK, 19, lock, &[]);
     session.store.inspect(|world| {
         let groups = &world.player(slot).unwrap().objects;
@@ -370,12 +372,12 @@ fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carr
         assert_eq!(world.units_mut().add_holder(carrier), Some(2));
     });
     let unload = || {
-        let kind = EEMessageID::kMessageImmediateCargoUnload as u8;
+        let kind = GameMessageKind::ImmediateCargoUnload;
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         let mut record = Record::new(kind, &mut fields);
         record.set_u32(1, FIRST);
         record.set_u32(2, SECOND);
-        fields[record_member(kind, 3).offset as usize] = 1;
+        fields[record_member(kind, 3).unwrap().offset] = 1;
         session
             .store
             .update(|sim_world| AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store, sim_world));
@@ -445,7 +447,7 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     let [target, _] = session.gates();
     let new_owner = PlayerId::new(2).unwrap();
     let mut bytes = [0; EE_NETMSG_RECORD_BYTES];
-    let mut record = Record::new(EEMessageID::kMessageImproveUnit as u8, &mut bytes);
+    let mut record = Record::new(GameMessageKind::ImproveUnit, &mut bytes);
     record.set_u32(1, FIRST);
     record.set_i32(2, HEALTH as i32);
     let input = AcceptedImprovement::decode(&record).unwrap();
@@ -509,7 +511,7 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
         );
         world.units_mut().get_mut(second).unwrap().unit.hit_points = 0;
     });
-    let kind = EEMessageID::kMessageRemoveImprovement as u8;
+    let kind = GameMessageKind::RemoveImprovement;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_u32(1, FIRST);
@@ -551,11 +553,11 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     let header = |inputs| TickHeader { inputs, ticks: 2, speed_divisor: 1 };
     let empty = [0; EE_NETMSG_RECORD_BYTES];
     let mut first = [
-        message(1, CLEAR, 7, empty),
-        message(1, STOCK, 7, stock(8, false)),
-        Message { target: 1, ..message(1, STOCK, 7, stock(10, true)) },
-        message(1, COLLISION, 6, collision(99)),
-        message(1, COLLISION, 7, collision(16)),
+        message(1, CLEAR.into(), 7, empty),
+        message(1, STOCK.into(), 7, stock(8, false)),
+        Message { target: 1, ..message(1, STOCK.into(), 7, stock(10, true)) },
+        message(1, COLLISION.into(), 6, collision(99)),
+        message(1, COLLISION.into(), 7, collision(16)),
     ];
     assert_eq!(cursor.play(&session.store, rules, header(4), &mut first), Err(Error::Count));
     assert_eq!(cursor.processed, 0);
@@ -566,20 +568,23 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     let mut flags = empty;
     flags[..4].copy_from_slice(&[2, 1, 0, 1]);
     let mut next = [
-        message(1, COLLISION, 7, collision(33)),
-        message(9, COLLISION, 7, collision(42)),
+        message(1, COLLISION.into(), 7, collision(33)),
+        message(9, COLLISION.into(), 7, collision(42)),
         message(9, REMOVE, 0, flags),
-        message(2, COLLISION, 0, collision(55)),
+        message(2, COLLISION.into(), 0, collision(55)),
     ];
     cursor.play(&session.store, rules, header(4), &mut next).unwrap();
     assert_eq!((cursor.processed, session.collision_unit()), (8, 42));
     let saved = session.store.inspect(|world| world.saved_physics());
     assert_eq!((saved.current_tick, saved.ticks_to_process, saved.tick_time_ms), (4, 2, 500));
-    let mut bad =
-        [message(9, COLLISION, 7, collision(19)), message(9, 0xff, 7, empty), message(9, COLLISION, 7, collision(22))];
+    let mut bad = [
+        message(9, COLLISION.into(), 7, collision(19)),
+        message(9, NO_COMMAND, 7, empty),
+        message(9, COLLISION.into(), 7, collision(22)),
+    ];
     assert_eq!(
         cursor.play(&session.store, rules, header(3), &mut bad),
-        Err(Error::Unsupported { index: 1, kind: 0xff })
+        Err(Error::Unsupported { index: 1, kind: NO_COMMAND })
     );
     assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
 }
@@ -596,16 +601,16 @@ fn removal_after_a_selection_callback_precedes_the_next_command_and_stops_at_an_
     let empty = [0; EE_NETMSG_RECORD_BYTES];
     let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
     let mut commands = [
-        message(1, CLEAR, 4, empty),
+        message(1, CLEAR.into(), 4, empty),
         message(1, REMOVE, 0, leave),
-        message(2, 0xff, 0, empty), // The departed player cannot execute even an unknown command.
-        message(1, COLLISION, 4, collision(31)),
-        message(1, 0xff, 4, empty),
-        message(1, COLLISION, 4, collision(99)),
+        message(2, NO_COMMAND, 0, empty), // The departed player cannot execute even what is no command.
+        message(1, COLLISION.into(), 4, collision(31)),
+        message(1, NO_COMMAND, 4, empty),
+        message(1, COLLISION.into(), 4, collision(99)),
     ];
     assert_eq!(
         cursor.play(&session.store, rules, header, &mut commands),
-        Err(Error::Unsupported { index: 4, kind: 0xff })
+        Err(Error::Unsupported { index: 4, kind: NO_COMMAND })
     );
     assert_eq!((cursor.processed, cursor.selection[1], session.collision_unit()), (5, 4, 31));
     assert!(!session.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().fields.jit_manufacturing));
@@ -656,14 +661,14 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
     let mut hack = Message {
         slot: 9,
         target: BROADCAST,
-        kind: EEMessageID::kMessageHackANewUnit as u8,
+        kind: GameMessageKind::HackANewUnit.into(),
         fast: 7,
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
     };
-    Record::new(hack.kind, &mut hack.fields).set_i32(1, -1);
-    let mut path = Message { kind: EEMessageID::kMessagePathTo as u8, fields: [0; EE_NETMSG_RECORD_BYTES], ..hack };
-    let mut record = Record::new(path.kind, &mut path.fields);
+    hack.record().unwrap().set_i32(1, -1);
+    let mut path = Message { kind: GameMessageKind::PathTo.into(), fields: [0; EE_NETMSG_RECORD_BYTES], ..hack };
+    let mut record = path.record().unwrap();
     record.set_f32(2, 1.25);
     record.set_f32(3, 2.5);
     let mut messages = [Message { fast: 6, ..hack }, Message { slot: 1, ..hack }, hack, path];
@@ -671,7 +676,7 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
     cursor.play(&session.store, rules, header, &mut messages).unwrap();
     assert_eq!(messages[0].fields, hack.fields);
     assert_eq!(messages[1].fields, hack.fields);
-    Record::new(hack.kind, &mut hack.fields).set_i32(1, 73);
+    hack.record().unwrap().set_i32(1, 73);
     assert_eq!(messages[2].fields, hack.fields);
     assert_eq!(messages[3].fields, path.fields, "empty selection retains the requested destination");
     assert_eq!(cursor.processed, 4);
@@ -687,24 +692,30 @@ fn headerless_path_replay_projects_onto_installed_terrain_and_writes_only_the_de
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     let list = FIRST.to_le_bytes();
-    let mut select =
-        Message { slot: 1, target: BROADCAST, kind: SELECT, fast: 9, fields: [0; EE_NETMSG_RECORD_BYTES], list: &list };
+    let mut select = Message {
+        slot: 1,
+        target: BROADCAST,
+        kind: SELECT.into(),
+        fast: 9,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &list,
+    };
     cursor.execute(&session.store, rules, 0, Framing::Selection, &mut select).unwrap();
     // The address still sets the destination, but the dead member doesn't
     // join any newly created group or start pathfinding.
     session.store.update(|world| world.units_mut().get_mut(gate).unwrap().unit.hit_points = 0);
-    let mut path = Message { kind: EEMessageID::kMessagePathTo as u8, list: &[], ..select };
-    let mut record = Record::new(path.kind, &mut path.fields);
+    let mut path = Message { kind: GameMessageKind::PathTo.into(), list: &[], ..select };
+    let mut record = path.record().unwrap();
     record.set_f32(1, 0.75);
     record.set_f32(2, -1.7);
     record.set_f32(3, 2.5);
     let mut expected = path.fields;
     cursor.execute(&session.store, rules, 1, Framing::Command, &mut path).unwrap();
-    let record = Record::new(path.kind, &mut path.fields);
+    let record = path.record().unwrap();
     let (x, y) = (record.f32(2), record.f32(3));
     assert_ne!(x, -1.7);
     assert_eq!((x.fract().abs(), y.fract().abs()), (0.5, 0.5));
-    let mut mapped = Record::new(path.kind, &mut expected);
+    let mut mapped = Record::new(path.kind.game().unwrap(), &mut expected);
     mapped.set_f32(2, x);
     mapped.set_f32(3, y);
     assert_eq!(path.fields, expected);
@@ -715,14 +726,21 @@ fn replay_tribute_uses_the_recipient_seat_and_preserves_the_senders_paid_stock()
     use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
     let session = Session::new();
     session.store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().rts.slot = 9);
-    let kind = EEMessageID::kMessagePayTribute as u8;
-    let mut pay = Message { slot: 1, fast: 0, target: BROADCAST, kind, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] };
+    let kind = GameMessageKind::PayTribute;
+    let mut pay = Message {
+        slot: 1,
+        fast: 0,
+        target: BROADCAST,
+        kind: kind.into(),
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
     let mut record = Record::new(kind, &mut pay.fields);
     for (index, amount) in (1..=5).zip([21, 52, 63, 44, 35]) {
         record.set_u32(index, amount);
     }
-    pay.fields[record_member(kind, 6).offset as usize] = 2;
-    let jit = Message { kind: EEMessageID::kMessageJITManufacturing as u8, fields: [0; EE_NETMSG_RECORD_BYTES], ..pay };
+    pay.fields[record_member(kind, 6).unwrap().offset] = 2;
+    let jit = Message { kind: GameMessageKind::JitManufacturing.into(), fields: [0; EE_NETMSG_RECORD_BYTES], ..pay };
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     Cursor::default()
         .play(&session.store, rules, TickHeader { inputs: 2, ticks: 1, speed_divisor: 1 }, &mut [pay, jit])
@@ -798,16 +816,22 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     let player_id = PlayerId::new(1).unwrap();
     let worker = register_citizen(store);
     let id = FIRST.to_le_bytes();
-    let select =
-        Message { slot: 1, target: BROADCAST, kind: SELECT, fast: 3, fields: [0; EE_NETMSG_RECORD_BYTES], list: &id };
-    let mut attack = Message { kind: EEMessageID::kMessageAttackGround as u8, list: &[], ..select };
-    let mut record = Record::new(attack.kind, &mut attack.fields);
+    let select = Message {
+        slot: 1,
+        target: BROADCAST,
+        kind: SELECT.into(),
+        fast: 3,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &id,
+    };
+    let mut attack = Message { kind: GameMessageKind::AttackGround.into(), list: &[], ..select };
+    let mut record = attack.record().unwrap();
     record.set_f32(1, 2.5);
     record.set_f32(2, 2.5);
-    let mut build = Message { kind: EEMessageID::kMessageBuildUnit as u8, list: &[], ..select };
-    let at = record_member(build.kind, 1).offset as usize;
+    let mut build = Message { kind: GameMessageKind::BuildUnit.into(), list: &[], ..select };
+    let at = record_member(build.kind.game().unwrap(), 1).unwrap().offset;
     build.fields[at..at + 8].copy_from_slice(&[2.5_f32.to_le_bytes(), 2.5_f32.to_le_bytes()].concat());
-    Record::new(build.kind, &mut build.fields).set_i32(2, 31);
+    build.record().unwrap().set_i32(2, 31);
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     let header = TickHeader { inputs: 3, ticks: 1, speed_divisor: 1 };

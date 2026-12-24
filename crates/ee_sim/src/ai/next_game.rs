@@ -13,6 +13,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
@@ -926,8 +927,8 @@ struct Place {
 /// Owned inputs needed after the player lists have been released.
 struct Roster {
     assignments: Assignments,
-    built: BTreeMap<i32, i32>,
-    in_production: BTreeMap<i32, i32>,
+    built: BTreeMap<ClassId, i32>,
+    in_production: BTreeMap<ClassId, i32>,
     drops: Vec<Place>,
     food_drops: Vec<Place>,
     towers: Vec<Place>,
@@ -943,10 +944,10 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let (town_x, town_y) = (v.town_x, v.town_y);
     // the player's own units: citizens, boats, buildings, soldiers, drop sites and towers
     let mut assignments = Assignments::default();
-    let mut buildings: BTreeMap<i32, next_value::Buildings> = BTreeMap::new();
-    let mut soldiers: BTreeMap<i32, Soldiers> = BTreeMap::new();
-    let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
-    let mut built: BTreeMap<i32, i32> = BTreeMap::new();
+    let mut buildings: BTreeMap<ClassId, next_value::Buildings> = BTreeMap::new();
+    let mut soldiers: BTreeMap<ClassId, Soldiers> = BTreeMap::new();
+    let mut in_production: BTreeMap<ClassId, i32> = BTreeMap::new();
+    let mut built: BTreeMap<ClassId, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
     for (u, c) in living(world, me) {
         let Some(k) = u.class_in(world) else { continue };
@@ -960,13 +961,13 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
                     continue;
                 }
                 let data = store.tree_get(tree, id).and_then(|node| store.node_data(node));
-                if let Some(data) = data.filter(|data| data.fields.makes_unit) {
-                    *in_production.entry(data.fields.unit_class).or_default() += 1;
+                if let Some(made) = data.filter(|data| data.fields.makes_unit).and_then(|data| data.fields.unit_class) {
+                    *in_production.entry(made).or_default() += 1;
                 }
             }
         }
 
-        let t = k.unit_type().raw() as i32;
+        let t = k.unit_type();
         let category = k.category();
         if category == EEUnitCategory::kUnitCategoryLandCitizen {
             v.citizens += 1;
@@ -1289,7 +1290,7 @@ impl ViewInputs {
         };
         let price = |id| {
             let node = store.tree_get(tr, store.node_data(id)?.fields.id)?;
-            Some(Price::prepare(world, player, node, known::unit::B_TOWN_CENTER.raw().into()))
+            Some(Price::prepare(world, player, node, Some(known::unit::B_TOWN_CENTER)))
         };
         let missing = first.map(|id| {
             let f = store.fields(id);
@@ -1299,7 +1300,7 @@ impl ViewInputs {
         let second = second.and_then(price);
         let mut candidates = Vec::new();
         for (c, node) in world.available_units(player, tr) {
-            let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
+            let Some(class) = ClassView::from_world(world, c) else { continue };
             let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
             let producers = data.unit_classes();
@@ -1312,13 +1313,13 @@ impl ViewInputs {
                     cf.max_velocity,
                     cf.is_projectile,
                 ) as i32,
-                producer: producers.first().map_or(-1, |&p| p as i32),
-                producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
+                producer: producers.first().copied(),
+                producers: producers.iter().filter_map(|&p| built.get(&p)).sum(),
                 in_production: in_production.get(&c).copied().unwrap_or(0),
                 counts_toward_epoch: data.fields.counts_toward_epoch as i32,
                 ..Default::default()
             };
-            candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
+            candidates.push((Price::prepare(world, player, node, Some(c)), cost));
         }
 
         Some(ViewPrices { first, second, missing, candidates })

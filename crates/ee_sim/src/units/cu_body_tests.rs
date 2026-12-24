@@ -420,7 +420,7 @@ fn start_production_starts_the_first_available_entry() {
         .answer(Trace::CanProduce, 0, 1)
         .answer(Trace::NodeMakesUnit, 40, 1)
         .answer(Trace::NodeUnitClass, 40, 12)
-        .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
+        .answer(Trace::Read(Query::LookupClass(None)), 0, 120)
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::NodeBuildTime, 40, 7);
     start_production(&mut h, Some(UnitHandle::fixture(1)), sim_world);
@@ -442,7 +442,7 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::CanProduce, 0, 1)
         .answer(Trace::NodeMakesUnit, 40, 1)
         .answer(Trace::NodeUnitClass, 40, 12)
-        .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
+        .answer(Trace::Read(Query::LookupClass(None)), 0, 120)
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::ClassIsAircraft, 120, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::Weight)), 120, 4)
@@ -848,7 +848,7 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let handle = world.units_mut().insert(Box::new(unit), true).1;
     let citizen = |unit: Option<UnitHandle>, slot| {
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(&world);
-        let class = Query::LookupClass(slot).get(&world, unit) as u64;
+        let class = Query::LookupClass(Some(crate::ids::ClassId::new(slot))).get(&world, unit) as u64;
         Product::admit_class(target, UnitClassHandle::from_u64(class), 1.).unwrap().citizen
     };
     assert!(!citizen(None, 4));

@@ -3,7 +3,7 @@ use super::db_media;
 use super::map_more as mx;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
-use ee_sim::ids::{MapHandle, PlayerHandle};
+use ee_sim::ids::{ClassId, MapHandle, PlayerHandle};
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -175,7 +175,7 @@ impl MapGame for RmapWorld<'_> {
             ambient_chance: db_media::terrain_ambient_chance(texture),
         })
     }
-    fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
+    fn terrain_unit_class(&self, texture: i32, index: u32) -> ClassId {
         db_media::with_terrain(db_media::terrain_get(texture).expect("a loaded terrain"), |t| {
             t.members.unit_classes[index as usize]
         })

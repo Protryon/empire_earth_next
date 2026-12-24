@@ -70,7 +70,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
             if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
                 return Ok(());
             }
-            let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
+            let s = EeGfxSmokeSetUp { radius_unit: g.param1, speed: g.param2, lines_per_unit: g.int_param1 };
             smoke_set_up(&h.effect_random(), &*r, &s, h)
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
@@ -85,10 +85,10 @@ pub fn smoke<H: SmokeGeneratorHost>(
                 hit_points: u.hit_points,
                 max_hit_points: u.max_hit_points,
                 duration: g.duration,
-                time1: g.time1,
-                time2: g.time2,
-                param1: g.param1,
-                param2: g.param2,
+                shortest_interval: g.time1,
+                longest_interval: g.time2,
+                spread: g.param1,
+                health_limit: g.param2,
                 has_tag_points: u.has_tag_points,
                 tag_point_count: u.tag_point_count,
             };

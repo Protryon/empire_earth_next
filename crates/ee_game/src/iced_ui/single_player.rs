@@ -3,6 +3,7 @@
 //! (`menu::menus`), so what they do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`,
 //! `single_player_menu`), made at 1024 x 768 and scaled to the menu's size as the toolkit scales its fraction offsets.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, text, text_input, Stack};
@@ -29,51 +30,47 @@ struct Button {
 const BUTTONS: [Button; 6] = [
     Button {
         key: "random_map",
-        label: 7058,
-        help: 8583,
+        label: string_ids::IDS_PLAY_RANDOM_MAP,
+        help: string_ids::IDS_PLAY_AGAINST_COMPUTER,
         command: MenuCommand::RandomMap,
         rect: [550.0, 102.0, 950.0, 186.0],
     },
     Button {
         key: "campaign",
-        label: 7056,
-        help: 8584,
+        label: string_ids::IDS_MENU_PLAY_CAMPAIGN,
+        help: string_ids::IDS_HELP_PLAY_CAMPAIGN,
         command: MenuCommand::CampaignPicker,
         rect: [550.0, 205.0, 950.0, 289.0],
     },
     Button {
         key: "scenario",
-        label: 7082,
-        help: 8586,
+        label: string_ids::IDS_PLAY_SCENARIO,
+        help: string_ids::IDS_PLAY_STAND_ALONE_SCENARIO,
         command: MenuCommand::LoadScenario,
         rect: [550.0, 308.0, 950.0, 392.0],
     },
     Button {
         key: "load_game",
-        label: 7059,
-        help: 8585,
+        label: string_ids::IDS_PLAY_SAVED_GAME,
+        help: string_ids::IDS_PLAY_PREVIOUSLY_SAVED_GAME_OR_SCENARIO,
         command: MenuCommand::LoadGame,
         rect: [550.0, 411.0, 950.0, 495.0],
     },
     Button {
         key: "learning",
-        label: 7062,
-        help: 8587,
+        label: string_ids::IDS_LEARNING_SCENARIOS,
+        help: string_ids::IDS_PLAY_LEARNING_SCENARIOS,
         command: MenuCommand::Play(BuiltInCampaign::Tutorial),
         rect: [550.0, 514.0, 950.0, 598.0],
     },
     Button {
         key: "back",
-        label: 7061,
-        help: 8576,
+        label: string_ids::IDS_MAIN_MENU,
+        help: string_ids::IDS_RETURN_TO_MAIN_MENU,
         command: MenuCommand::LeaveSinglePlayer,
         rect: [550.0, 617.0, 950.0, 701.0],
     },
 ];
-
-/// String ids for the non-button labels (`single_player_menu_title`, `sp_player_name_label`).
-const TITLE: u32 = 7055;
-const PLAYER_NAME_LABEL: u32 = 30216;
 
 /// Title text colour (`dbuicontrols.csv`: 130, 20, 0).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
@@ -119,10 +116,10 @@ impl Texts {
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(TITLE, sim_world);
+        let title = string(string_ids::IDS_SINGLE_PLAYER_OPTIONS, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let player_name_label = string(PLAYER_NAME_LABEL, sim_world);
+        let player_name_label = string(string_ids::IDS_LOBBY_PLAYER_NAME, sim_world);
         let player_name = String::from_utf8_lossy(&host.text(MenuText::Player, sim_world)).into_owned();
         Texts { title, labels, helps, player_name_label, player_name }
     }

@@ -7,7 +7,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::AiKind;
 #[cfg(test)]
 use crate::units::rec;
@@ -57,16 +57,16 @@ pub(super) fn start_location(map: Option<&crate::world::Map>, position: Option<[
 /// names separate so no class or name handle survives a game callback.
 pub(super) fn classes(
     table: &crate::world::UnitClassTable,
-    names: &mut Vec<(Vec<u8>, i32, u32)>,
+    names: &mut Vec<(Vec<u8>, ClassId, u32)>,
 ) -> Vec<Option<Class>> {
+    names.extend(
+        table.iter().filter(|(_, c)| c.fields.is_enabled).filter_map(|(id, c)| {
+            Some((super::rmv::script_name(c.name_bytes())?, id, c.fields.tile_size.max(1) as u32))
+        }),
+    );
     (0..table.len())
         .map(|i| {
             let c = table.at(i)?;
-            if c.fields.is_enabled {
-                if let Some(name) = super::rmv::script_name(c.name_bytes()) {
-                    names.push((name, i as i32, c.fields.tile_size.max(1) as u32));
-                }
-            }
             let kinds = crate::units::kinds::class_kinds_of(c.fields.category);
             Some(Class {
                 placement: super::game::EeRmapGameClass {
@@ -205,6 +205,6 @@ mod tests {
         assert_eq!(slots.len(), 5);
         assert!(slots[3].is_none());
         assert_eq!(slots[4].unwrap().placement.tile_size, 0);
-        assert_eq!(names, [(b"AnimalHerd".to_vec(), 4, 1)]);
+        assert_eq!(names, [(b"AnimalHerd".to_vec(), ClassId::new(4), 1)]);
     }
 }

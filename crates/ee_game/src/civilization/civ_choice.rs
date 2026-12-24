@@ -65,13 +65,6 @@ impl CivChoiceEvent {
     }
 }
 
-/// `gWorld.PauseGame()` in the screens' call traces (`ui_host/screen_replay.rs`).
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PDCS_PAUSE: u32 = 0x2c0;
-/// The loaded civilization requested for the current player, in the screens' call traces.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PDCS_REQUEST: u32 = 0x2c8;
-
 /// What the player does to the form that runs one of its events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceInput {

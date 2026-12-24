@@ -726,10 +726,8 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
     let catalog = ScenarioUnitCatalog::snapshot(&table);
-    assert_eq!(catalog.class_name(5), Some(105));
-    assert_eq!(catalog.class_name(-1), None);
-    assert_eq!(catalog.class_name(8), None);
-    assert_eq!(catalog.class_name(65543), None);
+    assert_eq!(catalog.class_name(ClassId::new(5)), Some(105));
+    assert_eq!(catalog.class_name(ClassId::new(8)), None);
     let mut zero = crate::world::UnitClass::new();
     zero.fields.name_string_id = 42;
     zero.fields.is_scenario_selectable = true;

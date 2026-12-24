@@ -3,6 +3,8 @@
 //! saved-games list, and Delete / Save / Cancel [`FlatButton`]s. All state changes and commands dispatch through
 //! `menu::save_load`.
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Stack};
@@ -10,8 +12,6 @@ use iced_widget::{button, column, container, scrollable, text, text_input, Stack
 use super::theme::{self, DESIGN};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
-/// Form and control IDs (`dbuiforms.csv` / `dbuicontrols.csv`).
-pub const FORM_SAVE_GAME: u32 = 3;
 pub const CONTROL_FILE_LIST: u32 = 4;
 pub const CONTROL_SAVE_NAME: u32 = 5;
 /// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
@@ -32,13 +32,6 @@ pub(super) fn select_file(model: &mut super::nav::Model, line: u32) {
         model.set_edit_text(CONTROL_SAVE_NAME, &model.list_line(CONTROL_FILE_LIST, line));
     }
 }
-
-/// String IDs (`dbuicontrols.csv`).
-const STR_TITLE_SAVE: u32 = 7001;
-const STR_SAVE_AS: u32 = 7002;
-const STR_DELETE: u32 = 7003;
-const STR_CANCEL: u32 = 7004;
-const STR_FILE_LIST_LABEL: u32 = 7005;
 
 /// Colours (`dbuicontrols.csv`).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
@@ -73,7 +66,7 @@ pub enum Action {
     /// Set the file name on the save model.
     SetEditText { control: u32, text: String },
     /// Select a row on the save model.
-    SelectLine { screen: super::ScreenId, control: u32, line: u32 },
+    SelectLine { screen: ScreenId, control: u32, line: u32 },
     /// A button.
     Event(SaveLoadEvent),
 }
@@ -95,14 +88,14 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub(super) fn localized(in_editor: bool, mut string: impl FnMut(u32) -> String) -> Self {
-        let title = string(STR_TITLE_SAVE);
+        let title = string(string_ids::IDS_SAVE);
         Self {
             save_label: title.clone(),
             title,
-            save_as_label: string(STR_SAVE_AS),
-            list_label: string(STR_FILE_LIST_LABEL),
-            delete_label: string(STR_DELETE),
-            cancel_label: string(STR_CANCEL),
+            save_as_label: string(string_ids::IDS_SAVE_AS),
+            list_label: string(string_ids::IDS_SAVED_GAMES),
+            delete_label: string(string_ids::IDS_MENU_DELETE),
+            cancel_label: string(string_ids::IDS_MENU_CANCEL),
             in_editor,
             ..Self::default()
         }
@@ -209,7 +202,7 @@ impl SaveGameDialog {
                 self.snapshot.selected = Some(idx);
                 self.snapshot.file_name = name;
                 let mut actions = vec![Action::SelectLine {
-                    screen: super::ScreenId::SaveGame,
+                    screen: ScreenId::SaveGame,
                     control: CONTROL_FILE_LIST,
                     line: idx as u32,
                 }];

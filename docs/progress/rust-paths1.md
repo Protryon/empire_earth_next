@@ -132,6 +132,10 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 32. What a path search or a fill is for is `MachineType`. It takes any number, because saves and captures hold it. A fill has its type from its kind (`EeAStarFloodKind::machine`), so no caller names both.
 
+33. A unit type is `ClassId` in the technology nodes and prices, the classes a random map asks for, the replaced units, the event effects and garrison upgrades, the calamities, the scenario objects' choice of a class, and the computer players' scripts (`units_bind::class_arg`, `TypeFilter`, the views). "None" is an `Option`. `ClassId::from_record` and `ClassId::to_record` read and write the number (-1 for none); a garrison upgrade in a save has its own pair, because its "none" is 0 (`Load::upgrade_number`, `Load::upgrade_from_number`).
+
+    These hold a unit type as a number on purpose: the events of a script (the same field also holds a player or a coordinate), a random map script's index into its own list of names, the scenario's filter and effect records (their 0 means "any"), the favourite units of a computer player (a save can hold a number that names no class, and it is checked against the tables after the load), and the lists of units that share a texture layer.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

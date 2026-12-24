@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use crate::iced_ui::ScreenId;
 use ee_base::plat_ui::{
     layout::Layout,
     rect::{UiPoint, UiRect},
@@ -32,7 +33,6 @@ pub(crate) enum Slot {
 
 #[derive(Default)]
 pub(crate) struct FormSpec {
-    pub form_id: u32,
     pub layout: Layout,
     pub music: Vec<u8>,
     pub use_tool_tips: bool,
@@ -86,7 +86,8 @@ pub(crate) struct WorldForm {
     editor: Option<EditorCiv>,
     pub(crate) hud: Option<Box<crate::hud::main_form_fields::RustMainGameForm>>,
     key: FormKey,
-    id: u32,
+    /// The HUD's or the editor's.
+    screen: ScreenId,
     layout: Layout,
     view: RefCell<View>,
 }
@@ -110,8 +111,8 @@ pub(super) fn with_forms<R>(f: impl FnOnce(&mut Forms) -> R) -> R {
     FORMS.with(|forms| f(&mut forms.borrow_mut()))
 }
 
-pub(crate) fn by_id(id: u32) -> Option<Rc<WorldForm>> {
-    with_forms(|forms| forms.live.values().find(|form| form.id == id).cloned())
+pub(crate) fn of_screen(screen: ScreenId) -> Option<Rc<WorldForm>> {
+    with_forms(|forms| forms.live.values().find(|form| form.screen == screen).cloned())
 }
 
 pub(crate) fn get(key: FormKey) -> Option<Rc<WorldForm>> {
@@ -124,9 +125,9 @@ pub(crate) fn find(form: Option<FormKey>) -> Option<Rc<WorldForm>> {
 }
 
 #[cfg(test)]
-pub(crate) fn register(spec: FormSpec) -> FormKey {
+pub(crate) fn register(screen: ScreenId) -> FormKey {
     let key = FormKey::fresh();
-    register_form(key, spec, None, None);
+    register_form(key, screen, FormSpec::default(), None, None);
     key
 }
 
@@ -135,10 +136,9 @@ pub(crate) fn register_hud(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> FormKey {
-    assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
     let hud = Box::new(crate::hud::main_form_fields::RustMainGameForm::new(owner, session));
     let key = FormKey::fresh();
-    register_form(key, spec, Some(hud), None);
+    register_form(key, ScreenId::Hud, spec, Some(hud), None);
     key
 }
 
@@ -157,17 +157,13 @@ pub(crate) fn register_editor(editor: crate::civilization::EeGameCivFields) -> F
     // The editor and its civilization share a stable identity for the builder.
     let owner = Arc::new(editor);
     let key = FormKey::fresh();
-    register_form(
-        key,
-        FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
-        None,
-        Some(owner),
-    );
+    register_form(key, ScreenId::ScenarioEditor, FormSpec::default(), None, Some(owner));
     key
 }
 
 fn register_form(
     key: FormKey,
+    screen: ScreenId,
     spec: FormSpec,
     hud: Option<Box<crate::hud::main_form_fields::RustMainGameForm>>,
     editor: Option<EditorCiv>,
@@ -176,7 +172,7 @@ fn register_form(
         editor,
         hud,
         key,
-        id: spec.form_id,
+        screen,
         layout: spec.layout,
         view: RefCell::new(View { music: spec.music, shadow: spec.use_tool_tips, ..View::default() }),
     };
@@ -208,9 +204,9 @@ impl WorldForm {
     /// retains the state through any stack changes made by the callback.
     #[cfg(not(test))]
     pub(crate) fn dispatch(&self, slot: Slot, sim_world: &mut ee_sim::World) -> isize {
-        match self.id {
-            crate::iced_ui::FORM_MAIN_GAME => crate::hud::main_form_ffi::lifecycle(self, slot, sim_world),
-            crate::iced_ui::FORM_SCENARIO_EDITOR => {
+        match self.screen {
+            ScreenId::Hud => crate::hud::main_form_ffi::lifecycle(self, slot, sim_world),
+            ScreenId::ScenarioEditor => {
                 match slot {
                     Slot::Activate => self.activate(),
                     Slot::Deactivate => {}
@@ -222,8 +218,8 @@ impl WorldForm {
         }
     }
 
-    pub(crate) fn id(&self) -> u32 {
-        self.id
+    pub(crate) fn screen(&self) -> ScreenId {
+        self.screen
     }
 
     pub(crate) fn rectangle(&self) -> UiRect {
@@ -302,7 +298,7 @@ mod tests {
 
     #[test]
     fn destroy_keeps_the_record_visible_but_claims_it_only_once() {
-        let key = register(FormSpec { form_id: 303, ..Default::default() });
+        let key = register(ScreenId::ScenarioEditor);
         let form = get(key).unwrap();
         assert!(form.begin_destroy());
         assert!(!get(key).unwrap().begin_destroy());
@@ -312,9 +308,9 @@ mod tests {
 
     #[test]
     fn resizing_a_form_recomputes_its_bounds_and_preserves_its_view_state() {
-        let key = register(FormSpec { form_id: 11, ..Default::default() });
+        let key = register(ScreenId::Hud);
         let form = get(key).unwrap();
-        assert_eq!(form.id(), 11);
+        assert_eq!(form.screen(), ScreenId::Hud);
         form.set_music(b"editor.mp3\0ignored");
         form.set_tooltip_shadow(true);
         form.update_mouse_location(UiPoint { x: 20., y: 40. });

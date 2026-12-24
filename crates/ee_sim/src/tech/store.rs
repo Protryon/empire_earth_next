@@ -7,6 +7,7 @@
 //! Tree walks borrow the store from the world for one phase at a time: a host call into ee_game may re-enter the
 //! world, so no borrow of the store lives across one.
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
@@ -41,10 +42,9 @@ impl TechNode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeTechClassTable {
     /// the unit classes, in the file's order (`GetUnitClass`, `Contains`)
-    pub classes: Vec<u32>,
-    /// per unit class (the map's key, the class as a `long`; an insert of a key already there is dropped) its seven
-    /// costs; a node copy's destructor clears them (the original's `ClearClassCosts` on the shared map)
-    pub costs: Vec<(i32, [i32; 7])>,
+    pub classes: Vec<ClassId>,
+    /// per unit class (the map's key; an insert of a key already there is dropped) its seven costs; a node copy's destructor clears them (the original's `ClearClassCosts` on the shared map)
+    pub costs: Vec<(ClassId, [i32; 7])>,
 }
 
 /// `RTSTechTreeNodeData`: the record copied from the tech tree file and its unit classes.
@@ -58,24 +58,24 @@ pub struct TechNodeData {
 
 impl TechNodeData {
     /// The unit classes (`unit_classes`).
-    pub fn unit_classes(&self) -> &[u32] {
+    pub fn unit_classes(&self) -> &[ClassId] {
         &self.classes.classes
     }
     /// The class's cost table (`mClassCosts[class]` when it has one).
-    pub fn class_costs(&self, class: i32) -> Option<&[i32; 7]> {
+    pub fn class_costs(&self, class: ClassId) -> Option<&[i32; 7]> {
         self.classes.costs.iter().find(|(k, _)| *k == class).map(|(_, c)| c)
     }
     /// `GetNumUnitClasses`: the unit class count.
     pub fn class_count(&self) -> u32 {
         self.unit_classes().len() as u32
     }
-    /// `Contains`: whether the unit class is one of the data's (compared as the list's `unsigned long`).
-    pub fn contains_class(&self, class: i32) -> bool {
-        self.unit_classes().contains(&(class as u32))
+    /// `Contains`: whether the unit class is one of the data's.
+    pub fn contains_class(&self, class: ClassId) -> bool {
+        self.unit_classes().contains(&class)
     }
     /// `GetUnitClass(i)`: unit class `i`, the default class past the end.
-    pub fn unit_class(&self, i: usize) -> i32 {
-        self.unit_classes().get(i).map_or(self.fields.default_unit_class, |&c| c as i32)
+    pub fn unit_class(&self, i: usize) -> Option<ClassId> {
+        self.unit_classes().get(i).copied().or(self.fields.default_unit_class)
     }
 }
 
@@ -350,11 +350,15 @@ mod tests {
         store.data_mut(data).unwrap().fields.researched_event = 1;
         store.events = EvTable::from_records(
             vec![EeScenarioEvent::default(), EeScenarioEvent { id: 1, num_effects: 3, effects: vec![0, -1] }],
-            vec![EeScenarioEvEffect { new_unit_class: 42, ..Default::default() }],
+            vec![EeScenarioEvEffect { new_unit_class: Some(ClassId::new(42)), ..Default::default() }],
         );
         assert_eq!(store.research_step(node, None, None).0, 3);
         let effect = |i, fallback| {
-            store.research_step(node, Some(i), fallback).1.and_then(|s| s.effect).map(|e| e.new_unit_class)
+            store
+                .research_step(node, Some(i), fallback)
+                .1
+                .and_then(|s| s.effect)
+                .map(|e| e.new_unit_class.unwrap().raw())
         };
         assert_eq!(effect(0, None), Some(42));
         assert_eq!(effect(1, Some(0)), None);
@@ -418,13 +422,13 @@ mod tests {
     #[test]
     fn a_data_s_unit_classes_and_costs() {
         let mut d = TechNodeData::default();
-        d.fields.default_unit_class = 9;
-        d.classes.classes = vec![4, 5];
-        d.classes.costs.push((5, [1; 7]));
-        assert_eq!((d.unit_class(0), d.unit_class(1), d.unit_class(2)), (4, 5, 9));
-        assert!(d.contains_class(4) && !d.contains_class(9));
-        assert_eq!(d.class_costs(5), Some(&[1; 7]));
-        assert_eq!(d.class_costs(4), None);
+        d.fields.default_unit_class = Some(ClassId::new(9));
+        d.classes.classes = vec![ClassId::new(4), ClassId::new(5)];
+        d.classes.costs.push((ClassId::new(5), [1; 7]));
+        assert_eq!([0, 1, 2].map(|i| d.unit_class(i)), [4, 5, 9].map(|id| Some(ClassId::new(id))));
+        assert!(d.contains_class(ClassId::new(4)) && !d.contains_class(ClassId::new(9)));
+        assert_eq!(d.class_costs(ClassId::new(5)), Some(&[1; 7]));
+        assert_eq!(d.class_costs(ClassId::new(4)), None);
         assert_eq!(d.class_count(), 2);
     }
 }

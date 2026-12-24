@@ -22,6 +22,7 @@ mod ids;
 mod minimap;
 mod snapshot;
 
+use super::ScreenId;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -66,8 +67,6 @@ pub use snapshot::{
     UnitIconBarSnapshot,
 };
 
-/// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
-pub const FORM_MAIN_GAME: u32 = 11;
 pub use super::hud_model::chat::Line as ChatLine;
 pub use super::hud_model::dialog::Frame as DialogFrame;
 
@@ -204,7 +203,7 @@ pub fn action_for_control(control: u32) -> Option<Action> {
 /// Commands, improvements, saved groups and cancel handle both buttons. Other form 11 events
 /// bind only to a left release. A right click on them must not trigger their left action.
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
-    if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
+    if let Some(control) = super::hud_model::command_slot(control) {
         return Some(Action::Command { control, right_button: click.right_button, shift: click.shift });
     }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
@@ -292,7 +291,7 @@ pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    if super::hud_model::command_slot(FORM_MAIN_GAME, slot).is_some()
+    if super::hud_model::command_slot(slot).is_some()
         || slot == CTL_PORTRAIT
         || status_bar_slot(slot).is_some()
         || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
@@ -729,7 +728,7 @@ impl HudScreen {
                     }
                     // The portrait's progress bar and cancel buttons can appear between
                     // the next command's press and release. Keep the pressed slot by id.
-                    if let Some(slot) = super::hud_model::command_slot(FORM_MAIN_GAME, ctl_index) {
+                    if let Some(slot) = super::hud_model::command_slot(ctl_index) {
                         command_keys.push((slot, items.len()));
                     }
                     let mods = button_of(ctl_index);

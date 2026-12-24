@@ -12,7 +12,7 @@ use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media;
 use crate::renderer::built_models::{BuiltModelId, ModelCounts};
@@ -72,14 +72,12 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "StaticShadow", 1);
     x.model_reference(model);
     let corners = [(-0.5, 0.5, 0.0, 0.0), (0.5, 0.5, 1.0, 0.0), (-0.5, -0.5, 0.0, 1.0), (0.5, -0.5, 1.0, 1.0)];
-    let mut vertices = [EeGfxMeshVertex::default(); 4];
+    let mut vertices = [MeshVertex::default(); 4];
     for (v, &(px, py, u, w)) in vertices.iter_mut().zip(corners.iter()) {
-        v.set = EE_GFX_MESH_POINT | EE_GFX_MESH_COORD;
-        v.point = Ge3DPoint { x: px, y: py, z: 0.0 };
-        v.coord = EeGfxTexCoord { u, v: w };
+        v.point = Some(Ge3DPoint { x: px, y: py, z: 0.0 });
+        v.coord = Some(EeGfxTexCoord { u, v: w });
     }
-    let triangles = [EeGfxMeshTriangle { set: 1, v: [0, 3, 1] }, EeGfxMeshTriangle { set: 1, v: [0, 2, 3] }];
-    x.store_mesh(model, &vertices, &triangles);
+    x.store_mesh(model, &vertices, &[Some([0, 3, 1]), Some([0, 2, 3])]);
     x.material_ranges(model, 2, 4);
     x.model_normals(model);
     x.model_bounds(model);

@@ -349,9 +349,10 @@ fn step_sick<H: OrbitHost>(
         return Err(Stop::Ended);
     }
     if virus {
+        let &EeGfxGraphicFacts { param1: scroll_speed, .. } = g;
         {
             let o = &mut r.own.orbit;
-            o.scroll += g.param1 * g.tick_time;
+            o.scroll += scroll_speed * g.tick_time;
             if o.scroll > 1.0 {
                 o.scroll -= 1.0;
             }

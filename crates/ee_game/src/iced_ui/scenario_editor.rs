@@ -54,9 +54,6 @@ pub use kinds::{
 };
 pub use snapshot::Snapshot;
 
-/// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
-pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
-
 /// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
 /// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
 /// hidden and checked in `editor_sefmx.rs`); unchecking it hides the panels. A hidden box hides nothing, whatever its

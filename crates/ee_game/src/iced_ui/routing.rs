@@ -11,7 +11,7 @@ pub(crate) fn cursor_on_map(owner: &crate::sim_world::WorldCell) -> bool {
 
 pub(super) fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
     m.stack.last() == Some(&ScreenId::Hud)
-        && m.top_form == hud::FORM_MAIN_GAME
+        && m.top_form == Some(ScreenId::Hud)
         && !m.hud_mouse_captured
         && (m.hud.world_capture() || !hud::is_point_in_rects(point, &m.hud_hit_rects))
 }
@@ -119,15 +119,15 @@ pub(super) fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> 
             ScreenId::PauseMenu | ScreenId::ChatInput,
             Event::Keyboard(Key::KeyPressed { key: K::Named(named), modifiers, repeat: false, .. }),
         ) => {
-            let key = match named {
-                Named::Escape => nav::HotKey::KEY_ESCAPE,
-                Named::Tab => nav::HotKey::KEY_TAB,
+            let key = match (named, modifiers.shift()) {
+                (Named::Escape, false) => nav::HotKey::Escape,
+                (Named::Tab, false) => nav::HotKey::Tab,
+                (Named::Tab, true) => nav::HotKey::ShiftTab,
                 // a focused input's Enter is its submit (the line it holds sent with it)
-                Named::Enter if !focused => nav::HotKey::KEY_RETURN,
+                (Named::Enter, false) if !focused => nav::HotKey::Enter,
                 _ => return None,
             };
-            let modifier = if modifiers.shift() { nav::HotKey::KEY_SHIFT } else { nav::HotKey::NO_MODIFIER };
-            match nav_hot_key(screen, key, modifier)? {
+            match nav_hot_key(screen, key)? {
                 MenuEvent::Options(event) => Some(ScreenAction::InGame(InGameAction::PauseMenuEvent(event))),
                 MenuEvent::Chat(event) => {
                     Some(ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(event))))
@@ -139,9 +139,9 @@ pub(super) fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> 
     }
 }
 
-/// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
-pub(super) fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<MenuEvent> {
-    mailbox(|m| m.nav.model_of(screen).and_then(|model| model.hot_key(key, modifier)))
+/// The event of model-backed `screen`'s hot key on `key`, if the screen is up and has one.
+pub(super) fn nav_hot_key(screen: ScreenId, key: nav::HotKey) -> Option<MenuEvent> {
+    mailbox(|m| m.nav.model_of(screen).and_then(|model| model.hot_key(key)))
 }
 
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the

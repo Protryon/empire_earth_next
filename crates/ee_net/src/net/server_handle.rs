@@ -13,6 +13,7 @@ use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
 use crate::net::server::{GameState, ManagerHost, MsgFlag, Server, ServerArgs, ServerHost, SvEvent};
+use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
 /// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,
@@ -20,7 +21,7 @@ use ee_base::net_slot::NetSlot;
 /// the engine's own.
 pub trait ServerServices<M>: Send + Sync {
     /// `GetType()`
-    fn msg_type(&self, m: &M) -> u8;
+    fn msg_type(&self, m: &M) -> Option<Kind>;
     /// Whom the message is from
     fn msg_set_sender(&self, m: &mut M, slot: Option<NetSlot>);
     /// Whom the message is for: `None` for everybody
@@ -40,7 +41,7 @@ pub trait ServerServices<M>: Send + Sync {
     /// `sent->IsResponse(resp)`
     fn msg_is_response(&self, sent: &M, resp: &M) -> bool;
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot
-    fn new_response(&self, kind: u8, sent: &M) -> M;
+    fn new_response(&self, kind: Kind, sent: &M) -> M;
 
     // the game's EEServer
     /// `BootPlayer(slot, booted, exiting)`
@@ -52,6 +53,8 @@ pub trait ServerServices<M>: Send + Sync {
     fn test_physics_tick_hold(&self, pt: u32) -> Option<u32>;
     /// `IsMigrating()`
     fn is_migrating(&self) -> bool;
+    /// Whether the game sends the message itself while it changes its host.
+    fn msg_goes_while_migrating(&self, m: &M) -> bool;
     /// `BeforeRemovingPlayers()`
     fn before_removing_players(&self);
     /// `HandleReconnectWaitTimedOut()`
@@ -191,7 +194,7 @@ impl<M: Message> ServerHost for ServerAdapter<M> {
             let _ = self.plugin.close_server(server);
         }
     }
-    fn msg_type(&self, m: &M) -> u8 {
+    fn msg_type(&self, m: &M) -> Option<Kind> {
         self.services.msg_type(m)
     }
     fn msg_set_sender(&self, m: &mut M, slot: Option<NetSlot>) {
@@ -212,8 +215,8 @@ impl<M: Message> ServerHost for ServerAdapter<M> {
     fn msg_get(&self, m: &M, i: u32) -> u32 {
         self.services.msg_get(m, i)
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> M {
-        (self.q.io.make_fixed)(message_type, values)
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> M {
+        (self.q.io.make_fixed)(kind, values)
     }
     fn msg_tick_response_input(&self, m: &M, i: u32) -> Option<M> {
         (self.q.io.player_input)(m, i)
@@ -239,6 +242,9 @@ impl<M: Message> ServerHost for ServerAdapter<M> {
     }
     fn is_migrating(&self) -> bool {
         self.services.is_migrating()
+    }
+    fn msg_goes_while_migrating(&self, m: &M) -> bool {
+        self.services.msg_goes_while_migrating(m)
     }
     fn before_removing_players(&self) {
         self.services.before_removing_players()
@@ -273,7 +279,7 @@ impl<M: Message> ServerHost for ServerAdapter<M> {
 impl<M: Message> ManagerHost for ServerAdapter<M> {
     type Msg = M;
 
-    fn msg_type(&self, m: &M) -> u8 {
+    fn msg_type(&self, m: &M) -> Option<Kind> {
         self.services.msg_type(m)
     }
     fn msg_is_response(&self, sent: &M, resp: &M) -> bool {
@@ -289,7 +295,7 @@ impl<M: Message> ManagerHost for ServerAdapter<M> {
     fn msg_tick(&self, m: &M) -> u32 {
         self.services.msg_get(m, 0)
     }
-    fn new_response(&self, kind: u8, m: &M) -> M {
+    fn new_response(&self, kind: Kind, m: &M) -> M {
         self.services.new_response(kind, m)
     }
     fn process_system_message(&self, m: &M) {
@@ -499,15 +505,12 @@ impl<M: Message> ServerHandle<M> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::msgid::{
-        MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE, MSG_CLIENT_RECONNECTION_REQUEST,
-        MSG_COMMUNICATIONS_TICK_RESPONSE,
-    };
     use crate::net::client::MsgFlag as ClientFlag;
     use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED};
     use crate::net::client_handle::{ClientHandle, ClientServices};
     use crate::net::message_io::tests::io;
     use crate::net::protocol::tests::unused_plugin;
+    use ee_base::engine_message::EngineMessageKind as Kind;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -524,11 +527,12 @@ pub(crate) mod tests {
         AddInput(usize, usize),
         SetS2awId(usize, u32),
         IsResponse(usize, usize),
-        NewResponse(u8, usize),
+        NewResponse(Kind, usize),
         Boot(NetSlot, bool, bool),
         Slot28,
         Hold(u32),
         Migrating,
+        GoesWhileMigrating(usize),
         BeforeRemoving,
         ReconnectTimedOut,
         SendToSlot(u8),
@@ -553,9 +557,9 @@ pub(crate) mod tests {
     }
 
     impl ServerServices<usize> for Arc<Log> {
-        fn msg_type(&self, m: &usize) -> u8 {
+        fn msg_type(&self, m: &usize) -> Option<Kind> {
             self.push(Call::Type(*m));
-            *m as u8 + 1
+            Kind::from_byte(0x20 + *m as u8)
         }
         fn msg_from_client(&self, m: &mut usize, slot: NetSlot) {
             self.push(Call::FromClient(*m, slot));
@@ -589,7 +593,7 @@ pub(crate) mod tests {
             self.push(Call::IsResponse(*sent, *resp));
             sent + 1 == *resp
         }
-        fn new_response(&self, kind: u8, sent: &usize) -> usize {
+        fn new_response(&self, kind: Kind, sent: &usize) -> usize {
             self.push(Call::NewResponse(kind, *sent));
             sent + 1000
         }
@@ -607,6 +611,10 @@ pub(crate) mod tests {
         fn is_migrating(&self) -> bool {
             self.push(Call::Migrating);
             false
+        }
+        fn msg_goes_while_migrating(&self, m: &usize) -> bool {
+            self.push(Call::GoesWhileMigrating(*m));
+            true
         }
         fn before_removing_players(&self) {
             self.push(Call::BeforeRemoving);
@@ -754,8 +762,8 @@ pub(crate) mod tests {
     }
 
     impl ServerServices<usize> for Arc<Received> {
-        fn msg_type(&self, m: &usize) -> u8 {
-            *m as u8
+        fn msg_type(&self, m: &usize) -> Option<Kind> {
+            Kind::from_byte(*m as u8)
         }
         fn msg_set_sender(&self, m: &mut usize, slot: Option<NetSlot>) {
             self.senders.lock().unwrap().insert(*m, slot);
@@ -781,7 +789,7 @@ pub(crate) mod tests {
         fn msg_is_response(&self, _: &usize, _: &usize) -> bool {
             false
         }
-        fn new_response(&self, _: u8, _: &usize) -> usize {
+        fn new_response(&self, _: Kind, _: &usize) -> usize {
             0
         }
         fn boot_player(&self, _: NetSlot, _: bool, _: bool) {}
@@ -794,17 +802,20 @@ pub(crate) mod tests {
         fn is_migrating(&self) -> bool {
             false
         }
+        fn msg_goes_while_migrating(&self, _: &usize) -> bool {
+            false
+        }
         fn before_removing_players(&self) {}
         fn handle_reconnect_wait_timed_out(&self) {}
         fn player_send_to_slot(&self, _: u8) -> Option<NetSlot> {
             None
         }
         fn filter_player_input(&self, m: &usize) -> bool {
-            self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
+            self.inputs.lock().unwrap().push((*m as u8, self.msg_slot(m)));
             self.takes.load(SeqCst)
         }
         fn refuse_player_input(&self, m: &usize) {
-            self.refused.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
+            self.refused.lock().unwrap().push((*m as u8, self.msg_slot(m)));
         }
         fn prepare_local_input(&self, _: &mut usize) {}
         fn is_player_present(&self, _: u8) -> bool {
@@ -812,12 +823,12 @@ pub(crate) mod tests {
         }
         fn report_laggers(&self, _: &[NetSlot], _: bool) {}
         fn process_system_message(&self, m: &usize) {
-            if self.msg_type(m) == MSG_CLIENT_CONNECTION_REQUEST {
+            if self.msg_type(m) == Some(Kind::ClientConnectionRequest) {
                 let slot = self.msg_slot(m);
                 self.requests.lock().unwrap().push(slot);
                 if let Some(server) = self.answers.get() {
                     server
-                        .send_message_to(slot.unwrap(), &MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true)
+                        .send_message_to(slot.unwrap(), &Kind::ClientConnectionRequestResponse.byte().into(), true)
                         .unwrap();
                 }
             }
@@ -904,11 +915,11 @@ pub(crate) mod tests {
     fn a_client_sends_only_as_itself() {
         let hosted = Hosted::new();
         let send = hosted.client();
-        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         // the host's number, two other players' and, as the game's own client writes it, the connection's
         for sender in [0xfe, 1, 5, 0] {
             send(&[0, ORDER, 0xff, sender]);
-            send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, sender]);
+            send(&[0, Kind::CommunicationsTickResponse.byte(), 0xff, 0, ORDER, sender]);
         }
         let [inputs, refused] = hosted.wait(8, 0);
         assert_eq!(inputs, [(ORDER, FIRST); 8], "every order came, as the connection's own");
@@ -924,22 +935,22 @@ pub(crate) mod tests {
         let send = hosted.client();
         let order = || {
             send(&[0, ORDER, 0xff, 0]);
-            send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, 0]);
+            send(&[0, Kind::CommunicationsTickResponse.byte(), 0xff, 0, ORDER, 0]);
         };
         // nobody is expected back yet: the connection has a number, but no seat
-        send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientReconnectionRequest.byte(), 0xff, 0xff]);
         order();
-        let unseated = [(ORDER, FIRST), (MSG_COMMUNICATIONS_TICK_RESPONSE, FIRST)];
+        let unseated = [(ORDER, FIRST), (Kind::CommunicationsTickResponse.byte(), FIRST)];
         assert_eq!(hosted.wait(0, 2), [vec![], unseated.to_vec()]);
 
         assert_eq!(hosted.server.start_waiting_for_reconnects(1), Ok(()));
-        send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientReconnectionRequest.byte(), 0xff, 0xff]);
         order();
         assert_eq!(hosted.wait(2, 2), [vec![(ORDER, FIRST); 2], unseated.to_vec()]);
 
         // another player joins, and is removed again: the address is a stranger's then
         let second = hosted.client();
-        second(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        second(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         second(&[0, ORDER, 0xff, 1]);
         assert_eq!(hosted.wait(3, 2)[0][2], (ORDER, SECOND));
         assert_eq!(hosted.server.unregister_slot(NetSlot::Client(1)), Ok(()));
@@ -955,7 +966,7 @@ pub(crate) mod tests {
     #[test]
     fn restored_orders_carry_the_servers_slot() {
         let received = Arc::new(Received::default());
-        let messages = MessageIo { make_fixed: |kind, _| usize::from(kind), ..io() };
+        let messages = MessageIo { make_fixed: |kind, _| usize::from(kind.byte()), ..io() };
         let server = server_with(&unused_plugin(), None, Box::new(received.clone()), messages);
         let saved_by = |slot: usize| slot << 8 | usize::from(ORDER);
         server.live().unwrap().restore_local_inputs(vec![saved_by(3), saved_by(0xff)]);
@@ -978,7 +989,7 @@ pub(crate) mod tests {
     /// Messages with their sizes: [`LARGE`] is longer than a tick can be.
     fn sized() -> MessageIo<usize> {
         let export_size = |m: &usize| if *m as u8 == LARGE { 0x300 } else { 20 };
-        MessageIo { make_fixed: |kind, _| usize::from(kind), export_size, ..io() }
+        MessageIo { make_fixed: |kind, _| usize::from(kind.byte()), export_size, ..io() }
     }
 
     /// The same for an order that another machine sent, as a packet of its own or inside its answer to a tick.
@@ -987,9 +998,9 @@ pub(crate) mod tests {
         let hosted = Hosted::with(sized());
         hosted.received.takes.store(true, SeqCst);
         let send = hosted.client();
-        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         send(&[0, LARGE, 0xff, 0]);
-        send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, LARGE, 0]);
+        send(&[0, Kind::CommunicationsTickResponse.byte(), 0xff, 0, LARGE, 0]);
         send(&[0, ORDER, 0xff, 0]);
         hosted.wait(3, 0);
         assert_eq!(hosted.server.sim_communications_tick(), Ok(()));
@@ -1036,26 +1047,26 @@ pub(crate) mod tests {
             hosted.wait(inputs, 0);
             hosted.received.requests.lock().unwrap().clone()
         };
-        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         assert_eq!(requests(1), [FIRST]);
-        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         assert_eq!(requests(2), [FIRST; 2]);
         // the game did not take the first one: the connection starts again, with the next number
         assert_eq!(hosted.server.unregister_slot(NetSlot::Client(0)), Ok(()));
-        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, Kind::ClientConnectionRequest.byte(), 0xff, 0xff]);
         assert_eq!(requests(3), [FIRST, FIRST, SECOND]);
         hosted.stop();
     }
 
     /// A message of a joining player: its type. The answers that nobody took are counted.
     struct Letter {
-        kind: u8,
+        kind: Kind,
         lost: Arc<AtomicUsize>,
     }
 
     impl Drop for Letter {
         fn drop(&mut self) {
-            if self.kind == MSG_CLIENT_CONNECTION_REQUEST_RESPONSE {
+            if self.kind == Kind::ClientConnectionRequestResponse {
                 self.lost.fetch_add(1, SeqCst);
             }
         }
@@ -1069,8 +1080,8 @@ pub(crate) mod tests {
     }
 
     impl ClientServices<Arc<Letter>> for Arc<Joiner> {
-        fn msg_type(&self, m: &Arc<Letter>) -> u8 {
-            m.kind
+        fn msg_type(&self, m: &Arc<Letter>) -> Option<Kind> {
+            Some(m.kind)
         }
         fn msg_flag(&self, _: &Arc<Letter>, _: ClientFlag) -> bool {
             true
@@ -1117,15 +1128,15 @@ pub(crate) mod tests {
         let lost_answers = Arc::new(AtomicUsize::new(0));
         let count = lost_answers.clone();
         let letter = move |kind| Arc::new(Letter { kind, lost: count.clone() });
-        let request = letter(MSG_CLIENT_CONNECTION_REQUEST);
+        let request = letter(Kind::ClientConnectionRequest);
         let loses = Arc::new(AtomicBool::new(lost > 0));
         let losing = loses.clone();
         let messages = MessageIo {
-            export: |m: &Arc<Letter>| vec![0, m.kind, 0xff, 0xff],
+            export: |m: &Arc<Letter>| vec![0, m.kind.byte(), 0xff, 0xff],
             export_size: |_| 4,
             // (the test server makes all its own messages 0: its keep-alives are no messages here)
             import: Box::new(move |bytes| {
-                let message = (bytes[1] != 0).then(|| letter(bytes[1]));
+                let message = Kind::from_byte(bytes[1]).map(&letter);
                 message.filter(|_| !losing.load(SeqCst))
             }),
             make_fixed: |_, _| panic!("the joining player makes no message"),
@@ -1203,7 +1214,7 @@ pub(crate) mod tests {
     #[test]
     fn server_calls_keep_their_order_arguments_and_answers() {
         let (h, log) = host();
-        assert_eq!(ServerHost::msg_type(&h, &4), 5);
+        assert_eq!(ServerHost::msg_type(&h, &4), Some(Kind::ClientDisconnectionNotification));
         h.msg_set_sender(&mut 4, Some(NetSlot::Client(3)));
         h.msg_set_receiver(&mut 4, Some(NetSlot::Host));
         h.msg_from_client(&mut 4, NetSlot::Client(2));
@@ -1220,6 +1231,7 @@ pub(crate) mod tests {
         assert_eq!(h.test_physics_tick_hold(1), None);
         assert_eq!(h.test_physics_tick_hold(0), None);
         assert!(!h.is_migrating());
+        assert!(h.msg_goes_while_migrating(&4));
         h.before_removing_players();
         h.handle_reconnect_wait_timed_out();
         assert_eq!(h.player_send_to_slot(3), Some(NetSlot::Client(13)));
@@ -1250,6 +1262,7 @@ pub(crate) mod tests {
                 Hold(1),
                 Hold(0),
                 Migrating,
+                GoesWhileMigrating(4),
                 BeforeRemoving,
                 ReconnectTimedOut,
                 SendToSlot(3),
@@ -1269,16 +1282,16 @@ pub(crate) mod tests {
     fn manager_calls_keep_their_order_arguments_and_answers() {
         let (h, log) = host();
         let m = h.manager();
-        assert_eq!(m.msg_type(&4), 5);
+        assert_eq!(m.msg_type(&4), Some(Kind::ClientDisconnectionNotification));
         assert!(m.msg_is_response(&4, &5));
         assert_eq!(m.msg_slot(&4), Some(NetSlot::Client(6)));
         assert_eq!(m.msg_tick(&4), 400);
-        assert_eq!(m.new_response(0x26, &4), 1004);
+        assert_eq!(m.new_response(Kind::CommunicationsTick, &4), 1004);
         m.process_system_message(&4);
         use Call::*;
         assert_eq!(
             *log.0.lock().unwrap(),
-            [Type(4), IsResponse(4, 5), Slot(4), Get(4, 0), NewResponse(0x26, 4), System(4),]
+            [Type(4), IsResponse(4, 5), Slot(4), Get(4, 0), NewResponse(Kind::CommunicationsTick, 4), System(4),]
         );
     }
 }

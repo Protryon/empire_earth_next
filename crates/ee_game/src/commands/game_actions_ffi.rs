@@ -13,7 +13,7 @@ use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
 use ee_sim::ids::{ClassId, FamilyId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -132,25 +132,18 @@ fn with_technology<R>(
 }
 
 impl SelectHost for CommandContext<'_> {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
-        crate::gamecpp::mrecord::action_record(kind as u32, values)
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
+        crate::gamecpp::mrecord::action_record(kind, values)
     }
     fn select_units(
         &mut self,
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ee_sim::ids::ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         world: &mut World,
     ) -> Option<NetMessage> {
-        Some(crate::gamecpp::msg_objs::msg_select_units(
-            action,
-            self.action_owner(),
-            rectangle,
-            class,
-            kind as u8,
-            world,
-        ))
+        Some(crate::gamecpp::msg_objs::msg_select_units(action, self.action_owner(), rectangle, class, kind, world))
     }
     fn post(&mut self, mut action: GameAction) {
         if let Some(given) = &mut self.given {
@@ -452,15 +445,15 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (Some(technology), 0x20, 1);
+        let order = (Some(technology), Some(ee_data::known::unit::CITIZEN), 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
-        let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
-        Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
+        let class = with_technology(technology, world, |data| data.fields.unit_class)??;
+        Some(ClassView::from_world(world, class)?.tile_size())
     }
     fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, world: &World) -> bool {
-        with_technology(technology, world, |data| data.contains_class(unit_type.raw().into())).unwrap_or(false)
+        with_technology(technology, world, |data| data.contains_class(unit_type)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
         let at = crate::gamecpp::world::screen_to_world(&self.action_owner().camera.viewport(), screen);
@@ -806,7 +799,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
+        let kind = ee_sim::message_ids::EngineMessageKind::ClientReconnectionRequest;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }

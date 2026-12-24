@@ -1,6 +1,7 @@
 //! Format gameplay notices using the receiving game's localized strings.
 use super::WorldCell;
 use crate::ui_runtime::ui_posts::ChatMessage;
+use ee_base::string_ids;
 use ee_sim::world::outputs::Acquired;
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
@@ -61,11 +62,6 @@ fn resource(id: i32) -> Option<Vec<u8>> {
     Some(text)
 }
 
-/// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
-const IDS_YOU_HAVE_RECEIVED: i64 = 5860;
-const IDS_IN_INSURANCE: i64 = 5861;
-const IDS_RESOURCE_NAME_BASE: i64 = 30114;
-
 /// PayInsurance's notice "You have received <amount> <resource> in insurance" (NUL-terminated), as the original built
 /// it: `gResource->GetString` of each part (a missing string leaves the part as it was), the amount's `"%ld"`.
 fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
@@ -75,11 +71,11 @@ fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
             text
         })
     };
-    let mut text = get(IDS_YOU_HAVE_RECEIVED).unwrap_or_default();
+    let mut text = get(string_ids::IDS_YOU_HAVE_RECEIVED.into()).unwrap_or_default();
     text.extend_from_slice(format!("{} ", shown as i32).as_bytes());
-    let mut part = get(resource.wrapping_add(IDS_RESOURCE_NAME_BASE)).unwrap_or_default();
+    let mut part = get(resource.wrapping_add(string_ids::IDS_RESOURCE_NAME_BASE.into())).unwrap_or_default();
     text.extend_from_slice(&part);
-    if let Some(in_insurance) = get(IDS_IN_INSURANCE) {
+    if let Some(in_insurance) = get(string_ids::IDS_IN_INSURANCE.into()) {
         part = in_insurance;
     }
     text.extend_from_slice(&part);
@@ -89,16 +85,14 @@ fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
 
 impl WorldCell {
     pub(crate) fn announce_result(&self, won: bool, name: &[u8]) {
-        const GAME: u16 = 31813;
-        const DEFEATED: u16 = 31814;
-        const VICTORIOUS: u16 = 31815;
-        let resource = |id| {
-            let mut text = ee_base::util::strings::resource_string_for_get(id).unwrap_or_default();
+        let resource = |id: u32| {
+            let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
             text.pop();
             text
         };
-        let reason = resource(if won { VICTORIOUS } else { DEFEATED });
-        let title = resource(GAME);
+        let reason =
+            resource(if won { string_ids::IDS_PLAYER_IS_VICTORIOUS } else { string_ids::IDS_PLAYER_HAS_BEEN_DEFEATED });
+        let title = resource(string_ids::IDS_MSG_GAME);
         let line = format_result(&reason, name);
         let message = ChatMessage::announcement(self.ui.chat_time(), [1.0; 3], &title, &line);
         self.ui.post_chat(message);
@@ -106,13 +100,18 @@ impl WorldCell {
 
     pub(super) fn announce_adaptation(&self, colour: [f32; 3], name: &[u8], acquired: Acquired) {
         let label = match acquired {
-            Acquired::Power(power) => resource((power as i32).wrapping_add(32780)).unwrap_or_default(),
+            Acquired::Power(power) => {
+                resource((power as i32).wrapping_add(string_ids::IDS_CIV_POWER_BASE as i32)).unwrap_or_default()
+            }
             Acquired::Upgrade { value, category, attribute, power } => {
                 upgrade_text(value, resource(category), || resource(attribute), || power)
             }
             Acquired::Unknown => Vec::new(),
         };
-        let text = adaptation_message(&resource(32900).unwrap_or_default(), &label);
+        let text = adaptation_message(
+            &resource(string_ids::IDS_ACQUIRED_THROUGH_ADAPTATION as i32).unwrap_or_default(),
+            &label,
+        );
         self.ui.post_chat(ChatMessage::announcement(self.ui.chat_time(), colour, name, &text));
     }
 

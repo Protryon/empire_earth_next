@@ -40,9 +40,6 @@ pub use room::{
 pub use snapshot::Snapshot;
 pub use texts::{chat_text, chat_text_with, Texts};
 
-/// Synthetic form ID for the iced Multiplayer Staging Room screen.
-pub const FORM_LOBBY_STAGING: u32 = 0xEE00_24D0;
-
 /// Number of playable slots in Empire Earth multiplayer (`EELobbyGame::mSlots[8]`).
 pub const MAX_PLAYER_SLOTS: usize = 8;
 /// Number of dedicated observer slots shown below the player matrix (when the lobby reports any).

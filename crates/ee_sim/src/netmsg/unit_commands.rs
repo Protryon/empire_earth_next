@@ -18,7 +18,13 @@ use crate::world::game_hooks::GameWorld;
 #[cfg(not(test))]
 impl DeleteRefund {
     pub(in crate::netmsg) fn credit(self, world: &mut crate::World) {
-        crate::units::player_econ::game::refund_in(world, Some(self.player), Some(self.node), 0x20, self.factor);
+        crate::units::player_econ::game::refund_in(
+            world,
+            Some(self.player),
+            Some(self.node),
+            Some(ee_data::known::unit::CITIZEN),
+            self.factor,
+        );
     }
 }
 
@@ -238,7 +244,7 @@ mod tests {
         world.class_mut(id).unwrap().fields.can_disband = true;
         assert_eq!(
             View(&world).disband_source(None, Some(selected)),
-            Some(DisbandSource { technology: None, kind: 71 })
+            Some(DisbandSource { technology: None, class: Some(crate::ids::ClassId::new(71)) })
         );
     }
 }

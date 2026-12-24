@@ -165,12 +165,9 @@ impl OptionsHost for World {
     fn stop_options_blinking(&mut self) {
         self.line("  blinking 403 0".into());
     }
-    fn clear_hot_keys(&mut self) {
+    fn set_escape_event(&mut self, event: OptionsEvent) {
         self.line("  removehotkeys 28".into());
-        self.hot_key = None;
-    }
-    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
-        self.line(format!("  hotkey 28 {key} 32767 32767 32767 {} null null null 0 0", event_name(event)));
+        self.line(format!("  hotkey 28 1 32767 32767 32767 {} null null null 0 0", event_name(event)));
         self.hot_key = Some(event);
     }
     fn set_button_event(&mut self, button: Button, event: OptionsEvent) {

@@ -38,3 +38,5 @@ pub mod lobby_form;
 #[cfg(not(test))]
 pub(crate) mod lobby_form_ffi;
 pub mod players;
+#[cfg(test)]
+mod recorded;

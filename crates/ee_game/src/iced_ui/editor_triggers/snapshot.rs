@@ -132,7 +132,7 @@ impl Snapshot {
         let ui_hidden = host.ui_hidden();
         let hide_ui_label = tr(host, string_ids::IDS_HIDE_UI);
         let palette_all_label = tr(host, string_ids::IDS_MENU_ALL);
-        let palette_filter_placeholder = tr(host, IDS_FILTER);
+        let palette_filter_placeholder = tr(host, string_ids::IDS_TRIGGER_FILTER);
         let palette_empty_label = tr(host, string_ids::IDS_SE_MAP_NONE);
         let toolbar = host.toolbar();
         let show_debug_ids = toolbar.show_debug_ids;

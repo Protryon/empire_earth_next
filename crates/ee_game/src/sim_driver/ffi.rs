@@ -4,7 +4,7 @@ use std::ffi::CStr;
 use std::io::BufReader;
 use std::time::Instant;
 
-use super::driver::{self, EeSimDriverEvents};
+use super::driver;
 use super::host::{CppGame, Game};
 use super::options::{self, Command, Options, Process};
 
@@ -16,7 +16,7 @@ pub const EE_SIM_DRIVER_CONTINUE: i32 = -1;
 /// line, 66 a file that cannot be opened).
 pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let start = Instant::now();
-    let (game, events) = (CppGame, EeSimDriverEvents::game());
+    let game = CppGame;
     let mut o = Options::default();
     let mut p = Process::default();
     let error = |text: String| game.write(2, format!("EE-SIM: {text}\n").as_bytes(), true);
@@ -46,7 +46,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
             }
         }
     };
-    let d = match driver::install(Box::new(game), events, o, p, games, start) {
+    let d = match driver::install(Box::new(game), o, p, games, start) {
         Ok(d) => d,
         Err(e) => {
             CppGame.write(
@@ -70,7 +70,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
 }
 
 /// EESimMain (was EESim.cpp's): EE-SIM's run. The driver's options and switches ([`sim_driver_main`]: the screens'
-/// events, the debug output, the Windows fault report and Linux's dummy video); then on Windows the game's own
+/// the debug output, the Windows fault report and Linux's dummy video); then on Windows the game's own
 /// [`crate::gamecpp::entry::run`] (no command line), whose return ends the run; on POSIX the fault report (not under
 /// a sanitizer: its own report is better) and -1: the POSIX main goes on with the game (gamecpp posix_main.rs,
 /// `ee-aoc --sim`).

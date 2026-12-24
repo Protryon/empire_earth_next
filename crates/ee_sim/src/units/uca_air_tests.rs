@@ -560,7 +560,7 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
             _sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
             assert!(self.world.units().get_by_handle(carrier).is_some());
-            assert_eq!(class, Some(self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS).unwrap()));
+            assert_eq!(class, Some(self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS.index()).unwrap()));
             assert_eq!(player, 3);
             assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
             u(90 + self.loaded.len())
@@ -576,9 +576,7 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.player_id = if player == -1 { 3 } else { 2 };
         world.set_player(pid, owner);
-        world
-            .unit_classes_mut()
-            .insert(crate::ids::ClassId::new(CARRIER_DEFAULT_CLASS as u16), crate::world::UnitClass::new());
+        world.unit_classes_mut().insert(CARRIER_DEFAULT_CLASS, crate::world::UnitClass::new());
         let key = crate::ids::ClassId::new(10);
         let mut model = crate::world::UnitClass::new();
         model.fields.transport_capacity = 5;

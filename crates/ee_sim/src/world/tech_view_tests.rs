@@ -1,6 +1,7 @@
 //! The tech tree's views over nodes in the world's tech store.
 
 use super::*;
+use crate::ids::ClassId;
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
 
 /// A fake player whose `technologies` is `tree` and whose computer-player fields are `cp`.
@@ -12,9 +13,13 @@ fn fake_player(tree: Option<TechTreeId>, cp: EeCpFields) -> Box<crate::world::pl
 }
 
 /// A node (or an epoch) in `s` with its data and unit classes.
-fn node_in(s: &mut store::TechStore, id: i32, epoch: i32, classes: &[u32], is_epoch: bool) -> TechNodeId {
-    let mut d =
-        EeTechNodeDataFields { id: TechnologyId::new(id), default_unit_class: 0x20, kind: 4, ..Default::default() };
+fn node_in(s: &mut store::TechStore, id: i32, epoch: i32, classes: &[u16], is_epoch: bool) -> TechNodeId {
+    let mut d = EeTechNodeDataFields {
+        id: TechnologyId::new(id),
+        default_unit_class: Some(ClassId::new(0x20)),
+        kind: 4,
+        ..Default::default()
+    };
     d.costs[2] = 150;
     let data = s.new_data();
     s.data_mut(data).unwrap().fields = d;
@@ -28,7 +33,7 @@ fn node_in(s: &mut store::TechStore, id: i32, epoch: i32, classes: &[u32], is_ep
         current_sol: 3,
         ..Default::default()
     };
-    s.node_data_mut(n).unwrap().classes.classes = classes.to_vec();
+    s.node_data_mut(n).unwrap().classes.classes = classes.iter().copied().map(ClassId::new).collect();
     n
 }
 
@@ -88,8 +93,12 @@ fn tree_and_nodes() {
             (Some(TechnologyId::new(1000)), 1, 14, false)
         );
         let d = s.node_data(n.node_id()).unwrap();
-        assert_eq!((d.unit_classes().len(), d.unit_class(0), d.unit_class(1), d.unit_class(2)), (2, 0x20, 0x41, 0x20));
-        assert!(d.contains_class(0x41) && !d.contains_class(0x99));
+        assert_eq!([0, 1, 2].map(|i| d.unit_class(i)), [0x20, 0x41, 0x20].map(|id| Some(ClassId::new(id))));
+        assert!(
+            d.unit_classes().len() == 2
+                && d.contains_class(ClassId::new(0x41))
+                && !d.contains_class(ClassId::new(0x99))
+        );
         assert_eq!(n.data().unwrap().costs[2], 150);
         assert_eq!(TechNodeId::from_raw(n.handle()), Some(a));
         assert!(tv.node(TechnologyId::new(1001)).unwrap().researched());
@@ -114,7 +123,7 @@ fn no_tree_no_data() {
     assert_eq!(n.id(), None);
     let d = world.tech().node_data(n.node_id());
     assert_eq!(d.map_or(0, |data| data.unit_classes().len()), 0);
-    assert_eq!(d.map_or(0, |data| data.unit_class(0)), 0);
+    assert_eq!(d.and_then(|data| data.unit_class(0)), None);
     assert!(TechNodeId::from_raw(0).is_none());
 }
 

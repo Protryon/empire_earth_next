@@ -1,42 +1,32 @@
 use super::*;
 use PlayerKind::{Computer, Human, Open};
 
-fn view() -> EeScreensLobbyOptionsView {
-    EeScreensLobbyOptionsView { server: true, unit_line: 3, ..Default::default() }
-}
-
 #[test]
-fn the_host_before_ready_edits_a_random_map() {
-    let p = show_options(&view());
-    assert!(p.editable);
-    assert_eq!(p.map_rows, OptionRow::Edit);
-    assert_eq!(p.unit_line, 3);
-    assert_eq!(p.cheats_row, OptionRow::Edit);
-    let ready = show_options(&EeScreensLobbyOptionsView { host_ready: true, ..view() });
-    assert!(!ready.editable);
-    assert_eq!(ready.map_rows, OptionRow::Label);
-    let loaded = show_options(&EeScreensLobbyOptionsView { load_type: 2, ..view() });
-    assert_eq!(loaded.map_rows, OptionRow::Hidden);
-    assert!(loaded.scenario_info && !loaded.editable);
-    assert_eq!((loaded.type_line, loaded.type_label), (GameSource::SavedGame, Some(GameSource::SavedGame)));
-    let multiplayer = show_options(&EeScreensLobbyOptionsView { options_multiplayer: true, ..view() });
-    assert_eq!(multiplayer.cheats_row, OptionRow::Keep);
-}
-
-#[test]
-fn game_type_lines_and_strings() {
+fn game_type_lines() {
     use GameSource::{RandomMap, SavedGame, Scenario};
     let sources = [0, 1, 2, 3].map(GameSource::of_load_type);
     assert_eq!(sources, [Some(RandomMap), Some(Scenario), Some(SavedGame), None]);
     assert_eq!([RandomMap, SavedGame, Scenario].map(|source| source as u32), [0, 1, 2], "the box's lines");
-    // a load type past them: the first line, no label
-    let other = show_options(&EeScreensLobbyOptionsView { load_type: 3, ..view() });
-    assert_eq!((other.type_line, other.type_label), (RandomMap, None));
+    let line = |server, load_type, type_line| {
+        show_options(&EeScreensLobbyOptionsView { server, load_type, type_line, ..Default::default() }).type_line
+    };
+    // a load type past them: the first line
+    assert_eq!(line(true, 3, None), Some(RandomMap));
+    assert_eq!(line(true, 2, Some(0)), Some(SavedGame));
     // the client never sets the box; the server only when it differs
-    let v = EeScreensLobbyOptionsView { type_selected: true, ..view() };
-    assert!(!show_options(&v).set_type_line);
-    assert!(show_options(&EeScreensLobbyOptionsView { type_selected: false, ..view() }).set_type_line);
-    assert!(!show_options(&EeScreensLobbyOptionsView { server: false, ..v }).set_type_line);
+    assert_eq!(line(true, 0, Some(0)), None);
+    assert_eq!(line(false, 0, None), None);
+}
+
+#[test]
+fn a_new_game_shows_its_generator_and_a_start_epoch_once() {
+    let view = EeScreensLobbyOptionsView { map_line: Some(4), ..Default::default() };
+    let plan = show_options(&view);
+    assert_eq!((plan.map_line, plan.set_epoch_start), (Some(4), true));
+    // a map type that is no generator's: the first
+    assert_eq!(show_options(&EeScreensLobbyOptionsView { map_line: None, ..view }).map_line, Some(0));
+    let plan = show_options(&EeScreensLobbyOptionsView { lobby_load_type: 2, epoch_selected: true, ..view });
+    assert_eq!((plan.map_line, plan.set_epoch_start), (None, false));
 }
 
 #[test]

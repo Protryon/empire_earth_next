@@ -16,6 +16,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
+use crate::rmap::kinds::MapCharacteristics;
 use ee_base::plat_core::utf8;
 
 use ee_base::math::types::Ge2DPoint;
@@ -39,7 +40,6 @@ use crate::rmap::rmv::{
     ScriptTables,
 };
 use crate::rmap::views;
-use crate::rmap_ids::EERMMapCharacteristic::{kRMMapMarsMap, kRMMapPlanetsMap};
 use crate::units::rec::MapSource;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
@@ -76,7 +76,7 @@ pub struct RandomMap {
     pub players: Vec<Player>,
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
-    pub unit_names: Vec<(Vec<u8>, i32, u32)>,
+    pub unit_names: Vec<(Vec<u8>, ClassId, u32)>,
     /// Sparse database slots for terrain and footprint checks. Never keep
     /// a class address across the generator's game callbacks.
     classes: Vec<Option<views::Class>>,
@@ -135,7 +135,7 @@ impl RandomMap {
             maximum_y: m.maximum_y as u32,
             grid_size: m.grid_size as u32,
             tile_count: m.tile_count as u32,
-            map_characteristics: m.map_characteristics as u32,
+            map_characteristics: m.map_characteristics,
             river_width: m.river_width as u32,
             num_team_players: m.num_team_players as u32,
             num_moons: m.num_moons as u32,
@@ -268,7 +268,7 @@ impl RandomMap {
 pub trait MapGame {
     fn paint_terrain(&self, tile: [i32; 2], texture: i32, sim_world: &mut crate::World);
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
-    fn terrain_unit_class(&self, texture: i32, index: u32) -> i32;
+    fn terrain_unit_class(&self, texture: i32, index: u32) -> ClassId;
     fn max_starting_citizens(&self, player: Option<PlayerHandle>, sim_world: &crate::World) -> i32;
     fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, sim_world: &crate::World) -> bool;
     /// Supply the same bytes for repeated requests during a map generation.
@@ -370,7 +370,7 @@ impl HeightScan<'_> {
 pub struct StartPoint {
     installed: Option<MapHandle>,
     position: Option<[f32; 2]>,
-    characteristics: Option<u32>,
+    characteristics: Option<MapCharacteristics>,
 }
 
 impl StartPoint {
@@ -463,18 +463,15 @@ impl GameHost for PassHost<'_> {
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         self.world.game.terrain(texture)
     }
-    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32 {
+    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> ClassId {
         self.world.game.terrain_unit_class(texture, index)
     }
-    fn unit_class_count(&mut self) -> u32 {
-        self.classes.len() as u32
+    fn unit_class(&mut self, class: ClassId) -> Option<EeRmapGameClass> {
+        self.classes.get(class.index())?.as_ref().map(|c| c.placement)
     }
-    fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
-        self.classes.get(class as usize)?.as_ref().map(|c| c.placement)
-    }
-    fn class_allows_terrain(&mut self, class: u32, terrain_type: TerrainType) -> bool {
+    fn class_allows_terrain(&mut self, class: ClassId, terrain_type: TerrainType) -> bool {
         self.classes
-            .get(class as usize)
+            .get(class.index())
             .and_then(Option::as_ref)
             .and_then(|c| c.terrain_types.get(terrain_type.index()).copied())
             .unwrap_or(false)
@@ -485,7 +482,7 @@ impl GameHost for PassHost<'_> {
     fn create_unit_at_point(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: f32,
         y: f32,
         heading: f32,
@@ -493,7 +490,7 @@ impl GameHost for PassHost<'_> {
     ) -> Option<ResourceType> {
         let u = create_unit(
             self.world,
-            PlacementClass::Slot(ClassId::from_record(class as i32)),
+            PlacementClass::Slot(class),
             self.world.player(owner),
             Site::Point(x, y),
             heading,
@@ -512,7 +509,7 @@ impl GameHost for PassHost<'_> {
     fn create_unit_at_tile(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: i32,
         y: i32,
         heading: f32,
@@ -520,14 +517,14 @@ impl GameHost for PassHost<'_> {
     ) {
         create_unit(
             self.world,
-            PlacementClass::Slot(ClassId::from_record(class as i32)),
+            PlacementClass::Slot(class),
             self.world.player(owner),
             Site::Tile(x, y),
             heading,
             sim_world,
         );
     }
-    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
+    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
         let player = self.world.player(player);
         let world = self.world;
         let mut line = WallLine { tiles: wall_line_tiles(sim_world, start, end), ..Default::default() };
@@ -549,8 +546,7 @@ impl GameHost for PassHost<'_> {
 
 /// A wall already selected its class alongside the occupancy query.
 enum PlacementClass {
-    /// `None` for a number of a map's data that names no class
-    Slot(Option<ClassId>),
+    Slot(ClassId),
     Wall(ClassProfile),
 }
 
@@ -591,7 +587,7 @@ fn create_unit(
     };
     let mut game = Game::for_owner(world.owner);
     let selected = match class {
-        PlacementClass::Slot(slot) => slot.map_or_else(Default::default, |class| game.class_by_type(class, sim_world)),
+        PlacementClass::Slot(class) => game.class_by_type(class, sim_world),
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();
@@ -610,7 +606,7 @@ fn create_unit(
     _sim_world: &mut crate::World,
 ) -> views::Placement {
     let key = match class {
-        PlacementClass::Slot(slot) => slot.map_or(u64::MAX, |class| class.raw().into()),
+        PlacementClass::Slot(class) => class.raw().into(),
         PlacementClass::Wall(profile) => crate::ids::UnitClassHandle::opt_u64(profile.handle),
     };
     unreachable!("unit placement for class {key} requires the live simulation")
@@ -655,7 +651,7 @@ impl WallLine {
         world: &crate::World,
         installed: &crate::world::Map,
         player: Option<PlayerHandle>,
-        class: u32,
+        class: ClassId,
     ) -> Option<(Tile, i32, ClassProfile)> {
         if self.next == 0 {
             self.tiles.retain(|&[x, y]| {
@@ -676,9 +672,8 @@ impl WallLine {
                     self.existing.extend(u.complex);
                 }
             } else if !terrain.is_water() {
-                let profile = crate::units::rec::ClassRef::at(class as usize)
-                    .and_then(|key| ClassProfile::in_world(world, key))
-                    .unwrap_or_default();
+                let profile =
+                    ClassProfile::in_world(world, crate::units::rec::ClassRef::Slot(class)).unwrap_or_default();
                 return Some(([x, y], corner, profile));
             }
         }
@@ -931,7 +926,7 @@ impl RandomMap {
         self.spacing_rules = lists
             .rules
             .iter()
-            .map(|r| SpacingRule { kind: r.kind as i32, minimum: r.minimum as i32, maximum: r.maximum as i32 })
+            .map(|r| SpacingRule { kind: r.kind, minimum: r.minimum as i32, maximum: r.maximum as i32 })
             .collect();
         self.forests = lists
             .forests
@@ -1061,7 +1056,7 @@ impl RandomMap {
         let state = EeRmapGameState {
             grid_size: m.grid_size as u32,
             maximum_y: m.maximum_y as u32,
-            map_characteristics: m.map_characteristics as u32,
+            map_characteristics: m.map_characteristics,
             is_space_map: m.is_space_map as u8,
             half_map_size: m.half_map_size,
             water_border: m.water_border as i32,
@@ -1124,13 +1119,13 @@ impl RandomMap {
     }
 
     pub fn begin_terrain(&mut self) -> bool {
-        if self.sc.map_characteristics as u32 & kRMMapPlanetsMap as u32 != 0 {
+        if self.sc.map_characteristics.has_any(MapCharacteristics::PLANETS) {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
             self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        self.sc.map_characteristics as u32 & kRMMapMarsMap as u32 != 0
+        self.sc.map_characteristics.has_any(MapCharacteristics::MARS)
     }
 
     pub fn shape_water(&mut self, world: World, sim_world: &crate::World) {
@@ -1190,7 +1185,7 @@ impl RandomMap {
             let p = self.players[player as usize - 1].position;
             [p.x, p.y]
         });
-        let characteristics = complete.then_some(self.sc.map_characteristics as u32);
+        let characteristics = complete.then_some(self.sc.map_characteristics);
         StartPoint { installed, position, characteristics }
     }
 
@@ -1268,10 +1263,6 @@ impl GeneratorCatalog {
         find_generator(&self.0, name).map(|index| index as u32)
     }
 
-    pub fn display_by_name(&self, name: &[u8]) -> Option<std::ffi::CString> {
-        self.find_index(name).map(|i| self.text(i, true))
-    }
-
     /// The editor selects by index and the generator resolves the resulting
     /// script name case-insensitively. Keep that first-match behavior even for
     /// differently cased duplicates, using the same immutable catalog.
@@ -1312,7 +1303,7 @@ mod tests {
         fn terrain(&self, _texture: i32) -> Option<EeRmapGameTerrainInfo> {
             unreachable!()
         }
-        fn terrain_unit_class(&self, _texture: i32, _index: u32) -> i32 {
+        fn terrain_unit_class(&self, _texture: i32, _index: u32) -> ClassId {
             unreachable!()
         }
         fn max_starting_citizens(&self, _player: Option<PlayerHandle>, _sim_world: &crate::World) -> i32 {
@@ -1409,10 +1400,10 @@ mod tests {
         assert_eq!(generator.classes.len(), 1);
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 1.0);
-        assert_eq!(start(None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(start(None, Some(MapCharacteristics::from_bits(17))), [1.5, 1.5, 1.0]);
         assert_eq!(start(None, None), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
-        assert_eq!(removed.fields.map_characteristics, 17);
+        assert_eq!(removed.fields.map_characteristics.bits(), 17);
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
         assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
@@ -1461,11 +1452,12 @@ mod tests {
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        let (tile, corner, profile) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, 1).unwrap();
+        let (tile, corner, profile) =
+            line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, class).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));
-        assert!(line.next_piece(&world, world.map().unwrap(), None, 1).is_none());
+        assert!(line.next_piece(&world, world.map().unwrap(), None, class).is_none());
         assert!(line.existing.is_empty());
     }
 
@@ -1496,10 +1488,11 @@ mod tests {
             map.tile_mut(x as i64, 3).unwrap().set_terrain_type(terrain);
         }
         let handle = world.install_map(map);
-        world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
+        let class = ClassId::new(1);
+        world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         let mut line = WallLine { tiles: (1..7).map(|x| [x, 3]).collect(), ..Default::default() };
         let mut built = Vec::new();
-        while let Some((tile, ..)) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, 1) {
+        while let Some((tile, ..)) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, class) {
             built.push(tile);
         }
         assert_eq!(line.tiles.len(), 6);
@@ -1590,7 +1583,6 @@ mod generator_tests {
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
         let past = catalog.text(5, true);
-        let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
         source = GeneratorCatalog::default();
@@ -1600,6 +1592,5 @@ mod generator_tests {
         assert_eq!(name.as_bytes(), b"Continental");
         assert_eq!(disp.as_bytes(), b"Continents");
         assert_eq!(past.as_bytes(), b"");
-        assert_eq!(by_name.unwrap().as_bytes(), b"Continents");
     }
 }

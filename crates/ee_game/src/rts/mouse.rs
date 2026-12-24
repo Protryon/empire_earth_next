@@ -59,9 +59,9 @@ impl GameMouse {
     }
 
     /// The bounds of the whole game window. The pointer stays where it is until it is moved.
-    pub(crate) fn set_window_bounds(&self) {
+    pub(crate) fn set_window_bounds(&self, window: &ee_render::window::GameWindow) {
         self.with(|m| {
-            let (width, height) = crate::gamecpp::published_window_size().expect("the game window");
+            let (width, height) = window.client_size().expect("the game window");
             let bounds = GeRectangle { left: 0.0, top: 0.0, right: width as f32, bottom: height as f32 };
             m.set_bounds(bounds, false);
         });
@@ -284,7 +284,7 @@ mod tests {
     fn without_a_mouse_nothing_moves() {
         let mouse = GameMouse::default();
         mouse.set_position(Ge2DPoint { x: 3.0, y: 4.0 });
-        mouse.set_window_bounds();
+        mouse.set_window_bounds(&Default::default());
         mouse.set_pointer(PointerShape::Attack);
         assert!(!mouse.present() && mouse.pointer() == PointerShape::Normal);
         assert_eq!((mouse.position().x, mouse.position().y), (0.0, 0.0));

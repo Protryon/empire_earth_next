@@ -8,6 +8,7 @@
 //!
 //! A mod's handler can give a player tags, traits and replacements in the game too ([`crate::mods::Given`]).
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
@@ -20,8 +21,16 @@ use ee_data::traits::{CivilizationMods, Look, LookModel, Replacement, Trait};
 /// A unit type that a player has in the place of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplacedUnit {
-    pub old: i32,
-    pub new: i32,
+    pub old: ClassId,
+    pub new: ClassId,
+}
+
+impl ReplacedUnit {
+    /// From the numbers of a save or a mod.
+    pub fn from_numbers(old: i32, new: i32) -> Result<Self, String> {
+        let class = |unit| ClassId::from_record(unit).ok_or_else(|| format!("there is no unit {unit}"));
+        Ok(Self { old: class(old)?, new: class(new)? })
+    }
 }
 
 /// How a player's trait draws a unit in an epoch.
@@ -73,17 +82,18 @@ fn wanted(mods: &CivilizationMods, player: &Player, given: Option<&Given>) -> Ve
 }
 
 /// The looks that the player's traits give a unit, in any epoch.
-fn looks_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>, unit_type: i32) -> Vec<&'a Look> {
+fn looks_of<'a>(
+    mods: &'a CivilizationMods,
+    player: &Player,
+    given: Option<&Given>,
+    unit_type: ClassId,
+) -> Vec<&'a Look> {
     traits_of(mods, player, given).into_iter().flat_map(|t| &t.looks).filter(|l| l.unit == unit_type).collect()
 }
 
 /// What the traits say of a replacement: its button and its upgrades' name.
 fn declared(mods: &CivilizationMods, made: ReplacedUnit) -> Option<&Replacement> {
     mods.traits.iter().flat_map(|t| &t.replacements).find(|r| (r.old, r.new) == (made.old, made.new))
-}
-
-fn class_at(world: &crate::World, unit_type: i32) -> Option<&UnitClass> {
-    world.unit_classes().at(usize::try_from(unit_type).ok()?)
 }
 
 impl crate::World {
@@ -104,15 +114,14 @@ impl crate::World {
 
     /// The technology that makes a unit class for a player: that of the unit it stands in for, else its own.
     pub fn technology_of(&self, player: Option<&Player>, class: &UnitClass) -> Option<TechnologyId> {
-        let unit_type = i32::from(class.fields.unit_type.raw());
-        let made = player.and_then(|p| p.civilization.replaced_units.iter().find(|r| r.new == unit_type));
-        made.and_then(|r| class_at(self, r.old)).unwrap_or(class).fields.technology
+        let made = player.and_then(|p| p.civilization.replaced_units.iter().find(|r| r.new == class.fields.unit_type));
+        made.and_then(|r| self.class(r.old)).unwrap_or(class).fields.technology
     }
 
     /// The classes a player's `tree` can make now with the node that makes each, by class. A class's node is the one
     /// the tree has for its technology. The walk starts from the nodes: few of them pass, and a class is only looked
     /// at then.
-    pub(crate) fn available_units(&self, player: &Player, tree: TechTreeId) -> Vec<(i32, TechNodeId)> {
+    pub(crate) fn available_units(&self, player: &Player, tree: TechTreeId) -> Vec<(ClassId, TechNodeId)> {
         let store = self.tech();
         let mut units = Vec::new();
         for &epoch in store.tree_fields(tree).epochs() {
@@ -126,9 +135,10 @@ impl crate::World {
                 if !self.tech_available(node) || store.is_obsolete(node) {
                     continue;
                 }
-                let technology = class_at(self, data.unit_class).and_then(|c| self.technology_of(Some(player), c));
+                let Some(made) = data.unit_class else { continue };
+                let technology = self.class(made).and_then(|c| self.technology_of(Some(player), c));
                 if technology.is_some_and(|technology| store.tree_get(tree, technology) == Some(node)) {
-                    units.push((data.unit_class, node));
+                    units.push((made, node));
                 }
             }
         }
@@ -138,15 +148,15 @@ impl crate::World {
     }
 
     /// How the player's traits draw a unit in an epoch; None when no look of theirs is of that unit in any.
-    pub(crate) fn drawn_as(&self, player: &Player, unit_type: i32, epoch: i32) -> Option<Drawn> {
+    pub(crate) fn drawn_as(&self, player: &Player, unit_type: ClassId, epoch: i32) -> Option<Drawn> {
         let looks = looks_of(&self.data.civilizations, player, self.given_to(player), unit_type);
         if looks.is_empty() {
             return None;
         }
-        let own = class_at(self, unit_type)?.fields.scale;
+        let own = self.class(unit_type)?.fields.scale;
         let (model, scale) = match looks.into_iter().find(|l| l.epochs.contains(&epoch)).map(|l| l.model) {
             Some(LookModel::Unit(other)) => {
-                let class = class_at(self, other)?;
+                let class = self.class(other)?;
                 (class.links.model, class.fields.scale)
             }
             Some(LookModel::Graphic(row)) => (GraphicObjectHandle::from_media_index(&self.data, row as u32), own),
@@ -156,7 +166,7 @@ impl crate::World {
     }
 
     /// The button that the player's traits give the technology that makes a unit type, in an epoch.
-    pub(crate) fn shown_button(&self, player: &Player, unit_type: i32, epoch: i32) -> Option<i32> {
+    pub(crate) fn shown_button(&self, player: &Player, unit_type: ClassId, epoch: i32) -> Option<i32> {
         let mods = &self.data.civilizations;
         if let Some(made) = player.civilization.replaced_units.iter().find(|r| r.new == unit_type) {
             return declared(mods, *made)?.button;
@@ -173,18 +183,18 @@ impl crate::World {
     }
 
     fn make_instead(&mut self, tree: TechTreeId, made: ReplacedUnit) -> Option<()> {
-        let (maker, own) = (class_at(self, made.old)?.fields.technology, class_at(self, made.new)?.fields.technology);
+        let (maker, own) = (self.class(made.old)?.fields.technology, self.class(made.new)?.fields.technology);
         let upgrade_name = declared(&self.data.civilizations, made).and_then(|r| r.upgrade_name);
         let node = self.tech().tree_get(tree, maker?)?;
         let data = self.tech().node_data(node)?;
-        if !data.fields.makes_unit || data.fields.unit_class != made.old {
+        if !data.fields.makes_unit || data.fields.unit_class != Some(made.old) {
             return None;
         }
         let own = own.and_then(|own| self.tech().tree_get(tree, own)).filter(|&own| own != node);
         let price = own.and_then(|own| self.tech().node_data(own)).cloned();
         let store = self.tech_mut();
         let data = store.own_data(node);
-        data.fields.unit_class = made.new;
+        data.fields.unit_class = Some(made.new);
         if let Some(TechNodeData { fields, classes, .. }) = price {
             data.fields.costs = fields.costs;
             data.fields.cost_resource = fields.cost_resource;
@@ -206,7 +216,7 @@ impl crate::World {
 
 impl TechStore {
     /// The technologies whose research turns units into this type and into nothing else.
-    fn upgrades_into(&self, tree: TechTreeId, unit_type: i32) -> Vec<TechNodeId> {
+    fn upgrades_into(&self, tree: TechTreeId, unit_type: ClassId) -> Vec<TechNodeId> {
         let is_upgrade = |node: &TechNodeId| {
             let event = self.node_data(*node).map_or(0, |data| data.fields.researched_event);
             let Some(row) = self.events.event_by_id(event).filter(|_| event > 0) else { return false };
@@ -215,7 +225,7 @@ impl TechStore {
                 .filter(|e| e.kind() == Some(EETechEffectKind::kTechEffectConvertUnits))
                 .map(|e| e.new_unit_class)
                 .peekable();
-            into.peek().is_some() && into.all(|new| new == unit_type)
+            into.peek().is_some() && into.all(|new| new == Some(unit_type))
         };
         self.node_keys(tree, None).filter_map(|id| self.tree_get(tree, id)).filter(is_upgrade).collect()
     }
@@ -223,8 +233,8 @@ impl TechStore {
 
 #[cfg(not(test))]
 mod live {
-    use super::{class_at, traits_of, wanted, ReplacedUnit};
-    use crate::ids::{ButtonHandle, PlayerHandle, TechnologyId};
+    use super::{traits_of, wanted, ReplacedUnit};
+    use crate::ids::{ButtonHandle, ClassId, PlayerHandle, TechnologyId};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
     use crate::tech_tree_ids::EETechEffectKind;
@@ -234,8 +244,6 @@ mod live {
     /// An effect that names nothing.
     fn effect() -> EeScenarioEvEffect {
         EeScenarioEvEffect {
-            unit_class: -1,
-            new_unit_class: -1,
             unit_set: -1,
             media_index: -1,
             technology: -1,
@@ -249,8 +257,8 @@ mod live {
     }
 
     /// The button that the player's traits give the technology of a unit, unless it has none or has that one.
-    fn show_button(owner: &dyn GameWorld, player: PlayerHandle, unit_type: i32, epoch: i32, world: &mut World) {
-        let Some((p, class)) = world.player_by_handle(player).zip(class_at(world, unit_type)) else { return };
+    fn show_button(owner: &dyn GameWorld, player: PlayerHandle, unit_type: ClassId, epoch: i32, world: &mut World) {
+        let Some((p, class)) = world.player_by_handle(player).zip(world.class(unit_type)) else { return };
         let technology = world.technology_of(Some(p), class);
         let Some(button) = world.shown_button(p, unit_type, epoch) else { return };
         let shown = active_tree(world, player)
@@ -286,8 +294,8 @@ mod live {
     /// The player's units of the old type become units of the new one.
     pub(crate) fn convert_units(owner: &dyn GameWorld, player: PlayerHandle, units: ReplacedUnit, world: &mut World) {
         let e = EeScenarioEvEffect {
-            unit_class: units.old,
-            new_unit_class: units.new,
+            unit_class: Some(units.old),
+            new_unit_class: Some(units.new),
             kind: EETechEffectKind::kTechEffectConvertUnits as i32,
             ..effect()
         };
@@ -302,7 +310,7 @@ mod live {
         let (index, wanted) = (p.raw_id(), wanted(&mods, p, world.given_to(p)));
         for made in wanted {
             let r = made;
-            if class_at(world, r.old).is_none() || class_at(world, r.new).is_none() {
+            if world.class(r.old).is_none() || world.class(r.new).is_none() {
                 continue;
             }
             if let Some(p) = world.player_by_handle_mut(player) {
@@ -310,7 +318,7 @@ mod live {
             }
             let has = replace(owner, player, made, world);
             let why = if has { "" } else { " (no technology of the player makes it)" };
-            let line = format!("mods: player {index} has unit {} in place of unit {}{why}\n", r.new, r.old);
+            let line = format!("mods: player {index} has unit {} in place of unit {}{why}\n", r.new.raw(), r.old.raw());
             ee_base::error::debug_out(line.as_bytes());
             if convert {
                 convert_units(owner, player, r, world);
@@ -333,7 +341,7 @@ mod live {
     pub(crate) fn show_epoch(owner: &dyn GameWorld, player: PlayerHandle, epoch: i32, world: &mut World) {
         let mods = world.data.civilizations.clone();
         let Some(p) = world.player_by_handle(player) else { return };
-        let mut units: Vec<i32> = Vec::new();
+        let mut units: Vec<ClassId> = Vec::new();
         for look in traits_of(&mods, p, world.given_to(p)).into_iter().flat_map(|t| &t.looks) {
             if !units.contains(&look.unit) {
                 units.push(look.unit);

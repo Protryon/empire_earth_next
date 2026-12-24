@@ -12,7 +12,7 @@ use ee_data::known;
 struct World {
     units: Vec<EeUnitsPlayerUnit>,
     order: Vec<u64>,
-    nodes: Vec<(i32, i32, i64)>,
+    nodes: Vec<(i32, i32, i32)>,
     heroes: Vec<ClassId>,
     citizens: Vec<ClassId>,
     state: crate::units::player::PlayState,
@@ -149,7 +149,7 @@ impl PlayerHost for World {
     }
     fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
         let n = self.nodes[TechNodeId::tag(node) as usize - 1];
-        Node::for_test(EETechKind::from_id(n.1 as u32), n.2)
+        Node::for_test(EETechKind::from_id(n.1 as u32), ClassId::from_record(n.2))
     }
     fn citizen_contains(&mut self, unit_type: ClassId) -> bool {
         self.citizens.contains(&unit_type)
@@ -1198,7 +1198,7 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     let data = store.new_data();
     let fields = &mut store.data_mut(data).unwrap().fields;
     fields.id = TechnologyId::new(0);
-    fields.unit_class = 5;
+    fields.unit_class = Some(ClassId::new(5));
     store.fields_mut(epoch).data = Some(data);
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
     let (unit, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -1334,7 +1334,7 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
             let record = store.data_mut(data).unwrap();
             record.fields.id = id;
             if id == citizen {
-                record.classes.classes.push(known::unit::B_CAPITOL.raw().into());
+                record.classes.classes.push(known::unit::B_CAPITOL);
             }
             store.fields_mut(node).data = Some(data);
             store.index_database_node(epoch, 0, node);

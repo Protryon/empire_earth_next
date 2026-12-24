@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use ee_base::string_ids;
 use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, SkinnedCombo, SkinnedSlider, SkinnedToggle, SpriteButton, UiRenderer};
 use ee_mods::manifest::{self, Mod, ModOption, OptionKind};
@@ -15,17 +16,6 @@ use super::{SettingsScreen, Skins};
 use crate::iced_ui::theme::{self, DESIGN};
 use crate::iced_ui::toolkit_text::{Align, ControlFont, TextLayout, ToggleBox};
 use crate::mods::Choice;
-
-/// The page's texts (`data/lang`).
-const IDS_MODS: u16 = 33187;
-const IDS_RESTART: u16 = 33188;
-const IDS_USE: u16 = 33189;
-const IDS_SIMULATION: u16 = 33190;
-const IDS_COSMETIC: u16 = 33191;
-const IDS_NO_SETTINGS: u16 = 33192;
-const IDS_NOT_SAVED: u16 = 33193;
-const IDS_AT_NEXT_START: u16 = 33194;
-const IDS_NOT_RUNNING: u16 = 33195;
 
 /// The controls whose fonts the page writes in: the screen's titles, headings, labels, check boxes, combo boxes and
 /// numbers.
@@ -266,17 +256,17 @@ impl ModsPage {
     }
 }
 
-fn string(id: u16) -> &'static str {
-    strings::resource_string(id).unwrap_or_default()
+fn string(id: u32) -> &'static str {
+    strings::resource_string(id as u16).unwrap_or_default()
 }
 
 /// The tab's label, and the button's that starts the game again.
 pub(super) fn tab_label() -> &'static str {
-    string(IDS_MODS)
+    string(string_ids::IDS_MODS)
 }
 
 pub(super) fn restart_label() -> &'static str {
-    string(IDS_RESTART)
+    string(string_ids::IDS_MODS_RESTART)
 }
 
 /// The rows the wheel turns the list by.
@@ -380,7 +370,7 @@ impl SettingsScreen {
         let page = &self.mods;
         let problems = page.problems();
         let mut paint = Painter { screen: self, layers, tk: self.text_layout(size), size };
-        paint.label(string(IDS_MODS), FONT_TITLE, Align::Center, TITLE, Color::WHITE);
+        paint.label(string(string_ids::IDS_MODS), FONT_TITLE, Align::Center, TITLE, Color::WHITE);
 
         for at in [LIST, DETAILS] {
             let back = container(Space::new()).width(Length::Fill).height(Length::Fill);
@@ -419,13 +409,14 @@ impl SettingsScreen {
             paint.put(arrow("mod_down", &self.assets.controls.scroll_down, Message::MoveDown), MOVE_DOWN);
         }
         paint.label(format!("{} {}", m.name, m.version).trim_end(), FONT_CHECK, Align::Left, NAME, Color::WHITE);
-        let use_it = self.mods_toggle(&paint.tk, skins, "mod_use", string(IDS_USE), m.enabled, USE, size);
+        let use_it =
+            self.mods_toggle(&paint.tk, skins, "mod_use", string(string_ids::IDS_MOD_USE), m.enabled, USE, size);
         paint.put(use_it.on_press(super::Message::Mods(Message::Enable(!m.enabled))), USE);
-        let kind = string(if m.cosmetic { IDS_COSMETIC } else { IDS_SIMULATION });
+        let kind = string(if m.cosmetic { string_ids::IDS_MOD_COSMETIC } else { string_ids::IDS_MOD_SIMULATION });
         paint.label(kind, FONT_LABEL, Align::Right, KIND, OFF);
         paint.lines(&m.description, DESCRIPTION, Color::WHITE);
         if let Some(why) = &problems[page.chosen] {
-            paint.lines(&string(IDS_NOT_RUNNING).replace("%s", why), PROBLEM, PROBLEM_COLOR);
+            paint.lines(&string(string_ids::IDS_MOD_NOT_RUNNING).replace("%s", why), PROBLEM, PROBLEM_COLOR);
         }
 
         let shown = page.shown_options();
@@ -449,13 +440,13 @@ impl SettingsScreen {
         let hovered = page.hovered.and_then(|row| shown.get(page.option_top + row));
         let help = hovered.map(|&at| m.options[at].help.as_str()).filter(|help| !help.is_empty());
         let note = if page.save_failed {
-            string(IDS_NOT_SAVED)
+            string(string_ids::IDS_MODS_NOT_SAVED)
         } else if let Some(help) = help {
             help
         } else if self.state.in_game && page.needs_restart() {
-            string(IDS_AT_NEXT_START)
+            string(string_ids::IDS_MODS_AT_NEXT_START)
         } else if m.options.is_empty() {
-            string(IDS_NO_SETTINGS)
+            string(string_ids::IDS_MOD_NO_SETTINGS)
         } else {
             ""
         };

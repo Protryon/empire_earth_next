@@ -44,9 +44,6 @@ pub use kinds::{
 use layout::*;
 pub use texts::Texts;
 
-/// Synthetic form ID for the lobby dialogs overlay.
-pub const FORM_LOBBY_DIALOGS: u32 = 0xEE00_07D1;
-
 /// Default Empire Earth game port (used as default Direct Connect port and LAN port clash check).
 pub const DEFAULT_GAME_PORT: u16 = 33334;
 /// Default LAN broadcast port (`crate::lobby::prefs::lan_port`: `8585`).

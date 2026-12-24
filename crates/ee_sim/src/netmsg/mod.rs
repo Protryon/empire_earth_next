@@ -5,12 +5,11 @@
 //!
 //! - `schema`: the member kinds and a class's layout;
 //! - `classes`: the game messages' table (written once from the original bodies; now the format);
-//! - `engine`: the engine messages' table (`NEMessage.cpp`; the players' inputs nested in the ticks);
+//! - `engine`: the engine messages: layout, flags, responses, labels (`NEMessage.cpp`; the players' inputs nested in
+//!   the ticks);
 //! - `codec`: plain values in, bytes out, and bytes in, member spans out;
 //! - `units`: `CompressUnits`/`DecompressUnits`;
-//! - `records`: the message types without a C++ class of their own (`EEMRecord`): layout, flags, labels;
-//! - `ne_records`: the engine messages as one data class (`NEMRecord`): layout, flags, responses, labels; the
-//!   factory's builders by type;
+//! - `records`: the game's message types (`EEMRecord`): layout, flags, responses, labels;
 //! - `execute`: the `Execute` bodies' decisions (the selection id check, the resources);
 //! - `session`: the game's lock-step server and client (`EEServer.cpp`, `EEClient.cpp`, round 6): the connection
 //!   handling, the lobby's slots, the votes, the migration, over one host;
@@ -31,7 +30,6 @@ pub mod decisions;
 pub mod engine;
 pub mod execute;
 pub mod ffi;
-pub mod ne_records;
 pub mod records;
 pub mod schema;
 pub mod session;
@@ -39,35 +37,33 @@ pub mod units;
 
 #[cfg(test)]
 mod tests {
-    use crate::netmsg::classes::{CLASSES, TYPES};
+    use crate::message_ids::GameMessageKind;
+    use crate::netmsg::records::info;
     use crate::netmsg::schema::Kind;
 
     #[test]
     fn the_table_is_whole() {
+        let names: std::collections::BTreeSet<_> = GameMessageKind::ALL.map(|kind| info(kind).class.name).into();
         assert_eq!(
-            CLASSES.len(),
+            names.len(),
             104 - 5 + 2,
             "the original's without the edict votes', and the port's (EEMComputerAI, EEMModCommand)"
         );
         // every class starts with the selection id, and each class but one imports what it exports
-        for c in &CLASSES {
+        for kind in GameMessageKind::ALL {
+            let c = info(kind).class;
             assert_eq!(c.fields[0].name, "mFastSelectionID", "{}", c.name);
             assert_eq!(c.fields[0].kind, Kind::U8);
             if c.name != "EEMChangeFormation" {
                 assert_eq!(c.import_fields, c.fields.len(), "{}", c.name);
             }
         }
-        // the types are distinct and in the game range
-        let mut seen = std::collections::BTreeSet::new();
-        for &(t, _) in &TYPES {
-            assert!((0x41..0xfe).contains(&t));
-            assert!(seen.insert(t));
-        }
     }
 
     #[test]
     fn known_sizes() {
-        let size = |name: &str| CLASSES.iter().find(|c| c.name == name).unwrap().fixed_size();
+        let classes = GameMessageKind::ALL.map(|kind| info(kind).class);
+        let size = |name: &str| classes.iter().find(|c| c.name == name).unwrap().fixed_size();
         // the original ExportSize constants
         assert_eq!(size("EEMAttackUnit"), Some(11));
         assert_eq!(size("EEMBuildWall"), Some(29));

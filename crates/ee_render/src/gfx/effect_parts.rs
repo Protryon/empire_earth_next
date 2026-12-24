@@ -136,12 +136,13 @@ pub fn parts<H: PartsHost>(
         }
         // 0xe042c: queued while the unit is alive and damaged to the threshold, more parts the more damaged; else 9
         (GraphicKind::FIRE, EffectOp::Queue) => {
+            let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
             let count = h.part_count();
             h.base_queue(r.base)?;
             h.parts_snapshot();
             let health = g.unit_hit_points as f32 / h.max_hit_points() as f32;
-            if health <= g.param2 && g.unit_hit_points > 0 {
-                let damage = 1.0 - health / g.param2;
+            if health <= health_limit && g.unit_hit_points > 0 {
+                let damage = 1.0 - health / health_limit;
                 let shown = um::lrintf(count as f32 * damage);
                 let last = count as i32 - 1;
                 r.own.last_part = if shown < last { shown } else { last };
@@ -192,12 +193,13 @@ pub fn parts<H: PartsHost>(
         }
         // 0xe076f: follows the unit and animates every part while it is alive and damaged enough; else 7
         (GraphicKind::FIRE, EffectOp::Step) => {
+            let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
             let location = h.unit_point();
             let count = h.part_count();
             if r.base.position != location {
                 h.set_position(r.base, location);
             }
-            if g.unit_hit_points as f32 / h.max_hit_points() as f32 <= g.param2 && g.unit_hit_points > 0 {
+            if g.unit_hit_points as f32 / h.max_hit_points() as f32 <= health_limit && g.unit_hit_points > 0 {
                 for i in 0..count {
                     fire_part(r, i, g, h);
                 }
@@ -335,9 +337,10 @@ fn blast<H: PartsHost>(
         // 0xe6d9b: ages and moves along the direction, slowing to a stop at parameter 2's age, drifting with the wind
         // and rising; 7 once its duration is over
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: speed, param2: stop_age, .. } = g;
             let wind = h.wind();
             let elapsed = g.tick_seconds * 1000.0;
-            let mut step = g.param1 * g.tick_seconds;
+            let mut step = speed * g.tick_seconds;
             let age = {
                 r.own.age += elapsed;
                 r.own.age
@@ -345,7 +348,7 @@ fn blast<H: PartsHost>(
             if !(age <= g.duration as f32) {
                 return Err(Stop::Ended);
             }
-            let mut fade = 1.0 - age / g.param2;
+            let mut fade = 1.0 - age / stop_age;
             if fade < 0.0 {
                 fade = 0.0;
             }
@@ -406,9 +409,9 @@ pub(crate) fn plume<H: PartsHost>(
                 tick_time: g.tick_time,
                 wind: h.wind(),
                 duration: g.duration,
-                int_param1: g.int_param1,
-                param3: g.param3,
-                flag1: g.flag1,
+                glide_time: g.int_param1,
+                rise: g.param3,
+                still: g.flag1,
             };
             let mut moved = false;
             let res = plume_step(r, &tick, &mut moved);
@@ -541,6 +544,7 @@ fn draw_exhaust(
 /// The muzzle smoke: a growing, fading puff, then up to two smaller turned puffs back along the direction once their
 /// delays (time 1, twice time 1) have passed (0xe6b44).
 fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { time1: puff_delay, param3: fading, alpha: puff_distance, .. } = g;
     let s = *r.own;
     let white = EeGfxColor::WHITE;
     let mut p = s.draw_position;
@@ -548,10 +552,10 @@ fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut Dr
     let size = (g.size - g.start_size) * age + g.start_size;
     let size2 = size * 0.7;
     let size3 = size * 0.55;
-    let delay = s.draw_age - g.time1 as f32;
-    let delay2 = s.draw_age - g.time1 as f32 * 2.0;
-    let alpha = 1.0 - (g.param3 * age + (1.0 - g.param3));
-    let offset = -g.alpha;
+    let delay = s.draw_age - puff_delay as f32;
+    let delay2 = s.draw_age - puff_delay as f32 * 2.0;
+    let alpha = 1.0 - (fading * age + (1.0 - fading));
+    let offset = -puff_distance;
     let reference = g.alpha_reference();
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {

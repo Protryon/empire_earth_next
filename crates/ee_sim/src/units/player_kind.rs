@@ -95,7 +95,7 @@ pub fn pay(
     super::player::PlayerEdit::run(
         owner,
         player,
-        |edit| cp::pay_in(edit.world, player, tech, unit_type.raw().into(), fraction),
+        |edit| cp::pay_in(edit.world, player, tech, Some(unit_type), fraction),
         sim_world,
     );
 }
@@ -224,7 +224,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
 pub fn can_produce(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    tech_cls_cnt: (Option<TechnologyId>, i32, i32),
+    tech_cls_cnt: (Option<TechnologyId>, Option<ClassId>, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
@@ -243,7 +243,7 @@ pub fn can_produce(
 pub(super) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    order: (Option<TechnologyId>, i32, i32),
+    order: (Option<TechnologyId>, Option<ClassId>, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
