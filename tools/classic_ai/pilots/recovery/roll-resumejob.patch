@@ -1,0 +1,38 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -52,5 +52,10 @@
+         mi.retreat[id] = time
+     end
+-    ai.move(ids, x, y, {forced = true})
++    local moved = ai.move(ids, x, y, {forced = true})
++    if moved == "ok" and source == "militia" and memory.cp and memory.cp.era >= ERA.copper
++        and not memory.t.deathmatch then
++        rm.withdrawn = rm.withdrawn or {}
++        for _, id in ipairs(ids) do rm.withdrawn[id] = time end
++    end
+     -- Keep the withdrawal reason next to the move receipt in the game log.
+     if notice then print(notice) end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -860,4 +860,10 @@
+ local function rebalance(view, memory, records)
+     local rm = R.state(memory)
++    local withdrawn = rm.withdrawn
++    if withdrawn then
++        for _, id in ipairs(ai.keys(withdrawn)) do
++            if not records[id] or view.time - withdrawn[id] >= 120000 then withdrawn[id] = nil end
++        end
++    end
+     for id, u in pairs(records) do
+         if u.action == "build" and u.target ~= nil then
+@@ -886,4 +892,10 @@
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then
++                break
++            end
++            -- Give an active gatherer a chance to make a delivery after a militia retreat.
++            if withdrawn and withdrawn[id] and u.action == "gather" and not u.waiting then
++                print(string.format("classic_lua return.job worker=%d resource=%s since=%d have=%d want=%d",
++                    id, r, view.time - withdrawn[id], #rm.lists[r], rm.wanted[r]))
+                 break
+             end

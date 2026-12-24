@@ -1,0 +1,4 @@
+study,base,policy,pairs,maps,lead_mean,lead_median,outside,deaths,pre,copper_thin,copper_rich,later_thin,later_rich,rich,rich_cash,rich_2,rich_4,rich_4plots,rich_16plots,deposit_net_advantage,military_exchange,workers,army,deposited,enemy_deposited,both,mixed,neither
+combine,home,fed,32,8,5098.7188,5978.625,-56,-221,0,0,1,-56,-166,-165,-167,-180,-111,-177,-124,163159,-12990,217,295,82459,-64790,-152,-63,-6
+combine,home,mendguard,32,8,5152.9062,4099.875,6,96,0,-136,-62,142,152,90,93,65,126,117,67,164893,-20795,145,288,76751,-86937,0,89,7
+combine,home,nearhand,32,8,4424.8438,1889.125,24,47,0,-134,-62,158,85,23,26,19,75,85,42,141595,-3650,185,383,49763,-72707,-72,59,60

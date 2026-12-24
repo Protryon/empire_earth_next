@@ -646,9 +646,11 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
         let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
         player.rts.mSlot = 9;
         // An uninstalled class keeps this focused on the real order's
-        // fallback and writeback, without requiring terrain for creation.
+        // fallback and writeback: nothing is created.
         player.fields.mHackUnitClass = 73;
     });
+    // The order is refused when its place is outside the map.
+    install_order_terrain(&session.store);
     let mut cursor = Cursor::default();
     cursor.selection[1] = 7;
     let mut hack = Message {

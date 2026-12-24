@@ -1,0 +1,6 @@
+seed,seat,offset,base,policy,ticks,events,action,wood_before,first_ms,paid_ms,delay_ms,old_wood,new_wood,saved_ms,resumed_ticks
+1643,2,0,mining,paymine,10544,59620,build,115,4473305,4525631,52326,15,101,4474616,5293
+1645,1,1,mining,paymine,10544,73276,train,164,4365062,4395842,30780,64,112,4366031,5420
+1645,1,1,dual,payboth,10544,73276,train,164,4365062,4395842,30780,64,112,4366031,5420
+1641,1,0,mining,paymine,10544,75818,,,,,,,,,
+1641,1,0,dual,payboth,10544,73495,,,,,,,,,
