@@ -11,6 +11,8 @@ use crate::scenario::host::*;
 use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 #[cfg(not(test))]
 use crate::tech_tree_ids::EETechKind;
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -210,7 +212,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
     };
     if f.mOwner != 0
         || c.mIsComplex != 0
-        || c.mDomains != 0
+        || c.mDomains != Domains::NONE
         || c.mTileSize != 1
         || c.mFamily != RESOURCE_FAMILY
         || c.mIsTree
@@ -247,7 +249,7 @@ fn exact_amount(f: &EeScenarioObjectFields) -> bool {
 #[cfg(not(test))]
 fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
     use crate::ids::SavedUnitId;
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    use crate::unit_ids::EEUnitCategory::kUnitCategoryLand;
     let Some(id) = members.first().and_then(|&raw| SavedUnitId::new(raw).player()) else { return false };
     let Some(player) = world.player(id) else { return false };
     let mut count = 0u32;
@@ -268,7 +270,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
         let Some(class) = unit.unit.mUnitClass.and_then(|key| world.class(key)) else { return false };
         let c = &class.fields;
         if c.mCategory != kUnitCategoryLand as u32
-            || c.mDomains != kMovementLand as u8
+            || c.mDomains != Domains::LAND
             || c.mIsComplex != 1
             || c.mTileSize != 1
             || class.id().index() != c.mUnitType as usize
@@ -293,11 +295,7 @@ pub(super) fn installed_creation(
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
     sim_world: &crate::World,
 ) -> bool {
-    use crate::unit_ids::{
-        EEUnitCategory as Category,
-        EEUnitFamily::kUnitFamilyAmbient,
-        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea, kMovementSpace},
-    };
+    use crate::unit_ids::{EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient};
 
     let f = &object.mFields;
     if f.mParent != 0 || !crate::units::rec::standalone_orders(world) {
@@ -341,8 +339,8 @@ pub(super) fn installed_creation(
     // the building initializer, while the land classes use base placement.
     let marker = c.mCategory == Category::kUnitCategoryBuilding as u32
         && c.mFamily == kUnitFamilyAmbient as u32
-        && c.mDomains == 0;
-    let land = c.mDomains == kMovementLand as u8
+        && c.mDomains == Domains::NONE;
+    let land = c.mDomains == Domains::LAND
         && [
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
@@ -373,13 +371,13 @@ pub(super) fn installed_creation(
     }
     // Surface ships use the existing water-plane constructor. Submarines
     // need a separate seabed search and naval buildings need a footprint.
-    let ship = c.mDomains == kMovementSea as u8
+    let ship = c.mDomains == Domains::SEA
         && (c.mCategory == Category::kUnitCategoryNaval as u32
             || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
     // Earth maps assign planet 1. On space maps the aircraft initializer
     // also needs the continent grid for the destination.
     let plane = c.mCategory == Category::kUnitCategoryAirplane as u32;
-    let air = c.mDomains == kMovementAir as u8
+    let air = c.mDomains == Domains::AIR
         && (plane
             || c.mCategory == Category::kUnitCategoryHelicopter as u32
             || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
@@ -397,7 +395,7 @@ pub(super) fn installed_creation(
     // Spacecraft use the base tile constructor even on a space map. Only
     // the planet fighter runs the landable initializer and charges ATC.
     let fighter = c.mCategory == Category::kUnitCategoryPlanetSpaceship as u32;
-    let space = c.mDomains == kMovementSpace as u8
+    let space = c.mDomains == Domains::SPACE
         && (fighter
             || c.mCategory == Category::kUnitCategorySpaceship as u32
             || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
@@ -457,7 +455,6 @@ fn installed_building(
 ) -> bool {
     use crate::unit_ids::{
         EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers},
-        EEUnitMovementFlag::kMovementLand,
         EEUnitTypeID::*,
     };
     const TEMPLE_OF_ZEUS: u32 = ee_data::known::unit::W_TEMPLE_OF_ZEUS as u32;
@@ -494,7 +491,7 @@ fn installed_building(
     if c.mTileSize != size
         || c.mFamily != family as u32
         || c.mIsTower != tower
-        || c.mDomains != if tower { kMovementLand as u8 } else { 0 }
+        || c.mDomains != if tower { Domains::LAND } else { Domains::NONE }
         || !c.mIsLandBuildingClass
         || !c.mBlocksTile
         || c.mIsWall
@@ -631,7 +628,6 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
     use crate::unit_ids::{
         EEUnitCategory as Category,
         EEUnitFamily::{kUnitFamilyAmbient, kUnitFamilyBuilding},
-        EEUnitMovementFlag::{kMovementLand, kMovementSea},
     };
     if !crate::units::rec::standalone_orders(world) {
         return false;
@@ -677,12 +673,12 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // initializer. They can share a tile while the old ID awaits flush.
         let flare = c.mCategory == Category::kUnitCategoryBuilding as u32
             && c.mFamily == kUnitFamilyAmbient as u32
-            && c.mDomains == 0
+            && c.mDomains == Domains::NONE
             && c.mIsDecoration
             && !c.mBlocksTile;
         // Citizens, priests and military heroes use the same single-tile
         // land copy. The recipient must still keep the source class below.
-        let land = c.mDomains == kMovementLand as u8
+        let land = c.mDomains == Domains::LAND
             && [
                 Category::kUnitCategoryLand,
                 Category::kUnitCategoryLandCitizen,
@@ -693,7 +689,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             .any(|category| *category as u32 == c.mCategory);
         // Surface ships occupy their own tile and copy their water-plane
         // pose. Submerged vessels need a separate seabed search.
-        let ship = c.mDomains == kMovementSea as u8
+        let ship = c.mDomains == Domains::SEA
             && (c.mCategory == Category::kUnitCategoryNaval as u32
                 || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
         // A completed building is rebuilt on the same footprint before the
@@ -701,7 +697,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // than an empty replacement queue and a matching class.
         let building = c.mCategory == Category::kUnitCategoryBuilding as u32
             && c.mFamily == kUnitFamilyBuilding as u32
-            && c.mDomains == 0
+            && c.mDomains == Domains::NONE
             && c.mTileSize == 2
             && c.mIsLandBuildingClass
             && c.mBlocksTile

@@ -13,6 +13,7 @@ use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::unit_ids::Domains;
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -194,8 +195,6 @@ const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 pub(crate) const RESOURCE_WOOD: i64 = 3;
 const TERRAIN_DEEP_WATER: i64 = 1;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
 const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
 const ACTION_IDLE: u32 = 5000;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
@@ -255,7 +254,7 @@ pub(crate) struct Mover {
     pub collision_radius: f32,
     pub command_type: u32,
     pub velocity: f32,
-    pub domains: u8,
+    pub domains: Domains,
     pub category: u64,
     pub air_traffic_type: i64,
 }
@@ -292,7 +291,7 @@ pub(crate) fn sea_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<Gr
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
-    if u.domains & MOVEMENT_SEA == 0 || !u.collidable {
+    if !u.domains.has(Domains::SEA) || !u.collidable {
         return false;
     }
     (u.active_group.is_none()
@@ -306,7 +305,7 @@ pub(crate) fn land_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<G
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
-    u.domains & MOVEMENT_SPACE != 0 && u.collidable && (u.active_group.is_none() || u.active_group != walker_group)
+    u.domains.has(Domains::SPACE) && u.collidable && (u.active_group.is_none() || u.active_group != walker_group)
 }
 
 // ---- the reads
@@ -506,7 +505,7 @@ fn mover(world: &crate::World, u: &UnitView<'_>) -> Mover {
         collision_radius: complex.mCollisionRadius,
         command_type: u.command_type(),
         velocity: complex.mVelocity,
-        domains: f.map_or(0, |f| f.mDomains),
+        domains: f.map_or(Domains::NONE, |f| f.mDomains),
         category: c.map_or(0, |c| c.category()),
         air_traffic_type: f.map_or(0, |f| f.mAirTrafficType as i64),
     }
@@ -743,7 +742,7 @@ impl ModView for SearchView<'_> {
         let world = self.world;
         self.walker(walker)
             .and_then(|w| w.class_in(world))
-            .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
+            .is_some_and(|c| c.unit_class().fields.mDomains.has(Domains::SEA))
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {

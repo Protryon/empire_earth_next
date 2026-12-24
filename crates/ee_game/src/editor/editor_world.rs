@@ -10,9 +10,9 @@
 
 use crate::editor::editor_unit::*;
 use ee_sim::ids::ClassId;
+use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitAIKind::kAIKindHero;
 use ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandMilitaryHero;
-use ee_sim::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea, kMovementSpace};
 
 /// The editor can be constructed without a live world. Never retain a manager
 /// across a callback that may replace it.
@@ -53,15 +53,15 @@ pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<Cla
     // a flying building is an aircraft, and a class with no domain is a resource
     let palette = if c.mAIKind == kAIKindHero as u32 || c.mCategory == kUnitCategoryLandMilitaryHero as u32 {
         UnitPalette::Heroes
-    } else if c.mDomains & kMovementAir as u8 != 0 {
+    } else if c.mDomains.has(Domains::AIR) {
         UnitPalette::Air
     } else if c.mIsLandBuildingClass {
         UnitPalette::Structures
-    } else if c.mDomains & kMovementLand as u8 != 0 {
+    } else if c.mDomains.has(Domains::LAND) {
         UnitPalette::Land
-    } else if c.mDomains & kMovementSea as u8 != 0 {
+    } else if c.mDomains.has(Domains::SEA) {
         UnitPalette::Naval
-    } else if c.mDomains & kMovementSpace as u8 != 0 {
+    } else if c.mDomains.has(Domains::SPACE) {
         UnitPalette::Air
     } else {
         UnitPalette::Resources
@@ -236,14 +236,14 @@ mod tests {
         let mut hero = ee_sim::world::UnitClass::new();
         hero.fields.mUnitType = 77;
         hero.fields.mAIKind = kAIKindHero as u32;
-        hero.fields.mDomains = kMovementLand as u8;
+        hero.fields.mDomains = Domains::LAND;
         let mut ship = ee_sim::world::UnitClass::new();
         ship.fields.mUnitType = 5;
         ship.fields.mIsScenarioSelectable = true;
         ship.fields.mIsGaiaPlaceable = true;
         ship.fields.mIsPlayerPlaceable = true;
         ship.fields.mCategory = kUnitCategoryLandMilitaryHero as u32;
-        ship.fields.mDomains = kMovementAir as u8 | kMovementSea as u8 | kMovementSpace as u8;
+        ship.fields.mDomains = Domains::AIR | Domains::SEA | Domains::SPACE;
         ship.fields.mIsLandBuildingClass = true;
         world.unit_classes_mut().insert(ClassId::new(0), hero);
         world.unit_classes_mut().insert(ClassId::new(2), ship);
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_class_goes_to_the_first_palette_that_takes_it() {
-        let palette = |hero: bool, domains: u8, building: bool| {
+        let palette = |hero: bool, domains: Domains, building: bool| {
             let mut world = ee_sim::World::new();
             let mut class = ee_sim::world::UnitClass::new();
             class.fields.mAIKind = if hero { kAIKindHero as u32 } else { 0 };
@@ -276,12 +276,12 @@ mod tests {
             world.unit_classes_mut().insert(ClassId::new(0), class);
             class_filters(&world, ClassId::new(0)).unwrap().palette
         };
-        assert_eq!(palette(true, kMovementAir as u8, false), UnitPalette::Heroes);
-        assert_eq!(palette(false, kMovementAir as u8, true), UnitPalette::Air);
-        assert_eq!(palette(false, kMovementLand as u8, true), UnitPalette::Structures);
-        assert_eq!(palette(false, kMovementLand as u8 | kMovementSea as u8, false), UnitPalette::Land);
-        assert_eq!(palette(false, kMovementSea as u8, false), UnitPalette::Naval);
-        assert_eq!(palette(false, kMovementSpace as u8, false), UnitPalette::Air);
-        assert_eq!(palette(false, 0, false), UnitPalette::Resources);
+        assert_eq!(palette(true, Domains::AIR, false), UnitPalette::Heroes);
+        assert_eq!(palette(false, Domains::AIR, true), UnitPalette::Air);
+        assert_eq!(palette(false, Domains::LAND, true), UnitPalette::Structures);
+        assert_eq!(palette(false, Domains::LAND | Domains::SEA, false), UnitPalette::Land);
+        assert_eq!(palette(false, Domains::SEA, false), UnitPalette::Naval);
+        assert_eq!(palette(false, Domains::SPACE, false), UnitPalette::Air);
+        assert_eq!(palette(false, Domains::NONE, false), UnitPalette::Resources);
     }
 }

@@ -7,10 +7,7 @@ use super::{Row, UnitArchive};
 use crate::{
     ids::{SavedUnitId, TilePos},
     units::{
-        kinds::{
-            class_kinds_of, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_MISSILE,
-            EE_CLASS_KIND_PROJECTILE,
-        },
+        kinds::{class_kinds_of, ClassKinds},
         placement::link_in,
     },
     world::{
@@ -35,8 +32,8 @@ struct Node {
     region_width: u16,
 }
 
-fn building(kinds: u64) -> bool {
-    kinds & (EE_CLASS_KIND_BUILDING | EE_CLASS_KIND_FORTRESS) != 0
+fn building(kinds: crate::units::kinds::ClassKinds) -> bool {
+    kinds.is(ClassKinds::BUILDING | ClassKinds::FORTRESS)
 }
 
 // Mirror EeCombatUnitRegions::footprint (signed division for
@@ -219,7 +216,7 @@ impl Placement {
             }
             last_x = x;
             let class = row.binding.class.as_ref();
-            let kinds = class.map_or(0, |c| class_kinds_of(c.category));
+            let kinds = class.map_or(ClassKinds::NONE, |c| class_kinds_of(c.category));
             if region_width != 1 && (!tiled || self.region_size == 0 || !building(kinds)) {
                 return Err("unexpected combat region footprint");
             }
@@ -232,7 +229,7 @@ impl Placement {
 
             let size = self.region_size;
             if size == 0
-                || kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) != 0
+                || kinds.is(ClassKinds::MISSILE | ClassKinds::PROJECTILE)
                 || (!building(kinds)
                     && class.is_some_and(|c| {
                         [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.kind as i32))

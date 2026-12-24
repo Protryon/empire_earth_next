@@ -14,6 +14,7 @@
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
+use crate::unit_ids::Domains;
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 #[cfg(test)]
@@ -411,7 +412,7 @@ pub(crate) struct Recoil {
 
 impl Recoil {
     pub(crate) fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
-        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+        if !world.class(victim.unit.mUnitClass?)?.fields.mDomains.has(Domains::SPACE) {
             return None;
         }
         let key = victim.unit.mComplexUnit?;
@@ -850,7 +851,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mDomains = 8;
+        class.fields.mDomains = Domains::SPACE;
         world.unit_classes_mut().insert(id, class);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 1.;
@@ -1010,11 +1011,11 @@ mod tests {
             let unit = world.units_mut().get_mut(complex).unwrap();
             assert_eq!(unit.complex.mRoll, 0.2);
             unit.complex.mRoll = 0.0;
-            world.class_mut(id).unwrap().fields.mDomains = 2;
+            world.class_mut(id).unwrap().fields.mDomains = Domains::LAND;
         });
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.update(|world| {
-            world.class_mut(id).unwrap().fields.mDomains = 8;
+            world.class_mut(id).unwrap().fields.mDomains = Domains::SPACE;
             world.units_mut().get_mut(complex).unwrap().unit.mHitPoints = 0;
         });
         owner.update(|sim_world| notify_damage(owner, victim, sim_world));

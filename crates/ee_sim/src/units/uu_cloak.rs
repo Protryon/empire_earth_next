@@ -7,10 +7,10 @@
 pub use super::cu_misc::remove_cloak_effect;
 use crate::astar::cm_query::PathRegion;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::Domains;
 
 const TERRAIN_SPACE: i64 = 12;
 const ACTION_UNIT_ROTTING: i64 = 6002;
-const MOVEMENT_AIR: i64 = 1;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
@@ -361,7 +361,7 @@ pub fn update_land_continents(world: &mut crate::World) {
         let Some(class) = units.get(complex).and_then(|cx| cx.unit.mUnitClass).and_then(|id| world.class(id)) else {
             continue;
         };
-        if i64::from(class.fields.mDomains) & MOVEMENT_AIR != 0
+        if class.fields.mDomains.has(Domains::AIR)
             || matches!(
                 i64::from(class.fields.mUnitType),
                 UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
@@ -478,7 +478,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut air = UnitClass::new();
-        air.fields.mDomains = MOVEMENT_AIR as u8;
+        air.fields.mDomains = Domains::AIR;
         world.unit_classes_mut().insert(class, air);
         let mut make = |air: bool| {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);

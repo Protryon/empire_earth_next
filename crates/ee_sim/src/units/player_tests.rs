@@ -239,7 +239,7 @@ fn a_single_resource_needs_the_required_statistic() {
     r.caps([0, 0, 50, 0, 0, 0, 0]);
     // food covers its 40, but the statistic is 0 < 3
     assert!(!r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
-    r.stats.set(0x18, 3, 1, 0);
+    r.stats.set(0x18, 3, 1, crate::units::player_stats::Recording::On);
     assert!(r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
     // CanAfford: all resources (wood 40 > 0) fail, the single one holds
     assert!(r.p(|p| p.can_afford(tree_node(1), 0, 1)));
@@ -257,7 +257,7 @@ fn pay_takes_the_single_resource_and_lowers_the_statistic() {
     n.5 = 3;
     let mut r = Run::new(World { nodes: vec![n], scale: 1, ..Default::default() });
     r.caps([0, 0, 50, 0, 0, 0, 0]);
-    r.stats.set(0x18, 3, 1, 0);
+    r.stats.set(0x18, 3, 1, crate::units::player_stats::Recording::On);
     r.p(|p| p.pay(tree_node(1), 0, 0.5, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 30);
     assert!(r.w.log.contains(&"lower 24 3".to_string()));
@@ -599,7 +599,7 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mTechnologies = Some(tree);
     pl.saved.mResourceCaps[2] = 35;
-    pl.stats_store.set(3, 7, 0, 0);
+    pl.stats_store.set(3, 7, 0, crate::units::player_stats::Recording::On);
     let player = world.register_unplaced_player(pl);
     use std::panic::Location;
     use std::sync::atomic::{AtomicUsize, Ordering};

@@ -582,3 +582,18 @@ when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays 
 - The epoch's background media went with its number: the form looked the picture up and nobody drew it. So did the
   message for it (0x403) that a scenario's effect and a change of player posted. The recorded traces of the form still ask
   the test host for all of it; the recorded message 0x403 joins those that nothing posts.
+
+## Twenty-first round: units and the computer player's economy
+
+December 24, on `rust-units-consts-2`.
+
+| Was | Now |
+| --- | --- |
+| What a load order asks of a unit's class, as three numbered questions | `LoadTraits`, read at once |
+| Why the statistics do not record, as a number | `Recording` |
+| The effect of an order's marker, as a number | `CommandMarker`. Its `effect()` is the one place with the effect's number |
+| A class's kinds as bits of a `u64`, in a table of 256 | `ClassKinds`, a set, from `class_kinds_of(category)` |
+| Where a class moves (`mDomains`) as bits, copied as constants in 30 files | `Domains`, a set: `AIR`, `LAND`, `SEA`, `SPACE` |
+
+- The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.
+- `Domains::from_bits` is only for recordings and for the record queries, which answer every field as an `i64` (`Query::Class(ClassField::Domains)`). `the_domains_keep_their_numbers` pins the four bits.

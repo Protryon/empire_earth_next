@@ -15,6 +15,7 @@
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -1753,7 +1754,7 @@ impl PlayerMutation for RestoreRoster {
                     u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
-                    c.map_or(0, |c| c.domains()),
+                    c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )

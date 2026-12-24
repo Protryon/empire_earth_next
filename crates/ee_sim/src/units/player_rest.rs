@@ -1029,7 +1029,7 @@ mod clearance {
         world.unit_classes_mut().insert(ClassId::new(1), building_class);
         let mut mobile_class = UnitClass::new();
         mobile_class.fields.mCategory = 6;
-        mobile_class.fields.mDomains = 1;
+        mobile_class.fields.mDomains = crate::unit_ids::Domains::AIR;
         world.unit_classes_mut().insert(ClassId::new(2), mobile_class);
         let mut building = Box::new(Unit::new(true));
         building.unit.mUnitClass = Some(ClassId::new(1));

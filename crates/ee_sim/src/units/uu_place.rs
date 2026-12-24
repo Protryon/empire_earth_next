@@ -6,7 +6,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
-use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
+use crate::unit_ids::Domains;
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
     StandingCheck, UuClassView, UuView,
@@ -490,9 +490,9 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     }
                     let other = h.record(Some(u));
                     let oc = other.class();
-                    let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
+                    let domain = if facing_only { Domains::SEA } else { Domains::SPACE };
                     blocked = (other.hit_points() > 0
-                        && oc.domains() & domain != 0
+                        && oc.domains().has(domain)
                         && !oc.is_decoration()
                         && oc.family() != FAMILY_FISH)
                         || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));

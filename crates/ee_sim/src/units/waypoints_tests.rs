@@ -747,7 +747,7 @@ fn fleet_edge_escape_only_publishes_a_connected_route() {
     assert_eq!(edge_route([1, 58], [14, 50], 1, |[x, _]| x != 4), None);
 }
 
-fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, UnitHandle, [f32; 3]) {
+fn fleet_berth_fixture(domain: Domains, terrain: i32) -> (crate::World, UnitHandle, [f32; 3]) {
     use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
@@ -791,9 +791,8 @@ fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, UnitHandle, [
 #[test]
 fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
     use crate::astar::path_splice::EePathPoint;
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
     use crate::units::location::EeUnitsLocationGoal;
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
         let ship = world.units_mut().get_by_handle_mut(handle).unwrap();
         ship.rts.mPlayer = crate::ids::PlayerId::new(1);
@@ -857,8 +856,7 @@ fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
 
 #[test]
 fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, goal) = fleet_berth_fixture(domain, terrain);
         // Physics accepted (3.5, 6.5) just after the bow crossed into tile 4.
         // The assigned berth is one tile ahead, still over 1.5 units away.
@@ -891,9 +889,8 @@ fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() 
 
 #[test]
 fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
     use crate::units::location::EeUnitsLocationGoal;
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
         let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
         unit.rts.mPlayer = crate::ids::PlayerId::new(1);
@@ -935,9 +932,8 @@ fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
 
 #[test]
 fn long_fallback_continues_only_after_arrival_and_only_to_a_reachable_berth() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
     use crate::units::location::EeUnitsLocationGoal;
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
         let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
         unit.rts.mTileY = 6;
@@ -958,8 +954,7 @@ fn long_fallback_continues_only_after_arrival_and_only_to_a_reachable_berth() {
 
 #[test]
 fn stranded_fleet_uses_a_free_lane_once_and_keeps_its_berth() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, location) = fleet_berth_fixture(domain, terrain);
         let mut peer = Box::new(crate::world::Unit::new(true));
         peer.complex.mIsCollidable = 1;
@@ -979,8 +974,7 @@ fn stranded_fleet_uses_a_free_lane_once_and_keeps_its_berth() {
 
 #[test]
 fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+    for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
         let (mut world, handle, location) = fleet_berth_fixture(domain, terrain);
         world.map_mut().unwrap().tile_mut(4, 5).unwrap().set_terrain_type(0);
         assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
@@ -1015,7 +1009,7 @@ fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
         path.add([3.5, 7.5, 0.], [3.5, 4.5, 0.]);
         path.add([3.5, 8.5, 0.], [3.5, 4.5, 0.]);
         let can_skip = |w: &crate::World| near_fleet_waypoint(w, handle, w.units().get_by_handle(handle).unwrap(), 2.);
-        assert_eq!(can_skip(&world), domain == EE_MOVEMENT_SPACE);
+        assert_eq!(can_skip(&world), domain == Domains::SPACE);
         assert!(near_fleet_waypoint(&world, handle, world.units().get_by_handle(handle).unwrap(), 1.5));
         world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(0);
         assert!(!can_skip(&world));

@@ -10,6 +10,7 @@
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
 use crate::ids::PlayerHandle;
+use crate::units::ag::CommandMarker;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
@@ -37,11 +38,6 @@ const ACTION_IDLE: i64 = 5000;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
-
-/// The command markers of `EESendGroupCommand` the rally point shows: a move, an attack, a target.
-const COMMAND_MOVE: i32 = 0xb8;
-const COMMAND_ATTACK: i32 = 0xb9;
-const COMMAND_TARGET: i32 = 0xba;
 
 /// The location goal both bodies make: `new EEUGLocation(GE2DPoint(x, y), true, true, false, 0.0f, false, 0)`.
 fn location_goal(host: &mut impl Host, x: f32, y: f32, sim_world: &mut crate::World) -> Option<GoalHandle> {
@@ -223,7 +219,7 @@ pub fn set_airport_command(
 struct Rally {
     goal: Option<GoalHandle>,
     has_goal: bool,
-    command: i32,
+    command: Option<CommandMarker>,
     target: u32,
     clear: bool,
 }
@@ -241,7 +237,7 @@ fn rally_goal(
     hostile: bool,
     sim_world: &mut crate::World,
 ) -> Option<Rally> {
-    let mut rally = Rally { goal: None, has_goal: false, command: 0, target: EE_UNIT_ID_NONE, clear: false };
+    let mut rally = Rally { goal: None, has_goal: false, command: None, target: EE_UNIT_ID_NONE, clear: false };
     // a resource left that is not a living citizen: fish, a resource off the tiles, or one of the owner's built
     // units (a farm)
     if target.resource_amount > 0
@@ -257,14 +253,14 @@ fn rally_goal(
         let spec = EeGoalSpec::Gather { resource: target.id, dropoff: EE_UNIT_ID_NONE, b1c: true };
         rally.goal = host.goal_new(&spec, sim_world);
         rally.has_goal = true;
-        rally.command = COMMAND_TARGET;
+        rally.command = Some(CommandMarker::Target);
         rally.target = target.id;
         return Some(rally);
     }
     let location = |sim_world: &mut crate::World, host: &mut _, mut rally: Rally| {
         rally.goal = location_goal(host, x, y, sim_world);
         rally.has_goal = true;
-        rally.command = COMMAND_MOVE;
+        rally.command = Some(CommandMarker::Move);
         Some(rally)
     };
     if target.player != building.player {
@@ -276,7 +272,7 @@ fn rally_goal(
             let spec = EeGoalSpec::AttackUnit { attacker: building.id, target: target.id, convert: false, b1c: true };
             rally.goal = host.goal_new(&spec, sim_world);
             rally.has_goal = true;
-            rally.command = COMMAND_ATTACK;
+            rally.command = Some(CommandMarker::Attack);
             rally.target = target.id;
             return Some(rally);
         }
@@ -304,13 +300,13 @@ fn rally_goal(
             rally.goal = host.garrison_rally_load(garrison, sim_world);
             rally.goal.as_ref()?;
             rally.has_goal = true;
-            rally.command = COMMAND_TARGET;
+            rally.command = Some(CommandMarker::Target);
             rally.target = target.id;
             return Some(rally);
         }
     } else if target.id == building.id {
         rally.clear = true;
-        rally.command = COMMAND_TARGET;
+        rally.command = Some(CommandMarker::Target);
         rally.target = target.id;
         return Some(rally);
     } else {
@@ -319,7 +315,7 @@ fn rally_goal(
     // the goal is listed even when none was made (the original pushes the NULL and clones it)
     rally.goal = goal;
     rally.has_goal = true;
-    rally.command = COMMAND_TARGET;
+    rally.command = Some(CommandMarker::Target);
     rally.target = target.id;
     Some(rally)
 }
@@ -353,7 +349,7 @@ pub fn set_rally_goal(
         rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {
         let goal = location_goal(host, x, y, sim_world);
-        Some(Rally { goal, has_goal: true, command: COMMAND_MOVE, target: EE_UNIT_ID_NONE, clear: false })
+        Some(Rally { goal, has_goal: true, command: Some(CommandMarker::Move), target: EE_UNIT_ID_NONE, clear: false })
     };
     let Some(mut rally) = rally else { return };
     if !rally.has_goal && !rally.clear {
@@ -408,8 +404,8 @@ pub fn set_rally_goal(
                 }
             }
         }
-        if rally.command != 0 {
-            host.send_group_command(selection, rally.target, player, rally.command, 1, sim_world);
+        if let Some(command) = rally.command {
+            host.send_group_command(selection, rally.target, player, command, 1, sim_world);
             host.acknowledge_unit(player, first, sim_world);
         }
     }
@@ -672,7 +668,7 @@ mod tests {
         // a resource: gather, target marker
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, tree as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 6, 1), (soldier, 6, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), tree, r(P), COMMAND_TARGET, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), tree, r(P), CommandMarker::Target, 1)));
         assert!(h.calls.contains(&Call::AcknowledgeUnit(r(P), barracks)));
         // an enemy seen and targetable: attack
         h.calls.clear();
@@ -686,12 +682,12 @@ mod tests {
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, barracks as i32, true, sim_world);
         assert!(queues(&h).is_empty());
         assert!(h.calls.contains(&Call::ClearQueue(barracks, 1)));
-        assert!(h.calls.contains(&Call::Send(r(S), barracks, r(P), COMMAND_TARGET, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), barracks, r(P), CommandMarker::Target, 1)));
         // no target: move
         h.calls.clear();
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, -1, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 1, 1), (soldier, 1, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), COMMAND_MOVE, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), CommandMarker::Move, 1)));
         // an unknown target, an unknown building: nothing
         h.calls.clear();
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, 0x0300_0001, false, sim_world);
@@ -719,7 +715,7 @@ mod tests {
         assert!(h.calls.contains(&Call::SeenBy(pilot, r(P))));
         assert!(h.calls.contains(&Call::GhostSeen(pilot)));
         assert_eq!(queues(&h), vec![(barracks, 1, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), COMMAND_MOVE, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), CommandMarker::Move, 1)));
         assert_eq!(h.live, 0);
     }
 

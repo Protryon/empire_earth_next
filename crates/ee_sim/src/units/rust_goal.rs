@@ -660,10 +660,10 @@ fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Optio
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
 fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
-    use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
+    use crate::units::kinds::{class_kinds_of, ClassKinds};
     let category = class.map_or(u64::MAX, |c| c.category());
-    let kinds = u32::try_from(category).map_or(0, class_kinds_of);
-    i64::from(kinds & EE_CLASS_KIND_TRANSPORT != 0) | i64::from(kinds & EE_CLASS_KIND_AIRPLANE != 0) << 1
+    let kinds = u32::try_from(category).map_or(ClassKinds::NONE, class_kinds_of);
+    i64::from(kinds.is(ClassKinds::TRANSPORT)) | i64::from(kinds.is(ClassKinds::AIRPLANE)) << 1
 }
 
 /// `inUnit->mPlayer->IsHuman()` (a virtual: the unit utilities' host)
@@ -1852,13 +1852,13 @@ impl LoadHost for OpHost<'_> {
         }
         #[cfg(not(test))]
         {
-            use super::kinds::{class_kinds_of, EE_CLASS_KIND_TRANSPORT};
+            use super::kinds::{class_kinds_of, ClassKinds};
             let class = super::rec::with_unit_and_class_in(
                 self.owner,
                 container,
                 |_, _, class| {
                     class
-                        .filter(|c| class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_TRANSPORT != 0)
+                        .filter(|c| class_kinds_of(c.fields.mCategory).is(ClassKinds::TRANSPORT))
                         .map(|c| c.as_handle())
                 },
                 sim_world,

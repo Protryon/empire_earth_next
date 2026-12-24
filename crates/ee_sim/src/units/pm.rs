@@ -577,7 +577,7 @@ impl PushInputs {
         if class.fields.mCategory != CATEGORY_GATE {
             return allowed;
         }
-        let gate = super::cls_condition::class_kinds(&class.fields) & super::kinds::EE_CLASS_KIND_GATE != 0;
+        let gate = super::cls_condition::class_kinds(&class.fields).is(super::kinds::ClassKinds::GATE);
         !gate || peer.view().is_some_and(|view| view.command_type() == GATE_OPEN_COMMAND)
     }
 

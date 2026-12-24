@@ -2,27 +2,28 @@
 //! collision record use the shared movement codec. Controllers are resolved
 //! by seat and traffic type, never by the source arena key.
 use super::UnitArchive;
+use crate::unit_ids::Domains;
 use crate::{
     ids::AtcId,
-    unit_ids::{EEUnitCategory as Category, EEUnitMovementFlag as Domain},
+    unit_ids::EEUnitCategory as Category,
     world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 use std::collections::BTreeMap;
 
-pub(super) fn domain(category: u32) -> Option<u8> {
+pub(super) fn domain(category: u32) -> Option<Domains> {
     use Category::*;
     if [kUnitCategoryHelicopter, kUnitCategoryHelicopterTransport, kUnitCategoryAirplane, kUnitCategoryAirAnimal]
         .into_iter()
         .any(|k| k as u32 == category)
     {
-        Some(Domain::kMovementAir as u8)
+        Some(Domains::AIR)
     } else if [kUnitCategorySpaceship, kUnitCategorySpaceTransport, kUnitCategoryPlanetSpaceship]
         .into_iter()
         .any(|k| k as u32 == category)
     {
-        Some(Domain::kMovementSpace as u8)
+        Some(Domains::SPACE)
     } else {
         None
     }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::collections::{BTreeMap, VecDeque};
 
 /// A node's two records copied out of the world's tech store; changes are written back when it drops.
@@ -1045,7 +1046,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     ) -> (crate::ids::PlayerHandle, TechTreeId, crate::ids::PlayerHandle, TechTreeId) {
         let mut building = UnitClass::new();
         building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
-        building.fields.mDomains = 1;
+        building.fields.mDomains = Domains::AIR;
         building.fields.mCanSetRallyPoint = true;
         world.unit_classes_mut().insert(ClassId::new(1), building);
 
