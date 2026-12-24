@@ -369,7 +369,7 @@ impl LobbyHost for LobbyFormHost {
 }
 
 /// `LobbyUpdatePlayer`: one slot's row, or the part of it that shows one value.
-pub fn ee_screens_lobby_update_player(slot: i32, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
+pub fn lobby_update_player(slot: i32, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
     on_model(
         LobbyFormHost::new(0),
         |h, sim_world| with_form(|s| update_player(h, s, slot, part, sim_world)),
@@ -378,12 +378,12 @@ pub fn ee_screens_lobby_update_player(slot: i32, part: Option<SlotField>, sim_wo
 }
 
 /// `LobbyUpdateGameOptions`: the lobby's game options redrawn.
-pub fn ee_screens_lobby_update_game_options(sim_world: &mut ee_sim::World) {
+pub fn lobby_update_game_options(sim_world: &mut ee_sim::World) {
     on_model(LobbyFormHost::new(0), |h, sim_world| update_game_options(h, sim_world), sim_world);
 }
 
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
-pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
+pub fn lobby_update_form(sim_world: &mut ee_sim::World) {
     on_model(LobbyFormHost::new(0), |h, sim_world| with_form(|s| update_form(h, s, sim_world)), sim_world);
     if crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) {
         crate::iced_ui::with_lobby(|m| m.updated = true); // (update_form leaves a lobby that is not on top alone)

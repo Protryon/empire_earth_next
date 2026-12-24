@@ -54,7 +54,7 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
-pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
+pub fn client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
     if player.slot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
@@ -160,7 +160,7 @@ impl SessHost for session_objs::Frame {
         sim_world.world_record.game_screen_active
     }
     fn engine_choices(&self) -> u32 {
-        crate::cp_engine::ee_cp_engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count() as u32
     }
     fn form_is_current(&self, form: i64) -> bool {
         sd::form_is_current(form)
@@ -212,7 +212,7 @@ impl SessHost for session_objs::Frame {
         n(self).local_input(info, slot).ok();
     }
     fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields, _: &mut ee_sim::World) {
-        ee_gamecpp_client_slot_update(slot, player);
+        client_slot_update(slot, player);
     }
 
     fn respond(&mut self, reply: ConnectionReply) {

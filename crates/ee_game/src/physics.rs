@@ -222,7 +222,7 @@ mod sys {
             crate::ui_host::ui_direct::options_button_blink();
         }
     }
-    pub use crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking;
+    pub use crate::civilization::civ_whole_ffi::civ_builder_set_blinking;
     pub(super) use crate::commands::area_effect_ffi::record_area_tick;
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     pub(super) fn check_store(
@@ -259,7 +259,7 @@ mod sys {
     pub fn record_area_tick(_: &ee_sim::world::game_hooks::SharedWorld, _: f32, _sim_world: &mut ee_sim::World) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_cb_set_blinking(_: bool, _sim_world: &mut ee_sim::World) -> i32 {
+    pub fn civ_builder_set_blinking(_: bool, _sim_world: &mut ee_sim::World) -> i32 {
         panic!("no UI in the tests")
     }
 }
@@ -632,7 +632,7 @@ fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
         campaign_win(sim_world);
     }
     if frame.current_result(sim_world) != 0 {
-        sys::ee_screens_cb_set_blinking(false, sim_world);
+        sys::civ_builder_set_blinking(false, sim_world);
         sys::blink_game_options();
     }
 }
@@ -1097,14 +1097,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     frame.owner.update(std::panic::Location::caller(), |sim_world| {
         // The schedule leaves the world while the tick reads the rest of it.
         let mut schedule = std::mem::take(&mut sim_world.game_log);
-        crate::game_log::ee_game_log_tick(
-            frame.owner,
-            &game_log,
-            &tick_log,
-            &frame.view(sim_world),
-            &mut schedule,
-            sim_world,
-        );
+        crate::game_log::log_tick(frame.owner, &game_log, &tick_log, &frame.view(sim_world), &mut schedule, sim_world);
         sim_world.game_log = schedule;
     });
     let (completion, ai_tick) = frame.owner.inspect(std::panic::Location::caller(), |sim_world| {
@@ -1183,9 +1176,9 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         });
         if chosen_civilization {
             if has_points {
-                frame.owner.update(std::panic::Location::caller(), |sim_world| {
-                    sys::ee_screens_cb_set_blinking(true, sim_world)
-                });
+                frame
+                    .owner
+                    .update(std::panic::Location::caller(), |sim_world| sys::civ_builder_set_blinking(true, sim_world));
             }
         }
     }
@@ -1298,7 +1291,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             position.record(destination, &mut processed);
             p.members.input_messages_processed.set(processed);
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
-            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, &input);
+            crate::gamecpp::msg_capture::capture_executed_message(&shared.recording, &input);
             if shared.recording.active() {
                 sys::check_store(frame.owner, u64::from(nemsg::message_type(&input)), None, sim_world);
             }
@@ -1446,7 +1439,7 @@ pub(crate) fn swap_effects(
 /// Deliver the local presentation and input before the resource timer.
 fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     if timer.blink {
-        sys::ee_screens_cb_set_blinking(true, sim_world);
+        sys::civ_builder_set_blinking(true, sim_world);
     }
     if let Some(notice) = timer.notice {
         let warning = i64::from(notice == CivNotice::Warning);

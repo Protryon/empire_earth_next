@@ -29,7 +29,7 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
         }
         O::AddPoints(points) => {
             let pl = crate::gamecpp::map::local(sim_world);
-            crate::civilization::ee_gamecpp_civ_add_points(pl, points as i32, sim_world);
+            crate::civilization::civ_add_points(pl, points as i32, sim_world);
             0
         }
         O::SaveCivilization(name) => {

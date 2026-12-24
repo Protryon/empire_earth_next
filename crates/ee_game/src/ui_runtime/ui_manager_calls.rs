@@ -143,11 +143,11 @@ pub(crate) mod ffi {
     use crate::ui_runtime::ui_objects::ManagerKey;
 
     /// `EEUIManager::CreateScenarioEditor`.
-    pub fn ee_screens_um_create_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
+    pub fn create_scenario_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
         super::create_editor(&mut Ffi, manager, sim_world)
     }
     /// `EEUIManager::DeleteScenarioEditor`.
-    pub fn ee_screens_um_delete_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
+    pub fn delete_scenario_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
         super::delete_editor(&mut Ffi, manager, sim_world)
     }
 }

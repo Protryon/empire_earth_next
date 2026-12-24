@@ -569,23 +569,19 @@ fn call_gate(rec: &FormCallHead) -> Placement<GateF> {
 
 #[cfg(not(test))]
 pub(crate) fn mf_wall_cancel(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    placement::ee_screens_wall_cancel(&call_wall(rec), sim_world)
+    placement::wall_cancel(&call_wall(rec), sim_world)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_cancel(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    placement::ee_screens_gate_cancel(&call_gate(rec), sim_world)
+    placement::gate_cancel(&call_gate(rec), sim_world)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_build(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    placement::ee_screens_wall_build(
-        rec.owner.or(rec.scope.owner).expect("placement session"),
-        &call_wall(rec),
-        sim_world,
-    )
+    placement::wall_build(rec.owner.or(rec.scope.owner).expect("placement session"), &call_wall(rec), sim_world)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32, sim_world: &mut ee_sim::World) {
-    placement::ee_screens_gate_build(
+    placement::gate_build(
         rec.owner.or(rec.scope.owner).expect("placement session"),
         &call_gate(rec),
         x,
@@ -597,7 +593,7 @@ pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32, 
 #[cfg(not(test))]
 pub(crate) fn md_gate_clear(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(owner) = rec.owner {
-        placement::ee_screens_gate_clear_ghosts(&call_gate(rec), owner, sim_world);
+        placement::gate_clear_ghosts(&call_gate(rec), owner, sim_world);
     }
 }
 
@@ -632,7 +628,7 @@ pub(crate) fn mf_wall_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
         .and_then(|w| w.current_player())
         .map_or(0, |player| player.id() as i32);
     if rec.owner.or(rec.scope.owner).is_some() {
-        placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
+        placement::wall_initialize(&form_wall(call_form(rec)), player)
     }
 }
 #[cfg(not(test))]
@@ -641,19 +637,19 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
         .and_then(|w| w.current_player())
         .map_or(0, |player| player.id() as i32);
     if let Some(owner) = rec.owner.or(rec.scope.owner) {
-        placement::ee_screens_gate_initialize(owner, &form_gate(call_form(rec)), player, sim_world)
+        placement::gate_initialize(owner, &form_gate(call_form(rec)), player, sim_world)
     }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
     if rec.owner.or(rec.scope.owner).is_some() {
-        placement::ee_screens_wall_terminate()
+        placement::wall_terminate()
     }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(owner) = rec.owner {
-        placement::ee_screens_gate_terminate(&form_gate(call_form(rec)), owner, sim_world);
+        placement::gate_terminate(&form_gate(call_form(rec)), owner, sim_world);
     }
 }
 /// `(int64_t)mBuildGate.mDirection`.
@@ -672,7 +668,7 @@ pub(crate) fn mf_wall_state(rec: &FormCallHead) -> i64 {
 pub(crate) fn sc_mg_clear_gate_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
-    placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
+    placement::gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
 }
 
 /// The ghosts cleared, unless the dispatching form has no HUD any more.

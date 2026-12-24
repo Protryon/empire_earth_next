@@ -146,16 +146,16 @@ impl ActionHost for Host<'_> {
     }
     fn place_camera(&mut self, [x, y, z]: [f32; 3], world: &mut World) {
         let owner = self.live_world();
-        crate::gamecpp::camera_io::ee_screenscpp_camera_set_location(x, y, z, true, true, world, owner);
+        crate::gamecpp::camera_io::camera_set_location(x, y, z, true, true, world, owner);
     }
     fn set_minimap(&mut self, world: &mut World) {
         let minimap = &self.live_world().minimap;
-        minimap::ee_gamecpp_minimap_set_map(minimap, map(world), world);
-        crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, world);
+        minimap::minimap_set_map(minimap, map(world), world);
+        crate::hud::mini_map_calls::ffi::minimap_update(minimap, world);
     }
     fn redraw_minimap(&mut self, world: &mut World) {
-        minimap::ee_gamecpp_minimap_redraw_all(world);
-        minimap::ee_gamecpp_minimap_redraw(world);
+        minimap::minimap_redraw_all(world);
+        minimap::minimap_redraw(world);
     }
     fn resume(&mut self, world: &mut World) {
         // The editor has already paused drawing. Finish the pair in this

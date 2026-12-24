@@ -179,13 +179,6 @@ pub struct Tcp<H: Host> {
     adapter_index: AtomicU32,
 }
 
-fn c_field(field: &[u8]) -> &[u8] {
-    match field.iter().position(|&b| b == 0) {
-        Some(end) => &field[..end],
-        None => field,
-    }
-}
-
 impl<H: Host> Tcp<H> {
     pub fn new(host: H) -> Self {
         Tcp { host, cipher: Mutex::new(Cipher::new()), random: Mutex::new(None), adapter_index: AtomicU32::new(0) }
@@ -322,7 +315,7 @@ impl<H: Host> Tcp<H> {
 
     /// The first addresses a name resolves to, as many as the C++ kept.
     fn local_addresses(&self, name: &[u8]) -> Vec<Ipv4Addr> {
-        let mut addresses = self.host.resolve_ipv4(c_field(name));
+        let mut addresses = self.host.resolve_ipv4(name);
         addresses.truncate(MAX_HOST_ADDRESSES);
         addresses
     }

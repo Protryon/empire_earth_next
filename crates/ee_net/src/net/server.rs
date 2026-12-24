@@ -508,7 +508,6 @@ pub struct Server<H: ServerHost> {
     checks: Mutex<Checks>,
     inputs_lock: ReentrantMutex<()>,
     inputs: Mutex<PlayerInputs<H::Msg>>,
-    s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw<H::Msg>>>,
     /// Set by a tick before it signals the main thread, which ends it: until then no other such message goes out.
     awaited: Mutex<Option<Awaited>>,
@@ -555,7 +554,6 @@ impl<H: ServerHost> Server<H> {
             checks: Mutex::new(Checks::default()),
             inputs_lock: ReentrantMutex::new(()),
             inputs: Mutex::default(),
-            s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
             awaited: Mutex::new(None),
             sct_lock: Arc::new(ReentrantMutex::new(Ticking {
@@ -1045,31 +1043,33 @@ impl<H: ServerHost> Server<H> {
     /// physics until its answers come; out of sync, the out-of-sync players are removed after the tick
     pub fn send_communications_tick(&self, generate_checksum: bool, tune: bool) {
         let ticking = self.sct_lock.lock();
-        let _s = self.s2aw_lock.lock();
         if !self.is_oos() && tune && !self.tune().tune_server() {
             let m = self.new_server_message(MSG_SERVER_IS_ALIVE, &[]);
             self.mm().send(&m, false);
             return;
         }
-        if self.awaited().is_none() {
+        // One look for the whole tick: the main thread may see the last answer come in while the tick is made.
+        let mut awaits = self.awaited().is_some();
+        if !awaits {
             // (it stays in the queue until it is sent)
             let next = self.with_s2aw(|q| q.first().map(|r| (r.m.clone(), r.timeout, r.retries)));
             if let Some((mut m, timeout, retries)) = next {
                 self.host.msg_set_s2aw_id(&mut m, self.current_ct.load(SeqCst));
-                self.mm().send_to_all_and_wait(&m, timeout, retries);
+                awaits = self.mm().send_to_all_and_wait(&m, timeout, retries).is_some();
                 drop(self.with_s2aw(|q| q.remove(0)));
             }
         }
         let pts: u8;
-        if self.game_state.load(SeqCst) != STATE_RUNNING {
-            pts = if self.game_state.load(SeqCst) == STATE_PAUSED || self.awaited().is_some() { 0 } else { 0xff };
+        let game_state = self.game_state.load(SeqCst);
+        if game_state != STATE_RUNNING {
+            pts = if game_state == STATE_PAUSED || awaits { 0 } else { 0xff };
             if self.ping.load(SeqCst) && self.host.real_time().wrapping_sub(ticking.last_ping_time.get()) > 3000 {
                 let now = self.host.real_time();
                 ticking.last_ping_time.set(now);
                 let m = self.host.msg_new(MSG_PLAYER_CONNECTION_CHECK, &[now]);
                 self.process_local_user_input(m, SLOT_NONE);
             }
-        } else if !self.is_oos() && self.awaited().is_none() && (!self.host.server_slot28() || !self.multiplayer()) {
+        } else if !self.is_oos() && !awaits && (!self.host.server_slot28() || !self.multiplayer()) {
             let now = self.current_physics_tick.load(SeqCst);
             pts = match self.host.test_physics_tick_hold(now) {
                 Some(hold) => self.pts_per_ct.load(SeqCst).min(hold.saturating_sub(now).min(0xff) as u8),
@@ -1086,7 +1086,7 @@ impl<H: ServerHost> Server<H> {
         let mut tick = self.host.msg_new(MSG_COMMUNICATIONS_TICK, &values);
         let empty = self.host.msg_export_size(&tick);
         let mut size = empty;
-        if self.awaited().is_none() {
+        if !awaits {
             let _i = self.inputs_lock.lock();
             let restored = self.with_inputs(|q| q.resume(pts));
             if !restored.is_empty() && !self.multiplayer() {
@@ -1164,9 +1164,9 @@ impl<H: ServerHost> Server<H> {
 
     /// SendToAllAndWait: queued for the next tick, with its answers' timeout and retries
     ///
-    /// The queue's own lock is enough to append. The send thread holds `s2aw_lock` for a whole tick, in which it can
-    /// wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from the UI
-    /// does, must not wait for it here. The tick takes only the queue's first entry, so an append cannot disturb it.
+    /// A tick can wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from
+    /// the UI does, must not wait for the tick here. The tick takes only the queue's first entry, so an append cannot
+    /// disturb it.
     pub fn send_to_all_and_wait(&self, m: H::Msg, timeout: u32, retries: u32) {
         self.with_s2aw(|q| q.push(S2aw { m, timeout, retries }));
     }
@@ -1334,7 +1334,6 @@ impl<H: ServerHost> Server<H> {
                 match (wait_state, self.awaited()) {
                     (1, Some(Awaited { number, kind, timeout: patience, retries: most })) => {
                         if self.mm().outstanding(number) == 0 {
-                            let _l = self.s2aw_lock.lock();
                             match kind {
                                 MSG_PAUSE_GAME if self.game_state.load(SeqCst) != STATE_PAUSED => {
                                     self.host.event_set(&self.events.pause_game);
@@ -1434,9 +1433,9 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// `f` while another thread holds `s2aw_lock`, as a tick does: it must not wait for it.
+    /// `f` while another thread is in a tick: it must not wait for it.
     #[cfg(test)]
-    pub(crate) fn while_a_tick_holds_the_queue<R>(&self, f: impl FnOnce() -> R) -> R
+    pub(crate) fn while_a_tick_is_made<R>(&self, f: impl FnOnce() -> R) -> R
     where
         Self: Sync,
     {
@@ -1444,7 +1443,7 @@ impl<H: ServerHost> Server<H> {
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                let _tick = self.s2aw_lock.lock();
+                let _tick = self.sct_lock.lock();
                 held.send(()).unwrap();
                 finished.recv_timeout(std::time::Duration::from_secs(5)).expect("the call waited for the tick");
             });
@@ -1461,10 +1460,7 @@ impl<H: ServerHost> Server<H> {
             let _l = self.inputs_lock.lock();
             self.with_inputs(|q| q.queued.len())
         };
-        let s = {
-            let _l = self.s2aw_lock.lock();
-            self.with_s2aw(|q| q.len())
-        };
+        let s = self.with_s2aw(|q| q.len());
         (i, s)
     }
 }

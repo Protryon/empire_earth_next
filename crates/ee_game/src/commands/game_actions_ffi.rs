@@ -143,7 +143,7 @@ impl SelectHost for CommandContext<'_> {
         kind: EEMessageID,
         world: &mut World,
     ) -> Option<NetMessage> {
-        Some(crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(
+        Some(crate::gamecpp::msg_objs::msg_select_units(
             action,
             self.action_owner(),
             rectangle,
@@ -472,7 +472,7 @@ impl CalamityHost for CommandContext<'_> {
     fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
         let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
         let class = *records::calamity_class(class, world);
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(self.action_owner(), &class, world)
+        crate::gamecpp::calamity_objects::calamity_class_default_target(self.action_owner(), &class, world)
     }
     fn show_order(&mut self, [x, y]: [f32; 2], unit: Option<UnitHandle>, world: &mut World) {
         let owner = self.action_owner();
@@ -597,7 +597,6 @@ fn chat_line(string: u32, name: &[u8]) {
 
 /// The client connected to `address`. (No live client: not connected.)
 fn connect_to(address: &[u8]) -> bool {
-    let address = address.split(|&b| b == 0).next().unwrap_or_default();
     net::global().client.is_some_and(|client| client.connect(address).is_ok())
 }
 
@@ -693,7 +692,7 @@ impl SessionHost for CommandContext<'_> {
     }
 
     fn valid_name(&mut self, _: SessionName, text: &[u8]) -> bool {
-        crate::menu::single_player_ffi::ee_screens_valid_name(text)
+        crate::menu::single_player_ffi::is_valid_name(text)
     }
     fn has_session(&mut self) -> bool {
         net::present()
@@ -773,7 +772,7 @@ impl SessionHost for CommandContext<'_> {
         if let (Some(selected), Some(active)) = (selected_group(world), active_group(world)) {
             group_obj::copy_selection(&mut GameGroups::for_owner(owner), selected, active, world);
         }
-        session_objs::ee_gamecpp_client_reset_fast();
+        session_objs::reset_client_fast_selection();
     }
     fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World) {
         let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
