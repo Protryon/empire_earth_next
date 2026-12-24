@@ -2964,9 +2964,9 @@ pub(crate) mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = goal(&mut w, sim_world);
-        let gate = 0x300;
+        let gate = UnitHandle::fixture(0x300);
         w.unit(B).category = EEUnitCategory::kUnitCategoryGate;
-        w.unit(B).complex = UnitHandle::from_u64(gate);
+        w.unit(B).complex = Some(gate);
         w.unit(gate).command = ACTION_CLOSED;
         assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.unit(gate).command = 0;

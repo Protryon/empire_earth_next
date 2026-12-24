@@ -299,7 +299,9 @@ mod tests {
         // Cross-world lookups reject handles from the other arena.
         assert!(first.update(|sim_world| geometry_for(first, cx_b, |_, u| Some(position(u)), sim_world)).is_none());
         assert!(second.update(|sim_world| geometry_for(second, cx_a, |_, u| Some(position(u)), sim_world)).is_none());
-        assert!(first.update(|sim_world| geometry_for(first, 0u64, |_, u| Some(position(u)), sim_world)).is_none());
+        assert!(first
+            .update(|sim_world| geometry_for(first, None::<UnitHandle>, |_, u| Some(position(u)), sim_world))
+            .is_none());
 
         // `_in` and `_for` helpers read strictly from the supplied world/owner.
         first.inspect(|w| {

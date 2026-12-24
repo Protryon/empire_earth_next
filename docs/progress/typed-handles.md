@@ -142,7 +142,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 
 Outside `ee_sim`'s tests no lookup of a unit takes a number any more. About fifty places had the handle, made a number of it, and the lookup made a handle again; the `u64` forms of the lookups hid that.
 
-Four of those forms are left, for tests only: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). To see who uses them, take them out and run `cargo check --workspace --all-targets --keep-going`.
+The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). A test names a unit by its `UnitHandle`, as the game does.
 
 `UnitHandle::from_u64` and `from_raw` stood 1,798 times before that slice:
 
@@ -155,13 +155,14 @@ Four of those forms are left, for tests only: `UnitHandleKey for u64` (`ids.rs`)
 | Tests: `from_u64(x.as_handle())` | 64 | `x.key()` |
 | Tests, mocks and replays: the rest | 374 | With the file, when somebody is in it |
 
-The order: first the tests that use the four forms (about 275 places in `ee_sim`), and the forms go. Then the plain numbers, then the helpers. Rules for such a script:
+The tests that used the four forms are done, 51 files of `ee_sim`. Next come the plain numbers, then the helpers. Rules for such a script:
 
 - Change the text first and let the compiler name the rest: it stops at a crate's first broken layer, and names one element of an array per run.
 - A 0 for "no unit" is `None`. `fixture(0)` panics.
 - Change where a name is made (its `let`, its constant, the helper), not each use of it.
 - A golden, a log or a recorder that compares numbers keeps them: the handle becomes a number at the comparison.
-- Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ.
+- Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ, or a suffix that went (`99u64`).
+- Compile twice: the whole workspace, and `cargo check -p ee_sim --all-targets --features ee_sim/test-rng`. In the workspace `ee_game` turns on `ee_sim`'s `test-world`, so a test under `cfg(not(feature = "test-world"))` is left out there without a word.
 
 ### Patrols, the player's bookkeeping, hits, images and models
 
@@ -637,7 +638,7 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
+- The integer forms that are left: `PlayerKey` for `u64` and `usize`, `AreaKey` for `u64`, and `Unit::as_handle`. In the tests, the plain numbers and the helpers that return one (above).
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.

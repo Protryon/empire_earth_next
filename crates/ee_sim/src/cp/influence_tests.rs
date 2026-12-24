@@ -78,9 +78,9 @@ fn the_enemies_are_the_other_players_at_war_from_slot_one_unless_asked() {
 fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
     let sim_world = &mut crate::World::new();
     let mut f = crate::world::view_tests::fixture(sim_world);
-    let handle = f.soldier_addr as u64;
+    let handle = f.soldier_addr;
     let old_id = f.soldier_id;
-    let unit_influence = |unit: u64| {
+    let unit_influence = |unit: Option<crate::ids::UnitHandle>| {
         crate::world::game_hooks::with_world(|world| {
             crate::cp::read_unit_in(world, unit, |w, u| {
                 let change = InfluenceChange::Remove.read(w, u)?;
@@ -89,23 +89,23 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
         })
         .flatten()
     };
-    assert_eq!(unit_influence(handle).map(|(owner, _)| owner), Some(1));
-    assert_eq!(unit_influence(f.tree_addr as u64), None, "no class");
-    assert_eq!(unit_influence(0), None);
+    assert_eq!(unit_influence(Some(handle)).map(|(owner, _)| owner), Some(1));
+    assert_eq!(unit_influence(Some(f.tree_addr)), None, "no class");
+    assert_eq!(unit_influence(None), None);
     let (new_id, reused) = crate::world::game_hooks::with_world_mut(|w| {
         let mut unit = w.units_mut().remove(old_id).unwrap().unit;
         unit.rts.mPlayer = None;
         w.units_mut().insert(unit, false)
     });
     f.soldier_id = new_id;
-    assert_eq!(handle, reused.raw_u64());
+    assert_eq!(handle, reused);
     assert_ne!(old_id, new_id);
     assert!(crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, old_id, |_, _| ())).is_none());
     assert_eq!(
         crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, handle, |_, u| u.unit_id())).flatten(),
         Some(new_id),
     );
-    assert_eq!(unit_influence(handle), None, "no longer owned");
+    assert_eq!(unit_influence(Some(handle)), None, "no longer owned");
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     };
     let mut table = EeCpInfluence::new(18, 9, 2);
     set(17);
-    let handle = f.soldier_addr as u64;
+    let handle = f.soldier_addr;
     assert!(
         !crate::world::game_hooks::with_world_mut(|world| InfluenceChange::Place.apply_in(world, handle)),
         "no published influence table"

@@ -690,8 +690,8 @@ fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
     let mut snapshot = RosterWalk::Snapshot { player: Some(player), handles: None };
     let mut linked = RosterWalk::Linked { player, previous: None };
     read_world(|world| {
-        assert_eq!(snapshot.next(world).unwrap().handle, UnitHandle::from_u64(f.tree_addr as u64).unwrap());
-        assert_eq!(linked.next(world).unwrap().handle, UnitHandle::from_u64(f.tree_addr as u64).unwrap());
+        assert_eq!(snapshot.next(world).unwrap().handle, f.tree_addr);
+        assert_eq!(linked.next(world).unwrap().handle, f.tree_addr);
     });
     write_world(|world| {
         world.units_mut().get_mut(f.tree_id).unwrap().rts.mNext = None;
@@ -700,7 +700,7 @@ fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
     read_world(|world| {
         assert!(linked.next(world).is_none());
         let unit = snapshot.next(world).unwrap();
-        assert_eq!((unit.handle, unit.state.view.hit_points), (UnitHandle::from_raw(f.soldier_addr).unwrap(), 43));
+        assert_eq!((unit.handle, unit.state.view.hit_points), (f.soldier_addr, 43));
     });
 }
 

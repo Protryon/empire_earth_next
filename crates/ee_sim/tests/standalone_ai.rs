@@ -1749,11 +1749,11 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
     check_wall_order(true);
 }
 
-fn citizen_session(width: usize, funded: bool) -> (Rc<WorldStore>, PlayerHandle, u64) {
+fn citizen_session(width: usize, funded: bool) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     citizen_with_micro(width, funded, None)
 }
 
-fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Rc<WorldStore>, PlayerHandle, u64) {
+fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     citizen_fixture(width, funded, micro, false)
 }
 
@@ -1762,7 +1762,7 @@ fn citizen_fixture(
     funded: bool,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Rc<WorldStore>, PlayerHandle, u64) {
+) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     use ee_sim::{
         ids::ClassId,
         units::{
@@ -1887,7 +1887,7 @@ fn citizen_fixture(
     with_ref(&refs_of(store.as_ref(), Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
     });
-    (store, player, worker.raw_u64())
+    (store, player, worker)
 }
 
 #[test]
@@ -1950,10 +1950,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(
-                    world.groups().get(group).unwrap().units,
-                    [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-                );
+                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (Some(resource), None));
             }
@@ -1963,7 +1960,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
     }
 }
 
-fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
+fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
@@ -1997,10 +1994,10 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     with_ref(&refs_of(store, Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, granary, true, sim_world))
     });
-    granary.raw_u64()
+    granary
 }
 
-fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
+fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHandle {
     use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory};
     let building = add_granary(store, player, built);
     store.update(|world| {
@@ -2070,15 +2067,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             let archive = UnitArchive::decode(&bytes).unwrap();
             store.update(|world| archive.restore(world)).unwrap();
             let mut host = Game::for_owner(store.as_ref());
-            store.update(|sim_world| {
-                remove_research(
-                    &mut host,
-                    ee_sim::ids::UnitHandle::from_u64(building),
-                    i64::from(citizen),
-                    0,
-                    sim_world,
-                )
-            });
+            store.update(|sim_world| remove_research(&mut host, Some(building), i64::from(citizen), 0, sim_world));
             store.inspect(|world| {
                 assert!(world.units().get_by_handle(building).unwrap().complex.mBuildQueue.is_empty());
                 assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 7);
@@ -2096,10 +2085,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     store.update(|world| {
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
         for _ in 0..2 {
-            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(building),
-                ..Default::default()
-            }));
+            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(building), ..Default::default() }));
         }
     });
     let (end, ai) = turn(&store, 500);
@@ -2142,7 +2128,7 @@ fn run_order_with_manifest(store: &Rc<WorldStore>, player: PlayerHandle, accepte
     }
 }
 
-fn prepare_group_actor(store: &WorldStore, worker: u64) {
+fn prepare_group_actor(store: &WorldStore, worker: UnitHandle) {
     use ee_sim::ids::{ClassId, TilePos};
     store.update(|world| {
         let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
@@ -2204,19 +2190,16 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
                 assert!(actor.complex.mHasShiftQueuedBuild);
                 let queue = &actor.complex.mCitizenBuildQueue;
                 assert_eq!(queue.len(), 1);
-                assert_eq!(world.units().get(queue[0].unwrap()).unwrap().as_handle(), target);
+                assert_eq!(world.units().get(queue[0].unwrap()).unwrap().key(), Some(target));
                 return;
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(
-                world.groups().get(group).unwrap().units,
-                [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-            );
+            assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => {
-                    assert_eq!(heal.target, ee_sim::ids::UnitHandle::from_u64(target))
+                    assert_eq!(heal.target, Some(target))
                 }
                 GoalKind::AttackGround(attack) if width == 32 => {
                     let [x, y, _] = attack.target.map(f32::from_bits);
@@ -2412,7 +2395,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
     }
 }
 
-fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, u64, u64) {
+fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, UnitHandle, UnitHandle) {
     use ee_sim::{
         ids::{ClassId, TilePos, UnitId},
         unit_ids::EEUnitCategory,
@@ -2458,10 +2441,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.unit.mStats = Some(stats);
         unit.complex.mCargoRoom = 8;
-        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(carrier),
-            ..Default::default()
-        }));
+        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(carrier), ..Default::default() }));
     });
     (store, player, worker, carrier)
 }
@@ -2484,7 +2464,7 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
             let goals = [worker, carrier].map(|handle| {
                 let unit = world.units().get_by_handle(handle).unwrap();
                 let queue = unit.owned_goal_queue(0).unwrap();
-                assert_eq!(queue.goals.len(), 1, "{verb}: {handle}");
+                assert_eq!(queue.goals.len(), 1, "{verb}: {handle:?}");
                 let goal = queue.goals[0];
                 assert_eq!(world.goals().get(goal).unwrap().kind, kind);
                 goal
@@ -2590,7 +2570,7 @@ fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     }
 }
 
-fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, installed: bool) {
+fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHandle, installed: bool) {
     use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
     let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
     let epoch = world.tech().tree_fields(tree).epochs()[0];
@@ -2656,7 +2636,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
     assert_eq!(target_holders[1], target_holders[0] + 1);
 }
 
-fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
+fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
@@ -2700,7 +2680,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
         world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm);
     });
-    farm.raw_u64()
+    farm
 }
 
 #[test]
@@ -2715,12 +2695,12 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
     for plan in [Plan::Field, Plan::Finish, Plan::Deliver, Plan::Approach] {
         let (store, player, worker) = citizen_session(22, false);
         let granary = add_granary(&store, player, true);
-        let mut preferred = 0;
+        let mut preferred = None;
         match plan {
             Plan::Field => {
                 // The first slot is farther from the citizen than the second.
                 add_field(&store, player, 0x0100_0003, [6, 10], true);
-                preferred = add_field(&store, player, 0x0100_0004, [6, 8], true);
+                preferred = Some(add_field(&store, player, 0x0100_0004, [6, 8], true));
                 add_field(&store, player, 0x0100_0005, [6, 6], false);
             }
             Plan::Finish => {
@@ -2751,13 +2731,10 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
             let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal");
             let kind = world.goals().kind_state(goal).unwrap();
             match plan {
-                Plan::Field => assert_eq!(
-                    gather::gather_units_in(world, goal),
-                    (ee_sim::ids::UnitHandle::from_u64(preferred), None)
-                ),
+                Plan::Field => assert_eq!(gather::gather_units_in(world, goal), (preferred, None)),
                 Plan::Finish => assert!(matches!(kind, GoalKind::Build(_)), "{kind:?}"),
                 Plan::Deliver => {
-                    assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)))
+                    assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)))
                 }
                 Plan::Approach => assert!(matches!(kind, GoalKind::Location(_)), "{kind:?}"),
             }
@@ -2789,12 +2766,9 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(
-                    world.groups().get(group).unwrap().units,
-                    [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-                );
+                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)));
+                assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)));
             }
             assert_eq!(groups.next(), None);
         });
@@ -2837,10 +2811,7 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         let actor = world.units().get_by_handle(worker).unwrap();
         let current = actor.complex.mGoalState.expect("the carrier keeps a goal");
         assert_eq!(current, goal, "the carrier's own gather goal");
-        assert_eq!(
-            gather::gather_units_in(world, current),
-            (Some(resource), ee_sim::ids::UnitHandle::from_u64(granary))
-        );
+        assert_eq!(gather::gather_units_in(world, current), (Some(resource), Some(granary)));
     });
     retire(&store, player);
 }
@@ -2851,15 +2822,8 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
     let (store, player, worker) = citizen_session(16, false);
     let resource = store.update(install_resource);
     let granary = add_granary(&store, player, true);
-    let goal = store.update(|sim_world| {
-        goal_calls::gather_in(
-            store.as_ref(),
-            false,
-            Some(resource),
-            ee_sim::ids::UnitHandle::from_u64(granary),
-            sim_world,
-        )
-    });
+    let goal = store
+        .update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), Some(granary), sim_world));
     store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = Some(goal));
     for tick in 1..=2 {
         if tick == 2 {
@@ -2900,9 +2864,7 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
         });
-        store.update(|sim_world| {
-            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
-        });
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, None), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let seat = world.player_by_handle(player).unwrap();
             let cp = &seat.computer().unwrap().fields;
@@ -2969,9 +2931,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() })
         });
-        store.update(|sim_world| {
-            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
-        });
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, None), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
             let zones = &owner.computer().unwrap().fields.lists().zones;
@@ -3059,9 +3019,9 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()));
+        assert_eq!(group.units, [worker].map(|unit| unit));
         use ee_sim::units::group_obj::GroupRecords;
-        assert_eq!(world.path_member(0x0100_0001), ee_sim::ids::UnitHandle::from_u64(worker));
+        assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
         assert_eq!(formation.mType, 5);
@@ -3131,7 +3091,7 @@ fn check_wall_order(funded: bool) {
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let wall = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(wall.units, [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()));
+        assert_eq!(wall.units, [worker].map(|unit| unit));
         assert_eq!(wall.player, Some(player));
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
         if funded {
@@ -3227,7 +3187,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     play(&store, 1, &mut ReplyReplay::default());
     assert_eq!(piece(), Some((1, Some(foundation))));
     // The fixture's citizen has no unit script, so nothing moves it to the site. Its work is asked for directly.
-    let worker = UnitHandle::from_u64(worker);
+    let worker = Some(worker);
     store.update(|world| {
         let site = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32))).unwrap().1;
         let site = UnitHandle::from_u64(site.as_handle());
@@ -3906,7 +3866,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
     }
 }
 
-fn prepare_walker(world: &mut World, worker: u64) {
+fn prepare_walker(world: &mut World, worker: UnitHandle) {
     use ee_sim::units::{pm, script};
     // Start with no orders or waypoints. Only the Lua order can enter
     // PrepareToMove, and only a delivered path can enable Advance.
@@ -3944,7 +3904,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     unit.rts.mTileNode = Some(key);
     unit.tile_node = Some(Default::default());
     world.units_mut().add_holder(key);
-    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(UnitHandle::from_u64(worker).unwrap());
+    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
 }
 
 #[path = "support/graph.rs"]
@@ -4037,8 +3997,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     for tick in 1..=150 {
         play(&live, tick, &mut a);
         play(&resumed, tick, &mut b);
-        let sample = observe(&live, UnitHandle::from_u64(actor).unwrap(), &first);
-        assert_eq!(sample, observe(&resumed, UnitHandle::from_u64(copy).unwrap(), &second), "tick {tick}");
+        let sample = observe(&live, actor, &first);
+        assert_eq!(sample, observe(&resumed, copy, &second), "tick {tick}");
         assert_eq!(live.inspect(|world| world.gameplay_seed()), resumed.inspect(|world| world.gameplay_seed()));
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
@@ -4056,8 +4016,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     }
     assert_eq!(visited, [1, 2]);
     assert!(routed);
-    let Walk { tile, speed, action, waypoints, goals, .. } =
-        observe(&resumed, UnitHandle::from_u64(copy).unwrap(), &second);
+    let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
     assert_eq!(tile, TilePoint { x: 5, y: 9 });
     assert_eq!(speed, 0.);
     assert_eq!(action, Some(script::action_id(b"Idle") as u32));
@@ -4126,7 +4085,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
         let tile = unit.rts.mTile.unwrap();
         assert_eq!(i32::from(tile.y), unit.rts.mTileY);
         assert!(map.tile(5, 1).unwrap().unit_snapshot().is_empty());
-        assert_eq!(map.tile_at_pos(tile).unwrap().unit_snapshot(), ee_sim::ids::UnitHandle::list(vec![worker]));
+        assert_eq!(map.tile_at_pos(tile).unwrap().unit_snapshot(), vec![worker]);
     });
     retire(&store, player);
 }
@@ -4285,7 +4244,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             unit.rts.mTileX = 6;
             unit.rts.mTileY = 6;
             unit.complex.mIsPacked = !pack;
-            world.map_mut().unwrap().tile_mut(6, 6).unwrap().add_unit_raw(UnitHandle::from_u64(worker).unwrap());
+            world.map_mut().unwrap().tile_mut(6, 6).unwrap().add_unit_raw(worker);
         });
         run_order_probe(&store, player, ready);
         store.inspect(|world| {
@@ -4382,7 +4341,7 @@ fn install_worker_action_after(world: &mut World, conditions: &[&[u8]], action: 
     row.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
-fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
+fn place_actor(world: &mut World, unit: UnitHandle, [x, y]: [i32; 2]) {
     use ee_sim::ids::TilePos;
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     let key = u.unit.mComplexUnit.unwrap();
@@ -4396,12 +4355,7 @@ fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
     u.physical_model.location.m[0][3] = x as f32 + 0.5;
     u.physical_model.location.m[1][3] = y as f32 + 0.5;
     world.units_mut().add_holder(key);
-    world
-        .map_mut()
-        .unwrap()
-        .tile_mut(i64::from(x), i64::from(y))
-        .unwrap()
-        .add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+    world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(unit);
 }
 
 #[test]
@@ -4456,7 +4410,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
                 assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
                 assert!(passenger.rts.mTile.is_none());
                 assert_eq!([passenger.rts.mTileX, passenger.rts.mTileY], [-10000, -10000]);
-                assert!(!map.tile(7, 8).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
+                assert!(!map.tile(7, 8).unwrap().has_unit(worker));
                 return false;
             }
             if loaded.is_none() {
@@ -4466,7 +4420,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
             assert!(passenger.complex.mContainer.is_none());
             let tile = passenger.rts.mTile.unwrap();
             assert!(passenger.rts.mTileNode.is_some());
-            assert!(map.tile(tile.x.into(), tile.y.into()).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
+            assert!(map.tile(tile.x.into(), tile.y.into()).unwrap().has_unit(worker));
             assert!(passenger.unit.mHitPoints > 0);
             true
         });
@@ -4500,14 +4454,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         place_actor(world, worker, [5, 5]);
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
     });
-    store.update(|sim_world| {
-        ee_sim::units::unit_calls::game::sight_here_in(
-            store.as_ref(),
-            ee_sim::ids::UnitHandle::from_u64(worker).unwrap(),
-            true,
-            sim_world,
-        )
-    });
+    store.update(|sim_world| ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true, sim_world));
     store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
@@ -4547,7 +4494,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
 /// A morale spell on the building beside the caster, ordered by the player's script; `ready` prepares the world after
 /// the order was accepted. The script of the caster asks `CalamityTargetStillValid` once more before it casts.
 /// -> whether the spell was cast, and the power left of 5.
-fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, u64)) -> (bool, i32) {
+fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, UnitHandle)) -> (bool, i32) {
     use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
     use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
     use ee_sim::units::script;
@@ -4630,7 +4577,6 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
         place_actor(world, worker, [5, 6]);
         Some(resource)
     });
-    let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
     assert_eq!(
         store.inspect(|sim_world| gather_spot::game_find_spot(store.as_ref(), worker, resource, sim_world)),
         None
@@ -4686,7 +4632,7 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
             store.as_ref(),
             goal,
             GoalAction::Destination,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(worker)),
             &mut io,
             sim_world,
         )
@@ -4705,7 +4651,7 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         let garrison = world.units().get_by_handle(building).unwrap();
         assert_eq!(garrison.complex.mGarrisonCount, 1);
         assert!(garrison.complex.mCargo.is_empty());
-        assert!(!world.map().unwrap().tile(7, 8).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
+        assert!(!world.map().unwrap().tile(7, 8).unwrap().has_unit(worker));
     });
     retire(&store, player);
 }
