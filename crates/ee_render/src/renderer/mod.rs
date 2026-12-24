@@ -57,6 +57,7 @@ pub mod terrain_visible;
 mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
+pub mod texture_blocks;
 pub mod texture_files;
 pub mod texture_pack_log;
 pub mod textures;

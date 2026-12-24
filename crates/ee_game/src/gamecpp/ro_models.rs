@@ -263,6 +263,7 @@ mod live {
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
+    use ee_render::renderer::texture_blocks::TextureFile;
     use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -366,18 +367,18 @@ mod live {
             crate::gamecpp::preferences::settings_texture_pack,
             |file| {
                 let path = crate::gamecpp::startup::data_path();
-                ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
+                ee_render::openformats::find::find_texture_file_in_path(path.as_deref(), file.as_bytes()).ok()
             },
         )
     }
 
-    pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    pub(crate) fn model_texture_file(name: &str) -> Option<TextureFile> {
         let path = crate::gamecpp::startup::data_path();
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
         let found = [name, stem]
             .into_iter()
-            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
-            .or_else(|| ro_views::sky_texture_png(name));
+            .find_map(|n| ee_render::openformats::find::find_texture_file_in_path(path.as_deref(), n.as_bytes()).ok())
+            .or_else(|| ro_views::sky_texture_png(name).map(TextureFile::Png));
         if found.is_none() {
             ee_render::renderer::system::log_line(&format!(
                 "renderer: model texture {name} not found (drawn untextured)"
@@ -539,7 +540,7 @@ mod live {
         let textures = r.texture_library().clone();
         if let Some(frame) = r.frame_mut() {
             frame.world2d.viewport = Some(pixels);
-            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
+            let tex = textures.named("textures\\DottedLine", load, || model_texture_file("textures\\DottedLine"));
             for l in lines {
                 let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
                 frame.world2d.push_placement_line(
@@ -615,5 +616,11 @@ mod tests;
 /// A texture file's PNG on the data path (as named, else by its file name alone), as the renderer's loads decode it.
 #[cfg(not(test))]
 pub(crate) fn texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
-    live::model_texture_png(name)
+    texture_file(name).map(ee_render::renderer::texture_blocks::TextureFile::into_png)
+}
+
+/// [`texture_png`], a compressed texture as it is.
+#[cfg(not(test))]
+pub(crate) fn texture_file(name: &str) -> Option<ee_render::renderer::texture_blocks::TextureFile> {
+    live::model_texture_file(name)
 }

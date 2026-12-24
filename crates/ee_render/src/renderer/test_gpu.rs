@@ -46,7 +46,10 @@ pub fn fallback() -> Option<TestGpu> {
         eprintln!("skipped: no fallback adapter (WARP, llvmpipe) on this machine");
         return None;
     };
-    let device = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()));
+    let device = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+        ..wgpu::DeviceDescriptor::default()
+    }));
     let Ok((device, queue)) = device else {
         eprintln!("skipped: the fallback adapter gave no device");
         return None;

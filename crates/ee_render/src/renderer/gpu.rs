@@ -128,6 +128,8 @@ impl Gpu {
             .ok_or(GpuError::NoAdapter)?;
         let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor {
             label: None,
+            // a texture pack's compressed files; without it they are decoded (textures.rs)
+            required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
             required_limits: base_limits(&adapter.limits()),
             memory_hints: MemoryHints::default(),
             ..DeviceDescriptor::default()

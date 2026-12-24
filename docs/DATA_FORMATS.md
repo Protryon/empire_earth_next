@@ -134,6 +134,13 @@ Not loaded although they are present or referenced:
   The game sees the original's name and load; only the renderer's texture is 4x its size (2x at resolution 2). A
   picture the game measures itself (a pointer, a preview) is measured in the original's pixels. A pack texture bigger
   than its original always gets MIP levels (`TexturePack::load_plan`).
+  **Compressed files** (2026-12-24): in the pack, and only there, a picture may be `<name>.dds` in place of `<name>.png`
+  (frames `<name>@1.dds`, ...): BC7, which the device samples as it is, at a quarter of the memory. The PNG goes first when both
+  are there. A DDS with a DX10 header, one 2D `BC7_UNORM` picture with its whole MIP chain, its alpha mode "opaque" when every
+  texel of every level is (`renderer/texture_blocks.rs`; anything else stops the game with the file's name). A dropped MIP level
+  is a level not used. It is decoded where its pixels are needed: for the interface, a mod's texture layer, a device without
+  BC7, a surface that ignores an alpha the file has. `tools/upscale/bc7.py` makes such a pack from one of PNGs. Its
+  interface pictures, pointers (their colour key is an exact colour) and space cliffs stay PNG.
   The cache is keyed by name, so a texture's first load decides the file for every user of that name.
   The setting applies to textures loaded after it changes. Textures already cached keep theirs until they are
   released, so the settings screen says to restart. `EE_TEXTURE_PACK_LOG=1` prints every texture read that bypassed

@@ -97,12 +97,12 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
     });
     let b = t.named(r"TEXTURES\sky", load, || {
         reads += 1;
-        None
+        None::<ee_base::png::PngTexture>
     });
     assert_eq!((a, reads), (b, 1), "found again by name, whatever its case");
     assert_eq!(t.textures().size(a.unwrap()), Some((1, 1)));
     assert!(!t.textures().mip_mapped(a.unwrap()));
-    assert_eq!(t.named("missing", load, || None), None);
+    assert_eq!(t.named("missing", load, || None::<ee_base::png::PngTexture>), None);
     assert_eq!(t.named("missing", load, || Some(png.clone())), None, "a missing texture stays missing");
     assert_eq!(t.textures().len(), 1);
 }
