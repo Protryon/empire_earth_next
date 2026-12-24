@@ -231,6 +231,13 @@ SETS = {
             + effect_steps('fx-nuclear', 1860, [(64, ON_UNIT, 0, 0)], zoom=MID)
             + effect_steps('fx-flash', 2260, [(285, ON_UNIT, 0, 0)], zoom=MID)
         )),
+        # models with parts that circle around them, which the program that draws must supply: the rally flags of a
+        # building, a fighter, a bomber, an atomic bomber and a paratrooper, and the priest tower's swirl
+        dict(name='effects-turning', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
+            effect_steps('fx-turning', 60, [
+                (210, PLACED, -4, -3), (212, PLACED, 0, -4), (213, PLACED, 4, 3), (214, PLACED, -4, 4),
+                (245, PLACED, 0, 4), (247, PLACED, 3, -1)], zoom=FAR)
+        )),
         # the kinds made for one sort of building: venting, shield battery, cloaked capitol
         dict(name='effects-buildings', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
             effect_steps('fx-buildings', 60, [
