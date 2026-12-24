@@ -41,6 +41,9 @@ CASES = {
     "double": (3, 14, 4, "attack", 2, 1, 0, 1, "double"),
     "range": (3, 14, 4, "attack", 1, 1, 0, 0, "plain", 1),
     "range_one": (1, 14, 4, "attack", 1, 1, 0, 0, "plain", 1),
+    "range_axis": (1, 14, 4, "attack", 1, 1, 0, 0, "axis", 1),
+    "range_cover": (1, 14, 4, "attack", 1, 1, 4, 0, "axis", 1),
+    "range_cross": (1, 14, 4, "attack", 2, 1, 0, 0, "axis", 1),
     "range_two": (3, 14, 4, "attack", 2, 1, 0, 0, "plain", 1),
     "range_rush": (3, 14, 4, "attack", 2, 1, 0, 0, "rush", 1),
     "range_sortie": (3, 14, 4, "attack", 1, 1, 4, 0, "plain", 1),
@@ -201,6 +204,9 @@ def measure(lines, case):
         raise ValueError("unexpected fort layout")
     offset = 2 if improved else 0
     expected = [(GUN, x+i-guns//2, y+offset+13) for i in range(guns)]
+    if layout == "axis":
+        expected = [(GUN, x+2, y+12)]
+        offset += 1
     expected.extend((FOOT, x+i%7-3, y+offset+10+i//7) for i in range(foot))
     if sorted((d["class"], *point(d["at"])) for d in members.values()) != sorted(expected):
         raise ValueError("unexpected starting positions")
