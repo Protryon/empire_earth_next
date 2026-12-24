@@ -122,7 +122,8 @@ deadlock, only cost time.
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | (gone) `LAYERED`, `WANTED`, `READ` | `gamecpp/texture_layers.rs`, `mods/textures.rs` | G; the threads that read and make the mods' textures | done: fields of the graphics worker (`FillState`); see "The mods' textures" |
 | `WAITING` | `mods/editor.rs` | UI; a mod's handler on any thread | stays: held for one line, with nothing under it |
-| `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
+| `DATA_PATH` | `gamecpp/startup.rs` | UI; all read | copy. Stays |
+| (gone) `GAME_WINDOW` | `gamecpp/mod.rs` | UI; all read | `WorldCell::window`, without a lock |
 | (gone) `SENDER` | `rts/graphics.rs` | all post to G | done: see "The graphics thread's requests" |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
 | (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
@@ -175,7 +176,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | stays: the server's answer, read once a pump. As a message, a late answer to the last try would arrive after the next try has begun |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
 | `ASKED` | `restart.rs` | UI, main | stays: one flag from the Mods page to the program's last lines |
-| `REDRAW` | `rts/graphics.rs` | main, G | stays: the window asks for a frame that shows its present size |
+| (gone) `REDRAW` | `rts/graphics.rs` | main, G | with the graphics thread's state, in `WorldCell::graphics_thread` |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line, once |
 | `LOCK_READY` | `sim_world.rs` | all | stays as long as `GATE`, which it speaks for |
 
@@ -408,7 +409,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | (gone) `SENDER` | `rts/graphics.rs` | all | - | done: `THREAD` is set once and has the queue's end for sending |
 | (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
-| `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
+| (gone) `REDRAW` | `rts/graphics.rs` | main, G | - | done: a flag of the graphics thread's state |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
 | (gone) `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | done: `Request::StepGrid` |
 | `MOUSE` | `rts/ge_direct.rs` | UI, G | - | set once. The mouse has one lock, held for one motion: from the device's read to the pointer's move. Its input lock, owner record and two atomics are gone. A press lands on the tile under the game's own pointer: four mines of four, by the display's mouse and by the fixture |
@@ -475,7 +476,8 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `LISTS`, `STATE`, `STATE_CHECKSUMS` | `gamecpp/state.rs`, `gamecpp/global_objects.rs` | - | done: `World::staged_game`, the game that is being made or loaded |
 | (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
 | `HEIGHTS` | `gamecpp/startup.rs` | UI | done: set once, no lock |
-| `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
+| (gone) `GAME_WINDOW` | `gamecpp` | mostly UI | done: `WorldCell::window`. It is opened once, and its size is read without a lock |
+| `DATA_PATH` | `gamecpp` | mostly UI | stays for now: held for one copy. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
