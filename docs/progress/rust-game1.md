@@ -109,7 +109,7 @@ deadlock, only cost time.
 | (gone) `LIVE`, `HOT_KEYS` | `input/hotkeyobj.rs` | UI | done: one registry in a thread local |
 | (gone) `EDITORS` | `editor/editor_form_ffi.rs` | UI | done: a thread local. What the renderer and the fixture need of the open editor is `EditorView`, published at the end of each UI pass; its selection and the angle of the next unit are in the World's `EditorInput` |
 | (gone) `MANAGER`, `UI` | `ui_runtime/ui_objects.rs` | UI; all post to it | done: a run makes each once, so they are set once and read without a lock (`OnePerRun`). The end of the UI closes its queue, which drops what nobody handled |
-| `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two |
+| `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two. All its uses are read (2026-12-24): each holds it for a look or a store. The one that read files under it, the first use of the main panel's layout, reads them before it now. Inside it only the signal queue (`request_modal`) is taken, and nothing takes the box while it holds that queue |
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | done: see "An action is a value" |
 | (gone) `ACTIONS` | `commands/runtime.rs` | UI; all post | done: the queue is a field of the interface (`EeScreensUserInterfaceFields::actions`). The lock in it stays: it is held for one push or pop |
 | (gone) `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | done: see "A message is a value" |

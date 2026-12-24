@@ -177,7 +177,8 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
-    let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.draw_snapshot()));
+    let db = super::super::hud_model::layout();
+    let model = mailbox(|m| m.hud.draw_snapshot());
     let size = super::super::hud_model::form_size();
     let mods = crate::mods::presentation::hud();
     let mut host = LiveHudHost { db: &db, model, size, mods: mods.clone() };
