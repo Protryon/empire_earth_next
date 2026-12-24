@@ -907,8 +907,8 @@ mod tests {
                 world,
                 PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
             );
-            let slot = super::super::persistent::new_effect_manager(cell, &session);
-            world.world_record.effect_manager = slot as _;
+            let manager = super::super::persistent::new_effect_manager(cell, &session, world);
+            world.world_record.effect_manager = Some(manager);
             let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);

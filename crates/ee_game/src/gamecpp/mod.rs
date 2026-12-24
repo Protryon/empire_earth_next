@@ -60,7 +60,6 @@ mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
-pub(crate) mod slots;
 //
 //
 
@@ -400,11 +399,7 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World
 
 /// Sets `gViewport`'s view rectangle.
 pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rect: &ee_base::math::types::GeRectangle) {
-    let vp = rast::update_game_viewport(|vp| {
-        vp.set_view_rectangle(rect);
-        *vp
-    });
-    rast::publish_projection(camera, &vp);
+    camera.edit_viewport(|vp| vp.set_view_rectangle(rect));
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -555,11 +550,6 @@ impl Drop for WorldReadGuard {
 pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
     let _guard = WorldReadGuard::acquire();
     f()
-}
-
-/// `gOrthographicView`.
-pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).

@@ -243,14 +243,15 @@ impl SettingsHost for SettingsSession {
         out
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
-        let s = crate::gamecpp::records::with_settings_mut(|s| {
+        crate::gamecpp::records::with_settings_mut(|s| {
             macro_rules! put {
                 ($($field:ident $member:ident)*) => { $(s.$member = settings.$field;)* };
             }
             settings_fields!(put);
-            *s
         });
-        crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
+        if let Some(effects) = &self.effects {
+            effects.set_detail(settings.effect_detail as u32);
+        }
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
         texts_calls::output_devices(ee_audio::sound::engine::output_devices())

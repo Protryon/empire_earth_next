@@ -15,7 +15,6 @@ use ee_sim::world::environment::{Environment, StormRect};
 use ee_sim::world::game_hooks::GameWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
-use super::P;
 use ee_base::fs::{self, GameFile};
 use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
@@ -77,10 +76,10 @@ fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
 pub(super) fn restore_geometry(
     _world: &dyn GameWorld,
     manager: EnvironmentHandle,
-    effects: P,
+    effects: Option<ee_sim::ids::EffectManagerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let source = super::fx_world::manager_in(effects);
+    let source = effects.and_then(|effects| super::fx_world::manager_in(effects, sim_world));
     for storm in sim_world.storms.storms_mut(manager) {
         let archived = source.as_ref().and_then(|m| m.visual(storm.handle as u32));
         let footprint = archived.and_then(|archived| {
@@ -389,7 +388,7 @@ mod tests {
         let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(key, 17);
-        world.update(|sim_world| restore_geometry(world, staged, 0, sim_world));
+        world.update(|sim_world| restore_geometry(world, staged, None, sim_world));
         assert_eq!(world.update(|sim_world| ee_gamecpp_env_repair(world, staged, sim_world)), 0);
         assert!(world.inspect(|w| w.storms.storm_handles(staged)).is_empty());
         assert!(world.inspect(|w| w.storms.in_snow([6, 9])));

@@ -13,20 +13,20 @@ use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
-use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
+use ee_sim::ids::{EffectManagerHandle, GraphicObjectHandle, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
+use std::sync::Arc;
 
 use super::effect_host;
-use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
 
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
 }
-fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
-    let vp = super::rast::game_viewport();
-    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.b5d6), *point, radius)
+fn in_view(scope: ee_render::gfx::effect_reads::EffectScope<'_>, point: &Ge3DPoint, radius: f32) -> bool {
+    let (viewport, orthographic) = scope.graphics.media().camera.projection();
+    ee_render::gfx::view::effect_in_view(&viewport, orthographic, *point, radius)
 }
 
 // Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
@@ -89,21 +89,26 @@ fn world() -> EeGfxEffectWorld {
 
 // ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
-static MANAGERS: super::slots::Slots<EeGfxEffectManager> = super::slots::Slots::new();
-pub(crate) fn new_slot(manager: EeGfxEffectManager) -> P {
-    MANAGERS.insert(manager)
+pub(crate) fn add_manager(manager: EeGfxEffectManager, sim_world: &mut ee_sim::World) -> EffectManagerHandle {
+    sim_world.effect_managers.insert(Arc::new(manager))
 }
-pub(crate) fn manager_in(slot: P) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    MANAGERS.get(slot)
+/// The manager of the world's or the staged game's handle. A caller keeps it across what it calls.
+pub(crate) fn manager_in(manager: EffectManagerHandle, sim_world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
+    let manager = sim_world.effect_managers.get(manager)?.clone();
+    Some(manager.downcast().expect("the renderer's effect manager"))
 }
-pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &mut ee_sim::World) {
-    if slot != 0 {
-        MANAGERS.take(slot).free(world, sim_world);
-    }
+pub(crate) fn free_manager(
+    world: &ee_sim::world::WorldRead,
+    manager: EffectManagerHandle,
+    sim_world: &mut ee_sim::World,
+) {
+    let manager = sim_world.effect_managers.remove(manager).expect("live effect manager");
+    let manager = manager.downcast::<EeGfxEffectManager>().expect("the renderer's effect manager");
+    Arc::into_inner(manager).expect("an effect manager that nobody uses").free(world, sim_world);
 }
 /// The game's manager (`gWorld.effect_manager`'s; none between games).
-pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(sim_world.world_record.effect_manager as P)
+pub(crate) fn current(sim_world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
+    manager_in(sim_world.world_record.effect_manager?, sim_world)
 }
 
 fn manager_world() -> EeGfxManagerWorld {
