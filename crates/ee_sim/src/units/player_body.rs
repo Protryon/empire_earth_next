@@ -8,6 +8,7 @@ use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
+use ee_data::known;
 
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
@@ -987,9 +988,6 @@ const SPACE_TECHS: [i64; 4] = [
     ee_data::known::tech::METEOR_STORM as i64,
     ee_data::known::tech::W_ORBITAL_SPACE_STATION as i64,
 ];
-/// `kUnitTypeDock`, `kUnitTypeSpaceDock` (the Ctrl+D selection's unit type)
-const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
 /// `kUnitTypeCitizen`
 pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
 /// `kActionIdle`
@@ -1213,8 +1211,8 @@ impl MapRestrictions {
             };
             if !rules.restrict_docks(self.player, dock) && rules.is_local(self.player) {
                 return Break(Some(match dock {
-                    Dock::Water => TYPE_DOCK,
-                    Dock::Space => TYPE_SPACE_DOCK,
+                    Dock::Water => known::unit::B_DOCK,
+                    Dock::Space => known::unit::B_SPACE_DOCK,
                 }));
             }
         }

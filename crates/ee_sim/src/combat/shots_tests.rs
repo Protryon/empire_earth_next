@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::GoalId;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 #[derive(Debug, PartialEq)]
 enum Event {
@@ -147,7 +148,7 @@ impl Shot<'_> {
         if self.sight > 0. {
             self.events.push(Sight(true));
         }
-        if self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW {
+        if self.in_set && self.state.unit_type == known::unit::FLAMING_ARROW {
             self.events.push(Random);
             if let Some(goal) = self.goal_after_draw {
                 self.state.goal = Some(goal);
@@ -267,7 +268,7 @@ fn a_projectile_hit_on_land() {
 #[test]
 fn an_empty_parachute_finishes_unloading_without_kills() {
     let mut shot = Shot::new(EEUnitActionID::kActionHitTarget);
-    shot.state.unit_type = TYPE_PARACHUTE_BOMB;
+    shot.state.unit_type = known::unit::PARACHUTE_BOMB;
     shot.run(projectile_action);
     assert!(shot.events.contains(&Unload(0, 0)));
     assert!(!shot.events.contains(&KillCargo));
@@ -278,7 +279,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
     m.state.location = [7.75, 2.25, -0.5];
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackGround);
-    m.state.unit_type = TYPE_PARACHUTE_BOMB;
+    m.state.unit_type = known::unit::PARACHUTE_BOMB;
     m.impact = Impact {
         tile_height: -1.,
         splash: GraphicEffectId::from_handle(10),
@@ -307,7 +308,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
 fn firing_can_replace_the_goal_before_untint_and_death() {
     let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackGround);
-    m.state.unit_type = TYPE_BOMB_FOR_SAS;
+    m.state.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     m.after_fire = Some(Flight { goal: Some(EEUnitGoalKind::kGoalAttackUnit), ..m.state });
     m.run(projectile_action);
     assert_eq!(m.events[3..], [Fire, Untint, ClearHealth, Start(EEUnitActionID::kActionDead), ActionChanged]);
@@ -317,7 +318,7 @@ fn firing_can_replace_the_goal_before_untint_and_death() {
 fn the_goal_after_the_ignition_draw_controls_the_death_action() {
     let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackUnit);
-    m.state.unit_type = TYPE_FLAMING_ARROW;
+    m.state.unit_type = known::unit::FLAMING_ARROW;
     m.in_set = true;
     m.goal_after_draw = Some(EEUnitGoalKind::kGoalAttackGround);
     m.run(projectile_action);
@@ -328,7 +329,7 @@ fn the_goal_after_the_ignition_draw_controls_the_death_action() {
 fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance() {
     for (eligible, roll, cast) in [(true, 0.25, true), (true, 0.2501, false), (false, 0., false)] {
         let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
-        m.state.unit_type = TYPE_FLAMING_ARROW;
+        m.state.unit_type = known::unit::FLAMING_ARROW;
         m.in_set = eligible;
         m.draw = roll;
         m.chance = 25.;
@@ -394,7 +395,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
         ),
         (
             EEUnitGoalKind::kGoalAttackGround,
-            TYPE_ICBM,
+            known::unit::CP_ICBM,
             0,
             0,
             vec![Start(EEUnitActionID::kActionDead), ActionChanged, Hide],

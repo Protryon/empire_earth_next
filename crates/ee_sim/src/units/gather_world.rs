@@ -8,13 +8,12 @@
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::world::WorldHost;
+use ee_data::known;
 
 /// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
 const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-/// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 /// the animal id of a class that is no animal (a mine's)
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
@@ -409,7 +408,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn has_gather_room(self, worker: UnitHandle) -> bool {
         use super::goal_obj::GoalMutation;
         let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
-        if r.unit_type == UNIT_TYPE_FARM {
+        if r.unit_type == known::unit::B_FARM {
             return users < 1;
         }
         let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
@@ -705,7 +704,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.mIsTree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
-        world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_FARM as _;
+        world.class_mut(id).unwrap().fields.mUnitType = known::unit::B_FARM as _;
         assert!(!UnitStep::new(&mut world, r, false).has_gather_room(worker));
         world.units_mut().set_gathering(h, false);
         assert!(UnitStep::new(&mut world, r, false).has_gather_room(worker));

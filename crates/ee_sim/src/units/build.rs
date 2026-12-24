@@ -9,6 +9,7 @@ use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -35,11 +36,6 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 const ACTION_CLOSED: i32 = 15001;
 
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-#[cfg(test)]
-const UNIT_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
 /// the saves up to which the builder-counted flag is cleared on load (0.76)
@@ -276,7 +272,7 @@ impl super::goal_obj::GoalMutation for ResourceSite {
             let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
             super::rust_goal::build_unit_in(world, &view, false)
         });
-        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
+        let users = if fields.unit_type == known::unit::B_FARM { world.units_mut().resource_users(unit) } else { 0 };
         (fields, users)
     }
 }
@@ -464,7 +460,7 @@ impl Build {
             let u = links.site_fields(first, false);
             b.bind(links, u, true);
             let built = u.complex.is_some_and(|complex| links.site_fields(complex, false).built);
-            b.repair = u.tile_node && built && u.unit_type != UNIT_TYPE_FARM;
+            b.repair = u.tile_node && built && u.unit_type != known::unit::B_FARM;
         }
         b
     }
@@ -1116,7 +1112,7 @@ impl BuildStep {
         let Held::Object(unit) = records.build(tick.goal).target else { return None };
         let site = records.fields(Some(unit));
         let target = site.complex;
-        if site.unit_type == UNIT_TYPE_FARM {
+        if site.unit_type == known::unit::B_FARM {
             if (records.farm_users(Some(unit)) as i32) < 1 {
                 Some(BuildAction::Gather(unit))
             } else {
@@ -1361,7 +1357,8 @@ impl SiteCheck {
                 !site.paid_for && !records.can_produce(t, outer)
             }
             SiteCondition::IsBuild => {
-                !b.repair || matches!(records.fields(t).unit_type, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY)
+                !b.repair
+                    || matches!(records.fields(t).unit_type, known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY)
             }
             SiteCondition::RepairCost => {
                 if !b.repair {
@@ -2702,7 +2699,7 @@ pub(crate) mod tests {
         let (_, outer) = world.units_mut().insert(farm, true);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let state = Build {
-            target_type: UNIT_TYPE_FARM,
+            target_type: known::unit::B_FARM,
             target: Held::Object(outer),
             player: Some(player_handle),
             ..Build::empty()
@@ -2846,7 +2843,7 @@ pub(crate) mod tests {
         // a foundation at 1 hit point of a farm: paid for, started
         let mut w = world();
         let u = w.unit(B);
-        u.unit_type = UNIT_TYPE_FARM;
+        u.unit_type = known::unit::B_FARM;
         u.hit_points = 1;
         u.paid_for = false;
         u.foundation = true;
@@ -2947,7 +2944,7 @@ pub(crate) mod tests {
         let g = goal(&mut w, sim_world);
         w.surrounding.clear();
         assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
-        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+        for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
             w.work_reach = true;
             assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
@@ -2972,7 +2969,7 @@ pub(crate) mod tests {
         w.unit(gate).command = 0;
         assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.log.clear();
-        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+        for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
             assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         }
@@ -3000,7 +2997,7 @@ pub(crate) mod tests {
         destroy(g, &mut w, sim_world);
         // a farm nobody works: a gather goal
         let mut w = world();
-        w.unit(B).unit_type = UNIT_TYPE_FARM;
+        w.unit(B).unit_type = known::unit::B_FARM;
         let g = goal(&mut w, sim_world);
         w.commands.insert(W, ACTION_TASK_SMART_CITIZEN);
         w.unit(W).shift_queued_build = true;

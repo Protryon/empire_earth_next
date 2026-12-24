@@ -4,10 +4,10 @@ use super::file::test_file::{self, Bytes};
 use super::file::OK;
 use super::lists::CpCenter;
 use super::place_host::Tile;
-use super::placement::{CP_TYPE_GRANARY, CP_TYPE_HOUSE, CP_TYPE_SETTLEMENT};
 use super::placement_tests::Fake;
 use super::resource_center::*;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use ee_data::known;
 
 fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: bool) -> CenterHandle {
     let ids = units.iter().map(|&u| h.record(u).id).collect();
@@ -74,7 +74,7 @@ fn drop_site_adoption_and_resource_units() {
     h.record(camp).drop_site = 1;
     assert!(adopt_drop_site(&mut h, c, camp));
     // not a granary, not someone else's
-    h.record(camp).unit_type = CP_TYPE_GRANARY;
+    h.record(camp).unit_type = known::unit::B_GRANARY;
     assert!(!adopt_drop_site(&mut h, c, camp));
     h.record(camp).unit_type = 0x30;
     h.record(camp).player = Some(PlayerHandle::fixture(0x78));
@@ -103,10 +103,10 @@ fn settlement_site_in_the_rings() {
     let tree = h.add(0x62, [15, 15], false);
     let c = center(&mut h, &[tree], None, true);
     let mut out: Tile = [0, 0];
-    assert!(find_build_site(&mut h, c, CP_TYPE_SETTLEMENT, &mut out));
+    assert!(find_build_site(&mut h, c, known::unit::B_SETTLEMENT, &mut out));
     // ring 2 round the centre's tile (14, 15), with the margin free of the tree
     assert_eq!((out[0] - 14).abs().max((out[1] - 15).abs()), 2);
-    let _ = CP_TYPE_HOUSE;
+    let _ = known::unit::B_HOUSE;
 }
 
 #[test]

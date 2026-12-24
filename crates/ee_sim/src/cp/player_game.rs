@@ -20,6 +20,7 @@ use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
+use ee_data::known;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -1220,9 +1221,9 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     }
     let class = u.class_in(world)?;
     let base = match class.category() {
-        EEUnitCategory::kUnitCategoryNavalTransport => ops::TYPE_DOCK,
-        EEUnitCategory::kUnitCategoryHelicopterTransport => ops::TYPE_AIRPORT,
-        EEUnitCategory::kUnitCategorySpaceTransport => ops::TYPE_SPACE_DOCK,
+        EEUnitCategory::kUnitCategoryNavalTransport => known::unit::B_DOCK,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => known::unit::B_AIRPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => known::unit::B_SPACE_DOCK,
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);

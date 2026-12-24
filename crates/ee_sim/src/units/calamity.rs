@@ -16,6 +16,7 @@ use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::world::goal::GoalKind;
+use ee_data::known;
 
 /// `kActionReacquireGoal`, `kActionCalamityPreCast`, `kActionCastCalamity`, `kActionFaceEnemyUnit`
 const ACTION_REACQUIRE_GOAL: i64 = 5001;
@@ -26,8 +27,6 @@ const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
 const CALAMITY_WEAPON_RANGE: i64 = 0x17;
-const TECH_AT_SOURCE_A: i32 = ee_data::known::tech::TELEPORT;
-const TECH_AT_SOURCE_B: i32 = ee_data::known::tech::CONQUISTADORS_SPELL;
 /// a tile off the map (`mTileX` of a removed unit)
 const TILE_NONE: i64 = -10000;
 
@@ -157,7 +156,7 @@ impl Cast {
             };
         }
         let from = position_of_in(world, unit);
-        let mut to = if matches!(self.technology, TECH_AT_SOURCE_A | TECH_AT_SOURCE_B) {
+        let mut to = if matches!(self.technology, known::tech::TELEPORT | known::tech::CONQUISTADORS_SPELL) {
             position_of_in(world, self.source.object().expect("a cast at its source has one"))
         } else {
             self.goal_location_in(world)
@@ -289,7 +288,7 @@ pub fn target_location(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &cr
 fn target_location_of(c: Cast, host: &mut dyn CalamityHost, sim_world: &crate::World) -> [f32; 3] {
     let mut p = if let Held::Object(t) = c.target {
         host.unit_position(t, sim_world)
-    } else if c.technology == TECH_AT_SOURCE_A || c.technology == TECH_AT_SOURCE_B {
+    } else if c.technology == known::tech::TELEPORT || c.technology == known::tech::CONQUISTADORS_SPELL {
         host.unit_position(c.source.object().expect("a cast at its source has one"), sim_world)
     } else {
         host.tile_location(i64::from(c.x), i64::from(c.y), sim_world)

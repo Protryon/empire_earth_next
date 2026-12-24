@@ -10,6 +10,7 @@
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
+use ee_data::known;
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
 /// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
@@ -218,8 +219,10 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                 count = 0;
             }
             match u.unit_type {
-                TYPE_AIRPORT => self.f().mNumAirports = self.f().mNumAirports.wrapping_add(1),
-                TYPE_DOCK | TYPE_NAVY_YARD => self.f().mNumDocks = self.f().mNumDocks.wrapping_add(1),
+                known::unit::B_AIRPORT => self.f().mNumAirports = self.f().mNumAirports.wrapping_add(1),
+                known::unit::B_DOCK | known::unit::B_NAVY_YARD => {
+                    self.f().mNumDocks = self.f().mNumDocks.wrapping_add(1)
+                }
                 _ => {}
             }
             if u.wonder {
@@ -337,8 +340,8 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                 value = (value as f32 * 0.1f32) as u32;
             }
             match u.unit_type {
-                TYPE_AIRPORT => self.f().mNumAirports = down(self.f().mNumAirports),
-                TYPE_DOCK | TYPE_NAVY_YARD => self.f().mNumDocks = down(self.f().mNumDocks),
+                known::unit::B_AIRPORT => self.f().mNumAirports = down(self.f().mNumAirports),
+                known::unit::B_DOCK | known::unit::B_NAVY_YARD => self.f().mNumDocks = down(self.f().mNumDocks),
                 _ => {}
             }
             if u.wonder {
@@ -422,8 +425,3 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
         result
     }
 }
-
-/// `kUnitTypeAirport`, `kUnitTypeDock`, `kUnitTypeNavyYard` (ee/EEUnitClassIDs.h).
-const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-const TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
