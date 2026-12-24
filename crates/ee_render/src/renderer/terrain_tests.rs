@@ -794,3 +794,111 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
         "grid and grid lines are clipped where z buffer is 0.0"
     );
 }
+
+/// Frame after frame with one thing changed, by a pass that keeps its buffers and bind groups and by a new one: the
+/// same pictures, and each change shows.
+#[test]
+fn a_pass_that_draws_on_shows_every_change() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 16;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let commands = FrameCommands::immediate();
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+        commands: &commands,
+    };
+    let textures = TextureLibrary::default();
+    let texture = |texels: [[u8; 4]; 4]| {
+        let image = Image { width: 4, height: 1, rgba: texels.concat() };
+        Some(textures.textures().insert(image, TextureLoad::default()))
+    };
+    let green = texture([[0, 255, 0, 255], [0, 120, 0, 255], [0, 60, 0, 255], [0, 255, 0, 255]]);
+    let holes = texture([[0, 0, 255, 255], [0, 0, 255, 0], [90, 0, 255, 90], [0, 0, 255, 255]]);
+    let corner = |(x, y): (u32, u32)| TerrainCorner {
+        at: CornerAt::Point(x, y),
+        color: CornerColor::Lit,
+        visibility: Some((x, y)),
+        alpha: Some(1.0),
+        uv: [x as f32, y as f32],
+    };
+    let water = |(x, y): (u32, u32)| TerrainCorner {
+        at: CornerAt::Water(x, y),
+        color: CornerColor::Water,
+        alpha: Some(0.5),
+        ..corner((x, y))
+    };
+    let quad = [(0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1)];
+    let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
+    let chunk = |color| ChunkUpload { rect: view, texels: vec![color; 4] };
+    let draw = |texture, corners| MaterialDraw { texture, corners, point_sample: false };
+    let mut t = TerrainDraw {
+        points: (2, 2),
+        chunks: vec![chunk([0.0, 1.0, 1.0, 1.0])],
+        window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 4] },
+        corners: Arc::new(quad.map(corner).to_vec()),
+        draws: vec![draw(green, 0..6)],
+        ..TerrainDraw::default()
+    };
+    flat_camera(&mut t, size);
+    let picture = |pass: &mut TerrainPass, t: &TerrainDraw| {
+        test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+        clear_depth(&gpu, &depth_view, 1.0);
+        pass.draw(t, &textures, &targets);
+        pass.draw_water(t, &textures, &targets);
+        capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back")
+    };
+    let mut kept = TerrainPass::default();
+    let mut last = Vec::new();
+    let mut show = |t: &TerrainDraw, what: &str, changes: bool| {
+        let shown = picture(&mut kept, t);
+        assert!(shown == picture(&mut TerrainPass::default(), t), "{what}: a new pass draws another picture");
+        assert_eq!(shown != last, changes, "{what}");
+        last = shown;
+    };
+    show(&t, "the first frame", true);
+    show(&t, "the same frame", false);
+    t.draws[0].texture = holes;
+    show(&t, "a texture with holes", true);
+    t.draws[0].point_sample = true;
+    show(&t, "sampled by point", true);
+    t.draws = vec![draw(green, 0..6)];
+    Arc::make_mut(&mut t.corners)[2].alpha = Some(0.25);
+    show(&t, "a corner's alpha", true);
+    t.draws = vec![draw(None, 0..3), draw(green, 3..6)];
+    show(&t, "the materials' ranges", true);
+    t.window.texels[1] = window_texel(0.5, None);
+    show(&t, "the fog of war", true);
+    t.chunks = vec![chunk([0.0, 0.5, 0.75, 1.0])];
+    show(&t, "the points' light", true);
+    t.camera_to_clip[0][3] += 0.5;
+    show(&t, "the camera", true);
+    t.highlights = highlight_corners([0, 0, 0, 0], [0.0, 1.0, 1.0], 0.5, (0, 0, 1, 1), |_, _| true, |_, _| true);
+    show(&t, "a highlight", true);
+    t.highlights.clear();
+    let sea = |color| crate::renderer::water::WaterDraw {
+        color,
+        corners: Arc::new(quad.map(water).to_vec()),
+        draws: vec![draw(None, 0..6)],
+    };
+    t.water = Some(sea([0.0, 0.5, 1.0]));
+    show(&t, "water", true);
+    t.water = Some(sea([0.5, 0.5, 0.0]));
+    show(&t, "the water's light", true);
+    if let Some(water) = &mut t.water {
+        water.draws[0].texture = holes;
+    }
+    show(&t, "the water's next picture", true);
+    t.water = None;
+    t.corners = Arc::new(quad[..3].iter().map(|&p| corner(p)).collect());
+    t.draws = vec![draw(green, 0..3)];
+    show(&t, "other corners", true);
+    t.points = (3, 3);
+    show(&t, "a map of another size", false);
+}

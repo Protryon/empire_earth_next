@@ -719,6 +719,7 @@ impl Renderer {
         self.terrain_corners = Default::default();
         self.water_corners = Default::default();
         self.ground_textures.clear();
+        self.terrain.release();
     }
 
     /// The renderer's textures and the textures materials hold, shared with the game's loaders.
