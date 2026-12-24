@@ -68,7 +68,7 @@ pub(crate) struct Checksum {
 /// reads: no random draws, no caches filled:
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
-///   inputs=<user inputs executed>
+///   inputs=<user inputs executed> (each also counts in oos: a comparison of two dumps subtracts inputs from it)
 pub(crate) fn checksum(owner: &crate::sim_world::WorldCell, world: &ee_sim::World) -> Option<Checksum> {
     use ee_sim::units::sync_checksum::{placed_units, ChecksumParts};
     let receiver = owner.try_physics()?;
@@ -551,7 +551,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
         // the current goal decides when the unit gives up on its path
         let current = unit.complex.goal_state;
         let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, current);
-        let kind = world.goals().get(current).map_or(-1, |goal| i32::from(goal.kind));
+        let kind = world.goals().get(current).map_or(-1, |goal| goal.kind as i32);
         s.push_str(&format!(" current:k{kind}:a{attempts}"));
     })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
@@ -734,7 +734,8 @@ mod tests {
     #[test]
     fn a_dump_lists_the_empty_entries_of_a_goal_queue() {
         let mut world = ee_sim::World::new();
-        let [first, last] = [22, 44].map(|time| world.goals_mut().alloc(1, false, time));
+        let [first, last] =
+            [22, 44].map(|time| world.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalLocation, false, time));
         let mut unit = ee_sim::world::unit::Unit::new(true);
         assert!(super::queued_goals(&unit).is_empty());
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {

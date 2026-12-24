@@ -7,6 +7,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
@@ -19,9 +20,6 @@ pub(super) use marker::MarkerOrder;
 pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
-const GOAL_LOCATION: i32 = 1;
-const GOAL_UNLOAD_TRANSPORT: i32 = 8;
-pub(super) const GOAL_GATHER: i32 = 6;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 #[cfg(test)]
@@ -112,8 +110,8 @@ impl EeUnitsAgUnit {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsAgGroup {
     pub goal: Option<GoalId>,
-    /// the goal's `kind` (-1: no goal)
-    pub goal_kind: i32,
+    /// the goal's `kind`
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub action: EEUnitActionID,
     pub count: u32,
     pub speed: f32,
@@ -350,8 +348,9 @@ impl FormationPlace {
     }
     pub(super) fn read(records: &impl AgRecords, unit: UnitHandle, group: &EeUnitsAgGroup, index: u32) -> Self {
         let member = records.unit(unit);
-        let fields = (group.goal_kind == GOAL_LOCATION).then(|| records.location_fields(group.goal));
-        let unload = group.goal_kind == GOAL_UNLOAD_TRANSPORT
+        let fields =
+            (group.goal_kind == Some(EEUnitGoalKind::kGoalLocation)).then(|| records.location_fields(group.goal));
+        let unload = group.goal_kind == Some(EEUnitGoalKind::kGoalUnloadTransport)
             && (member.is_transport != 0 || member.paratrooper_bomber != 0)
             && records.num_cargo(unit) > 0;
         let slot = (member.formation_slot != index).then_some(index);
@@ -1544,8 +1543,8 @@ fn lay_out_formation<H: AgHost + ?Sized>(
     let goal = gs.goal;
     let kind = gs.goal_kind;
     let facing = match kind {
-        GOAL_LOCATION => FormationFacing::Location(goal),
-        GOAL_UNLOAD_TRANSPORT => FormationFacing::Unload(goal),
+        Some(EEUnitGoalKind::kGoalLocation) => FormationFacing::Location(goal),
+        Some(EEUnitGoalKind::kGoalUnloadTransport) => FormationFacing::Unload(goal),
         _ => FormationFacing::Current,
     };
     let mut scan = FormationScan::default();
@@ -1562,7 +1561,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         }
         for q in 0..2 {
             let l = h.new_location(held, sim_world);
-            if kind == GOAL_LOCATION {
+            if kind == Some(EEUnitGoalKind::kGoalLocation) {
                 h.queue_add(u, QueueEntry { goal: Some(l), index: q }, sim_world);
             } else {
                 h.queue_goal(u, QueueEntry { goal: Some(l), index: q }, sim_world);
@@ -1613,7 +1612,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
             assign_nearest(sim_world, &members, &mut slots, location);
         }
     }
-    if kind == GOAL_LOCATION {
+    if kind == Some(EEUnitGoalKind::kGoalLocation) {
         if !queued {
             super::ag_destinations::fit_fleet(sim_world, &mut slots, location);
         }
@@ -1743,8 +1742,8 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         }
         let at_slot = NewLocation::plain(slot.position, false);
         let goal = match kind {
-            GOAL_LOCATION => location.expect("location goal"),
-            GOAL_UNLOAD_TRANSPORT => {
+            Some(EEUnitGoalKind::kGoalLocation) => location.expect("location goal"),
+            Some(EEUnitGoalKind::kGoalUnloadTransport) => {
                 if unload {
                     let goal = h.new_unload(u, [um::floor(slot.position[0]), um::floor(slot.position[1])], sim_world);
                     if h.can_unload_at_destination(goal, sim_world) {
@@ -1844,7 +1843,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
     for u in replaced {
         h.remove(g, u, sim_world);
     }
-    if kind == GOAL_UNLOAD_TRANSPORT {
+    if kind == Some(EEUnitGoalKind::kGoalUnloadTransport) {
         h.send_command(g, if unloads { PlannerMarker::Unload } else { PlannerMarker::Move(None) }, sim_world);
     }
     if queued && free == 0 {

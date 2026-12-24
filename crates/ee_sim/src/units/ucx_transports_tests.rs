@@ -220,7 +220,7 @@ fn the_helicopter_paths_to_its_landing_point() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .with_goal(Some(GoalId::fixture(5)))
-        .with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8)
+        .with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore)
         .cruise(3.0);
     helicopter_path(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.transport.landing, Some((2, [1.0, 2.0, 3.0])));

@@ -5,6 +5,7 @@ use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -2458,8 +2459,8 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
 
 #[test]
 fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
-    use ee_sim::units::boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
-    for (verb, kind) in [("garrison", GOAL_LOAD_GARRISON), ("load", GOAL_LOAD_TRANSPORT)] {
+    for (verb, kind) in [("garrison", EEUnitGoalKind::kGoalLoadGarrison), ("load", EEUnitGoalKind::kGoalLoadTransport)]
+    {
         let script = format!(
             r#"
             local ids = {{0x01000001,0x01000002}}
@@ -2468,7 +2469,7 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
             memory.order = status == "ok" and count == 1
         "#
         );
-        let (store, player, worker, carrier) = boarding_fixture(&script, kind == GOAL_LOAD_GARRISON);
+        let (store, player, worker, carrier) = boarding_fixture(&script, kind == EEUnitGoalKind::kGoalLoadGarrison);
         run_order_probe(&store, player, true);
         store.inspect(|world| {
             let goals = [worker, carrier].map(|handle| {

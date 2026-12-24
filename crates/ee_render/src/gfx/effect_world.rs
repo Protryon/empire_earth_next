@@ -251,7 +251,7 @@ pub(crate) fn confirm_goal(
     };
     let kind_of = |goal| world.goals().get(goal).map(|g| g.kind);
     let last = complex.owned_goal_queue(queue as usize).expect("live unit goal queue").goals.last().copied().flatten();
-    if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation as u8) {
+    if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation) {
         let seen = || {
             tile(world, tx, ty).is_some_and(|tile| {
                 UnitView::from_world_handle(world, unit.key())
@@ -268,7 +268,7 @@ pub(crate) fn confirm_goal(
             EeGfxConfirmGoal::Move
         };
     }
-    if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport as u8) {
+    if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport) {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other

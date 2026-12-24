@@ -565,7 +565,7 @@ mod tests {
             complex: true,
             valid: true,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         };
         stage(&mut world, unit);
@@ -596,7 +596,7 @@ mod tests {
             complex: true,
             valid: true,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {

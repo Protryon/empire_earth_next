@@ -13,6 +13,7 @@
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
@@ -669,7 +670,7 @@ fn action(
     c: &UnitView<'_>,
     inside: bool,
     class: Option<ClassView<'_>>,
-    goal: impl FnOnce() -> Option<(u8, u32)>,
+    goal: impl FnOnce() -> Option<(Option<EEUnitGoalKind>, u32)>,
 ) -> &'static CStr {
     if inside {
         return c"inside";
@@ -683,19 +684,20 @@ fn action(
     match goal() {
         None => c"idle",
         Some((kind, _)) => match kind {
-            1 => c"move",
-            2 => c"attack",
-            3 => c"attack_ground",
-            4 => c"build",
-            6 => c"gather",
-            7 => c"load",
-            8 => c"unload",
-            9 => c"patrol",
-            10 => c"explore",
-            11 => c"cast",
-            12 => c"garrison",
-            15 => c"heal",
-            _ => c"other",
+            Some(EEUnitGoalKind::kGoalLocation) => c"move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => c"attack",
+            Some(EEUnitGoalKind::kGoalAttackGround) => c"attack_ground",
+            Some(EEUnitGoalKind::kGoalBuildRepair) => c"build",
+            Some(EEUnitGoalKind::kGoalGather) => c"gather",
+            Some(EEUnitGoalKind::kGoalLoadTransport) => c"load",
+            Some(EEUnitGoalKind::kGoalUnloadTransport) => c"unload",
+            Some(EEUnitGoalKind::kGoalPatrol) => c"patrol",
+            Some(EEUnitGoalKind::kGoalExplore) => c"explore",
+            Some(EEUnitGoalKind::kGoalCastCalamity) => c"cast",
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => c"garrison",
+            Some(EEUnitGoalKind::kGoalHealUnit) => c"heal",
+            // a goal that is gone
+            None => c"other",
         },
     }
 }
@@ -2265,7 +2267,7 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             {
                 continue;
             }
-            if c.goal_in(world).is_none_or(|(kind, _)| kind != host_ops::GOAL_GATHER) {
+            if c.goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalGather)) {
                 continue;
             }
             let target = crate::units::gather::resource_of_in(world, c.goal_id());
@@ -4162,3 +4164,24 @@ pub mod case_ops;
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]
 pub(crate) mod tech_ops;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_whose_goal_is_gone_is_not_idle() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
+        let doing = |world: &crate::World| {
+            let unit = UnitView::from_world_id(world, id).unwrap();
+            action(&unit, false, None, || unit.goal_in(world))
+        };
+        assert_eq!(doing(&world), c"idle");
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
+        assert_eq!(doing(&world), c"patrol");
+        crate::units::goal_obj::dealloc_in(&mut world, goal);
+        assert_eq!(doing(&world), c"other");
+    }
+}

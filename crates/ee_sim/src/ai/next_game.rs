@@ -14,6 +14,7 @@ use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
@@ -212,10 +213,6 @@ const TYPE_MECH_ZEUS: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const TYPE_FISH: u64 = ee_data::known::unit::RES_FISH as u64;
 const TYPE_ROBOTIC_FARM: u64 = ee_data::known::unit::B_ROBOTIC_FARM as u64;
 const TECH_NONE: i64 = 100000;
-const GOAL_LOCATION: u8 = 1;
-const GOAL_ATTACK_UNIT: u8 = 2;
-const GOAL_BUILD_REPAIR: u8 = 4;
-const GOAL_GATHER: u8 = 6;
 
 /// `kNextSiteDangerRange`, `kNextTowerRange`, `kNextHuntMax`, `kNextHomeRange`, `kNextDropReach`,
 /// `kNextDropSlack`, `kNextWoodSlack`, `kNextPatchPlaces`, `kNextHuntRange`, `kNextRouteStep`, `kNextRouteMargin`,
@@ -565,7 +562,7 @@ impl Assignments {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
             if u.class_in(world).is_some_and(|k| k.category() == EEUnitCategory::kUnitCategoryLandCitizen)
-                && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
+                && c.active_goal_in(world).is_some_and(|(kind, _)| kind == Some(EEUnitGoalKind::kGoalGather))
             {
                 let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
                 if world.units().get_by_handle(resource).is_some() {
@@ -988,7 +985,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let goal = c.active_goal_in(world);
             let target = super::next_scan::citizen_target(world, &c);
             let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == FAMILY_ANIMAL);
-            let resource = target.filter(|_| goal.is_some_and(|g| g.0 == GOAL_GATHER));
+            let resource = target.filter(|_| goal.is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalGather)));
             if let Some(target) = resource {
                 assignments.add(target.key());
             }
@@ -1650,7 +1647,7 @@ const DOING: [&str; 14] = [
 fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
     let Some((kind, _)) = c.active_goal_in(world) else { return 0 };
     match kind {
-        GOAL_GATHER => {
+        Some(EEUnitGoalKind::kGoalGather) => {
             let Some(r) = super::next_scan::citizen_target(world, c) else { return 13 };
             match r.resource_type() {
                 ResourceType::FOOD => {
@@ -1676,7 +1673,7 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                 _ => 13,
             }
         }
-        GOAL_ATTACK_UNIT => {
+        Some(EEUnitGoalKind::kGoalAttackUnit) => {
             let animal = super::next_scan::citizen_target(world, c)
                 .and_then(|t| t.class_in(world))
                 .is_some_and(|k| k.family() == FAMILY_ANIMAL);
@@ -1686,8 +1683,8 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                 11
             }
         }
-        GOAL_BUILD_REPAIR => 10,
-        GOAL_LOCATION => 12,
+        Some(EEUnitGoalKind::kGoalBuildRepair) => 10,
+        Some(EEUnitGoalKind::kGoalLocation) => 12,
         _ => 13,
     }
 }

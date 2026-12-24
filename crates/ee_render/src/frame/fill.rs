@@ -11,6 +11,7 @@ use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -20,9 +21,6 @@ use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 
-const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
-const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
-const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
 const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
@@ -272,9 +270,9 @@ pub fn fill_unit_fields<H: FillHost>(
         if frame.music_follows_battle
             && c.hit_points() != 0
             && c.active_goal_in(world).is_some_and(|(kind, _)| {
-                kind == EE_GFX_FILL_GOAL_ATTACK_UNIT
-                    || kind == EE_GFX_FILL_GOAL_ATTACK_GROUND
-                    || kind == EE_GFX_FILL_GOAL_CAST_CALAMITY
+                kind == Some(EEUnitGoalKind::kGoalAttackUnit)
+                    || kind == Some(EEUnitGoalKind::kGoalAttackGround)
+                    || kind == Some(EEUnitGoalKind::kGoalCastCalamity)
             })
         {
             result.fighting += 1.0;

@@ -6,6 +6,7 @@ use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitActionID;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
@@ -819,7 +820,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
     s.owner.inspect(|world| {
         for id in [s.key, carrier] {
             let goal = world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("load order");
-            assert_eq!(world.goals().get(goal).unwrap().kind, ee_sim::units::boarding::GOAL_LOAD_TRANSPORT);
+            assert_eq!(world.goals().get(goal).unwrap().kind, EEUnitGoalKind::kGoalLoadTransport);
         }
     });
 }

@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::ffi::UnitLookup;
 use crate::units::{
     uh_body::OrderAction,
@@ -22,7 +23,7 @@ impl Target<'_> {
             return u32::MAX;
         };
         match &goal.state {
-            crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
+            crate::world::GoalKind::Gather(g) if goal.kind == EEUnitGoalKind::kGoalGather => {
                 crate::units::uh_body::farm_id(self.world, g.handles().0)
             }
             _ => u32::MAX,
@@ -31,7 +32,7 @@ impl Target<'_> {
     pub(super) fn patrol_route(&self) -> Option<crate::ids::PatrolGroupId> {
         let goal = self.unit().and_then(|u| u.complex.goal_state).and_then(|id| self.world.goals().get(id))?;
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            crate::world::GoalKind::Patrol(p) if goal.kind == EEUnitGoalKind::kGoalPatrol => p.group_handle(),
             _ => None,
         }
     }

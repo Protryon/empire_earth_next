@@ -233,7 +233,7 @@ fn active_state_and_changed_registration_reject_the_whole_restore() {
     assert!(archive.restore(&mut ordinary).is_err());
     let (mut target, [first, key]) = roster(true, true);
     target.units_mut().get_mut(first).unwrap().unit.hit_points = 3;
-    let goal = target.goals_mut().alloc(4, true, 123);
+    let goal = target.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalBuildRepair, true, 123);
     target.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
     assert!(UnitArchive::capture(&target).is_err());
     assert!(archive.restore(&mut target).is_err());

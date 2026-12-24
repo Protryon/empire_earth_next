@@ -3,19 +3,15 @@
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
 use super::{attacks::Attack, gather::GatherOrder, patrol_goal::PatrolGoal};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
-    combat::{
-        goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
-        goal_objects::GroundGoal,
-    },
+    combat::goal_objects::GroundGoal,
     ids::SavedUnitId,
     units::{
         ag_fields::EeUnitsActiveGroupFields,
         explore::Explore,
-        gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
-        location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{GOAL_EXPLORE, GOAL_PATROL},
+        location::EeUnitsLocationGoal,
     },
     world::{group::Group, unit::UnitsById, Goal, GoalKind},
     World,
@@ -48,16 +44,20 @@ impl GroupOrder {
         } else {
             let base = goal_base_in(w, key).ok_or("missing group goal")?;
             match &w.goals().get(key).unwrap().state {
-                GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
-                GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
-                GoalKind::Gather(g) if base.kind == GOAL_GATHER => {
+                GoalKind::Location(g) if base.kind == EEUnitGoalKind::kGoalLocation => Some((base, Plan::Location(*g))),
+                GoalKind::Explore(g) if base.kind == EEUnitGoalKind::kGoalExplore => {
+                    Some((base, Plan::Explore(g.clone())))
+                }
+                GoalKind::Gather(g) if base.kind == EEUnitGoalKind::kGoalGather => {
                     Some((base, Plan::Gather(GatherOrder::capture(w, ids, *g)?)))
                 }
-                GoalKind::Patrol(p) if base.kind == GOAL_PATROL => {
+                GoalKind::Patrol(p) if base.kind == EEUnitGoalKind::kGoalPatrol => {
                     Some((base, Plan::Patrol(PatrolGoal::capture(w, ids, *p)?)))
                 }
-                GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
-                GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker.is_none() => {
+                GoalKind::AttackGround(g) if base.kind == EEUnitGoalKind::kGoalAttackGround => {
+                    Some((base, Plan::Ground(*g)))
+                }
+                GoalKind::AttackUnit(g) if base.kind == EEUnitGoalKind::kGoalAttackUnit && g.attacker.is_none() => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
                     Some((base, Plan::Attack(Attack::for_actor(w, ids, Some(actor), *g)?)))
                 }
@@ -251,12 +251,12 @@ impl GroupOrder {
             };
             let base = GoalBaseSnapshot {
                 kind: match tag {
-                    1 => GOAL_LOCATION,
-                    2 => GOAL_EXPLORE,
-                    3 => GOAL_ATTACK_UNIT,
-                    4 => GOAL_ATTACK_GROUND,
-                    5 => GOAL_PATROL,
-                    _ => GOAL_GATHER,
+                    1 => EEUnitGoalKind::kGoalLocation,
+                    2 => EEUnitGoalKind::kGoalExplore,
+                    3 => EEUnitGoalKind::kGoalAttackUnit,
+                    4 => EEUnitGoalKind::kGoalAttackGround,
+                    5 => EEUnitGoalKind::kGoalPatrol,
+                    _ => EEUnitGoalKind::kGoalGather,
                 },
                 id,
                 action,
