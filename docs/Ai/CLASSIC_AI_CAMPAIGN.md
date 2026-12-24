@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+The [influence audit](CLASSIC_ROLL_INFLUENCE.md) compares typical
+gains with averages for 25 policies. It identifies five
+[retests](CLASSIC_ROLL_DEVELOPMENT.md#reopen-decisions-sensitive-to-a-single-match)
+where one game or one map can change the sign of a result
+or leave only a small gain.
+
 The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
 four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.

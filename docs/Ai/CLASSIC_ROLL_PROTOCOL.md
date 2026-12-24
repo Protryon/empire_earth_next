@@ -64,6 +64,16 @@ independent map to the analysis.
 
 ## Inference and shipping
 
+Show the average gain with equal weight per map, the median
+of map averages, the median across matched pairs and the median
+when a command changed before the common cutoff. Keep all
+pairs in the primary estimate. The conditional median describes
+the cases where a policy acted. Test what happens when each
+pair and each map is omitted in turn. Keep both good and bad
+outliers in the record. The [influence audit](CLASSIC_ROLL_INFLUENCE.md)
+uses [this tool](../../tools/classic_ai/pilots/recovery/copper_influence.py)
+for both single-seat and mirrored tables with multiple draws.
+
 Pair by map, seat and offset. Compute candidate minus baseline, then
 average the offsets within a map. If a map uses both seats, average the
 seats too. Give maps equal weight. Resample whole maps with replacement
