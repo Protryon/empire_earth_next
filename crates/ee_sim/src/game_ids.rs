@@ -281,6 +281,13 @@ pub enum EEImprovementKind {
 }
 }
 
+impl EEImprovementKind {
+    /// Every kind in the order of its number.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..=Self::kImprovementTransport as u32).filter_map(Self::from_id)
+    }
+}
+
 /// FSPersistent::mTagID of the saved-game chunks (EEGameStateLoader::RestorePersistents switches on it; each
 /// FSPersistent subclass passes its tag): names from the class (ctor, dynamic_cast); setrilo game_load.h SavedChunkType
 /// agrees.

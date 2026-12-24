@@ -12,8 +12,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    ClassId, PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
+};
 use std::os::raw::c_uchar;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -296,7 +297,8 @@ pub(super) fn prepare_conversion(
         }
     }
     if mode.move_queued {
-        if let Some(player) = world.player_by_handle_mut(player) {
+        let classes = ClassId::from_record(from as i32).zip(ClassId::from_record(to as i32));
+        if let Some((player, (from, to))) = world.player_by_handle_mut(player).zip(classes) {
             player.fields.queued.move_improvements(from, to);
         }
     }

@@ -12,8 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;

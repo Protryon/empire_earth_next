@@ -2,8 +2,8 @@
 //! removal notices belong to the session. Gameplay edits must land in its World.
 use ee_data::known;
 use ee_sim::astar::kinds::{ContinentCategory, TileKind};
-use ee_sim::game_ids::ResourceType;
-use ee_sim::game_ids::TerrainType;
+use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
+use ee_sim::game_ids::{ResourceType, TerrainType};
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
@@ -462,14 +462,14 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
         assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 6);
-        assert!(!buyer.fields.queued.map.contains_key(&1));
+        assert!(!buyer.fields.queued.map.contains_key(&ClassId::new(1)));
         buyer.saved.resource_caps[ResourceType::WOOD.index()] = 40;
     });
     assert_eq!(purchase(), Some(()));
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
         assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 33);
-        assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32]);
+        assert_eq!(buyer.fields.queued.map[&ClassId::new(1)].1, [kImprovementHitPoints]);
         // Level two costs twice as much. Reject just below that price,
         // then allow the exact balance, without charging level three.
         buyer.saved.resource_caps[ResourceType::WOOD.index()] = 13;
@@ -478,7 +478,7 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
         assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 13);
-        assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32]);
+        assert_eq!(buyer.fields.queued.map[&ClassId::new(1)].1, [kImprovementHitPoints]);
         buyer.saved.resource_caps[ResourceType::WOOD.index()] = 14;
     });
     assert_eq!(purchase(), Some(()));
@@ -488,7 +488,7 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     session.store.inspect(|world| {
         let buyer = world.player(new_owner).unwrap();
         assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 0);
-        assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32; 2]);
+        assert_eq!(buyer.fields.queued.map[&ClassId::new(1)].1, [kImprovementHitPoints; 2]);
     });
 }
 
@@ -502,7 +502,10 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
     session.store.update(|world| {
         prepare_health_improvement(world, sender);
         let queue = &mut world.player_mut(sender).unwrap().fields.queued;
-        queue.map.insert(1, (23., vec![9, 9, 9, 2]));
+        queue.map.insert(
+            ClassId::new(1),
+            (23., vec![kImprovementHitPoints, kImprovementHitPoints, kImprovementHitPoints, kImprovementArrowArmor]),
+        );
         world.units_mut().get_mut(second).unwrap().unit.hit_points = 0;
     });
     let kind = EEMessageID::kMessageRemoveImprovement as u8;
@@ -517,7 +520,10 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
     session.store.update(|world| {
         let player = world.player(sender).unwrap();
         assert_eq!(player.saved.resource_caps[ResourceType::WOOD.index()], 40 + 3 * 7);
-        assert_eq!(player.fields.queued.map[&1], (23., vec![9, 9, 2]));
+        assert_eq!(
+            player.fields.queued.map[&ClassId::new(1)],
+            (23., vec![kImprovementHitPoints, kImprovementHitPoints, kImprovementArrowArmor])
+        );
         world.units_mut().get_mut(second).unwrap().unit.hit_points = 50;
         world.units_mut().get_mut(first).unwrap().unit.hit_points = 0;
     });
@@ -530,7 +536,7 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
     session.store.inspect(|world| {
         let player = world.player(sender).unwrap();
         assert_eq!(player.saved.resource_caps[ResourceType::WOOD.index()], 61 + 2 * 7 + 7);
-        assert_eq!(player.fields.queued.map[&1], (0., vec![2]));
+        assert_eq!(player.fields.queued.map[&ClassId::new(1)], (0., vec![kImprovementArrowArmor]));
     });
 }
 
@@ -640,7 +646,7 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
         player.rts.slot = 9;
         // An uninstalled class keeps this focused on the real order's
         // fallback and writeback: nothing is created.
-        player.fields.hack_unit_class = 73;
+        player.fields.hack_unit_class = Some(ee_sim::ids::ClassId::new(73));
     });
     // The order is refused when its place is outside the map.
     install_order_terrain(&session.store);

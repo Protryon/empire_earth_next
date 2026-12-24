@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+use ee_sim::ids::PlayerId;
+
 use super::options::Options;
 
 /// One player at a sample.
@@ -48,7 +50,7 @@ pub struct Sample {
 /// A player's defeat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Defeat {
-    pub player: u32,
+    pub player: PlayerId,
     pub game_ms: i32,
     pub pt: u32,
 }
@@ -224,7 +226,7 @@ pub fn report(r: &ReportInput) -> String {
             j,
             "{}{{\"player\": {}, \"game_ms\": {}, \"pt\": {}}}",
             if k > 0 { ", " } else { "" },
-            d.player,
+            d.player.raw(),
             d.game_ms,
             d.pt
         );

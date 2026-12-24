@@ -3,19 +3,15 @@
 //! `Load` and `Save` over the record's levels (`levels`, 16 4-byte words, saved as 0x40 raw bytes) and points
 //! spent (`mTotalCost`), and the upgrade's `Load` and `Save` (its name, then the levels).
 
+use crate::game_ids::EEImprovementKind;
 use crate::world::{UnitClass, UnitClassUpgrade};
 
 impl crate::world::player_fields::EeUnitsQueued {
     /// The native and portable codecs both retain empty entries until the
-    /// next advance. Repeated orders are distinct. Stat 13 has no upgrade.
+    /// next advance. Repeated orders are distinct.
     pub(crate) fn validate_saved(&self) -> Result<(), &'static str> {
-        for (&key, (time, orders)) in &self.map {
-            if u16::try_from(key).is_err() {
-                return Err("invalid improvement class");
-            }
-            if !time.is_finite() || *time < 0.0 || orders.iter().any(|&index| index == 13 || index as usize >= LEVELS) {
-                return Err("invalid improvement queue");
-            }
+        if self.map.values().any(|(time, _)| !time.is_finite() || *time < 0.0) {
+            return Err("invalid improvement queue");
         }
         Ok(())
     }
@@ -27,8 +23,7 @@ impl crate::world::player_fields::EeUnitsQueued {
         world: &crate::World,
         player: &crate::world::Player,
     ) -> Result<(), &'static str> {
-        for &key in self.map.keys() {
-            let class = crate::ids::ClassId::new(key.try_into().map_err(|_| "invalid improvement class")?);
+        for &class in self.map.keys() {
             let upgrade = player.objects.upgrades.get(class.index()).and_then(|&link| world.upgrade(link));
             if upgrade.and_then(|u| u.class_id()) != Some(class) {
                 return Err("missing improvement class");
@@ -61,9 +56,9 @@ impl<File> LevelHost for Record<'_, File> {
     fn set_total(&mut self, v: i32) {
         self.upgrade.total_cost = v;
     }
-    fn change_level(&mut self, index: u32, delta: i64) {
+    fn change_level(&mut self, kind: EEImprovementKind, delta: i32) {
         let (cls, proj) = self.classes;
-        change_level_with_classes(self.data, self.upgrade, cls, proj, index as i32, delta as i32);
+        change_level_with_classes(self.data, self.upgrade, cls, proj, kind, delta);
     }
 }
 #[cfg(not(test))]
@@ -93,7 +88,7 @@ pub fn change_level_with_classes(
     upg: &mut UnitClassUpgrade,
     cls: Option<&UnitClass>,
     proj: Option<&UnitClass>,
-    imp: i32,
+    imp: EEImprovementKind,
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
@@ -111,8 +106,6 @@ pub fn change_level_with_classes(
     );
 }
 
-/// `kImprovementLeadership` (old saves drop it back to level 1)
-const LEADERSHIP: usize = 10;
 pub const LEVELS: usize = 16;
 
 /// Typed host for `EEUnitClassImprovement` / `EEUnitClassUpgrade` operations.
@@ -121,7 +114,7 @@ pub trait LevelHost {
     fn levels_mut(&mut self) -> &mut [i32; LEVELS];
     fn total(&self) -> i32;
     fn set_total(&mut self, v: i32);
-    fn change_level(&mut self, index: u32, delta: i64);
+    fn change_level(&mut self, kind: EEImprovementKind, delta: i32);
 }
 
 pub trait ImprovementHost: LevelHost {
@@ -142,11 +135,9 @@ pub fn reset(levels: &mut [i32; LEVELS], total: &mut i32) {
 /// `CopyLevelsTo(upgrade, target)`: the host's record (the target) raised one level at a time by each of
 /// `source_levels` above 1.
 pub fn copy_levels_to<H: LevelHost>(h: &mut H, source_levels: &[i32; LEVELS]) {
-    for (i, &lvl) in source_levels.iter().enumerate() {
-        let mut j: i32 = 0;
-        while j < lvl - 1 {
-            h.change_level(i as u32, 1);
-            j += 1;
+    for kind in EEImprovementKind::all() {
+        for _ in 1..source_levels[kind as usize] {
+            h.change_level(kind, 1);
         }
     }
 }
@@ -154,14 +145,12 @@ pub fn copy_levels_to<H: LevelHost>(h: &mut H, source_levels: &[i32; LEVELS]) {
 /// `Reapply(class, upgrade)`: the points recounted from 0, each raised level back to 1 and raised again at once.
 pub fn reapply<H: LevelHost>(h: &mut H) {
     h.set_total(0);
-    for i in 0..LEVELS {
-        let lvl = h.levels()[i];
-        if lvl <= 1 {
-            continue;
+    for kind in EEImprovementKind::all() {
+        let level = h.levels()[kind as usize];
+        if level > 1 {
+            h.levels_mut()[kind as usize] = 1;
+            h.change_level(kind, level - 1);
         }
-        let delta = lvl - 1;
-        h.levels_mut()[i] = 1;
-        h.change_level(i as u32, delta.into());
     }
 }
 
@@ -188,15 +177,15 @@ pub fn load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
         first
     };
-    for i in 0..LEVELS {
-        if old_save && i == LEADERSHIP {
-            h.levels_mut()[i] = 1;
+    for kind in EEImprovementKind::all() {
+        if old_save && kind == EEImprovementKind::kImprovementLeadership {
+            h.levels_mut()[kind as usize] = 1;
             continue;
         }
-        let level = h.levels()[i];
+        let level = h.levels()[kind as usize];
         if level > 1 {
-            h.levels_mut()[i] = 1;
-            h.change_level(i as u32, (level - 1).into());
+            h.levels_mut()[kind as usize] = 1;
+            h.change_level(kind, level - 1);
         }
     }
     result

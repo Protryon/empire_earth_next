@@ -321,7 +321,7 @@ fn the_report() {
         phases: &[("startup".into(), 0.5)],
         no_human_defeat_hits: 0,
         samples: &samples,
-        defeats: &[Defeat { player: 3, game_ms: 5, pt: 7 }],
+        defeats: &[Defeat { player: ee_sim::ids::PlayerId::new(3).unwrap(), game_ms: 5, pt: 7 }],
         epoch_ms: &[vec![], vec![0, 100], vec![]],
         exit_code: 0,
     });

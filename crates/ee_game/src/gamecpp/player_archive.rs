@@ -141,7 +141,7 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
     let player = {
         let world = &mut *sim_world;
         let mut record = Box::new(ee_sim::world::Player::new());
-        record.fields.queued.entry(4).0 = 7.0;
+        record.fields.queued.entry(ee_sim::ids::ClassId::new(4)).0 = 7.0;
         world.register_unplaced_player(record)
     };
     let mut memory = super::persistent::MemFile::new(1, 1);
@@ -162,7 +162,7 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
         let record = world.player_by_handle_mut(player).unwrap();
         assert_eq!(record.saved.population_count, 23);
         record.saved.population_count = 51;
-        record.fields.queued.entry(4).0 = 8.0;
+        record.fields.queued.entry(ee_sim::ids::ClassId::new(4)).0 = 8.0;
     });
     driver.record_phase(
         QueueCommit::Publish,
@@ -174,6 +174,9 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
     );
     ({
         let world = &mut *sim_world;
-        assert_eq!(world.player_by_handle_mut(player).unwrap().fields.queued.entry(4).0, 7.0);
+        assert_eq!(
+            world.player_by_handle_mut(player).unwrap().fields.queued.entry(ee_sim::ids::ClassId::new(4)).0,
+            7.0
+        );
     });
 }

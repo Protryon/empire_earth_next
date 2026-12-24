@@ -263,7 +263,7 @@ impl LocalHost for Driver {
 pub(super) enum Event {
     Ignite(usize, EffectHandle),
     Finish(EffectHandle),
-    SeatOut(u32),
+    SeatOut(ee_sim::ids::PlayerId),
     LocalPlayerOut,
     /// Requests to the host's media loader and interface, which the fixture does not have.
     Preload(PreloadPost),

@@ -462,7 +462,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
 pub(crate) fn gate_plan(
     world: &crate::World,
     player: Option<crate::ids::PlayerId>,
-    technology: TechnologyId,
+    technology: crate::ids::TechnologyId,
 ) -> super::ucb_gate::GatePlan {
     let owner = player.and_then(|player| super::rec::order_player(world, player.index())).map(|p| p.key());
     let Product { player, class, .. } = TechnologyClass(technology).read(world, owner);

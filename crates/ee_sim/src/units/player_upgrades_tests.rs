@@ -103,11 +103,12 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
     let p = w.register_unplaced_player(player(Some(up)));
-    for missing in [1, 3, usize::MAX] {
+    for missing in [1, 3, u16::MAX].map(ClassId::new) {
         assert!(ClassAt(missing).read(&w, Some(p)).is_none());
-        assert!(Quote(missing as u32, 3).read(&w, Some(p)).is_none());
+        let order = ImprovementOrder { unit_type: missing, kind: EEImprovementKind::kImprovementGunArmor };
+        assert!(Quote(order).read(&w, Some(p)).is_none());
     }
-    let c = ClassAt(2).read(&w, Some(p)).unwrap();
+    let c = ClassAt(id).read(&w, Some(p)).unwrap();
     assert_eq!(
         c,
         Class {
@@ -143,9 +144,11 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     upgrade.fields.max_hit_points = 18;
     let up = w.register_upgrade(upgrade);
     let p = w.register_unplaced_player(player(Some(up)));
-    assert_eq!(UpgradeStats(2).read(&w, Some(p)), Some([11, 13, 15, 18]));
-    assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), Some(3));
-    let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
+    let attack = EEImprovementKind::kImprovementAttack;
+    let order = ImprovementOrder { unit_type: ClassId::new(2), kind: attack };
+    assert_eq!(UpgradeStats(order.unit_type).read(&w, Some(p)), Some([11, 13, 15, 18]));
+    assert_eq!(UpgradeLevel(order).read(&w, Some(p)), Some(3));
+    let (address, q) = Quote(order).read(&w, Some(p)).unwrap();
     assert_eq!(address, None);
     let mut table = ee_data::tables::upgrade_default();
     table.max_level = 5;
@@ -153,7 +156,7 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     table.factors[1].scale = 1.5;
     table.factors[12] = table.factors[1];
     assert_eq!(
-        q.priced(1, Some(&table), 20),
+        q.priced(attack, Some(&table), 20),
         Improvement {
             can_upgrade: true,
             cost: 2,
@@ -165,13 +168,13 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
             factor: 1.5
         }
     );
-    let repair = q.priced(12, Some(&table), 20);
+    let repair = q.priced(EEImprovementKind::kImprovementRepair, Some(&table), 20);
     assert_eq!((repair.step, repair.factor), (0., 1.5));
-    let missing = q.priced(1, None, 20);
+    let missing = q.priced(attack, None, 20);
     assert_eq!((missing.step, missing.factor, missing.max_level), (0., 0., 0));
     w.player_by_handle_mut(p).unwrap().objects.upgrades.clear();
-    assert_eq!(Quote(2, 1).read(&w, Some(p)), None);
-    assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), None);
+    assert_eq!(Quote(order).read(&w, Some(p)), None);
+    assert_eq!(UpgradeLevel(order).read(&w, Some(p)), None);
 }
 
 #[test]
@@ -209,11 +212,11 @@ fn research_skips_holes_but_visits_classes_without_an_upgrade() {
     let second = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
     assert_eq!(
         next_research_class(&world, Some(owner), 0),
-        Some(ResearchClass { index: 2, class: first, upgrade: NEW_UPGRADE })
+        Some(ResearchClass { id: ClassId::new(2), class: first, upgrade: NEW_UPGRADE })
     );
     assert_eq!(
         next_research_class(&world, Some(owner), 3),
-        Some(ResearchClass { index: 4, class: second, upgrade: None })
+        Some(ResearchClass { id: ClassId::new(4), class: second, upgrade: None })
     );
     assert_eq!(next_research_class(&world, Some(owner), 5), None);
 }

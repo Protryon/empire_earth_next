@@ -343,14 +343,13 @@ impl SessHost for session_objs::Frame {
         super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
     fn remove_player(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
-        let index = u32::from(player.raw());
         use ee_sim::units::player_diplomacy::Departure;
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         // Unregistering a peer can retire this transport before we get here.
         let Some(_session) = self.message_world(&owner.shared()) else { return };
-        if Departure::disconnect_in(sim_world, index) {
-            super::world::mark_options_out(index, sim_world);
+        if Departure::disconnect_in(sim_world, player) {
+            super::world::mark_options_out(player, sim_world);
         }
     }
     fn execute_selection(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
