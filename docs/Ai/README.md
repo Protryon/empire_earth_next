@@ -41,6 +41,10 @@ to its own [result tables](results/).
 
 ## Training and age upgrades
 
+* [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
+* [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
+* [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
 * [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).
@@ -51,6 +55,7 @@ to its own [result tables](results/).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
 * [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
+* [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 
 ## Defense and withdrawals

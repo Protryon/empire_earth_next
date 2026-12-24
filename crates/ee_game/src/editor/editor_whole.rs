@@ -30,7 +30,6 @@ use ee_sim::World;
 use crate::editor::editor_actions::{area_rectangle, SeuDelete};
 use crate::editor::editor_place::{PlacementHost, SepMove, SepPlace};
 use crate::editor::editor_selt::Localization;
-use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 /// The elevation file picked on the map tab, read whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +75,8 @@ pub trait ActionHost: PlacementHost {
     fn in_editor(&self) -> bool;
     fn prepare_save(&mut self, world: &mut World);
     fn open_save_screen(&mut self, scenario: bool);
+    /// Post a quick save under this name.
+    fn post_quick_save(&mut self, name: &[u8]);
     /// Fill the left or the right tech list with the lines `first..=last`.
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World);
     fn rotate_selection(&mut self, yaw: f32, world: &mut World);
@@ -165,7 +166,7 @@ pub enum SewKind {
     Test,
     Exit,
     QuickSave {
-        save: GameAction,
+        name: Vec<u8>,
     },
     TechTree {
         first: i32,
@@ -242,8 +243,9 @@ struct PostedAction {
 }
 
 impl SewActionRef {
-    pub fn from_action(action: SewAction) -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(PostedAction { value: Some(action), ..Default::default() })))
+    pub(crate) fn new(kind: SewKind) -> Self {
+        let value = Some(SewAction { kind });
+        Self(std::sync::Arc::new(std::sync::Mutex::new(PostedAction { value, ..Default::default() })))
     }
 
     #[cfg(test)]
@@ -277,16 +279,11 @@ impl SewActionRef {
     pub(crate) fn makes_a_map(&self) -> bool {
         self.with_ref(|a| matches!(a.kind, SewKind::BlankMap { .. } | SewKind::RandomMap { .. })).unwrap_or(false)
     }
-
-    /// Takes the inner `SewAction` out permanently (for explicit destructor teardown).
-    pub fn take(&self) -> Option<SewAction> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).value.take()
-    }
 }
 
 #[test]
 fn posted_move_retains_its_placement_after_pickup_returns() {
-    let action = SewActionRef::from_action(SewAction { owner: 1, kind: SewKind::MoveUnit(SepMove::default()) });
+    let action = SewActionRef::new(SewKind::MoveUnit(SepMove::default()));
     let queued = action.clone();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     action
@@ -321,13 +318,12 @@ impl Eq for SewActionRef {}
 /// An action: its kind and its `EESEARust` (the object posted).
 #[derive(Debug, PartialEq)]
 pub struct SewAction {
-    pub owner: usize,
     pub kind: SewKind,
 }
 
 impl SewAction {
-    /// After the C++ object holds the action: the kinds whose constructor posted them post now (a deletion of one
-    /// unit only when the unit exists, its player read first).
+    /// The kinds whose constructor posted them post now (a deletion of one unit only when the unit exists, its player
+    /// read first).
     pub fn begin<H: ActionHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         match &mut self.kind {
             SewKind::TechTree { .. }
@@ -341,14 +337,14 @@ impl SewAction {
             }
             _ => return,
         }
-        h.post(self.owner);
+        h.post();
     }
 
     /// `EESEARotateUnits::Rotate`: the yaw kept and the action posted.
     pub fn rotate<H: ActionHost + ?Sized>(&mut self, h: &mut H, to: f32) {
         if let SewKind::Rotate { yaw } = &mut self.kind {
             *yaw = to;
-            h.post(self.owner);
+            h.post();
         }
     }
 
@@ -362,7 +358,7 @@ impl SewAction {
             *end = (x, y);
             let (l, t, r, b) = area_rectangle(start.0, start.1, x, y);
             *rectangle = [l, t, r, b];
-            h.post(self.owner);
+            h.post();
         }
     }
 
@@ -378,19 +374,18 @@ impl SewAction {
     pub fn place_wall<H: ActionHost + ?Sized>(&mut self, h: &mut H, wall: SewWall) {
         if let SewKind::PlaceWall { walls } = &mut self.kind {
             walls.push(wall);
-            h.post(self.owner);
+            h.post();
         }
     }
 
     /// `EESEAPlaceGate::Place`: when every ghost can be placed, the gate queued and the
     /// action posted; whether it was.
     pub fn place_gate<H: ActionHost + ?Sized>(&mut self, h: &mut H, gate: SewGate, world: &mut World) -> bool {
-        let owner = self.owner;
         let SewKind::PlaceGate { gates } = &mut self.kind else { return false };
         let placed = (0..h.ghost_count(world)).all(|k| h.ghost(k, world).is_some_and(|ghost| ghost.can_place));
         if placed {
             gates.push(gate);
-            h.post(owner);
+            h.post();
         }
         placed
     }
@@ -408,9 +403,9 @@ impl SewAction {
                 }
                 h.open_save_screen(scenario);
             }
-            SewKind::QuickSave { save } => {
+            SewKind::QuickSave { name } => {
                 h.store_tab(world);
-                h.post(save.handle());
+                h.post_quick_save(name);
             }
             SewKind::TechTree { first, last, left } => h.fill_tech_list(*left, *first, *last, world),
             SewKind::Rotate { yaw } => h.rotate_selection(*yaw, world),
@@ -444,9 +439,8 @@ impl SewAction {
 
     /// `EESEAPlaceUnit::Place(player)`.
     pub fn place_unit<H: ActionHost + ?Sized>(&mut self, h: &mut H, player: PlayerId, world: &mut World) -> bool {
-        let owner = self.owner;
         match &mut self.kind {
-            SewKind::PlaceUnit(place) => place.place(h, owner, player, world),
+            SewKind::PlaceUnit(place) => place.place(h, player, world),
             _ => false,
         }
     }
@@ -460,17 +454,15 @@ impl SewAction {
 
     /// `EESEAMoveUnit::PickUp(id)`.
     pub fn pick_up<H: ActionHost + ?Sized>(&mut self, h: &mut H, id: SavedUnitId, world: &mut World) {
-        let owner = self.owner;
         if let SewKind::MoveUnit(moving) = &mut self.kind {
-            moving.pick_up(h, owner, id, world);
+            moving.pick_up(h, id, world);
         }
     }
 
     /// `EESEAMoveUnit::PutDown`.
     pub fn put_down<H: ActionHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
-        let owner = self.owner;
         if let SewKind::MoveUnit(moving) = &mut self.kind {
-            moving.put_down(h, owner, world);
+            moving.put_down(h, world);
         }
     }
 
@@ -702,8 +694,8 @@ mod tests {
 
     /// The actions here place no units: only the ghosts and the posts are asked for.
     impl PlacementHost for Rec {
-        fn post(&mut self, action: usize) {
-            self.note(format!("post: {action}"));
+        fn post(&mut self) {
+            self.note("post");
         }
         fn ghost_count(&self, _: &World) -> usize {
             2
@@ -785,6 +777,9 @@ mod tests {
         }
         fn open_save_screen(&mut self, scenario: bool) {
             self.note(format!("save screen: scenario {scenario}"));
+        }
+        fn post_quick_save(&mut self, name: &[u8]) {
+            self.note(format!("quick save: {}", name.escape_ascii()));
         }
         fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, _: &mut World) {
             self.note(format!("tech list: left {left} {first}..={last}"));
@@ -921,7 +916,7 @@ mod tests {
     }
 
     fn make(h: &mut Rec, kind: SewKind, world: &mut World) -> SewAction {
-        let mut action = SewAction { owner: 256, kind };
+        let mut action = SewAction { kind };
         action.begin(h, world);
         action
     }
@@ -942,7 +937,7 @@ mod tests {
         let mut h = Rec::new();
         make(&mut h, SewKind::delete_unit(7), world).run(&mut h, world);
         let unit = SeuDelete::Unit { player: PlayerId::from_index(3).unwrap(), id: SavedUnitId::new(7) };
-        assert_eq!(h.log, ["post: 256".to_string(), format!("delete: {unit:?}")]);
+        assert_eq!(h.log, ["post".to_string(), format!("delete: {unit:?}")]);
         h.log.clear();
         let mut gone = make(&mut h, SewKind::delete_unit(8), world);
         gone.run(&mut h, world);
@@ -956,10 +951,7 @@ mod tests {
         for kind in [SewKind::DeleteSelection { group: true }, SewKind::delete_unit(u32::MAX)] {
             make(&mut h, kind, world).run(&mut h, world);
         }
-        assert_eq!(
-            h.log,
-            ["post: 256", "delete: Selection { group: true }", "post: 256", "delete: Selection { group: false }"]
-        );
+        assert_eq!(h.log, ["post", "delete: Selection { group: true }", "post", "delete: Selection { group: false }"]);
     }
 
     #[test]
@@ -986,19 +978,13 @@ mod tests {
     }
 
     #[test]
-    fn quick_save_references_its_object() {
+    fn a_quick_save_stores_the_tab_before_it_is_posted() {
         let world = &mut World::new();
         let mut h = Rec::new();
-        let save = GameAction::new(crate::commands::game_actions::ActionKind::EditorQuick);
-        let id = save.handle();
-        let held = || crate::gamecpp::game_actions_cpp_host::with_fields(id, |_| ()).is_some();
-        let mut a = make(&mut h, SewKind::QuickSave { save: save.share() }, world);
-        drop(save);
+        let mut a = make(&mut h, SewKind::QuickSave { name: b"scn".to_vec() }, world);
+        assert!(h.log.is_empty());
         a.run(&mut h, world);
-        assert_eq!(h.log, ["store tab".to_string(), format!("post: {id}")]);
-        assert!(held());
-        drop(a);
-        assert!(!held());
+        assert_eq!(h.log, ["store tab", "quick save: scn"]);
     }
 
     #[test]
@@ -1009,7 +995,7 @@ mod tests {
         {
             let mut h = Rec::new();
             let expected = format!("{job:?}");
-            let mut action = SewAction { owner: 0x100, kind: SewKind::Text(job) };
+            let mut action = SewAction { kind: SewKind::Text(job) };
             action.begin(&mut h, world);
             assert!(h.log.is_empty());
             action.run(&mut h, world);
@@ -1022,7 +1008,7 @@ mod tests {
         let world = &mut World::new();
         let mut h = Rec::new();
         make(&mut h, SewKind::TechTree { first: 3, last: 9, left: true }, world).run(&mut h, world);
-        assert_eq!(h.log, ["post: 256", "tech list: left true 3..=9"]);
+        assert_eq!(h.log, ["post", "tech list: left true 3..=9"]);
     }
 
     #[test]
@@ -1033,7 +1019,7 @@ mod tests {
         assert!(h.log.is_empty());
         a.rotate(&mut h, 0.75);
         a.run(&mut h, world);
-        assert_eq!(h.log, ["post: 256", "rotate: 0.75"]);
+        assert_eq!(h.log, ["post", "rotate: 0.75"]);
     }
 
     #[test]
@@ -1046,7 +1032,7 @@ mod tests {
         assert_eq!(a.area(), [2, 6, 5, 9]);
         a.area_corner(&mut h, 2, 9); // unchanged: not posted again
         a.run(&mut h, world);
-        assert_eq!(h.log, ["post: 256", "post: 256", "paint area: [2, 6, 5, 9]"]);
+        assert_eq!(h.log, ["post", "post", "paint area: [2, 6, 5, 9]"]);
     }
 
     #[test]
@@ -1057,7 +1043,7 @@ mod tests {
         let mut w = make(&mut h, SewKind::PlaceWall { walls: Vec::new() }, world);
         w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: player(1), technology: 7 });
         w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: player(2), technology: 8 });
-        assert_eq!(h.log, ["post: 256", "post: 256"]);
+        assert_eq!(h.log, ["post", "post"]);
         h.log.clear();
         w.run(&mut h, world);
         assert_eq!(h.log, ["wall: (5.0, 6.0) to (7.0, 8.0) 2 8", "wall: (1.0, 2.0) to (3.0, 4.0) 1 7"]);
@@ -1069,7 +1055,7 @@ mod tests {
         h.log.clear();
         h.ghosts_ok = true;
         assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));
-        assert_eq!(h.log, ["post: 256"]);
+        assert_eq!(h.log, ["post"]);
         h.log.clear();
         g.run(&mut h, world);
         assert_eq!(h.log, ["gate: 4 5 1 3 0", "select unit type"]);
@@ -1083,7 +1069,7 @@ mod tests {
         assert_eq!(
             h.log,
             [
-                "post: 256",
+                "post",
                 "reset",
                 "map: 40x40 players 6 terrain 9",
                 "clear continents",
@@ -1177,7 +1163,7 @@ mod tests {
         h.players = [(false, false, 0), (false, true, 5), (true, true, 1), (false, true, 3), (false, false, 1)]
             .map(|(observer, human, start_epoch)| MapPlayer { observer, human, start_epoch })
             .to_vec();
-        SewAction { owner: 1, kind: SewKind::RandomMap { size: 2, style: 4 } }.run(&mut h, world);
+        SewAction { kind: SewKind::RandomMap { size: 2, style: 4 } }.run(&mut h, world);
         let plan = RandomMapPlan { players: vec![0, 1, 3, 4], local: 2, style: 4, epoch: 3 };
         assert_eq!(h.log[0], "reset");
         assert_eq!(h.log[1], "map: 100x90 players 6 terrain 5");

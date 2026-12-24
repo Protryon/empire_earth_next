@@ -4,6 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
@@ -11,6 +12,7 @@ use crate::units::{
     goals,
 };
 
+use crate::tech::calamity_class::TargetKind;
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
 use crate::units::calamity::{CalamityHost, CastClass};
 use crate::units::explore::ExploreHost;
@@ -991,11 +993,11 @@ impl PendingCast {
 }
 
 impl CastAim {
-    fn from_goal(mode: i64, handle: Option<UnitHandle>, tile: (i32, i32)) -> Self {
-        match mode {
-            3 => Self::Unit(handle),
-            2 => Self::Location(tile.0, tile.1),
-            _ => Self::Global,
+    fn from_goal(kind: TargetKind, handle: Option<UnitHandle>, tile: (i32, i32)) -> Self {
+        match kind {
+            TargetKind::Unit => Self::Unit(handle),
+            TargetKind::Location => Self::Location(tile.0, tile.1),
+            TargetKind::Global => Self::Global,
         }
     }
 }
@@ -1084,10 +1086,10 @@ impl CastClass {
         class.handle.is_some().then_some(Self {
             index: i64::from(caster.index),
             calamity: i64::from(caster.index),
-            target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),
+            target: class.kind.map(crate::tech::calamity_class::target_kind),
             cost: class.cost,
             range: class.range,
-            volcano_unit: (class.kind == crate::tech::calamity_update::kind::VOLCANO).then_some(class.unit_class),
+            volcano_unit: (class.kind == Some(Calamity::kCalamityVolcano)).then_some(class.unit_class),
         })
     }
 }
@@ -1101,12 +1103,12 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let class = CastClass::read_in(self.world, self.handle?, order.technology())?;
         let source = order.source.object();
-        let admission = matches!(class.target, 1..=3).then(|| {
+        let admission = class.target.map(|target| {
             let cast = PendingCast {
                 class: class.calamity as u32,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.mUnitID),
                 payer: self.handle,
-                target: CastAim::from_goal(class.target, order.target.object(), (order.x, order.y)),
+                target: CastAim::from_goal(target, order.target.object(), (order.x, order.y)),
             }
             .resolve(self.world);
             cast.issue(self.world)
@@ -3259,9 +3261,9 @@ mod work_site_tests {
             .resolve(&world)
         };
         let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
-        assert_eq!(cast(3, Some(target)), expected);
-        assert_eq!(cast(2, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
-        assert_eq!(cast(1, None), CastOrder { target: CastTarget::Global, ..expected });
+        assert_eq!(cast(TargetKind::Unit, Some(target)), expected);
+        assert_eq!(cast(TargetKind::Location, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
+        assert_eq!(cast(TargetKind::Global, None), CastOrder { target: CastTarget::Global, ..expected });
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
         assert!(replacement_for(&world, unit, -1).is_none());
         let request = replacement_for(&world, unit, 5).unwrap();

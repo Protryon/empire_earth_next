@@ -118,7 +118,6 @@ fn the_controls_answer_nothing_without_a_form() {
     assert!(!h.label_differs(HudControl::Population));
     assert!(!h.has_message_text() && !h.has_message_portrait());
     assert!(!h.mouse_captured() && !h.mode_captured());
-    assert!(!h.is_visible());
     assert_eq!(h.base_copy_data(), 0);
     assert!(!h.has_player(world));
     assert!(fake.log.is_empty());
@@ -188,4 +187,44 @@ fn the_main_game_events_use_the_form_record() {
     assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, MainPanel::Statistics)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     assert_eq!(ui_state(key), MouseMode::Normal);
+}
+
+/// One pass of the mouse in `mode` on the main form `form`, with a building selected: whether the mode ended.
+fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shift: bool, click: bool) -> bool {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut call = head(&scope, "");
+    call.o.mForm = Some(form);
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    fake.answer("view_contains", &[1])
+        .answer("map_shift_value", &[shift.into()])
+        .answer("mouse_left_just_pressed", &[click.into()])
+        .answer("mf_first_selected", &[1]);
+    let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
+    crate::input::mouse_modes::mouse(h, mode, [100.0, 80.0], &mut ee_sim::World::new());
+    fake.calls().contains("mf_set_ui_state")
+}
+
+#[test]
+fn an_order_with_shift_held_does_not_reach_the_next_game() {
+    let game = || {
+        crate::ui_runtime::world_form::register_hud(
+            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
+            Default::default(),
+        )
+    };
+    let end = |form| crate::ui_runtime::world_form::get(form).unwrap().unregister();
+    for mode in [MouseMode::FighterRally, MouseMode::Rally] {
+        // within a game: the order with Shift keeps the mode, letting go of Shift ends it, once
+        let first = game();
+        assert!(!mode_ends(first, mode, true, true), "{mode:?}: an order with Shift held");
+        assert!(mode_ends(first, mode, false, false), "{mode:?}: Shift let go");
+        assert!(!mode_ends(first, mode, false, false), "{mode:?}: chosen again");
+        // the game ends while Shift is still held
+        assert!(!mode_ends(first, mode, true, true));
+        end(first);
+        let next = game();
+        assert!(!mode_ends(next, mode, false, false), "{mode:?}: the next game's first");
+        end(next);
+    }
 }

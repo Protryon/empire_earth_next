@@ -11,18 +11,23 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arctan2};
 use std::f32::consts::{PI, TAU};
 
-/// `LaunchShot`: the shot's launch from the weapon tag point (or half a tile up), turned toward the target.
-pub const EE_COMBAT_LAUNCH_KIND_SHOT: i32 = 0;
-/// `LaunchFromTurret` (a turret part found): the tag point turned by the turret's yaw, the launch along the chain.
-pub const EE_COMBAT_LAUNCH_KIND_TURRET: i32 = 1;
-/// `EEApproachAttachPoint`: the world point of the current tag point (or half a tile up).
-pub const EE_COMBAT_LAUNCH_KIND_ATTACH: i32 = 2;
+/// Where a launch starts, as its record numbers it.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LaunchKind {
+    /// `LaunchShot`: the shot's launch from the weapon tag point (or half a tile up), turned toward the target.
+    #[default]
+    Shot = 0,
+    /// `LaunchFromTurret` (a turret part found): the tag point turned by the turret's yaw, the launch along the chain.
+    Turret = 1,
+    /// `EEApproachAttachPoint`: the world point of the current tag point (or half a tile up).
+    AttachPoint = 2,
+}
 
 /// A launch's inputs (the capture's CBLS, CBLT, CBAP layout). The model chain's transforms are passed beside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLaunchIn {
-    /// `EE_COMBAT_LAUNCH_KIND_*`
-    pub kind: i32,
+    pub kind: LaunchKind,
     /// the shooter's `mIsSpecialAttack` (shot)
     pub special: i32,
     /// the launcher class's `mHasSpecialAttack` (shot)
@@ -184,9 +189,9 @@ pub fn attach_point(i: &EeCombatLaunchIn, chain: &[[f32; 16]]) -> EeCombatLaunch
 /// The launch of `i.kind`.
 pub fn launch(i: &EeCombatLaunchIn, chain: &[[f32; 16]]) -> EeCombatLaunchOut {
     match i.kind {
-        EE_COMBAT_LAUNCH_KIND_TURRET => launch_from_turret(i, chain),
-        EE_COMBAT_LAUNCH_KIND_ATTACH => attach_point(i, chain),
-        _ => launch_shot(i, chain),
+        LaunchKind::Turret => launch_from_turret(i, chain),
+        LaunchKind::AttachPoint => attach_point(i, chain),
+        LaunchKind::Shot => launch_shot(i, chain),
     }
 }
 
@@ -211,7 +216,7 @@ mod tests {
 
     fn shot() -> EeCombatLaunchIn {
         EeCombatLaunchIn {
-            kind: EE_COMBAT_LAUNCH_KIND_SHOT,
+            kind: LaunchKind::Shot,
             point_count: 3,
             weapon_index: 1,
             location: location(),
@@ -277,13 +282,13 @@ mod tests {
     #[test]
     fn a_turret_launch_and_the_attach_point() {
         let mut i = shot();
-        i.kind = EE_COMBAT_LAUNCH_KIND_TURRET;
+        i.kind = LaunchKind::Turret;
         i.yaw = 0.0;
         let out = launch(&i, &[]);
         assert_eq!((out.launch[3], out.launch[7], out.launch[11]), (10.0, 22.0, 4.0));
         assert_eq!(&out.launch[..3], &location()[..3]);
         let mut i = shot();
-        i.kind = EE_COMBAT_LAUNCH_KIND_ATTACH;
+        i.kind = LaunchKind::AttachPoint;
         let out = launch(&i, &[]);
         assert_eq!((out.point, out.result), ([10.0, 22.0, 4.0], 1));
         i.point_count = 0;
@@ -302,7 +307,7 @@ mod tests {
         let mut i = shot();
         i.chain = 1;
         assert_eq!(launch_shot(&i, &[lift]).launch[11], 6.0);
-        i.kind = EE_COMBAT_LAUNCH_KIND_TURRET;
+        i.kind = LaunchKind::Turret;
         let out = launch(&i, &[lift]);
         // the point lifted, and the launch's own transform carries the lift (overwritten by the world point)
         assert_eq!(out.launch[11], 6.0);
@@ -320,11 +325,7 @@ mod tests {
         lift[10] = 1.0;
         lift[11] = 1.0;
         lift[15] = 1.0;
-        let kinds = [
-            (b"CBLS", EE_COMBAT_LAUNCH_KIND_SHOT),
-            (b"CBLT", EE_COMBAT_LAUNCH_KIND_TURRET),
-            (b"CBAP", EE_COMBAT_LAUNCH_KIND_ATTACH),
-        ];
+        let kinds = [(b"CBLS", LaunchKind::Shot), (b"CBLT", LaunchKind::Turret), (b"CBAP", LaunchKind::AttachPoint)];
         for (name, kind) in kinds {
             let mut i = shot();
             i.kind = kind;

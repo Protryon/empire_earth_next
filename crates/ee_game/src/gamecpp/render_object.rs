@@ -41,6 +41,7 @@ use crate::mods::textures::UnitTextures;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -79,9 +80,13 @@ const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATI
 /// How far above the ground space turrets and orbital stations are drawn.
 const SPACE_TURRET_HEIGHT: f32 = 0.7;
 const SPACE_STATION_HEIGHT: f32 = 1.5;
-/// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
+/// The area effects that raise morale.
 #[cfg_attr(test, allow(dead_code))]
-const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
+const RO_AE_MORALE: [EEAreaEffectKind; 3] = [
+    EEAreaEffectKind::kAreaEffectMorale,
+    EEAreaEffectKind::kAreaEffectMoraleFromBuildings,
+    EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes,
+];
 /// The render pools' sizes (`EERenderLists::mRenderUnits`, `mRenderShadows`).
 const RO_UNIT_POOL: u32 = 0x200;
 const RO_OBJECT_POOL: u32 = 0x600;
@@ -712,7 +717,11 @@ impl FillHost for GameFill<'_> {
         let records = &self.world.area_effects;
         list.items().iter().find_map(|&effect| {
             let snapshot = records.snapshot(effect);
-            RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.world))
+            snapshot
+                .template
+                .mKind
+                .is_some_and(|kind| RO_AE_MORALE.contains(&kind))
+                .then(|| snapshot.strength_in(self.world))
         })
     }
     fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
@@ -1286,8 +1295,9 @@ fn drawn_unit(
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn fill_render_lists(
+pub(crate) fn fill_render_lists(
     g: &mut ee_render::renderer::system::System,
+    ambient: &mut super::ambient_io::AmbientSounds,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -1332,7 +1342,7 @@ pub fn fill_render_lists(
     };
     lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
-    if !free_camera && super::ambient_io::game_count_frame() {
+    if !free_camera && ambient.count_frame() {
         info.ambient = Some(Default::default());
     }
     let direction = camera_direction(sim_world);
@@ -1416,11 +1426,11 @@ pub fn fill_render_lists(
     };
     if music_due {
         g.renderer().game_scene_mut().clocks.music_last = time;
-        let current = super::music_io::current_intensity();
-        super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
+        let current = owner.music.current_intensity();
+        owner.music.intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if let Some(counts) = &info.ambient {
-        super::ambient_io::game_update(counts, sim_world);
+        ambient.update(counts, sim_world);
     }
 }
 

@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::physics::PhysicsTimer;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
@@ -10,14 +11,9 @@ use crate::ui_host::ui_calls::{new_client, pause_graphics};
 use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 use crate::ui_runtime::world_stack;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
-
-const IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
-const IDS_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
-/// The physics thread's start message and its stop of the timer.
-const PHYSICS_START: u64 = 0x404;
-const PHYSICS_STOP: u64 = 0x402;
 
 /// `screen` in the main game form's place, once the World is cleared: the pause and chat screens over the form
 /// go first, so that the swap removes the form itself without resuming play. A HUD left below would read players that
@@ -165,10 +161,10 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
 
     fn start_physics(&mut self) {
-        self.c.ug_physics_post(PHYSICS_START, self.ui.owner);
+        self.c.physics_timer(PhysicsTimer::Start, self.ui.owner);
     }
     fn stop_physics(&mut self) {
-        self.c.ug_physics_post(PHYSICS_STOP, self.ui.owner);
+        self.c.physics_timer(PhysicsTimer::Stop, self.ui.owner);
     }
     fn physics_running(&mut self) -> bool {
         self.c.ug_timer_running(self.ui.owner)
@@ -208,10 +204,10 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ambient_restart();
     }
     fn start_music(&mut self) {
-        self.c.ug_music();
+        self.c.ug_music(self.ui.owner);
     }
     fn stop_sounds(&mut self) {
-        self.c.ug_stop_sounds();
+        self.c.ug_stop_sounds(self.ui.owner);
     }
     fn stop_one_shot_sounds(&mut self) {
         self.c.ug_stop_one_shots();
@@ -239,7 +235,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_load_scendefault(world, self.ui.owner) as i32 == 0
     }
     fn show_load_error(&mut self) {
-        self.message(IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
+        self.message(string_ids::IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
     fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
         let header = self.c.header_new(world);
@@ -250,7 +246,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_file_is_scenario(Text::of(file.name()))
     }
     fn show_invalid_save(&mut self) {
-        self.message(IDS_SAVE_GAME_ISNT_VALID);
+        self.message(string_ids::IDS_SAVE_GAME_ISNT_VALID);
     }
     fn set_default_options(&mut self, world: &mut World) {
         self.c.ug_options_defaults(world);
@@ -293,7 +289,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn pause_for_editor(&mut self) {
         self.c.server_pause();
-        self.c.music_pause();
+        self.c.music_pause(self.ui.owner);
         self.c.ambient_stop_sounds();
         self.c.ambient_pause();
         crate::menu::chat_log_ffi::clear(self.ui.owner);

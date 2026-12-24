@@ -216,7 +216,6 @@ impl UiRegistration {
             }
             UiPost::RefreshGroup => ui.refresh_group(),
             UiPost::SavedGroup(group) => ui.saved_group(group),
-            UiPost::BackgroundMedia => ui.background_media(),
             UiPost::ResetPanel => {}
         }
     }
@@ -259,10 +258,6 @@ impl UiPosts {
 
     pub fn saved_group(&self, group: i64) {
         self.post(UiSignal::SavedGroup(group));
-    }
-
-    pub fn background_media(&self) {
-        self.post(UiSignal::BackgroundMedia);
     }
 
     /// The game and all simulation producers compete for one outstanding refresh.
@@ -348,7 +343,6 @@ mod tests {
         game.post(UiSignal::PauseInformation(false));
         ui.deliver(UiPost::RefreshGroup);
         ui.deliver(UiPost::RefreshGroup);
-        ui.deliver(UiPost::BackgroundMedia);
         ui.deliver(UiPost::IconBar);
         assert!(!game.icon_bar_once());
         ui.deliver(UiPost::SavedGroup(7));
@@ -356,7 +350,6 @@ mod tests {
         assert!(matches!(game.next(), Some(UiSignal::PauseInformation(false))));
         assert!(matches!(game.next(), Some(UiSignal::RefreshGroup)));
         assert!(matches!(game.next(), Some(UiSignal::RefreshGroup)));
-        assert!(matches!(game.next(), Some(UiSignal::BackgroundMedia)));
         assert!(matches!(game.next(), Some(UiSignal::IconBar)));
         assert!(matches!(game.next(), Some(UiSignal::SavedGroup(7))));
         assert!(game.next().is_none());

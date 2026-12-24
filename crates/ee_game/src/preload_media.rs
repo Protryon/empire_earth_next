@@ -793,14 +793,22 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 }
 
 /// Load every sound's sample on a thread of its own and keep it, so that a sound plays whatever asks for it. All files
-/// of the table together take about 24 MB, as in their files.
+/// of the table together take about 24 MB, as in their files. The same thread loads the screens' music, which is never
+/// kept waiting for the other sounds: decoding one track takes more than 100 ms.
 fn load_samples(rows: Vec<Arc<Sound>>) {
     std::thread::Builder::new()
         .name("sound samples".into())
         .spawn(move || {
+            let manager = sound_manager();
             for row in rows {
+                if let Some(manager) = manager {
+                    manager.load_music();
+                }
                 // A sound without its file stays silent.
                 let _ = row.load_with(load_sample);
+            }
+            if let Some(manager) = manager {
+                manager.serve_music();
             }
         })
         .expect("a thread for the sounds' samples");

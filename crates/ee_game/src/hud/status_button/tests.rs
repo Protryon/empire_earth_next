@@ -227,8 +227,8 @@ impl<T: Numbered> ButtonHost for T {
         };
         let argument = RECORDED_RESOURCES
             .into_iter()
-            .find(|&resource| kind == 1 && argument == EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE + resource as i64)
-            .map_or(argument, |resource| EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE + recorded_resource(resource));
+            .find(|&resource| kind == 1 && argument == i64::from(string_ids::IDS_RESOURCE_NAME_BASE) + resource as i64)
+            .map_or(argument, |resource| i64::from(string_ids::IDS_RESOURCE_NAME_BASE) + recorded_resource(resource));
         let len = usize::try_from(self.op(65, kind, argument, 0)).ok()?;
         Some(self.read_text(len))
     }
@@ -280,11 +280,11 @@ impl<T: Numbered> ButtonHost for T {
     fn build_unit(&mut self, _: &mut World) {
         self.o(35);
     }
-    fn chat_string(&mut self, string: i64) {
-        self.a(CHAT_STRING, string);
+    fn chat_string(&mut self, string: u32) {
+        self.a(CHAT_STRING, string.into());
     }
-    fn set_reason(&mut self, string: i64, _: &mut World) {
-        self.a(43, string);
+    fn set_reason(&mut self, string: u32, _: &mut World) {
+        self.a(43, string.into());
     }
     fn chat_reason(&mut self, _: &mut World) {
         self.o(CHAT_REASON);
@@ -471,7 +471,7 @@ fn jit_waits_for_the_deathmatch_delay() {
     let answers = |time| vec![(BUTTON, 0x29), (GAME_RESOURCES, 4), clock(time), (WORLD_LONG, 60)];
     let mut h = Log(Vec::new(), answers(59_999.0), Vec::new());
     command_with_modifiers(&mut h, ClickModifiers::default(), world);
-    assert!(h.0.contains(&(CHAT_STRING, EE_SCREENS_SB_IDS_JIT_NOT_YET, 0, 0)));
+    assert!(h.0.contains(&(CHAT_STRING, string_ids::IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT.into(), 0, 0)));
     assert_eq!(h.2, []);
     // at the delay: sent
     let mut h = Log(Vec::new(), answers(60_000.0), Vec::new());

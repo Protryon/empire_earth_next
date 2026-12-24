@@ -130,22 +130,23 @@ impl SaveLoadHost for Form {
         Ffi.tp_message(EeScreensShimText::of(text), true);
     }
 
-    fn typed(&mut self, control: u32) -> Vec<u8> {
-        crate::iced_ui::nav_edit_text(control)
+    fn typed(&mut self) -> Vec<u8> {
+        crate::iced_ui::nav_edit_text(NAME_BOX)
     }
-    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]) {
-        on_model(screen, |m| m.set_edit_text(control, text));
+    fn show_name(&mut self, name: &[u8]) {
+        on_model(ScreenId::SaveGame, |m| m.set_edit_text(NAME_BOX, name));
     }
-    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>> {
+    fn selected(&mut self, screen: Option<ScreenId>, list: FileList) -> Option<Vec<u8>> {
+        let control = list as u32;
         let screen = screen.or_else(crate::iced_ui::nav_event_screen)?;
         on_model(screen, |m| m.list_selection_checked(control).map(|line| m.list_line(control, line)))
     }
-    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
-        fill_files(screen, control, directory, extension, name);
+    fn fill(&mut self, screen: ScreenId, list: FileList, directory: &[u8], extension: &[u8], name: &[u8]) {
+        fill_files(screen, list as u32, directory, extension, name);
     }
-    fn ask_delete(&mut self, control: u32, text: &[u8]) {
+    fn ask_delete(&mut self, list: FileList, text: &[u8]) {
         if let Some(screen) = crate::iced_ui::nav_event_screen() {
-            ask_delete(screen, control, text);
+            ask_delete(screen, list as u32, text);
         }
     }
 

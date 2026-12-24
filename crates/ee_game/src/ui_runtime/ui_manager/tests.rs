@@ -21,7 +21,7 @@ fn startup_only_loads_database_forms_and_music() {
     construct(&mut h, sim_world);
     let actual: Vec<_> = h.ops.iter().map(|op| op.0).collect();
     assert_eq!(actual, [EE_SCREENS_UM_OP_LOAD_DATABASE, EE_SCREENS_UM_OP_FORMS, EE_SCREENS_UM_OP_MUSIC]);
-    assert!(!crate::iced_ui::creates_toolkit_form(EE_SCREENS_UM_FORM_LOBBY as u32));
+    assert!(!crate::iced_ui::creates_toolkit_form(26));
     assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_SETTINGS));
 }
 

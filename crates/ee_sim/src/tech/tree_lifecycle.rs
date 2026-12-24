@@ -2,8 +2,7 @@
 //! with the database. Never hold the tech store over a media callback.
 use super::*;
 use crate::tech::store::TechStore;
-
-pub const PREHISTORIC_AGE: i32 = 30145;
+use ee_base::string_ids::IDS_PREHISTORIC_AGE;
 
 impl TechStore {
     /// Database and player trees start with the current catalog's epoch count.
@@ -11,7 +10,7 @@ impl TechStore {
         let count = self.epochs.count;
         *self.tree_fields_mut(tree) = EeTechTreeFields {
             mEndEpoch: count - 1,
-            mEpochNameID: PREHISTORIC_AGE,
+            mEpochNameID: IDS_PREHISTORIC_AGE as i32,
             mEpochsBeforeWonders: 1,
             ..Default::default()
         };
@@ -303,7 +302,7 @@ mod tests {
         s.lists_mut(original).unwrap().nodes.insert(1000, id);
 
         let player = s.create_player_tree();
-        assert_eq!(s.tree_fields(player).mEpochNameID, PREHISTORIC_AGE);
+        assert_eq!(s.tree_fields(player).mEpochNameID, IDS_PREHISTORIC_AGE as i32);
         assert_eq!(s.tree_fields(player).mEndEpoch, 1);
         assert!(s.begin_copy(player).is_none());
         let dst = s.tree_fields(player).epochs()[0];

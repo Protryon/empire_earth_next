@@ -148,8 +148,8 @@ pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
 
 /// The world as a placement or a move needs it.
 pub trait PlacementHost {
-    /// Post an action.
-    fn post(&mut self, action: usize);
+    /// Post the action this host works for.
+    fn post(&mut self);
 
     fn ghost_count(&self, world: &World) -> usize;
     fn ghost(&self, index: usize, world: &World) -> Option<Ghost>;
@@ -218,14 +218,8 @@ pub struct SepPlace {
 }
 
 impl SepPlace {
-    /// `Place(player)`: a unit queued for each placeable ghost and the action (`owner`) posted; whether any was.
-    pub fn place<H: PlacementHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        owner: usize,
-        player: PlayerId,
-        world: &mut World,
-    ) -> bool {
+    /// `Place(player)`: a unit queued for each placeable ghost and the action posted; whether any was.
+    pub fn place<H: PlacementHost + ?Sized>(&mut self, h: &mut H, player: PlayerId, world: &mut World) -> bool {
         let mut placed = false;
         let count = h.ghost_count(world);
         for k in 0..count {
@@ -257,7 +251,7 @@ impl SepPlace {
             }
         }
         if placed {
-            h.post(owner);
+            h.post();
         }
         placed
     }
@@ -293,8 +287,8 @@ pub struct SepMove {
 }
 
 impl SepMove {
-    /// `PickUp(id)`: every part of the unit held and the move (`owner`) posted.
-    pub fn pick_up<H: PlacementHost + ?Sized>(&mut self, h: &mut H, owner: usize, id: SavedUnitId, world: &mut World) {
+    /// `PickUp(id)`: every part of the unit held and the move posted.
+    pub fn pick_up<H: PlacementHost + ?Sized>(&mut self, h: &mut H, id: SavedUnitId, world: &mut World) {
         let parts = h.hold_parts(id, world);
         if parts.is_empty() {
             return;
@@ -306,12 +300,12 @@ impl SepMove {
             tile: [0; 2],
         }));
         self.moving = true;
-        h.post(owner);
+        h.post();
     }
 
     /// `PutDown`: when the first ghost can be placed, each part's place from its ghost (and the transport under the
     /// mouse it may board), then the drop posted.
-    pub fn put_down<H: PlacementHost + ?Sized>(&mut self, h: &mut H, owner: usize, world: &mut World) {
+    pub fn put_down<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         if !h.ghost(0, world).is_some_and(|g| g.can_place) {
             return;
         }
@@ -325,7 +319,7 @@ impl SepMove {
             e.tile = if g.small { g.tile } else { g.tile.map(|v| snapped(v, g.tile_size) as i32) };
             e.container = h.board(Boarding::OwnerOf(e.unit), g.class, world);
         }
-        h.post(owner);
+        h.post();
     }
 
     /// `Cancel`: the picked-up unit deleted, every part let go.
@@ -434,8 +428,8 @@ mod tests {
     }
 
     impl PlacementHost for Rec {
-        fn post(&mut self, action: usize) {
-            self.note(("post", action));
+        fn post(&mut self) {
+            self.note("post");
         }
         fn ghost_count(&self, _: &World) -> usize {
             self.ghosts.len()
@@ -526,7 +520,7 @@ mod tests {
             Ghost { small: true, ..ghost(CITIZEN, [4, 5], 1, [4.5, 5.5, 1.0]) },
         ];
         let mut p = SepPlace::default();
-        assert!(p.place(&mut h, 0x77, player(1), world));
+        assert!(p.place(&mut h, player(1), world));
         assert_eq!(p.units.len(), 2);
         assert_eq!(position(&p.units[0].t), [9.5, 11.5, 2.5]);
         assert_eq!(position(&p.units[1].t), [4.5, 5.5, 1.0]);
@@ -550,19 +544,19 @@ mod tests {
         ];
         let mut h = Rec { ghosts, ..Rec::default() };
         let mut p = SepPlace::default();
-        assert!(!p.place(&mut h, 1, player(1), world));
+        assert!(!p.place(&mut h, player(1), world));
         assert!(p.units.is_empty());
         assert!(!h.names().contains(&"post"));
         h.ghosts = vec![
             Ghost { airport: true, ..ghost(ClassId::new(66), [20, 20], 4, [0.0; 3]) },
             ghost(ClassId::new(67), [24, 20], 2, [0.0; 3]),
         ];
-        assert!(p.place(&mut h, 1, player(1), world));
+        assert!(p.place(&mut h, player(1), world));
         assert_eq!(p.units.len(), 1);
         // a large ghost at the low edge is skipped
         let mut q = SepPlace::default();
         h.ghosts = vec![ghost(HOUSE, [0, 5], 2, [0.0; 3])];
-        assert!(!q.place(&mut h, 1, player(1), world));
+        assert!(!q.place(&mut h, player(1), world));
     }
 
     #[test]
@@ -570,7 +564,7 @@ mod tests {
         let world = &mut World::new();
         let mut h = Rec { parts: vec![id(5), id(6)], ..Rec::default() };
         let mut m = SepMove::default();
-        m.pick_up(&mut h, 9, id(5), world);
+        m.pick_up(&mut h, id(5), world);
         assert!(m.moving);
         assert_eq!(m.entries.iter().map(|e| e.unit).collect::<Vec<_>>(), h.parts);
         h.log.clear();
@@ -581,7 +575,7 @@ mod tests {
             Ghost { small: true, altitude: Some(30.0), ..ghost(CITIZEN, [8, 9], 1, [8.5, 9.5, 0.0]) },
             ghost(CITIZEN, [8, 9], 2, [0.0; 3]),
         ];
-        m.put_down(&mut h, 9, world);
+        m.put_down(&mut h, world);
         assert!(!m.moving);
         assert_eq!(m.entries[0].tile, [8, 9]);
         assert_eq!(m.entries[0].t.m[2][3], 30.0);
@@ -592,7 +586,7 @@ mod tests {
         assert!(h.log.contains(&r#"("move", 6, [7, 8])"#.to_string()), "{:?}", h.log);
         // cancel deletes the first part and lets the rest go
         let mut c = SepMove::default();
-        c.pick_up(&mut h, 9, id(5), world);
+        c.pick_up(&mut h, id(5), world);
         h.log.clear();
         c.cancel(&mut h, world);
         assert_eq!(h.log, [r#"("delete", 5)"#, r#"("release", 5)"#, r#"("release", 6)"#]);
@@ -605,8 +599,8 @@ mod tests {
         let mut h = Rec { parts: vec![id(5)], under: Some(42), ..Rec::default() };
         h.ghosts = vec![Ghost { small: true, ..ghost(CITIZEN, [8, 9], 1, [8.5, 9.5, 0.0]) }];
         let mut m = SepMove::default();
-        m.pick_up(&mut h, 9, id(5), world);
-        m.put_down(&mut h, 9, world);
+        m.pick_up(&mut h, id(5), world);
+        m.put_down(&mut h, world);
         assert!(h.log.contains(&format!("{:?}", ("board", 42, Boarding::OwnerOf(id(5)), 32))));
         h.log.clear();
         let mut simple = m.clone();
@@ -624,8 +618,8 @@ mod tests {
         let mut h = Rec { parts: vec![id(5), id(6)], ..Rec::default() };
         h.ghosts = vec![ghost(CITIZEN, [8, 9], 2, [0.0; 3])];
         let mut m = SepMove::default();
-        m.pick_up(&mut h, 9, id(5), world);
-        m.put_down(&mut h, 9, world);
+        m.pick_up(&mut h, id(5), world);
+        m.put_down(&mut h, world);
         assert_eq!((m.entries[1].tile, m.entries[1].t), ([0, 0], GeTransformation::IDENTITY));
     }
 

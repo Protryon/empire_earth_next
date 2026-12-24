@@ -12,6 +12,7 @@ use ee_sim::message_ids::EEMessageID;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 pub(crate) const GOLDEN: &str = include_str!("golden_game_actions.txt");
 
@@ -67,6 +68,7 @@ struct Replay<'a> {
     handles: &'a mut Handles,
     case: String,
     pointed: Pointed,
+    posted: Option<GameAction>,
 }
 
 impl<'a> Replay<'a> {
@@ -76,7 +78,7 @@ impl<'a> Replay<'a> {
             .iter()
             .filter_map(|l| if l.starts_with("o ") { read_arguments(l, &mut firewall) } else { Some(l.to_string()) })
             .collect();
-        Self { lines, next: 0, handles, case, pointed: Pointed::default() }
+        Self { lines, next: 0, handles, case, pointed: Pointed::default(), posted: None }
     }
 
     fn take(&mut self) -> &str {
@@ -156,6 +158,9 @@ impl Numbered for Replay<'_> {
     }
     fn pointed(&mut self) -> &mut Pointed {
         &mut self.pointed
+    }
+    fn posted(&mut self, action: GameAction) {
+        assert!(self.posted.replace(action).is_none(), "{}: two posts", self.case);
     }
 
     fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
@@ -450,7 +455,14 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             let mut host = Replay::new(ops, &mut handles, case.clone());
             call(&mut r, &mut host, lookup, call_line, sim_world);
             assert_eq!(host.next, host.lines.len(), "{case}: ops the log has and the call did not make");
-            assert_eq!(show(&handles, &r), after[2..], "{case}: the record after");
+            // a posted action has it all, the slot keeps all but the message
+            let shown = host.posted.take();
+            if let Some(posted) = &shown {
+                assert!(r.mMessage.is_none(), "{case}: the message left behind");
+                r.mMessage = posted.mMessage;
+                assert_eq!(show(&handles, &r), after[2..], "{case}: the slot after");
+            }
+            assert_eq!(show(&handles, shown.as_deref().unwrap_or(&r)), after[2..], "{case}: the record after");
             last = Some(after.to_string());
             calls += 1;
         }

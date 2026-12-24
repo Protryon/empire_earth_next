@@ -1,5 +1,6 @@
 //! In-game chat and log controllers.
 
+use ee_base::string_ids;
 use ee_sim::World;
 
 use crate::iced_ui::{chat_input::Recipient, nav::HotKey};
@@ -42,8 +43,6 @@ screen_events! {
 pub const EE_SCREENS_OP_CH_MOUSE_INSIDE: u32 = 0x24a; // -> the form's rectangle holds its mouse location
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CL_UNPAUSE: u32 = 0x250; // gWorld.UnpauseGame()
-
-const IDS_NO_CHAT_MESSAGES: u32 = 31707;
 
 impl Recipient {
     /// The number the player's chat type has in the game and in its message.
@@ -194,7 +193,7 @@ fn open_log(h: &mut impl ChatLogHost, world: &mut World) {
     }
     if entries.is_empty() {
         h.center();
-        let mut text = h.string(IDS_NO_CHAT_MESSAGES, world);
+        let mut text = h.string(string_ids::IDS_NO_CHAT_MESSAGES, world);
         text.push(b'\n');
         h.append(&text);
     }

@@ -122,7 +122,6 @@ impl store::TechStore {
 
 #[path = "tree_lifecycle.rs"]
 mod lifecycle;
-pub use lifecycle::PREHISTORIC_AGE;
 pub use lifecycle::{copy_database, delete_tree};
 
 #[cfg(test)]

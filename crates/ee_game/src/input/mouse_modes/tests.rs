@@ -27,12 +27,17 @@ fn io(t: &[&str]) -> Io {
     Io { f: [hex(t[0]), hex(t[1]), hex(t[2]), hex(t[3])], n: [t[4].parse().unwrap(), t[5].parse().unwrap()] }
 }
 
+/// A recorded placement's technology: `kTechNone` until one is started.
+fn technology(number: i32) -> Option<i32> {
+    (number != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(number)
+}
+
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
     EeScreensBuildWallFields {
         state: t[0].parse().unwrap(),
         start: EeScreensPoint { x: hex(t[1]), y: hex(t[2]) },
         end: EeScreensPoint { x: hex(t[3]), y: hex(t[4]) },
-        technology: t[5].parse().unwrap(),
+        technology: technology(t[5].parse().unwrap()),
         player: t[6].parse().unwrap(),
         editor: false,
     }
@@ -51,7 +56,7 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
         unit_class: 0,
         tile_x: g[0],
         tile_y: g[1],
-        technology: g[2],
+        technology: technology(g[2]),
         wall_type: g[3],
         direction: g[4],
         player: g[5],
@@ -62,9 +67,9 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
 #[test]
 fn the_placements_made() {
     let w = EeScreensBuildWallFields::new(true);
-    assert_eq!((w.state, w.start.x, w.end.y, w.technology, w.editor), (0, -99.0, -99.0, 100_000, true));
+    assert_eq!((w.state, w.start.x, w.end.y, w.technology, w.editor), (0, -99.0, -99.0, None, true));
     let g = EeScreensBuildGateFields::new(false);
-    assert_eq!((g.tile_x, g.tile_y, g.direction, g.technology, g.editor), (-99, -99, 2, 100_000, false));
+    assert_eq!((g.tile_x, g.tile_y, g.direction, g.technology, g.editor), (-99, -99, 2, None, false));
 }
 
 /// The host replaying a mode's logged calls in order.
@@ -72,6 +77,7 @@ struct Replay {
     calls: std::vec::IntoIter<Call>,
     /// The mode's mouse location.
     at: [f32; 2],
+    orders: ShiftOrders,
 }
 
 impl Replay {
@@ -102,6 +108,9 @@ impl Trace for Replay {
     fn mouse_location(&self) -> [f32; 2] {
         self.at
     }
+    fn orders(&mut self) -> &mut ShiftOrders {
+        &mut self.orders
+    }
 }
 
 #[test]
@@ -109,6 +118,7 @@ fn replays_the_golden() {
     let world = &mut World::new();
     let mut lines = GOLDEN.lines().peekable();
     let (mut modes, mut placements, mut calls_seen) = (0, 0, 0);
+    let mut orders = ShiftOrders::default();
     while let Some(line) = lines.next() {
         let t: Vec<&str> = line.split(' ').collect();
         assert_eq!(t[0], ">", "{line}");
@@ -146,7 +156,7 @@ fn replays_the_golden() {
         calls_seen += calls.len();
         let end: Vec<&str> = lines.next().unwrap().split(' ').collect();
         assert_eq!(end[0], "=");
-        let mut host = Replay { calls: calls.into_iter(), at };
+        let mut host = Replay { calls: calls.into_iter(), at, orders };
         match t[1] {
             "M" => {
                 mouse(&mut host, mouse_mode(t[2].parse().unwrap()), at, world);
@@ -167,6 +177,8 @@ fn replays_the_golden() {
             }
         }
         assert!(host.calls.next().is_none(), "{line}: calls left");
+        // (the recorded session kept them from one call to the next)
+        orders = host.orders;
     }
     assert!(
         modes > 1000 && placements > 100 && calls_seen > 5000,
@@ -275,7 +287,9 @@ fn a_quick_cancel_clears_the_ghost_without_building() {
 #[test]
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     let world = &mut World::new();
-    for (count, ty, built) in [(2, EE_SCREENS_MF_TYPE_FARM, true), (1, EE_SCREENS_MF_TYPE_FARM, false), (2, 7, false)] {
+    for (count, ty, built) in
+        [(2, ee_data::known::unit::B_FARM as u32, true), (1, ee_data::known::unit::B_FARM as u32, false), (2, 7, false)]
+    {
         let mut h = Script {
             answers: vec![
                 (Op::MdButtons, 0, 0, LEFT_RELEASED),
@@ -289,8 +303,8 @@ fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     }
 }
 
-fn key(k: u32, bits: i64) -> (Op, i64, i64, i64) {
-    (Op::MdKey, k.into(), 0, bits)
+fn key(k: KeyCode, bits: i64) -> (Op, i64, i64, i64) {
+    (Op::MdKey, k as i64, 0, bits)
 }
 
 const DOWN: i64 = KEY_FOUND | KEY_HELD | KEY_JUST_PRESSED;
@@ -308,36 +322,23 @@ fn cinematic(answers: Vec<(Op, i64, i64, i64)>, world: &mut World) -> Vec<i64> {
 fn the_cinematic_keys() {
     let world = &mut World::new();
     // Escape or F1 held and just pressed ends it, unless paused (then F3 may pause)
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN)], world), [CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F1, DOWN)], world), [CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, JUST)], world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(KeyCode::Escape, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(KeyCode::F1, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(KeyCode::Escape, JUST)], world), [] as [i64; 0]);
     assert_eq!(
-        cinematic(
-            vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN), (Op::CommsPaused, 0, 0, 1), key(EE_SCREENS_MF_KEY_F3, JUST)],
-            world
-        ),
+        cinematic(vec![key(KeyCode::Escape, DOWN), (Op::CommsPaused, 0, 0, 1), key(KeyCode::F3, JUST)], world),
         [CINE_PAUSE]
     );
     // F3 just pressed pauses unless the cinematic is ending; then F9 takes a screenshot
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F3, JUST), key(EE_SCREENS_MF_KEY_F9, JUST)], world), [CINE_PAUSE]);
+    assert_eq!(cinematic(vec![key(KeyCode::F3, JUST), key(KeyCode::F9, JUST)], world), [CINE_PAUSE]);
     assert_eq!(
-        cinematic(
-            vec![
-                key(EE_SCREENS_MF_KEY_F3, JUST),
-                (Op::MdCinematic, CINE_ENDING, 0, 1),
-                key(EE_SCREENS_MF_KEY_F9, JUST)
-            ],
-            world
-        ),
+        cinematic(vec![key(KeyCode::F3, JUST), (Op::MdCinematic, CINE_ENDING, 0, 1), key(KeyCode::F9, JUST)], world),
         [CINE_SCREENSHOT]
     );
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F9, KEY_JUST_PRESSED)], world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(KeyCode::F9, KEY_JUST_PRESSED)], world), [] as [i64; 0]);
     // held but not just pressed: neither F3 nor F9
     let held = KEY_FOUND | KEY_HELD;
-    assert_eq!(
-        cinematic(vec![key(EE_SCREENS_MF_KEY_F3, held), key(EE_SCREENS_MF_KEY_F9, held)], world),
-        [] as [i64; 0]
-    );
+    assert_eq!(cinematic(vec![key(KeyCode::F3, held), key(KeyCode::F9, held)], world), [] as [i64; 0]);
 }
 
 #[test]

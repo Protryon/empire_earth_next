@@ -8,7 +8,7 @@
 
 use ee_sim::ids::{PlayerHandle, TechNodeId};
 
-use crate::tech_tree::objects::{get, player_tree, tree_data, with_tree};
+use crate::tech_tree::objects::{get, player_tree, tree_data};
 
 use crate::gamecpp::map::local as current_player;
 
@@ -25,11 +25,6 @@ pub(crate) fn sh_tree_data_id(t: usize, technology: i64, sim_world: &ee_sim::Wor
 /// `gWorld.GetCurrentPlayer()->mTechnologies != NULL`.
 pub(crate) fn mf_has_techs(sim_world: &ee_sim::World) -> bool {
     player_tree(current_player(sim_world), sim_world) != 0
-}
-
-/// `gWorld.GetCurrentPlayer()->mTechnologies->mMediaID`.
-pub(crate) fn mf_player_media_id(sim_world: &ee_sim::World) -> i64 {
-    with_tree(player_tree(current_player(sim_world), sim_world), |t| t.mMediaID as i64, sim_world)
 }
 
 /// `player->GetTechTree()->Get(technology)`.

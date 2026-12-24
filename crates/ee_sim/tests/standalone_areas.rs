@@ -1,12 +1,14 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, GameFile, MemoryBuffer};
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{AreaEffectHandle, PlayerId, UnitId},
     tech::{
-        area_effect::{EeAreaEffectData, EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS},
+        area_effect::EeAreaEffectData,
         area_effect_save::{EeAreaEffectRunning, EeAreaEffectSavedRef},
         area_records::AreaVariant,
     },
@@ -124,19 +126,20 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     }
     let areas = &store.shared().areas;
     let handle = UnitHandle::from_u64(handle).unwrap();
-    let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
-        let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
-        let template = areas.make_template(
-            &EeAreaEffectData { mID: 1, mKind: kind, mGraphicEffect: graphic, ..Default::default() },
-            None,
-        );
-        let variant = store.update(|world| {
-            let index = world.area_templates.len() as u32;
-            world.area_templates.push(template);
-            AreaVariant::capture(world, index)
+    let effects =
+        [EEAreaEffectKind::kAreaEffectMoraleFromBuildings, EEAreaEffectKind::kAreaEffectHealing].map(|kind| {
+            let graphic = i32::from(kind == EEAreaEffectKind::kAreaEffectHealing);
+            let template = areas.make_template(
+                &EeAreaEffectData { mID: 1, mKind: kind as i32, mGraphicEffect: graphic, ..Default::default() },
+                None,
+            );
+            let variant = store.update(|world| {
+                let index = world.area_templates.len() as u32;
+                world.area_templates.push(template);
+                AreaVariant::capture(world, index)
+            });
+            store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
         });
-        store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
-    });
     // A repeated generated effect must resolve to its last index.
     store.update(|world| {
         world.area_effects.effects.retain(effects[1]);
@@ -696,7 +699,7 @@ mod match_effects {
             world.map_mut().unwrap().init_unit_regions(1, 1);
             let morale = |handle, positive, delay, lifetime| {
                 let fields = EeCalamityClassFields {
-                    mClassEnum: 13,
+                    mClassEnum: Some(Calamity::kCalamityMorale),
                     mPositive: positive,
                     mEffectDuration: delay,
                     mLifeTime: lifetime,
@@ -705,16 +708,20 @@ mod match_effects {
                 Some(ClassSnapshot::read(handle, &fields))
             };
             let plague = EeCalamityClassFields {
-                mClassEnum: 7,
-                mClassFlags: ee_sim::tech::calamity_class::class_flags(7),
+                mClassEnum: Some(Calamity::kCalamityPlague),
+                mClassFlags: ee_sim::tech::calamity_class::class_flags(Calamity::kCalamityPlague),
                 mLifeTime: 10.,
                 mSpreadTime: 1000,
                 ..Default::default()
             };
-            let cloak = EeCalamityClassFields { mClassEnum: 23, mLifeTime: 10., ..Default::default() };
+            let cloak = EeCalamityClassFields {
+                mClassEnum: Some(Calamity::kCalamityCloaking),
+                mLifeTime: 10.,
+                ..Default::default()
+            };
             let template = world.shared.areas.template_from_parts(
                 ee_sim::tech::area_effect::EeAreaEffectTemplateFields {
-                    mKind: ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING,
+                    mKind: Some(EEAreaEffectKind::kAreaEffectCloaking),
                     mRadius: 4.,
                     mShape: 2,
                     mMode: 1,

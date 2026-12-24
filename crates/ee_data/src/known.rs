@@ -1,5 +1,6 @@
-//! The rows of dbobjects and dbtechtree that the code itself names: each by its id in the data, with the number the
-//! game knows it by. A unit's number is its row, a technology's its `mID`; neither moves when a mod adds rows.
+//! The rows of dbobjects, dbtechtree, dbcalamity and dbareaeffect that the code itself names: each by its id in the
+//! data, with the number the game knows it by. A technology's number is its `mID`, any other row's its place; neither
+//! moves when a mod adds rows.
 //!
 //! This is the only place that ties the two together. Code names a row as `known::unit::B_DOCK`, never as a number,
 //! and `check` compares the list with the data when the game loads it.
@@ -209,6 +210,7 @@ known! {
 known! {
     /// The technologies, by their `mID`. The epochs are not here: their numbers move.
     tech:
+    ZZZVOLCANO = 1017, "zzzvolcano";
     ZZZHURRICANE = 1022, "zzzhurricane";
     B_TOWN_CENTER = 1025, "b_town_center";
     B_SETTLEMENT = 1028, "b_settlement";
@@ -248,12 +250,29 @@ known! {
     ROBOTIC_FARM_UPGRADE = 15036, "robotic_farm_upgrade";
 }
 
+known! {
+    /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
+    calamity:
+    TIME_WARP = 15, "time_warp";
+    TELEPORT = 16, "teleport";
+    MIND_CONTROL = 26, "mind_control";
+    LOGIC_BOMB = 28, "logic_bomb";
+}
+
+known! {
+    /// The area effects, by their row in dbareaeffect.
+    area_effect:
+    CLOAKING_FROM_CAPITOL = 46, "cloaking_from_capitol";
+}
+
 /// Whether the rows the code names are where it takes them to be. A row that the data does not have is no fault: what
 /// the code does with it then never happens.
 pub fn check(table: &str, index: &Index) -> Result<(), String> {
     let known = match table {
         "dbobjects" => unit::ALL,
         "dbtechtree" => tech::ALL,
+        "dbcalamity" => calamity::ALL,
+        "dbareaeffect" => area_effect::ALL,
         _ => return Ok(()),
     };
     for (number, id) in known {
@@ -273,6 +292,8 @@ pub fn number_of_path(path: &str) -> Option<i64> {
     let (rows, names, name) = match path.strip_prefix("ee_data::known::")?.split_once("::")? {
         ("unit", name) => (unit::ALL, unit::NAMES, name),
         ("tech", name) => (tech::ALL, tech::NAMES, name),
+        ("calamity", name) => (calamity::ALL, calamity::NAMES, name),
+        ("area_effect", name) => (area_effect::ALL, area_effect::NAMES, name),
         _ => return None,
     };
     names.iter().position(|known| *known == name).map(|at| i64::from(rows[at].0))
@@ -292,7 +313,12 @@ mod tests {
 
     #[test]
     fn every_row_the_code_names_is_in_the_data() {
-        for (table, known) in [("dbobjects", unit::ALL), ("dbtechtree", tech::ALL)] {
+        for (table, known) in [
+            ("dbobjects", unit::ALL),
+            ("dbtechtree", tech::ALL),
+            ("dbcalamity", calamity::ALL),
+            ("dbareaeffect", area_effect::ALL),
+        ] {
             let index = index(table);
             check(table, &index).unwrap();
             for (number, id) in known {

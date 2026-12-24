@@ -16,6 +16,7 @@
 )]
 
 use ee_base::fs::GameFile;
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 
 use crate::gamecpp::calamity_io::contagion;
 use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
@@ -71,23 +72,21 @@ fn effect_index(table: &GraphicEffects, e: Option<GraphicEffectId>) -> i32 {
     e.map_or(-1, |e| table.index_of(e) as i32)
 }
 
-/// The record each of the six functor classes wrote (its tag: 1 fire, 2 leprosy, 3 plague, 4 area, 5 extra damage,
-/// 6 mind control).
+/// The record each of the six functor classes wrote (its tag: the kind).
 fn functor(table: &GraphicEffects, r: &mut Record, functor: Option<&ContagionFunctor>) {
-    const TAGS: [u32; 7] = [7, 4, 5, 6, 1, 2, 3]; // by EE_CALAMITY_FUNCTOR_*
     let Some(&ContagionFunctor { fields: f, effects }) = functor else {
         r.u32(0);
         return;
     };
-    r.u32(TAGS[f.mKind as usize]);
+    r.u32(f.mKind as u32);
     match f.mKind {
         // the extra damage's and the mind control's own field, then the area effects' base (the C++ switch's break)
-        cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => r.u32(f.mFlag as u32),
-        cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL => r.i32(effect_index(table, effects[0])),
+        cc::FunctorKind::ExtraDamage => r.u32(f.mFlag as u32),
+        cc::FunctorKind::MindControl => r.i32(effect_index(table, effects[0])),
         _ => {}
     }
     match f.mKind {
-        cc::EE_CALAMITY_FUNCTOR_FIRE => {
+        cc::FunctorKind::Fire => {
             r.i32(effect_index(table, effects[0]));
             r.f32(f.mRadius);
             r.f32(f.mChance);
@@ -97,13 +96,13 @@ fn functor(table: &GraphicEffects, r: &mut Record, functor: Option<&ContagionFun
             r.u32(f.mUnitSet as u32);
             r.i32(f.mMode as i32);
         }
-        cc::EE_CALAMITY_FUNCTOR_LEPROSY => {
+        cc::FunctorKind::Leprosy => {
             r.i32(f.mDamage as i32);
             r.u32(f.mSpreadTime as u32);
             r.u32(f.mUnitSet as u32);
             r.i32(f.mMode as i32);
         }
-        cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
+        cc::FunctorKind::Plague => {
             r.f32(f.mRadius);
             r.f32(f.mChance);
             r.i32(f.mDamage as i32);
@@ -142,8 +141,8 @@ const F: bool = false;
 /// Each class's own members (the base's, by the class's enum).
 fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRecord) {
     let p = &class.fields;
-    match p.mClassEnum as i32 {
-        3 => {
+    match p.mClassEnum {
+        Some(Calamity::kCalamityEarthquake) => {
             // the earthquake
             media(table, r, class, [T, T, F, F, T, F, F]);
             r.i32(p.mDamage as i32);
@@ -157,7 +156,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
                 r.f32(v);
             }
         }
-        4 => {
+        Some(Calamity::kCalamityHurricane) => {
             // the hurricane
             media(table, r, class, [T, T, T, F, T, F, F]);
             r.i32(p.mDamage as i32);
@@ -167,19 +166,19 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.f32(p.mRadius);
             r.u32(p.mOverWater as u32);
         }
-        7 => {
+        Some(Calamity::kCalamityPlague) => {
             // the plague
             media(table, r, class, [T, F, F, F, T, T, T]);
             r.i32(p.mDamage as i32);
         }
-        8 => {
+        Some(Calamity::kCalamityLeprosy) => {
             // the leprosy
             media(table, r, class, [T, F, F, F, T, F, T]);
             r.i32(p.mDamage as i32);
             r.u32(p.mEffect1Duration as u32);
             r.u32(p.mRadiusTiles as u32);
         }
-        9 => {
+        Some(Calamity::kCalamityVolcano) => {
             // the volcano
             media(table, r, class, [T, T, T, T, T, F, F]);
             r.i32(p.mL3C as i32);
@@ -189,7 +188,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.f32(p.mMaximumRadius);
             r.f32(p.mMinimumRadius);
         }
-        10 => {
+        Some(Calamity::kCalamityFire) => {
             // the fire
             media(table, r, class, [T, T, F, F, T, F, T]);
             r.i32(p.mBurn as i32);
@@ -197,47 +196,47 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.f32(p.mRadius);
             r.f32(p.mChance);
         }
-        13 => {
+        Some(Calamity::kCalamityMorale) => {
             // the morale
             media(table, r, class, [T, F, F, F, T, T, F]);
             r.i32(p.mEffectDuration as i32);
             r.u32(p.mPositive as u32);
         }
-        14 => {
+        Some(Calamity::kCalamityTimeWarp) => {
             // the time warp
             media(table, r, class, [T, T, T, T, T, T, F]);
             r.i32(p.mPlacementRange as i32);
             r.i32(if p.mGraphicEffect1.is_some() { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
             r.i32(p.mAwayTime as i32);
         }
-        15 => {
+        Some(Calamity::kCalamityTeleport) => {
             // the teleport
             media(table, r, class, [T, T, F, F, T, T, F]);
             r.f32(p.mDamageShare);
             r.i32(p.mPlacementRange as i32);
             r.i32(p.mHoldTime as i32);
         }
-        16 | 17 | 19 => {
+        Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
             // the area effects (the extra damage's and the mind control's second effect time)
             media(table, r, class, [T, T, T, F, T, F, T]);
             r.i32(p.mDamageFactor as i32);
             r.u32(p.mEffect1Duration as u32);
             r.u32(p.mRadiusTiles as u32);
-            r.i32(if p.mClassEnum as i32 == 16 { 0 } else { p.mEffect2Time as i32 });
+            r.i32(if p.mClassEnum == Some(Calamity::kCalamityAreaEffect) { 0 } else { p.mEffect2Time as i32 });
         }
-        21 => {
+        Some(Calamity::kCalamityLogicBomb) => {
             // the logic bomb
             media(table, r, class, [T, T, T, F, T, F, F]);
             r.u32(p.mEffectTime2 as u32);
             r.u32(p.mEffectTime3 as u32);
         }
-        22 => {
+        Some(Calamity::kCalamityDropObject) => {
             // the drop object
             media(table, r, class, [T, T, T, F, T, F, F]);
             r.i32(p.mUnitClassIndex as i32);
         }
-        23 => media(table, r, class, [T, F, F, F, T, F, F]), // the cloaking
-        24 => {
+        Some(Calamity::kCalamityCloaking) => media(table, r, class, [T, F, F, F, T, F, F]), // the cloaking
+        Some(Calamity::kCalamityMeteorStorm) => {
             // the meteor storm
             media(table, r, class, [F, F, F, F, T, F, F]);
             r.f32(p.mMinimumInterval);
@@ -245,7 +244,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.f32(p.mRadius);
             r.i32(p.mUnitClassIndex as i32);
         }
-        25 => {
+        Some(Calamity::kCalamityLineOfSight) => {
             // the line of sight
             media(table, r, class, [F; 7]);
             r.f32(p.mSightBonus);
@@ -272,7 +271,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
         if let Some(class) = kl.and_then(|kl| sim_world.calamity_class_records.get(kl)) {
             let c = &class.fields;
             r.f32(c.mLifeTime);
-            r.i32(c.mClassEnum as i32);
+            r.i32(cc::kind_number(c.mClassEnum));
             r.u32(c.mClassFlags as u32);
             r.u32(c.mUnitSet as u32);
             r.i32(c.mNameID as i32);
@@ -280,7 +279,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
             r.i32(c.mRange as i32);
             r.i32(c.mCost as i32);
             r.u32(c.mB24 as u32 | (c.mIsBlockedByImmunity as u32) << 1 | (c.mIsCastByAllSelected as u32) << 2);
-            r.i32(cc::ee_calamity_class_target_kind(c.mClassEnum as i32) as i32);
+            r.i32(c.mClassEnum.map_or(0, |kind| cc::target_kind(kind) as i32));
             r.i32(c.mCost);
             r.u32(c.mUnitSet);
             r.u32(u32::from(class.functor.is_some()));
@@ -302,7 +301,7 @@ fn file_bytes(r: &mut Record, file: &mut GameFile) {
 
 /// A class's enum.
 fn class_enum(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> i32 {
-    super::records::calamity_class(class, sim_world).mClassEnum as i32
+    cc::kind_number(super::records::calamity_class(class, sim_world).mClassEnum)
 }
 
 /// The class enum of a live calamity.

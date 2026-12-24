@@ -4,13 +4,6 @@ use super::*;
 use crate::ui_host::game_cpp::Fake;
 
 #[test]
-fn the_parts() {
-    assert_eq!(parts(b"a\0b"), [&b"a"[..], b"b", b""]);
-    assert_eq!(parts(b""), [&b""[..], b"", b""]);
-    assert_eq!(parts(b"a\0b\0c\0d").len(), 4);
-}
-
-#[test]
 fn a_device_past_its_list_has_no_name() {
     let mut f = Fake::default();
     assert!(display_screen_name(&mut f, 1, 2).is_empty());
@@ -155,16 +148,8 @@ fn the_rest() {
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
-    assert!(f.calls().starts_with("header_new()\nopen_save_game_file(\"a\", \"b\")"));
-    assert!(f.calls().contains("lobby_keep_save"));
-    // the start's check keeps the lobby's header
-    let mut f = Fake::default();
-    check_load(&mut f, b"a\0b", sim_world);
-    assert!(!f.calls().contains("lobby_keep_save"));
-    let mut f = Fake::default();
     f.text("le_map_display", b"Large Islands");
-    assert_eq!(map_display(&mut f, 0, sim_world), b"Large Islands");
+    assert_eq!(map_display(&mut f, LobbySource::Lobby, sim_world), b"Large Islands");
     let mut f = Fake::default();
     start_local_server(&mut f, b"Me", crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");

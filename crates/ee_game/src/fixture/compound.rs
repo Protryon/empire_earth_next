@@ -135,10 +135,7 @@ pub(super) fn run(
         }
         Op::CenterCamera => {
             // posted outside the world's lock, as the mini map's click does
-            let action = go(fixture_owner, Op::FxNewCenterCamera, 0, &[], sim_world) as u64;
-            go(fixture_owner, Op::FxCenterCameraAt, action, &[i[0], i[1]], sim_world);
-            crate::gamecpp::game_actions_cpp_host::release(action as usize, sim_world);
-            0
+            go(fixture_owner, Op::FxCenterCameraAt, 0, &[i[0], i[1]], sim_world)
         }
         Op::Physics => {
             let Some(physics) = fixture_owner.try_physics() else { return Some(0) };

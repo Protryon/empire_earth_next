@@ -22,18 +22,16 @@ use crate::app::capture_record::Record;
 use crate::ids::{ButtonHandle, GraphicObjectHandle};
 use crate::tech::effects::{
     self, EeTechAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk,
-    EE_TECH_UNIT_BUILT, EE_TECH_UNIT_CARRIED, EE_TECH_UNIT_COMPLEX, EE_TECH_UNIT_ON_TILE,
 };
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
+use crate::tech::tree::ResearchResult;
+use crate::tech_tree_ids::{EETechEffectKind, EETechKind};
 use crate::units::cu_life::AnimationProgress;
 use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::{MediaLink, SoundSlot};
 use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-
-/// The kind of effect that sets a unit's model.
-const UNIT_MODEL: i32 = 6;
 
 /// One effect of an event (`EEEventEffect`, ee/EEEvent.h's typedef of this record: a dbeffects row of 88 bytes on
 /// every target; provisional names from the tech tree's readers).
@@ -53,7 +51,7 @@ pub struct EeScenarioEvEffect {
     /// +0x18 a unit class (kind 0x13: its media)
     pub mNewUnitClass: i32,
     pub mUnitSet: i32,
-    /// +0x20
+    /// +0x20 an EETechEffectKind's number (`kind()`)
     pub mKind: i32,
     /// +0x24 an EEMedia index (kind 6)
     pub mMediaIndex: i32,
@@ -84,6 +82,11 @@ pub struct EeScenarioEvEffect {
 const _: () = assert!(std::mem::size_of::<EeScenarioEvEffect>() == 88);
 
 impl EeScenarioEvEffect {
+    /// What the effect does; `None` for a number that names no kind.
+    pub fn kind(&self) -> Option<EETechEffectKind> {
+        EETechEffectKind::from_id(self.mKind as u32)
+    }
+
     /// Decodes one 88-byte little-endian `dbeffects` row (`EEEventEffect`).
     pub fn from_le_bytes(b: &[u8; 88]) -> Self {
         let i32_at = |o: usize| i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
@@ -132,23 +135,7 @@ impl EventUnit {
         let Some(unit) = crate::world::UnitView::from_world_handle(w, handle) else { return Self::default() };
         let class = unit.class_in(w);
         let complex = unit.complex_key_in(w);
-        let mut flags = 0;
-        let mut flight_time = 0;
-        if unit.has_tile_node() {
-            flags |= EE_TECH_UNIT_ON_TILE;
-        }
-        if complex.is_some() {
-            flags |= EE_TECH_UNIT_COMPLEX;
-            if let Some(cx) = unit.complex_unit_in(w).filter(crate::world::UnitView::is_complex) {
-                flight_time = cx.complex_fields().mFlightTime;
-                if cx.is_built() {
-                    flags |= EE_TECH_UNIT_BUILT;
-                }
-                if cx.previous_part_id().is_some_and(|id| w.units().contains(id)) {
-                    flags |= EE_TECH_UNIT_CARRIED;
-                }
-            }
-        }
+        let body = unit.complex_unit_in(w).filter(|cx| complex.is_some() && cx.is_complex());
         Self {
             id: unit.id(),
             class: class.as_ref().map(|c| c.handle()),
@@ -157,8 +144,11 @@ impl EventUnit {
             view: EeTechUnitView {
                 unit_type: class.map_or(0, |c| c.unit_type() as i32),
                 hit_points: unit.hit_points() as i32,
-                flight_time,
-                flags,
+                flight_time: body.as_ref().map_or(0, |cx| cx.complex_fields().mFlightTime),
+                complex: complex.is_some(),
+                built: body.as_ref().is_some_and(|cx| cx.is_built()),
+                on_tile: unit.has_tile_node(),
+                carried: body.as_ref().is_some_and(|cx| cx.previous_part_id().is_some_and(|id| w.units().contains(id))),
             },
         }
     }
@@ -220,14 +210,20 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
         let latest = crate::tech::nodes::LatestEffect {
             id: self.id,
             unit_type: class.unit_type as i32,
-            kind: self.effect.mKind,
+            kind: self.effect.kind(),
         };
         if !latest.read(world, Some(player)) {
             return None;
         }
         let model = GraphicObjectHandle::from_media_index(world.data(), self.effect.mMediaIndex as u32);
         let epoch = world.tech().epoch_of(self.id);
-        EventMedia::of(world, player, class, model, (self.effect.mKind == UNIT_MODEL).then_some(epoch))
+        EventMedia::of(
+            world,
+            player,
+            class,
+            model,
+            (self.effect.kind() == Some(EETechEffectKind::kTechEffectUnitModel)).then_some(epoch),
+        )
     }
 }
 
@@ -250,7 +246,7 @@ impl EventMedia {
     }
 }
 
-/// A kind-3 research event can select the source class from the supplied
+/// A repeatable technology's event can select the source class from the supplied
 /// unit instead of the event row. Membership must use that same source.
 pub struct ConversionSource {
     pub technology: i32,
@@ -262,7 +258,8 @@ impl crate::units::player::PlayerQuery for ConversionSource {
     type Output = Option<(u32, bool)>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.technology).read(world, player)?;
-        if world.tech().node_data(node).expect("live node data").fields.mKind != 3 {
+        if world.tech().node_data(node).expect("live node data").fields.kind() != Some(EETechKind::kTechKindRepeatable)
+        {
             return None;
         }
         let from = EventUnit::read(world, self.unit).view.unit_type as u32;
@@ -637,14 +634,13 @@ pub trait EventEffects {
     fn loading(&mut self, world: &crate::World) -> bool;
     fn published_player(&self, index: i32, world: &crate::World) -> Option<Option<PlayerHandle>>;
     fn current_player(&mut self, world: &crate::World) -> Option<PlayerHandle>;
-    fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32;
+    fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> ResearchResult;
     fn make_area_effects(&mut self, complex: UnitHandle, sim_world: &mut crate::World);
     fn sight(&mut self, unit: UnitHandle, on: bool, sim_world: &mut crate::World);
     fn set_flight(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn class_media(&mut self, upgrade: StatsHandle, link: MediaLink, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
-    fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
         &mut self,
         progress: AnimationProgress,
@@ -720,7 +716,6 @@ enum EventAction {
     Prerequisite(TreeTarget<i32>),
     Obsolete(TreeTarget<i32>),
     UnitModel(PlayerHandle, EventMedia),
-    RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { player: PlayerHandle, asset: ButtonHandle, target: Option<ClassMedia> },
     UnitSound(EventMedia, SoundObjectHandle),
@@ -740,7 +735,7 @@ impl EventStep {
         let e = self.effect.unwrap_or_default();
         let player = context.player;
         let handler =
-            effects::effect_handler(self.effect.is_some(), e.mKind, context.loading, e.mRunOnLoad, self.enabled);
+            effects::effect_handler(self.effect.is_some(), e.kind(), context.loading, e.mRunOnLoad, self.enabled);
         let action = match handler {
             Handler::Refused => Action::Return(9),
             Handler::UnknownKind => Action::Return(3),
@@ -767,7 +762,7 @@ impl EventStep {
                 None => Action::Return(0),
                 Some(player) => {
                     records.set_tree_media(player, e.mMediaIndex);
-                    Action::RefreshBackground
+                    Action::Return(0)
                 }
             },
             Handler::Button => {
@@ -1197,14 +1192,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::UnitModel(player, media) => self.unit_model(player, media, sim_world),
-            EventAction::RefreshBackground => {
-                self.h.background(sim_world);
-                if p == self.h.current_player(sim_world) {
-                    self.h.background(sim_world);
-                }
-                0
-            }
-            EventAction::Research(target) => self.h.research(target, sim_world),
+            EventAction::Research(target) => self.h.research(target, sim_world) as i32,
             EventAction::Button { player, asset, target } => self.button(player, asset, target, sim_world),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound, sim_world),
             EventAction::Convert => self.convert_replaced(k, &e, id, actor, sim_world),
@@ -1264,14 +1252,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         sound: SoundObjectHandle,
         sim_world: &mut crate::World,
     ) -> i32 {
+        use EETechEffectKind as Kind;
         let EventMedia { target, .. } = media;
-        let slot = match e.mKind {
-            0xf => SoundSlot::AcknowledgeFirst,
-            0x10 => SoundSlot::Creation,
-            0x11 => SoundSlot::Death,
-            0x12 => SoundSlot::SelectionFirst,
-            0x14 => SoundSlot::AcknowledgeSecond,
-            0x15 => SoundSlot::SelectionSecond,
+        let slot = match e.kind() {
+            Some(Kind::kTechEffectAcknowledgeSound) => SoundSlot::AcknowledgeFirst,
+            Some(Kind::kTechEffectCreationSound) => SoundSlot::Creation,
+            Some(Kind::kTechEffectDeathSound) => SoundSlot::Death,
+            Some(Kind::kTechEffectSelectionSound) => SoundSlot::SelectionFirst,
+            Some(Kind::kTechEffectAcknowledgeSound2) => SoundSlot::AcknowledgeSecond,
+            Some(Kind::kTechEffectSelectionSound2) => SoundSlot::SelectionSecond,
             _ => return 0,
         };
         if let Some(upgrade) = target.active {
@@ -2053,7 +2042,8 @@ impl EvHost for EeScenarioEvGame<'_> {
             unit.id as i32,
             v.unit_type,
             v.hit_points,
-            v.flags as i32,
+            // the record keeps the four facts as bits
+            i32::from(v.complex) | i32::from(v.built) << 1 | i32::from(v.on_tile) << 2 | i32::from(v.carried) << 3,
             v.flight_time,
             i32::from(applies),
             value,

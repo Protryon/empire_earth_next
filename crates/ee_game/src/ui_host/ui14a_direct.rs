@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ui_runtime::world_form::FormKey;
-use core::num::NonZeroUsize;
 use ee_sim::ids::{
     CalamityClassHandle, ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
     UnitId,
@@ -24,7 +23,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::hud::main_form_fields::{action, main_group_key, with_group, with_objects, with_poll};
+use crate::hud::main_form_fields::{edit_action, main_group_key, with_group, with_objects, with_poll};
 use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
@@ -37,19 +36,13 @@ fn form(rec: &FormCallHead) -> Option<FormKey> {
 /// down the form or install a replacement action. Neither may be overwritten.
 fn dispatch_action<R>(
     form: Option<FormKey>,
-    slot: fn(&mut MfO) -> &mut GameAction,
+    slot: fn(&mut MfO) -> &mut Option<GameAction>,
     run: impl FnOnce(&mut GaF) -> R,
 ) -> Option<R> {
-    let mut action = with_objects(form, |objects| core::mem::take(slot(objects)))?;
-    if action.handle() == 0 {
-        return None;
-    }
-    let result = run(&mut action.fields());
+    let mut action = with_objects(form, |objects| slot(objects).take())??;
+    let result = run(&mut action);
     with_objects(form, |objects| {
-        let target = slot(objects);
-        if target.handle() == 0 {
-            core::mem::swap(target, &mut action);
-        }
+        slot(objects).get_or_insert(action);
     });
     Some(result)
 }
@@ -427,45 +420,45 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 pub(crate) fn mf_scroll_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Scroll);
-    drop(crate::hud::main_form_fields::with_scroll(form(rec), |slot| core::mem::replace(slot, action)));
+    crate::hud::main_form_fields::with_scroll(form(rec), |slot| *slot = Some(action));
 }
 pub(crate) fn mf_mouse_click_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::MouseClick);
-    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mMouseClick, action)));
+    with_objects(form(rec), |o| o.mMouseClick = Some(action));
 }
 pub(crate) fn mf_lasso_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Lasso);
-    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mLasso, action)));
+    with_objects(form(rec), |o| o.mLasso = Some(action));
 }
 pub(crate) fn mf_build_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Build);
-    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mBuild, action)));
+    with_objects(form(rec), |o| o.mBuild = Some(action));
 }
 pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Calamity);
-    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mCalamity, action)));
+    with_objects(form(rec), |o| o.mCalamity = Some(action));
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    if let Some(build) = action(form(rec), |o| &o.mBuild) {
-        build.fields().mTechnology = value as i32;
-    }
+    edit_action(form(rec), |o| &mut o.mBuild, |build| build.mTechnology = value as i32);
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    if let Some(action) = action(form(rec), |o| &o.mCalamity) {
-        let mut a = action.fields();
-        a.mTechnology = calamity;
-        a.mCalamityClass = rec.o.mCalamity;
-    }
+    let class = rec.o.mCalamity;
+    edit_action(
+        form(rec),
+        |o| &mut o.mCalamity,
+        |a| {
+            a.mTechnology = calamity;
+            a.mCalamityClass = class;
+        },
+    );
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let id =
         crate::gamecpp::records::with_unit(unit_of(rec.o.mCaster, sim_world), |rec| rec.rts.mUnitID, sim_world) as i32;
-    if let Some(calamity) = action(form(rec), |o| &o.mCalamity) {
-        calamity.fields().mCasterID = id;
-    }
+    edit_action(form(rec), |o| &mut o.mCalamity, |calamity| calamity.mCasterID = id);
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -856,11 +849,12 @@ pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64
     let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.mCost as i64)
 }
-pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    let Some(calamity) = rec.o.mCalamity else { return 0 };
-    let class =
-        CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
-    class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
+pub(crate) fn mf_calamity_target_kind(
+    rec: &FormCallHead,
+    sim_world: &ee_sim::World,
+) -> Option<ee_sim::tech::calamity_class::TargetKind> {
+    let class = CalamityClassHandle::from_raw(rec.o.mCalamity?.get())?;
+    sim_world.calamity_class_records.get(class)?.fields.mClassEnum.map(ee_sim::tech::calamity_class::target_kind)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = r::current_player_in(sim_world);
@@ -958,19 +952,6 @@ pub(crate) fn improvement_cost(
 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
-fn media_row(index: u32) -> Option<NonZeroUsize> {
-    NonZeroUsize::new(crate::gamecpp::database::data().media_handle(index as usize))
-}
-pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
-    let media = media_row(media as i32 as u32);
-    rec.o.mMedia = media
-}
-/// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
-pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
-    let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
-    let media = media_row(id as u32);
-    rec.o.mOldMedia = media
-}
 pub(crate) fn sound_unload_media(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }
@@ -1085,7 +1066,7 @@ impl FormCallHead<'_> {
     /// or scrolling reenters the form while its action slot is detached.
     fn run_action<R>(
         &self,
-        slot: fn(&mut MfO) -> &mut GameAction,
+        slot: fn(&mut MfO) -> &mut Option<GameAction>,
         run: impl FnOnce(&mut Ga<'_, CommandContext<'_>>) -> R,
     ) -> Option<R> {
         dispatch_action(form(self), slot, |fields| {
@@ -1108,12 +1089,13 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World
 /// `mScroll->Update(gMouse->mPosition)`, once a frame.
 pub(crate) fn mf_scroll(rec: &FormCallHead, _sim_world: &mut ee_sim::World) {
     let p = crate::rts::mouse::position();
-    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form(rec), |slot| slot.share()) else { return };
-    if scroll.handle() == 0 {
-        return;
-    }
+    // out of its slot, as in [`dispatch_action`]
+    let Some(mut scroll) = crate::hud::main_form_fields::with_scroll(form(rec), Option::take).flatten() else { return };
     let mut world = CommandContext::new(rec.scope);
-    Ga::new(&mut scroll.fields(), &mut world).scroll_update([p.x, p.y]);
+    Ga::new(&mut scroll, &mut world).scroll_update([p.x, p.y]);
+    crate::hud::main_form_fields::with_scroll(form(rec), |slot| {
+        slot.get_or_insert(scroll);
+    });
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
 /// gestures cannot overwrite the coordinates of a previously posted action.
@@ -1126,13 +1108,13 @@ pub(crate) fn trigger_selection(
 
     match gesture {
         Gesture::Click(Button::Left, _) => {
-            select_at_mouse(owner, &mut GameAction::new(ActionKind::TriggerClick).fields(), 1, sim_world)
+            select_at_mouse(owner, &mut GameAction::new(ActionKind::TriggerClick), 1, sim_world)
         }
         Gesture::Box(Button::Left, rect) => {
-            select_in_rect(owner, &mut GameAction::new(ActionKind::TriggerLasso).fields(), rect, 1, sim_world)
+            select_in_rect(owner, &mut GameAction::new(ActionKind::TriggerLasso), rect, 1, sim_world)
         }
         Gesture::Box(Button::Right, rect) => {
-            deselect_in_rect(owner, &mut GameAction::new(ActionKind::TriggerLasso).fields(), rect, sim_world)
+            deselect_in_rect(owner, &mut GameAction::new(ActionKind::TriggerLasso), rect, sim_world)
         }
         _ => {}
     }
@@ -1143,13 +1125,7 @@ pub(crate) fn trigger_remove(
     y: f32,
     sim_world: &mut ee_sim::World,
 ) {
-    click_execute(
-        owner,
-        &mut GameAction::new(crate::commands::game_actions::ActionKind::TriggerClick).fields(),
-        x,
-        y,
-        sim_world,
-    )
+    click_execute(owner, &mut GameAction::new(crate::commands::game_actions::ActionKind::TriggerClick), x, y, sim_world)
 }
 pub(crate) fn trigger_add_visible_type(
     owner: &'static crate::sim_world::WorldCell,
@@ -1158,7 +1134,7 @@ pub(crate) fn trigger_add_visible_type(
 ) {
     crate::ui_host::ui15a_direct::select_visible_type(
         owner,
-        &mut GameAction::new(crate::commands::game_actions::ActionKind::TriggerLasso).fields(),
+        &mut GameAction::new(crate::commands::game_actions::ActionKind::TriggerLasso),
         unit,
         1,
         sim_world,
@@ -1419,17 +1395,4 @@ pub(crate) fn ui_humans() -> i64 {
     } else {
         0
     }
-}
-
-/// Keep the stroke's payload alongside the initial action reference.
-pub(crate) struct PaintActionOwner {
-    pub(crate) owner: GameAction,
-    pub(crate) paint: crate::editor::editor_actions::PaintRef,
-}
-pub(crate) fn editor_paint(kind: crate::editor::editor_actions::SePaintKind) -> PaintActionOwner {
-    let paint = crate::editor::editor_actions::PaintRef::new(kind);
-    let owner = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorPaint, |owner| {
-        owner.mPaint = Some(paint.clone())
-    });
-    PaintActionOwner { owner, paint }
 }

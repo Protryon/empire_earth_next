@@ -5,17 +5,24 @@
 //! The form itself (its events, state and calls, in the original's order) is [`settings_form`](crate::settings_form),
 //! which reads the check boxes and radio buttons into [`EeScreensGraphics`] and makes the calls these plans name.
 
-/// The graphics check box with no trigger rows in the original table.
-pub(crate) const BATTLEFIELD_AMBIENTS: u32 = 110;
+use crate::menu::settings_ids::SettingsId as Id;
 
-/// The graphics check boxes in the order `GetGraphicsQuality` tests them (the form's control indices): 82 the
-/// trilinear filter, 83 unit lighting, 84 the full-resolution textures, 85 v-sync, 86 shadows, 87 clouds, 110 the
-/// battlefield ambients, 88 the weather effects, 105 full-screen anti-aliasing.
-pub(crate) const CHECK_CONTROLS: [u32; 9] = [82, 83, 84, 85, 86, 87, BATTLEFIELD_AMBIENTS, 88, 105];
+/// The graphics check boxes in the order `GetGraphicsQuality` tests them.
+pub(crate) const CHECK_CONTROLS: [Id; 9] = [
+    Id::TrilinearFilter,
+    Id::UnitLighting,
+    Id::FullTextures,
+    Id::WaitForVsync,
+    Id::Shadows,
+    Id::Clouds,
+    Id::BattlefieldAmbients,
+    Id::WeatherEffects,
+    Id::AntiAliasing,
+];
 
 /// The presets' detail controls: the model detail's high, medium and low radio buttons, the effects' likewise.
-pub(crate) const MODEL_RADIOS: [u32; 3] = [75, 76, 77];
-pub(crate) const EFFECT_RADIOS: [u32; 3] = [79, 80, 81];
+pub(crate) const MODEL_RADIOS: [Id; 3] = [Id::ModelHigh, Id::ModelMedium, Id::ModelLow];
+pub(crate) const EFFECT_RADIOS: [Id; 3] = [Id::EffectsHigh, Id::EffectsMedium, Id::EffectsLow];
 
 /// `GetGraphicsQuality`'s answer when no preset matches: Custom.
 pub const EE_SCREENS_QUALITY_CUSTOM: u32 = 5;
@@ -247,8 +254,8 @@ pub struct EeScreensApplyControls {
     pub unit_lighting: bool,
     pub full_textures: bool,
     /// 111, the port's texture resolution combo box: whether it is there with a selection, and the selection.
-    pub texture_selected: bool,
-    pub texture_line: u32,
+    /// The texture resolution box's line.
+    pub texture_line: Option<u32>,
     /// 86, 87, 110, 88: shadows, clouds, battlefield ambients, weather effects.
     pub shadows: bool,
     pub clouds: bool,
@@ -344,11 +351,9 @@ pub fn apply(c: &EeScreensApplyControls, io: &mut EeScreensApplied) {
     io.mip_levels_to_drop = drop;
     io.terrain_mip_levels_to_drop = drop;
     io.set_texture_resolution = false;
-    if c.texture_selected {
-        if let Some(r) = texture_resolution_of_line(c.texture_line) {
-            io.set_texture_resolution = true;
-            io.texture_resolution = r;
-        }
+    if let Some(r) = c.texture_line.and_then(texture_resolution_of_line) {
+        io.set_texture_resolution = true;
+        io.texture_resolution = r;
     }
     io.shadows = c.shadows;
     io.clouds = c.clouds;

@@ -14,7 +14,9 @@ use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
+use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 /// The recorded calls. 130 and 141 are retired and never asked, nor is [`GHOST_LOCK`].
@@ -263,6 +265,11 @@ pub(crate) trait Trace {
         [0.0; 2]
     }
 
+    /// The orders given with Shift held, which the original kept to itself: nothing recorded them.
+    fn orders(&mut self) -> &mut ShiftOrders {
+        unreachable!("only the mouse modes give orders")
+    }
+
     fn a(&mut self, op: Op, a: i64) -> i64 {
         self.op(op, a, 0, &mut Io::default())
     }
@@ -359,6 +366,36 @@ impl<T: Trace> FormHost for T {
                     self.dirty([view[0], view[1], view[2] - 1.0, view[3] - 1.0]);
                 }
             }
+            Retired::NoBackgroundMedia => self.set_field(Field::MediaId, -1),
+            Retired::BackgroundMedia { only_if_visible } => {
+                // the epoch's picture, or the one of a game that uses carbon
+                const CARBON: i64 = 0x377;
+                let old = self.t(Op::MediaOld);
+                let player = self.t(Op::HasPlayer) && self.t(Op::HasTechs);
+                if player && (!only_if_visible || self.t(Op::FormVisible)) {
+                    let mut media = self.a(Op::PlayerMediaId, 0) as i32;
+                    self.set_field(Field::MediaId, media.into());
+                    if self.t(Op::UsingCarbon) {
+                        media = CARBON as i32;
+                        self.set_field(Field::MediaId, CARBON);
+                    }
+                    if self.a(Op::Media, media.into()) != 0 {
+                        self.a(Op::MediaLoad, 1);
+                        if old {
+                            self.a(Op::MediaLoad, 0);
+                        }
+                    }
+                    if self.t(Op::IsCurrent) {
+                        self.retired(Retired::SetAllControlsDirty);
+                        self.retired(Retired::DamageWindow);
+                    }
+                } else {
+                    if old {
+                        self.a(Op::MediaLoad, 0);
+                    }
+                    self.set_field(Field::MediaId, -1);
+                }
+            }
             Retired::CreateErrorLock => {
                 self.a(Op::CreateErrorLock, 0);
             }
@@ -402,8 +439,8 @@ impl<T: Trace> FormHost for T {
     fn text(&mut self) -> Vec<u8> {
         self.text_get()
     }
-    fn hold_string(&mut self, id: i64) {
-        self.a(Op::TextString, id);
+    fn hold_string(&mut self, id: u32) {
+        self.a(Op::TextString, id.into());
     }
     fn hold_game_time(&mut self) {
         self.a(Op::TextTime, 0);
@@ -521,9 +558,6 @@ impl<T: Trace> FormHost for T {
     fn set_main_panel(&mut self, panel: MainPanel) {
         self.set_field(Field::CurrentGroup, panel as i64)
     }
-    fn set_media_id(&mut self, media: i32) {
-        self.set_field(Field::MediaId, media.into())
-    }
     fn set_b5f0(&mut self, value: bool) {
         self.set_field(Field::B5f0, value.into())
     }
@@ -550,12 +584,6 @@ impl<T: Trace> FormHost for T {
     }
     fn update_cursor(&mut self, _: &mut World) {
         self.a(Op::UpdateCursor, 0);
-    }
-    fn is_current(&mut self) -> bool {
-        self.t(Op::IsCurrent)
-    }
-    fn is_visible(&mut self) -> bool {
-        self.t(Op::FormVisible)
     }
     fn force_ui_update(&mut self) {
         self.a(Op::ForceUiUpdate, 0);
@@ -764,9 +792,9 @@ impl<T: Trace> FormHost for T {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let words = |k: [u32; 2]| (u64::from(k[0]) | u64::from(k[1]) << 32) as i64;
-        let [m1, m2, m3] = key.modifiers.map(i64::from);
+        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as i64);
         let [pressed, held, released, double] = key.events.map(|event| event.map_or(u32::MAX, number));
-        let keys = i64::from(key.key) | m1 << 16 | m2 << 32 | m3 << 48;
+        let keys = key.key as i64 | m1 << 16 | m2 << 32 | (KeyCode::NoKey as i64) << 48;
         let events = Io::n([words([pressed, held]), words([released, double])]);
         self.io(Op::AddHotKey, keys, i64::from(key.always) << 32, events);
     }
@@ -837,8 +865,13 @@ impl<T: Trace> FormHost for T {
     fn hold_calamity(&mut self, calamity: i32, _: &mut World) -> bool {
         self.a(Op::CalamityClass, calamity.into()) != 0
     }
-    fn set_calamity(&mut self, technology: i64, _: &mut World) -> i32 {
-        self.a(Op::CalamitySet, technology) as i32
+    fn set_calamity(&mut self, technology: i64, _: &mut World) -> Option<TargetKind> {
+        match self.a(Op::CalamitySet, technology) {
+            1 => Some(TargetKind::Global),
+            2 => Some(TargetKind::Location),
+            3 => Some(TargetKind::Unit),
+            _ => None,
+        }
     }
     fn cast_calamity(&mut self, _: &mut World) {
         self.a(Op::CalamityCast, 0);
@@ -876,24 +909,6 @@ impl<T: Trace> FormHost for T {
     fn blink_briefing(&mut self, blinking: bool) {
         self.ab(Op::Blinking, 1, blinking.into());
     }
-    fn hold_old_media(&mut self) -> bool {
-        self.t(Op::MediaOld)
-    }
-    fn player_media(&mut self, _: &mut World) -> i32 {
-        self.a(Op::PlayerMediaId, 0) as i32
-    }
-    fn uses_carbon(&mut self, _: &mut World) -> bool {
-        self.t(Op::UsingCarbon)
-    }
-    fn hold_media(&mut self, media: i32) -> bool {
-        self.a(Op::Media, media.into()) != 0
-    }
-    fn load_media(&mut self) {
-        self.a(Op::MediaLoad, 1);
-    }
-    fn unload_old_media(&mut self) {
-        self.a(Op::MediaLoad, 0);
-    }
 }
 
 impl<T: Trace> MouseHost for T {
@@ -913,8 +928,14 @@ impl<T: Trace> MouseHost for T {
     fn shift(&mut self) -> i32 {
         self.a(Op::MdShift, 0) as i32
     }
-    fn key(&mut self, code: u32) -> Option<KeyState> {
-        let bits = self.a(Op::MdKey, code.into());
+    fn shift_orders(&mut self) -> ShiftOrders {
+        *self.orders()
+    }
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders)) {
+        edit(self.orders());
+    }
+    fn key(&mut self, key: KeyCode) -> Option<KeyState> {
+        let bits = self.a(Op::MdKey, key as i64);
         (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
@@ -1045,7 +1066,7 @@ impl<T: Trace> MouseHost for T {
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, _: &mut World) {
         self.io(Op::MdOrderAt, target as i64, 0, Io::at(at));
     }
-    fn add_event(&mut self, tile: [i64; 2], message: i32, _: &mut World) {
+    fn add_event(&mut self, tile: [i64; 2], message: u32, _: &mut World) {
         self.io(Op::MdEvent, message.into(), 0, Io::n(tile));
     }
     fn preview_ghosts(&mut self, _: &mut World) {

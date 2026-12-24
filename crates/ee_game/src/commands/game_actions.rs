@@ -23,6 +23,7 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitKindFlag, EEUnitTypeI
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::persistent::MemFile;
 use crate::sim_world::ReleasedWorld;
 
@@ -116,8 +117,7 @@ pub struct GaState {
     pub mWriteToFile: bool,
 }
 
-/// Only the plain state is snapshotted across callbacks. Strings, polling state
-/// and the identity of the queue entry stay with their owning action.
+/// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
@@ -378,12 +378,6 @@ impl<H: GaHost> Ga<'_, H> {
         if let Some(file) = self.r.saved.take() {
             self.h.delete_file(file);
         }
-        if let Some(paint) = self.r.mPaint.take() {
-            self.h.free_paint(&paint);
-        }
-        if let Some(action) = self.r.mAction.take() {
-            self.h.free_whole(&action, world);
-        }
     }
 
     /// `Virtual4`: the kind's run.
@@ -463,7 +457,7 @@ impl<H: GaHost> Ga<'_, H> {
     }
 }
 
-impl<H: EditorHost> Ga<'_, H> {
+impl<H: SelectHost + EditorHost> Ga<'_, H> {
     /// The editor's click and lasso (`EESEAMouseClick`, `EESEALasso` and the trigger tab's `EESETSA*`): the queued
     /// message applied to the editor's selection and dropped; the trigger tab's then refresh its object screen (with
     /// or without a message).
@@ -484,13 +478,9 @@ impl<H: EditorHost> Ga<'_, H> {
     /// itself; the game's does nothing.
     pub fn select_in_rectangle(&mut self, rectangle: GeRectangle, world: &mut World) {
         if is_editor_lasso(self.r.mKind) {
-            self.h.deselect_in(rectangle, self.r.data.owner, world);
+            self.h.deselect_in(rectangle, world);
+            self.post();
         }
-    }
-
-    /// The paint's `SetArea`: whether it queued the area (no paint record: no).
-    pub fn paint_set_area(&mut self, area: [i32; 4], world: &mut World) -> bool {
-        self.r.mPaint.clone().is_some_and(|paint| self.h.paint_area(&paint, area, world))
     }
 
     /// `EEAResetAllPlayerInfo`: each listed player's civilization reloaded, then the refresh requests.
@@ -529,10 +519,22 @@ impl<H: SessionHost> Ga<'_, H> {
 // ---- the selection: the left click (EEAMouseClick) and the box (EEALasso) ----
 
 impl<H: SelectHost> Ga<'_, H> {
-    /// The message kept for the run, and the action posted.
+    /// What the action holds now goes to the queue. Its message goes with it; the settings stay for the next post.
+    fn post(&mut self) {
+        let mut state = self.r.state.clone();
+        state.mMessage = self.r.mMessage.take();
+        let selection_tail = std::mem::take(&mut self.r.selection_tail);
+        let upgrade_owner = self.r.data.upgrade_owner.take();
+        self.h.post(GameAction::new_with(state.mKind, |action| {
+            action.state = state;
+            action.selection_tail = selection_tail;
+            action.data.upgrade_owner = upgrade_owner;
+        }));
+    }
+
     fn post_message(&mut self, message: MessageRef) {
         self.r.mMessage = Some(message);
-        self.h.post(self.r.data.owner);
+        self.post();
     }
 
     /// `SelectAtMouse`: select, add or toggle the unit under the mouse, or unselect all on a plain click on nothing.
@@ -581,7 +583,7 @@ impl<H: SelectHost> Ga<'_, H> {
             };
             self.h.select_units(self.r, rect, class, kind, world)
         };
-        self.h.post(self.r.data.owner);
+        self.post();
     }
 }
 
@@ -1149,7 +1151,7 @@ impl<H: ViewHost> Ga<'_, H> {
         };
         self.r.mUnitID = -1;
         self.r.mLocation = [x as f32 + 0.5, y as f32 + 0.5, height];
-        self.h.post(self.r.data.owner);
+        self.post();
     }
 
     /// `SetUnit`: a camera object followed by id, any other unit's outermost container's position, a unit without
@@ -1169,7 +1171,7 @@ impl<H: ViewHost> Ga<'_, H> {
             let [x, y] = self.tile_center(unit, world);
             self.r.mLocation = [x, y, self.h.unit_tile_height(unit, world)];
         }
-        self.h.post(self.r.data.owner);
+        self.post();
     }
 
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
@@ -1345,7 +1347,7 @@ impl<H: ViewHost> Ga<'_, H> {
         if scrolling {
             if elapsed > 0 {
                 self.r.mElapsed = elapsed;
-                self.h.post(self.r.data.owner);
+                self.post();
             }
             if !self.h.scroll_timer_running(self.r) {
                 self.h.scroll_timer_start(self.r);
@@ -1366,7 +1368,7 @@ impl<H: GaHost> Ga<'_, H> {
     pub fn upgrade_begin(&mut self, unit: UnitHandle, world: &mut World) {
         self.h.reference(unit, world);
         self.r.mUnit = self.h.unit_hold_id(unit, world);
-        self.h.post(self.r.data.owner);
+        self.post();
     }
 
     /// `Virtual4`: raised or lowered by message in a game; in the scenario editor applied directly (a level above 1

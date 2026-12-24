@@ -110,12 +110,16 @@ pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
 
 /// `gMusicManager->Start()` (LLE/UI round 12: was EEScreens.cpp's shim).
 pub fn rc_music_start() {
-    crate::gamecpp::music_io::request_start();
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        manager.owner.music.start();
+    }
 }
 
 /// `gMusicManager->Stop()`.
 pub fn rc_music_stop() {
-    crate::gamecpp::music_io::request_stop();
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        manager.owner.music.stop();
+    }
 }
 
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).

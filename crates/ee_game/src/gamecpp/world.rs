@@ -26,6 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
@@ -292,10 +293,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::records::with_player_mut(pi, |p| p.fields.mHackUnitClass = 0xffff_ffff, sim_world);
     }
     rts::clear(owner, w, sim_world);
-    if crate::ui_runtime::ui_objects::ui().is_some() {
-        ui_post_update_background();
-    }
-    super::startup::stop_sounds();
+    super::startup::stop_sounds(owner);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
     session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
@@ -841,11 +839,11 @@ pub(crate) fn start_game(
         sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").calamities = Some(list);
     }
     progress(26);
-    super::music_io::request_intensity(1);
+    owner.music.intensity(1);
     #[cfg(not(test))]
-    super::music_io::request_start();
-    super::ambient_io::game_set_enabled_by_preference();
-    super::ambient_io::game_restart();
+    owner.music.start();
+    super::ambient_io::set_enabled_by_preference();
+    super::ambient_io::restart();
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
@@ -1173,7 +1171,7 @@ pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
         super::opt_player_assign(entry, src);
     }
-    crate::gamecpp::records::edit_options_player(entry, |r| r.mType = 2);
+    crate::gamecpp::records::edit_options_player(entry, |r| r.set_kind(PlayerKind::Observer));
     let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
     super::opt_player_assign(dst, entry);
     super::options_player_delete(entry);
@@ -1231,7 +1229,6 @@ pub fn move_to_slot(
             let tree = ee_sim::tech::nodes::active_tree(world, pl).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });
-        ui_post_update_background();
         owner.camera.set_following(false);
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
@@ -1268,12 +1265,6 @@ pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]:
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(manager) = sim_world.world_record.mEnvironmentManager.take() {
         super::delete_environment(owner, manager, sim_world);
-    }
-}
-
-fn ui_post_update_background() {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ui.posts.background_media();
     }
 }
 

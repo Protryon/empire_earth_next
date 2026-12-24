@@ -60,7 +60,7 @@ fn finish<C: Cpp + ?Sized>(
     if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
         c.civl_message(EeScreensShimText::of(error));
     }
-    read.result
+    read.failure.map_or(0, ee_base::fs::Error::code)
 }
 
 /// Each premade civilization's file name and its upgrades, sorted, for `CivilizationMods::premades`. One whose file
@@ -75,7 +75,7 @@ pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> 
         };
         let mut read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file);
         read.upgrades.sort_unstable();
-        (read.result == 0).then(|| (String::from_utf8_lossy(&name).into_owned(), read.upgrades))
+        read.failure.is_none().then(|| (String::from_utf8_lossy(&name).into_owned(), read.upgrades))
     };
     files.tables().premade_civilizations().iter().filter_map(read).collect()
 }

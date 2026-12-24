@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 const FORM: usize = 0x100;
 
@@ -32,17 +33,17 @@ fn the_window_mode() {
         f.calls(),
         "game_window()\nsettings_window_mode()\nwindow_set_fixed_size(GameWindow(9), 0)\nwindow_set_fullscreen(GameWindow(9), 1)"
     );
-    // windowed: four fifths of the display, then fixed
+    // windowed: its own size, then fixed
     let mut f = Fake::default();
-    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("display_logical_size", &[1]);
-    f.out("display_logical_size", 1920).out("display_logical_size", 1080);
+    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("window_client_size", &[1]);
+    f.out("window_client_size", 1536).out("window_client_size", 864);
     run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.log[2..],
         [
             "window_set_fullscreen(GameWindow(9), 0)",
             "window_set_fixed_size(GameWindow(9), 0)",
-            "display_logical_size(out, out)",
+            "window_client_size(out, out)",
             "window_set_size(GameWindow(9), [1536, 864])",
             "window_set_fixed_size(GameWindow(9), 1)"
         ]
@@ -163,7 +164,7 @@ fn the_lobby_start_and_boot() {
     let mut f = Fake::default();
     f.answer("gv_is_server", &[1]);
     let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
-    p.r.kind = 4;
+    p.r.kind = PlayerKind::Closed;
     super::boot_refuse(&mut f, &p);
     assert_eq!(f.calls(), format!("gv_is_server()\nserver_refuse_boot({p:?})"));
 }
@@ -205,13 +206,8 @@ fn the_small_ones() {
     run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
     assert_eq!(f.calls(), "intro_set_flag(Campaign, true)");
     let mut f = Fake::default();
-    f.answer("civ_builder_points", &[600]);
     run(&mut f, EE_SCREENS_GAME_CIV_BUILDER, 0, 0, 0, sim_world);
-    assert_eq!(
-        f.calls(),
-        "civ_clear_upgrades()\nciv_reset_points()\nciv_builder_points()\nciv_set_points_and_max(600)\n\
-         open_civ_builder()"
-    );
+    assert_eq!(f.calls(), "open_civ_builder()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0, sim_world);
     assert_eq!(
@@ -220,7 +216,7 @@ fn the_small_ones() {
          options_set_difficulty(2)\noptions_write_unlock()"
     );
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_WRITE_UNLOCK, 0, 0, sim_world);
+    run(&mut f, EE_SCREENS_GAME_LE_LOCK, 3, 0, 0, sim_world);
     assert_eq!(f.calls(), "options_write_unlock()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0, sim_world);
@@ -292,12 +288,8 @@ fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
     let calls = f.calls();
     assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
     assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
-    for (option, value) in [
-        (crate::lobby::options::EE_SCREENS_OPTION_MAP_SIZE, 3),
-        (crate::lobby::options::EE_SCREENS_OPTION_EPOCH_START, -2),
-        (17, 1),
-    ] {
-        assert!(calls.contains(&format!("lobby_set_option({option}, {value})")), "{calls}");
+    for (option, value) in [(LobbyOption::MapSize, 3), (LobbyOption::EpochStart, -2), (LobbyOption::Victory, 1)] {
+        assert!(calls.contains(&format!("lobby_set_option({option:?}, {value})")), "{calls}");
     }
     assert!(calls.ends_with("send_full_options()"), "{calls}");
 }

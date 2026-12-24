@@ -1412,7 +1412,11 @@ impl EpochReached {
         let s = cp.scope_in(owner, cpev::ENTER_EPOCH, sim_world);
         s.i(self.epoch as i64);
         if let Some(node) = self.node {
-            node.tree.walk_in(owner).research_epoch_kind(node.node, 7, sim_world);
+            node.tree.walk_in(owner).research_epoch_kind(
+                node.node,
+                crate::tech_tree_ids::EETechKind::kTechKindUpgrade,
+                sim_world,
+            );
         }
         choose_favorites(&cp, None, sim_world);
         s.close_in(owner, sim_world);

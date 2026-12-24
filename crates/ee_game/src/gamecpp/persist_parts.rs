@@ -971,6 +971,7 @@ pub(super) fn save_checksum(set: &ErrorChecksum, file: &mut Pf<'_>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::game_ids::EECalamityEnum as Calamity;
     use ee_sim::ids::{CalamityClassHandle, UnitHandle};
     use ee_sim::tech::calamity_class::EeCalamityClassFields;
 
@@ -984,7 +985,7 @@ mod tests {
         let activate = |world: &mut ee_sim::World| {
             let class = ee_sim::tech::calamity_class::ClassSnapshot {
                 handle: CalamityClassHandle::from_u64(1),
-                kind: 20,
+                kind: Some(Calamity::kCalamityConscription),
                 ..Default::default()
             };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
@@ -1135,7 +1136,8 @@ mod tests {
         use ee_sim::world::{heads::CalamityHead, Unit};
         let world = &crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
+        let fields =
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityHurricane), mID: 0, ..Default::default() };
         let snapshot =
             world.update(caller, |world| crate::gamecpp::calamity_objects::install_test_class(fields, world));
         let class = snapshot.handle;
@@ -1202,7 +1204,8 @@ mod tests {
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
         let owner = crate::sim_world::WorldCell::isolated();
         owner.command(|sim_world| {
-            let fields = EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() };
+            let fields =
+                EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityPlague), mID: 0, ..Default::default() };
             let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
             let mut plague = ee_sim::world::heads::CalamityHead::empty();
             plague.links.mClass = class.handle;

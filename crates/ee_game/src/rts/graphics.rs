@@ -299,6 +299,7 @@ pub struct GraphicsWorker {
     pub mRenderObjects: Vec<u8>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
+    pub(crate) ambient: crate::gamecpp::ambient_io::AmbientSounds,
     /// how many screenshots were saved or given up
     captured: usize,
 }
@@ -316,6 +317,7 @@ impl GraphicsWorker {
             session: None,
             mRenderObjects: Vec::new(),
             frame: Default::default(),
+            ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&[]),
             captured: 0,
         }
     }
@@ -479,8 +481,9 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker, redraw: &Redraw) -> 
 pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut GraphicsWorker) -> bool {
     if worker.mIsQuitting {
         crate::iced_ui::release_graphics_runtime();
-        // Whoever waits for the end may count on the session being let go.
+        // Whoever waits for the end may count on the session and the sounds' samples being let go.
         worker.session = None;
+        worker.ambient = crate::gamecpp::ambient_io::AmbientSounds::new(&[]);
         worker.signals.pause.end();
         if let Some(done) = &worker.signals.done {
             done.set();
@@ -748,7 +751,11 @@ pub fn construct_direct(
         done: Some(Event::new(true)),
         ..Default::default()
     });
-    let worker = GraphicsWorker { session: Some((owner, shared)), ..GraphicsWorker::new(Arc::clone(&state)) };
+    let worker = GraphicsWorker {
+        session: Some((owner, shared)),
+        ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&crate::gamecpp::database::ambient()),
+        ..GraphicsWorker::new(Arc::clone(&state))
+    };
     // The thread's queue is there before the thread starts.
     let (queue, own_queue) = std::sync::mpsc::channel();
     let thread = ee_base::ts::MessageThread::spawn_with(
@@ -800,10 +807,10 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 /// The render objects' passes.
 #[cfg(not(test))]
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
-    let GraphicsWorker { session, mRenderObjects: objects, frame, .. } = worker;
+    let GraphicsWorker { session, mRenderObjects: objects, frame, ambient, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
     objects_pass(system, &mut Ffi, objects, frame.map.is_some(), which, |g, kind, pass| {
-        crate::rts::render_objects::pass(g, frame, owner, session, kind, pass)
+        crate::rts::render_objects::pass(g, frame, ambient, owner, session, kind, pass)
     })
 }
 

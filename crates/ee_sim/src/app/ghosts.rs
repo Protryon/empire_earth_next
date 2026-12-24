@@ -99,8 +99,9 @@ impl Window<'_> {
         let Some(player) = self.placement().and_then(|p| p.player_id) else {
             return false;
         };
-        let search =
-            crate::tech::area_records::Search::Immunity(crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY);
+        let search = crate::tech::area_records::Search::Immunity(
+            crate::tech_consts::EEAreaEffectKind::kAreaEffectCalamityImmunity,
+        );
         self.world
             .area_effects
             .search_in(self.world, search, player, None)

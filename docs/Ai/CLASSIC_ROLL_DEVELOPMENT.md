@@ -1640,3 +1640,89 @@ unprofitable pursuits is plausible. Losing pressure while
 leaving the enemy economy alone is a risk. Require support
 from fresh maps before any promotion. No tuning on this
 set. If the result is mixed, keep the pilot separate.
+
+## Check a second producer away from the selected towns
+
+After three active pairs in 16, keep the same `second`
+rule on the next 16 maps (1561–1576). Use the same
+controls, four offsets and baseline script as the
+`standin` trial on those towns. Score the two at their
+own matched times. The additional producer can act
+in a different situation, so count which towns and
+purchases change under each rule. Check both the first
+ten minutes and all later losses. No combined arm or
+changes to the queues on this set.
+
+## Recheck the old mining budget on current towns
+
+[Metal Hold](CLASSIC_SCREEN.md#metal-hold-on-unseen-openings)
+added income and improved the exchange on the old 80–95
+comparison, but the extra storage permission check and
+one large change in citizen losses made attribution hard.
+Keep today's permission check on both sides and replay just
+the alternative mining budget. Use the same five pilot
+patches with the current call signature of `update_pending`.
+The overlay is `ore`. Leave the starting economy, research
+timer, opponents and normal age reserve in place.
+
+Start on 1545–1552, offsets zero and five. These are
+development openings used in other trials. Count miners
+at selection, accepted orders, stock after payment and
+time to the first changed order. A request alone confers
+no mining benefit. Compare deposits by metal, receipts per
+worker, age arrivals, lost workers, soldiers and buildings,
+unit exchange and adjusted lead. Check which resource is
+already plentiful. If there is a measurable gain in
+mining, add one and ten extra draws and the next eight
+maps before proposing any follow-up. Use independent
+maps for a decision. Do not combine this with emergency
+training.
+
+For each first Bronze mining order accepted under the
+trial, compare both sides of its policy pair at that
+same payment time. Report the preceding ten minutes and
+the following ten after a two-minute allowance for the
+queue and research. The allowance is an analysis choice.
+An order receipt does not prove completion. For each
+window count credited deposits, carried loads before the
+drop-site bonus and estimated worker-minutes from the
+last half-minute sample. As a second indicator compare
+the time between full 15-unit loads delivered by the
+same citizen to the same building. Exclude incomplete
+windows from rate comparisons and count them. Retain
+the whole game in the main comparison regardless of
+exposure, onset or offset.
+
+## Can the mining rule follow the current scripts?
+
+The [first eight-map comparison](CLASSIC_MINING_BUDGET.md)
+identified enough purchases to check the implementation.
+Preserve the prices, waiting periods and choices from that
+comparison. Use names from the game's technology tree, the
+named Bronze era and the existing land economy switch.
+Keep other modes on the ordinary research manager. Report
+the request separately from the eventual purchase.
+
+On 1545, 1547, 1548 and 1551, compare the historical
+`ore` overlay with the named `mining` implementation.
+Use the current scripts on `7284b8dc55` and the ordinary
+draw from the same seats as before. Match all gameplay
+events (allow the renamed selection message), ticks and
+research orders through the full 150-minute budget.
+Check a reload with the second upgrade selected and its
+producer still waiting, if that interval recurs. This is
+a replay check, separate from the policy comparison.
+
+## Mining on the third playtest map
+
+Keep the [third playtest setup](CLASSIC_GAME3_REMATCH.md#the-high-map)
+separate. Compare the named mining rule in P2 with ordinary
+Byzantine Rome. Both play an unchanged Classic opponent
+in P1 with the local player's civilization bonuses. Use
+the current scripts and simulator from `7284b8dc55`.
+Start in Prehistoric on High Continental 1323416794 with
+the same four draws, the same clocks and the same timeout
+rule. Compare orders, metal work, delivery totals, the
+army, building losses, citizens and age timing. One map
+can show what the AI did in that situation. It cannot
+supply a second estimate of general strength.

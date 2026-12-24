@@ -1,12 +1,11 @@
 //! Typed projections of an archived match for the post-game summary.
 
-use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer};
+use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer, EPOCHS};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use crate::ui_host::texts_calls::decrypted;
 use ee_sim::app::statistics::StatsHistory;
 use ee_sim::units::player_stats::{EeUnitsStatPoint, STATS_RECORD_CLEAR};
 
-const EPOCHS: usize = 12;
 const TERRITORY: usize = 24;
 const INCREASES: usize = 15;
 
@@ -54,7 +53,7 @@ pub(crate) fn record(archive: &StatsHistory, index: usize) -> EeScreensPgsRecord
     let player = archive.records.get(index);
     let tail = player.map_or(STATS_RECORD_CLEAR, |player| player.tail);
     let stats = player.map(|player| &player.statistics);
-    let epochs = series(archive, index, EPOCHS);
+    let epochs = series(archive, index, EPOCHS as usize);
     EeScreensPgsRecord {
         colour: tail.color,
         result: tail.result,
@@ -132,7 +131,7 @@ mod tests {
         let points = |values: &[u32]| {
             values.iter().enumerate().map(|(i, &value)| EeUnitsStatPoint { time: i as u32, value }).collect()
         };
-        player.statistics.series[EPOCHS].points = points(&[2, 4, 7]);
+        player.statistics.series[EPOCHS as usize].points = points(&[2, 4, 7]);
         player.statistics.series[TERRITORY].points = points(&[8, 6]);
         player.statistics.series[INCREASES].points = points(&[2, 4, 3, 7]);
         archive.records.push(player);

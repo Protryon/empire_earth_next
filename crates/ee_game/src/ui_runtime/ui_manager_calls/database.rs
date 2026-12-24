@@ -5,7 +5,7 @@ use std::ffi::CStr;
 use std::mem::offset_of;
 
 use crate::ui_runtime::world_form::FormSpec;
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::{self, FsFile as _};
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
 
@@ -35,22 +35,17 @@ pub(crate) fn load<F>(
 }
 
 const RECORD_SIZE: usize = core::mem::size_of::<Row>();
-const ERROR_OK: i32 = 0;
-const ERROR_FAILED: i32 = 9;
 
 /// Decode only the gameplay form. Its music, geometry, control count and help flags
 /// come from the installed game. Other database forms are owned by iced.
 fn read_hud(
     count: u32,
     hud_id: u32,
-    mut read: impl FnMut(&mut [u8; RECORD_SIZE]) -> i32,
-) -> Result<Option<FormSpec>, i32> {
+    mut read: impl FnMut(&mut [u8; RECORD_SIZE]) -> fs::Result<()>,
+) -> fs::Result<Option<FormSpec>> {
     let mut record = [0; RECORD_SIZE];
     for _ in 0..count {
-        let status = read(&mut record);
-        if status != ERROR_OK {
-            return Err(status);
-        }
+        read(&mut record)?;
         let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
         let form_id = word(offset_of!(Row, form_id));
         if form_id != hud_id || form_id == 0 {
@@ -87,20 +82,9 @@ fn read_hud(
 
 /// Read the HUD layout before registering the game's hotkeys.
 /// Always close the file, including when a record or its count fails.
-pub(crate) fn hud_layout(file: &mut ee_base::fs::GameFile, id: u32) -> Result<Option<FormSpec>, i32> {
-    use ee_base::fs::FsFile;
-    const READ: u32 = 1;
-    let _ = file.as_file_mut().open(READ);
-    let mut count = 0;
-    let status = file.read_u32().store_in(&mut count);
-    let result = if status == ERROR_OK {
-        read_hud(count, id, |record| match file.read_bytes(record) {
-            Ok(n) if n != RECORD_SIZE => ERROR_FAILED,
-            read => read.code(),
-        })
-    } else {
-        Err(status)
-    };
+pub(crate) fn hud_layout(file: &mut fs::GameFile, id: u32) -> fs::Result<Option<FormSpec>> {
+    let _ = file.as_file_mut().open(fs::spec::FS_ACCESS_READ);
+    let result = file.read_u32().and_then(|count| read_hud(count, id, |record| file.read_value(record)));
     let _ = file.as_file_mut().close();
     result
 }
@@ -167,7 +151,7 @@ mod tests {
         assert_eq!(released.take(), [96, 96]);
     }
 
-    fn from_memory(bytes: Vec<u8>) -> Result<Option<FormSpec>, i32> {
+    fn from_memory(bytes: Vec<u8>) -> fs::Result<Option<FormSpec>> {
         use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, GameFile, MemoryBuffer};
         let data = MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
@@ -219,7 +203,7 @@ mod tests {
             bytes[0xec..0xf0].copy_from_slice(&768u32.to_le_bytes());
             bytes[0x109] = 1;
             bytes[0x10a] = 1;
-            ERROR_OK
+            Ok(())
         })
         .unwrap()
         .unwrap();

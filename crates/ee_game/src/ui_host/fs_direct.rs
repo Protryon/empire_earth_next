@@ -6,13 +6,12 @@
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do).
 
 use ee_base::fs;
-use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::until_nul;
 
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::EeScreensShimText;
-use crate::ui_host::scratch::values as slots;
+use crate::ui_host::str_direct::{CAMPAIGNS, SCENARIOS};
 
 // ---- the files the screens ask for
 
@@ -38,79 +37,10 @@ pub(crate) fn media_dump_open(replace: bool) -> fs::Result<DataFile> {
     Ok(DataFile(dump))
 }
 
-// ---- the search paths (an `FSPath`: the reference-counted object over its Rust path)
-
-pub(crate) fn cem_path_new(index: u32) {
-    slots::with_campaign_path(index, |path| *path = FsPath::default());
-}
-
-pub(crate) fn tt_cf_path_new() {
-    slots::with_picker_path(|path| *path = FsPath::default());
-}
-
-pub(crate) fn cem_path_dereference(index: u32) {
-    cem_path_new(index);
-}
-
-pub(crate) fn tt_cf_path_dereference() {
-    tt_cf_path_new();
-}
-
-/// The editor's folder number `index`: the campaigns (0), else the scenarios.
-pub(crate) fn cem_path_add(index: u32) {
-    let folder: &[u8] = if index == 0 { CAMPAIGNS } else { SCENARIOS };
-    slots::with_campaign_path(index, |path| path.add_directory(&TempSpec::startup_file(folder, b"").0, true));
-}
-
-pub(crate) fn tt_cf_path_add() {
-    slots::with_picker_path(|path| path.add_directory(&TempSpec::startup_file(CAMPAIGNS, b"").0, true));
-}
-
 use crate::gamecpp::persist_parts::Header;
 
 pub(crate) fn header_new(sim_world: &ee_sim::World) -> Header {
     Header::new(sim_world)
-}
-
-// The save chosen for the lobby: its header. Only the UI thread reads it.
-thread_local! {
-    static LOBBY_SAVE: std::cell::RefCell<Option<Header>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Keeps `header` as the lobby's save, for its options and its slots.
-pub(crate) fn lobby_keep_save(header: Header) {
-    crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
-    let replaced = LOBBY_SAVE.replace(Some(header));
-    drop(replaced);
-}
-
-/// `f` on the lobby's save; `None` without one.
-fn with_lobby_save<R>(f: impl FnOnce(&Header) -> R) -> Option<R> {
-    crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
-    LOBBY_SAVE.with_borrow(|save| save.as_ref().map(f))
-}
-
-/// The options in the lobby's save.
-pub(crate) fn lobby_header_options() -> Option<usize> {
-    with_lobby_save(|header| header.options())
-}
-
-/// The number of players in the lobby's save; 0 without one.
-pub(crate) fn lobby_header_players() -> u32 {
-    with_lobby_save(|header| header.read(|f| f.mNumPlayers)).unwrap_or(0)
-}
-
-#[test]
-fn the_lobby_keeps_its_last_save() {
-    assert_eq!((lobby_header_options(), lobby_header_players()), (None, 0));
-    let world = &ee_sim::World::new();
-    for players in [5, 3] {
-        let header = header_new(world);
-        let options = header.options();
-        header.edit(|f| f.mNumPlayers = players);
-        lobby_keep_save(header);
-        assert_eq!((lobby_header_options(), lobby_header_players()), (Some(options), players));
-    }
 }
 
 /// The file on the data path.
@@ -124,9 +54,6 @@ pub(crate) fn data_add_archive(file: &DataFile) {
 }
 
 // ---- the campaign editor's and the custom campaigns' folders
-
-const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
-const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
 /// Deletes the campaign file `name`; whether it did.
 pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {

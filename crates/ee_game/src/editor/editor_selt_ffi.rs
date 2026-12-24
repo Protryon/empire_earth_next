@@ -135,7 +135,7 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn post(&mut self, job: Localization) {
-        post_localization(job);
+        post_localization(job, self.world);
     }
 
     fn ask(&mut self, job: Localization, question: &[u8]) {
@@ -146,13 +146,10 @@ impl TextHost for TextFiles<'_> {
 }
 
 /// Post exactly once, either directly for a new file or on confirmation.
-pub(crate) fn post_localization(job: Localization) {
-    use crate::editor::editor_whole::{SewAction, SewActionRef, SewKind};
-    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
-        let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
-        owner.mAction = Some(SewActionRef::from_action(sew));
-    });
-    crate::commands::runtime::post_owned(action);
+pub(crate) fn post_localization(job: Localization, sim_world: &mut ee_sim::World) {
+    use crate::gamecpp::editor_actions_host;
+    let kind = crate::editor::editor_whole::SewKind::Text(job);
+    editor_actions_host::post(&editor_actions_host::sea_new(kind, sim_world));
 }
 
 /// The load thread's host. Each call is one command on the world, which holds the world's lock while it runs.
@@ -257,13 +254,9 @@ impl LoadHost for Worker<'_> {
 
     fn show_progress(&mut self, text: &[u8]) {
         // Each queued notification owns its text until the UI consumes it.
-        self.owner.command(|world| {
-            let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-                crate::commands::game_actions::ActionKind::LoadText,
-                |owner| owner.data.text = text.to_vec(),
-            );
-            crate::editor::es_direct::post_action(action, world);
-            crate::gamecpp::game_actions_cpp_host::release(action, world);
+        self.owner.command(|_| {
+            let kind = crate::commands::game_actions::ActionKind::LoadText;
+            crate::commands::runtime::post(GameAction::new_with(kind, |action| action.data.text = text.to_vec()));
         });
     }
 
@@ -283,10 +276,10 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|_| ui_objects::ui_post_event(event));
     }
 
-    fn show_loaded(&mut self, load: GameAction) {
+    fn quick_load(&mut self) {
         self.owner.command(|_| {
             if let Some(ui) = ui_objects::ui() {
-                UiSignal::QuickLoad(load).post_to(&ui);
+                UiSignal::QuickLoad.post_to(&ui);
             }
         });
     }

@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::captured::FormulaTrace;
-use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
@@ -270,9 +270,6 @@ const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;
 const TAG_CBLT: u64 = u32::from_le_bytes(*b"CBLT") as u64;
-/// `EE_COMBAT_LAUNCH_KIND_SHOT`, `EE_COMBAT_LAUNCH_KIND_TURRET`
-const LAUNCH_KIND_SHOT: i32 = crate::combat::launch::EE_COMBAT_LAUNCH_KIND_SHOT;
-const LAUNCH_KIND_TURRET: i32 = crate::combat::launch::EE_COMBAT_LAUNCH_KIND_TURRET;
 /// the wall pieces' yaws (`kWallRotations`)
 const WALL_ROTATIONS: [f32; 4] = [0.0, PI, -FRAC_PI_2, FRAC_PI_2];
 /// `3.1415927f` (the created unit's yaw)
@@ -308,7 +305,7 @@ impl TurretLaunch {
     pub(super) fn into_source(self) -> LaunchSource {
         LaunchSource {
             input: EeCombatLaunchIn {
-                kind: LAUNCH_KIND_TURRET,
+                kind: LaunchKind::Turret,
                 location: flatten(&self.location),
                 scale: self.scale,
                 yaw: self.yaw,
@@ -1238,7 +1235,7 @@ impl Shot {
         select: impl FnOnce(usize) -> Option<TagChain>,
     ) -> LaunchSource {
         let input = EeCombatLaunchIn {
-            kind: LAUNCH_KIND_SHOT,
+            kind: LaunchKind::Shot,
             special: i32::from(self.special),
             has_special: i32::from(self.has_special),
             capital: i32::from(
@@ -1355,7 +1352,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     cargo: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
-    let turret = input.kind == LAUNCH_KIND_TURRET;
+    let turret = input.kind == LaunchKind::Turret;
     let tag = if turret {
         TAG_CBLT
     } else {

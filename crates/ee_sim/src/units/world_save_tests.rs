@@ -946,7 +946,8 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
 /// Replaying its levels on load rounded one hit against a Longbow down to 14 instead of 15.
 #[test]
 fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
-    use crate::combat::{damage, EeCombatDamageIn, DAMAGE_DIRECT};
+    use crate::combat::{damage, EeCombatDamageIn};
+    use crate::game_ids::EEDamageForm;
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let id = ClassId::new(15);
@@ -979,7 +980,7 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
     };
     let hit = |attack| {
         damage(&EeCombatDamageIn {
-            form: DAMAGE_DIRECT,
+            form: EEDamageForm::kDamageDirect,
             attack,
             attack_factor: 1.,
             weapon_factor: 1.,

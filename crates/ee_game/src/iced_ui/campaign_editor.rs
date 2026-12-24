@@ -20,25 +20,10 @@ use super::editor_subscreens::scroll::{self as edit_scroll, BarArt, EditScroll, 
 use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::campaign_editor::{
-    CampaignEditorEvent, AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EMAIL_LABEL,
-};
+use crate::menu::campaign_editor::{CampaignEditorEvent, Control};
 
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = 24;
-
-// The controls' ids: keys of `dbuicontrols.csv` (`campaign_editor_form`), which has their places and fonts.
-pub const CTL_NAME_EDIT: u32 = 2;
-pub const CTL_AUTHOR_EDIT: u32 = 3;
-pub const CTL_EMAIL_EDIT: u32 = 7;
-pub const CTL_FILE_LIST: u32 = 10;
-pub const CTL_DESCRIPTION_EDIT: u32 = 11;
-pub const CTL_AVAILABLE_LIST: u32 = 14;
-pub const CTL_ASSETS_LIST: u32 = 15;
-pub const CTL_PASSWORD_EDIT: u32 = 35;
-pub const CTL_SCENARIOS_LIST: u32 = 40;
-pub const CTL_BACKGROUND_COMBO: u32 = 44;
-pub const CTL_CIVILIZATION_EDIT: u32 = 47;
 
 /// The screen event of the editor form's button `control` (its form index: the fixture's `click`, EE-SIM's), as the
 /// button's trigger fired it (`dbuicontrolevents` 190..202).
@@ -86,14 +71,14 @@ const ACTION_IDS: [u32; 8] = [
 /// Read-only host interface for reading form 24's current campaign editor state.
 pub trait CampaignEditorUiHost {
     fn string(&mut self, id: u32) -> String;
-    fn edit_text(&mut self, control: u32) -> String;
-    fn list_lines(&mut self, control: u32) -> Vec<String>;
-    fn list_selected(&mut self, control: u32) -> Option<usize>;
-    fn combo_lines(&mut self, control: u32) -> Vec<String>;
-    fn combo_selected(&mut self, control: u32) -> Option<usize>;
+    fn edit_text(&mut self, control: Control) -> String;
+    fn list_lines(&mut self, control: Control) -> Vec<String>;
+    fn list_selected(&mut self, control: Control) -> Option<usize>;
+    fn combo_lines(&mut self, control: Control) -> Vec<String>;
+    fn combo_selected(&mut self, control: Control) -> Option<usize>;
     fn is_unlocked(&mut self, sim_world: &mut ee_sim::World) -> bool;
     /// Text of a read-only label on the locked campaign page.
-    fn label(&mut self, _control: u32) -> String {
+    fn label(&mut self, _control: Control) -> String {
         String::new()
     }
     /// The description box's lines and scroll bar as given (a test's), else none.
@@ -154,37 +139,37 @@ fn tr(host: &mut impl CampaignEditorUiHost, id: u32) -> String {
 impl Snapshot {
     /// Reads the live Campaign Editor state from `host`, providing clean fallbacks when lists are empty.
     pub fn read(host: &mut impl CampaignEditorUiHost, sim_world: &mut ee_sim::World) -> Self {
-        let name = host.edit_text(CTL_NAME_EDIT);
+        let name = host.edit_text(Control::Name);
         let unlocked = host.is_unlocked(sim_world);
-        let password = host.edit_text(CTL_PASSWORD_EDIT);
+        let password = host.edit_text(Control::Password);
         // RefreshForm sets the labels separately. For example, the background label is empty
         // if no file matches, and a label is not subject to the edit box's character limit.
         let mut field = |edit, label| if unlocked { host.edit_text(edit) } else { host.label(label) };
-        let civilization = field(CTL_CIVILIZATION_EDIT, CIVILIZATION_LABEL);
-        let author = field(CTL_AUTHOR_EDIT, AUTHOR_LABEL);
-        let email = field(CTL_EMAIL_EDIT, EMAIL_LABEL);
-        let description = field(CTL_DESCRIPTION_EDIT, DESCRIPTION_LABEL);
-        let background_label = if unlocked { String::new() } else { host.label(BACKGROUND_LABEL) };
+        let civilization = field(Control::Civilization, Control::CivilizationLabel);
+        let author = field(Control::Author, Control::AuthorLabel);
+        let email = field(Control::Email, Control::EmailLabel);
+        let description = field(Control::Description, Control::DescriptionLabel);
+        let background_label = if unlocked { String::new() } else { host.label(Control::BackgroundLabel) };
         let description_scroll = unlocked.then(|| host.description_scroll()).flatten();
         let description_top = unlocked.then(|| host.description_top()).flatten();
 
         let none_label = tr(host, string_ids::IDS_SE_MAP_NONE);
-        let mut backgrounds = host.combo_lines(CTL_BACKGROUND_COMBO);
+        let mut backgrounds = host.combo_lines(Control::Background);
         if backgrounds.is_empty() {
             backgrounds.push(none_label.clone());
         }
-        let selected_background = host.combo_selected(CTL_BACKGROUND_COMBO).unwrap_or(0).min(backgrounds.len() - 1);
+        let selected_background = host.combo_selected(Control::Background).unwrap_or(0).min(backgrounds.len() - 1);
 
-        let campaigns = host.list_lines(CTL_FILE_LIST);
-        let selected_campaign = host.list_selected(CTL_FILE_LIST).filter(|&i| i < campaigns.len());
+        let campaigns = host.list_lines(Control::Campaigns);
+        let selected_campaign = host.list_selected(Control::Campaigns).filter(|&i| i < campaigns.len());
 
-        let available_scenarios = host.list_lines(CTL_AVAILABLE_LIST);
-        let selected_available = host.list_selected(CTL_AVAILABLE_LIST).filter(|&i| i < available_scenarios.len());
+        let available_scenarios = host.list_lines(Control::Available);
+        let selected_available = host.list_selected(Control::Available).filter(|&i| i < available_scenarios.len());
 
-        let campaign_scenarios = host.list_lines(CTL_SCENARIOS_LIST);
-        let selected_scenario = host.list_selected(CTL_SCENARIOS_LIST).filter(|&i| i < campaign_scenarios.len());
+        let campaign_scenarios = host.list_lines(Control::Scenarios);
+        let selected_scenario = host.list_selected(Control::Scenarios).filter(|&i| i < campaign_scenarios.len());
 
-        let assets = host.list_lines(CTL_ASSETS_LIST);
+        let assets = host.list_lines(Control::Assets);
         let labels = LABEL_IDS.map(|id| tr(host, id));
         let action_labels = ACTION_IDS.map(|id| tr(host, id));
         let scenario_editor_label = tr(host, string_ids::IDS_SCENARIO_EDITOR);
@@ -257,11 +242,11 @@ impl Assets {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Write text into an edit box on form 24.
-    SetEditText { control: u32, text: String },
+    SetEditText { control: Control, text: String },
     /// Select a line in a list box on form 24.
-    SelectListLine { control: u32, line: u32 },
+    SelectListLine { control: Control, line: u32 },
     /// Select a line in a combo box on form 24.
-    SelectComboLine { control: u32, line: u32 },
+    SelectComboLine { control: Control, line: u32 },
     /// An event of the editor.
     Event(CampaignEditorEvent),
     /// The description box's bar moved: its new value (the first line shown).
@@ -313,19 +298,20 @@ const ACTION_CONTROLS: [u32; 8] = [37, 4, 5, 39, 16, 17, 18, 19];
 /// Group 2's labels in place of group 1's buttons. Group 0's buttons stay live.
 const LOCKED_ACTION_LABELS: [Option<u32>; 8] = [None, Some(23), None, None, Some(30), Some(31), Some(32), Some(33)];
 /// The four list boxes: the campaigns, the scenarios available and in the campaign, its assets (`tahoma_14`).
-const LIST_CONTROLS: [u32; 4] = [CTL_FILE_LIST, CTL_AVAILABLE_LIST, CTL_SCENARIOS_LIST, CTL_ASSETS_LIST];
+const LIST_CONTROLS: [Control; 4] = [Control::Campaigns, Control::Available, Control::Scenarios, Control::Assets];
 
 /// The fonts of the form's controls that draw text the toolkit's way, from their `dbuicontrols` records.
 pub(crate) fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let mut controls: Vec<u32> = LABEL_CONTROLS.into_iter().chain(ACTION_CONTROLS).chain(LIST_CONTROLS).collect();
-    controls.extend([CTL_BACKGROUND_COMBO, CTL_DESCRIPTION_EDIT]);
+    let mut controls: Vec<u32> =
+        LABEL_CONTROLS.into_iter().chain(ACTION_CONTROLS).chain(LIST_CONTROLS.map(Control::number)).collect();
+    controls.extend([Control::Background.number(), Control::Description.number()]);
     controls.extend(LOCKED_ACTION_LABELS.into_iter().flatten());
     controls.extend([
-        AUTHOR_LABEL,
-        EMAIL_LABEL,
-        DESCRIPTION_LABEL,
-        BACKGROUND_LABEL,
-        CIVILIZATION_LABEL,
+        Control::AuthorLabel.number(),
+        Control::EmailLabel.number(),
+        Control::DescriptionLabel.number(),
+        Control::BackgroundLabel.number(),
+        Control::CivilizationLabel.number(),
         28,
         29,
         36,
@@ -358,7 +344,7 @@ impl CampaignEditorScreen {
     /// (`dbuicontrols` form 24 control 11, its offsets on the 1024 x 768 form, rounded), its border and its font's
     /// height; `None` when the font is not registered.
     fn description_geometry(&self) -> Option<(TextBoxGeometry, std::rc::Rc<toolkit_text::ToolkitFont>)> {
-        let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, CTL_DESCRIPTION_EDIT);
+        let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, Control::Description.number());
         let rect = UiRect::new(573.0, 135.0, 1013.0, 385.0);
         let bounds = Rectangle { x: rect.left, y: rect.top, width: rect.width() + 1.0, height: rect.height() + 1.0 };
         let designed = self.assets.fonts.designed_height(FORM_CAMPAIGN_EDITOR);
@@ -444,25 +430,25 @@ impl CampaignEditorScreen {
             Message::NameChanged(text) => {
                 self.snapshot.name = text.clone();
                 vec![
-                    Action::SetEditText { control: CTL_NAME_EDIT, text },
+                    Action::SetEditText { control: Control::Name, text },
                     Action::Event(CampaignEditorEvent::NameChanged),
                 ]
             }
             Message::CivilizationChanged(text) => {
                 self.snapshot.civilization = text.clone();
-                vec![Action::SetEditText { control: CTL_CIVILIZATION_EDIT, text }]
+                vec![Action::SetEditText { control: Control::Civilization, text }]
             }
             Message::AuthorChanged(text) => {
                 self.snapshot.author = text.clone();
-                vec![Action::SetEditText { control: CTL_AUTHOR_EDIT, text }]
+                vec![Action::SetEditText { control: Control::Author, text }]
             }
             Message::EmailChanged(text) => {
                 self.snapshot.email = text.clone();
-                vec![Action::SetEditText { control: CTL_EMAIL_EDIT, text }]
+                vec![Action::SetEditText { control: Control::Email, text }]
             }
             Message::PasswordChanged(text) => {
                 self.snapshot.password = text.clone();
-                vec![Action::SetEditText { control: CTL_PASSWORD_EDIT, text }]
+                vec![Action::SetEditText { control: Control::Password, text }]
             }
             Message::DescriptionChanged(text) => {
                 self.snapshot.description = text.clone();
@@ -471,7 +457,7 @@ impl CampaignEditorScreen {
                     self.snapshot.description_top = Some(0);
                     self.lay_out_description();
                 }
-                vec![Action::SetEditText { control: CTL_DESCRIPTION_EDIT, text }]
+                vec![Action::SetEditText { control: Control::Description, text }]
             }
             Message::DescriptionScroll(call) => {
                 self.description_scrolled(&call).map(Action::DescriptionTop).into_iter().collect()
@@ -483,11 +469,11 @@ impl CampaignEditorScreen {
                 }
                 let next = (self.snapshot.selected_background as isize + delta).rem_euclid(len as isize) as usize;
                 self.snapshot.selected_background = next;
-                vec![Action::SelectComboLine { control: CTL_BACKGROUND_COMBO, line: next as u32 }]
+                vec![Action::SelectComboLine { control: Control::Background, line: next as u32 }]
             }
             Message::SubmitPassword => {
                 vec![
-                    Action::SetEditText { control: CTL_PASSWORD_EDIT, text: self.snapshot.password.clone() },
+                    Action::SetEditText { control: Control::Password, text: self.snapshot.password.clone() },
                     Action::Event(CampaignEditorEvent::Password),
                 ]
             }
@@ -498,21 +484,21 @@ impl CampaignEditorScreen {
                     return Vec::new();
                 }
                 self.snapshot.selected_campaign = Some(idx);
-                vec![Action::SelectListLine { control: CTL_FILE_LIST, line: idx as u32 }]
+                vec![Action::SelectListLine { control: Control::Campaigns, line: idx as u32 }]
             }
             Message::SelectAvailable(idx) => {
                 if idx >= self.snapshot.available_scenarios.len() {
                     return Vec::new();
                 }
                 self.snapshot.selected_available = Some(idx);
-                vec![Action::SelectListLine { control: CTL_AVAILABLE_LIST, line: idx as u32 }]
+                vec![Action::SelectListLine { control: Control::Available, line: idx as u32 }]
             }
             Message::SelectCampaignScenario(idx) => {
                 if idx >= self.snapshot.campaign_scenarios.len() {
                     return Vec::new();
                 }
                 self.snapshot.selected_scenario = Some(idx);
-                vec![Action::SelectListLine { control: CTL_SCENARIOS_LIST, line: idx as u32 }]
+                vec![Action::SelectListLine { control: Control::Scenarios, line: idx as u32 }]
             }
             Message::NewCampaign => vec![Action::Event(CampaignEditorEvent::New)],
             Message::SaveCampaign => vec![Action::Event(CampaignEditorEvent::Save)],
@@ -706,7 +692,7 @@ impl CampaignEditorScreen {
                 "ce_list_campaigns",
                 &self.snapshot.campaigns,
                 self.snapshot.selected_campaign,
-                list_font(CTL_FILE_LIST).as_deref(),
+                list_font(Control::Campaigns.number()).as_deref(),
                 Message::SelectCampaign,
             ),
         ));
@@ -848,7 +834,13 @@ impl CampaignEditorScreen {
             SkinnedCombo::new(combo_skin, "ce_bg_next", self.snapshot.backgrounds.clone(), cur_bg, move |idx| {
                 Message::CycleBackground(idx as isize - cur_bg as isize)
             })
-            .placed_label(tk.combo(bg_name, bg_rect, font(CTL_BACKGROUND_COMBO), 2.0, Color::WHITE));
+            .placed_label(tk.combo(
+                bg_name,
+                bg_rect,
+                font(Control::Background.number()),
+                2.0,
+                Color::WHITE,
+            ));
         layers.push(place_rect(bg_rect, bg_combo.into()));
 
         layers.push(place(
@@ -857,7 +849,7 @@ impl CampaignEditorScreen {
                 "ce_list_available",
                 &self.snapshot.available_scenarios,
                 self.snapshot.selected_available,
-                list_font(CTL_AVAILABLE_LIST).as_deref(),
+                list_font(Control::Available.number()).as_deref(),
                 Message::SelectAvailable,
             ),
         ));
@@ -867,7 +859,7 @@ impl CampaignEditorScreen {
                 "ce_list_scenarios",
                 &self.snapshot.campaign_scenarios,
                 self.snapshot.selected_scenario,
-                list_font(CTL_SCENARIOS_LIST).as_deref(),
+                list_font(Control::Scenarios.number()).as_deref(),
                 Message::SelectCampaignScenario,
             ),
         ));
@@ -877,7 +869,7 @@ impl CampaignEditorScreen {
                 "ce_list_assets",
                 &self.snapshot.assets,
                 self.selected_asset,
-                list_font(CTL_ASSETS_LIST).as_deref(),
+                list_font(Control::Assets.number()).as_deref(),
                 Message::SelectAsset,
             ),
         ));
@@ -896,18 +888,33 @@ impl CampaignEditorScreen {
         let snapshot = &self.snapshot;
         for (id, frac, caption, alpha) in [
             (36, [0.011730205, 0.03911343, 0.44183773, 0.07040417], snapshot.labels[0].as_str(), 1.0),
-            (CIVILIZATION_LABEL, [0.23167156, 0.03911343, 0.44183773, 0.07040417], &snapshot.civilization, 0.75),
-            (AUTHOR_LABEL, [0.5591398, 0.03911343, 0.7683284, 0.07040417], &snapshot.author, 0.75),
-            (EMAIL_LABEL, [0.7790811, 0.03911343, 0.9892473, 0.07040417], &snapshot.email, 0.75),
-            (BACKGROUND_LABEL, [0.5591398, 0.10560626, 0.7683284, 0.1303781], &snapshot.background_label, 0.5),
-            (DESCRIPTION_LABEL, [0.5591398, 0.17601043, 0.9892473, 0.5006519], &snapshot.description, 0.5),
+            (
+                Control::CivilizationLabel.number(),
+                [0.23167156, 0.03911343, 0.44183773, 0.07040417],
+                &snapshot.civilization,
+                0.75,
+            ),
+            (Control::AuthorLabel.number(), [0.5591398, 0.03911343, 0.7683284, 0.07040417], &snapshot.author, 0.75),
+            (Control::EmailLabel.number(), [0.7790811, 0.03911343, 0.9892473, 0.07040417], &snapshot.email, 0.75),
+            (
+                Control::BackgroundLabel.number(),
+                [0.5591398, 0.10560626, 0.7683284, 0.1303781],
+                &snapshot.background_label,
+                0.5,
+            ),
+            (
+                Control::DescriptionLabel.number(),
+                [0.5591398, 0.17601043, 0.9892473, 0.5006519],
+                &snapshot.description,
+                0.5,
+            ),
             (28, [0.011730205, 0.547588, 0.44183773, 0.87222946], "", 0.5),
             (29, [0.5591398, 0.547588, 0.76441836, 0.87222946], "", 0.5),
             (41, [0.7790811, 0.547588, 0.9892473, 0.87222946], "", 0.5),
         ] {
             let rect = theme::scale_frac_rect(frac, size);
             let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, id);
-            let label = if id == DESCRIPTION_LABEL {
+            let label = if id == Control::DescriptionLabel.number() {
                 tk.multi_line(caption, rect, font, 2.0, Color::WHITE)
             } else {
                 tk.label(caption, rect, font, 2.0, Align::Left, false, Color::WHITE)

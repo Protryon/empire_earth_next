@@ -48,6 +48,7 @@ pub mod settings;
 pub mod settings_form;
 #[cfg(not(test))]
 pub(crate) mod settings_form_ffi;
+pub mod settings_ids;
 pub mod settings_model;
 pub(crate) mod shell_calls;
 pub mod shells_saved;

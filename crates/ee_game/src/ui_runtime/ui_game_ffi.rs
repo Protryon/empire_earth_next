@@ -54,8 +54,7 @@ impl LoopHost for GameHost<'_, Ffi> {
     }
     fn set_locale(&mut self) {
         // port (decision D6): game text is UTF-8, so the C runtime's character classes stay the "C" locale's
-        const IDS_ENGLISH: u32 = 6;
-        let locale = crate::ui_host::game_calls::string(IDS_ENGLISH);
+        let locale = crate::ui_host::game_calls::string(ee_base::string_ids::IDS_ENGLISH);
         self.c.set_locale_all(crate::ui_host::game_cpp::EeScreensShimText::of(&locale));
     }
     fn create_render_object(&mut self) -> bool {
