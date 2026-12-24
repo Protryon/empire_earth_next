@@ -71,6 +71,7 @@ pub fn small_world() -> WorldStore {
                 (TechnologyId::new(i32::from(class) + 100), true, Some(ClassId::new(class)));
             world.tech_mut().index_database_node(epoch, 0, node);
         }
+        player.objects.air_traffic = std::array::from_fn(|_| Some(world.atcs_mut().insert(Default::default())));
         world.set_player(id, player);
         world.initialize_player_groups(id);
     }

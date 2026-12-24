@@ -14,15 +14,27 @@ use ee_sim::scenario::store::{ScenarioElement, ScenarioStore};
 use ee_sim::scenario::stream::{manager_load_bytes, manager_save_bytes, new_offline_manager};
 use ee_sim::scenario::trigger_members::TriggerList;
 use ee_sim::units::game_over::OfflineVictory;
+use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
+use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
 
 /// Rounds of half a second: a trigger and the effects it leaves for later run, then the ones those wake.
 const ROUNDS: usize = 6;
 
+/// The small world, played by a human player: no trigger runs without one.
+fn played_world() -> WorldStore {
+    let store = small_world();
+    store.update(|world| {
+        let player = world.player_mut(PlayerId::new(1).expect("a seat")).expect("a player");
+        player.kind.kind = EeUnitsPlayerKindTag::Human;
+    });
+    store
+}
+
 /// `[flags][the scenario]`: a cinematic plays from the start (1), and the players win and lose by the game's rules (2).
 pub fn save_scenario(data: &[u8]) {
     let Some((&flags, record)) = data.split_first() else { return };
-    let store = small_world();
+    let store = played_world();
     store.update(|world| {
         let Ok(manager) = manager_load_bytes(world.scenario_mut(), record, LoadSource::SavedGame) else { return };
         let victory = OfflineVictory {
@@ -120,7 +132,7 @@ pub fn saved_scenarios() -> Vec<Vec<u8>> {
 fn the_seeds_triggers_fire() {
     for action in [ObjectAction::Freeze, ObjectAction::Kill, ObjectAction::Owner] {
         let record = scenario(ConditionKind::AlwaysTrue, EffectAction::Object(action));
-        let store = small_world();
+        let store = played_world();
         store.update(|world| {
             let manager = manager_load_bytes(world.scenario_mut(), &record, LoadSource::SavedGame).expect("a seed");
             let victory = OfflineVictory {
