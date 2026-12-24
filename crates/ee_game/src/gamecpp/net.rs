@@ -1,5 +1,5 @@
 //! The network engine's objects of the game's network session: the state both roles share (ee_net comms.rs), and its
-//! server or its client (ffi_server.rs, ffi_client.rs).
+//! server or its client (server_handle.rs, client_handle.rs).
 //!
 //! The members here are the game's view of its current network session, which may be absent or already closed. Both read as no network session: the getters answer 0 and the setters do nothing, the
 //! answers these members have always given without one.

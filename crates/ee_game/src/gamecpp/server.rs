@@ -19,7 +19,6 @@ use super::wstr::{self, WStr};
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid;
-use ee_net::net::server_handle as sv;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
