@@ -519,14 +519,17 @@ pub(crate) fn scene_fog(renderer: &Renderer) -> Option<(f32, f32, [f32; 3])> {
 /// The lighting's inputs as the frame has them.
 pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
     let e = &renderer.game_scene().environment;
+    // (every unit's draw asks: the settings are copied once)
+    let (orthographic, unit_lighting, zoom_lock) =
+        super::global_objects::with_settings(|p| (p.mB5D6, p.mUnitLighting, p.mZoomLock));
     EeGfxLightingInputs {
         light_fade: e.fade.light_fade,
         fog_color: color(e.fog),
-        orthographic: super::orthographic(),
-        unit_lighting: super::global_objects::with_settings(|p| p.mUnitLighting),
+        orthographic,
+        unit_lighting,
         rear_clipping: game_viewport().rear_clipping_distance,
         fog_start: crate::mods::active().camera.fog_start,
-        zoom_lock: super::global_objects::with_settings(|p| p.mZoomLock),
+        zoom_lock,
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
         cloud: color(e.env.color54),
@@ -936,8 +939,9 @@ fn fill_live(
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
 fn tile_has_tree(tile: Option<ee_sim::ids::TileHandle>, sim_world: &ee_sim::World) -> bool {
-    super::map::tile_units(tile, sim_world)
-        .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
+    super::map::tile_units_in(tile, sim_world)
+        .iter()
+        .any(|&unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
 }
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
@@ -1382,7 +1386,7 @@ pub(crate) fn fill_render_lists(
             if !sight.visible(tile, sim_world) && !free_camera {
                 continue;
             }
-            for first in super::map::tile_units(tile, sim_world) {
+            for &first in super::map::tile_units_in(tile, sim_world) {
                 let mut part = Part::Outer(first);
                 while let Some(candidate) =
                     drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)

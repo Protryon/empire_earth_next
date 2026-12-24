@@ -107,14 +107,20 @@ fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxR
     let object = graphics.and_then(|g| Gobj::of(g, s.object));
     let (model, texture) = object.as_ref().map(|g| loaded_part(g, s.model_index as usize)).unwrap_or_default();
     let bar = object.as_ref().map(Gobj::bar).unwrap_or_default();
-    let fields = object.as_ref().map_or_else(ee_data::tables::graphic_object_default, |g| *g.fields());
+    let (alpha_ref, object_opacity) = object.as_ref().map_or_else(
+        || {
+            let default = ee_data::tables::graphic_object_default();
+            (default.mAlphaReference, default.mOpacity)
+        },
+        |g| (g.fields().mAlphaReference, g.fields().mOpacity),
+    );
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
         model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(texture),
         bar,
-        alpha_ref: fields.mAlphaReference,
-        object_opacity: fields.mOpacity,
+        alpha_ref,
+        object_opacity,
         model_scale: s.model_scale,
         selection_size: s.selection_size,
         health: s.health,
@@ -149,6 +155,15 @@ pub fn draw_lists(
     s: EeGfxUnitsScene<'_>,
     labels: bool,
 ) {
+    if labels {
+        // only the units that may have one: the rest of the scene has no labels
+        let label_unit = f.label_unit.map(PoolSlot::index);
+        let labelled = || (0..).zip(f.units).filter(|&(i, u)| u.head.command_type != 0 || label_unit == Some(i));
+        let units: Vec<_> = labelled().map(|(_, u)| unit_record(f.graphics, u)).collect();
+        let debug_unit = labelled().position(|(i, _)| label_unit == Some(i));
+        let s = EeGfxUnitsScene { units: &units, debug_unit, debug_text: f.label_name, ..s };
+        return raster.drawn_in(system, false, |l| draw_labels(l, &s));
+    }
     let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(f.graphics, u)).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = f
         .ghosts
@@ -193,9 +208,5 @@ pub fn draw_lists(
         debug_text: f.label_name,
         ..s
     };
-    if labels {
-        raster.drawn_in(system, false, |l| draw_labels(l, &s));
-    } else {
-        render_scene(&s, system, |g, draws, f| raster.drawn_in(g, draws, f));
-    }
+    render_scene(&s, system, |g, draws, f| raster.drawn_in(g, draws, f));
 }

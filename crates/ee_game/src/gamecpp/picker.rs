@@ -10,6 +10,7 @@ use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPic
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
+use rustc_hash::FxHashSet;
 use std::sync::{Arc, Weak};
 
 /// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer
@@ -21,6 +22,8 @@ pub struct UnitPicker {
     /// The models this frame's entries name, bound at the first admitted entry.
     models: Weak<ModelCatalog>,
     count: u32,
+    /// The ids of the entries in use: each unit the fill comes to is looked for among all it drew before.
+    ids: FxHashSet<u32>,
     show_hidden: i32,
     orthographic: bool,
 }
@@ -41,16 +44,27 @@ impl Default for UnitPicker {
             entries: vec![empty; 0x600].into_boxed_slice(),
             models: Weak::new(),
             count: 0,
+            ids: FxHashSet::default(),
             show_hidden: 0,
             orthographic: false,
         }
     }
 }
 
-/// EEUnitPicker::Contains: search the active entries from the last one.
+impl UnitPicker {
+    /// The next entry, for unit `id` (there is room: [`admits`]).
+    fn add(&mut self, id: u32) -> &mut EeGfxPickEntry {
+        self.ids.insert(id);
+        let entry = &mut self.entries[self.count as usize];
+        self.count += 1;
+        entry.unit_id = id;
+        entry
+    }
+}
+
+/// EEUnitPicker::Contains: whether a unit is among the active entries.
 pub fn contains(owner: &crate::sim_world::WorldCell, id: u32) -> bool {
-    let picker = owner.picker.lock();
-    picker.entries[..picker.count as usize].iter().rev().any(|entry| entry.unit_id == id)
+    owner.picker.lock().ids.contains(&id)
 }
 
 /// Picks a unit from `gUnitPicker` at screen point `at`.
@@ -78,6 +92,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
         e.field = None;
     }
     k.count = 0;
+    k.ids.clear();
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
@@ -133,8 +148,7 @@ pub fn add_unit(
     if !admitted {
         return;
     }
-    let entry = &mut picker.entries[index as usize];
-    entry.unit_id = id;
+    let entry = picker.add(id);
     if let Some((model, built, scale, frame)) = model {
         entry.model = model;
         entry.volumes = built.as_ref().map(|built| built.volumes);
@@ -152,7 +166,6 @@ pub fn add_unit(
         entry.location = *loc;
         entry.scale = scale;
     }
-    picker.count += 1;
 }
 
 struct Walk {
@@ -383,11 +396,7 @@ mod tests {
     #[test]
     fn a_session_picks_from_its_own_frame() {
         let (played, other) = (WorldCell::isolated(), WorldCell::isolated());
-        {
-            let mut picker = played.picker.lock();
-            picker.entries[0].unit_id = 31;
-            picker.count = 1;
-        }
+        played.picker.lock().add(31);
         assert_eq!((contains(&played, 31), contains(&other, 31)), (true, false));
         reset(&other);
         assert!(contains(&played, 31));
