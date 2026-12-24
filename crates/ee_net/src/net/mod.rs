@@ -1,6 +1,6 @@
 //! The Network Engine's classes whole in Rust (`src/Low-Level Engine/Network Engine`; PORT_LEARNINGS "LLE Network
-//! Engine, round 1" and "round 2"). Each object holds its class's state and every method; the C++ keeps a forwarder
-//! only while a C++ caller needs the type, and answers the object's calls out through one host function per class.
+//! Engine, round 1" and "round 2"). Each object holds its class's state and every method, and calls out through one
+//! host per class.
 //!
 //! - `comms`: `NESynchronousCommunications`' state, the base class's fields the C++ base, the server and the
 //!   client share;
@@ -14,7 +14,7 @@
 //! - `qhost`: the calls out that the client and the server share;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
 //! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
-//! - `ffi`, `ffi_comms`, `ffi_client`, `ffi_tune`, `ffi_server`: the C ABI (`rust/ee_net.h`).
+//! - `ffi`, `ffi_comms`, `ffi_client`, `ffi_tune`, `ffi_server`: the entry points.
 
 pub mod client;
 pub mod comms;

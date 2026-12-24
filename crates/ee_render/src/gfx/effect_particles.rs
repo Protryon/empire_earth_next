@@ -481,8 +481,7 @@ pub fn particles_file<H: Effect3DHost, F: FileIo>(
     }
 }
 
-/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept by the C++ until
-/// `RepairPointers`).
+/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until `RepairPointers`).
 fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
     r.march.time = f.read_f32()?;
     r.march.cc = f.read_f32()?;

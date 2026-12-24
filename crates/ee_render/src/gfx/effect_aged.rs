@@ -5,9 +5,6 @@
 //! drawn in pass 6 as the standing plane facing the camera, additively in front of everything (the viewport's depth
 //! range 0..0), dimmed by the fog and the square of its age. `EEE3DRust` holds the graphic object and answers the
 //! world (`EeGfxEffect3DHost`); the draws go through the rasterizer table (`raster.rs`).
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
-//! move), so no Rust reference to it lives across one.
 
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::draw_list::DrawList;

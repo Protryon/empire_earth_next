@@ -3,7 +3,7 @@
 //! keeps one entry per described checksum; a summed set adds every value into one anonymous entry. The total is the
 //! 32-bit wrapping sum of the entries (simulation-visible: saved and compared).
 //!
-//! `golden_checksum.txt` is the original classes' trace (`tests/error/es_checksum_golden.cpp`), replayed by
+//! `golden_checksum.txt` is the original classes' trace (`tests/error/es_checksum_golden.cpp`, deleted), replayed by
 //! `golden_checksum.rs`.
 
 /// One entry: its description (the original's `UString`, bytes up to a NUL) and its checksum.

@@ -304,9 +304,9 @@ pub type UnitGraphic = fn(
     sim_world: &ee_sim::World,
 ) -> Option<GraphicObjectHandle>;
 
-/// The effect's C++ members the answers read (in both hosts): its graphic effect, the addresses of its
-/// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
-/// the one C++ call, a unit's graphic.
+/// The effect's members the answers read (in both hosts): its graphic effect, the addresses of its kept graphic object,
+/// its unit's model and its target (members the answers may change during the call), and the one call, a unit's
+/// graphic.
 #[derive(Clone, Copy)]
 pub struct EeGfxEffectRefs<'a> {
     /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,

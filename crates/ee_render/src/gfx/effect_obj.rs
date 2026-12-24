@@ -1,17 +1,15 @@
-//! The effects as Rust objects (`EEEffect`, ee/EEEffect.h; the graphics + LLE cluster's second round). An effect is
-//! an [`EeGfxEffectHead`] (what the C++ answers of `EEEffectHost.cpp` read in place: its record and the C++ objects it
-//! holds) followed by its 2D parts and its map regions. This module owns its reference count and lifetime (the
-//! original base constructor's part, the destructor, `ReleaseResources`), its `Load`, `Save` and `RepairPointers`, its
-//! region on the map, its unit swaps, the base queues, the parts and one operation by its kind's class
-//! (`effect_rising.rs` for the 3D kinds, `effect_2d.rs` for the 2D ones) over the C++ answers' tables, which the C++
-//! registers once with the world it calls ([`EeGfxEffectWorld`]). The map's effect regions and the render queues
-//! (the original's `RTSRegionTable<EEEffect*>` and `gEffectQueues`) are here too.
+//! The effects as Rust objects (`EEEffect`). An effect is an [`EeGfxEffectHead`] (its record and the objects it holds)
+//! followed by its 2D parts and its map regions. This module owns its reference count and lifetime (the original base
+//! constructor's part, the destructor, `ReleaseResources`), its `Load`, `Save` and `RepairPointers`, its region on the
+//! map, its unit swaps, the base queues, the parts and one operation by its kind's class (`effect_rising.rs` for the 3D
+//! kinds, `effect_2d.rs` for the 2D ones) over the hosts' answers and the world ([`EeGfxEffectWorld`]). The map's
+//! effect regions and the render queues (the original's `RTSRegionTable<EEEffect*>` and `gEffectQueues`) are here too.
 //!
-//! Every C++ object an effect holds (its unit, graphic effect, models, graphic objects, sounds) is an opaque handle;
-//! its references, loads and releases are the world's calls, in the original's order. The effects live in the
-//! arena (`effect_arena.rs`) under their [`EffectId`]s, borrowed one call at a time; during one of its operations an
-//! effect lends its head, parts and farm to the answers through the call's [`EeGfxEffectAsk`] and its record to the
-//! kind's class (an effect's step creates other effects and queues destructions, never touches itself by its id).
+//! Every object an effect holds (its unit, graphic effect, models, graphic objects, sounds) is an opaque handle; its
+//! references, loads and releases are the world's calls, in the original's order. The effects live in the arena
+//! (`effect_arena.rs`) under their [`EffectId`]s, borrowed one call at a time; during one of its operations an effect
+//! lends its head, parts and farm to the answers through the call's [`EeGfxEffectAsk`] and its record to the kind's
+//! class (an effect's step creates other effects and queues destructions, never touches itself by its id).
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
@@ -222,8 +220,8 @@ pub enum EffectArg {
     Line(Ge3DLine),
 }
 
-/// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
-/// constructor's argument), lending them the effect's head, 2D parts and farm while its record is the operation's.
+/// One operation's context for the hosts' answers (the effect, the operation, the constructor's argument), lending them
+/// the effect's head, 2D parts and farm while its record is the operation's.
 pub struct EeGfxEffectAsk<'e> {
     pub owner: &'static dyn ee_sim::world::game_hooks::GameWorld,
     pub effect: EffectRef<'e>,
@@ -315,12 +313,12 @@ pub struct EeGfxEffectWorld {
     pub unit_graphic: effect_reads::UnitGraphic,
     /// the weather storms' map
     pub storm: crate::gfx::effect_common::EeGfxStormHost,
-    /// the 3D and the 2D kinds' C++ answers (their context: the call's [`EeGfxEffectAsk`])
+    /// the 3D and the 2D kinds' answers (their context: the call's [`EeGfxEffectAsk`])
     pub answers3d: EeGfxEffectAnswers3D,
     pub answers2d: EeGfxEffectAnswers2D,
 }
 
-/// The 3D kinds' answers the C++ gives (`EeGfxEffect3DHost`'s entries of the same names).
+/// The 3D kinds' answers from the game (`EeGfxEffect3DHost`'s entries of the same names).
 pub struct EeGfxEffectAnswers3D {
     pub animation_sound:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &ee_sim::World),
@@ -363,7 +361,7 @@ pub struct EffectVisibility {
     pub battlefield: bool,
 }
 
-/// The 2D kinds' answers the C++ gives (`EeGfxEffect2DHost`'s entries of the same names).
+/// The 2D kinds' answers from the game (`EeGfxEffect2DHost`'s entries of the same names).
 pub struct EeGfxEffectAnswers2D {
     pub confirm_goal: fn(
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,

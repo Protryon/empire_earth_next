@@ -155,7 +155,7 @@ fn mean(sum: i32, count: usize) -> i32 {
     ((sum as u32 as u64) / count as u64) as i32
 }
 
-/// `EEE3DStorm::GetCenter`: the centre becomes the tiles' mean; the point on the terrain there for the C++'s
+/// `EEE3DStorm::GetCenter`: the centre becomes the tiles' mean; the point on the terrain there for the caller's
 /// `SetTransformation` (none without tiles).
 pub fn storm_center<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists, host: &mut H) -> Option<Ge3DPoint> {
     if l.tiles.is_empty() {
@@ -174,8 +174,8 @@ pub fn storm_center<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists
     Some(Ge3DPoint { x: s.center_x as f32, y: s.center_y as f32, z })
 }
 
-/// `SetUp` (the rain's and the snow's, one body): the tiles' mean as floats, the radius reaching the farthest tile
-/// in x or y; the point on the terrain there for the C++'s `SetTransformation`.
+/// `SetUp` (the rain's and the snow's, one body): the tiles' mean as floats, the radius reaching the farthest tile in x
+/// or y; the point on the terrain there for the caller's `SetTransformation`.
 pub fn storm_set_up<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists, host: &mut H) -> Ge3DPoint {
     let mut sx = 0i32;
     let mut sy = 0i32;

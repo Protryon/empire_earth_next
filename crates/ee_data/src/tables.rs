@@ -1,5 +1,5 @@
-//! The db table classes' records (`src/Empire Earth/Database`): each on-disk record as the text compiler writes it,
-//! and its copy into the class's plain members (the C++ class's base, `EeData*Fields`, named as the members).
+//! The db table classes' records (`src/Empire Earth/Database`): each on-disk record as the text compiler writes it, and
+//! its copy into the class's plain members (`EeData*Fields`).
 //!
 //! The record structs are the record layouts' source: `tools/eedata` reads them (overlay.py `RUST_STRUCTS`) into
 //! specs.json, so their field names are the record members' (the text's column names) and a one-byte flag is a `u8`
@@ -109,7 +109,7 @@ pub struct EeDataAnimalFields {
     pub b89: bool,
 }
 
-/// The media an animal record names, for the C++ to load (`EEMedia::Get`): negative for none.
+/// The media an animal record names, for the media store to load: negative for none.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeDataAnimalMedia {
@@ -1029,7 +1029,7 @@ pub struct EeDataGraphicEffectFields {
     pub is_emit_flat: bool,
 }
 
-/// The table indices a graphic effect record names, for the C++ to look up.
+/// The table indices a graphic effect record names, for the caller to look up.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeDataGraphicEffectLinks {
@@ -2260,8 +2260,8 @@ const _: () = assert!(core::mem::size_of::<EeDataCpBehavior>() == 56);
 
 /// The slots of the behaviour table.
 pub const EE_DATA_CP_BEHAVIORS: usize = 129;
-/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `index`): the one the C++ reads; every
-/// record's name is its `id` in data/db/dbcpbehavior.csv.
+/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `index`): the one the game reads;
+/// every record's name is its `id` in data/db/dbcpbehavior.csv.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]

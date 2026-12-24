@@ -193,7 +193,7 @@ pub struct EeGfxGobjLoad<'a> {
     pub models: &'a ModelCache,
 }
 
-// ---- the decisions (no C++ object)
+// ---- the decisions
 
 /// The parts' texture's mip levels to drop: the record's and the settings' sum (unsigned, as the C++'s mixed sum)
 /// while below the record's maximum, else the maximum.
@@ -247,7 +247,7 @@ pub fn collect_parts(
     });
 }
 
-// ---- the C++ object
+// ---- the graphic object
 
 /// The model cache's nodes as the part scan reads them.
 struct CacheParts<'a>(&'a ModelCache);

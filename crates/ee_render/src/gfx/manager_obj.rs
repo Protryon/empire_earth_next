@@ -1,8 +1,7 @@
-//! The effect manager as a Rust object (`EEEffectManager`, ee/EEEffectManager.h: the C++ class is its shell, an
-//! `FSRestorable` for the saves): its containers (`effect_store.rs`), the goal markers (`goal_markers.rs`), the
-//! creation entry points (`effect_manager.rs`' plan, the constructor, the registration), the destruction queue,
-//! `ClearEffects`, `RepairPointers`, `Load`, `Save`, `Update`, the unit swaps and the terrain changes over the
-//! effects as Rust objects (`effect_obj.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
+//! The effect manager as a Rust object (`EEEffectManager`): its containers (`effect_store.rs`), the goal markers
+//! (`goal_markers.rs`), the creation entry points (`effect_manager.rs`' plan, the constructor, the registration), the
+//! destruction queue, `ClearEffects`, `RepairPointers`, `Load`, `Save`, `Update`, the unit swaps and the terrain
+//! changes over the effects as Rust objects (`effect_obj.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
 //!
 //! The constructors are `effect_ctor.rs`'; the goal markers' questions and the damage controller's tick facts are
 //! the C++'s. No store borrow is held across an effect's call: a

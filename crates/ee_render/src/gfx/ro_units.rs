@@ -1,8 +1,8 @@
-//! The units' render object (`src/Empire Earth/Graphics Thread/EEROUnits.cpp`, vtable 0x441bbc): its media
-//! (`LoadMedia` 0x516a97, `ReleaseMedia` 0x5185b5: the line and command textures, the area-effect ring and the three
-//! selection rings), the scene pass (`RenderScene`, 0x518203: the object and unit selection rings and area-effect
-//! rings, the map objects' and units' models, the buildings being placed, the air units' rings and the bars) and the
-//! labels (`FrameDone`, 0x51852f's `DrawLabels`). The C++ hands the frame's render lists over as arrays of records
+//! The units' render object (`src/Empire Earth/Graphics Thread/EEROUnits.cpp`, vtable 0x441bbc): its media (`LoadMedia`
+//! 0x516a97, `ReleaseMedia` 0x5185b5: the line and command textures, the area-effect ring and the three selection
+//! rings), the scene pass (`RenderScene`, 0x518203: the object and unit selection rings and area-effect rings, the map
+//! objects' and units' models, the buildings being placed, the air units' rings and the bars) and the labels
+//! (`FrameDone`, 0x51852f's `DrawLabels`). The caller hands the frame's render lists over as arrays of records
 //! (`EeGfxUnitsScene`); the rhombi, the line batch and the labels' text are the raster table's.
 //!
 //! Drawn only (the renderer's thread).

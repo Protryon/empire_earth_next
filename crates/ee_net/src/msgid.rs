@@ -1,5 +1,5 @@
-//! The LLE's named integer constants, as plain (unscoped) C enums for its C++ headers; each comment gives the
-//! evidence for its name, "(provisional name)" marks an inferred one.
+//! The LLE's named integer constants; each comment gives the evidence for its name, "(provisional name)" marks an
+//! inferred one.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// NEMClientConnectionRequestResponse::mError: the server's answer to a connection request (EEServer::ProcessConnectionRequest / BootPlayer / RefuseClient send it; EEClient::HandleMessage case 0x23 reacts).

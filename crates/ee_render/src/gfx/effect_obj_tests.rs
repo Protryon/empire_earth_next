@@ -1,7 +1,7 @@
-//! effect_obj.rs' tests: effects as Rust objects over a fake world (every C++ call logged, in order): their
-//! references and lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a
-//! repair, a save and load round trip of a kind with no state of its own (the explosion's 2D parts), the render
-//! queues. The log is one per test binary, so the tests share it behind a lock.
+//! effect_obj.rs' tests: effects as Rust objects over a fake world (every call logged, in order): their references and
+//! lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a repair, a save and
+//! load round trip of a kind with no state of its own (the explosion's 2D parts), the render queues. The log is one per
+//! test binary, so the tests share it behind a lock.
 
 use crate::gfx::effect_state::Stop;
 use ee_base::fs::MemoryBuffer;

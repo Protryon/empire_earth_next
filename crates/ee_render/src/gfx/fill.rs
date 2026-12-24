@@ -1,8 +1,8 @@
 //! The render fill over the world's views (`EERenderObject.cpp`'s `FillObjectFields` and `FillUnitFields`, the object
 //! plan's Lane R): every read and field write of a filled entry, in the C++'s order, through `ee_sim::world`'s views;
 //! what is not a view (the terrain mesh, the graphic objects, the physical model, virtual class members, the render
-//! lists' vectors and names) through [`FillHost`]. The C++ keeps the calls into other objects (the media, the ambient
-//! counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
+//! lists' vectors and names) through [`FillHost`]. The caller makes the calls into other objects (the media, the
+//! ambient counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -29,7 +29,7 @@ const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
-/// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
+/// `EERenderShadow`, field for field.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
@@ -49,8 +49,7 @@ pub struct EeGfxFillObject {
     pub gap: [u8; 3],
 }
 
-/// `EERenderUnit`'s head (ee/EERenderLists.h): every member but the vectors and the name, which follow it (the C++
-/// static_asserts every offset).
+/// `EERenderUnit`'s head: every member but the vectors and the name, which follow it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillUnit {
     pub transformation: GeTransformation,
@@ -126,7 +125,7 @@ pub struct EeGfxFillUnitResult {
     pub circle: bool,
 }
 
-/// What the fill asks of the C++ that is not a view.
+/// What the fill asks of the game that is not a view.
 pub trait FillHost {
     /// `theMap->mTerrainMesh.GetMeshZ(x, y)`
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;

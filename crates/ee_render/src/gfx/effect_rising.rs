@@ -1,12 +1,9 @@
-//! The teleport (kind 0x3f) and the time warp (kind 0x44) whole in Rust (`EEE3DTeleport`, `EEE3DTimeWarp`, deleted):
-//! a model on a unit that rises or sinks over the effect's duration, launching the effect's two linked line effects
-//! from the far end of its span when it is made, and drawn in pass 4 fully transparent with z writes (a depth-only
-//! mask). The generic C++ class `EEE3DRust` holds the graphic object and answers the world (`EeGfxEffect3DHost`);
-//! the draw goes through the rasterizer table (`raster.rs`). Their age is the aged record's, their step
-//! `effect_state::timed_step`, their Load and Save `load_aged`/`save_aged`.
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
-//! during the host calls, so no Rust reference to it lives across one.
+//! The teleport (kind 0x3f) and the time warp (kind 0x44) whole in Rust (`EEE3DTeleport`, `EEE3DTimeWarp`, deleted): a
+//! model on a unit that rises or sinks over the effect's duration, launching the effect's two linked line effects from
+//! the far end of its span when it is made, and drawn in pass 4 fully transparent with z writes (a depth-only mask).
+//! `EeGfxEffect3DHost` answers for the graphic object and the world; the draw goes through the rasterizer table
+//! (`raster.rs`). Their age is the aged record's, their step `effect_state::timed_step`, their Load and Save
+//! `load_aged`/`save_aged`.
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
@@ -122,7 +119,7 @@ impl EeGfxEffect3DOp {
     }
 }
 
-/// What the effects read of their graphic effect and the tick, gathered by the C++ for each call.
+/// What the effects read of their graphic effect and the tick, gathered by the caller for each call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGraphicFacts {
     pub icon: ee_sim::world::effect_store::IconFrame,
