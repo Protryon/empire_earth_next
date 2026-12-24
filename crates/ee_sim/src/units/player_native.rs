@@ -284,14 +284,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         patrol_group::game_dereference(self.owner, group, sim_world);
     }
     fn patrol_group(&self, goal: GoalId, sim_world: &mut crate::World) -> Option<PatrolGroupId> {
-        let group = super::goal_obj::invoke_in(
-            self.owner,
-            goal,
-            super::rust_goal::GoalAction::PatrolGroup,
-            crate::units::rust_goal::GoalArgs::None,
-            sim_world,
-        );
-        PatrolGroupId::from_raw(group as u64)
+        super::patrol::route_in(sim_world, goal).0
     }
     fn set_patrol(&mut self, goal: GoalId, group: PatrolGroupId, sim_world: &mut crate::World) {
         super::goal_obj::invoke_in(

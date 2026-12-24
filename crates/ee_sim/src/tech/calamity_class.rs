@@ -24,6 +24,7 @@
 use super::calamity_update::kind;
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -290,8 +291,8 @@ pub struct ClassSnapshot {
     pub warp_depart_time: i32,
     pub warp_away_time: i32,
     pub positive: bool,
-    pub effects: [u64; 4],
-    pub sounds: [u64; 2],
+    pub effects: [Option<GraphicEffectId>; 4],
+    pub sounds: [Option<crate::ids::SoundObjectHandle>; 2],
 }
 
 impl ClassSnapshot {
@@ -360,9 +361,8 @@ impl ClassSnapshot {
             warp_depart_time: fields.mDepartTime,
             warp_away_time: fields.mAwayTime,
             positive: fields.mPositive,
-            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
-                .map(|p| p as u64),
-            sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
+            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4],
+            sounds: [fields.mSound, fields.mSecondarySound],
         }
     }
 }
@@ -467,13 +467,13 @@ pub struct EeCalamityClassFields {
     pub mMaximumInterval: f32,
     pub mSightBonus: f32,
     /// the record's effects +0x94..+0xa0
-    pub mGraphicEffect1: usize,
-    pub mGraphicEffect2: usize,
-    pub mGraphicEffect3: usize,
-    pub mGraphicEffect4: usize,
+    pub mGraphicEffect1: Option<GraphicEffectId>,
+    pub mGraphicEffect2: Option<GraphicEffectId>,
+    pub mGraphicEffect3: Option<GraphicEffectId>,
+    pub mGraphicEffect4: Option<GraphicEffectId>,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: usize,
-    pub mSecondarySound: usize,
+    pub mSound: Option<crate::ids::SoundObjectHandle>,
+    pub mSecondarySound: Option<crate::ids::SoundObjectHandle>,
     pub mFunctor: usize,
 }
 
@@ -536,12 +536,12 @@ impl Default for EeCalamityClassFields {
             mMinimumInterval: 0.0,
             mMaximumInterval: 0.0,
             mSightBonus: 0.0,
-            mGraphicEffect1: 0,
-            mGraphicEffect2: 0,
-            mGraphicEffect3: 0,
-            mGraphicEffect4: 0,
-            mSound: 0,
-            mSecondarySound: 0,
+            mGraphicEffect1: None,
+            mGraphicEffect2: None,
+            mGraphicEffect3: None,
+            mGraphicEffect4: None,
+            mSound: None,
+            mSecondarySound: None,
             mFunctor: 0,
         }
     }
@@ -831,25 +831,25 @@ pub fn target_kind(class_enum: i32) -> u32 {
 /// A live class loads and unloads the same assets in the same order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassAsset {
-    Effect(u64),
-    Sound(u64),
+    Effect(GraphicEffectId),
+    Sound(crate::ids::SoundObjectHandle),
     Unit(i32),
     Buttons(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
-    Sample(u64),
+    Sample(crate::ids::SoundObjectHandle),
     Functor,
 }
 
 // The longest list (volcano) holds four effects, a sound, a unit and its buttons.
-fn ordered<T: Copy, const N: usize>(assets: [T; N]) -> [Option<T>; 7] {
+fn ordered<T: Copy, const N: usize>(assets: [Option<T>; N]) -> [Option<T>; 7] {
     const {
         assert!(N <= 7);
     }
     let mut items = [None; 7];
-    items[..N].copy_from_slice(&assets.map(Some));
+    items[..N].copy_from_slice(&assets);
     items
 }
 
@@ -866,8 +866,9 @@ impl ClassSnapshot {
 
     pub fn assets(&self) -> impl Iterator<Item = ClassAsset> {
         use ClassAsset::*;
-        let [e1, e2, e3, e4] = self.effects.map(Effect);
-        let [sound, secondary] = self.sounds.map(Sound);
+        let [e1, e2, e3, e4] = self.effects.map(|effect| effect.map(Effect));
+        let [sound, secondary] = self.sounds.map(|sound| sound.map(Sound));
+        let [unit, buttons] = [Unit(self.unit_class), Buttons(self.unit_class)].map(Some);
         let items = match self.kind {
             kind::CLOAKING => ordered([e1, sound]),
             kind::AREA_EFFECT
@@ -877,17 +878,17 @@ impl ClassSnapshot {
             | kind::LOGIC_BOMB => ordered([e1, e2, e3, sound]),
             kind::EARTHQUAKE => ordered([e2, e1, sound]),
             kind::FIRE => ordered([e1, e2, sound]),
-            kind::HURRICANE => ordered([e2, e3, sound, Unit(self.unit_class), Buttons(self.unit_class)]),
+            kind::HURRICANE => ordered([e2, e3, sound, unit, buttons]),
             kind::LEPROSY => ordered([e1, sound]),
-            kind::METEOR_STORM => ordered([sound, Unit(self.unit_class)]),
+            kind::METEOR_STORM => ordered([sound, unit]),
             kind::MORALE => ordered([e1, sound, secondary]),
             kind::PLAGUE => ordered([e1, sound, secondary]),
             kind::TELEPORT => ordered([e2, e1, sound, secondary]),
             kind::TIME_WARP => ordered([e1, e2, e3, e4, sound, secondary]),
-            kind::VOLCANO => ordered([e1, e2, e3, e4, sound, Unit(self.unit_class), Buttons(self.unit_class)]),
+            kind::VOLCANO => ordered([e1, e2, e3, e4, sound, unit, buttons]),
             _ => ordered([]),
         };
-        items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sound(0)))
+        items.into_iter().flatten()
     }
     /// What the class owns. Its effects belong to the db table.
     pub fn releases(&self) -> Option<Release> {
@@ -898,7 +899,7 @@ impl ClassSnapshot {
             | kind::FIRE
             | kind::LEPROSY
             | kind::PLAGUE => Some(Release::Functor),
-            kind::VOLCANO => Some(Release::Sample(self.sounds[0])).filter(|asset| *asset != Release::Sample(0)),
+            kind::VOLCANO => self.sounds[0].map(Release::Sample),
             _ => None,
         }
     }
@@ -906,17 +907,19 @@ impl ClassSnapshot {
 #[test]
 fn preload_preserves_class_order_and_skips_absent_media() {
     use ClassAsset::*;
+    let effect = |handle| Effect(GraphicEffectId::from_handle(handle).unwrap());
+    let sound = |handle| Sound(crate::ids::SoundObjectHandle::fixture(handle));
     let mut row = ClassSnapshot {
         kind: kind::HURRICANE,
-        effects: [11, 22, 33, 0],
-        sounds: [55, 66],
+        effects: [11, 22, 33, 0].map(GraphicEffectId::from_handle),
+        sounds: [55, 66].map(crate::ids::SoundObjectHandle::from_raw),
         unit_class: 77,
         ..Default::default()
     };
-    assert_eq!(row.assets().collect::<Vec<_>>(), [Effect(22), Effect(33), Sound(55), Unit(77), Buttons(77)]);
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), sound(55), Unit(77), Buttons(77)]);
     row.kind = kind::TIME_WARP;
-    row.effects[1] = 0;
-    assert_eq!(row.assets().collect::<Vec<_>>(), [Effect(11), Effect(33), Sound(55), Sound(66)]);
+    row.effects[1] = None;
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), sound(55), sound(66)]);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

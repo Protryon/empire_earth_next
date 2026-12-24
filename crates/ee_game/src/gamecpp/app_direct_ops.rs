@@ -46,8 +46,6 @@ mod stubs {
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_scenario(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_delete_scenario(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> i64 {
         0
@@ -259,14 +257,6 @@ mod imp {
     pub(crate) fn w_set_effect_manager(mgr: P, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WSetEffectManager(mgr), sim_world);
     }
-    pub(crate) fn st_delete_scenario(p: P, sim_world: &mut ee_sim::World) {
-        if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
-            ee_sim::scenario::manager_compose::retire(sim_world.scenario_mut(), id);
-        }
-    }
-    pub(crate) fn w_delete_scenario(sim_world: &mut ee_sim::World) {
-        st_delete_scenario(sim_world.world_record.mScenarioManager, sim_world);
-    }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
@@ -288,12 +278,5 @@ mod imp {
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
         crate::rts::graphics::construct_direct(owner, shared.clone(), ee_base::ts::ThreadPriority::Normal);
-    }
-
-    pub(crate) fn scenario_manager_new(
-        _owner: &crate::sim_world::WorldCell,
-        sim_world: &mut ee_sim::World,
-    ) -> ee_sim::ids::ScenarioManagerId {
-        ee_sim::scenario::entry::create_manager(sim_world)
     }
 }

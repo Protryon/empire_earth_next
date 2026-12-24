@@ -933,7 +933,7 @@ impl Physics {
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if scope.view_in(sim_world).is_some_and(|view| {
-                        view.fields().get().mScenarioManager != 0
+                        view.fields().get().mScenarioManager.is_some()
                             && !p.owner.ui.dialogs_answered.load(std::sync::atomic::Ordering::Acquire)
                     }) {
                         let owner = p.owner;
@@ -970,7 +970,7 @@ impl Physics {
 }
 
 fn current_scenario(world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
-    ee_sim::ids::ScenarioManagerId::from_raw(world.world_record.mScenarioManager as usize as u64)
+    world.world_record.mScenarioManager
 }
 
 fn scenario_id(world: &ee_sim::World) -> ee_sim::ids::ScenarioManagerId {

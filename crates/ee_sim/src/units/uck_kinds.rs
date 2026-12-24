@@ -557,9 +557,7 @@ pub mod game {
                     }
                     Effect::Trail => {
                         let trail = links.mTrailEffect;
-                        if trail.is_null() {
-                            return None;
-                        }
+                        trail?;
                         let u = ctx.unit?;
                         return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
@@ -573,9 +571,7 @@ pub mod game {
                     _ => {}
                 }
                 let ripple = links.mRippleEffect;
-                if ripple.is_null() {
-                    return None;
-                }
+                ripple?;
                 let u = ctx.unit?;
                 let hp = u.unit.mHitPoints;
                 let due = match effect {

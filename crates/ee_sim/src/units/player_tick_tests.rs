@@ -14,11 +14,10 @@ fn install(world: &mut World, index: u8) -> PlayerHandle {
 
 fn init_groups(world: &mut World, player: PlayerHandle) {
     use crate::world::group::{Group, GroupKind};
-    let mut group =
-        |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize;
-    let active = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let selected = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let hot_keys = std::array::from_fn(|_| crate::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
+    let mut group = |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() });
+    let active = Some(group(GroupKind::Selected));
+    let selected = Some(group(GroupKind::Selected));
+    let hot_keys = std::array::from_fn(|_| Some(group(GroupKind::Saved)));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mActiveGroup = active;
     p.objects.mSelectedGroup = selected;
@@ -303,7 +302,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
     u.unit.mComplexUnit = Some(ids[0]);
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let retained = std::sync::Arc::strong_count(&w.shared);
     let Some(TimerAction::Refresh { notice, unit, heal }) = TICK.timers(&mut w, p, Resume::Start) else {
         panic!("missing refresh")

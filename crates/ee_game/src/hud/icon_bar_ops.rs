@@ -7,8 +7,7 @@ use ee_sim::game_ids::EESoundID;
 /// Keep both click samples resident while the game form is open.
 pub(crate) fn sounds(c: &mut impl Cpp, load: bool) {
     for id in [EESoundID::kSoundButton1, EESoundID::kSoundButton2] {
-        let sound = c.sound_object(id as u32);
-        if !sound.is_null() {
+        if let Some(sound) = c.sound_object(id as u32) {
             if load {
                 c.sound_load_media(sound);
             } else {

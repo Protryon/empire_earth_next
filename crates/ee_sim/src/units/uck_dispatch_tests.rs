@@ -321,7 +321,7 @@ fn region_removal_follows_the_live_placement_after_tile_release() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), None);
-    world.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
     assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), Some(None));
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -389,7 +389,7 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
         SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::LandPriest).visibility,
         Some(UnitHandle::from_u64(handle))
     );
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_raw(1);
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let priest = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest);
     let air = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::Air);
     w.units_mut().remove(linked);
@@ -405,7 +405,7 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     let session = std::sync::Arc::downgrade(&w.shared);
     drop(w);
     assert!(session.upgrade().is_none());
-    assert_eq!(air.render(&Default::default(), 0), [0., 0., 1.]);
+    assert_eq!(air.render(&Default::default(), crate::ids::SoundObjectHandle::fixture(1)), [0., 0., 1.]);
 }
 
 #[test]

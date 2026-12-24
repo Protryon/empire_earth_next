@@ -849,7 +849,7 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
 /// A player who comes back after a change of host gets the seat of a human who has none yet. The new host took the
 /// players' numbers away when it took over, so a computer's seat, its own and one already taken again stay.
 pub fn take_waiting_seat(player: &mut crate::world::Player, slot: u8) -> bool {
-    let waits = !player.objects.mHumanPlayer.is_null() && player.rts.mSlot == SLOT_NONE;
+    let waits = player.objects.mHumanPlayer.is_some() && player.rts.mSlot == SLOT_NONE;
     if waits {
         player.rts.mSlot = slot;
     }
@@ -2241,7 +2241,7 @@ mod tests {
             let mut player = Box::new(crate::world::Player::new());
             player.rts.mSlot = slot;
             if human {
-                player.objects.mHumanPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(1);
+                player.objects.mHumanPlayer = Some(crate::ids::PlayerHandle::fixture(1));
             }
             assert!(world.set_player(PlayerId::new(index).unwrap(), player).is_none());
         }

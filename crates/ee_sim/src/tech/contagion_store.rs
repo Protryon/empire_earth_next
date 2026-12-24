@@ -217,7 +217,7 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
     }
 
     fn immune_in(&mut self, world: &mut crate::World, record: ContagionUnit) -> bool {
-        let Some(effect) = crate::units::rec::unit_in(world, record.complex)
+        let Some(graphic_effect) = crate::units::rec::unit_in(world, record.complex)
             .and_then(|unit| crate::units::cu_world::immunity_graphic_in(world, unit))
         else {
             return false;
@@ -226,10 +226,10 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
             world,
             ContagionEvent { tag: EE_CONTAGION_EVENT_NEW, unit: record.id as i32, result: 2, ..Default::default() },
         );
-        if effect != 0 {
+        if graphic_effect.is_some() {
             use crate::world::effects::{EffectPlace, EffectRequest};
             world.emit_effect(EffectRequest {
-                graphic_effect: effect as u64,
+                graphic_effect,
                 place: EffectPlace::Unit { unit: record.complex, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
         }

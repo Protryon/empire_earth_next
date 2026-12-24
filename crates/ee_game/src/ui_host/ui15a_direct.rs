@@ -109,10 +109,10 @@ pub(crate) fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u
 
 // ---- sounds (EEScreens.cpp)
 
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 /// `EESoundObject::Get(id)`.
-pub(crate) fn sound_object(id: u32) -> SoundObjectHandle {
+pub(crate) fn sound_object(id: u32) -> Option<SoundObjectHandle> {
     preload_media::sound_get(id)
 }
 
@@ -131,7 +131,7 @@ pub(crate) fn sound_play(sound: SoundObjectHandle) {
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.
-pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
+pub(crate) fn sound_hot_key_alarm() -> Option<SoundObjectHandle> {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
@@ -426,8 +426,8 @@ pub(crate) fn sc_mg_entity_group(
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::kept().debug_unit;
-    let model = r::try_with_unit_class(r::complex_unit(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
-        .unwrap_or(0);
+    let model =
+        r::try_with_unit_class(r::complex_unit(unit, sim_world), |class| class.links.mModel, sim_world).flatten();
     let sound = preload_media::graphic_sound(model, second, index, sim_world);
     slots::keep(|k| k.debug_sound = sound);
 }
@@ -447,7 +447,9 @@ pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
 pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
+    if let Some(sound) = slots::kept().debug_sound {
+        preload_media::sound_set_volume(sound, volume);
+    }
 }
 
 /// Loads the campaign named `campaign` as the active one.
@@ -640,8 +642,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
         |world, u| {
             let up = world.upgrade(u.unit.mStats)?;
             let class = world.class(up.class_id()?)?;
-            let table = class.links.mImprovements;
-            let table = world.data().upgrade_by_addr(table.raw());
+            let table = class.links.mImprovements.and_then(|table| table.fields(world.data()));
             Some(ee_sim::units::improve::ee_units_improve_gain_records(
                 &class.fields,
                 table.as_ref(),
@@ -778,7 +779,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target_unit(sim_world);
     let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
-    crate::preload_media::graphic_default_point(object.raw(), sim_world)
+    crate::preload_media::graphic_default_point(object, sim_world)
 }
 
 pub(crate) fn cur_t_has_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -900,7 +901,9 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim
 }
 
 pub(crate) fn cinematic_ending(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+    sim_world
+        .world_record
+        .mScenarioManager
         .and_then(|mid| {
             let world = &*sim_world;
             world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
@@ -972,10 +975,7 @@ pub(crate) fn gate_preview_at_mouse(
     sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0, sim_world);
 }
 
-fn dialog_portrait(
-    call: &FormCallHead,
-    sim_world: &ee_sim::World,
-) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
+fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
     let kind = call.o.mMessage.as_ref().map_or(0, |m| m.mFields.mUnitType);
     {
         let w = sim_world;
@@ -1127,7 +1127,9 @@ pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_
 }
 
 pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+    sim_world
+        .world_record
+        .mScenarioManager
         .and_then(|mid| {
             let world = &*sim_world;
             world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
@@ -1604,8 +1606,7 @@ pub(crate) fn music_pause() {
 
 /// The running scenario's media strings, for the introduction.
 pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
-    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
-    else {
+    let Some(mid) = sim_world.world_record.mScenarioManager else {
         return;
     };
     let media = {

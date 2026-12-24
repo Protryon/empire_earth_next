@@ -65,10 +65,7 @@ impl CaptureWorld for Game<'_> {
         self.scene.seed(sim_world)
     }
     fn scene(&mut self, sim_world: &crate::World) -> sm_capture::CaptureScene {
-        sm_capture::CaptureScene {
-            manager: self.scene.manager(sim_world).map_or(0, |id| id.to_raw()),
-            cinematic: self.scene.cinematic(sim_world),
-        }
+        sm_capture::CaptureScene { manager: self.scene.manager(sim_world), cinematic: self.scene.cinematic(sim_world) }
     }
     fn player_count(&mut self, sim_world: &crate::World) -> usize {
         self.scene.players(sim_world)
@@ -96,7 +93,7 @@ pub(crate) fn ee_scenario_cap_condition(
     seed: u32,
     sim_world: &crate::World,
 ) {
-    sm_capture::condition(&mut Game::new(scene), condition.to_raw(), result, seed, sim_world);
+    sm_capture::condition(&mut Game::new(scene), condition, result, seed, sim_world);
 }
 
 /// SMOB.
@@ -133,7 +130,7 @@ pub(crate) fn ee_scenario_cap_effect(
     version: EeScenarioCapVersion,
     sim_world: &mut crate::World,
 ) {
-    sm_capture::effect(&mut Game::new(scene), effect.to_raw(), cinematic, seed, version, sim_world);
+    sm_capture::effect(&mut Game::new(scene), effect, cinematic, seed, version, sim_world);
 }
 
 /// SMPA.

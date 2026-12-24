@@ -415,7 +415,7 @@ impl GameResult {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
         let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl)));
-        let local = publication.view_in(world).and_then(|w| w.current_player_handle()) == Some(player.raw_u64());
+        let local = publication.view_in(world).and_then(|w| w.current_player_key()) == Some(player);
         Self::prepare_for(world, player, state, local)
     }
 
@@ -547,7 +547,7 @@ fn restore_epochs(
     fields.mStartEpoch = start;
     fields.mEndEpoch = end;
     fields.mCurrentEpoch = start;
-    Some((tree, PlayerHandle::from_raw(fields.mPlayer.raw())))
+    Some((tree, fields.mPlayer))
 }
 
 /// Only these operations can reenter the simulation during editor reload.

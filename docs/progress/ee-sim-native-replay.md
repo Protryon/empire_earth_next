@@ -134,8 +134,8 @@ physics ticks to line up the runs. Test the original save again after a
 fix since a second load can change the state under investigation.
 
 If a recorded command precedes the difference, check sender and target
-independently. A replant order for another player's granary still needs
-the saved local player to own server slot 254. For an AI decision with
+independently. A replant order for another player's granary runs only
+when the message carries the host's slot, 254. For an AI decision with
 identical prior commands, compare tile visibility. Rebuild sight only
 after civilization upgrades and unit links have been installed.
 

@@ -105,7 +105,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     staged.mGameSpeed = 1.0;
     staged.mMap = None;
     staged.mZoom = 1.0;
-    staged.mScenarioManager = 0;
+    staged.mScenarioManager = None;
     staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
     staged.mCalamityHelper = None;
@@ -135,7 +135,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
 pub(crate) fn reset(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
     staged.mMap = None;
-    staged.mScenarioManager = 0;
+    staged.mScenarioManager = None;
     staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
     staged.mCalamityHelper = None;
@@ -149,8 +149,9 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
         super::app_direct_ops::st_delete_map(owner, map, sim_world);
     }
     sim_world.staged_game.fields.mMap = None;
-    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
-    sim_world.staged_game.fields.mScenarioManager = 0;
+    if let Some(manager) = sim_world.staged_game.fields.mScenarioManager.take() {
+        super::delete_scenario(manager, sim_world);
+    }
     super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.mEffectManager as P, sim_world);
     sim_world.staged_game.fields.mEffectManager = 0;
     if let Some(helper) = sim_world.staged_game.fields.mCalamityHelper.take() {
@@ -201,7 +202,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                     let handle = repair.handle();
                     let graphics = sim_world.graphics();
                     let frames =
-                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle as u64), 0).count);
+                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle), 0).count);
                     repairs.model_loaded(repair, frames);
                 }
             }
@@ -576,7 +577,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     sim_world.staged_game.fields.mMap = Some(map);
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     sim_world.staged_game.fields.mMapCenter = Ge3DPoint::new(middle, middle, 0.0);
-    sim_world.staged_game.fields.mScenarioManager = super::new_scenario_manager(owner, sim_world);
+    sim_world.staged_game.fields.mScenarioManager = Some(ee_sim::scenario::entry::create_manager(sim_world));
     let environment = session.environment.clone();
     sim_world.staged_game.fields.mEffectManager = super::persistent::new_effect_manager(owner, &session);
     sim_world.staged_game.fields.mCalamityHelper = Some(sim_world.calamity_helpers.insert(CalamityHelper::new(None)));
@@ -757,13 +758,13 @@ mod tests {
 
     #[test]
     fn the_tail_is_the_classes_order() {
-        // +0x4c0..+0x502 of the 32-bit original; the pointers' and longs' widths are the platform's
-        let p = std::mem::size_of::<usize>();
+        // the original's order from +0x4c0 to +0x502; the links stand before it
         let l = std::mem::size_of::<i32>();
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mZoom), 5 * p);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mLocalPlayer), 5 * p + 12);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mHerdIDCounter), 5 * p + 12 + 6 * l);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mRevealMap), 5 * p + 12 + 6 * l + 10);
+        let first = offset_of!(ee_sim::records::EeGameStateFields, mZoom);
+        assert!(offset_of!(ee_sim::records::EeGameStateFields, mScenarioManager) < first);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mLocalPlayer), first + 12);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mHerdIDCounter), first + 12 + 6 * l);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mRevealMap), first + 12 + 6 * l + 10);
     }
 
     #[test]

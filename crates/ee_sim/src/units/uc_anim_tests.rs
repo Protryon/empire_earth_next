@@ -77,7 +77,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
         model_info::{self, ModelInfo},
     };
     use crate::units::step::UnitStep;
-    use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
+    use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
     let (mut model, shared) = model_info::tests::sample();
     model.sub_models[0].name = b"turret_base".to_vec();
@@ -91,7 +91,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mGoalState = Some(goal);
     let mut stats = UnitClassUpgrade::new(None);
-    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.links.mModel = handle;
     unit.unit.mStats = Some(world.register_upgrade(stats));
     let (id, _) = world.units_mut().insert(unit, false);
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal));
@@ -167,7 +167,8 @@ fn ripples_appear_only_under_water() {
     h.terrain = TERRAIN_DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
-    assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
+    let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(1).unwrap();
+    assert_eq!(h.ripple_emissions, [(graphic, [1., 2., -0.5]), (graphic, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;
@@ -242,7 +243,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
     region(&mut w, UnitHandle::from_u64(handle), true);
     assert!(members(&w).is_empty());
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(id);
     region(&mut w, UnitHandle::from_u64(handle), true);
     assert_eq!(members(&w), [UnitHandle::from_u64(handle)]);
     region(&mut w, UnitHandle::from_u64(handle), false);
@@ -257,8 +258,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
 #[test]
 fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     let sim_world = &mut crate::World::new();
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let id = ClassId::new(2);
@@ -291,7 +291,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     for paused in [false, true] {
         u.complex.mIsAnimationPaused = paused;
         let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));
-        assert_eq!(snapshot.model, Some(47));
+        assert_eq!(snapshot.model, GraphicObjectHandle::from_raw(47));
         u.complex.mIsAnimationPaused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
         h.animation_state = 8;
@@ -417,8 +417,7 @@ fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count()
 
 #[test]
 fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state() {
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass};
     let mut w = crate::World::new();
     let mut host = UnitClass::new();
@@ -437,9 +436,12 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     u.complex.mAnimation = 3;
     let snapshot = AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(10));
     assert_eq!(snapshot.model, None);
-    assert_eq!(snapshot.fallback_model, 81);
+    assert_eq!(snapshot.fallback_model, GraphicObjectHandle::from_raw(81));
     let graphic = UnitGraphic::read(&w, &u);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (81, None, 0));
+    assert_eq!(
+        (graphic.model(), graphic.scale(), graphic.attack_state()),
+        (GraphicObjectHandle::from_raw(81), None, 0)
+    );
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.mAnimation = 4;
     u.complex.mAnimationTime = 92;
@@ -450,8 +452,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
 
 #[test]
 fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let class = ClassId::new(42);
@@ -468,7 +469,10 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 0);
     unit.unit.mUnitClass = Some(class);
     let graphic = UnitGraphic::read(&world, &unit);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (83, Some(1.5), 8));
+    assert_eq!(
+        (graphic.model(), graphic.scale(), graphic.attack_state()),
+        (GraphicObjectHandle::from_raw(83), Some(1.5), 8)
+    );
     assert_eq!(graphic.attack_progress(), None);
     unit.complex.mAnimation = 8;
     unit.physical_model.frame = 17;
@@ -481,7 +485,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     assert_eq!(UnitGraphic::read(&world, &unit).attack_progress(), None);
     unit.unit.mStats = None;
     let graphic = UnitGraphic::read(&world, &unit);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (0, None, 0));
+    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (None, None, 0));
 }
 
 #[test]
@@ -548,7 +552,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
         unit.physical_model.frame = reads + 5;
         let mut sample = AnimationSnapshot::read(&world, Some(&unit), None, Some(reads * 10));
         if reads == 1 {
-            sample.model = Some(0);
+            sample.model = Some(crate::ids::GraphicObjectHandle::fixture(1));
         }
         sample
     });

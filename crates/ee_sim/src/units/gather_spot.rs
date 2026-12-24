@@ -202,15 +202,12 @@ mod game {
         fn is_neighbor(&mut self, start: Option<AreaHandle>, other: Option<AreaHandle>) -> bool {
             start
                 .and_then(|start| {
-                    crate::astar::objects::inspect_sub_in(self.0, start.raw_u64(), |s, _| {
-                        s.neighbors().contains(&other)
-                    })
+                    crate::astar::objects::inspect_sub_in(self.0, start, |s, _| s.neighbors().contains(&other))
                 })
                 .unwrap_or(false)
         }
         fn kind(&mut self, sub: Option<AreaHandle>) -> i64 {
-            let kind =
-                |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub.raw_u64(), |s, _| s.kind as i64);
+            let kind = |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind as i64);
             sub.and_then(kind).unwrap_or(0)
         }
         fn terrain_flags(&mut self, unit: UnitHandle) -> [bool; 17] {

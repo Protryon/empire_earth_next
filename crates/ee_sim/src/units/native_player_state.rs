@@ -279,7 +279,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.objects.upgrades.push(world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(0)))).raw_u64());
+        player.objects.upgrades.push(Some(world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(0))))));
         world.set_player(id, player);
         let mut civ =
             EeGameCivFields { mAvailablePoints: u32::MAX, mName: WideText::from_bytes(b"Saved"), ..Default::default() };

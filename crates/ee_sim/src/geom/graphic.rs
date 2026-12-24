@@ -28,7 +28,7 @@ pub enum Tags {
 pub struct GraphicPart {
     pub main: Option<ModelId>,
     pub model: Option<ModelId>,
-    pub sounds: [u64; 2],
+    pub sounds: [Option<crate::ids::SoundObjectHandle>; 2],
     pub top: [f32; 3],
     pub default_point: [f32; 3],
     pub turrets: usize,

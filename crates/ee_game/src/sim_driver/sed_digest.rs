@@ -155,7 +155,7 @@ pub fn sm_list(
     list: ScenarioElementKind,
     sim_world: &ee_sim::World,
 ) -> Vec<usize> {
-    let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(x::sm(sim_world) as u64) else { return Vec::new() };
+    let Some(id) = sim_world.world_record.mScenarioManager else { return Vec::new() };
     (|world: &ee_sim::World| {
         let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
         manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
@@ -184,8 +184,8 @@ enum Setup {
     Report,
 }
 impl Setup {
-    fn run(self, _owner: &'static crate::sim_world::WorldCell, raw: usize, sim_world: &mut ee_sim::World) {
-        let Some(manager) = ScenarioManagerId::from_raw(raw as u64) else { return };
+    fn run(self, sim_world: &mut ee_sim::World) {
+        let Some(manager) = sim_world.world_record.mScenarioManager else { return };
         ({
             let world = &mut *sim_world;
             self.apply(world.scenario_mut(), manager)
@@ -449,7 +449,7 @@ pub fn scenario_list_state(
         }
         let manager = world
             .scenario()
-            .manager(ScenarioManagerId::from_raw(m as u64).expect("live manager id"))
+            .manager(world.world_record.mScenarioManager.expect("live manager id"))
             .expect("live manager");
         write_lists(world.scenario(), manager, out);
     });
@@ -467,7 +467,7 @@ pub fn scenario_list_state(
     for debug in 0..2 {
         let names = {
             let world = &mut *sim_world;
-            let id = ScenarioManagerId::from_raw(m as u64).expect("live manager id");
+            let id = world.world_record.mScenarioManager.expect("live manager id");
             let store = world.scenario_mut();
             let old =
                 std::mem::replace(&mut store.manager_mut(id).expect("live manager").fields.mShowDebugIDs, debug != 0);
@@ -567,7 +567,7 @@ pub fn scenario_text_step(
     let m = x::sm(sim_world);
     let op = w[1].as_str();
     if op == "text" {
-        Setup::Text.run(owner, m, sim_world);
+        Setup::Text.run(sim_world);
         text_elements(owner, out, sim_world);
         return;
     }
@@ -575,7 +575,7 @@ pub fn scenario_text_step(
         // sm export: ExportText's result and the file's lines
         let mut spec = x::text_spec(9);
         let result = if spec.0.as_file_mut().fopen(c"w").is_ok() {
-            x::transfer_text(owner, m, &mut spec.0, ee_sim::scenario::text_file::Action::Export, sim_world)
+            x::transfer_text(owner, &mut spec.0, ee_sim::scenario::text_file::Action::Export, sim_world)
         } else {
             -1
         };
@@ -600,7 +600,7 @@ pub fn scenario_text_step(
         let kind = super::options::c_atol(&w[3]) as u32;
         let validate = super::options::c_atol(&w[4]) != 0;
         let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
-        result = x::transfer_text(owner, m, &mut spec.0, action, sim_world);
+        result = x::transfer_text(owner, &mut spec.0, action, sim_world);
     }
     let _ = spec.0.close();
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
@@ -632,7 +632,7 @@ pub fn scenario_list_step(
         return;
     }
     if op == "fill" {
-        Setup::Fill.run(owner, m, sim_world);
+        Setup::Fill.run(sim_world);
         return;
     }
     out.push(format!("  {op} {k} {i}"));
@@ -1537,7 +1537,7 @@ pub fn players_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[], sim_world) as u32;
+    let n = sim_world.rts_record.mNumPlayers;
     for p in 0..n {
         let Some(player) = crate::tech_tree::objects::published_player(p as i64, sim_world) else {
             out.push(format!("  player {p} none"));
@@ -1581,8 +1581,8 @@ pub fn players_digest(
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
             );
         }
-        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world).raw();
-        if c != 0 {
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world);
+        if c.is_some() {
             let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [
                 f.mActive,
@@ -1761,11 +1761,10 @@ pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
     let mut units = String::new();
     for (i, u) in x::selected_units(sim_world).enumerate() {
         units += if i == 0 { "" } else { "," };
-        if u == 0 {
+        if u.is_none() {
             units += "null";
         } else {
             units += &(gc::unit_id(u, sim_world) as u32).to_string();
-            // SAFETY: the editor's selected unit's record
             units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected, sim_world) {
                 ""
             } else {
@@ -1808,7 +1807,7 @@ pub fn trigger_report(
     sim_world: &mut ee_sim::World,
 ) {
     if setup {
-        Setup::Report.run(owner, x::sm(sim_world), sim_world);
+        Setup::Report.run(sim_world);
     }
     out.push(format!("  result {}", x::save_triggers(sim_world)));
     let game_path = ht(owner, O::StartupPath, 0, 0, sim_world) + "ScenarioTriggers.txt";

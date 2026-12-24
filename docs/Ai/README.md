@@ -4,39 +4,67 @@ Start with the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for
 changes in play, test results and open questions. Each report links
 to its own [result tables](results/).
 
-## Testing Classic
+## Run and interpret experiments
 
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
+* [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
 * [Find a third mine and audit the cost of delaying wall repairs](CLASSIC_ROLL_REFINEMENTS.md).
 * [Compare all three rules across 16 maps and four rolls](CLASSIC_ROLL_PANEL.md).
 * [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
+
+## Scouting, mines and raids
+
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
+* [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
+* [Check whether killing more miners actually cuts enemy metal deliveries](CLASSIC_MINER_RAIDS.md).
+* [Trace the next ten minutes of deliveries from a raided mine](CLASSIC_MINE_RECOVERY.md).
+* [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
+
+## Fishing, farms and docks
+
+* [Check granary planting across two simulator builds](CLASSIC_FIELD_REPLAY.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
 * [Follow the longer wait through 128 more openings and 300 minutes on a difficult coast](CLASSIC_DOCK_CLEARANCE.md).
-* [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
+* [Check the opposite seats on all 128 maps and follow every timeout](CLASSIC_DOCK_OPPOSITE.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).
+
+## Training and age upgrades
+
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
 * [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).
 * [Pay for guards while saving for Bronze](CLASSIC_COPPER_GUARDS.md).
 * [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
+* [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
+* [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
+* [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
+* [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
+
+## Defense and withdrawals
+
+* [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
+* [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
+* [Test four ways to reduce repeated orders on the way back from combat](CLASSIC_GUARD_RETURNS.md).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
 * [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
-* [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
-* [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
+
+## Playtests and release checks
+
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
 * [Review decisions with JEV](JEV.md).
+* [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).
 
 ## How the AI works
 

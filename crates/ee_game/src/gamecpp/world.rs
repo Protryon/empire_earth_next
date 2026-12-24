@@ -188,7 +188,7 @@ pub fn init(sim_world: &mut ee_sim::World) {
     sim_world.world_record.mUB58 = 2;
     sim_world.world_record.mCurrentPlayer = 0;
     sim_world.world_record.mNumberOfWondersToWin = 1;
-    sim_world.world_record.mScenarioManager = 0;
+    sim_world.world_record.mScenarioManager = None;
     sim_world.world_record.mGameScreenActive = false;
     sim_world.world_record.mMaxPlayers = 3;
     sim_world.world_record.mLoadingSavedGame = false;
@@ -277,8 +277,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     }
     world_remove_all_units(owner, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, true, sim_world);
-    super::app_direct_ops::w_delete_scenario(sim_world);
-    sim_world.world_record.mScenarioManager = 0;
+    super::drop_world_scenario(sim_world);
     ee_sim::app::teams_ffi::clear_in(sim_world);
     if sim_world.calamity_classes.loaded() {
         super::calamity_objects::calamity_destroy_all(owner, &session.environment, sim_world);
@@ -737,7 +736,7 @@ pub(crate) fn start_game(
     let observer = super::records::player_rts(super::records::current_player_in(sim_world), sim_world).mObserverMode;
     session.local_player_out.store(observer, std::sync::atomic::Ordering::Release);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
-    super::app_direct_ops::w_delete_scenario(sim_world);
+    super::drop_world_scenario(sim_world);
     let state = sim_world.staged_game.fields;
     sim_world.world_record.mScenarioManager = state.mScenarioManager;
     delete_environment(owner, sim_world);
@@ -1121,8 +1120,7 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
     let helper = sim_world.calamity_helpers.insert(CalamityHelper::new(owner));
     set_calamity_helper(Some(helper), sim_world);
     world_remove_all_units(world, sim_world);
-    super::app_direct_ops::w_delete_scenario(sim_world);
-    sim_world.world_record.mScenarioManager = 0;
+    super::drop_world_scenario(sim_world);
     delete_environment(world, sim_world);
     rts::reset(world, w, sim_world);
 }
@@ -1300,7 +1298,7 @@ mod tests {
             },
             ids::{ClassId, PlayerId},
             units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
+            world::{Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
@@ -1322,7 +1320,7 @@ mod tests {
             });
             table.install_models(models.finish().into());
             world.install_graphics(table);
-            let [foundation, capitol] = graphics.map(|graphic| world.graphics().model(graphic as u64, 0));
+            let [foundation, capitol] = graphics.map(|graphic| world.graphics().model(graphic, 0));
             assert!(foundation.is_some() && capitol.is_some() && foundation != capitol);
 
             let class = ClassId::new(41);
@@ -1332,13 +1330,13 @@ mod tests {
             world.unit_classes_mut().insert(class, row);
             let upgrades = graphics.map(|graphic| {
                 let mut upgrade = UnitClassUpgrade::new(Some(class));
-                upgrade.links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+                upgrade.links.mModel = graphic;
                 world.register_upgrade(upgrade)
             });
             let seat = PlayerId::new(1).unwrap();
             let mut start = Box::new(Player::new());
-            start.objects.upgrades = vec![0; FOUNDATION_1 + 1];
-            start.objects.upgrades[FOUNDATION_1] = upgrades[0].raw_u64();
+            start.objects.upgrades = vec![None; FOUNDATION_1 + 1];
+            start.objects.upgrades[FOUNDATION_1] = Some(upgrades[0]);
             world.set_player(seat, start);
             let units = [false, true, false].map(|site| {
                 let mut unit = Box::new(Unit::new(true));

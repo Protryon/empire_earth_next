@@ -783,7 +783,7 @@ mod multi_world_tests {
 
         (
             TestOwner(Mutex::new(WorldAccess::new(world))),
-            Handles { unit_id, unit, tile: TileHandle::from_u64(tile).unwrap(), player: Some(player) },
+            Handles { unit_id, unit, tile: tile.unwrap(), player: Some(player) },
         )
     }
 

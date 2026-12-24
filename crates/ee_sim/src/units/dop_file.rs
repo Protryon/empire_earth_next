@@ -1,11 +1,10 @@
 //! Complex doppelgangers and first-tick contact restoration.
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
-use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
+use crate::ids::{DoppelgangerId, GraphicObjectHandle, PlayerHandle, UnitHandle};
 use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
 use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::units::rec;
-use crate::world::unit_class_fields::GraphicObjectHandle;
 
 use ee_base::fs::field_io::FieldIo;
 
@@ -39,7 +38,7 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
         };
         let (major, minor) = crate::save_versions::CURRENT;
         read_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
-        let model = std::mem::replace(&mut state.mModel, GraphicObjectHandle::NONE).raw() as u32;
+        let model = std::mem::take(&mut state.mModel).saved();
         Some((model, state))
     } else {
         None
@@ -95,7 +94,7 @@ fn read_tail(
     minor: u32,
 ) -> ee_base::fs::Result<()> {
     let model = file.read_i32();
-    r.mModel = GraphicObjectHandle::from_raw(*model.as_ref().unwrap_or(&0) as usize);
+    r.mModel = ImageLink::Saved(*model.as_ref().unwrap_or(&0) as u32);
     model?;
     r.mPackedHitPoints = file.read_i32()?;
     r.mFrame = file.read_u32()?;
@@ -174,9 +173,7 @@ impl RecordUpdate<DoppelgangerId> for ObserveUnit {
         });
         let model = match foundation {
             Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class),
-            None => {
-                source.map_or(GraphicObjectHandle::NONE, |u| crate::units::uu_body::linked_graphic(world, u, class))
-            }
+            None => source.and_then(|u| crate::units::uu_body::linked_graphic(world, u, class)),
         };
         let appearance = if complex.is_some() {
             Appearance::Complex(complex)
@@ -229,7 +226,7 @@ pub(crate) mod game {
                 return Ok(());
             };
             let _ = ee_data::value_codecs::transform_write(&fields.mTransformation, &mut file);
-            let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
+            let media = graphics.fields(fields.mModel.live()).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
         }
     }

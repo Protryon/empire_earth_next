@@ -16,10 +16,7 @@ use crate::{
     cp::placement::EeCpPlacementObj,
     ids::PlayerId,
     netmsg::session::SLOT_SERVER,
-    units::{
-        player_kind::EeUnitsPlayerKindTag as Kind,
-        player_objects::{ComputerPlayerHandle, HumanPlayerHandle},
-    },
+    units::player_kind::EeUnitsPlayerKindTag as Kind,
     world::{
         player_fields::{EeUnitsPlayerSaved, EeUnitsQueued},
         Player, WorldView,
@@ -114,7 +111,7 @@ impl Seat {
     }
 
     fn configure(&self, player: &mut Player) {
-        let handle = player.as_handle();
+        let handle = player.key();
         player.rts.mPlayerID = u32::from(self.id.raw());
         player.rts.mSlot = self.slot;
         player.rts.mNextUniqueID = self.next_unit;
@@ -142,7 +139,7 @@ impl Seat {
         player.lists.get_or_insert_with(Default::default);
         if let Some(ai) = self.computer {
             player.kind.mKind = Kind::Computer;
-            player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
+            player.objects.mComputerPlayer = handle;
             let cp = player.computer_mut().expect("new computer");
             cp.fields.mDifficulty = ai.difficulty;
             cp.fields.mIsStarted = ai.started;
@@ -150,12 +147,10 @@ impl Seat {
             cp.fields.mLists = Some(Box::default());
             cp.fields.mPopulationCap = ai.population_cap;
             cp.fields.mNextPopulationTime = ai.next_population_time;
-            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(
-                crate::ids::PlayerHandle::from_u64(handle).expect("registered player"),
-            )));
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle.expect("registered player"))));
         } else {
             player.kind.mKind = Kind::Human;
-            player.objects.mHumanPlayer = HumanPlayerHandle::from_raw(handle as usize);
+            player.objects.mHumanPlayer = handle;
         }
     }
 }
@@ -274,7 +269,7 @@ impl Roster {
                 if p.raw_id() != u32::from(id.raw())
                     || p.is_computer()
                     || p.computer().is_some()
-                    || !p.objects.mComputerPlayer.is_null()
+                    || p.objects.mComputerPlayer.is_some()
                     || !self.seats.iter().any(|s| s.id == id && s.computer.is_none())
                 {
                     return Err("incompatible existing human");

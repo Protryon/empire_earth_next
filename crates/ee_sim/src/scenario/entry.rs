@@ -69,7 +69,7 @@ pub fn captured<R: Copy>(
 /// Read the manager alongside its store without re-entering global World access.
 pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
     let view = crate::world::view::WorldView::header_of(world)?;
-    crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+    view.fields().get().mScenarioManager
 }
 
 /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:

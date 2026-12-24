@@ -475,7 +475,7 @@ impl<'t> Seat<'t> {
     /// differs from its kind. Installed matches own the controller kind.
     pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
         if self.t.header().is_some() {
-            !player.player().objects.mHumanPlayer.is_null()
+            player.player().objects.mHumanPlayer.is_some()
         } else {
             player.player().is_human()
         }
@@ -3226,7 +3226,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
-            || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
+            || unit.unit.mStats.map(Some) != owner.objects.upgrades.get(class.id().index()).copied()
         {
             return false;
         }

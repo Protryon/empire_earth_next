@@ -724,7 +724,7 @@ pub(super) fn landing_condition(
         }
         TRIGGER_REQUEST_STILL_VALID => plane.is_some_and(|u| {
             air_control_in(world, u, class)
-                .zip(world.units().id_of_handle(u.as_handle()))
+                .zip(world.units().id_of_handle(u.key()))
                 .is_some_and(|(control, plane)| super::atc::request_queued(world, control, plane))
         }),
         _ => return None,

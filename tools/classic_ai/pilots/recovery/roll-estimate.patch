@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -378,5 +378,5 @@
+
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+-function M.can_afford(view, memory, cost, n, class, is_epoch)
++function M.can_afford(view, memory, cost, n, class, is_epoch, estimate)
+     if is_epoch and T.cheat(memory, "epochs") then
+         return true
+@@ -455,5 +455,6 @@
+                     -- Report the first check per step that can dip into Bronze
+                     -- savings. Only the command receipt proves a purchase.
+-                    if view.era == ERA.copper and not citizen and share == 1000 and memory.civ and memory.civ.advancing
++                    if not estimate and view.era == ERA.copper and not citizen and share == 1000
++                        and memory.civ and memory.civ.advancing
+                         and (r == "iron" or r == "gold") then
+                         R.memo("reserve_release", function()

@@ -561,20 +561,24 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
-    assert_eq!(cursor.advance(4, &[0, 0x100, 0, 0x200]).unwrap().raw_u64(), 0x100);
-    let reloaded = [0, 0, 0x300, 0, 0x400];
+    assert_eq!(
+        cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
+        crate::ids::StatsHandle::from_raw(0x100)
+    );
+    let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
     assert!(cursor.advance(5, &reloaded).is_none());
 }
 
-const MEDIA_SLOTS: [crate::units::upgrade_media::MediaSlot; 8] = {
-    use crate::units::upgrade_media::MediaSlot::*;
-    [Button, Model, Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
+const SOUND_SLOTS: [crate::units::upgrade_media::SoundSlot; 6] = {
+    use crate::units::upgrade_media::SoundSlot::*;
+    [Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
 };
 
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
-    use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+    use crate::units::upgrade_media::MediaLink;
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -583,29 +587,33 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
+    base.links.mButton = ButtonHandle::from_raw(19);
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
         w.unit_classes_mut().insert(ClassId::new(1), base);
-        assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
+        assert_eq!(create_upgrade(w, ClassId::new(0)), None);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.button_handle(), 19);
-        assert_eq!(u.model_handle(), 20);
-        assert_eq!(u.links.mAcknowledgeSounds.map(|s| s.raw()), [21, 22]);
-        assert_eq!(u.links.mCreationSound.raw(), 23);
-        assert_eq!(u.links.mDeathSound.raw(), 24);
-        assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
+        assert_eq!(u.links.mButton, ButtonHandle::from_raw(19));
+        assert_eq!(u.links.mModel, GraphicObjectHandle::from_raw(20));
+        assert_eq!(u.links.mAcknowledgeSounds, [21, 22].map(SoundObjectHandle::from_raw));
+        assert_eq!(u.links.mCreationSound, SoundObjectHandle::from_raw(23));
+        assert_eq!(u.links.mDeathSound, SoundObjectHandle::from_raw(24));
+        assert_eq!(u.links.mSelectionSounds, [25, 26].map(SoundObjectHandle::from_raw));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![0, handle];
+        p.objects.upgrades = vec![None, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
-        MEDIA_SLOTS.into_iter().for_each(|slot| u.links.set_media_slot(slot, 90));
+        u.links.set_media(MediaLink::Button(ButtonHandle::fixture(90)));
+        u.links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(90)));
+        for slot in SOUND_SLOTS {
+            u.links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(90)));
+        }
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
@@ -614,7 +622,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);
+    assert_eq!((u.links.mButton, u.links.mModel), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
+    assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));

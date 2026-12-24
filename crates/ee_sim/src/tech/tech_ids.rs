@@ -5,8 +5,7 @@
 use super::nodes::{fill_from_record, EeTechTreeRecord};
 use super::store;
 use super::tree::{class_cost_factor, class_costs};
-use crate::ids::{TechNodeId, TechTreeId};
-use crate::world::unit_class_fields::ButtonHandle;
+use crate::ids::{ButtonHandle, TechNodeId, TechTreeId};
 use ee_data::era::{Era, Eras};
 use ee_data::saved_rows::Rows;
 use std::collections::BTreeMap;
@@ -100,7 +99,7 @@ impl EpochTitles {
 pub struct DatabaseEntry {
     pub record: EeTechTreeRecord,
     pub classes: Vec<u32>,
-    pub button: ButtonHandle,
+    pub button: Option<ButtonHandle>,
 }
 
 impl store::TechStore {
@@ -279,7 +278,7 @@ mod tests {
             DatabaseEntry {
                 record: EeTechTreeRecord { mID: 3, mTitleID: 40003, ..Default::default() },
                 classes: vec![],
-                button: ButtonHandle::NONE,
+                button: None,
             },
         );
         assert_eq!(s.epochs.count, EE_TECH_DEFAULT_EPOCH_COUNT);
@@ -290,7 +289,7 @@ mod tests {
                 DatabaseEntry {
                     record: EeTechTreeRecord { mID: 1074, mCost3: 15, mFactor1: 0.5, ..Default::default() },
                     classes: vec![40, 41, 40],
-                    button: ButtonHandle::NONE,
+                    button: None,
                 },
             );
             s.index_database_node(epoch, 3, node);

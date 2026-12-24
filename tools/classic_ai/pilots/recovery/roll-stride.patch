@@ -1,0 +1,55 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -708,5 +708,5 @@
+
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+-local function move(g, cx, cy, x, y, forced)
++local function move(g, cx, cy, x, y, forced, returning)
+     local now = ai.time()
+     -- A stalled group can keep choosing reachable waypoints
+@@ -728,4 +728,6 @@
+         return
+     end
++    local last = g.last_return
++    g.last_return = nil
+     g.way_x, g.way_y, g.way_t = lx, ly, now
+     local idle = {}
+@@ -736,5 +738,22 @@
+     end
+     if #idle > 0 then
+-        ai.move(idle, lx, ly, {forced = forced and true or false})
++        if returning and last and now - last.t < 2100 and lx == last.x and ly == last.y
++                and #idle == #last.ids then
++            local same = true
++            for i, id in ipairs(idle) do
++                if id ~= last.ids[i] then same = false break end
++            end
++            for _, u in ipairs(returning) do
++                if not M.committed[u.id] and u.action ~= "move" then same = false break end
++            end
++            if same then
++                g.last_return = last
++                return
++            end
++        end
++        local result = ai.move(idle, lx, ly, {forced = forced and true or false})
++        if returning and result == "ok" then
++            g.last_return = {t = now, ids = idle, x = lx, y = ly}
++        end
+     end
+ end
+@@ -971,4 +990,5 @@
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
++        g.last_return = nil
+         set_state(g, "fighting")
+         local others = false
+@@ -1039,5 +1059,7 @@
+             set_state(g, "moving")
+         end
+-        move(g, cx, cy, g.x, g.y, false)
++        local returning = full_post and not g.sea and g.state == "fighting"
++            and (g.role == "army" or g.role == "pool")
++        move(g, cx, cy, g.x, g.y, false, returning and recs)
+         return
+     end

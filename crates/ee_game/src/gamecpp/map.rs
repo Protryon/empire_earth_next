@@ -19,7 +19,6 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::db_media;
-use super::P;
 use ee_base::fs::spec::FileSpec;
 use ee_base::fs::GameFile;
 
@@ -60,11 +59,6 @@ pub(crate) fn local(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::records::PublishedWorld::from_world(sim_world).current()
 }
 
-/// [`local`] as a number, for the callers that other lanes are changing.
-pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(local(sim_world))
-}
-
 #[cfg(test)]
 use ee_sim::terrain::ground::is_edge_tile;
 
@@ -97,11 +91,6 @@ pub(crate) fn rts_create(
 /// The unit the world knows by its saved id.
 pub(crate) fn unit_by_id(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     crate::rts::world::g_world_unit(id, sim_world)
-}
-
-/// [`unit_by_id`] as a number, for the callers that other lanes are changing.
-pub(crate) fn world_unit(id: i64, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(unit_by_id(id as u32, sim_world))
 }
 
 pub(crate) fn map_tile_at(m: MapHandle, i: i64, sim_world: &ee_sim::World) -> Option<TileHandle> {

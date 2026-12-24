@@ -17,6 +17,7 @@ use ee_audio::sound::categories::INTERFACE;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::spec::{MemoryFile, TempSpec};
 use ee_base::fs::GameFile;
+use ee_sim::ids::GraphicObjectHandle;
 use std::ffi::CStr;
 
 use ee_base::math::types::GeRectangle;
@@ -794,7 +795,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     // (the start made the mixer: checked above)
     let sound_manager = ee_audio::sound::managerobj::SoundManagerId::create;
-    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, 0)) else {
+    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, None)) else {
         return false;
     };
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
@@ -1081,6 +1082,7 @@ const TABLES_4: [TableLoad; 3] = [(load_upgrade, 1114), (load_cp_behavior, 1122)
 fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl IntoIterator<Item = usize>) {
     let rows: Vec<_> = handles
         .into_iter()
+        .filter_map(GraphicObjectHandle::from_raw)
         .map(|handle| {
             let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.mKind);
             (handle, kind)
@@ -1200,8 +1202,7 @@ fn load_database(
     }
     let mut file = find_table(super::db_text::DB_AMBIENT_SOUNDS_FILE, 0x4b3, sim_world);
     super::ambient_io::game_load(GameFile::of_memory(&mut file));
-    let alarm = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32);
-    if !alarm.is_null() {
+    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32) {
         crate::preload_media::sound_use(alarm, true);
     }
     sort_effect_media(shared, database::data().media.iter().copied());
@@ -1280,8 +1281,7 @@ fn delete_database(
     super::app_direct::path_manager_call(3, sim_world, cell);
     crate::rts::tile::release_unit_list_pool();
     ee_sim::units::uc_rest::game::release_unit_database(sim_world);
-    let alarm = crate::gamecpp::gameops_direct::sound_object_get(962);
-    if !alarm.is_null() {
+    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(962) {
         crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();
@@ -1389,7 +1389,7 @@ mod tests {
         }
         let handles: Vec<_> = table.handles().collect();
         session.install_graphics(table);
-        let input = [handles[1], 0, handles[0]];
+        let input = [handles[1].raw(), 0, handles[0].raw()];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
         assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());

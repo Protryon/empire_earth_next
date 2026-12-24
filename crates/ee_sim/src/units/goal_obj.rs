@@ -784,7 +784,6 @@ impl GoalOrder {
                         | GoalAction::Checksum
                         | GoalAction::Dump
                         | GoalAction::DebugLine
-                        | GoalAction::DebugText
                         | GoalAction::Location
                         | GoalAction::Destination
                         | GoalAction::Start
@@ -794,9 +793,6 @@ impl GoalOrder {
                         | GoalAction::Suits
                         | GoalAction::UnloadSetTransport
                         | GoalAction::UnloadCanUnload
-                        | GoalAction::UnloadForgetTransport
-                        | GoalAction::UnloadSetDestination
-                        | GoalAction::UnloadFields
                 ) =>
             {
                 return Dispatch::Unload(u);
@@ -1864,7 +1860,7 @@ mod tests {
         let mut goals = Goals::new();
         let id = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
         goals.set_kind_state(id, crate::world::GoalKind::Unload(crate::units::unload::EMPTY));
-        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::UnloadFields), Dispatch::Unload(_)));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Location), Dispatch::Unload(_)));
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_UNLOAD_TRANSPORT)));
         assert!(matches!(
             resolve_dispatch(goals.get(id), GoalAction::Save),
@@ -1905,24 +1901,21 @@ mod tests {
         use crate::world::GoalKind;
         let mut goals = Goals::new();
         let build = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
-        assert!(matches!(
-            resolve_dispatch(goals.get(build), GoalAction::BuildFields),
-            Dispatch::Kind(GOAL_BUILD_REPAIR)
-        ));
+        assert!(matches!(resolve_dispatch(goals.get(build), GoalAction::Location), Dispatch::Kind(GOAL_BUILD_REPAIR)));
         goals.set_kind_state(build, GoalKind::Build(Build::empty()));
         assert!(matches!(
-            resolve_dispatch(goals.get(build), GoalAction::BuildFields),
-            Dispatch::Build(BuildRead::BuildFields, _)
+            resolve_dispatch(goals.get(build), GoalAction::Location),
+            Dispatch::Build(BuildRead::Location, _)
         ));
         assert!(matches!(resolve_dispatch(goals.get(build), GoalAction::Step), Dispatch::Kind(GOAL_BUILD_REPAIR)));
         let route = goals.alloc(GOAL_PATROL, false, 0);
         goals.set_kind_state(route, GoalKind::Patrol(Patrol::empty(PatrolGroupId::from_parts(123, 1))));
-        let prepared = resolve_dispatch(goals.get(route), GoalAction::PatrolGroup);
+        let prepared = resolve_dispatch(goals.get(route), GoalAction::Location);
         goals.remove(route);
         assert!(
-            matches!(prepared,Dispatch::Patrol(PatrolRead::PatrolGroup,p) if p.group_handle()==Some(PatrolGroupId::from_parts(123, 1)))
+            matches!(prepared,Dispatch::Patrol(PatrolRead::Location, p) if p.group_handle()==Some(PatrolGroupId::from_parts(123, 1)))
         );
-        assert!(matches!(resolve_dispatch(goals.get(route), GoalAction::PatrolTarget), Dispatch::Kind(0)));
+        assert!(matches!(resolve_dispatch(goals.get(route), GoalAction::Location), Dispatch::Kind(0)));
         let cast = goals.alloc(GOAL_CAST_CALAMITY, false, 0);
         goals.set_kind_state(cast, GoalKind::Calamity(EMPTY));
         assert!(matches!(
@@ -2367,16 +2360,8 @@ mod tests {
         second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b))));
         first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
         second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
-        assert_eq!(
-            first.update(|sim_world| invoke_in(first, patrol_a, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
-                as u64,
-            res_a.raw_u64()
-        );
-        assert_eq!(
-            second.update(|sim_world| invoke_in(second, patrol_b, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
-                as u64,
-            res_b.raw_u64()
-        );
+        first.inspect(|w| assert_eq!(crate::units::patrol::route_in(w, patrol_a).1, Some(res_a)));
+        second.inspect(|w| assert_eq!(crate::units::patrol::route_in(w, patrol_b).1, Some(res_b)));
 
         let mut out_a = EeUnitsGoalIo::default();
         let mut out_b = EeUnitsGoalIo::default();

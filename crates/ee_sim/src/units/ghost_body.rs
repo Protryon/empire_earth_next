@@ -31,7 +31,7 @@ pub struct Placement {
     pub player_id: Option<u32>,
     pub free_camera: bool,
     pub placeable: bool,
-    pub model: Option<u64>,
+    pub model: Option<crate::ids::GraphicObjectHandle>,
 }
 
 impl Placement {

@@ -19,8 +19,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
-use crate::ids::{TechDataId, TechNodeId, TechTreeId};
+use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
@@ -64,7 +63,7 @@ pub struct EeTechNodeDataFields {
 
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
 /// epochs are made and freed by Rust: tree_objects.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNodeFields {
     pub mIsResearched: bool,
     /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
@@ -93,32 +92,7 @@ pub struct EeTechNodeFields {
     /// the tree it belongs to
     pub mTree: Option<crate::ids::TechTreeId>,
     /// `EEButtonObject::Get` of the record's button
-    pub mButton: crate::world::unit_class_fields::ButtonHandle,
-}
-
-impl Default for EeTechNodeFields {
-    fn default() -> Self {
-        Self {
-            mIsResearched: false,
-            mIsObsolete: false,
-            mIsAvailable: false,
-            mPrerequisiteFlags: 0,
-            mIsAllowed: false,
-            mScenEditorObsoleted: false,
-            mIsCountingSOL: false,
-            mEpoch: 0,
-            mObsoleteEpoch: 0,
-            mResearchDelay: 0,
-            mRequiredSOL: 0,
-            mFirstNodeID: 0,
-            mCurrentSOL: 0,
-            mNextEpoch: 0,
-            mTitleID: 0,
-            mData: None,
-            mTree: None,
-            mButton: crate::world::unit_class_fields::ButtonHandle::NONE,
-        }
-    }
+    pub mButton: Option<crate::ids::ButtonHandle>,
 }
 
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
@@ -133,7 +107,7 @@ pub struct EeTechTreeSaved {
 }
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct EeTechTreeFields {
     pub mCurrentEpoch: i32,
     pub mStartEpoch: i32,
@@ -148,28 +122,10 @@ pub struct EeTechTreeFields {
     /// the player's index (`SetPlayerIndex`; the original RTSTechTree's +0x04)
     pub mPlayerIndex: i32,
     /// the player (`SetPlayer`; null: `GetPlayer` finds it by index)
-    pub mPlayer: crate::units::player_objects::HumanPlayerHandle,
+    pub mPlayer: Option<PlayerHandle>,
     /// the epochs, one per epoch of the tech tree file (ids into the world's tech store; None before the first;
     /// pointer-sized, None when zeroed: `gTechTree`'s storage)
     pub mEpochs: Option<Box<Vec<TechNodeId>>>,
-}
-
-impl Default for EeTechTreeFields {
-    fn default() -> Self {
-        EeTechTreeFields {
-            mCurrentEpoch: 0,
-            mStartEpoch: 0,
-            mEndEpoch: 0,
-            mEpochsBeforeWonders: 0,
-            mMediaID: 0,
-            mEpochNameID: 0,
-            mIsLoaded: false,
-            mSaved: None,
-            mPlayerIndex: 0,
-            mPlayer: crate::units::player_objects::HumanPlayerHandle::NONE,
-            mEpochs: None,
-        }
-    }
 }
 
 /// The event hooks the walks fire (`kEventHookTechResearched`, `kEventHookEpochAvailable`, ee/EEEvent.h).

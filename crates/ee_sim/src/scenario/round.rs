@@ -1108,7 +1108,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         let published = header.publish_in(&mut world);
         // No GameWorld owner is present. Simple conditions and commits must
         // use this borrow, including the first read of the due effect.
@@ -1157,7 +1157,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         let published = header.publish_in(&mut world);
         let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
@@ -1191,7 +1191,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         header.fields.mInCinematic = true;
         let published = header.publish_in(&mut world);
         let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
@@ -1237,7 +1237,7 @@ mod tests {
             m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
             (manager, trigger, effect, TriggerRound::start(m).unwrap())
         });
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         let published = owner.update(|world| header.publish_in(world));
         let scene = ScenarioContext::from(published);
         let mut schedule = Schedule::new(1., 0.1);

@@ -212,7 +212,7 @@ impl RecordUpdate<UnitHandle> for QueueChange {
         let index = match &self {
             Self::Insert { index, .. } | Self::Empty(index) | Self::Restore(index, _) => *index,
         };
-        let queue = crate::units::rec::unit_mut_in(world, unit.raw_u64())?.owned_goal_queue_mut(index)?;
+        let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
         match self {
             Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
             Self::Empty(_) => {
@@ -243,8 +243,7 @@ impl<U: UnitAddress> RecordUpdate<U> for QueueCommand {
             return true;
         };
         let now = world.simulation_time_ms();
-        let Some(queue) = crate::units::rec::unit_mut_in(world, UnitHandle::opt_u64(unit))
-            .and_then(|u| u.owned_goal_queue_mut(index))
+        let Some(queue) = crate::units::rec::unit_mut_in(world, unit).and_then(|u| u.owned_goal_queue_mut(index))
         else {
             return false;
         };
@@ -781,7 +780,7 @@ impl QueuePass {
     #[cfg(not(test))]
     pub(super) fn clear_passenger(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        (cargo, building): (u64, u64),
+        (cargo, building): (Option<UnitHandle>, Option<UnitHandle>),
         refresh: bool,
         rally: Option<super::ucb_release::Rally>,
         sim_world: &mut crate::World,
@@ -789,7 +788,7 @@ impl QueuePass {
         if !refresh && rally.is_none() {
             return None;
         }
-        let building = UnitHandle::from_u64(building)?;
+        let building = building?;
         let pass = Self { after: AfterQueue::Passenger { building, refresh, rally }, ..Self::new(0, Phase::Clear) };
         let AfterQueue::Passenger { rally, .. } = pass.run(owner, cargo, sim_world).after else {
             unreachable!("passenger order")
@@ -989,7 +988,7 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
                 if target.hit_points() <= 0
                     || super::rec::unit_and_class_in(world, worker)
                         .and_then(|(_, class)| class)
-                        .is_none_or(|class| super::script::class_action(world, class, Self::HUNT_ACTION) == 0)
+                        .is_none_or(|class| super::script::class_action(world, class, Self::HUNT_ACTION).is_none())
                 {
                     return None;
                 }
@@ -1425,7 +1424,7 @@ fn update_links_in(world: &mut crate::World, unit: UnitHandle, change: LinkUpdat
             (main.then_some(goal), (main && !auto_waypoint_in(world.goals(), goal)).then_some(goal))
         }
     };
-    let u = crate::units::rec::unit_mut_in(world, unit.raw_u64()).expect("unit borrowed above");
+    let u = crate::units::rec::unit_mut_in(world, unit).expect("unit borrowed above");
     if matches!(change, LinkUpdate::Install { .. }) {
         u.complex.mIsFiringHigh = false;
     }

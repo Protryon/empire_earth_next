@@ -32,9 +32,8 @@ pub enum EeSimDriverSed {
     PlayerCivilizationFile,
     PlayerResourceCap,
     PlayerEnemy,
-    NodeUnitPlayer,
     // the scenario manager (retain trace numbers after removing placement operations)
-    SmTimedCount = Self::NodeUnitPlayer as u32 + 12,
+    SmTimedCount = Self::PlayerEnemy as u32 + 13,
     SmTimedEffect,
     SmTimedTime,
     SmFindCondition = Self::SmTimedTime as u32 + 2,
@@ -275,12 +274,11 @@ mod live {
         fwd!(super::rect(crate::ui_host::obj_direct::view_rect()))
     }
 
-    pub fn selected_units(sim_world: &ee_sim::World) -> impl Iterator<Item = usize> + '_ {
+    pub fn selected_units(sim_world: &ee_sim::World) -> impl Iterator<Item = Option<ee_sim::ids::UnitHandle>> + '_ {
         #[cfg(not(test))]
         {
             use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count(sim_world))
-                .map(move |i| ee_sim::ids::UnitHandle::opt_raw(sh_editor_selected(i, sim_world)))
+            (0..sh_editor_selected_count(sim_world)).map(move |i| sh_editor_selected(i, sim_world))
         }
         #[cfg(test)]
         std::iter::empty()
@@ -345,7 +343,7 @@ fn edit_lists<R>(
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
-/// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
+/// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp).
 fn direct(
     owner: &'static crate::sim_world::WorldCell,
     op: O,
@@ -361,7 +359,6 @@ fn direct(
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => ee_sim::ids::MapHandle::opt_u64(gc::map::map_in(sim_world)) as i64,
-        O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::owner_of(p, sim_world)) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
@@ -854,9 +851,9 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 
 // ------------------------------------------------------------------------------------------------ the scenario
 
-/// The scenario manager.
+/// The scenario manager as the subject of a driver operation, 0 for none.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    sim_world.world_record.mScenarioManager
+    sim_world.world_record.mScenarioManager.map_or(0, |id| id.to_raw() as usize)
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -891,11 +888,10 @@ pub fn text_spec(index: i64) -> TempSpec {
     scenario_spec(&format!("smtext{index}.lcl"))
 }
 
-/// The scenario manager `manager`'s trigger texts exported to (`ExportTriggerText`) or imported from
+/// The scenario manager's trigger texts exported to (`ExportTriggerText`) or imported from
 /// (`ImportTriggerText`) an FOpen'ed spec: the export's or import's result.
 pub fn transfer_text(
     owner: &'static crate::sim_world::WorldCell,
-    manager: usize,
     file: &mut FileSpec,
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
@@ -903,7 +899,7 @@ pub fn transfer_text(
     gc::scenario_text::transfer_text(
         owner,
         sim_world.published(),
-        Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
+        Some(sim_world.world_record.mScenarioManager.expect("live text manager")),
         file,
         action,
         sim_world,

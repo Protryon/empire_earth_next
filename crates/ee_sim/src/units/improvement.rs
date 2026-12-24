@@ -97,7 +97,7 @@ pub fn change_level_with_classes(
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
-    let imps = data.upgrade_by_addr(cls.links.mImprovements.raw());
+    let imps = cls.links.mImprovements.and_then(|table| table.fields(data));
     crate::units::improve::ee_units_improve_change_level_records(
         &cls.fields,
         imps.as_ref(),
