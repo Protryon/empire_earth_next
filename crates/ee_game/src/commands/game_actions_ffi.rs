@@ -126,7 +126,7 @@ fn with_technology<R>(
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -248,7 +248,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
-            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::astar::kinds::TileKind::Forest as usize] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -451,7 +451,7 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology.raw(), 0x20, 1);
+        let order = (Some(technology), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
@@ -891,7 +891,11 @@ impl EditorHost for CommandContext<'_> {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
+            refs.apply_improvement(
+                ee_sim::units::player::ImprovementOrder { unit_type, kind: improvement },
+                lower,
+                world,
+            );
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);

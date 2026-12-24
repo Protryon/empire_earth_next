@@ -12,7 +12,7 @@ use core::sync::atomic::Ordering;
 use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::ustring::until_nul;
-use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle};
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
@@ -675,11 +675,11 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
 
-/// The world's player of an index.
-pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The world's player of a number.
+pub fn gt_player(player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
     // world's players (whose names, civilizations and colours the view wants) are installed
-    (index < 17).then(|| records::player_in(sim_world, index as usize)).flatten()
+    records::player_in(sim_world, player.index())
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
@@ -699,8 +699,8 @@ pub fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut, sim_w
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
-pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    records::player_in(sim_world, index as usize).is_some_and(|player| {
+pub fn player_is_human(player: PlayerId, sim_world: &ee_sim::World) -> bool {
+    records::player_in(sim_world, player.index()).is_some_and(|player| {
         crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| records::player_is_human(player, sim_world))
     })
 }

@@ -1,4 +1,5 @@
 //! Scenario actions run with installed simulation data and no game header or presentation sink.
+use ee_sim::ids::TechnologyId;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::storm::{new_fields, StormState, STORM_SNOW},
@@ -51,10 +52,10 @@ impl Session {
             world.player_mut(slot).unwrap().objects.technologies = Some(tree);
             let tech = world.tech_mut();
             let epoch = tech.prepare_epoch(tree, 0);
-            tech.node_data_mut(epoch).unwrap().fields.id = 0;
+            tech.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
             let node = tech.prepare_node(epoch);
             let d = &mut tech.node_data_mut(node).unwrap().fields;
-            d.id = 1001;
+            d.id = TechnologyId::new(1001);
             d.kind = 4;
             d.makes_unit = false;
             d.unit_class = 0;
@@ -166,7 +167,7 @@ fn slot_linked_tree_grants_and_accounts_for_the_correct_player_without_terrain()
     assert_eq!(s.pending(), [(1001, true)]);
     s.owner.update(|world| {
         let next = world.tech_mut().prepare_epoch(tree, 1);
-        world.tech_mut().node_data_mut(next).unwrap().fields.id = 1;
+        world.tech_mut().node_data_mut(next).unwrap().fields.id = TechnologyId::new(1);
     });
     s.owner.update(|sim_world| bound.walk_in(&s.owner).reset_epoch_range(1, 1, sim_world));
     s.owner.inspect(|world| {
@@ -319,13 +320,13 @@ fn points_and_departure_notices_follow_commits_and_respect_the_defeat_guard() {
     s.execute(action(7, 2)).unwrap();
     assert_eq!(s.owner.update(World::take_outputs), None);
     s.execute(action(8, 0)).unwrap();
-    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(SeatOut(2))]));
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(SeatOut(PlayerId::new(2).unwrap()))]));
     s.victory.cinematic = true;
     s.execute(action(7, 0)).unwrap();
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),
         [
-            Notice(SeatOut(1)),
+            Notice(SeatOut(PlayerId::new(1).unwrap())),
             Cinematic(AudioLatency(100)),
             Cinematic(HideMessages),
             Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),

@@ -126,7 +126,7 @@ fn the_civ_choice() {
         let mut f = Fake::default();
         f.answer("cbh_player_id", &[5]).answer("comms_multiplayer", &[multiplayer]);
         run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(5, \"\", [])"));
+        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(PlayerId(5), \"\", [])"));
     }
 }
 

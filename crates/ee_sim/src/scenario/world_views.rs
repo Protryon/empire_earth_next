@@ -6,9 +6,11 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -230,7 +232,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
     pub(super) fn player_result(
         self,
-        slot: usize,
+        id: crate::ids::PlayerId,
         state: i32,
         posted: Option<crate::units::player_rest::ResultChange>,
     ) -> std::ops::ControlFlow<Option<PlayerHandle>, crate::units::player_rest::GameResult> {
@@ -239,7 +241,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         let change = match posted {
             Some(change) => change,
             None => {
-                let Some(player) = header.of(self.world).player_key(slot) else { return Break(None) };
+                let Some(player) = header.of(self.world).player_key(id.index()) else { return Break(None) };
                 crate::units::player_rest::ResultChange::Request { player, state }
             }
         };
@@ -249,18 +251,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         // Announcement delivery may change the roster and clock. Re-read both
         // when committing the departure, before ending the cinematic.
         let view = header.of(self.world);
-        let Some(handle) = view.player_key(slot) else { return Break(None) };
+        let Some(handle) = view.player_key(id.index()) else { return Break(None) };
         let departure = crate::units::player_diplomacy::Departure::Finished {
             won: state == 1,
-            local: view.current_player_index() == slot as i64,
+            local: view.current_player_id() == Some(id),
             scenario: view.game_options().get().is_scenario_game,
             time: view.game_time() as u32,
         };
-        if !departure.record(self.world, handle, slot as u32) {
+        if !departure.record(self.world, handle, id) {
             return Break(None);
         }
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
-        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(slot as u32)).queue(self.world);
+        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(id)).queue(self.world);
         Break(Some(handle))
     }
 
@@ -1108,7 +1110,7 @@ impl<'a> ScenarioRecords<'a> {
         rules.is_some_and(|rules| super::condition::PlayerChoice::supports_population(self.world, choice, rules))
     }
 
-    pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
+    pub(super) fn matches_technology(&self, players: &[i32], technology: TechnologyId, any: bool) -> bool {
         let available = players.iter().map(|&player| {
             let Some(published) = roster_player(self.world, self.view, player) else {
                 return false;
@@ -1156,7 +1158,10 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Decide whether to reuse a load goal against the same generation of
     /// the container that will receive a replacement.
-    pub(super) fn load_target(&self, source: ScenarioUnit) -> (Option<UnitHandle>, Option<(u8, crate::ids::GoalId)>) {
+    pub(super) fn load_target(
+        &self,
+        source: ScenarioUnit,
+    ) -> (Option<UnitHandle>, Option<(EEUnitGoalKind, crate::ids::GoalId)>) {
         let Some((handle, unit)) = self.complex(source) else { return (None, None) };
         let goal = unit.complex.goal_state.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
         (Some(handle), goal)
@@ -1510,7 +1515,13 @@ pub(super) fn fixed_player_condition(
         }
     }
     impl super::condition::ConditionHost for FixedPlayers<'_> {
-        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, world: &crate::World) -> bool {
+        fn matches_technology(
+            &mut self,
+            players: &[i32],
+            technology: TechnologyId,
+            any: bool,
+            world: &crate::World,
+        ) -> bool {
             self.0.records(|r| r.matches_technology(players, technology, any), world)
         }
     }
@@ -2228,12 +2239,9 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
     }
 }
 
+/// The number captures and dumps have for a goal: its kind, -1 for none, 0 when it is gone.
 fn capture_goal_kind(world: &crate::World, goal: Option<crate::ids::GoalId>) -> i32 {
-    if goal.is_none() {
-        -1
-    } else {
-        crate::units::goal_obj::goal_kind_at_in(world, goal) as i32
-    }
+    goal.map_or(-1, |goal| world.goals().kind(goal).map_or(0, |kind| kind as i32))
 }
 
 #[cfg(test)]

@@ -33,9 +33,7 @@ pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(
     if !c.mini_map(sim_world) {
         return;
     }
-    c.world_write_lock();
     c.mini_map_redraw_all(sim_world);
-    c.world_write_unlock();
 }
 
 /// `EEUserInterface::ChangeRasterizer`: the display opened again with the game screen at the menus' size.
@@ -44,8 +42,7 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_s
     resize_game_screen(c, w, h, true, false, sim_world);
 }
 
-/// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI under the world's read lock, then the
-/// queued actions.
+/// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI, then the queued actions.
 pub(crate) fn update_interface<C: Cpp + ?Sized>(
     c: &mut C,
     process: impl FnOnce(&mut C, &mut ReleasedWorld<'_>),
@@ -54,11 +51,9 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
     world.command(|sim_world| {
         c.keyboard_refresh();
         c.mouse_refresh_and_update();
-        c.world_read_lock();
         if !c.lobby_shown() {
             c.manager_update_ui(sim_world);
         }
-        c.world_read_unlock();
     });
     process(c, world);
     #[cfg(not(test))]
@@ -69,21 +64,6 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
 pub(crate) fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
     c.new_client(world_cell);
     c.client_start_threads();
-}
-
-/// The world's write lock is given back even when a host call unwinds. The UI thread can already own the world
-/// through a parent command, so use the paired host operations that handle nested writes.
-pub(crate) fn with_action_batch<C: Cpp + ?Sized>(c: &mut C, run: impl FnOnce()) {
-    struct Batch<'a, C: Cpp + ?Sized>(&'a mut C);
-    impl<C: Cpp + ?Sized> Drop for Batch<'_, C> {
-        fn drop(&mut self) {
-            self.0.world_write_unlock();
-        }
-    }
-
-    c.world_write_lock();
-    let _batch = Batch(c);
-    run();
 }
 
 #[cfg(test)]

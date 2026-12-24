@@ -55,7 +55,7 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
 
-// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h
+// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
@@ -221,7 +221,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
     let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.goal_state, sim_world);
-    let goal_kind = goal.and_then(|goal| EEUnitGoalKind::from_id(crate::gamecpp::goal_kind(goal, sim_world) as u32));
+    let goal_kind = goal.and_then(|goal| crate::gamecpp::goal_kind(goal, sim_world));
     if is_attacker(goal_kind, &k, sim_world.tech().era(k.epoch)) {
         c.num_attackers += 1;
     }

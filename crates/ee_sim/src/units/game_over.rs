@@ -4,10 +4,10 @@
 
 use super::player_rest::{GameResult, ResultChange};
 use crate::app::teams_ffi;
-use crate::ids::PlayerHandle;
-use crate::ids::{PlayerId, ScenarioManagerId};
+use crate::ids::{PlayerHandle, PlayerId, ScenarioManagerId};
 use crate::world::{PlayerView, WorldView};
 use crate::World;
+use ee_data::known;
 
 /// Match settings and clock at the result phase of one tick.
 #[derive(Clone, Copy)]
@@ -36,14 +36,19 @@ impl From<WorldView<'_>> for VictoryInput {
 }
 
 impl VictoryInput {
-    fn local(&self, slot: u32) -> bool {
-        self.local.is_some_and(|id| id.index() == slot as usize)
+    fn is_local(&self, id: PlayerId) -> bool {
+        self.local == Some(id)
     }
 
-    fn departure(&self, slot: u32, state: i32) -> super::player_diplomacy::Departure {
+    /// The seat after this one, until the match has no more.
+    fn after(&self, id: PlayerId) -> Option<PlayerId> {
+        PlayerId::from_index(id.index() + 1).filter(|next| next.index() < self.num_players as usize)
+    }
+
+    fn departure(&self, id: PlayerId, state: i32) -> super::player_diplomacy::Departure {
         super::player_diplomacy::Departure::Finished {
             won: state == WON,
-            local: self.local(slot),
+            local: self.is_local(id),
             scenario: self.scenario,
             time: self.time_ms,
         }
@@ -56,7 +61,7 @@ impl VictoryInput {
 pub struct Resignation {
     sender: PlayerHandle,
     local: bool,
-    pub departed: Option<(u32, PlayerHandle)>,
+    pub departed: Option<(PlayerId, PlayerHandle)>,
 }
 
 impl Resignation {
@@ -83,10 +88,10 @@ impl Resignation {
         if source.rts.observer_mode {
             return None;
         }
-        let slot = source.rts.player_id;
-        let occupant = player(world, slot)?.key();
-        let departed = input.departure(slot, LOST).record(world, occupant, slot).then_some((slot, occupant));
-        Some(Self { sender, local: input.local(slot), departed })
+        let id = PlayerId::from_index(source.rts.player_id as usize)?;
+        let occupant = player(world, id)?.key();
+        let departed = input.departure(id, LOST).record(world, occupant, id).then_some((id, occupant));
+        Some(Self { sender, local: input.is_local(id), departed })
     }
 
     /// Publish the departure before resolving the result. A resignation
@@ -106,7 +111,7 @@ impl Resignation {
 /// occupant again after departure and after any chat delivery.
 #[derive(Clone, Copy)]
 pub struct Migration {
-    pub seat: u8,
+    pub seat: PlayerId,
     pub slot: u8,
 }
 
@@ -116,10 +121,9 @@ impl Migration {
         if self.begin(world).is_none() {
             return;
         }
-        let seat = u32::from(self.seat);
-        let handle = player(world, seat).expect("active migration seat").key();
-        input.departure(seat, LOST).record(world, handle, seat);
-        if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.local(seat)) {
+        let handle = player(world, self.seat).expect("active migration seat").key();
+        input.departure(self.seat, LOST).record(world, handle, self.seat);
+        if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.is_local(self.seat)) {
             loss.store(world);
         }
         world.player_by_handle_mut(handle).expect("departed player").rts.slot = self.slot;
@@ -128,7 +132,7 @@ impl Migration {
     /// Ordinary transfers and dropped observers only change the slot.
     /// For an active loss, let the driver publish departure before chat.
     pub fn begin(self, world: &mut World) -> Option<SeatResult> {
-        let occupant = player(world, self.seat.into())?;
+        let occupant = player(world, self.seat)?;
         if self.slot == u8::MAX && !occupant.observer() {
             return Some(SeatResult::Dropped(self.seat));
         }
@@ -142,8 +146,8 @@ impl Migration {
 /// result and storing it. A dropped seat also releases its network slot.
 #[must_use]
 pub enum SeatResult {
-    Dropped(u8),
-    Change { change: ResultChange, drop_seat: Option<u8> },
+    Dropped(PlayerId),
+    Change { change: ResultChange, drop_seat: Option<PlayerId> },
 }
 
 impl SeatResult {
@@ -154,7 +158,7 @@ impl SeatResult {
     pub fn advance(self, world: &mut World) -> Option<Self> {
         let (change, drop_seat) = match self {
             Self::Dropped(seat) => {
-                let handle = player(world, seat.into())?.key();
+                let handle = player(world, seat)?.key();
                 (ResultChange::Request { player: handle, state: LOST }, Some(seat))
             }
             Self::Change { change, drop_seat } => (change, drop_seat),
@@ -163,7 +167,7 @@ impl SeatResult {
             return Some(Self::Change { change: ResultChange::Announced(message), drop_seat });
         }
         if let Some(seat) = drop_seat {
-            let handle = player(world, seat.into())?.key();
+            let handle = player(world, seat)?.key();
             world.player_by_handle_mut(handle)?.rts.slot = u8::MAX;
         }
         None
@@ -208,15 +212,14 @@ impl OfflineVictory {
     /// A scripted result commits the announcement before departure, unlike
     /// the ordinary victory sweep. Return whether the seat left its team.
     pub fn player_result(self, world: &mut World, id: PlayerId, won: bool) -> bool {
-        let slot = u32::from(id.raw());
-        let Some(p) = player(world, slot).filter(|p| slot != 0 && !p.observer()) else { return false };
+        let Some(p) = player(world, id).filter(|p| id != PlayerId::GAIA && !p.observer()) else { return false };
         let handle = p.key();
         let input = self.input(world);
         let state = if won { WON } else { LOST };
-        if let Some(message) = GameResult::prepare_for(world, handle, state, input.local(slot)) {
+        if let Some(message) = GameResult::prepare_for(world, handle, state, input.is_local(id)) {
             message.store(world);
         }
-        input.departure(slot, state).record(world, handle, slot)
+        input.departure(id, state).record(world, handle, id)
     }
 
     /// Use the post-effect settings here, including any cinematic change.
@@ -225,20 +228,20 @@ impl OfflineVictory {
     }
 }
 
-fn player(world: &World, slot: u32) -> Option<PlayerView<'_>> {
+fn player(world: &World, id: PlayerId) -> Option<PlayerView<'_>> {
     // Published slots may still point at a staged player while loading.
     if let Some(view) = WorldView::from_world(world) {
-        return view.player(slot as usize);
+        return view.player(id.index());
     }
-    PlayerView::from_slot_in(world, PlayerId::from_index(slot as usize)?)
+    PlayerView::from_slot_in(world, id)
+}
+
+fn players_of_team(world: &World, team: usize) -> impl Iterator<Item = PlayerId> + '_ {
+    teams_ffi::players_in(world, team).iter().filter_map(|&number| PlayerId::from_index(number as usize))
 }
 
 fn can_train(world: &World, p: PlayerView<'_>) -> bool {
-    let Some(node) = p
-        .player()
-        .objects
-        .technologies
-        .and_then(|tree| world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32))
+    let Some(node) = p.player().objects.technologies.and_then(|tree| world.tech().tree_get(tree, known::tech::CITIZEN))
     else {
         return true;
     };
@@ -301,7 +304,7 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
         .into_iter()
         .filter_map(|team| {
             let (built, winner) = winning_entry(team.wonders, needed);
-            player(world, winner)?;
+            player(world, PlayerId::from_index(winner as usize)?)?;
             Some((team.team_index, winner, seconds_left(limit, time_ms, built)))
         })
         .collect()
@@ -336,14 +339,21 @@ fn scenario_result(world: &World, manager: ScenarioManagerId) -> i32 {
 
 #[derive(Clone, Copy)]
 enum Phase {
-    Scenario { manager: ScenarioManagerId, had_result: bool },
+    Scenario {
+        manager: ScenarioManagerId,
+        had_result: bool,
+    },
     Standings,
-    Check(u32),
-    Count { slot: u32, active: bool },
+    /// The next seat of a pass, none at its end.
+    Check(Option<PlayerId>),
+    Count {
+        id: PlayerId,
+        active: bool,
+    },
     Winners,
-    Remaining(u32),
+    Remaining(Option<PlayerId>),
     BeginEnd,
-    EndPlayers(u32),
+    EndPlayers(Option<PlayerId>),
     ClearTeams,
     StopClock,
     Done,
@@ -351,11 +361,11 @@ enum Phase {
 
 pub enum VictoryEvent<'a> {
     Departed {
-        slot: u32,
+        id: PlayerId,
         player: PlayerHandle,
     },
     Announcement {
-        slot: u32,
+        id: PlayerId,
         message: &'a GameResult,
     },
     /// Start the end-of-game presentation before the final player sweep.
@@ -374,8 +384,8 @@ pub struct VictoryCheck {
     manager: Option<ScenarioManagerId>,
     human: bool,
     result: i32,
-    winners: std::collections::VecDeque<u32>,
-    pending: Option<(u32, i32)>,
+    winners: std::collections::VecDeque<PlayerId>,
+    pending: Option<(PlayerId, i32)>,
     announcement: Option<GameResult>,
 }
 
@@ -413,10 +423,10 @@ impl VictoryCheck {
                     && !can_recover(world, p)))
     }
 
-    fn depart(&mut self, world: &mut World, slot: u32, state: i32) -> Option<PlayerHandle> {
-        let handle = player(world, slot)?.key();
-        self.pending = Some((slot, state));
-        self.input.departure(slot, state).record(world, handle, slot).then_some(handle)
+    fn depart(&mut self, world: &mut World, id: PlayerId, state: i32) -> Option<PlayerHandle> {
+        let handle = player(world, id)?.key();
+        self.pending = Some((id, state));
+        self.input.departure(id, state).record(world, handle, id).then_some(handle)
     }
 
     /// Drive the same result transitions without external presentation.
@@ -437,14 +447,14 @@ impl VictoryCheck {
             message.store(world);
         }
         loop {
-            if let Some((slot, state)) = self.pending.take() {
-                if let Some(handle) = player(world, slot).map(|p| p.key()) {
-                    if let Some(message) = GameResult::prepare_for(world, handle, state, self.input.local(slot)) {
-                        return VictoryEvent::Announcement { slot, message: self.announcement.insert(message) };
+            if let Some((id, state)) = self.pending.take() {
+                if let Some(handle) = player(world, id).map(|p| p.key()) {
+                    if let Some(message) = GameResult::prepare_for(world, handle, state, self.input.is_local(id)) {
+                        return VictoryEvent::Announcement { id, message: self.announcement.insert(message) };
                     }
                 }
             }
-            let (slot, state) = match self.phase {
+            let (id, state) = match self.phase {
                 Phase::Scenario { manager, had_result } => {
                     self.result = scenario_result(world, manager);
                     self.phase = if self.result == 0 {
@@ -461,44 +471,44 @@ impl VictoryCheck {
                     if self.input.enabled {
                         for (team, _, seconds) in wonder_countdowns(world, self.input.wonders, self.input.time_ms) {
                             if seconds == 0 {
-                                self.winners.extend(teams_ffi::players_in(world, team));
+                                self.winners.extend(players_of_team(world, team));
                             }
                         }
                     }
                     if self.winners.is_empty() {
-                        self.phase = Phase::Check(1);
+                        self.phase = Phase::Check(self.input.after(PlayerId::GAIA));
                     } else {
                         self.result = 2;
                         self.phase = Phase::Winners;
                     }
                     continue;
                 }
-                Phase::Check(slot) if slot < self.input.num_players => {
-                    let p = player(world, slot);
+                Phase::Check(Some(id)) => {
+                    let p = player(world, id);
                     let active = p.as_ref().is_some_and(|p| !p.observer());
-                    self.phase = Phase::Count { slot, active };
+                    self.phase = Phase::Count { id, active };
                     if !active || !p.is_some_and(|p| self.defeated(world, p)) {
                         continue;
                     }
-                    (slot, LOST)
+                    (id, LOST)
                 }
-                Phase::Count { slot, active } => {
-                    if let Some(p) = player(world, slot) {
+                Phase::Count { id, active } => {
+                    if let Some(p) = player(world, id) {
                         self.human |= active && p.player().is_human();
                         if p.player().saved.game_result == 1 {
                             self.result = 2;
                         }
                     }
-                    self.phase = Phase::Check(slot + 1);
+                    self.phase = Phase::Check(self.input.after(id));
                     continue;
                 }
-                Phase::Check(_) => {
+                Phase::Check(None) => {
                     if self.result == 0 {
                         if !self.human && !world.defeat_guard.computer_match {
                             self.result = 1;
                         } else if self.input.enabled && teams_ffi::count_in(world) == 1 {
                             self.result = 2;
-                            self.winners.extend(teams_ffi::players_in(world, 0));
+                            self.winners.extend(players_of_team(world, 0));
                         } else {
                             self.phase = Phase::Done;
                             continue;
@@ -508,17 +518,17 @@ impl VictoryCheck {
                     continue;
                 }
                 Phase::Winners => {
-                    let Some(slot) = self.winners.pop_front() else {
-                        self.phase = Phase::Remaining(1);
+                    let Some(id) = self.winners.pop_front() else {
+                        self.phase = Phase::Remaining(self.input.after(PlayerId::GAIA));
                         continue;
                     };
-                    (slot, WON)
+                    (id, WON)
                 }
-                Phase::Remaining(slot) if slot < self.input.num_players => {
-                    self.phase = Phase::Remaining(slot + 1);
-                    (slot, self.result)
+                Phase::Remaining(Some(id)) => {
+                    self.phase = Phase::Remaining(self.input.after(id));
+                    (id, self.result)
                 }
-                Phase::Remaining(_) => {
+                Phase::Remaining(None) => {
                     // Commit the match result only after ordinary victory has
                     // resolved every player's ordered removal and announcement.
                     self.phase = if let Some(manager) = self.manager {
@@ -533,17 +543,17 @@ impl VictoryCheck {
                     continue;
                 }
                 Phase::BeginEnd => {
-                    self.phase = Phase::EndPlayers(1);
+                    self.phase = Phase::EndPlayers(self.input.after(PlayerId::GAIA));
                     return VictoryEvent::BeginEnd;
                 }
-                Phase::EndPlayers(slot) if slot < self.input.num_players => {
-                    self.phase = Phase::EndPlayers(slot + 1);
-                    if player(world, slot).is_none_or(|p| p.observer()) {
+                Phase::EndPlayers(Some(id)) => {
+                    self.phase = Phase::EndPlayers(self.input.after(id));
+                    if player(world, id).is_none_or(|p| p.observer()) {
                         continue;
                     }
-                    (slot, if self.result == WON { WON } else { LOST })
+                    (id, if self.result == WON { WON } else { LOST })
                 }
-                Phase::EndPlayers(_) => {
+                Phase::EndPlayers(None) => {
                     self.phase = Phase::ClearTeams;
                     return VictoryEvent::LocalResult;
                 }
@@ -562,12 +572,12 @@ impl VictoryCheck {
             // Only the team and fallback passes preserve an already decided seat.
             // Explicit scenario endings process every remaining active player.
             if matches!(self.phase, Phase::Winners | Phase::Remaining(_))
-                && player(world, slot).is_none_or(|p| p.player().saved.game_result != 0)
+                && player(world, id).is_none_or(|p| p.player().saved.game_result != 0)
             {
                 continue;
             }
-            if let Some(player) = self.depart(world, slot, state) {
-                return VictoryEvent::Departed { slot, player };
+            if let Some(player) = self.depart(world, id, state) {
+                return VictoryEvent::Departed { id, player };
             }
         }
     }

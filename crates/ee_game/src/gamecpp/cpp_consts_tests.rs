@@ -79,7 +79,6 @@ fn effect_host_rs_constants() {
         ("kGoalAttackUnit", 2),
         ("kGoalUnloadTransport", 8),
         ("kGoalLoadGarrison", 12),
-        ("kTechEpochAtomicWW2", 10),
     ]);
 }
 
@@ -155,7 +154,7 @@ fn server_rs_strings() {
 /// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
 #[test]
 fn tech_tree_load_rs_constants() {
-    check(&[("kTechEpochPrehistoric", 0), ("kTechNone", 100000), ("IDS_PREHISTORIC_AGE", 30145)]);
+    check(&[("IDS_PREHISTORIC_AGE", 30145)]);
 }
 
 /// Once Empire Earth.cpp's static_asserts for calamity.rs, startup.rs, and EEPlayer.cpp's EeCpBehavior check.
@@ -170,7 +169,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kUnitTypeCapitol", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),
-        ("kTechConscriptionSpell", 1920),
         ("kEffect2DLightning", 0x8),
         ("kEffect3DDisease", 0x23),
         ("kEffect3DTracerBeam", 0x40),
@@ -184,5 +182,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("IDS_ERROR_CANT_RUN_16EA", 5866),
         ("kSoundHotKeyAlarm", 0x3c2),
     ]);
+    assert_eq!(ee_data::known::tech::CONSCRIPTION_SPELL.raw(), 1920);
     assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

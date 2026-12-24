@@ -7,7 +7,9 @@
 
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
-use crate::ids::{GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
+};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -49,7 +51,7 @@ pub enum UnitCommand {
     Jit,
     JitToggle,
     RemoveResearch {
-        technology: i64,
+        technology: TechnologyId,
     },
     HomeBase {
         base: UnitHandle,
@@ -321,22 +323,22 @@ pub enum Order {
     AddPatrolPoint { x: f32, y: f32 },
     AttackGround { x: f32, y: f32 },
     AttackUnit { target: SavedUnitId, queued: bool, convert: bool },
-    BuildUnit { technology: i32, x: i64, y: i64, queued: bool },
+    BuildUnit { technology: TechnologyId, x: i64, y: i64, queued: bool },
     BuildGate(GateOrder),
-    BuildWall { technology: i32, start: (f32, f32), end: (f32, f32) },
-    CastCalamity { caster: SavedUnitId, target: Option<SavedUnitId>, x: i32, y: i32, technology: i32 },
+    BuildWall { technology: TechnologyId, start: (f32, f32), end: (f32, f32) },
+    CastCalamity { caster: SavedUnitId, target: Option<SavedUnitId>, x: i32, y: i32, technology: TechnologyId },
     ClearAirportCommands,
     DropoffResource { target: SavedUnitId },
     Explore,
     Gather { target: SavedUnitId, queued: bool },
-    HackNewUnit { unit_type: i32, x: f32, y: f32, player: Option<PlayerId> },
+    HackNewUnit { unit_type: Option<ClassId>, x: f32, y: f32, player: Option<PlayerId> },
     HealUnit { target: SavedUnitId },
     LoadGarrison { target: SavedUnitId },
     LoadTransport { transport: SavedUnitId, passenger: Option<SavedUnitId> },
     PathTo { x: f32, y: f32, facing: f32, forced: bool, rotating: bool, queued: bool, group_movement: bool },
     Patrol { target: Option<SavedUnitId> },
     Repair { target: SavedUnitId, queued: bool },
-    Research { building: SavedUnitId, technology: i32, five: bool },
+    Research { building: SavedUnitId, technology: TechnologyId, five: bool },
     SetAirportCommand { x: f32, y: f32, command: i32, target: Option<SavedUnitId>, queued: bool },
     SetRallyGoal { building: SavedUnitId, x: f32, y: f32, target: Option<SavedUnitId>, queued: bool },
     SmartFarmers { target: SavedUnitId },
@@ -349,7 +351,7 @@ pub enum Order {
 pub enum OrderResult {
     Done,
     Moved { x: f32, y: f32 },
-    Created(i32),
+    Created(ClassId),
 }
 
 /// Duplicate response suppression belongs to the session that accepted the
@@ -476,6 +478,10 @@ impl<'a> Record<'a> {
     fn unit_or_none(&self, index: u32) -> Option<SavedUnitId> {
         SavedUnitId::from_record(self.i32(index))
     }
+    /// The technology a member names. An order without one names 100000, which the tech tree does not find.
+    fn technology(&self, index: u32) -> TechnologyId {
+        TechnologyId::new(self.i32(index))
+    }
     /// The player a member names. None: there is no player with this number.
     fn player(&self, index: u32) -> Option<PlayerId> {
         PlayerId::from_index(usize::try_from(self.i32(index)).ok()?)
@@ -488,7 +494,7 @@ impl<'a> Record<'a> {
         let (x, y) = self.point(1);
         GateOrder {
             tile: [x as i32, y as i32],
-            technology: self.i32(2),
+            technology: self.technology(2),
             direction: self.i32(3),
             player: self.player(4),
         }
@@ -698,14 +704,14 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         t::BUILD_UNIT => {
             // the tile: the point's (long) casts, as the original's
             let (x, y) = m.point(1);
-            Order::BuildUnit { technology: m.i32(2), x: i32(x), y: i32(y), queued: m.bool(3) }
+            Order::BuildUnit { technology: m.technology(2), x: i32(x), y: i32(y), queued: m.bool(3) }
         }
         t::CAST_CALAMITY => Order::CastCalamity {
             caster: m.unit(1),
             target: m.unit_or_none(2),
             x: m.i32(3),
             y: m.i32(4),
-            technology: m.i32(5),
+            technology: m.technology(5),
         },
         t::CLEAR_AIRPORT_COMMANDS => Order::ClearAirportCommands,
         t::DROPOFF_RESOURCE => Order::DropoffResource { target: m.unit(1) },
@@ -725,7 +731,7 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         },
         t::PATROL => Order::Patrol { target: m.unit_or_none(1) },
         t::REPAIR_UNIT => Order::Repair { target: m.unit(1), queued: m.bool(2) },
-        t::RESEARCH_TECHNOLOGY => Order::Research { building: m.unit(1), technology: m.i32(2), five: m.bool(3) },
+        t::RESEARCH_TECHNOLOGY => Order::Research { building: m.unit(1), technology: m.technology(2), five: m.bool(3) },
         t::SET_AIRPORT_COMMAND => {
             let (x, y) = m.point(1);
             Order::SetAirportCommand { x, y, command: m.i32(2), target: m.unit_or_none(3), queued: m.bool(4) }
@@ -734,14 +740,18 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
         t::BUILD_GATE => Order::BuildGate(m.gate_order()),
-        t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
+        t::BUILD_WALL => Order::BuildWall { technology: m.technology(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
             Order::SetRallyGoal { building: m.unit(3), x, y, target: m.unit_or_none(2), queued: m.bool(4) }
         }
         t::HACK_A_NEW_UNIT => {
             let (x, y) = m.point(2);
-            Order::HackNewUnit { unit_type: m.i32(1), x, y, player: PlayerId::new(m.u8(3)) }
+            let unit_type = match m.i32(1) {
+                -1 => None,
+                number => Some(ClassId::from_record(number)?),
+            };
+            Order::HackNewUnit { unit_type, x, y, player: PlayerId::new(m.u8(3)) }
         }
         _ => return None,
     })
@@ -804,7 +814,7 @@ impl OrderResult {
                 record.set_f32(2, x);
                 record.set_f32(3, y);
             }
-            Self::Created(class) => record.set_i32(1, class),
+            Self::Created(class) => record.set_i32(1, class.raw().into()),
             Self::Done => {}
         }
     }
@@ -922,7 +932,7 @@ enum SelectionOrder {
 #[derive(Clone, Copy)]
 pub(crate) enum Research {
     Toggle,
-    Remove { technology: i64, count: u8 },
+    Remove { technology: TechnologyId, count: u8 },
 }
 
 pub(super) enum SelectedAction {
@@ -947,7 +957,7 @@ impl SelectedInput {
                 let change = if m.bool(3) && !m.bool(4) {
                     Research::Toggle
                 } else {
-                    Research::Remove { technology: i64::from(m.i32(2)), count: if m.bool(4) { 5 } else { 1 } }
+                    Research::Remove { technology: m.technology(2), count: if m.bool(4) { 5 } else { 1 } }
                 };
                 Self::Research { unit: m.u32(1), change }
             }
@@ -1859,7 +1869,7 @@ impl Simulation for View<'_> {
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
         let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.unit_class?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, Some(player))?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology?).read(self.0, Some(player))?;
         Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).float_value })
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
@@ -1916,7 +1926,8 @@ impl Simulation for View<'_> {
         if !class.fields.can_disband {
             return None;
         }
-        let technology = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, player);
+        let technology =
+            class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
         Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
@@ -2278,7 +2289,7 @@ mod tests {
             self.orders.push((PlayerHandle::opt_u64(player), group, order));
             match order {
                 Order::PathTo { x, y, .. } => OrderResult::Moved { x: x + 1.0, y: y - 1.0 },
-                Order::HackNewUnit { .. } => OrderResult::Created(77),
+                Order::HackNewUnit { .. } => OrderResult::Created(ClassId::new(77)),
                 _ => OrderResult::Done,
             }
         }
@@ -2483,7 +2494,12 @@ mod tests {
             [(
                 0,
                 None,
-                Order::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: PlayerId::new(2) })
+                Order::BuildGate(GateOrder {
+                    tile: [7, -2],
+                    technology: TechnologyId::new(91),
+                    direction: 4,
+                    player: PlayerId::new(2)
+                })
             )]
         );
     }
@@ -2523,7 +2539,7 @@ mod tests {
         p[4..].copy_from_slice(&(-0.5f32).to_le_bytes());
         let mut r = record(t::BUILD_UNIT, &[(1, &p), (2, &5i32.to_le_bytes()), (3, &[2])]);
         run(&mut h, t::BUILD_UNIT, &mut r, &[], sim_world);
-        assert_eq!(h.orders[0].2, Order::BuildUnit { technology: 5, x: 7, y: 0, queued: true });
+        assert_eq!(h.orders[0].2, Order::BuildUnit { technology: TechnologyId::new(5), x: 7, y: 0, queued: true });
     }
 
     #[test]
@@ -2539,7 +2555,7 @@ mod tests {
             t::BUILD_WALL,
             &[(1, &point(2.5, -3.0)), (2, &point(4.0, 9.25)), (3, &7i32.to_le_bytes()), (4, &2i32.to_le_bytes())],
         );
-        let build = Order::BuildWall { technology: 7, start: (2.5, -3.0), end: (4.0, 9.25) };
+        let build = Order::BuildWall { technology: TechnologyId::new(7), start: (2.5, -3.0), end: (4.0, 9.25) };
         assert_eq!(decode_order(&Record::new(t::BUILD_WALL, &mut wall), t::BUILD_WALL), Some(build));
         let mut host = Script::default().on(Question::ByIndex, 0x40).on(Question::Group, SELECTED);
         run(&mut host, t::BUILD_WALL, &mut wall, &[], sim_world);
@@ -2564,7 +2580,7 @@ mod tests {
 
         let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
         let original = hack;
-        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player: PlayerId::new(5) };
+        let command = Order::HackNewUnit { unit_type: Some(ClassId::new(9)), x: 1.0, y: 2.5, player: PlayerId::new(5) };
         assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
         assert_eq!(hack, original);
         let mut host = Script::default().on(Question::Sender, 0x70);
@@ -3020,7 +3036,7 @@ mod tests {
             let tree = store.new_tree();
             for index in 0..3 {
                 let node = store.prepare_epoch(tree, index);
-                store.node_data_mut(node).unwrap().fields.id = index as i32;
+                store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(index as i32);
             }
             store.finish_database(tree, 3);
             let fields = store.tree_fields_mut(tree);
@@ -3118,7 +3134,15 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
+        assert_eq!(
+            input.resolve(&world),
+            Some(Improvement {
+                buyer,
+                ty: crate::ids::ClassId::new(55),
+                kind: Some(crate::game_ids::EEImprovementKind::kImprovementLaserArmor),
+                local: true
+            })
+        );
         world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }
@@ -3501,7 +3525,10 @@ mod tests {
         let mut r =
             record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
         run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[], sim_world);
-        assert_eq!(h.commands, [(Some(UnitHandle::fixture(0x22)), UnitCommand::RemoveResearch { technology: 42 }); 5]);
+        assert_eq!(
+            h.commands,
+            [(Some(UnitHandle::fixture(0x22)), UnitCommand::RemoveResearch { technology: TechnologyId::new(42) }); 5]
+        );
     }
 
     #[test]

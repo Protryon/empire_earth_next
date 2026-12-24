@@ -64,11 +64,11 @@ fn area_tile<'w>(
 pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::town::EeTownUnit> {
     let u = crate::world::UnitView::from_world_handle(w, handle)?;
     let class = u.class_in(w);
-    let technology = class.map_or(0, |c| c.technology() as i32);
+    let technology = class.and_then(|c| c.technology());
     let kind = u
         .player_in(w)
         .and_then(|p| p.player().objects.technologies)
-        .and_then(|tree| w.tech().tree_get(tree, technology))
+        .and_then(|tree| w.tech().tree_get(tree, technology?))
         .and_then(|node| w.tech().node_data(node))
         .and_then(|d| d.fields.kind());
     // Keep the hull lookup even for a unit whose class has gone away.
@@ -120,7 +120,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     if id == 0 {
         return false;
     }
-    w.areas().continent(r.continent_of_id(id)).is_some_and(|o| o.rec.category == 1)
+    w.areas().continent(r.continent_of_id(id)).is_some_and(|o| o.rec.category == Some(ContinentCategory::Land))
 }
 
 #[cfg(not(test))]
@@ -130,6 +130,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: UnitHandle) -> Option<(i32, 
 }
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
 use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -265,13 +266,9 @@ impl TownHost for TownPhase<'_> {
     fn connected(&self, id: u16) -> Vec<u16> {
         search_terrain(self.world).map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true)).unwrap_or_default()
     }
-    fn category(&self, id: u16) -> i64 {
-        let Some(c) = search_terrain(self.world)
-            .and_then(|r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
-        else {
-            return -1;
-        };
-        self.world.areas().continent(c).map_or(0, |o| i64::from(o.rec.category))
+    fn category(&self, id: u16) -> Option<ContinentCategory> {
+        let c = search_terrain(self.world)?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize)?;
+        self.world.areas().continent(c)?.rec.category
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
         let c = search_terrain(self.world)?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize)?;
@@ -507,7 +504,7 @@ mod tests {
             vec![None, Some(crate::ids::AreaHandle::fixture(11))];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
-        land.rec.category = 1;
+        land.rec.category = Some(ContinentCategory::Land);
         w.areas_mut().insert_continent_for_test(crate::ids::AreaHandle::fixture(11), land);
         crate::astar::pm::install_standalone(&mut w, cm);
         assert!(counts(&w));

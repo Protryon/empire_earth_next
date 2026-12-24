@@ -1,12 +1,13 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::AreaEffectHandle,
     units::{
         goals::{CombatOrder, PendingCombatOrder},
         kinds::EE_OBJECT_COMPLEX_UNIT,
-        rust_goal::{EeUnitsGoalHost, GoalHost, OpHost, GOAL_CAST_CALAMITY},
+        rust_goal::{EeUnitsGoalHost, GoalHost, OpHost},
         step::UnitStep,
     },
     world::{effects::EffectRequest, game_hooks::GameWorld, UnitView},
@@ -166,7 +167,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
             .complex
             .goal_state
             .and_then(|id| step.world.goals().get(id))
-            .is_some_and(|g| g.kind == GOAL_CAST_CALAMITY)
+            .is_some_and(|g| g.kind == EEUnitGoalKind::kGoalCastCalamity)
     {
         return None;
     }
@@ -209,7 +210,7 @@ mod tests {
         let mut world = World::new();
         let unit = capitol(&mut world, [7, 8]);
         let id = world.units().id_of_handle(unit).unwrap();
-        let cast = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
+        let cast = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.power = 1;
         world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 9), None);

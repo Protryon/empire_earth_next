@@ -126,7 +126,7 @@ impl FakeSubscreensHost {
 
 fn tech_list(labels: &[&str], selected: Option<usize>) -> TechList {
     TechList {
-        ids: (0..labels.len() as i32).collect(),
+        ids: (0..labels.len() as i32).map(ee_sim::ids::TechnologyId::new).collect(),
         labels: labels.iter().map(|&label| label.to_owned()).collect(),
         selected,
         top: 0,

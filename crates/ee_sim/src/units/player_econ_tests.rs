@@ -1,6 +1,8 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
 use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
+use crate::ids::TechnologyId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -14,9 +16,9 @@ impl PlayerHost for Host {
     fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
         None
     }
-    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
+    fn node(&mut self, tech: TechnologyId) -> Option<TechNodeId> {
         self.calls.push("node");
-        TechNodeId::tagged((i64::from(tech) + 1000) as u64)
+        TechNodeId::tagged((i64::from(tech.raw()) + 1000) as u64)
     }
     fn cost(&mut self, _: Option<TechNodeId>, _: ResourceType, _: i32) -> i32 {
         self.calls.push("cost");
@@ -160,14 +162,14 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
     let data = tech.data_mut(data).unwrap();
-    data.fields.id = 0;
+    data.fields.id = TechnologyId::new(0);
     data.fields.costs = [0, 0, 90, 0, 0, 0, 0];
     data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
     let [damaged, other] = [6, 9].map(|ty| {
         let id = crate::ids::ClassId::new(ty);
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.unit_type = ty as u32;
-        class.fields.technology = 0;
+        class.fields.technology = Some(TechnologyId::new(0));
         w.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.unit.unit_class = Some(id);
@@ -198,7 +200,7 @@ fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
+        Economy { p, e: &mut e }.pay_improvement(None, kImprovementGunArmor, sim_world);
         assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
         assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
@@ -210,7 +212,8 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut ByteText::new()), sim_world);
+        let order = ImprovementOrder { unit_type: ClassId::new(1), kind: kImprovementArrowArmor };
+        Economy { p, e: &mut e }.can_improve(order, Some(&mut ByteText::new()), sim_world);
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);
@@ -284,7 +287,7 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let node = world.tech_mut().new_node(true);
     let data = world.tech_mut().new_data();
     world.tech_mut().fields_mut(node).data = Some(data);
-    world.tech_mut().data_mut(data).unwrap().fields.id = 37;
+    world.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(37);
     assert_eq!(
         crate::units::player::AffordQuote { node: None, unit_class: 8, count: 1 }.read(&world, Some(handle)),
         (-1, false)
@@ -295,7 +298,7 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let pending = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
-    world.tech_mut().data_mut(data).unwrap().fields.id = 58;
+    world.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(58);
     let paid = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
     assert_eq!(Receipt(Some(None)).read(&world, Some(handle)).technology, Some(-1));

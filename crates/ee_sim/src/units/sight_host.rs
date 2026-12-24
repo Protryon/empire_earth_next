@@ -73,7 +73,7 @@ impl PreparedSight {
                 wonder_bonus,
                 node_kind: player
                     .and_then(|p| p.tech_tree_in(world))
-                    .and_then(|tree| tree.node(class.technology()))
+                    .and_then(|tree| tree.node(class.technology()?))
                     .and_then(|node| node.data()?.kind()),
             },
             publication,

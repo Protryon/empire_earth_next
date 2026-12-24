@@ -293,11 +293,7 @@ pub(crate) fn install_gameplay_seed(
     seed: u32,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let _guard = crate::gamecpp::WorldReadGuard::acquire();
-    {
-        let world = &mut *sim_world;
-        world.install_gameplay_seed(recipient, seed)
-    }
+    sim_world.install_gameplay_seed(recipient, seed)
 }
 
 /// One that comes after shutdown is dropped.

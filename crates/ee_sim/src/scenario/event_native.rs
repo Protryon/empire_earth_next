@@ -1,6 +1,7 @@
 //! Live effects on units, player upgrades, technologies and media.
 //! Unit and technology mutations may re-enter the event engine.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GraphicObjectHandle, PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaLink;
@@ -71,24 +72,24 @@ impl EventEffects for EeScenarioEvGame<'_> {
         );
         self.scene.edit_unit(unit, swap, sim_world);
     }
-    fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World) {
+    fn obsolete(&mut self, target: TreeTarget<TechnologyId>, sim_world: &mut crate::World) {
         target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology, sim_world);
     }
-    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World) {
+    fn prerequisite(&mut self, target: TreeTarget<TechnologyId>, id: TechnologyId, sim_world: &mut crate::World) {
         target.tree.walk_in(self.scene.owner()).require(target.technology, id, sim_world);
     }
     fn replace_queued(
         &mut self,
         player: PlayerHandle,
         class: Option<UnitClassHandle>,
-        technology: i32,
+        technology: Option<TechnologyId>,
         sim_world: &mut crate::World,
     ) {
         crate::units::uu_body::replace_queued_technology(
             &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
             Some(player),
             class,
-            i64::from(technology),
+            technology,
             sim_world,
         );
     }

@@ -5,7 +5,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::ffi::UnitLookup;
 use crate::units::{
     uh_body::OrderAction,
@@ -22,7 +23,7 @@ impl Target<'_> {
             return u32::MAX;
         };
         match &goal.state {
-            crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
+            crate::world::GoalKind::Gather(g) if goal.kind == EEUnitGoalKind::kGoalGather => {
                 crate::units::uh_body::farm_id(self.world, g.handles().0)
             }
             _ => u32::MAX,
@@ -31,7 +32,7 @@ impl Target<'_> {
     pub(super) fn patrol_route(&self) -> Option<crate::ids::PatrolGroupId> {
         let goal = self.unit().and_then(|u| u.complex.goal_state).and_then(|id| self.world.goals().get(id))?;
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            crate::world::GoalKind::Patrol(p) if goal.kind == EEUnitGoalKind::kGoalPatrol => p.group_handle(),
             _ => None,
         }
     }
@@ -59,20 +60,12 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     }
     fn create_building(
         &mut self,
-        kind: i32,
-        player: i32,
+        kind: ClassId,
+        player: PlayerId,
         tile: [i32; 2],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        let slot = u16::try_from(kind).ok()?;
-        crate::units::uck_dispatch::game::create_from_slot(
-            self.0,
-            crate::ids::ClassId::new(slot),
-            tile,
-            player,
-            sim_world,
-        )
-        .flatten()
+        crate::units::uck_dispatch::game::create_from_slot(self.0, kind, tile, player.raw().into(), sim_world).flatten()
     }
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
         super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);

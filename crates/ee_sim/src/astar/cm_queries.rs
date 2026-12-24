@@ -11,6 +11,7 @@ use crate::astar::cm_query;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::manager;
 use crate::astar::objects;
 use crate::game_ids::ResourceType;
@@ -273,11 +274,11 @@ impl EeAStarCmRecord {
         Some(points)
     }
 
-    /// `GetLargestContinent(kind)`.
-    pub fn largest_continent_in(&self, world: &crate::World, kind: i32) -> i32 {
+    /// `GetLargestContinent(category)`, of any category for `None`.
+    pub fn largest_continent_in(&self, world: &crate::World, category: Option<ContinentCategory>) -> i32 {
         let mut q = Query::new(self, cap::Kind::LargestContinent);
-        q.i(kind as i64);
-        let result = cm_query::largest_continent_in(world, self, kind as i8) as i32;
+        q.i(category.map_or(0, |c| c as i64));
+        let result = cm_query::largest_continent_in(world, self, category) as i32;
         q.i(result as i64);
         result
     }
@@ -294,17 +295,21 @@ impl EeAStarCmRecord {
 
     /// The candidate list belongs to the current world. Leave the query
     /// open until the RNG observer has run and the selected identity is read.
-    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<AreaRef>, Query) {
+    pub(super) fn random_area_in(&self, world: &crate::World, kind: AreaType, continent: u16) -> (Vec<AreaRef>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
         (cm_query::matching_areas_in(world, self, kind, continent), q)
     }
 
-    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<AreaHandle>, Query) {
+    pub(super) fn random_continent_in(
+        &self,
+        world: &crate::World,
+        category: ContinentCategory,
+    ) -> (Vec<AreaHandle>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomContinent);
-        q.i(kind as i64);
-        (cm_query::matching_continents_in(world, self, kind as u8), q)
+        q.i(category as i64);
+        (cm_query::matching_continents_in(world, self, Some(category)), q)
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -334,8 +339,8 @@ mod tests {
         let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
         let handle = owner.update(|world| {
             let mut land = Box::<objects::EeAStarContinentObj>::default();
-            land.rec.category = 3;
-            land.base.area.area_type = 7;
+            land.rec.category = Some(ContinentCategory::Cliff);
+            land.base.area.area_type = Some(AreaType::Hill);
             land.base.tiles.set.create(&[TilePoint { x: 2, y: 4 }]);
             let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
             {

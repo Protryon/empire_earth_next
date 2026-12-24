@@ -26,7 +26,6 @@ use crate::gfx::effect_confirm::EeGfxConfirmUnit;
 use crate::gfx::effect_glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_particles::EeGfxEmitterUnit;
 use crate::gfx::effect_smoke::EeGfxSmokeUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EffectBase;
@@ -41,6 +40,7 @@ use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::{GraphicRow, GraphicTable};
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 
 /// A tag point list's kind (`GetTagPoints`' second argument): which of a model's tag point classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

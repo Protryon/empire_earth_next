@@ -244,7 +244,13 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(world.units().get(key).unwrap().unit.hit_points, 0.001f32.to_bits() as i32);
         assert!(world.groups().get(slots.selected.unwrap()).unwrap().units.is_empty());
-        world.player_mut(seat).unwrap().fields.queued.map.insert(5, (0., vec![1]));
+        world
+            .player_mut(seat)
+            .unwrap()
+            .fields
+            .queued
+            .map
+            .insert(crate::ids::ClassId::new(5), (0., vec![crate::game_ids::EEImprovementKind::kImprovementAttack]));
         copy_selection(&mut world, seat).unwrap();
         assert!(world.player(seat).unwrap().fields.queued.map.is_empty());
         assert_eq!(world.units().holders(key), Some(4));

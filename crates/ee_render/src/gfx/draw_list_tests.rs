@@ -15,18 +15,19 @@ fn reads() -> SceneReads {
 }
 
 #[test]
-fn the_getters_follow_the_lists_own_changes() {
+fn the_states_follow_the_lists_own_changes() {
     let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
-    assert!(!l.get_fog());
+    assert!(!l.reads().state.fog_on);
     l.set_fog(true);
     l.set_zbuffer(ZBufferMode::TestAndWrite);
     l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     l.set_ambient(EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
+    let state = &l.reads().state;
     assert_eq!(
-        (l.get_fog(), l.get_zbuffer(), l.get_blending()),
+        (state.fog_on, state.z_buffer, state.blending),
         (true, ZBufferMode::TestAndWrite, (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
     );
-    assert_eq!(l.get_ambient(), EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
+    assert_eq!(state.ambient_color(), [0.5, 0.25, 1.0]);
     assert_eq!(l.items().len(), 4);
 }
 
@@ -35,25 +36,31 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
     let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     l.set_fog(true);
     l.lighting(EeGfxLighting::FogOff);
-    assert!(!l.get_fog());
+    assert!(!l.reads().state.fog_on);
     assert_eq!(l.items().last(), Some(&DrawItem::Note("lighting FogOff".to_owned())));
 }
 
 #[test]
 fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
-    let mut r = reads();
-    r.state.set_fog_range(10.0, 20.0);
-    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, r);
+    let list = |pass_fog| {
+        let mut r = reads();
+        r.state.set_fog_range(10.0, 20.0);
+        r.state.fog_on = pass_fog;
+        DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, r)
+    };
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
-    // no fog: 1, the state left as it is
+    // a pass without fog: 1, the state left as it is
+    let mut l = list(false);
     l.set_fog(true);
-    assert_eq!(l.fog_factor(&at, false), 1.0);
-    assert!(l.get_fog());
-    // fog: half way through the range (the identity camera: the distance is y), the fog off
-    assert_eq!(l.fog_factor(&at, true), 0.5);
-    assert!(!l.get_fog());
-    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 5.0, 0.0), true), 1.0);
-    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 25.0, 0.0), true), 0.0);
+    assert_eq!(l.fog_factor(&at), 1.0);
+    assert!(l.reads().state.fog_on);
+    // with fog: half way through the range (the identity camera: the distance is y), the fog off
+    let mut l = list(true);
+    assert_eq!(l.fog_factor(&at), 0.5);
+    assert!(!l.reads().state.fog_on);
+    // the pass's fog still counts for the next piece
+    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 5.0, 0.0)), 1.0);
+    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 25.0, 0.0)), 0.0);
 }
 
 #[test]
@@ -63,15 +70,14 @@ fn a_replay_logs_what_direct_calls_logged() {
     let mut x = LogRaster { fog: true, fog_value: 0.75, ..LogRaster::default() };
     let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.set_alpha_ref(0.5);
-    let fog = l.get_fog();
     l.set_zbuffer(ZBufferMode::TestOnly);
     l.lighting(EeGfxLighting::White);
-    let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0), fog);
+    let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0));
     l.model_transform(m, &t);
     l.model_scale(m, value);
     l.model_draw(m, 1.0);
     l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
-    l.set_fog(fog);
+    l.set_fog(true);
     // the lines the rasterizer trait logged for the same calls made directly
     assert_eq!(
         l.log_lines(&mut x),
@@ -126,7 +132,7 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
         let (culling, model, count, turned) = system.drawn_in(scene, |l| {
             let model = l.create_model(ModelCounts { polygons: 2, vertices: 4 }, "held", 1);
             l.set_alpha_ref(0.5);
-            (l.get_culling(), model, l.vertex_count(model), (l.camera_yaw(), l.camera_pitch()))
+            (l.reads().state.culling, model, l.vertex_count(model), (l.camera_yaw(), l.camera_pitch()))
         });
         assert_eq!(culling, CullMode::Ccw, "the reads are the pass's states");
         assert_eq!(turned, (0.5, -0.25), "and the frame's camera");
@@ -144,7 +150,8 @@ fn a_draw_takes_the_states_the_list_has_changed() {
     list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
     list.set_zbuffer(ZBufferMode::TestAndWrite);
     list.set_zcompare(CompareFunction::LessEqual);
-    assert_eq!((list.get_culling(), list.get_zcompare()), (CullMode::Cw, CompareFunction::LessEqual));
+    let state = &list.reads().state;
+    assert_eq!((state.culling, state.z_compare), (CullMode::Cw, CompareFunction::LessEqual));
     list.model_draw(EeGfxModel::test_loaded(3), 1.0);
     let Some(DrawItem::Posed(draw)) = list.items().last() else { panic!("{:?}", list.items()) };
     let state = &draw.state;
@@ -233,12 +240,11 @@ fn a_lock_inside_a_held_system_fails_the_test() {
 }
 
 #[test]
-fn the_list_keeps_bars_line_batches_and_texts_for_the_replay() {
+fn the_list_keeps_bars_line_batches_and_labels_for_the_replay() {
     let mut list = DrawList::unread(Resources::Live);
     let color = EeGfxColor::default();
     list.bar(GeRectangle { top: 5.0, ..GeRectangle::default() }, [color; 4]);
     list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
-    list.draw_text(0.0, 0.0, "goal\0tail", color);
     let view = GeRectangle::default();
     let strip = GeRectangle { top: 20.0, ..view };
     list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);
@@ -246,7 +252,6 @@ fn the_list_keeps_bars_line_batches_and_texts_for_the_replay() {
     assert!(matches!(&items[0], DrawItem::Bar { rect, colors } if rect.top == 5.0 && *colors == [color; 4]));
     assert!(matches!(&items[1], DrawItem::ScreenLines { lines, start_u, end_u }
         if lines.len() == 2 && (*start_u, *end_u) == (0.25, 0.75)));
-    assert!(matches!(&items[2], DrawItem::Text { text, .. } if text == "goal\0tail"));
-    assert!(matches!(&items[3], DrawItem::Label { text, view, strip, .. }
+    assert!(matches!(&items[2], DrawItem::Label { text, view, strip, .. }
         if text == b"unit\0tail" && (view.top, strip.top) == (0.0, 20.0)));
 }

@@ -338,7 +338,7 @@ mod live {
         }
         fn goal_moves_together(world: &crate::World, goal: Option<crate::ids::GoalId>) -> bool {
             world.goals().get(goal).is_some_and(|g| {
-                g.kind == GOAL_LOCATION
+                g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
         }
@@ -428,9 +428,6 @@ mod live {
             self.world_owner().update_in(sim_world, |world| speaker.queue(world, player, cue))
         }
     }
-
-    /// `kGoalLocation`
-    const GOAL_LOCATION: u8 = 1;
 
     #[cfg(not(test))]
     mod entry_points {
@@ -687,7 +684,7 @@ mod tests {
     #[test]
     fn attack_resolves_the_first_command_id_after_goal_retirement() {
         use crate::units::{
-            gather::{Gather, GOAL_GATHER},
+            gather::Gather,
             group_obj::{command_id, first_unit, OrderEnd},
         };
         let cell = IsolatedOwner::new();
@@ -695,7 +692,7 @@ mod tests {
         let (group, goal, pending) = owner.update(|world| {
             let group = group_obj::new_active_group(world, None);
             world.goals_mut().enable_fixture_orders();
-            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
+            let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
             world.groups_mut().get_mut(group).unwrap().goal = Some(goal);
             let pending = OrderEnd::Clear.retire(world, group, None).unwrap();
@@ -745,7 +742,7 @@ mod tests {
 
     #[test]
     fn finish_releases_detached_goal_before_publishing_the_group() {
-        use crate::units::gather::{Gather, GOAL_GATHER};
+        use crate::units::gather::Gather;
         let cell = IsolatedOwner::new();
         let owner: &dyn GameWorld = &cell;
         let (player, group, goal) = owner.update(|world| {
@@ -756,7 +753,7 @@ mod tests {
             world.set_player(PlayerId::new(1).unwrap(), pl);
             let group = group_obj::new_in(world, GroupKind::Active, player, 0);
             world.goals_mut().enable_fixture_orders();
-            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
+            let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
             world.groups_mut().get_mut(group).unwrap().goal = Some(goal);
             (player, group, goal)
@@ -861,7 +858,7 @@ mod tests {
                 let (id1, u1) = make_unit(101);
                 let (id2, u2) = make_unit(102);
 
-                let goal = w.goals_mut().alloc(1, true, 0);
+                let goal = w.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 0);
                 w.goals_mut().set_kind_state(
                     goal,
                     GoalKind::Location(crate::units::location::EeUnitsLocationGoal {

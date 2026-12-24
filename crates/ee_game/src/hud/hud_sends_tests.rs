@@ -38,20 +38,21 @@ fn shortcut_records_preserve_group_flags_and_unsigned_unit_ids() {
 fn the_screens_sends() {
     use crate::hud::main_game::RallyTimer;
     use crate::hud::main_group::Behavior;
-    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, 2);
+    let player = PlayerId::new(2);
+    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, player);
     assert_eq!((m.kind, ints(&m)), (message::ATTACK_PLAYERS, vec![2, 1]));
-    let m = main_game(MainGameMessage::GameSpeed(1.5), 2);
+    let m = main_game(MainGameMessage::GameSpeed(1.5), player);
     assert_eq!((m.kind, m.values), (message::GAME_SPEED, vec![ActionValue::Float(1.5)]));
-    let m = main_game(MainGameMessage::KillUnits { all: false }, 2);
+    let m = main_game(MainGameMessage::KillUnits { all: false }, player);
     assert_eq!((m.kind, ints(&m)), (message::KILL_UNIT, vec![0]));
     for (timer, number) in [(RallyTimer::Fighter, 1), (RallyTimer::Bomber, 2), (RallyTimer::Atomic, 3)] {
-        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), 2);
+        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), player);
         assert_eq!((m.kind, ints(&m)), (message::INCREMENT_RALLY_TIMER, vec![number]));
     }
     for (behavior, number) in
         [(Behavior::Scout, 0), (Behavior::StandGround, 1), (Behavior::Guard, 2), (Behavior::Aggressive, 5)]
     {
-        let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
+        let m = main_game(MainGameMessage::SetBehavior(behavior), player);
         assert_eq!((m.kind, ints(&m)), (message::SET_UNIT_BEHAVIOR, vec![number]));
     }
     let player = |slot| PlayerId::new(slot).unwrap();

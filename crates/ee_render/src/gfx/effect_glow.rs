@@ -14,6 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
@@ -224,7 +225,6 @@ pub fn glow<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectGlow>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe1a7a: age 0, shown, no spots (the record's)
@@ -251,7 +251,7 @@ pub fn glow<H: Effect2DHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
+        // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.hidden {
@@ -268,16 +268,7 @@ pub fn glow<H: Effect2DHost>(
                     s.draw_position = s.position;
                 }
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe2512: a coloured glow sprite at each visible spot
-        EeGfxEffect3DOp::DrawPass6 => {
-            let list = spots(r).clone();
-            let alpha_ref = if g.has_object { g.alpha_ref } else { 0.0 };
-            for s in list.iter().filter(|s| s.draw_visible) {
-                x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
-            }
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible
@@ -340,6 +331,14 @@ pub fn glow_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectGlow>, f
         Ok(())
     } else {
         f.write_f32(r.own.age)
+    }
+}
+
+/// Each visible light: a glowing sprite.
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let alpha_ref = g.alpha_reference();
+    for s in r.own.spots.iter().flat_map(|s| &s.list).filter(|s| s.draw_visible) {
+        x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
     }
 }
 

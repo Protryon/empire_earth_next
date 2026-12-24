@@ -180,7 +180,6 @@ impl EePhysicsObject {
         });
         if !replacement {
             if Arc::ptr_eq(&self.shared, &sim_world.shared) && Arc::ptr_eq(&self.shared, &self.owner.shared()) {
-                let _guard = gc::WorldReadGuard::acquire();
                 ee_sim::World::retire_clock(sim_world);
             } else {
                 // A detached physics object must not clear another world's pending load.
@@ -550,8 +549,6 @@ impl Physics {
     /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
     pub(crate) fn init(&self, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        // Keep Init's existing frame guard until the rate is committed.
-        let _guard = gc::WorldReadGuard::acquire();
         let start = time() as i32;
         let previous = time() as i32;
         if !p.works() || !p.reset_clock(sim_world, start, previous) {
@@ -605,9 +602,7 @@ fn auto_save() {
 fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: &mut ee_sim::World) {
     loop {
         match check.advance(sim_world) {
-            VictoryEvent::Departed { slot, player } => {
-                gc::world::publish_departure(frame.owner, slot, player, sim_world)
-            }
+            VictoryEvent::Departed { id, player } => gc::world::publish_departure(frame.owner, id, player, sim_world),
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();
                 frame.owner.announce_result(won, name);

@@ -208,7 +208,7 @@ fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
         let nodes: Vec<_> =
             world.tech().node_keys(tree, None).filter_map(|id| Some((id, world.tech().tree_get(tree, id)?))).collect();
         for (id, node) in nodes {
-            world.tech_mut().fields_mut(node).is_allowed = crate::order::search(disabled, &id).is_err();
+            world.tech_mut().fields_mut(node).is_allowed = crate::order::search(disabled, &id.raw()).is_err();
         }
     }
 }
@@ -593,7 +593,7 @@ fn restoring_restrictions_uses_the_installed_tree_even_without_game_records() {
         let tree = store.new_tree();
         let epoch = store.prepare_epoch(tree, 0);
         let node = store.prepare_node(epoch);
-        store.node_data_mut(node).unwrap().fields.id = 1000;
+        store.node_data_mut(node).unwrap().fields.id = crate::ids::TechnologyId::new(1000);
         store.fields_mut(node).is_allowed = true;
         store.index_database_node(epoch, 0, node);
         let mut player = Box::new(crate::world::Player::new());

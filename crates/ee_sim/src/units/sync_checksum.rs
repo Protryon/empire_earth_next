@@ -174,13 +174,9 @@ mod tests {
 
     #[test]
     fn diagnostic_sum_follows_live_links_through_base_units() {
-        use crate::units::{
-            goals::EeUnitsGoalQueue,
-            kinds,
-            location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        };
+        use crate::units::{goals::EeUnitsGoalQueue, kinds, location::EeUnitsLocationGoal};
         let mut world = World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
         world.goals_mut().set_kind_state(
             goal,
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),

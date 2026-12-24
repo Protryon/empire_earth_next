@@ -6,8 +6,10 @@
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
@@ -21,11 +23,6 @@ use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 use crate::world::ui_posts::IconRefresh;
-
-/// `kGoalBuildRepair`
-pub const GOAL_BUILD_REPAIR: u8 = 4;
-/// `kTechNone`
-const TECH_NONE: i32 = 100_000;
 
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
@@ -46,7 +43,7 @@ pub struct Build {
     pub(super) target: Held,
     pub(super) class: Option<UnitClassHandle>,
     pub(super) node: Option<TechNodeId>,
-    pub(super) technology: i32,
+    pub(super) technology: Option<TechnologyId>,
     pub(super) target_type: i32,
     pub(super) scale: i32,
     pub(super) first_tick_amount: i32,
@@ -69,7 +66,7 @@ impl Build {
             target: Held::None,
             class: None,
             node: None,
-            technology: TECH_NONE,
+            technology: None,
             target_type: 0,
             scale: 0,
             first_tick_amount: 0,
@@ -93,11 +90,11 @@ pub(crate) fn active_target_in<'w>(
     worker: &crate::world::UnitView<'_>,
 ) -> Option<crate::world::UnitView<'w>> {
     let goal = world.goals().get(worker.active_goal_id()?)?;
-    let (GOAL_BUILD_REPAIR, GoalKind::Build(build)) = (goal.kind, &goal.state) else { return None };
+    let (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(build)) = (goal.kind, &goal.state) else { return None };
     crate::world::UnitView::from_world_handle(world, build.target()?)
 }
 
-pub fn technology_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> i32 {
+pub fn technology_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Option<TechnologyId> {
     state_in(world, goal).technology
 }
 
@@ -183,7 +180,7 @@ impl BuildIdentity {
         };
         let class_type =
             crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type() as i32);
-        let node = state.node.map_or(0, |id| super::tech_cases::node_info(world, id).0);
+        let node = state.node.map_or(0, |id| super::tech_cases::node_info(world, id).0.raw());
         Self { state, player, target, class_type, node }
     }
 }
@@ -331,7 +328,7 @@ pub trait BuildHost: GoalHost {
     #[cfg(test)]
     fn complete_building(&mut self, worker: UnitHandle, outer: UnitHandle, target_type: i32);
     /// the unit's `PlayEffect`, `SetProductionTime`, `SetWorkTimer`, `FaceTarget`
-    fn play_effect(&mut self, unit: UnitHandle, effect: i32, sim_world: &mut crate::World);
+    fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn finish_production(&mut self, unit: UnitHandle, goal: GoalId) -> bool;
     fn face_target(&mut self, unit: UnitHandle, target: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -403,7 +400,7 @@ trait BuildingLinks {
     fn site_fields(&mut self, target: UnitHandle, basic: bool) -> EeUnitsBuildUnit;
     fn retain_site(&mut self, target: UnitHandle);
     fn saved_site(&mut self, id: u32) -> Option<UnitHandle>;
-    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId>;
+    fn node(&self, player: Option<PlayerHandle>, technology: TechnologyId) -> Option<TechNodeId>;
     fn location(&mut self, complex: UnitHandle) -> [f32; 3];
 }
 
@@ -418,7 +415,7 @@ impl BuildingLinks for crate::World {
     fn saved_site(&mut self, id: u32) -> Option<UnitHandle> {
         super::goal_obj::retain_saved(self, id, super::ffi::UnitLookup::Held)
     }
-    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId> {
+    fn node(&self, player: Option<PlayerHandle>, technology: TechnologyId) -> Option<TechNodeId> {
         super::rust_goal::building_node_in(self, player, technology)
     }
     fn location(&mut self, complex: UnitHandle) -> [f32; 3] {
@@ -431,7 +428,7 @@ impl Build {
         self.class = u.unit_class;
         self.target_type = u.unit_type;
         self.technology = u.table_technology;
-        self.node = links.node(self.player, self.technology);
+        self.node = self.technology.and_then(|id| links.node(self.player, id));
         self.scale = u.tile_size;
         if locate {
             if let Some(complex) = u.complex {
@@ -467,7 +464,7 @@ impl Build {
         if minor <= VERSION_WORKER_COUNT {
             self.worker_counted = false;
         }
-        if target.is_some() && self.technology != TECH_NONE {
+        if target.is_some() && self.technology.is_some() {
             0
         } else {
             3
@@ -667,7 +664,7 @@ fn finish_building(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim
         let target_type = host.build_unit(t, sim_world).unit_type;
         host.complete_building(unit, outer, target_type);
     }
-    host.play_effect(unit, TECH_NONE, sim_world);
+    host.play_effect(unit, None, sim_world);
     if !host.finish_production(unit, goal) {
         return false;
     }
@@ -858,7 +855,8 @@ impl Construction for crate::World {
                 return false;
             };
             let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
-            let technology = technology.map_or(0, |c| self.technology_of(self.player_by_handle(player), c));
+            let technology = technology
+                .map_or(Some(TechnologyId::of_epoch(0)), |c| self.technology_of(self.player_by_handle(player), c));
             super::player_kind::can_produce_in(
                 self,
                 player,
@@ -1073,15 +1071,33 @@ pub enum BuildStep {
 
 pub enum BuildAction {
     Price(RefundPrice),
-    Gate { complex: UnitHandle, part: Option<UnitHandle> },
+    Gate {
+        complex: UnitHandle,
+        part: Option<UnitHandle>,
+    },
     Resources,
     Wait,
     Clear(UnitHandle),
-    Begin { target: Option<UnitHandle>, complex: Option<UnitHandle>, node: Option<TechNodeId>, effect: i32 },
-    Deposit { complex: UnitHandle, schedule: BuildSchedule },
-    Location { outer: Option<UnitHandle>, cancel: Option<Option<TechNodeId>>, point: [f32; 3] },
+    Begin {
+        target: Option<UnitHandle>,
+        complex: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        effect: Option<TechnologyId>,
+    },
+    Deposit {
+        complex: UnitHandle,
+        schedule: BuildSchedule,
+    },
+    Location {
+        outer: Option<UnitHandle>,
+        cancel: Option<Option<TechNodeId>>,
+        point: [f32; 3],
+    },
     Gather(UnitHandle),
-    Tend { target: Option<UnitHandle>, deposit: bool },
+    Tend {
+        target: Option<UnitHandle>,
+        deposit: bool,
+    },
     Wall,
     Drop(UnitHandle),
     Help(UnitHandle),
@@ -1236,7 +1252,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world:
                 let site = host.nearest_site(unit, sim_world);
                 if site.is_some() {
                     let player = host.build_unit(site, sim_world).player;
-                    let copy = host.new_goal(GOAL_BUILD_REPAIR, false, sim_world);
+                    let copy = host.new_goal(EEUnitGoalKind::kGoalBuildRepair, false, sim_world);
                     create(copy, player, site, host, sim_world);
                     host.set_goal(unit, copy, 0, 0, sim_world);
                     host.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
@@ -1594,7 +1610,7 @@ impl BuildIdentity {
         sum = sum.wrapping_add(bits(b.center[1]).wrapping_add(player));
         for v in [
             target,
-            b.technology,
+            TechnologyId::to_record(b.technology),
             b.target_type,
             b.scale,
             b.first_tick_amount,
@@ -1621,7 +1637,7 @@ impl BuildIdentity {
         host.append(&format!("{g} Target Unit ID #{}\n", hex8(id)));
         host.append(&format!("{g} Target Class {class_type}\n"));
         host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
-        host.append(&format!("{g} Target Tech Tree ID {}\n", b.technology));
+        host.append(&format!("{g} Target Tech Tree ID {}\n", TechnologyId::to_record(b.technology)));
         host.append(&format!("{g} Target Type {}\n", b.target_type));
         host.append(&format!("{g} Target Scale {}\n", b.scale));
         host.append(&format!("{g} Amount added to First Tick {}\n", b.first_tick_amount));
@@ -1794,7 +1810,7 @@ impl BuildRead {
     ) -> i64 {
         match self {
             Self::Clone => {
-                let copy = host.new_goal(GOAL_BUILD_REPAIR, args.copy(), sim_world);
+                let copy = host.new_goal(EEUnitGoalKind::kGoalBuildRepair, args.copy(), sim_world);
                 create(copy, s.player, s.target.object(), host, sim_world);
                 io.goal = Some(copy);
             }
@@ -1978,8 +1994,8 @@ pub(crate) mod tests {
         fn drop_path(&mut self, u: UnitHandle) {
             self.log.push(format!("drop path {u:x}"));
         }
-        fn new_goal(&mut self, kind: u8, arg: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {kind} {arg}"));
+        fn new_goal(&mut self, kind: EEUnitGoalKind, arg: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {arg}", kind as u8));
             self.fresh_goal()
         }
         fn file_open(&mut self) -> bool {
@@ -2145,8 +2161,8 @@ pub(crate) mod tests {
             }
             unit
         }
-        fn node(&self, _player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId> {
-            (technology != TECH_NONE).then_some(NODE)
+        fn node(&self, _player: Option<PlayerHandle>, _technology: TechnologyId) -> Option<TechNodeId> {
+            Some(NODE)
         }
         fn location(&mut self, complex: UnitHandle) -> [f32; 3] {
             self.host.unit_position(complex, self.arena)
@@ -2205,8 +2221,8 @@ pub(crate) mod tests {
             self.unit(o).built = true;
             self.log.push(format!("complete {w:x} {o:x} {t}"));
         }
-        fn play_effect(&mut self, u: UnitHandle, e: i32, _sim_world: &mut crate::World) {
-            self.log.push(format!("effect {u:x} {e}"));
+        fn play_effect(&mut self, u: UnitHandle, e: Option<TechnologyId>, _sim_world: &mut crate::World) {
+            self.log.push(format!("effect {u:x} {}", TechnologyId::to_record(e)));
         }
         fn finish_production(&mut self, u: UnitHandle, goal: GoalId) -> bool {
             self.log.push(format!("production {u:x} 0"));
@@ -2310,7 +2326,7 @@ pub(crate) mod tests {
             unit_type: 11,
             tile_size: 2,
             category: EEUnitCategory::kUnitCategoryAirplane,
-            table_technology: 500,
+            table_technology: Some(TechnologyId::new(500)),
             hit_points: 100,
             max_hit_points: 400,
             tile_x: 10,
@@ -2364,7 +2380,7 @@ pub(crate) mod tests {
         world.units_mut().get_mut(key).unwrap().rts.player = Some(id);
         let goal = new_order(&mut world);
         assert_eq!(state_in(&world, goal).player, world.player_key(id));
-        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
+        assert_eq!(world.goals().kind(goal), Some(EEUnitGoalKind::kGoalBuildRepair));
     }
 
     #[test]
@@ -2375,7 +2391,7 @@ pub(crate) mod tests {
         let class = crate::ids::ClassId::new(2);
         let mut building = crate::world::UnitClass::new();
         building.fields.unit_type = 2;
-        building.fields.technology = 71;
+        building.fields.technology = Some(TechnologyId::new(71));
         building.fields.tile_size = 4;
         world.unit_classes_mut().insert(class, building);
         let mut site = Box::new(crate::world::Unit::new(false));
@@ -2387,12 +2403,12 @@ pub(crate) mod tests {
         world.unit_ids.register(10, Some(target));
         let goal = GoalSeed::Build { player: None, target: Some(target) }.insert_in(&mut world, false).unwrap();
         let b = state_in(&world, goal);
-        assert_eq!((b.target, b.technology, b.scale), (Held::of(Some(target)), 71, 4));
+        assert_eq!((b.target, b.technology, b.scale), (Held::of(Some(target)), Some(TechnologyId::new(71)), 4));
         assert_eq!(b.location, [3.5, 6.5, 0.]);
         assert_eq!(world.units().holders(key), Some(2));
         assert!(world.unit_ids.unregister(10, Some(target)));
         for minor in [76, 254] {
-            let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
+            let goal = GoalSeed::Bare(EEUnitGoalKind::kGoalBuildRepair).insert_in(&mut world, false).unwrap();
             let saved =
                 Build { target: Held::Saved(10), worker_counted: true, location: [20., 30., 1.], ..Build::empty() };
             world.goals_mut().set_kind_state(goal, GoalKind::Build(saved));
@@ -2417,7 +2433,7 @@ pub(crate) mod tests {
         let (key, target) = world.units_mut().insert(site, true);
         world.units_mut().add_holder(key);
         let mut goal = || {
-            let id = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 1);
+            let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 1);
             let state = Build { worker_counted: true, target: Held::Object(target), ..Build::empty() };
             world.goals_mut().set_kind_state(id, GoalKind::Build(state));
             id
@@ -2454,7 +2470,10 @@ pub(crate) mod tests {
         assert_eq!(b.target, Held::Object(B));
         assert_eq!(b.location, [10.5, 20.5, 0.0]);
         assert_eq!(b.center, [11.5, 21.5, 0.0]);
-        assert_eq!((b.technology, b.target_type, b.scale, b.node, b.repair), (500, 11, 2, Some(NODE), false));
+        assert_eq!(
+            (b.technology, b.target_type, b.scale, b.node, b.repair),
+            (Some(TechnologyId::new(500)), 11, 2, Some(NODE), false)
+        );
         assert_eq!(w.refs[&B], 1);
         // a built building is repaired (never a farm)
         w.unit(B).built = true;
@@ -2596,7 +2615,7 @@ pub(crate) mod tests {
         building.complex.is_built = true;
         building.complex.num_builders = 1;
         world.units_mut().get_mut(target_id).unwrap().unit.complex_unit = Some(id);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
@@ -2690,7 +2709,7 @@ pub(crate) mod tests {
         farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         farm.unit.hit_points = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let state = Build {
             target_type: known::unit::B_FARM,
             target: Held::Object(outer),
@@ -2735,7 +2754,7 @@ pub(crate) mod tests {
         let (id, outer) = world.units_mut().insert(mine, false);
         world.units_mut().get_mut(part_key).unwrap().unit.complex_unit = Some(id);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let mut state = Build { target: Held::Object(target), worker_counted: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         assert!(ReadySite::read(GoalRecord::in_world(&world, goal), worker).is_none());
@@ -2769,10 +2788,10 @@ pub(crate) mod tests {
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.unit_id = 62;
         let (key, outer) = world.units_mut().insert(building, true);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let state = Build { target: Held::Object(outer), ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
-        let expected = i64::from(TECH_NONE + 62);
+        let expected = i64::from(TechnologyId::to_record(None) + 62);
         let (_, _, prepared) =
             crate::units::goal_obj::GoalRecord::in_world(&world, goal).prepare(Some(goal), GoalAction::Checksum);
         world.units_mut().get_mut(key).unwrap().rts.unit_id = 22;

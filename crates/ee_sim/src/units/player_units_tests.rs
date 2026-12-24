@@ -1,7 +1,10 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
-use crate::units::player::Node;
+use crate::units::player::{ImprovementOrder, Node};
 use crate::units::player_stats::EeUnitsPlayerStats;
+use ee_data::known;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
 /// classes that are heroes, the state bits, and every call but the reads.
@@ -141,8 +144,8 @@ impl PlayerHost for World {
     fn container_category(&mut self, u: UnitHandle) -> Option<EEUnitCategory> {
         (u.raw() == 99).then_some(EEUnitCategory::kUnitCategoryFortress)
     }
-    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
-        self.nodes.iter().position(|n| n.0 == tech).and_then(|p| TechNodeId::tagged(p as u64 + 1))
+    fn node(&mut self, tech: TechnologyId) -> Option<TechNodeId> {
+        self.nodes.iter().position(|n| n.0 == tech.raw()).and_then(|p| TechNodeId::tagged(p as u64 + 1))
     }
     fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
         let n = self.nodes[TechNodeId::tag(node) as usize - 1];
@@ -151,23 +154,23 @@ impl PlayerHost for World {
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
         self.citizens.contains(&unit_type)
     }
-    fn obsolete(&mut self, _: i64) -> bool {
+    fn obsolete(&mut self, _: TechnologyId) -> bool {
         self.obsolete
     }
     fn civ_power(&mut self, _: i32) -> bool {
         false
     }
-    fn allow(&mut self, tech: i64, on: bool) {
-        self.log.push(format!("allow {tech} {on}"));
+    fn allow(&mut self, tech: TechnologyId, on: bool) {
+        self.log.push(format!("allow {} {on}", tech.raw()));
     }
     fn unit_technology(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle) {
         let u = self.unit_info(unit);
-        let tech = u.technology;
+        let tech = TechnologyId::to_record(u.technology);
         self.log.push(format!("available {tech} true"));
         if u.complex.is_some() && u.built && self.players > 0 {
             self.log.push(format!("research {tech}"));
         }
-        if self.node(tech).is_some() {
+        if u.technology.and_then(|tech| self.node(tech)).is_some() {
             self.log.push(format!("available {tech} false"));
         }
     }
@@ -196,7 +199,7 @@ impl PlayerHost for World {
     fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
         Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
     }
-    fn upgrade_values(&mut self, _: i32) -> Option<[i32; 4]> {
+    fn upgrade_values(&mut self, _: ClassId) -> Option<[i32; 4]> {
         self.upgrade
     }
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
@@ -204,7 +207,7 @@ impl PlayerHost for World {
     }
     fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
         self.order.first()?;
-        self.node(self.units[u.raw() - 1].technology)
+        self.units[u.raw() - 1].technology.and_then(|tech| self.node(tech))
     }
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state
@@ -224,7 +227,8 @@ impl PlayerHost for World {
     fn upgrade_hit_points(&mut self, i: usize, value: f32) {
         self.log.push(format!("hp {i} {value}"));
     }
-    fn change_level(&mut self, kind: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
+    fn change_level(&mut self, order: ImprovementOrder, delta: i32) -> Option<(i32, i32)> {
+        let [kind, improvement] = order.words();
         let [base, flight, power, hp] = self.upgrade?;
         let capacity = (improvement == 8).then_some(if base > 0 { flight } else { power });
         self.log.push(format!("level {kind} {improvement} {delta}"));
@@ -235,7 +239,7 @@ impl PlayerHost for World {
                 Capacity::Flight(_) => ("flight", self.values.0),
                 Capacity::Power(_) => ("power", self.values.1),
             };
-            for (_, u) in self.improved_units(kind as u32) {
+            for (_, u) in self.improved_units(order.unit_type) {
                 if let Some(complex) = u.complex {
                     self.log.push(format!("{key} {complex} {}", target.scale(value, old)));
                 }
@@ -298,7 +302,7 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
     let mut capitol = complex(1, unit(TYPE_CAPITOL));
     capitol.population = 0;
-    capitol.technology = 500;
+    capitol.technology = Some(TechnologyId::new(500));
     capitol.land_building = true;
     capitol.built = true;
     let mut king = complex(2, unit(0x40));
@@ -486,7 +490,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
         ..Default::default()
     };
     let mut wonder = complex(1, unit(0x70));
-    wonder.technology = 900;
+    wonder.technology = Some(TechnologyId::new(900));
     wonder.land_building = true;
     wonder.vital = true;
     w.units = vec![wonder];
@@ -660,26 +664,33 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
+    let order = |kind| ImprovementOrder { unit_type: ClassId::new(0x90), kind };
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementHitPoints), false, sim_world)
+    });
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), true, sim_world)
+    });
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), false, sim_world)
+    });
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false, sim_world);
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false, sim_world);
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementRange), false, sim_world);
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementGunArmor), false, sim_world);
     });
     assert_eq!(
         w.log,
@@ -688,7 +699,9 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
+    r.run(&mut w, |p| {
+        p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementHitPoints), false, sim_world)
+    });
     assert!(w.log.is_empty());
 }
 
@@ -1180,7 +1193,7 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     let epoch = store.new_node(true);
     let data = store.new_data();
     let fields = &mut store.data_mut(data).unwrap().fields;
-    fields.id = 0;
+    fields.id = TechnologyId::new(0);
     fields.unit_class = 5;
     store.fields_mut(epoch).data = Some(data);
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
@@ -1190,7 +1203,7 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     u.unit.complex_unit = Some(unit);
     u.unit.unit_class = Some(id);
     u.unit.hit_points = 1;
-    u.complex.current_research = 0;
+    u.complex.current_research = Some(TechnologyId::new(0));
     u.complex.build_queue.push(Default::default());
     let mut p = Box::new(crate::world::Player::new());
     p.objects.first_unit = Some(handle);
@@ -1288,9 +1301,9 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
     player.objects.first_unit = Some(a.1);
     player.objects.last_unit = Some(b.1);
     let handle = world.register_unplaced_player(player);
-    Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(7), 12);
-    Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(7), 40);
-    Capacity::Power(0).rescale(&mut world, handle, ImprovedUnits(7), 0);
+    Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 12);
+    Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 40);
+    Capacity::Power(0).rescale(&mut world, handle, ImprovedUnits(ClassId::new(7)), 0);
     assert_eq!(
         [a, b, c].map(|(id, _)| {
             let record = &world.units().get(id).unwrap().complex;
@@ -1309,19 +1322,20 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
     let tree = store.create_player_tree();
     store.grow_epochs(tree, 1);
     let epoch = store.tree_fields(tree).epochs()[0];
-    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i64;
-    let [_, capitol, settlement, center] = [citizen, TECH_CAPITOL, TECH_SETTLEMENT, TECH_TOWN_CENTER].map(|id| {
-        let node = store.new_node(id == TECH_SETTLEMENT);
-        let data = store.new_data();
-        let record = store.data_mut(data).unwrap();
-        record.fields.id = id as i32;
-        if id == citizen {
-            record.classes.classes.push(TYPE_CAPITOL);
-        }
-        store.fields_mut(node).data = Some(data);
-        store.index_database_node(epoch, 0, node);
-        node
-    });
+    let citizen = known::tech::CITIZEN;
+    let [_, capitol, settlement, center] =
+        [citizen, known::tech::B_CAPITOL, known::tech::B_SETTLEMENT, known::tech::B_TOWN_CENTER].map(|id| {
+            let node = store.new_node(id == known::tech::B_SETTLEMENT);
+            let data = store.new_data();
+            let record = store.data_mut(data).unwrap();
+            record.fields.id = id;
+            if id == citizen {
+                record.classes.classes.push(TYPE_CAPITOL);
+            }
+            store.fields_mut(node).data = Some(data);
+            store.index_database_node(epoch, 0, node);
+            node
+        });
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.technologies = Some(tree);
     let player = world.register_unplaced_player(pl);

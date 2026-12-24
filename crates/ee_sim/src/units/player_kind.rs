@@ -10,6 +10,7 @@
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::kind`).
@@ -222,7 +223,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
 pub fn can_produce(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    tech_cls_cnt: (i32, i32, i32),
+    tech_cls_cnt: (Option<TechnologyId>, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
@@ -241,7 +242,7 @@ pub fn can_produce(
 pub(super) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    order: (i32, i32, i32),
+    order: (Option<TechnologyId>, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,

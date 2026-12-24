@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -10,7 +11,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
@@ -37,25 +38,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        self.calls.push("texture 0".into());
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, index: u32) -> EeGfxModel {
-        self.calls.push(format!("model {index}"));
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -92,9 +82,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("tile {x} {y}"));
         self.space.contains(&(x, y))
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -119,8 +106,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster::default();
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster::default();
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 #[test]
@@ -168,7 +161,7 @@ fn the_explosion_flashes_rises_and_ends_risen() {
         ),
         (0.25, 0.125, (1.0 - 0.125 * 0.125) * 0.5, 0.0)
     );
-    assert_eq!(h.calls, ["queue 4"]);
+    assert_eq!(h.calls, ["queue Water"]);
     // the flash stops at 1; past a full rise: 7
     own_mut!(r, Blast).blast.flash = 0.9;
     own_mut!(r, Blast).blast.rise = 0.9;
@@ -182,7 +175,6 @@ fn the_explosion_flashes_rises_and_ends_risen() {
 
 #[test]
 fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
-    let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
     r.base.transformation.m[0][3] = 1.0;
     r.base.transformation.m[1][3] = 2.0;
@@ -191,13 +183,9 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
     own_mut!(r, Blast).blast.draw_scroll = 0.2;
     own_mut!(r, Blast).blast.draw_flash = 0.5;
     let mut x = LogRaster { fog: true, fog_value: 0.8, ..Default::default() };
-    let result = {
-        x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| {
-            effect3d(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, l)
-        })
-    };
-    assert_eq!(result, Ok(()));
-    assert_eq!(h.calls, ["model 11", "model 9", "texture 9", "texture 0"]);
+    let pictures = TestPictures::default();
+    drawn_effect(&mut x, &r, &facts(), &pictures);
+    assert_eq!(pictures.take_asked(), ["model 11", "model 9", "texture 9", "texture 0"]);
     let opacity = 1.0f32 - 0.25;
     let lift = (1.0f32 - 0.25) * 8.0 * 0.5;
     let light = (1.0f32 - 0.25) * 0.8;
@@ -219,13 +207,14 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         "scroll -0.2".into(),
         "draw 1".into(),
         "draw 1".into(),
+        "alpharef 0.5".into(),
+        "zbuffer 2".into(),
+        "blend 1 1".into(),
+        "shading 0".into(),
         "lighting White".into(),
         "fogfactor 1 2 3 1".into(),
         format!("ambient {light} {light} {light}"),
-        "blend 1 1".into(),
-        "shading 0".into(),
         "depth 0 0".into(),
-        "zbuffer 2".into(),
         "zcompare 1".into(),
         "color 1 1 1".into(),
         "material opacity 1".into(),
@@ -233,10 +222,6 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         "scale 2".into(),
         "texture".into(),
         "draw 1".into(),
-        "fog 1".into(),
-        "depth 0 1".into(),
-        "zbuffer 3".into(),
-        "zcompare 2".into(),
     ]
     .into();
     assert_eq!(x.calls, want);
@@ -270,19 +255,18 @@ fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     // corners at distance 1: (-1, 1) (1, 1) (1, -1) (-1, -1) around (10.25, 20.5)
-    assert_eq!(h.calls, ["tile 9 21", "tile 11 21", "tile 11 19", "tile 9 19", "queue 4"]);
+    assert_eq!(h.calls, ["tile 9 21", "tile 11 21", "tile 11 19", "tile 9 19", "queue Water"]);
     assert_eq!(
         (own!(r, Blast).blast.draw_phase, own!(r, Blast).blast.heights, own!(r, Blast).blast.hidden),
         (0.5, [0.7, 0.0, 0.7, 0.7], false)
     );
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(result, Ok(()));
+    let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(x.calls, ["quad 10.25 20.5 4.5 color 1 1 1 yaw 0 size 2 heights [0.7, 0.0, 0.7, 0.7] 0.9 0.5"]);
     // a cloaked enemy's: nothing drawn
     h.hidden = true;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!((result, x.calls.len()), (Ok(()), 0));
+    let x = draw(&r, &facts(), &TestPictures::default());
+    assert_eq!(x.calls.len(), 0);
 }
 
 #[test]

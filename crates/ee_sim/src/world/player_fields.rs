@@ -4,7 +4,8 @@
 //! loads, saves and bodies over them are ee_sim::units' (rts_player_save.rs, player_save.rs, player.rs,
 //! player_units.rs).
 
-use crate::ids::PlayerHandle;
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, PlayerHandle};
 use std::collections::BTreeMap;
 
 /// The directed enemy flag and bilateral alliance are separate. A player
@@ -99,12 +100,12 @@ pub struct EeUnitsPlayerSaved {
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsQueued {
-    pub map: BTreeMap<u32, (f32, Vec<u32>)>,
+    pub map: BTreeMap<ClassId, (f32, Vec<EEImprovementKind>)>,
 }
 
 impl EeUnitsQueued {
     /// `operator[]`: the entry, made (0, empty) if absent.
-    pub fn entry(&mut self, key: u32) -> &mut (f32, Vec<u32>) {
+    pub fn entry(&mut self, key: ClassId) -> &mut (f32, Vec<EEImprovementKind>) {
         self.map.entry(key).or_insert((0.0, Vec::new()))
     }
 }
@@ -113,7 +114,7 @@ impl EeUnitsQueued {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsPlayerFields {
     /// `kNoUnitClass` (0xffffffff): none; a unit class table index
-    pub hack_unit_class: u32,
+    pub hack_unit_class: Option<ClassId>,
     pub conversion_factor: f32,
     /// the tribute fee (0.4)
     pub tribute_fee: f32,
@@ -152,7 +153,7 @@ impl Default for EeUnitsPlayerFields {
     /// zeros and empty queue/wonders (`Reset` sets the C++ values)
     fn default() -> Self {
         EeUnitsPlayerFields {
-            hack_unit_class: 0,
+            hack_unit_class: Some(ClassId::new(0)),
             conversion_factor: 0.0,
             tribute_fee: 0.0,
             tribute_held: [0; 5],

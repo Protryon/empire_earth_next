@@ -1,5 +1,6 @@
 //! Typed complex-unit services and shared reads for goals, classes and combat.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::atc;
@@ -181,8 +182,13 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(self, unit, action, sim_world);
     }
-    fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) {
-        crate::units::cu_misc::play_effect(self, unit, technology as i32 as i64, sim_world);
+    fn play_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: Option<TechnologyId>,
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::cu_misc::play_effect(self, unit, technology, sim_world);
     }
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         crate::units::cu_life::clear_goals(self, unit, 0, sim_world);

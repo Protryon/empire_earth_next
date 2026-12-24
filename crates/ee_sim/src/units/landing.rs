@@ -7,6 +7,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::UnitClassHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
@@ -183,8 +184,7 @@ pub(super) enum Altitude {
 impl Altitude {
     pub(super) fn apply(self, world: &crate::World, class: Option<UnitClassHandle>, target: &mut [f32; 3]) {
         if let Self::Explore(goal) = self {
-            let kind = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
-            if super::goal_obj::goal_kind_at_in(world, goal) != kind {
+            if super::goal_obj::goal_kind_at_in(world, goal) != Some(EEUnitGoalKind::kGoalExplore) {
                 return;
             }
         }

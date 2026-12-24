@@ -15,8 +15,9 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
-use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
+use ee_sim::ids::{MapHandle, PlayerHandle, TechnologyId, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
@@ -627,7 +628,7 @@ fn gather_ghosts(
                     let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
                     for g in 0..goals {
                         let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
-                        let attack = super::goal_cast(owner, goal, 2, sim_world);
+                        let attack = super::goal_cast(owner, goal, EEUnitGoalKind::kGoalAttackUnit, sim_world);
                         if attack.is_some() {
                             add_held_ghost(
                                 ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
@@ -658,7 +659,7 @@ fn gather_ghosts(
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<TechnologyId>) {
     let tree = crate::tech_tree::objects::player_tree(pl, sim_world);
     let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
     (tree, ids)
@@ -672,9 +673,9 @@ fn save_tech_allowed(file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Resu
     file.write_u32(players)?;
     for p in 0..players {
         let (tree, ids) = tree_ids(roster.at(p as i64), sim_world);
-        let mut off: Vec<i32> = Vec::new();
+        let mut off: Vec<TechnologyId> = Vec::new();
         for &id in &ids {
-            let node = crate::tech_tree::objects::get(tree, id as i32, sim_world);
+            let node = crate::tech_tree::objects::get(tree, id, sim_world);
             if node.is_some_and(|n| !crate::tech_tree::objects::allowed(n, sim_world)) {
                 off.push(id);
             }
@@ -682,7 +683,7 @@ fn save_tech_allowed(file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Resu
         off.sort();
         file.write_u32(off.len() as u32)?;
         for id in off {
-            file.write_i32(id)?;
+            file.write_i32(id.raw())?;
         }
     }
     Ok(())

@@ -9,6 +9,7 @@ pub use changes::PlayerChange;
 #[cfg(test)]
 mod tests;
 
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerId, TechNodeId, TechTreeId, UnitHandle, UnitHandleKey};
 use crate::tech::traits::ReplacedUnit;
 use crate::units::save_prim::SaveIo;
@@ -392,7 +393,11 @@ impl World {
     }
 
     /// The node of a player's technology; none for an epoch.
-    pub fn technology_node(&self, player: impl crate::ids::PlayerKey, id: i32) -> Option<(TechTreeId, TechNodeId)> {
+    pub fn technology_node(
+        &self,
+        player: impl crate::ids::PlayerKey,
+        id: TechnologyId,
+    ) -> Option<(TechTreeId, TechNodeId)> {
         let tree = crate::tech::nodes::active_tree(self, player)?;
         let node = self.tech().tree_get(tree, id).filter(|_| !self.tech().is_epoch_id(id))?;
         (self.tech().node_data(node)?.fields.id == id).then_some((tree, node))

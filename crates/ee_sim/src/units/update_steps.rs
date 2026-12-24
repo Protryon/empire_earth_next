@@ -4,6 +4,7 @@ use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -175,9 +176,9 @@ impl TickData for LiveTick<'_> {
             crate::units::script::command_kind(self.world, u.complex.command)
         })
     }
-    fn goal_kind(&self) -> i32 {
+    fn goal_kind(&self) -> Option<EEUnitGoalKind> {
         let goals = self.world.goals();
-        self.unit().map_or(0, |u| u.complex.goal_state.map_or(-1, |id| i32::from(goals.kind_id(id).0)))
+        goals.kind(self.unit()?.complex.goal_state)
     }
     fn unit_type(&self) -> u32 {
         self.unit_class().map_or(0, |c| c.fields.unit_type)

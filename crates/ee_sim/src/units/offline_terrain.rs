@@ -252,7 +252,7 @@ fn path_owner(
                 && if a.land_mass == b.land_mass {
                     other.base.tiles.set.size() == 1
                 } else {
-                    a.kind == crate::astar::area_goals::KIND_LAND
+                    a.kind == Some(crate::astar::kinds::TileKind::Land)
                         && [a.land_mass, b.land_mass]
                             .into_iter()
                             .all(|mass| (1..terrain.next_land_mass).contains(&i32::from(mass)))
@@ -389,7 +389,6 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
         if usize::from(sub.id) != id
             || sub.sector.is_none()
             || parents[id] != sub.sector
-            || !(0..17).contains(&sub.kind)
             || map.tile(i64::from(sub.location.x), i64::from(sub.location.y)).is_none()
             || sub.lists.neighbors.iter().any(|&h| !known(h))
             || sub.lists.links.windows(2).any(|w| w[0].id > w[1].id)

@@ -53,18 +53,16 @@ pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
     }
 }
 
-/// The tick lock, the World and the temporary ping pause share the protocol's
+/// The tick lock and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
     Tick { _guard: Option<ee_net::net::server::TickGuard> },
-    World,
     Ping(net::Net),
 }
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         match self {
-            Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.set_ping(true),
             Self::Tick { .. } => {}
         }
@@ -89,10 +87,6 @@ impl SessHost for session_objs::Frame {
         match lock {
             Lock::CommunicationsTick => {
                 SessionGuard::Tick { _guard: n(self).server.and_then(|server| server.lock_send_communications_tick()) }
-            }
-            Lock::WriteWorld => {
-                super::world_write_lock(true);
-                SessionGuard::World
             }
             Lock::Ping => {
                 let transport = n(self);
@@ -189,7 +183,6 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
     }
     fn record_name(&self, message: &NetMessage) -> Vec<u8> {
@@ -233,7 +226,7 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: PlayerId, send_to: Option<NetSlot>) {
         let address = match send_to {
-            Some(NetSlot::Host) => sd::local_address(),
+            Some(NetSlot::Host) => self.owner().map(sd::local_address).unwrap_or_default(),
             Some(client) => sd::client_address(self.comms, client).unwrap_or_default(),
             None => Vec::new(),
         };
@@ -319,7 +312,6 @@ impl SessHost for session_objs::Frame {
         super::world::player_by_slot(Some(slot), sim_world)
     }
     fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         crate::gamecpp::records::player_is_human(player, sim_world)
     }
     fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> Option<NetSlot> {
@@ -332,22 +324,18 @@ impl SessHost for session_objs::Frame {
         super::records::player_rts(player, sim_world).player_id
     }
     fn set_slot(&mut self, player: PlayerHandle, slot: Option<NetSlot>, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(player, |p| p.rts.slot = NetSlot::to_wire(slot), sim_world);
     }
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(player, |p| p.fields.behind_firewall = behind, sim_world);
     }
     fn set_player_name(&mut self, player: PlayerHandle, m: &NetMessage, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
         // with the world after a network game)
         let bytes = super::mrecord::string(m);
         super::records::with_player_mut(player, |p| p.names.human_name.assign_bytes(bytes), sim_world);
     }
     fn reconnect(&mut self, player: PlayerId, slot: NetSlot, sim_world: &mut ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         if player.index() >= sim_world.rts_record.num_players as usize {
             return false;
         }
@@ -355,14 +343,13 @@ impl SessHost for session_objs::Frame {
         super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
     fn remove_player(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
-        let index = u32::from(player.raw());
         use ee_sim::units::player_diplomacy::Departure;
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         // Unregistering a peer can retire this transport before we get here.
         let Some(_session) = self.message_world(&owner.shared()) else { return };
-        if Departure::disconnect_in(sim_world, index) {
-            super::world::mark_options_out(index, sim_world);
+        if Departure::disconnect_in(sim_world, player) {
+            super::world::mark_options_out(player, sim_world);
         }
     }
     fn execute_selection(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {

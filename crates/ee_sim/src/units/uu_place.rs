@@ -5,9 +5,11 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
     StandingCheck, UuClassView, UuView,
@@ -17,9 +19,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_sin};
 
-const CONTINENT_WATER: u8 = 2;
-const CONTINENT_SPACE: u8 = 4;
-const GOAL_ATTACK_UNIT: i32 = 2;
 const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const FAMILY_FISH: u32 = 0x12;
@@ -97,8 +96,8 @@ pub(super) fn check_site(
             }
         } else if !skip_player_checks && player.is_some() {
             if let Some((from, category)) = h.selected_region(player) {
-                if (category != CONTINENT_WATER && !cls.terrain(TerrainType::DEEP_WATER))
-                    || (category != CONTINENT_SPACE && !cls.terrain(TerrainType::SPACE))
+                if (category != Some(ContinentCategory::Water) && !cls.terrain(TerrainType::DEEP_WATER))
+                    || (category != Some(ContinentCategory::Space) && !cls.terrain(TerrainType::SPACE))
                 {
                     let flags = h.citizen_flags(player);
                     let to = h.build_region(continent);
@@ -203,7 +202,7 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, 
             if i <= 4 || skipped > 3 || !super::waypoints::straight_through(path, i as usize) {
                 break 'test true;
             }
-            if h.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - h.range(unit) > i as f32 {
+            if h.goal(unit) == Some(Some(EEUnitGoalKind::kGoalAttackUnit)) && count as f32 - h.range(unit) > i as f32 {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);

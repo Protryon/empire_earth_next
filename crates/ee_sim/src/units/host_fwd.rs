@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -106,11 +106,11 @@ pub(super) fn pay_class(
         player,
         |edit| {
             let world = &mut *edit.world;
-            let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.technology);
+            let technology = super::rec::ClassRef::Handle(class).resolve(world).and_then(|c| c.fields.technology);
             let node = world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.technologies)
-                .and_then(|tree| world.tech().tree_get(tree, technology));
+                .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
                 crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
             }
@@ -336,7 +336,7 @@ pub(super) struct PlacementUpgrade {
 }
 
 pub(super) enum Placement {
-    Origin(i32, [f32; 2]),
+    Origin(ClassId, [f32; 2]),
     Finish(crate::units::uh_body::Creation),
 }
 
@@ -356,7 +356,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: P
         }
     };
     let player = super::rec::order_player(world, player.index());
-    let class = world.unit_classes().at(unit_type as usize);
+    let class = world.unit_classes().at(unit_type.index());
     let slot = class.map_or(0, |k| k.fields.unit_type as usize);
     let upgrade = player
         .as_ref()

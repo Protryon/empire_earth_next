@@ -6,6 +6,7 @@ use crate::combat::EeCombatElevationIn;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -72,12 +73,6 @@ impl ScenarioUnitCatalog {
         entries
     }
 }
-
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-#[cfg(test)]
-const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
-const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
-const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 
 /// Geometry read alongside the owning session's combat rules and elevation constants.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -232,16 +227,19 @@ pub(super) fn explore_altitude<H: UcHost + ?Sized>(
     target: &mut [f32; 3],
     sim_world: &mut crate::World,
 ) {
-    if h.goal_type(goal, sim_world) == GOAL_EXPLORE {
+    if h.goal_type(goal, sim_world) == Some(EEUnitGoalKind::kGoalExplore) {
         target[2] = h.class_profile(class, sim_world).cruise;
     }
 }
 
-pub(super) fn flight_origin(world: &crate::World, unit: Option<UnitHandle>) -> ([f32; 3], Option<GoalId>, u8) {
+pub(super) fn flight_origin(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+) -> ([f32; 3], Option<GoalId>, Option<EEUnitGoalKind>) {
     let Some(u) = super::rec::unit_in(world, unit) else { return Default::default() };
     let m = &u.physical_model.location.m;
     let goal = super::goal_obj::GoalLink::read(world, u.complex.goal_state);
-    ([m[0][3], m[1][3], m[2][3]], goal.id, goal.record.map_or(0, |g| g.kind))
+    ([m[0][3], m[1][3], m[2][3]], goal.id, goal.record.map(|g| g.kind))
 }
 
 #[derive(Clone, Copy)]
@@ -265,13 +263,13 @@ impl Helicopter {
         let (origin, goal, kind) = flight_origin(world, unit);
         let order = super::goal_obj::GoalRecord::in_world(world, goal);
         let approach = match (self, kind) {
-            (Self::Gunship | Self::Priest, GOAL_ATTACK_UNIT) => Approach::Aim,
-            (Self::Priest, GOAL_HEAL_UNIT) => {
+            (Self::Gunship | Self::Priest, Some(EEUnitGoalKind::kGoalAttackUnit)) => Approach::Aim,
+            (Self::Priest, Some(EEUnitGoalKind::kGoalHealUnit)) => {
                 Approach::Heal(crate::combat::goal_heal::current_location(order, [0; 3]).map(f32::from_bits))
             }
             _ => Approach::Destination {
                 call: order.prepare(goal, GoalAction::Destination).2,
-                cast: matches!(self, Self::Priest) && kind == GOAL_CAST_CALAMITY,
+                cast: matches!(self, Self::Priest) && kind == Some(EEUnitGoalKind::kGoalCastCalamity),
             },
         };
         (origin, goal, approach)
@@ -329,13 +327,13 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(
         let goal = h.current_goal(unit, sim_world);
         let kind = h.goal_type(goal, sim_world);
         let mut target = [0.; 3];
-        if kind == GOAL_ATTACK_UNIT {
+        if kind == Some(EEUnitGoalKind::kGoalAttackUnit) {
             let enemy = h.drop_point(unit);
             target = h.aim_point(unit, enemy);
-        } else if kind == GOAL_CAST_CALAMITY {
+        } else if kind == Some(EEUnitGoalKind::kGoalCastCalamity) {
             target = h.goal_destination(goal, unit);
             h.priest_destination(unit, &mut target);
-        } else if kind == GOAL_HEAL_UNIT {
+        } else if kind == Some(EEUnitGoalKind::kGoalHealUnit) {
             h.read_goal_location(goal, &mut target, sim_world);
         } else {
             target = h.goal_destination(goal, unit);
@@ -366,8 +364,7 @@ pub(super) struct ResourceOrigin {
 impl ResourceOrigin {
     pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let goal = super::goal_obj::GoalLink::read(world, record.complex.goal_state);
-        let storage =
-            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
+        let storage = if goal.is_kind(EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
             category: class.map(|c| c.fields.category),
@@ -810,8 +807,8 @@ pub mod game {
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
                 let usable = continent.is_some()
                     && tile.is_some_and(|tile| {
-                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
-                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).flatten()
+                            == Some(crate::astar::kinds::ContinentCategory::Land)
                             && tile.terrain_type() != TerrainType::CLIFF
                     });
                 (continent, usable)

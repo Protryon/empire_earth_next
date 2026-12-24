@@ -12,6 +12,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
+use crate::ids::TechnologyId;
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::generated::rules_gen::*;
@@ -193,7 +194,7 @@ impl UpgradeChange {
 
 pub enum PlayerChange {
     MiningLimit(i32),
-    Technology { technology: i32, allow: bool },
+    Technology { technology: TechnologyId, allow: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -225,8 +226,14 @@ pub trait CivHost {
     fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32>;
     fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World);
     fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
-    fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World);
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World);
+    fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World);
+    fn research_if(
+        &mut self,
+        player: i32,
+        prerequisite: TechnologyId,
+        tech: TechnologyId,
+        sim_world: &mut crate::World,
+    );
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World);
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
 }
@@ -516,14 +523,14 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
 fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world: &mut crate::World) {
-    h.research(player, i64::from(power.technology), sim_world);
+    h.research(player, TechnologyId::new(power.technology), sim_world);
     let Some(rule) = &power.rule else {
         return;
     };
     for e in &rule.effects {
         match e.action {
             K_POWER_RESEARCH_IF_RESEARCHED => {
-                h.research_if(player, e.if_tech, e.tech, sim_world);
+                h.research_if(player, TechnologyId::new(e.if_tech), TechnologyId::new(e.tech), sim_world);
             }
             // Every sample is loaded with the sound table, and the preloader reads a
             // bought power's effect (`graphics_needed`).
@@ -538,10 +545,18 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world
                 h.camouflage(player, sim_world);
             }
             K_POWER_DISALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: false }, sim_world);
+                h.change_player(
+                    player,
+                    PlayerChange::Technology { technology: TechnologyId::new(e.tech), allow: false },
+                    sim_world,
+                );
             }
             K_POWER_ALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: true }, sim_world);
+                h.change_player(
+                    player,
+                    PlayerChange::Technology { technology: TechnologyId::new(e.tech), allow: true },
+                    sim_world,
+                );
             }
             _ => {}
         }

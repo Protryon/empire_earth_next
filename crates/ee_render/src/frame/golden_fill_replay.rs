@@ -7,6 +7,7 @@
 #![allow(clippy::too_many_lines)]
 
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -464,12 +465,13 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.open_fraction = c.open;
             u.complex.animation_fraction = c.fraction;
             u.complex.power = c.power;
-            u.complex.current_research = c.research;
+            u.complex.current_research = TechnologyId::from_record(c.research);
             u.complex.production_time = c.production;
             u.complex.next_frame = c.next_frame;
             u.complex.animation = c.animation;
             if c.goal >= 0 {
-                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
+                let kind = ee_sim::unit_ids::EEUnitGoalKind::from_id(c.goal as u32).expect("a goal kind");
+                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, kind, false, 0);
                 u.complex.active_goal = Some(goal);
             }
             if c.command >= 0 {

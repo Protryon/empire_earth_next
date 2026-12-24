@@ -13,6 +13,11 @@ impl ClassId {
         Self(index)
     }
 
+    /// Reads a record's or a message's number. One that no table can have, -1 among them, names no unit type.
+    pub fn from_record(number: i32) -> Option<Self> {
+        u16::try_from(number).ok().map(Self)
+    }
+
     /// Returns the index as `usize` for slice indexing.
     pub const fn index(self) -> usize {
         self.0 as usize
@@ -25,8 +30,9 @@ impl ClassId {
 }
 
 /// A technology: its `id` in dbtechtree, which stays when a mod adds rows. Not every number has a row: a mod or an old
-/// save may name one that the data no longer has, and the tech tree then finds nothing.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+/// save may name one that the data no longer has, and the tech tree then finds nothing. An epoch's `id` is its place, so the
+/// default, 0, is the first epoch.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct TechnologyId(i32);
 
 impl TechnologyId {
@@ -38,9 +44,19 @@ impl TechnologyId {
         Self(id)
     }
 
+    /// The technology that is the epoch in this place: the two have the same number.
+    pub const fn of_epoch(epoch: i32) -> Self {
+        Self(epoch)
+    }
+
     /// Its `id` as the data writes it.
     pub const fn raw(self) -> i32 {
         self.0
+    }
+
+    /// Whether the number lies where `id`s do: 0 up to the one for no technology.
+    pub const fn in_range(self) -> bool {
+        0 <= self.0 && self.0 < Self::NONE
     }
 
     /// Reads a record's number, where 100000 names no technology. Any other number is kept, 0 and those below it too:
@@ -93,6 +109,16 @@ mod tests {
         assert_eq!(c.raw(), 42);
         assert_eq!(c.index(), 42);
         assert!(ClassId::new(1) < ClassId::new(2));
+    }
+
+    #[test]
+    fn a_number_past_every_table_names_no_unit_type() {
+        for number in [i32::MIN, -1, 65_536, i32::MAX] {
+            assert_eq!(ClassId::from_record(number), None, "{number}");
+        }
+        for number in [0, 1, 65_535] {
+            assert_eq!(ClassId::from_record(number).map(|class| i32::from(class.raw())), Some(number));
+        }
     }
 
     #[test]

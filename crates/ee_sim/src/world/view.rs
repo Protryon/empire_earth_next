@@ -11,11 +11,13 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -765,11 +767,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().goal_state
     }
     /// `goal_state`'s `kind` and `id` (None: no goal)
-    pub fn goal(&self) -> Option<(u8, u32)> {
+    pub fn goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.goal_in(self.world)
     }
     /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
     /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
@@ -784,11 +786,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().active_goal
     }
     /// `active_goal`'s `kind` and `id` (None: none)
-    pub fn active_goal(&self) -> Option<(u8, u32)> {
+    pub fn active_goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.active_goal_in(self.world)
     }
     /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
     /// `active_group`'s [`crate::ids::GroupId`]
@@ -841,16 +843,16 @@ impl<'t> UnitView<'t> {
         self.key_of(self.complex_fields().next_part)
     }
     /// `current_research`
-    pub fn current_research(&self) -> i64 {
-        self.complex_fields().current_research as i64
+    pub fn current_research(&self) -> Option<TechnologyId> {
+        self.complex_fields().current_research
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
         self.complex_fields().build_queue.len()
     }
     /// `build_queue[i].technology` (None past the end)
-    pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        self.complex_fields().build_queue.get(i).map(|e| e.technology as i64)
+    pub fn build_queue_technology(&self, i: usize) -> Option<TechnologyId> {
+        self.complex_fields().build_queue.get(i).map(|e| e.technology)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
@@ -984,13 +986,13 @@ impl<'t> UnitView<'t> {
     }
     /// `build_queue[i]`'s `technology` and `flag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().build_queue.iter().map(|e| (e.technology as i64, e.flag as i64)).collect()
+        self.complex_fields().build_queue.iter().map(|e| (e.technology.raw().into(), e.flag.into())).collect()
     }
 }
 
-/// A goal's `kind` and `id` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
-    goal.map(|id| world.goals().kind_id(id))
+/// A goal's `kind` and `id` resolved against `world`: `None` without a goal, no kind and 0 for one that is gone.
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(Option<EEUnitGoalKind>, u32)> {
+    goal.map(|goal| world.goals().get(goal).map_or((None, 0), |g| (Some(g.kind), g.id)))
 }
 
 // ============================================================================
@@ -1042,8 +1044,8 @@ impl<'t> ClassView<'t> {
     pub fn range(&self) -> f32 {
         self.unit_class().fields.range
     }
-    pub fn technology(&self) -> i64 {
-        self.unit_class().fields.technology as i64
+    pub fn technology(&self) -> Option<TechnologyId> {
+        self.unit_class().fields.technology
     }
     pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
         self.unit_class().fields.ai_kind

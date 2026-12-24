@@ -12,7 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
@@ -673,7 +673,7 @@ pub fn build_wall(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    technology: i32,
+    technology: TechnologyId,
     start: (f32, f32),
     end: (f32, f32),
     sim_world: &mut crate::World,
@@ -1641,7 +1641,7 @@ mod tests {
             host.fills.insert(0, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
             host.citizens = vec![0x0100_0001, 0x0100_0003];
             host.draws = vec![1];
-            build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
+            build_wall(&mut host, player, selection, TechnologyId::new(0x2a), (1.5, 2.5), (9.5, 2.5), sim_world);
             let group = r(0x1001);
             let mut expected = vec![
                 Call::NewGroup(player, group),
@@ -1661,7 +1661,7 @@ mod tests {
         let mut host = MockHost::default();
         host.groups.insert(0x600, vec![0x0100_0001]);
         host.fills.insert(0, vec![0x0100_0001]);
-        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
+        build_wall(&mut host, player, selection, TechnologyId::new(0x2a), (1.5, 2.5), (9.5, 2.5), sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,
@@ -1674,7 +1674,7 @@ mod tests {
         );
         // no selection: nothing
         let mut host = MockHost::default();
-        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
+        build_wall(&mut host, player, selection, TechnologyId::new(0x2a), (1.5, 2.5), (9.5, 2.5), sim_world);
         assert!(host.calls.is_empty());
     }
 

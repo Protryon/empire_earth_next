@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 
-use crate::runtime::{NetHandle, NetRuntime};
+use crate::runtime::NetHandle;
 
 /// Maximum response body size read from the LLM endpoint (256 KiB, matching the original client).
 pub const MAX_RESPONSE_BYTES: usize = 262_144;
@@ -86,22 +86,20 @@ impl LlmClient {
 }
 
 /// Sample the same cached initialization result that controls dispatch. This
-/// opens no connection and does not start the fallback network runtime.
+/// opens no connection.
 pub fn available() -> bool {
     shared_http_client().is_ok()
 }
 
-/// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
-/// `ee_net::net::protocol::initialize`, falling back to a shared `NetRuntime` if no protocol runs).
+/// Dispatches `req` on `runtime`.
 ///
 /// Returns `true` if the task was spawned (in which case `on_complete` will be called when it finishes), or
 /// `false` if the HTTP client could not be initialized.
-pub fn dispatch_on_active_runtime(req: LlmPostRequest, on_complete: impl FnOnce(String) + Send + 'static) -> bool {
+pub fn dispatch(runtime: &NetHandle, req: LlmPostRequest, on_complete: impl FnOnce(String) + Send + 'static) -> bool {
     let Ok(http) = shared_http_client() else {
         return false;
     };
-    let handle = active_net_handle();
-    handle.spawn(async move {
+    runtime.spawn(async move {
         let answer = post_with_client(&http, &req).await;
         on_complete(answer);
     });
@@ -115,14 +113,6 @@ fn build_http_client() -> Result<reqwest::Client, LlmError> {
 fn shared_http_client() -> Result<reqwest::Client, LlmError> {
     static HTTP: OnceLock<Result<reqwest::Client, LlmError>> = OnceLock::new();
     HTTP.get_or_init(build_http_client).clone()
-}
-
-fn active_net_handle() -> NetHandle {
-    if let Some(protocol) = crate::net::protocol::current() {
-        return protocol.runtime().clone();
-    }
-    static FALLBACK_RUNTIME: OnceLock<NetRuntime> = OnceLock::new();
-    FALLBACK_RUNTIME.get_or_init(|| NetRuntime::new().expect("fallback NetRuntime::new")).net_handle()
 }
 
 /// Validates that `url` uses `http://` or `https://` and has a non-empty host.
@@ -296,6 +286,7 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
+    use crate::runtime::NetRuntime;
 
     /// Reads one HTTP/1.1 request (headers + Content-Length body) from a local test socket.
     async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {

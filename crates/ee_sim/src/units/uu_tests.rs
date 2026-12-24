@@ -149,7 +149,7 @@ type MockTile = (TerrainType, f32, Vec<Option<UnitHandle>>);
 struct Mock {
     reads: usize,
     scans: usize,
-    selection: Option<(AreaHandle, u8)>,
+    selection: Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>,
     block_once: Option<(i32, i32)>,
     parts: Vec<UnitHandle>,
     tiles: BTreeMap<(i32, i32), MockTile>,
@@ -290,7 +290,10 @@ impl SearchTerrain for Mock {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         AreaHandle::from_u64(id.into())
     }
-    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
+    fn selected_region(
+        &mut self,
+        _player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)> {
         self.selection
     }
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
@@ -519,8 +522,12 @@ impl UuHost for Mock {
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
         crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
-    fn goal_kind(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
-        -1
+    fn goal_kind(
+        &mut self,
+        _unit: Option<UnitHandle>,
+        _sim_world: &crate::World,
+    ) -> Option<Option<crate::unit_ids::EEUnitGoalKind>> {
+        None
     }
     fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
         0.0
@@ -981,7 +988,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         sim_world
     )));
     assert_eq!(m.scans, before + 2);
-    m.selection = Some((AreaHandle::fixture(2), 1));
+    m.selection = Some((AreaHandle::fixture(2), Some(crate::astar::kinds::ContinentCategory::Land)));
     assert!(!can_place_unit_on_tile(
         &mut m,
         Some(PlayerHandle::fixture(1)),

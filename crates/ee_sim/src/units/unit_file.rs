@@ -125,7 +125,7 @@ impl QueueWriter for SaveRecords<'_> {
     }
     fn prepare_entry(&self, goal: Option<crate::ids::GoalId>) -> (u8, Self::Entry) {
         let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
-        (kind, call)
+        (kind.map_or(0, |kind| kind as u8), call)
     }
 }
 

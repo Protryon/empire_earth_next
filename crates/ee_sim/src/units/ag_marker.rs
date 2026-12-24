@@ -25,8 +25,8 @@ pub enum MarkerPlacement {
     TargetPoint([f32; 3]),
 }
 
-fn location(kind: u8) -> bool {
-    kind == Kind::kGoalLocation as u8 || kind == Kind::kGoalHealUnit as u8
+fn location(kind: Option<Kind>) -> bool {
+    matches!(kind, Some(Kind::kGoalLocation | Kind::kGoalHealUnit))
 }
 
 fn ground(world: &World, unit: &Unit, goal: Option<crate::ids::GoalId>, direct: bool) -> Option<[f32; 3]> {
@@ -160,8 +160,8 @@ impl MarkerOrder {
                         out.push(marker(Move { unit: id, point }));
                     }
                 }
-                CommandMarker::Attack if kind == Kind::kGoalAttackUnit as u8 => break,
-                CommandMarker::Attack if kind == Kind::kGoalAttackGround as u8 => {
+                CommandMarker::Attack if kind == Some(Kind::kGoalAttackUnit) => break,
+                CommandMarker::Attack if kind == Some(Kind::kGoalAttackGround) => {
                     out.push(marker(AttackGround(visual_location_in(world, goal))));
                     return out;
                 }
@@ -172,10 +172,7 @@ impl MarkerOrder {
                     }
                 }
                 _ if target.is_some() => {
-                    if kind == Kind::kGoalBuildRepair as u8
-                        || kind == Kind::kGoalGather as u8
-                        || kind == Kind::kGoalLoadGarrison as u8
-                    {
+                    if matches!(kind, Some(Kind::kGoalBuildRepair | Kind::kGoalGather | Kind::kGoalLoadGarrison)) {
                         break;
                     }
                     if let Some(target) = world.units().id_of_handle(target) {
@@ -233,7 +230,7 @@ mod tests {
 
     fn fixture() -> (World, crate::ids::GroupId, UnitId, crate::ids::UnitHandle, crate::ids::GoalId) {
         let mut world = World::new();
-        let goal = world.goals_mut().alloc(Kind::kGoalLocation as u8, false, 5);
+        let goal = world.goals_mut().alloc(Kind::kGoalLocation, false, 5);
         world.goals_mut().set_kind_state(
             goal,
             GoalKind::Location(EeUnitsLocationGoal { location: [1., 2., 3.], ..Default::default() }),

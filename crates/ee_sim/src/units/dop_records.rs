@@ -2,6 +2,7 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
+use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, DoppelgangerId, GraphicObjectHandle, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
 use crate::save_versions::LoadSource;
 #[cfg(test)]
@@ -38,7 +39,7 @@ pub(super) enum UnitEdit {
     ClearClassless,
     ResizeTurrets(usize),
     Patrol(Option<PatrolGroupId>),
-    CurrentResearch(i32),
+    CurrentResearch(Option<TechnologyId>),
     Behavior(Option<BehaviorId>),
     Herd(Option<HerdHandle>),
     EraseHeld(usize),
@@ -456,7 +457,7 @@ mod tests {
         use UnitEdit::*;
         let mut unit = Unit::new(true);
         unit.complex.unit_variables = vec![0; 2];
-        let entry = EeUnitsProductionEntry { technology: 42, flag: -1 };
+        let entry = EeUnitsProductionEntry { technology: TechnologyId::new(42), flag: -1 };
         Orders(SavedOrders { build: vec![entry], citizens: vec![91], cargo: vec![45], ..Default::default() })
             .apply(&mut unit);
         for edit in [ResizeHeld(2), Held(1, 23), Variable(1, -42)] {
@@ -522,7 +523,7 @@ mod tests {
         let half = 0.5_f32.to_bits() as i32;
         for e in [
             Patrol(None),
-            CurrentResearch(-2),
+            CurrentResearch(Some(TechnologyId::new(-2))),
             Behavior(None),
             Herd(None),
             ClearOwner,
@@ -548,7 +549,10 @@ mod tests {
         let x = &u.complex;
         assert!(!x.is_deletable);
         assert_eq!((x.last_hit_points, x.flight_time, x.garrison_count, x.power), (0, 1, 1, 0));
-        assert_eq!((x.current_physics_action, x.current_research, x.production_time), (u32::MAX, -2, 3));
+        assert_eq!(
+            (x.current_physics_action, x.current_research, x.production_time),
+            (u32::MAX, Some(TechnologyId::new(-2)), 3)
+        );
         assert_eq!(
             (x.weapon_tag_point, x.num_area_effects, x.rotting_away_time, u.unit.resource_amount),
             (84, 3, -3, 50)

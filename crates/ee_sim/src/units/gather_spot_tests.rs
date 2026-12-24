@@ -13,7 +13,7 @@ struct World {
     start: u64,
     subs: Vec<([i32; 2], u64)>,
     neighbors: Vec<(u64, u64)>,
-    kinds: Vec<(u64, i64)>,
+    kinds: Vec<(u64, TileKind)>,
     flags: [bool; 17],
     room: Vec<[i32; 2]>,
     no_tile: Vec<[i32; 2]>,
@@ -34,8 +34,8 @@ impl SpotMap for World {
     fn is_neighbor(&mut self, start: Option<AreaHandle>, other: Option<AreaHandle>) -> bool {
         self.neighbors.contains(&(AreaHandle::opt_u64(start), AreaHandle::opt_u64(other)))
     }
-    fn kind(&mut self, sub: Option<AreaHandle>) -> i64 {
-        self.kinds.iter().find(|k| k.0 == AreaHandle::opt_u64(sub)).map_or(0, |k| k.1)
+    fn kind(&mut self, sub: Option<AreaHandle>) -> Option<TileKind> {
+        self.kinds.iter().find(|k| k.0 == AreaHandle::opt_u64(sub)).map(|k| k.1)
     }
     fn terrain_flags(&mut self, _unit: UnitHandle) -> [bool; 17] {
         self.flag_reads += 1;
@@ -114,7 +114,7 @@ fn a_full_tile_falls_through_to_the_next_and_others_last() {
         // (1,1) another, unreachable sub sector; (3,3) the start's but full; (4,4) a neighbour of a passable kind
         subs: vec![([1, 1], 8), ([3, 3], 7), ([4, 4], 9)],
         neighbors: vec![(7, 9)],
-        kinds: vec![(9, 2)],
+        kinds: vec![(9, TileKind::Water)],
         flags: {
             let mut f = [false; 17];
             f[2] = true;
@@ -203,7 +203,14 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
         },
         &mut |_| false,
     );
-    assert!(f[TILE_LAND] && f[TILE_CLIFF] && f[TILE_FOREST] && !f[TILE_WATER] && !f[TILE_SPACE] && !f[TILE_GATE]);
+    assert!(
+        f[TileKind::Land as usize]
+            && f[TileKind::Cliff as usize]
+            && f[TileKind::Forest as usize]
+            && !f[TileKind::Water as usize]
+            && !f[TileKind::Space as usize]
+            && !f[TileKind::Gate as usize]
+    );
     assert_eq!(
         asked.iter().map(|t: &TerrainType| t.raw()).collect::<Vec<_>>(),
         [0xa, 0, 9, 1, 1, 0xc],
@@ -217,9 +224,15 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
         &mut |t| [TerrainType::DEEP_WATER, TerrainType::SHALLOW_WATER].contains(&t),
         &mut |ty| ty == 5,
     );
-    assert!(f[TILE_WATER] && f[TILE_SHALLOWS] && !f[TILE_SHORE] && !f[TILE_SHALLOWS_SHORE] && f[TILE_NEAR_SHORE]);
-    assert!(f[TILE_SHALLOWS_NEAR_SHORE] && f[TILE_FOREST] && f[TILE_GATE]);
+    assert!(
+        f[TileKind::Water as usize]
+            && f[TileKind::Shallows as usize]
+            && !f[TileKind::Shore as usize]
+            && !f[TileKind::ShallowsShore as usize]
+            && f[TileKind::NearShore as usize]
+    );
+    assert!(f[TileKind::ShallowsNearShore as usize] && f[TileKind::Forest as usize] && f[TileKind::Gate as usize]);
     let air = TerrainClass { domains: Domains::AIR, ..Default::default() };
     let f = terrain_flags(air, Some(UnitHandle::fixture(1)), 0, &mut |_| false, &mut |_| unreachable!());
-    assert!(f[..TILE_SPACE].iter().all(|&b| b) && !f[TILE_SPACE]);
+    assert!(f[..TileKind::Space as usize].iter().all(|&b| b) && !f[TileKind::Space as usize]);
 }

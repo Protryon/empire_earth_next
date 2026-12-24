@@ -4,6 +4,7 @@
 #![cfg(not(test))]
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
@@ -1020,7 +1021,7 @@ pub fn build_wall(
 
 pub enum WallSource {
     Class { class: Option<UnitClassHandle>, player: crate::ids::PlayerHandle },
-    Technology { technology: i32, player: crate::ids::PlayerHandle },
+    Technology { technology: TechnologyId, player: crate::ids::PlayerHandle },
 }
 
 impl From<(Option<UnitClassHandle>, crate::ids::PlayerHandle)> for WallSource {
@@ -1061,7 +1062,7 @@ pub fn plan_wall_in(
                     let class = match source {
                         WallSource::Class { class, .. } => class,
                         WallSource::Technology { technology, .. } => {
-                            super::tech_cases::wall_class_in(world, Some(player), i64::from(technology))
+                            super::tech_cases::wall_class_in(world, Some(player), technology)
                         }
                     };
                     let wall = uu_world::WallClass::read(&mut super::uu_cases::View(world), class);
@@ -1092,7 +1093,8 @@ pub fn plan_wall_in(
                         Some(WallAction::CheckCost(class)) => {
                             let class = super::rec::ClassRef::from(class).resolve(world);
                             let owner = world.player_by_handle(player);
-                            let tech = class.map_or(0, |class| world.technology_of(owner, class));
+                            let tech = class
+                                .map_or(Some(TechnologyId::of_epoch(0)), |class| world.technology_of(owner, class));
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,
