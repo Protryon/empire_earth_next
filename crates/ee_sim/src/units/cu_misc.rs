@@ -471,7 +471,7 @@ pub(super) fn board_passenger(
 pub(crate) fn suspend_for_spell(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
-    reason: Option<CalamityId>,
+    reason: i32,
     sim_world: &mut crate::World,
 ) {
     Cleanup::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Spell(reason), sim_world);

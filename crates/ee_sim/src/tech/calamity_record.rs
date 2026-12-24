@@ -10,6 +10,7 @@
 #[path = "calamity_checkpoint.rs"]
 mod checkpoint;
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 

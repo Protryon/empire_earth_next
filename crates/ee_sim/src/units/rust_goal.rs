@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};

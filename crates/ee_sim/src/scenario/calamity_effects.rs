@@ -3,6 +3,7 @@
 
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, TargetKind};

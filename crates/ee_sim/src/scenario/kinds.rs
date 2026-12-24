@@ -2,6 +2,7 @@
 //! of the game knew (a save writes it back unchanged); everything that acts on a record reads its kind from here.
 
 use crate::game_ids::ResourceType;
+use crate::ids::CalamityId;
 use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 
 /// A closed set stored as a number from 0 up in the order of its names.

@@ -1,6 +1,7 @@
 //! The graphics that players are about to see: the preloader loads them, so that few graphics load at their first
 //! drawing. This only reads the World, and nothing in the simulation depends on the result.
 
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
 use std::collections::BTreeSet;
 use std::sync::Arc;

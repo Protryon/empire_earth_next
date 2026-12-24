@@ -4,6 +4,7 @@
 //! handles. Helper bodies use the save revision with both spread timers.
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};

@@ -6,6 +6,7 @@ use super::{
     calamity_spread::tiles,
 };
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 #[cfg(test)]
 use crate::world::game_hooks::GameWorld;
 use crate::world::graphic_effects::GraphicEffectId;

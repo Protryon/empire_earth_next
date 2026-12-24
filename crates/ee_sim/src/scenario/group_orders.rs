@@ -395,7 +395,7 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
         _sim_world: &mut crate::World,
     ) {
         if let Some(kind) = spell {
-            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.0)]);
+            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.raw())]);
         }
         self.record(Trace::GroupNew, &[i64::from(player)]);
         for &id in units {

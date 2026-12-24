@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::CalamityId;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// A sound the game gave the record.

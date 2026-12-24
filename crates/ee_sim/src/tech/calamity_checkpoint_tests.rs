@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::CalamityClassHandle;
+use crate::ids::CalamityId;
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 

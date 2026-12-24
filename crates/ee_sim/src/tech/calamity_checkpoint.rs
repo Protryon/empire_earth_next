@@ -4,6 +4,7 @@
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 #[cfg(test)]
 use crate::ids::UnitId;
 use crate::ids::{SavedUnitId, UnitHandle};

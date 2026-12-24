@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
 use crate::game_ids::TerrainType;
+use crate::ids::CalamityId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;

@@ -28,7 +28,7 @@ struct Departure {
 }
 
 impl Departure {
-    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: CalamityId) -> Option<Self> {
+    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: Option<CalamityId>) -> Option<Self> {
         let part = rec::unit_in(world, caster)?;
         if part.unit.hit_points <= 0 {
             return None;
@@ -36,7 +36,7 @@ impl Departure {
         let key = part.unit.complex_unit?;
         let step = UnitStep::retained(world, key);
         step.key?;
-        let airport = step.disable(Some(reason)).filter(|&(_, traffic)| traffic != 0);
+        let airport = step.disable(reason).filter(|&(_, traffic)| traffic != 0);
         Some(Self { key, airport })
     }
 }
@@ -44,14 +44,14 @@ impl Departure {
 fn notify_airport(
     owner: &dyn GameWorld,
     change: (Option<UnitHandle>, i64),
-    reason: CalamityId,
+    reason: Option<CalamityId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     crate::units::cu_misc::finish_disabled(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         change,
-        Some(reason),
+        reason,
         sim_world,
     );
     #[cfg(test)]
@@ -72,7 +72,7 @@ pub(super) enum Launch {
 
 impl Launch {
     pub(super) fn prepare(world: &mut crate::World, caster: Option<UnitHandle>, class: &ClassSnapshot) -> Option<Self> {
-        let departure = Departure::begin(world, caster, TELEPORT)?;
+        let departure = Departure::begin(world, caster, Some(TELEPORT))?;
         let graphic = class.effects[0];
         if let Some(change) = departure.airport {
             return Some(Self::Airport { change, caster, graphic });
@@ -83,13 +83,13 @@ impl Launch {
 
     pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Self::Airport { change, caster, graphic } = self {
-            notify_airport(owner, change, TELEPORT, sim_world);
+            notify_airport(owner, change, Some(TELEPORT), sim_world);
             MediaRequest::effect(visual(caster, graphic)).submit(owner, sim_world);
         }
     }
 }
 
-/// Hold repeats SetDisabled with reason zero. Keep the existing reason
+/// Hold repeats SetDisabled without a spell. Keep the existing reason
 /// when already disabled and read the fallback after any airport callback.
 pub(super) enum Hold {
     Missing,
@@ -106,7 +106,7 @@ impl Hold {
         let key = match resume {
             Some(key) => key,
             None => {
-                let Some(departure) = Departure::begin(world, caster, 0) else { return Self::Missing };
+                let Some(departure) = Departure::begin(world, caster, None) else { return Self::Missing };
                 if let Some(change) = departure.airport {
                     return Self::Airport(departure.key, change);
                 }
@@ -125,7 +125,7 @@ impl Hold {
             Self::Missing => {}
             Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4, sim_world),
             Self::Airport(key, change) => {
-                notify_airport(owner, change, 0, sim_world);
+                notify_airport(owner, change, None, sim_world);
                 return Some(key);
             }
         }
@@ -319,7 +319,7 @@ mod tests {
         // The hold sees a preexisting disabled flag and cannot apply the
         // airport callback a second time.
         owner.update(|world| {
-            let departure = Departure::begin(world, Some(caster), 0).unwrap();
+            let departure = Departure::begin(world, Some(caster), None).unwrap();
             assert!(departure.airport.is_none());
             assert_eq!(world.units().get(key).unwrap().complex.disabled_reason, Some(TELEPORT));
         });

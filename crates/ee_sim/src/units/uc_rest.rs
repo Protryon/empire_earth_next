@@ -3,7 +3,6 @@
 
 use crate::combat::EeCombatElevationIn;
 #[cfg(not(test))]
-use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;

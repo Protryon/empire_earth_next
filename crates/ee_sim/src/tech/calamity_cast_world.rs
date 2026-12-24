@@ -4,6 +4,7 @@ use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::CalamityId;
 use crate::ids::{CalamityClassHandle, ClassId, UnitHandle};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::rec;

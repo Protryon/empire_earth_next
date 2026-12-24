@@ -97,7 +97,7 @@ impl FamilyId {
 }
 
 /// A calamity or spell: its row in dbcalamity, and the place of its class among the loaded calamity classes.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct CalamityId(u16);
 
 impl CalamityId {
