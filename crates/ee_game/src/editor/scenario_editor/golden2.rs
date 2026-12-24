@@ -4,8 +4,8 @@
 //! file's open result, an edit box's lines for the "///" expansion (digits, commas, other characters, numbers past
 //! `i32::MAX`, a two-byte character), and now and then the exit question's yes or no; every call out was printed
 //! (the tabs', the camera's turns' matrices, the files', the controls' display modes, the labels' and edit box's
-//! texts, the posted actions and load screens, the question). The driver relinked over the new unit (`EEScreenEvent`s
-//! over this module and `ee_screenscpp_se`, `_text`, `_set_text`) printed the same on seeds 1-4 (3,000 cases each).
+//! texts, the posted actions and load screens, the question). The driver over the ported events printed the same
+//! on seeds 1-4 (3,000 cases each).
 //! Its host log is `golden_scenario_editor2.txt` (seed 1): per case `case N code open-answer`, then the host calls
 //! `op a b answer`, the texts `t which arg hex` and the edit box's text set `p hex` (`-` for an empty text).
 

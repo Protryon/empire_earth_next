@@ -1,8 +1,6 @@
-//! The screens' calls answered in Rust that were one-statement `ee_screenscpp_*` shims of EEScreens.cpp (LLE/UI
-//! round 10): the calls of [`Cpp`](crate::ui_host::game_cpp::Cpp) marked `= es_direct::name` in game_cpp.rs. Each
-//! C++ statement only called what is already Rust (a lock's, the WON object's, the user interface thread's posts, the
-//! physics' post, the clock, the window's platform calls, the texture manager's), read or wrote a global Rust stores,
-//! or kept a plain value in a scratch slot; Rust now makes that call itself.
+//! The screens' short calls into the rest of the game: the calls of [`Cpp`](crate::ui_host::game_cpp::Cpp) marked
+//! `= es_direct::name` in game_cpp.rs. Each makes one call (a post to the UI thread or the physics, the clock, the
+//! window) or reads or writes one value.
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
@@ -273,7 +271,7 @@ pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
     guaranteed_local(message);
 }
 
-/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.lobby_options, &...map_type), kSlotNone)`.
+/// All the lobby options and the map type, sent to this machine's own game as a guaranteed input.
 pub fn send_full_options(sim_world: &ee_sim::World) {
     let message = crate::gamecpp::mrecord::new_full_options(&sim_world.shared);
     guaranteed_local(message);

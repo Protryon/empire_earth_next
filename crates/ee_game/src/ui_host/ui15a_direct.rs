@@ -197,7 +197,7 @@ pub(crate) fn new_client(owner: &'static crate::sim_world::WorldCell) {
     crate::gamecpp::entry_new_client(owner);
 }
 
-/// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
+/// `EEPreviewWall` (EEGraphics.cpp): the wall or gate the player is about to build, shown along `tiles`.
 pub(crate) fn preview_wall_rust(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,

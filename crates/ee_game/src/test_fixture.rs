@@ -345,7 +345,7 @@ pub(super) fn class_step(
     }
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
+/// Runs one of the scripted editor's calls ([`EeSimDriverSed`]); `None` for one that is not here.
 pub fn sed_direct(
     owner: &'static crate::sim_world::WorldCell,
     op: EeSimDriverSed,
@@ -406,7 +406,7 @@ pub fn sed_direct(
     Some(r)
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
+/// Runs one of the scripted editor's calls that take a text; `None` for one that is not here.
 pub fn sed_direct_text(
     op: EeSimDriverSed,
     p: usize,

@@ -2,7 +2,7 @@
 //! lobby driven as the harness drives them, the run on the physics thread's after-tick, the samples and the end of
 //! the run, the JSON report, and `--games`' several games in one process. The host ([`host`]): the
 //! UI's controls, the world lock, the sweeps of the simulation capture, the checksum line's and the state dump's
-//! reads, the platform switches and the C library's streams (the C++ left: EETestFixture.cpp's `ee_simcpp_sim`).
+//! reads, the platform switches and the C library's streams.
 //!
 //! - [`options`]: the options and their parsing (the C library's `atol`, `atof`, `strtoul`).
 //! - [`report`]: the samples and the report's text.

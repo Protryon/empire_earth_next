@@ -1,7 +1,7 @@
 //! Original HUD control vocabulary used by the recorded input traces.
 use super::EeScreensPoint;
 
-// ---- any control's ops (EEUIRustControl::HostOp)
+// ---- any control's ops
 /// (dirty) `SetDirty`.
 pub const EE_SCREENS_HC_SET_DIRTY: u32 = 0;
 /// (mode) `SetDisplayMode` (the virtual).

@@ -32,7 +32,7 @@ screen_events! {
 
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
-/// A player as the diplomacy form reads it (`ee_screenscpp_diplomacy_player`).
+/// A player as the diplomacy form reads it (`hud_views::diplomacy_player`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensDiplomacyPlayer {
     pub player_id: PlayerId,
