@@ -398,7 +398,6 @@ pub fn free_player_slot(max: u8, mut present: impl FnMut(u8) -> bool) -> u8 {
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum SessionLock {
     Fast,
-    Search,
     Attempt,
 }
 
@@ -428,17 +427,17 @@ pub(super) fn session_lock(key: SessionId, kind: SessionLock) -> SectionGuard {
     section.lock_arc()
 }
 
-/// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
+/// EEServer's constructor body: the members, the fast selection, the two locks (fast selection, attempt).
 fn server_init(s: SessionId) {
     with_server_tail(s, |t| {
         server_members(t);
         server_reset_fast(t);
     });
     with_seats(s, |seats| *seats = Seats::default());
-    install_locks(s, &[SessionLock::Search, SessionLock::Fast, SessionLock::Attempt]);
+    install_locks(s, &[SessionLock::Fast, SessionLock::Attempt]);
 }
 
-/// EEServer's destructor body: the threads stopped, the three locks released.
+/// EEServer's destructor body: the threads stopped, the two locks released.
 fn server_drop(s: SessionId) {
     if let Some(server) = handles(s).server {
         server.stop_threads().ok();

@@ -16,7 +16,6 @@ pub enum Lock {
     CommunicationsTick,
     WriteWorld,
     Ping,
-    SlotSearch,
     Removal,
     FastSelection,
 }
@@ -411,7 +410,6 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
     let mut ok = true;
     let send_tick = s.h.acquire(Lock::CommunicationsTick);
     let pause_ping = s.h.acquire(Lock::Ping);
-    let slot_search = s.h.acquire(Lock::SlotSearch);
     if !s.h.version_match() {
         s.h.respond(ConnectionReply {
             slot: slot as u8,
@@ -634,7 +632,6 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         s.h.local_response(CONNECTION_PLAYER_JOINED, ResponseSlots { send_to: slot, lobby: index, origin: slot as u8 });
         s.h.store_slot(player_slot as usize, &s.player);
     }
-    drop(slot_search);
     drop(pause_ping);
     drop(send_tick);
 }
@@ -834,7 +831,6 @@ pub fn take_waiting_seat(player: &mut crate::world::Player, slot: u8) -> bool {
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     match s.h.message_type(m) {
         NE_CONNECTION_CHECK_RESPONSE => {
-            let slot_search = s.h.acquire(Lock::SlotSearch);
             let origin = s.h.origin(m);
             let mut i = 0i64;
             while i < 16 {
@@ -849,7 +845,6 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 let quality = ping_quality(ping);
                 s.h.ping_stat(i as u8, quality);
             }
-            drop(slot_search);
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
         NE_CONNECTION_REQUEST => {
@@ -2015,8 +2010,6 @@ mod tests {
             vec![
                 (Lock::CommunicationsTick, true),
                 (Lock::Ping, true),
-                (Lock::SlotSearch, true),
-                (Lock::SlotSearch, false),
                 (Lock::Ping, false),
                 (Lock::CommunicationsTick, false),
             ]

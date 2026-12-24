@@ -108,7 +108,6 @@ impl SessHost for session_objs::Frame {
                 transport.sv_set(EeNetSvSet::Ping, 0);
                 return SessionGuard::Ping(transport);
             }
-            Lock::SlotSearch => Some(session_objs::session_lock(self.comms, SessionLock::Search)),
             Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
             Lock::FastSelection => Some(session_objs::session_lock(self.comms, SessionLock::Fast)),
         };
