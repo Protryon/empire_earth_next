@@ -927,7 +927,7 @@ pub mod dop {
                     tree: f.mIsTree,
                     obstacle: f.mIsObstacle,
                     faces_camera: f.mFacesCamera,
-                    air: f.mDomains & 1 != 0,
+                    air: f.mDomains.has(ee_sim::unit_ids::Domains::AIR),
                     scale: f.mScale,
                     shadow: f.mShadowScale,
                     ff4: f.mL170,

@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
@@ -17,14 +18,13 @@ use ee_base::math::um::{floor_unsigned, lrintf};
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
-const MOVEMENT_LAND: u8 = 2;
 const UNIT_TYPE_SIEGE04_TOWER: i64 = ee_data::known::unit::SIEGE04_TOWER as i64;
 const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as i64;
 const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 pub(super) enum Boarding {
     Adjacent,
-    Moving { domains: u8, size: i32, position: [f32; 3] },
+    Moving { domains: Domains, size: i32, position: [f32; 3] },
 }
 
 impl Boarding {
@@ -35,7 +35,7 @@ impl Boarding {
             return Self::Adjacent;
         }
         Self::Moving {
-            domains: class.map_or(0, |c| c.fields.mDomains),
+            domains: class.map_or(Domains::NONE, |c| c.fields.mDomains),
             size: class.map_or(0, |c| c.fields.mTileSize),
             position: super::unit_geom::position_of_in(world, transport),
         }
@@ -142,7 +142,7 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     let Boarding::Moving { domains, size, position } = boarding else {
         return h.pick_adjacent(transport, cargo, out, sim_world);
     };
-    let allow_water = domains & MOVEMENT_LAND == 0;
+    let allow_water = !domains.has(Domains::LAND);
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;

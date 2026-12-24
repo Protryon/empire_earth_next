@@ -6,6 +6,7 @@
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
+use crate::unit_ids::Domains;
 use crate::world::graphic_effects::GraphicEffectId;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
@@ -13,8 +14,7 @@ use crate::scenario::effect::*;
 
 use crate::scenario::unit_change::*;
 use crate::unit_ids::EEUnitActionID::kActionGatherResource;
-use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
-use crate::world::view::{ClassView, Header, PlayerView, UnitView, WorldView};
+use crate::world::view::{Header, PlayerView, UnitView, WorldView};
 
 /// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
 #[cfg(test)]
@@ -605,11 +605,6 @@ pub(super) fn flare_tile(world: &crate::World, handle: impl UnitHandleKey) -> Op
     Some((x as i32, y as i32))
 }
 
-/// `(mDomains & flag) != 0`.
-fn domains(k: ClassView, flag: u8) -> bool {
-    k.unit_class().fields.mDomains & flag != 0
-}
-
 /// Set Favorite Units checks movement and attack capabilities on the same class.
 pub(super) fn can_favor(w: &crate::World, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
     let Ok(index) = usize::try_from(class) else { return false };
@@ -625,8 +620,8 @@ fn favorite_eligible(
     if fields.mIsProjectile || !moves {
         return false;
     }
-    let air = fields.mDomains & kMovementAir as u8 != 0;
-    let sea = fields.mDomains & kMovementSea as u8 != 0;
+    let air = fields.mDomains.has(Domains::AIR);
+    let sea = fields.mDomains.has(Domains::SEA);
     match slot {
         Favorite::Air => air && !fields.mIsLandBuildingClass && fields.mAttack > 0,
         Favorite::Land => {
@@ -689,7 +684,7 @@ pub(super) fn effect_unit_in(
         // Plain units historically answered 0 for a missing complex record.
         container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
         container_type: container.and_then(|c| c.class_in(world)).map_or(0, |k| k.unit_type() as i32),
-        air: class.is_some_and(|k| domains(k, kMovementAir as u8)),
+        air: class.is_some_and(|k| k.domains().has(Domains::AIR)),
         land_building: class.is_some_and(|k| k.land_building()),
         transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
         drop_site: class.is_some_and(|k| k.unit_class().fields.is_drop_site()),

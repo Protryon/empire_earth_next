@@ -13,17 +13,13 @@
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::Domains;
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
 
-/// `kMovement*` (ee/EEUnitClassIDs.h `EEMovementDomain`)
-pub const EE_MOVEMENT_AIR: u8 = 1;
-pub const EE_MOVEMENT_LAND: u8 = 2;
-pub const EE_MOVEMENT_SEA: u8 = 4;
-pub const EE_MOVEMENT_SPACE: u8 = 8;
 /// `kUnitCategorySubmergedNaval`
 pub const EE_UNIT_CATEGORY_SUBMERGED_NAVAL: i64 = 0xa;
 /// `kActionFindUnexploredArea` (ee/EEUnitAction.h)
@@ -34,11 +30,11 @@ pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
     let domains = unit.domains;
     match slot {
         0 => true,
-        1 => domains & EE_MOVEMENT_AIR != 0,
-        2 => domains & EE_MOVEMENT_LAND != 0 || unit.land_building != 0,
-        3 => domains & EE_MOVEMENT_SEA != 0 && unit.category != EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
-        4 => domains & EE_MOVEMENT_SEA != 0 && unit.category == EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
-        5 => (domains >> 3) & 1 != 0,
+        1 => domains.has(Domains::AIR),
+        2 => domains.has(Domains::LAND) || unit.land_building != 0,
+        3 => domains.has(Domains::SEA) && unit.category != EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
+        4 => domains.has(Domains::SEA) && unit.category == EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
+        5 => domains.has(Domains::SPACE),
         _ => false,
     }
 }
@@ -775,7 +771,7 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use std::collections::BTreeMap;
 
-    fn unit(id: u32, domains: u8) -> EeUnitRecord {
+    fn unit(id: u32, domains: Domains) -> EeUnitRecord {
         EeUnitRecord { id, valid: 1, hit_points: 10, domains, category: 1, unit_type: 3, ..Default::default() }
     }
 
@@ -873,13 +869,13 @@ mod tests {
 
     #[test]
     fn the_formation_slots() {
-        let land = unit(1, EE_MOVEMENT_LAND);
-        let air = unit(2, EE_MOVEMENT_AIR);
-        let sea = unit(3, EE_MOVEMENT_SEA);
-        let sub = EeUnitRecord { category: EE_UNIT_CATEGORY_SUBMERGED_NAVAL, ..unit(4, EE_MOVEMENT_SEA) };
-        let space = unit(5, 8);
-        let building = EeUnitRecord { land_building: 1, ..unit(6, 0) };
-        let amphibious = unit(7, EE_MOVEMENT_LAND | EE_MOVEMENT_SEA);
+        let land = unit(1, Domains::LAND);
+        let air = unit(2, Domains::AIR);
+        let sea = unit(3, Domains::SEA);
+        let sub = EeUnitRecord { category: EE_UNIT_CATEGORY_SUBMERGED_NAVAL, ..unit(4, Domains::SEA) };
+        let space = unit(5, Domains::SPACE);
+        let building = EeUnitRecord { land_building: 1, ..unit(6, Domains::NONE) };
+        let amphibious = unit(7, Domains::LAND | Domains::SEA);
         let all = [land, air, sea, sub, space, building, amphibious];
         let slots: Vec<Vec<u32>> =
             (0..7).map(|s| all.iter().filter(|u| in_formation_slot(u, s)).map(|u| u.id).collect()).collect();
@@ -894,12 +890,12 @@ mod tests {
     fn fill_takes_valid_living_units_of_the_slot_in_order() {
         let mut view = BTreeMap::new();
         for u in [
-            unit(10, EE_MOVEMENT_LAND),
-            EeUnitRecord { valid: 0, ..unit(11, EE_MOVEMENT_LAND) },
-            EeUnitRecord { hit_points: 0, ..unit(12, EE_MOVEMENT_LAND) },
-            EeUnitRecord { hit_points: -5, ..unit(13, EE_MOVEMENT_LAND) },
-            unit(14, EE_MOVEMENT_AIR),
-            unit(15, EE_MOVEMENT_LAND),
+            unit(10, Domains::LAND),
+            EeUnitRecord { valid: 0, ..unit(11, Domains::LAND) },
+            EeUnitRecord { hit_points: 0, ..unit(12, Domains::LAND) },
+            EeUnitRecord { hit_points: -5, ..unit(13, Domains::LAND) },
+            unit(14, Domains::AIR),
+            unit(15, Domains::LAND),
         ] {
             view.insert(u.id, u);
         }

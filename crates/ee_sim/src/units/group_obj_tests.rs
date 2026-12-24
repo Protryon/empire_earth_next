@@ -13,6 +13,7 @@ use crate::astar::{
 };
 use crate::ids::GroupId;
 use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::Domains;
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
@@ -1014,7 +1015,7 @@ fn clusters_split_by_continent_air_and_distance() {
     w.u(near2).tile_y = 13;
     w.u(far).tile_x = 40;
     w.u(far).tile_y = 40;
-    w.u(flyer).domains = 1;
+    w.u(flyer).domains = Domains::AIR;
     w.u(building).land_building = true;
     let clusters = clusters_in(
         &w,

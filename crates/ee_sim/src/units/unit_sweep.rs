@@ -21,6 +21,7 @@
 //! passes stable unit IDs across those boundaries and resolves them again.
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::world::{PlayerView, UnitView};
 
 #[derive(Clone, Copy, Default)]
@@ -60,8 +61,6 @@ const CATEGORY_MISSILE: u64 = 0xc;
 const CATEGORY_TORPEDO: u64 = 0x14;
 const CATEGORY_NAVAL_BUILDING: u64 = 0x15;
 const CATEGORY_SPACE_BUILDING: u64 = 0x20;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
 
 /// The producers, by their index in a player's row; an aircraft's air traffic type t is produced by `TRAFFIC[t]`.
 const AIRPORT: usize = 0;
@@ -107,14 +106,14 @@ pub fn swept(info: ClassInfo, category: u64) -> bool {
 }
 
 /// The producer row a class comes from (None: the anchor; Some(None): none).
-pub fn producer_for(aircraft: bool, traffic: i64, domains: u8) -> Option<Option<usize>> {
+pub fn producer_for(aircraft: bool, traffic: i64, domains: Domains) -> Option<Option<usize>> {
     if aircraft {
         return Some(if (1..=4).contains(&traffic) { TRAFFIC[traffic as usize] } else { None });
     }
-    if domains & MOVEMENT_SPACE != 0 {
+    if domains.has(Domains::SPACE) {
         return Some(Some(SPACE_CARRIER));
     }
-    if domains & MOVEMENT_SEA != 0 {
+    if domains.has(Domains::SEA) {
         return Some(Some(DOCK));
     }
     None
@@ -122,16 +121,16 @@ pub fn producer_for(aircraft: bool, traffic: i64, domains: u8) -> Option<Option<
 
 /// The target of a new unit: (space carrier, carrier, dock, town) as the next player's.
 pub fn target_of(
-    domains: u8,
+    domains: Domains,
     class_index: usize,
     space: Option<UnitHandle>,
     carrier: Option<UnitHandle>,
     dock: Option<UnitHandle>,
     town: UnitHandle,
 ) -> UnitHandle {
-    let target = if domains & MOVEMENT_SPACE != 0 {
+    let target = if domains.has(Domains::SPACE) {
         space
-    } else if domains & MOVEMENT_SEA != 0 {
+    } else if domains.has(Domains::SEA) {
         carrier.or(dock)
     } else if class_index & 2 != 0 {
         carrier
@@ -219,7 +218,7 @@ impl ProducerPlans {
 pub struct Production {
     pub class: UnitClassHandle,
     index: usize,
-    domains: u8,
+    domains: Domains,
     pub producer: Producer,
     before: u32,
 }

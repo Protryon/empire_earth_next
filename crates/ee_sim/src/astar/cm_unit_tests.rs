@@ -45,7 +45,7 @@ fn reach_world() -> crate::World {
 fn land() -> ReachInput {
     ReachInput {
         id: 41,
-        reach: Reach { domains: 2, can_space: false, complex: Some((1, 2, 1)) },
+        reach: Reach { domains: Domains::LAND, can_space: false, complex: Some((1, Domains::LAND, 1)) },
         tile: (0, 0),
         complex: Some(UnitHandle::fixture(0x1234)),
         complex_tile: (0, 0),
@@ -80,7 +80,7 @@ fn the_same_continent_is_reachable_unless_air_blocked() {
     let mut input = land();
     assert_eq!(input.decide(&w, (1, 0)), Done(true));
     assert_eq!(input.decide(&w, (0, 1)), Done(false));
-    input.reach = Reach { domains: MOVEMENT_AIR, can_space: false, complex: Some((3, MOVEMENT_AIR, 9)) };
+    input.reach = Reach { domains: Domains::AIR, can_space: false, complex: Some((3, Domains::AIR, 9)) };
     assert_eq!(input.decide(&w, (0, 0)), Done(true));
     input.reach.complex = None;
     assert_eq!(input.decide(&w, (0, 0)), Done(false));
@@ -91,15 +91,15 @@ fn planet_ships_always_and_airports_by_planet() {
     let w = reach_world();
     let mut input = land();
     input.space_map = true;
-    input.reach.complex = Some((CATEGORY_PLANET_SPACESHIP, 8, 1));
+    input.reach.complex = Some((CATEGORY_PLANET_SPACESHIP, Domains::SPACE, 1));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
-    input.reach.complex = Some((0x14, 2, TYPE_AIRPORT));
+    input.reach.complex = Some((0x14, Domains::LAND, TYPE_AIRPORT));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
-    input.reach.domains = MOVEMENT_AIR;
+    input.reach.domains = Domains::AIR;
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
     input.complex_tile = (1, 0);
     assert_eq!(input.decide(&w, (0, 1)), Done(false));
-    input.reach.complex = Some((3, MOVEMENT_AIR, 9));
+    input.reach.complex = Some((3, Domains::AIR, 9));
     assert_eq!(input.decide(&w, (0, 0)), AssignPlanet(input.complex));
     input.planet = 3;
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
@@ -113,13 +113,13 @@ fn planet_ships_always_and_airports_by_planet() {
 fn ships_and_spaceships_by_their_footprints_region() {
     let w = reach_world();
     let mut input = land();
-    input.reach.complex = Some((1, MOVEMENT_SEA, 2));
+    input.reach.complex = Some((1, Domains::SEA, 2));
     assert_eq!(input.decide(&w, (0, 0)), Done(true));
     assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::WaterBody });
     assert!(region_matches(&w, 4, (0, 1), PathRegion::WaterBody));
     assert!(!region_matches(&w, 7, (0, 1), PathRegion::WaterBody));
     assert!(!region_matches(&w, 0, (1, 1), PathRegion::WaterBody));
-    input.reach.complex = Some((1, 8, 2));
+    input.reach.complex = Some((1, Domains::SPACE, 2));
     assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::Space });
     assert!(region_matches(&w, 5, (0, 1), PathRegion::Space));
 }
@@ -168,10 +168,10 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     use crate::world::{Unit, UnitClass};
     let mut w = crate::World::new();
     let mut part_class = UnitClass::new();
-    part_class.fields.mDomains = MOVEMENT_AIR;
+    part_class.fields.mDomains = Domains::AIR;
     part_class.fields.mTerrainTypes[TERRAIN_SPACE as usize] = true;
     let mut owner_class = UnitClass::new();
-    owner_class.fields.mDomains = MOVEMENT_SEA;
+    owner_class.fields.mDomains = Domains::SEA;
     owner_class.fields.mCategory = 7;
     owner_class.fields.mUnitType = 43;
     w.unit_classes_mut().insert(ClassId::new(0), part_class);
@@ -196,7 +196,7 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     assert_eq!(input.complex_tile, (9, 0));
     assert_eq!(input.planet, 37);
     assert!(!input.space_map);
-    assert_eq!(input.reach, Reach { domains: MOVEMENT_AIR, can_space: true, complex: Some((7, MOVEMENT_SEA, 43)) });
+    assert_eq!(input.reach, Reach { domains: Domains::AIR, can_space: true, complex: Some((7, Domains::SEA, 43)) });
     assert_eq!(connection_flags(&w, handle), (41, 8));
     let other = crate::World::new();
     assert!(ReachInput::read(&other, handle).is_none());

@@ -239,6 +239,7 @@ pub fn load_transport(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unit_ids::Domains;
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::host::LoadTraits;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -255,7 +256,7 @@ mod tests {
         T::numbered(tag)
     }
 
-    fn unit(id: u32, domains: u8) -> EeUnitRecord {
+    fn unit(id: u32, domains: Domains) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,
@@ -273,8 +274,8 @@ mod tests {
     /// a carrier, two land units (A, B) and an air unit (C), all selected after the carrier
     fn host(carrier_traits: LoadTraits) -> MockHost {
         let mut h = MockHost::default();
-        h.units.insert(CARRIER, unit(CARRIER, 2));
-        for (id, d) in [(A, 2), (B, 2), (C, 1)] {
+        h.units.insert(CARRIER, unit(CARRIER, Domains::LAND));
+        for (id, d) in [(A, Domains::LAND), (B, Domains::LAND), (C, Domains::AIR)] {
             h.units.insert(id, unit(id, d));
         }
         h.groups.insert(S, vec![CARRIER, A, B, C]);

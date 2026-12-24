@@ -157,8 +157,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kActionSpecialLocation", 2032),
         ("kActionIdle", 5000),
         ("kActionOpen", 15000),
-        ("kMovementAir", 1),
-        ("kMovementSea", 4),
         ("kUnitTypeCapitol", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),

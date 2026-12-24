@@ -13,6 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
+use crate::unit_ids::Domains;
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
 
@@ -149,9 +150,6 @@ const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
 const FAMILY_MINES: u64 = 0x16;
-const MOVE_AIR: u8 = 1;
-const MOVE_SEA: u8 = 4;
-const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
 fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
@@ -397,13 +395,13 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_field(-2, role.c_name());
     }
     l.set_field(-2, c"roles");
-    let domains: u8 = f.mDomains;
-    let domain = if (domains & MOVE_AIR) != 0 && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
+    let domains: Domains = f.mDomains;
+    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
     {
         c"air"
-    } else if (domains & MOVE_SEA) != 0 {
+    } else if domains.has(Domains::SEA) {
         c"sea"
-    } else if (domains & MOVE_SPACE) != 0 {
+    } else if domains.has(Domains::SPACE) {
         c"space"
     } else {
         c"land"

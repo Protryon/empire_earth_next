@@ -1,6 +1,8 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
+use crate::unit_ids::Domains;
+
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
 #[cfg(test)]
@@ -251,9 +253,6 @@ const GOAL_EXPLORE: i32 = 10;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const MOVEMENT_AIR: u8 = 1;
-/// `kMovementSea | kMovementSpace` (`kMovementLand` is 2)
-const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
 const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
@@ -301,8 +300,8 @@ impl<'w> ActionInput<'w> {
     fn category(&self) -> u32 {
         self.live().map_or(0, |(_, c)| c.category() as u32)
     }
-    fn domains(&self) -> u8 {
-        self.live().map_or(0, |(_, c)| c.domains())
+    fn domains(&self) -> Domains {
+        self.live().map_or(Domains::NONE, |(_, c)| c.domains())
     }
     fn resource_amount(&self) -> i32 {
         self.live().map_or(0, |(u, _)| u.unit_fields().mResourceAmount)
@@ -376,7 +375,7 @@ impl ActionReads<'_> {
     fn current<R>(&mut self, read: impl FnOnce(&mut Self) -> R, _sim_world: &mut crate::World) -> R {
         read(self)
     }
-    fn domains(&mut self) -> u8 {
+    fn domains(&mut self) -> Domains {
         self.host.domains()
     }
     fn category(&mut self) -> u32 {
@@ -460,7 +459,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         ACTION_WAIT_FOR_RELOAD => {
             if let Some(animation) = u.current(
                 |input| {
-                    ((input.domains() & MOVEMENT_AIR) == 0
+                    (!input.domains().has(Domains::AIR)
                         && input.category() != CATEGORY_PLANET_SPACESHIP
                         && input.host.outside_attack_animation())
                     .then(|| input.host.animation())
@@ -1245,7 +1244,7 @@ mod tests {
         pub(super) death_effect: bool,
         pub(super) death_sound: bool,
         pub(super) blood_stain: bool,
-        pub(super) domains: u8,
+        pub(super) domains: Domains,
         pub(super) category: u32,
         pub(super) container: bool,
         pub(super) resource_amount: i32,
@@ -1332,7 +1331,7 @@ mod tests {
         pub(super) fn blood_stain(&mut self) -> bool {
             self.blood_stain
         }
-        pub(super) fn domains(&mut self) -> u8 {
+        pub(super) fn domains(&mut self) -> Domains {
             self.domains
         }
         pub(super) fn category(&mut self) -> u32 {
@@ -1438,7 +1437,7 @@ mod tests {
         // a soldier not idling: the draw picks stance 8, then the hold's draw
         let mut m = unit(ACTION_IDLE);
         m.random = 0.75;
-        m.domains = 4;
+        m.domains = Domains::SEA;
         let log = run(ActionSequence::Base, &mut m, sim_world);
         assert_eq!(
             log,
@@ -1461,7 +1460,7 @@ mod tests {
         assert_eq!(m.random_reads, 1);
         // a land unit (kMovementLand 2) has no water state
         let mut m = unit(ACTION_IDLE);
-        m.domains = 2;
+        m.domains = Domains::LAND;
         assert!(!ops(&run(ActionSequence::Base, &mut m, sim_world)).contains(&ActionNote::UpdateWaterState));
         // below 0.5 or firing over walls: stance 7
         let mut m = unit(ACTION_IDLE);
@@ -1577,7 +1576,7 @@ mod tests {
             vec![(ActionNote::SetPhysicsAction, 3, 0), (ActionNote::SetAnimation, 0, 1)]
         );
         let mut m = unit(ACTION_WAIT_FOR_RELOAD);
-        m.domains = MOVEMENT_AIR;
+        m.domains = Domains::AIR;
         assert_eq!(run(ActionSequence::Base, &mut m, sim_world).len(), 1);
     }
 
@@ -1719,7 +1718,7 @@ mod tests {
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 77;
         class.fields.mCategory = CATEGORY_LAND_CITIZEN;
-        class.fields.mDomains = 2;
+        class.fields.mDomains = Domains::LAND;
         class.fields.mResourceAmount = 0;
         w.unit_classes_mut().insert(cid, class);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -1742,7 +1741,7 @@ mod tests {
         let (key, unit) = w.units_mut().insert(citizen, false);
         let queries = UnitQueries { unit, class: None };
         let actor = ActionInput { host: queries.resolve(&w) };
-        assert_eq!((actor.domains(), actor.read_goal(), actor.read_unit_type()), (2, GOAL_LOCATION, 77));
+        assert_eq!((actor.domains(), actor.read_goal(), actor.read_unit_type()), (Domains::LAND, GOAL_LOCATION, 77));
         assert!(actor.herd() && actor.carrying() && actor.keep_orders());
         assert!(actor.read_fire_over_walls());
         assert_eq!(actor.mining_timer(), Some(123));

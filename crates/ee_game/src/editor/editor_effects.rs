@@ -13,6 +13,7 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_sim::unit_ids::Domains;
 use std::cell::{Cell, RefCell, RefMut};
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
@@ -103,11 +104,10 @@ pub(crate) enum FavoriteDomain {
 }
 
 impl FavoriteDomain {
-    pub(crate) fn of(domains: u8) -> Self {
-        use ee_sim::unit_ids::EEUnitMovementFlag;
-        if domains & EEUnitMovementFlag::kMovementAir as u8 != 0 {
+    pub(crate) fn of(domains: Domains) -> Self {
+        if domains.has(Domains::AIR) {
             Self::Air
-        } else if domains & EEUnitMovementFlag::kMovementSea as u8 != 0 {
+        } else if domains.has(Domains::SEA) {
             Self::Sea
         } else {
             Self::Land

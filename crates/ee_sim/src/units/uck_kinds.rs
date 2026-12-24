@@ -2,6 +2,8 @@
 #[cfg(not(test))]
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -610,9 +612,8 @@ pub mod game {
         let class = c.map(|c| c.as_handle());
         let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory));
         note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
-        use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         if value <= 2.5
-            && c.is_some_and(|c| matches!(c.fields.mDomains, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE))
+            && c.is_some_and(|c| matches!(c.fields.mDomains, Domains::SEA | Domains::SPACE))
             && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))
         {
             return true;

@@ -4,6 +4,8 @@
 //! generation while dry runs use a local vector of simulated goals.
 
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
@@ -883,7 +885,7 @@ pub mod game {
             tile_x: x,
             tile_y: y,
             goal_kind: -1,
-            domains: class.map_or(0, |c| c.domains()),
+            domains: class.map_or(Domains::NONE, |c| c.domains()),
             land_building: u8::from(class.is_some_and(|c| c.land_building())),
             ..EeUnitRecord::default()
         }

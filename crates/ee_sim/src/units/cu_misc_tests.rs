@@ -159,14 +159,14 @@ fn the_water_state_by_level_or_kind() {
         crate::units::step::UnitStep::for_tick(&mut world, handle).update_water_state(on_tile);
         world.units().get(key).unwrap().complex.mWaterState
     };
-    assert_eq!(update(4, 2, 10, 1, true), 2);
-    assert_eq!(update(4, 2, 10, 0, true), 3);
-    assert_eq!(update(4, 1, 10, -1, true), 0);
-    assert_eq!(update(4, 1, 3, 0, true), 7);
-    assert_eq!(update(0, 1, 10, 0, true), 7);
-    assert_eq!(update(8, 2, 12, 1, true), 2);
-    assert_eq!(update(4, 1, 3, -1, false), 2);
-    assert_eq!(update(0, 1, 10, 0, false), 0);
+    assert_eq!(update(Domains::SEA, 2, 10, 1, true), 2);
+    assert_eq!(update(Domains::SEA, 2, 10, 0, true), 3);
+    assert_eq!(update(Domains::SEA, 1, 10, -1, true), 0);
+    assert_eq!(update(Domains::SEA, 1, 3, 0, true), 7);
+    assert_eq!(update(Domains::NONE, 1, 10, 0, true), 7);
+    assert_eq!(update(Domains::SPACE, 2, 12, 1, true), 2);
+    assert_eq!(update(Domains::SEA, 1, 3, -1, false), 2);
+    assert_eq!(update(Domains::NONE, 1, 10, 0, false), 0);
 }
 
 #[test]

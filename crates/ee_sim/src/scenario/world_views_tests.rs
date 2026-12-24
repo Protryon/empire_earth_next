@@ -30,11 +30,11 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
         ..Default::default()
     };
     assert!(favorite_eligible(Land, &fields));
-    fields.mDomains = kMovementAir as u8;
+    fields.mDomains = Domains::AIR;
     assert!(!favorite_eligible(Air, &fields));
     fields.mAttack = 1;
     assert!(favorite_eligible(Air, &fields));
-    fields.mDomains = kMovementSea as u8;
+    fields.mDomains = Domains::SEA;
     fields.mIsLandBuildingClass = true;
     assert!(favorite_eligible(Sea, &fields));
     fields.mIsProjectile = true;

@@ -4,6 +4,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -1003,7 +1004,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
 fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     use crate::units::uu_place::naval_path;
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = Domains::SEA);
     let path: Vec<[f32; 3]> = (0..10).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     // on one row: from the fifth point the start's row matches, so each is dropped until three are
     let kept = naval_path(&mut m, Some(ship), &path);
@@ -1422,7 +1423,7 @@ fn firing_ring_joins_the_rings_and_sorts_by_distance() {
 #[test]
 fn routing_ship_keeps_the_last_bend_before_its_start_tile() {
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = Domains::SEA);
     // Routes are stored destination first. Dropping point five cuts the corner.
     let mut path: Vec<_> = (0..6).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     path.push([7.5, 3.5, 0.]);

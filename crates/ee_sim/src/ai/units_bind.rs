@@ -13,6 +13,7 @@
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -3183,7 +3184,7 @@ fn installed_land_class(world: &crate::World, owner: &crate::world::Player, clas
     class.id().index() == c.mUnitType as usize
         && c.mIsComplex == 1
         && c.mTileSize == 1
-        && c.mDomains == crate::units::group::EE_MOVEMENT_LAND
+        && c.mDomains == Domains::LAND
         && [
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
@@ -3632,12 +3633,12 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !(f.mAttack > 0) && !f.mHasCalamityPowers && !f.mIsMedic && f.mConversionRate == 0.0 {
                 continue;
             }
-            let domains: u8 = f.mDomains;
-            let d = if domains & 1 != 0 {
+            let domains: Domains = f.mDomains;
+            let d = if domains.has(Domains::AIR) {
                 2
-            } else if domains & 4 != 0 {
+            } else if domains.has(Domains::SEA) {
                 1
-            } else if domains & 8 != 0 {
+            } else if domains.has(Domains::SPACE) {
                 3
             } else {
                 0

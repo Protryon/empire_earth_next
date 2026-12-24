@@ -576,25 +576,47 @@ pub enum EEUnitTypeID {
     kUnitTypeCapitalShipYamato = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as isize,
 }
 
-/// EEUnitClass::mFlags2D0 (+0x2d0): where the class moves; the EEUnitClass ctor 0x62f317 sets the bits by mCategory (setrilo unit_class.h movement_ '1 air, 2 land, 4 water'; 8 = the AoC space categories)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitMovementFlag {
-    /// setrilo movement_ bit 1 'air'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): categories Airplane, Helicopter, HelicopterTransport, HelicopterPriest, AirAnimal
-    kMovementAir = 1,
-    /// setrilo movement_ bit 2 'land'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Land, LandCitizen, LandPriest, LandTransport, LandMilitaryHero, towers
-    kMovementLand = 2,
-    /// setrilo movement_ bit 4 'water'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Naval, NavalCitizen, Land8, SubmergedNaval, NavalPriest, NavalTransport, NavalBuilding, SeaAnimal
-    kMovementSea = 4,
-    /// kMovementAir | kMovementSea (EECPExplorationManager.cpp:295, EEUnitClass.cpp:6384) (provisional name)
-    kMovementAirOrSea = 5,
-    /// kMovementLand | kMovementSea (EEFOFindNewTargetNearOldTarget.cpp:724) (provisional name)
-    kMovementLandOrSea = 6,
-    /// EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Spaceship, SpaceTransport, SpaceBuilding, PlanetSpaceship; EECPExplorationManager::RequestExplorer kecpekSpace (provisional name)
-    kMovementSpace = 8,
-    /// kMovementSea | kMovementSpace (EEComplexUnit.cpp:1063) (provisional name)
-    kMovementSeaOrSpace = 0xc,
-    /// kMovementAir | kMovementSea | kMovementSpace; RequestExplorer case 0 (land explorers) takes classes without them (provisional name)
-    kMovementAirSeaOrSpace = 0xd,
+/// Where a unit class moves (`mDomains`), set by its category: none for most buildings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Domains(u8);
+
+impl Domains {
+    pub const NONE: Self = Self(0);
+    /// Airplanes, helicopters, their transports and priests, the birds.
+    pub const AIR: Self = Self(1);
+    /// Soldiers, citizens, priests, heroes, land transports, and the towers.
+    pub const LAND: Self = Self(2);
+    /// Ships, docks, submarines, fish.
+    pub const SEA: Self = Self(4);
+    /// Spaceships, their transports, the space buildings.
+    pub const SPACE: Self = Self(8);
+
+    /// Whether the class moves in one of `any`.
+    pub const fn has(self, any: Self) -> bool {
+        self.0 & any.0 != 0
+    }
+
+    /// The number a recording or a hash holds.
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
+}
+
+impl core::ops::BitOr for Domains {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl core::ops::BitOrAssign for Domains {
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
 }
 
 /// EEUnitClass::mKindFlags (+0x1e0): the class's kind for selection and commands; the EEUnitClass ctor 0x62f317 sets one kind by mCategory (setrilo unit_class.cpp layer_) and ORs the mCanEnter* bits; EEGroup::mKindFlags ORs its units' (UpdateKindFlags); EEUIFMainGame::UpdateCursorKind picks the command by them
@@ -1549,4 +1571,20 @@ pub enum EEUnitGoalKind {
     /// EEUnitGoal::CreateGoal 0x23c3e6 case 15: new EEUGHealUnit (RTTI)
     kGoalHealUnit = 15,
 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Domains;
+
+    /// The recordings, the path hash and the triggers' unit lists hold them.
+    #[test]
+    fn the_domains_keep_their_numbers() {
+        let all = [Domains::NONE, Domains::AIR, Domains::LAND, Domains::SEA, Domains::SPACE];
+        assert_eq!(all.map(Domains::bits), [0, 1, 2, 4, 8]);
+        assert_eq!(all.map(|d| Domains::from_bits(d.bits())), all);
+        assert_eq!((Domains::SEA | Domains::SPACE).bits(), 12);
+        assert!((Domains::SEA | Domains::SPACE).has(Domains::AIR | Domains::SPACE));
+        assert!(!Domains::NONE.has(Domains::AIR | Domains::LAND | Domains::SEA | Domains::SPACE));
+    }
 }

@@ -315,7 +315,7 @@ fn attack_destination_defers_only_an_on_map_flight() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mDomains = 1;
+    class.fields.mDomains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(id);
@@ -354,7 +354,7 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mTileSize = 3;
     class.fields.mUnitType = W_TYPE_ROMAN_LEGIONNAIRE;
-    class.fields.mDomains = 2;
+    class.fields.mDomains = Domains::LAND;
     class.fields.mMaxVelocity = 1.;
     class.fields.mHealRange = 5.;
     world.unit_classes_mut().insert(id, class);

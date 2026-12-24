@@ -1,5 +1,6 @@
 //! Placement and displacement on an installed map without a published game.
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::ClassId,
     units::uu_reads::VolcanoSite,
@@ -13,7 +14,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
     row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand as u32;
-    row.fields.mDomains = 2;
+    row.fields.mDomains = Domains::LAND;
     row.fields.mTileSize = 1;
     row.fields.mTerrainTypes[0] = true;
     row.fields.mTerrainTypes[1] = false;

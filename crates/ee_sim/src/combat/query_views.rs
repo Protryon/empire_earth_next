@@ -145,7 +145,7 @@ query_reads! {
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
         Command command_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
-        Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.domains as u32);
+        Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|u32::from(r.domains.bits()));
         Container has_container(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
         GoalKind goal_kind(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
         LandBuilding land_building(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.land_building!=0);

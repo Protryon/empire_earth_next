@@ -7,7 +7,6 @@
 /// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
 mod k {
-    pub(super) const MOVEMENT_SEA: u8 = 4;
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
     pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
     pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
@@ -17,13 +16,14 @@ mod k {
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FilterUnit {
     pub on_map: bool,
-    pub domains: u8,
+    pub domains: Domains,
     pub unit_type: u32,
     pub category: u32,
     pub player_id: u32,
@@ -41,7 +41,7 @@ pub(crate) fn herd_filter(
     unit_continent: impl FnOnce() -> u16,
     waypoints: impl FnOnce() -> i64,
 ) -> bool {
-    if u.domains & MOVEMENT_SEA == 0 || !u.on_map {
+    if !u.domains.has(Domains::SEA) || !u.on_map {
         return false;
     }
     let kind = if huntable {
@@ -197,7 +197,7 @@ fn units_in_rect(
         let c = v.class_in(w);
         let facts = FilterUnit {
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
-            domains: c.map_or(0, |c| c.domains()),
+            domains: c.map_or(Domains::NONE, |c| c.domains()),
             unit_type: c.map_or(0, |c| c.unit_type()) as u32,
             category: c.map_or(0, |c| c.category()) as u32,
             player_id: v.player_in(w).map_or(0, |p| p.id()),
@@ -1667,7 +1667,7 @@ mod tests {
         let class = crate::ids::ClassId::new(1);
         let mut boat = UnitClass::new();
         boat.fields.mUnitType = TYPE_FISHING_BOAT_BRONZE;
-        boat.fields.mDomains = MOVEMENT_SEA;
+        boat.fields.mDomains = Domains::SEA;
         world.unit_classes_mut().insert(class, boat);
         let ships = [(1, 5), (2, 7), (1, 0)].map(|(y, hp)| {
             let mut unit = Box::new(Unit::new(true));
@@ -2177,7 +2177,7 @@ mod tests {
     }
 
     fn boat() -> FilterUnit {
-        FilterUnit { on_map: true, domains: 4, unit_type: 0x6c, category: 1, player_id: 2, hit_points: 5 }
+        FilterUnit { on_map: true, domains: Domains::SEA, unit_type: 0x6c, category: 1, player_id: 2, hit_points: 5 }
     }
 
     #[test]
@@ -2186,7 +2186,7 @@ mod tests {
         assert!(herd_filter(true, false, 0, &b, || unreachable!(), || unreachable!()));
         assert!(herd_filter(true, false, 0, &FilterUnit { unit_type: 0xd3, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { unit_type: 0x6e, ..b }, || 0, || 0));
-        assert!(!herd_filter(true, false, 0, &FilterUnit { domains: 1, ..b }, || 0, || 0));
+        assert!(!herd_filter(true, false, 0, &FilterUnit { domains: Domains::AIR, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { on_map: false, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { hit_points: 0, ..b }, || 0, || 0));
         // not huntable: any non-gaia ship but submarines and sea animals

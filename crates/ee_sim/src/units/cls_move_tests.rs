@@ -90,7 +90,7 @@ impl Mock {
     }
     pub(crate) fn class(&mut self, f: impl FnOnce(&mut EeUnitsUnitClassFields)) -> Option<UnitClassHandle> {
         let mut c =
-            EeUnitsUnitClassFields { mInnerCollisionSphere: 0.5, mDomains: MV_MOVEMENT_LAND, ..Default::default() };
+            EeUnitsUnitClassFields { mInnerCollisionSphere: 0.5, mDomains: Domains::LAND, ..Default::default() };
         f(&mut c);
         self.classes.push(Box::new(c));
         UnitClassHandle::from_u64(CLASS + self.classes.len() as u64 - 1)
@@ -456,7 +456,7 @@ impl MoveHost for Mock {
         point: Ge3DPoint,
         sim_world: &mut crate::World,
     ) {
-        if self.route(class, unit, |r| r.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0, sim_world) {
+        if self.route(class, unit, |r| r.domains.has(Domains::SEA | Domains::SPACE), sim_world) {
             self.say("water".into());
         }
         if self.unit(unit, sim_world).stats_max_velocity > 0. {
@@ -636,7 +636,7 @@ fn find_path_without_a_path_waits_then_idles() {
 fn find_path_air_index_skips_near_waypoints() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
-    let c = m.class(|c| c.mDomains = MV_MOVEMENT_AIR);
+    let c = m.class(|c| c.mDomains = Domains::AIR);
     let u = m.add(2.5, 2.5, c);
     m.u(u).waypoints = vec![
         Ge3DPoint { x: 3.5, y: 2.5, z: 0.0 },
@@ -838,7 +838,7 @@ fn stationary_sea_path_checks_depth_and_finishes_against_the_post_request_waypoi
     world.install_map(map);
     let id = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
-    fields.fields.mDomains = MV_MOVEMENT_SEA;
+    fields.fields.mDomains = Domains::SEA;
     fields.fields.mWaterKind = 2;
     let class = world.unit_classes_mut().insert(id, fields);
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -1056,12 +1056,12 @@ fn route_keeps_dispatch_domains_separate_from_unit_domains() {
     path.add([0., 0., 1.], [0.; 3]);
     path.add([0., 0., 6.], [0.; 3]);
     path.add([0., 0., 8.], [0.; 3]);
-    let route = Route { path: Some(&path), origin: [0.; 3], domains: MV_MOVEMENT_AIR, unit_domains: MV_MOVEMENT_SEA };
+    let route = Route { path: Some(&path), origin: [0.; 3], domains: Domains::AIR, unit_domains: Domains::SEA };
     assert_eq!(route.bounded_index(3), 1);
     assert!(route.land_step().is_none());
     assert!(route.start().1.is_some());
     path.pop_back();
-    let route = Route { path: Some(&path), origin: [0.; 3], domains: MV_MOVEMENT_LAND, unit_domains: MV_MOVEMENT_SEA };
+    let route = Route { path: Some(&path), origin: [0.; 3], domains: Domains::LAND, unit_domains: Domains::SEA };
     assert_eq!(route.land_step().unwrap().z, 6.);
     assert!(route.start().1.is_none());
 }
@@ -1113,9 +1113,9 @@ fn a_waypoint_uses_the_installed_tile_before_publication() {
 
 #[test]
 fn bounded_path_prefers_water_to_space_when_both_domains_are_set() {
-    assert_eq!(bounded_kind(MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE), 2);
-    assert_eq!(bounded_kind(MV_MOVEMENT_SPACE), 16);
-    assert_eq!(bounded_kind(MV_MOVEMENT_LAND), 1);
+    assert_eq!(bounded_kind(Domains::SEA | Domains::SPACE), 2);
+    assert_eq!(bounded_kind(Domains::SPACE), 16);
+    assert_eq!(bounded_kind(Domains::LAND), 1);
 }
 
 #[test]
@@ -1202,7 +1202,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     world.install_map(map);
     let class = crate::ids::ClassId::new(2);
     let mut c = crate::world::UnitClass::new();
-    c.fields.mDomains = MV_MOVEMENT_LAND;
+    c.fields.mDomains = Domains::LAND;
     c.fields.mTerrainTypes[0] = true;
     world.unit_classes_mut().insert(class, c);
     let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
@@ -1236,7 +1236,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
 
 #[test]
 fn ship_detours_leave_cardinal_exits_open_but_respect_the_blocker() {
-    for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+    for domain in [Domains::SEA, Domains::SPACE] {
         let mut m = Mock::map(10, 10);
         let c = m.class(|c| c.mDomains = domain);
         let u = m.add(2.5, 2.5, c);
@@ -1260,7 +1260,7 @@ fn ship_detours_leave_cardinal_exits_open_but_respect_the_blocker() {
 #[test]
 fn land_rejoins_beyond_a_blocked_step_when_the_distant_join_fails() {
     let mut m = Mock::map(14, 6);
-    let c = m.class(|c| c.mDomains = MV_MOVEMENT_LAND);
+    let c = m.class(|c| c.mDomains = Domains::LAND);
     let u = m.add(11.5, 2.5, c);
     let point = |x: i32, y: i32| Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.);
     m.u(u).waypoints = (1..=10).rev().map(|x| point(x, 2)).collect();
@@ -1276,7 +1276,7 @@ fn land_rejoins_beyond_a_blocked_step_when_the_distant_join_fails() {
 
 #[test]
 fn fleet_retries_a_closer_join_before_a_second_failure_ends_the_order() {
-    for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+    for domain in [Domains::SEA, Domains::SPACE] {
         let mut m = Mock::map(14, 6);
         let c = m.class(|c| c.mDomains = domain);
         let u = m.add(11.5, 2.5, c);
@@ -1296,14 +1296,14 @@ fn fleet_retries_a_closer_join_before_a_second_failure_ends_the_order() {
 
 #[test]
 fn failed_local_rejoin_leaves_the_original_route_for_collision_recovery() {
-    for domain in [MV_MOVEMENT_LAND, MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+    for domain in [Domains::LAND, Domains::SEA, Domains::SPACE] {
         let mut m = Mock::map(14, 6);
         let c = m.class(|c| c.mDomains = domain);
         let u = m.add(11.5, 2.5, c);
         m.u(u).waypoints = (1..=10).rev().map(|x| Ge3DPoint::new(x as f32 + 0.5, 2.5, 0.)).collect();
         find_path(&mut m, c, UnitHandle::from_u64(u), &mut crate::World::new());
         let searches = m.log.iter().filter(|line| line.starts_with("find ")).count();
-        assert_eq!(searches, if domain == MV_MOVEMENT_LAND { 2 } else { 1 });
+        assert_eq!(searches, if domain == Domains::LAND { 2 } else { 1 });
         assert_eq!(m.u(u).cx.mCollisionState, 2);
         assert_eq!(m.u(u).waypoints.len(), 10);
         assert!(!has(&m, "merge"));
@@ -1312,15 +1312,15 @@ fn failed_local_rejoin_leaves_the_original_route_for_collision_recovery() {
 
 #[test]
 fn only_failed_multistep_land_routes_get_a_wider_detour_search() {
-    let normal = detour_limit(MV_MOVEMENT_LAND, 0, 5);
+    let normal = detour_limit(Domains::LAND, 0, 5);
     for legs in [3, 4, 5] {
-        assert!(detour_limit(MV_MOVEMENT_LAND, 2, legs) > normal);
-        assert_eq!(detour_limit(MV_MOVEMENT_LAND, 1, legs), normal);
-        for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE, MV_MOVEMENT_AIR] {
+        assert!(detour_limit(Domains::LAND, 2, legs) > normal);
+        assert_eq!(detour_limit(Domains::LAND, 1, legs), normal);
+        for domain in [Domains::SEA, Domains::SPACE, Domains::AIR] {
             assert_eq!(detour_limit(domain, 2, legs), normal);
         }
     }
     for legs in [0, 1] {
-        assert_eq!(detour_limit(MV_MOVEMENT_LAND, 2, legs), normal);
+        assert_eq!(detour_limit(Domains::LAND, 2, legs), normal);
     }
 }

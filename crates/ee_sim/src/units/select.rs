@@ -40,6 +40,7 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unit_ids::Domains;
     use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_NONE};
     use std::collections::BTreeMap;
 
@@ -60,7 +61,7 @@ mod tests {
             tile_y: 2,
             category: 3,
             unit_type: 40,
-            domains: 2,
+            domains: Domains::LAND,
             land_building: 0,
             ..Default::default()
         }

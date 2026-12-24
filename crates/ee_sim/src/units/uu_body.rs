@@ -3,6 +3,7 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
@@ -56,7 +57,6 @@ const ACTION_CHECK_RANGE: i64 = 2013;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
-const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = ee_data::known::tech::B_WALL_SPACE as i64;
 const TECH_GATE_SPACE: i64 = ee_data::known::tech::B_GATE_SPACE as i64;
 /// `kTechNone` (PlayEffect's none)
@@ -1577,7 +1577,7 @@ impl TileUpdate {
     fn flight_waypoint(world: &crate::World, unit: Option<UnitHandle>) -> Option<(Option<UnitClassHandle>, [f32; 3])> {
         let u = super::rec::unit_in(world, unit)?;
         let c = world.class(u.unit.mUnitClass?)?;
-        if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
+        if !c.fields.mDomains.has(Domains::AIR) {
             return None;
         }
         Some((Some(c.as_handle()), u.waypoints.as_deref()?.path_start()?.0))

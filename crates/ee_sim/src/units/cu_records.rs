@@ -1,5 +1,6 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::Domains;
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -131,7 +132,7 @@ impl ClassField {
             Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
-            Self::Domains => i64::from(cls.fields.mDomains),
+            Self::Domains => i64::from(cls.fields.mDomains.bits()),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
             #[cfg(test)]
@@ -985,7 +986,6 @@ impl Change {
                 }
             }
             Self::MoveCoordinates(to) => {
-                const AIR: u8 = 1;
                 let Some(unit) = world.units_mut().get_mut(id) else {
                     return false;
                 };
@@ -994,7 +994,7 @@ impl Change {
                 return to.0 != crate::units::eu_body::OFF_MAP
                     && class.and_then(|id| world.class(id)).is_some_and(|c| {
                         let k = &c.fields;
-                        k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.
+                        k.mIsObstacle && !k.mDomains.has(Domains::AIR) && !k.mIsProjectile && k.mMaxVelocity == 0.
                     });
             }
             Self::RestartSearch => {
@@ -1947,7 +1947,7 @@ mod tests {
         let mut item = crate::world::UnitClass::new();
         item.fields.mIsObstacle = true;
         item.fields.mIsProjectile = false;
-        item.fields.mDomains = 0;
+        item.fields.mDomains = Domains::NONE;
         item.fields.mMaxVelocity = 0.;
         w.unit_classes_mut().insert(class, item);
         let mut u = Box::new(Unit::new(true));

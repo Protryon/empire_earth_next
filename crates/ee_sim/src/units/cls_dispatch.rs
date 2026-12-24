@@ -1,5 +1,6 @@
 //! Unit-class properties resolved from the live category and kind flags.
 use crate::ids::UnitClassHandle;
+use crate::unit_ids::Domains;
 use crate::units::kinds::*;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
@@ -32,9 +33,10 @@ pub fn is_building(category: usize) -> bool {
     class_kinds_of(category as u32).is(ClassKinds::BUILDING)
 }
 
-pub fn flies_over(category: usize, domains: u8) -> bool {
+pub fn flies_over(category: usize, domains: Domains) -> bool {
     let k = class_kinds_of(category as u32);
-    k.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER) || (k.is(ClassKinds::TRANSPORT) && domains & 1 != 0)
+    k.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER)
+        || (k.is(ClassKinds::TRANSPORT) && domains.has(Domains::AIR))
 }
 
 pub fn class_flies_over(class: impl Into<Option<UnitClassHandle>>, world: &crate::World) -> bool {
@@ -88,14 +90,14 @@ mod tests {
                 crate::units::cls_condition::can_attack_move(kinds),
                 matches!(category, 3 | 4 | 5 | 7 | 8 | 10 | 13 | 14 | 15 | 17 | 23 | 26 | 27 | 31 | 34)
             );
-            for domains in [0, 1, 2, 3, 255] {
-                let expected =
-                    matches!(category, 7 | 26) || (domains & 1 != 0 && matches!(category, 16 | 17 | 18 | 29 | 33));
+            for domains in [0, 1, 2, 3, 255].map(Domains::from_bits) {
+                let expected = matches!(category, 7 | 26)
+                    || (domains.has(Domains::AIR) && matches!(category, 16 | 17 | 18 | 29 | 33));
                 assert_eq!(flies_over(category, domains), expected);
             }
         }
         assert!(!is_land_building(256));
         assert!(!is_building(256));
-        assert!(!flies_over(256, 1));
+        assert!(!flies_over(256, Domains::AIR));
     }
 }

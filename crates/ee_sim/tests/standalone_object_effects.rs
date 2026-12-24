@@ -3,6 +3,7 @@
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
@@ -670,7 +671,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         let class = mover.unit.mUnitClass.unwrap();
         let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
         fields.mMaxVelocity = 1.;
-        fields.mDomains = 2;
+        fields.mDomains = Domains::LAND;
         fields.mIsDeletable = true;
         fields.mCanPatrol = true;
         let target = SavedUnitId::from_parts(slot, 6).raw();
@@ -788,7 +789,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         transport.fields.mMaxVelocity = 1.;
         transport.fields.mTransportCapacity = 8;
-        transport.fields.mDomains = 2;
+        transport.fields.mDomains = Domains::LAND;
         transport.fields.mLoadRange = 2.25;
         world.unit_classes_mut().insert(id, transport);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
@@ -1577,7 +1578,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
-        unit_ids::{EEUnitCategory, EEUnitMovementFlag},
+        unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
     let slot = PlayerId::new(1).unwrap();
@@ -1627,13 +1628,13 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         0
     };
     let domain = if space {
-        EEUnitMovementFlag::kMovementSpace
+        Domains::SPACE
     } else if air {
-        EEUnitMovementFlag::kMovementAir
+        Domains::AIR
     } else if ship {
-        EEUnitMovementFlag::kMovementSea
+        Domains::SEA
     } else {
-        EEUnitMovementFlag::kMovementLand
+        Domains::LAND
     };
     let area = s.owner.update(|world| {
         world.set_standalone_rate(2, 1.);
@@ -1653,7 +1654,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             use ee_sim::unit_ids::EEUnitFamily::*;
             c.mIsTower = id == 462;
             c.mFamily = if c.mIsTower { kUnitFamilyTowers } else { kUnitFamilyBuilding } as u32;
-            c.mDomains = if c.mIsTower { EEUnitMovementFlag::kMovementLand as u8 } else { 0 };
+            c.mDomains = if c.mIsTower { Domains::LAND } else { Domains::NONE };
             c.mIsLandBuildingClass = true;
             c.mBlocksTile = true;
             c.mIsCollidable = true;
@@ -1682,7 +1683,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
                 }
             }
         } else if air || space {
-            c.mDomains = domain as u8;
+            c.mDomains = domain;
             c.mCruiseAltitude = if space && !fighter { 0.4 } else { 2. };
             if space {
                 let map = world.map_mut().unwrap();
@@ -1695,7 +1696,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
                 c.mAmmunition = if matches!(id, 83 | 130 | 380) { 4 } else { 0 };
             }
         } else if ship {
-            c.mDomains = EEUnitMovementFlag::kMovementSea as u8;
+            c.mDomains = Domains::SEA;
             c.mWaterKind = match id {
                 234 => 2,
                 123 | 241 | 324 => 1,
@@ -1712,7 +1713,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
                 }
             }
         } else {
-            c.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+            c.mDomains = Domains::LAND;
         }
         c.mTransportCapacity = match id {
             111 => 12,
@@ -1850,14 +1851,14 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     }
     if ship || air || space {
         s.owner.update(|world| {
-            world.class_mut(class_id).unwrap().fields.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+            world.class_mut(class_id).unwrap().fields.mDomains = Domains::LAND;
         });
         assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
             assert_eq!(world.gameplay_seed(), 37);
             assert_eq!(world.unit_count(), 1);
             assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 6);
-            world.class_mut(class_id).unwrap().fields.mDomains = domain as u8;
+            world.class_mut(class_id).unwrap().fields.mDomains = domain;
         });
     }
     apply(&mut s, create).unwrap();

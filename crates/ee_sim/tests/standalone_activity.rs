@@ -1,6 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
 use ee_sim::ids::{PathRequestId, PlayerHandle, UnitHandle};
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     app::{
         active::{update_active_units, StepList},
@@ -181,7 +182,7 @@ fn inactive_archive_clears_previous_holders_and_keeps_the_old_format() {
 fn live_boarding_restores_player_departure_and_pending_deactivation() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{cu_body::game::Game, cu_cargo::load_cargo, group::EE_MOVEMENT_LAND, pm},
+        units::{cu_body::game::Game, cu_cargo::load_cargo, pm},
     };
     const FORTRESS: ClassId = ClassId::new(8);
     fn configured() -> World {
@@ -189,7 +190,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         let worker = world.unit_classes_mut().get_mut(CLASS).unwrap();
         worker.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
         worker.fields.mWeight = 2;
-        worker.fields.mDomains = EE_MOVEMENT_LAND;
+        worker.fields.mDomains = Domains::LAND;
         worker.links.mPhysicsModel = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.mIsComplex = 1;
@@ -672,7 +673,6 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         units::{
             goal_calls, goal_obj,
             goals::{grow_unit_goal_queues, unit_set_goal_in, QueueEntry},
-            group::EE_MOVEMENT_LAND,
             group_host::GameGroups,
             group_obj::{self, GroupHost, GroupList},
             pm,
@@ -690,7 +690,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let installed = script.install(&mut world, b"explorer");
         let class = world.unit_classes_mut().get_mut(CLASS).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
-        class.fields.mDomains = EE_MOVEMENT_LAND;
+        class.fields.mDomains = Domains::LAND;
         class.links.mAIScript = Some(installed);
         class.links.mPhysicsModel = Some(pm::Kind::Land);
         world

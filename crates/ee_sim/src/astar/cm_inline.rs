@@ -12,6 +12,7 @@ use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
+use crate::unit_ids::Domains;
 
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
@@ -161,11 +162,10 @@ pub(crate) enum ContinentChoice {
 
 impl ContinentChoice {
     pub(crate) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Option<Self> {
-        const MOVEMENT_AIR: u8 = 1;
         let manager = crate::units::rec::order_terrain(world)?;
         let class = u.class_in(world);
-        let domains = class.as_ref().map_or(0, |c| c.domains());
-        let blocked = domains & MOVEMENT_AIR != 0
+        let domains = class.as_ref().map_or(Domains::NONE, |c| c.domains());
+        let blocked = domains.has(Domains::AIR)
             && crate::units::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
             && !class.as_ref().is_some_and(|c| {
                 crate::units::cls_answers::can_move_on_terrain(
@@ -174,7 +174,7 @@ impl ContinentChoice {
                     12,
                 )
             });
-        let ground = (domains & MOVEMENT_AIR == 0 || blocked)
+        let ground = (!domains.has(Domains::AIR) || blocked)
             && !class
                 .as_ref()
                 .is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::ExploresAnyContinent));
@@ -804,7 +804,7 @@ mod tests {
                 }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mDomains = 1;
+                cls.fields.mDomains = Domains::AIR;
                 cls.fields.mUnitType = 0x2f6;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));

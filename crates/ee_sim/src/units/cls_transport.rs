@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -41,8 +42,6 @@ pub mod k {
     pub const TR_TERRAIN_CLIFF: i32 = 9;
     pub const TR_TERRAIN_SHALLOW_WATER: i32 = 10;
     pub const TR_TERRAIN_SPACE: i32 = 12;
-    pub const TR_MOVEMENT_LAND: u8 = 2;
-    pub const TR_MOVEMENT_SPACE: u8 = 8;
     pub const TR_CONTINENT_LAND: u8 = 1;
     pub const TR_CONTINENT_WATER: u8 = 2;
     pub const TR_CONTINENT_CLIFF: u8 = 3;
@@ -228,7 +227,7 @@ fn tile_distance_long(center: Tile, t: Tile) -> i32 {
 
 /// The continent kind a transport's shore searches use: 1 (water) or 3 (space).
 fn shore_kind(t: &Un) -> PathRegion {
-    if t.class().f().mDomains & TR_MOVEMENT_SPACE != 0 {
+    if t.class().f().mDomains.has(Domains::SPACE) {
         PathRegion::Space
     } else {
         PathRegion::WaterBody

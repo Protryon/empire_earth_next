@@ -12,6 +12,7 @@
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -575,9 +576,6 @@ pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
 pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(crate) const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
-pub(crate) const MOVEMENT_AIR: u8 = 1;
-pub(crate) const MOVEMENT_SEA: u8 = 4;
-pub(crate) const MOVEMENT_SPACE: u8 = 8;
 pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
@@ -606,7 +604,7 @@ pub(crate) struct FavoriteClass {
     pub max_velocity: f32,
     pub attack: i32,
     pub category: u32,
-    pub domains: u8,
+    pub domains: Domains,
     pub ai_kind: u32,
     pub calamity_powers: bool,
     pub conversion_rate: f32,
@@ -629,11 +627,11 @@ pub(crate) enum Domain {
 }
 
 pub(crate) fn domain(c: &FavoriteClass) -> Domain {
-    if c.domains & MOVEMENT_AIR != 0 {
+    if c.domains.has(Domains::AIR) {
         Domain::Air
-    } else if c.domains & MOVEMENT_SEA != 0 {
+    } else if c.domains.has(Domains::SEA) {
         Domain::Sea
-    } else if c.domains & MOVEMENT_SPACE != 0 {
+    } else if c.domains.has(Domains::SPACE) {
         Domain::Space
     } else {
         Domain::Land
@@ -759,7 +757,7 @@ pub(crate) fn stranded(
     complex: bool,
     terrain: Option<i64>,
     unit_type: u32,
-    domains: u8,
+    domains: Domains,
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
@@ -768,7 +766,7 @@ pub(crate) fn stranded(
         && complex
         && terrain == Some(TERRAIN_CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
-        && domains & (MOVEMENT_AIR | MOVEMENT_SEA) == 0
+        && !domains.has(Domains::AIR | Domains::SEA)
         && !projectile
         && !can_move()
 }
@@ -1169,9 +1167,9 @@ mod tests {
 
     #[test]
     fn the_domains_go_air_sea_space_land() {
-        assert_eq!(domain(&FavoriteClass { domains: 5, ..soldier() }), Domain::Air);
-        assert_eq!(domain(&FavoriteClass { domains: 12, ..soldier() }), Domain::Sea);
-        assert_eq!(domain(&FavoriteClass { domains: 8, ..soldier() }), Domain::Space);
+        assert_eq!(domain(&FavoriteClass { domains: Domains::AIR | Domains::SEA, ..soldier() }), Domain::Air);
+        assert_eq!(domain(&FavoriteClass { domains: Domains::SEA | Domains::SPACE, ..soldier() }), Domain::Sea);
+        assert_eq!(domain(&FavoriteClass { domains: Domains::SPACE, ..soldier() }), Domain::Space);
         assert_eq!(domain(&soldier()), Domain::Land);
     }
 
@@ -1217,20 +1215,20 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(9), 1, 0, false, || {
+        assert!(stranded(old, 3, true, Some(9), 1, Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(9), 1, 0, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(9), 1, MOVEMENT_SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(2), 1, 0, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(9), 1, Domains::SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(2), 1, Domains::NONE, false, || unreachable!()));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(9), 1, 0, false, || unreachable!()));
+        assert!(!stranded((0, 283), 3, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
     }
 
     #[test]

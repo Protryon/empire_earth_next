@@ -283,7 +283,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut cls = UnitClass::new();
     cls.fields.mCategory = 7;
     cls.fields.mUnitType = 0x2e6; // crusader
-    cls.fields.mDomains = 3;
+    cls.fields.mDomains = Domains::AIR | Domains::LAND;
     cls.fields.mIsLandBuildingClass = true;
     cls.fields.mFamily = 11;
     cls.fields.mCloakRadius = 4;

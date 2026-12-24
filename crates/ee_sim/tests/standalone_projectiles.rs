@@ -3,6 +3,7 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::RandomStream;
 use ee_data::tables::EeDataGraphicEffectFields;
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     geom::{
@@ -62,7 +63,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let stats = Some(world.register_upgrade(stats));
     let class = ClassId::new(1);
     let mut space = UnitClass::new();
-    space.fields.mDomains = 8;
+    space.fields.mDomains = Domains::SPACE;
     world.unit_classes_mut().insert(class, space);
     let units = [(1., 1), (11., 2)].map(|(y, raw)| {
         let mut unit = Box::new(Unit::new(true));

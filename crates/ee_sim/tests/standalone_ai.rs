@@ -2,6 +2,7 @@
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -1601,7 +1602,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
     class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
-    class.fields.mDomains = 1;
+    class.fields.mDomains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.mMaxVelocity = 2.;
@@ -1847,7 +1848,7 @@ fn citizen_fixture(
             row.fields.mTerrainTypes[0] = class == 33 || (funded && class == 32);
             if class == 17 {
                 row.fields.mIsComplex = 1;
-                row.fields.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+                row.fields.mDomains = Domains::LAND;
                 row.fields.mTerrainTypes[0] = true;
                 row.fields.mMaxVelocity = 1.;
             }
@@ -2413,7 +2414,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
     use ee_sim::{
         ids::{ClassId, TilePos, UnitId},
         unit_ids::EEUnitCategory,
-        units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
+        units::{goals::EeUnitsGoalQueue, pm},
         world::UnitClassUpgrade,
     };
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
@@ -2442,7 +2443,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         if !garrison {
             row.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
             row.fields.mIsLandBuildingClass = false;
-            row.fields.mDomains = EE_MOVEMENT_LAND;
+            row.fields.mDomains = Domains::LAND;
             row.fields.mMaxVelocity = 1.;
             row.links.mPhysicsModel = Some(pm::Kind::Land);
         }
@@ -4239,7 +4240,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_LAND, pm},
+        units::pm,
         world::UnitClassUpgrade,
     };
     let seat = PlayerId::new(1).unwrap();
@@ -4262,7 +4263,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             second.links.mPackedClass = Some(ClassId::new(17));
             second.links.mPhysicsModel = model;
             second.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
-            second.fields.mDomains = EE_MOVEMENT_LAND;
+            second.fields.mDomains = Domains::LAND;
             second.fields.mIsComplex = 1;
             second.fields.mMaxVelocity = 1.;
             second.fields.mHitPoints = 100;

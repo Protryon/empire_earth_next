@@ -26,6 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -515,7 +516,6 @@ const ACTION_BRAKE: i32 = 1014;
 const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
 const CATEGORY_SPACE_BUILDING: u32 = 0x20;
-const MOVEMENT_SPACE: u8 = 8;
 // the triggers the landing kinds answer
 const TRIGGER_FLIGHT_TIME_ALARM: u32 = 1000;
 const TRIGGER_LANDING_CLEARANCE_GRANTED: u32 = 1001;
@@ -654,7 +654,7 @@ pub(super) fn landing_condition(
     };
     let flag = match event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
-            class.is_some_and(|c| c.fields.mDomains & MOVEMENT_SPACE != 0)
+            class.is_some_and(|c| c.fields.mDomains.has(Domains::SPACE))
                 || plane.is_none_or(|u| u.complex.mVelocity == 0.)
         }
         TRIGGER_MOVE_PREPARATION_COMPLETE => {

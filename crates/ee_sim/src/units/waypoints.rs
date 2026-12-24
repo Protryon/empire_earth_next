@@ -7,6 +7,7 @@
 use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
     rust_goal::GoalAction,
@@ -36,7 +37,6 @@ pub struct EeUnitsWaypoints {
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_HEAL_UNIT: u8 = 15;
-const MOVEMENT_SEA: u8 = 4;
 const PATH_SPEED_SCALE: f32 = 5.0;
 
 /// `UMCeil`: rounds to nearest, then up when that went down.
@@ -102,7 +102,7 @@ pub(super) fn near_fleet_waypoint(
         // Space placement permits overlapping hulls. Sea replays split
         // more often with this longer lookahead, so retain the short
         // approach there.
-        if view.class_in(world).is_none_or(|class| class.domains() != super::group::EE_MOVEMENT_SPACE) {
+        if view.class_in(world).is_none_or(|class| class.domains() != Domains::SPACE) {
             return false;
         }
         // Aim farther along straight runs instead of steering sideways
@@ -509,14 +509,13 @@ impl UnitStep<'_> {
     // Use a clear line nearby and a connected route for longer gaps.
     // Leave automatic legs, pending searches and deliberate stops alone.
     fn ship_continuation(&self) -> Option<Vec<[f32; 3]>> {
-        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         let u = self.world.units().get(self.key?)?;
         let path = u.waypoints.as_deref()?;
         if path.len() != 1 || !u.complex.mHasArrived {
             return None;
         }
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
-        if !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+        if !matches!(view.class_in(self.world)?.domains(), Domains::SEA | Domains::SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
         {
             return None;
@@ -604,12 +603,11 @@ impl UnitStep<'_> {
     }
 
     fn escape_points(&self, reason: FleetRecovery) -> Option<Vec<[f32; 3]>> {
-        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         let u = self.world.units().get(self.key?)?;
         u.complex.mActiveGroup?;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
         let domain = view.class_in(self.world)?.domains();
-        if !matches!(domain, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+        if !matches!(domain, Domains::SEA | Domains::SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
         {
             return None;
@@ -684,7 +682,6 @@ impl UnitStep<'_> {
     // Resolve short berth offsets before steering all the way to a
     // fallback and having to reverse. Retain bends near obstacles.
     fn fleet_finish(&self, at: [f32; 3]) -> Option<Vec<[f32; 3]>> {
-        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         let u = self.world.units().get(self.key?)?;
         let path = u.waypoints.as_deref()?;
         let [wx, wy, _] = path.back()?.location.map(um::floor);
@@ -695,7 +692,7 @@ impl UnitStep<'_> {
         }
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
         if view.active_group_id().is_none()
-            || !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || !matches!(view.class_in(self.world)?.domains(), Domains::SEA | Domains::SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
             || super::location::get_in(self.world, view.goal_id()).auto_waypoint
         {
@@ -1133,7 +1130,7 @@ fn can_advance(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     if from.is_none() || to.is_none() {
         return false;
     }
-    let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
+    let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains.has(Domains::SEA));
     let rank = u.complex_fields().mFormationRank as i32;
     let limit = auto_waypoint_limit(sea, region_size, rank);
     n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
