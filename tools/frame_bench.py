@@ -1,4 +1,4 @@
-"""TEST ONLY (Windows): what a drawn frame costs the processor, at one place of a saved game.
+"""TEST ONLY: what a drawn frame costs the processor and, on macOS, the GPU, at one place of a saved game.
 
   python -I tools/sim.py -- --seed 2 --ai 7 --game-seconds 2700 --save-at 2400000=C:/x/b.ees --dump-at 2400000=C:/x/b.txt
   python -I tools/frame_bench.py --find C:/x/b.txt                     # the most crowded places
@@ -19,6 +19,10 @@ driver's share of the processor time. --gpu draws with the machine's adapter; --
 
 "cpu" is a frame without its waits: scene (the world read and recorded), ui (the interface) and, with --gpu, acquire,
 submit and swap. "lock" is the wait for the world, which the simulation holds while it ticks.
+
+"frame" is a frame with its waits: without v-sync and with a busy GPU, the GPU's time. --hud (macOS, with --gpu) adds
+Metal's own, "gpu_us", from the log of the performance HUD, which is then drawn over the window. Compare it only between
+runs without v-sync: a GPU that waits for the display lowers its clock and takes longer.
 
 "render_passes" and "submits" are what the renderer hands the GPU in a frame (the median; the present's with them, the
 interface's own, made by iced, without). On a tile-based GPU every pass loads and stores the whole frame.
@@ -78,15 +82,24 @@ def frames(text):
     return [r for r in rows if r.get("model_bytes")]
 
 
+def hud_gpu(text):
+    # "metal-HUD: <first frame>,<MB>,<MB>,<interval ms>,<GPU ms>,<interval ms>,<GPU ms>,..."
+    times = []
+    for line in re.findall(r"metal-HUD: ([\d.,]+)", text):
+        times += [float(v) for v in line.strip(",").split(",")][4::2]
+    return [t for t in times if t > 0]
+
+
 def summary(text):
     rows = frames(text)
     if not rows:
         raise RuntimeError("no frame was timed (a test-profile build? the window minimized?)")
     for r in rows:
         r["lock"] = r["world"] + r["graphics"]
+        r["frame"] = r["total"]
         r["cpu"] = r["scene"] + r["ui"] + r.get("acquire", 0) + r.get("submit", 0) + r.get("swap", 0)
     out = dict(frames=len(rows))
-    for key in ("cpu", "scene", "ui", "lock"):
+    for key in ("frame", "cpu", "scene", "ui", "lock"):
         values = sorted(r[key] for r in rows)
         out[key] = round(statistics.median(values))
         out[key + "_p95"] = values[int(len(values) * .95)]
@@ -94,6 +107,9 @@ def summary(text):
     counts = [tuple(map(int, m)) for m in re.findall(r"(\d+) draws, (\d+) instances, (\d+) static, (\d+) dynamic", text)]
     if counts:
         out.update(zip(("draws", "instances", "static", "dynamic"), (round(statistics.median(c)) for c in zip(*counts))))
+    hud = sorted(hud_gpu(text))
+    if hud:
+        out.update(gpu_us=round(statistics.median(hud) * 1000), gpu_us_p95=round(hud[int(len(hud) * .95)] * 1000))
     gpu = [tuple(map(int, m)) for m in re.findall(r"(\d+) render_passes, (\d+) submits", text)]
     if gpu:
         out.update(zip(("render_passes", "submits"), (round(statistics.median(c)) for c in zip(*gpu))))
@@ -150,6 +166,8 @@ def measure(a):
     env.update(EE_RENDER_STATS="1", EE_GX_NOVSYNC="1", EE_SIM_CAPTURE="")
     if not a.gpu:
         env["EE_WGPU_BACKEND"] = "noop"
+    if a.hud:
+        env.update(MTL_HUD_ENABLED="1", MTL_HUD_LOG_ENABLED="1")
     if not fixture_game.WINDOWS:
         env["EE_DATA_ROOT"] = str(stage)
     g = fixture_driver.Game(out, [str(stage / fixture_game.EXE)], env, cwd=str(stage), deadline=time.monotonic() + a.timeout)
@@ -179,7 +197,12 @@ def measure(a):
         begin = g.state()["telemetry"]["ticks"]
         x, y = a.at
         for zoom in a.zoom:
-            command(f"halt {form} 0 {g.state()['telemetry']['ticks'] + 5}", "halted")
+            now = g.state()["telemetry"]["ticks"]
+            if a.halt and a.halt <= now:
+                raise RuntimeError(f"--halt {a.halt}: the game is at tick {now} already")
+            command(f"halt {form} 0 {a.halt or now + 5}", "halted")
+            if a.halt:
+                g.wait(lambda s: s["telemetry"]["ticks"] >= a.halt, f"tick {a.halt}", 60)
             time.sleep(1)
             command(f"zoom {form} 0 {zoom}", "zoomed")
             command(f"camera {form} {round(x * 100)} {round(y * 100)}", "camera-moved")
@@ -213,7 +236,10 @@ def main():
     ap.add_argument("--zoom", type=lambda t: [int(v) for v in t.split(",")], default=[70, 100], help="default 70,100")
     ap.add_argument("--seconds", type=float, default=10, help="how long each view is timed (default 10)")
     ap.add_argument("--settle", type=float, default=3, help="seconds between moving the camera and timing (default 3)")
+    ap.add_argument("--halt", type=int, metavar="TICK", help="hold the simulation at this tick, for the same picture in "
+                    "two runs (with one --zoom; default: five ticks on)")
     ap.add_argument("--gpu", action="store_true", help="draw with the machine's adapter")
+    ap.add_argument("--hud", action="store_true", help="macOS, with --gpu: the GPU's time from Metal's performance HUD")
     ap.add_argument("--profile", action="store_true", help="after timing a view, sample the drawing thread's stacks")
     ap.add_argument("--shots", action="store_true", help="with --gpu: save each view's picture")
     ap.add_argument("--exe", type=pathlib.Path, default=ROOT / "build" / "game-test" / "EE-AOC.exe")
@@ -227,6 +253,8 @@ def main():
         for units, buildings, x, y, players in places(a.find):
             print(f"{units} units and {buildings} buildings at {x},{y}: " + ", ".join(f"player {p}: {n}" for p, n in sorted(players.items())))
         return
+    if a.halt and len(a.zoom) > 1:
+        ap.error("--halt: one --zoom")
     if not a.save or not a.at:
         ap.error("--save and --at, or --find")
     a.out_kind, a.pt_rate = "frame_bench", None
