@@ -41,6 +41,7 @@ to its own [result tables](results/).
 
 ## Training and age upgrades
 
+* [Pay for Hand Axe during a Copper wood shortage](CLASSIC_HAND_AXE.md).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).

@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
+trips on 1559 fell from 121 to 106 seconds. The six games
+on the other three maps matched their controls. Expand
+to 64 pairs to find out when the budget permits a purchase.
+
 [Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
 151 citizen deaths to jobs building farms. In 120 cases
 someone had already died after an earlier order to that
