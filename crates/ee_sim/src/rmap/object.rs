@@ -39,7 +39,6 @@ use crate::rmap::rmv::{
 };
 use crate::rmap::views;
 use crate::rmap_ids::EERMMapCharacteristic::{kRMMapMarsMap, kRMMapPlanetsMap};
-use crate::unit_ids::EEUnitAIKind;
 use crate::units::rec::MapSource;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
