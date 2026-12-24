@@ -287,17 +287,16 @@ pub(crate) fn mg_rally_powers(
     sim_world: &ee_sim::World,
 ) -> crate::ui_host::game_cpp::RallyPowers {
     use crate::ui_host::game_cpp::RallyPowers;
-    use ee_sim::tech_consts::EECivPowerID;
     {
         let world = sim_world;
         world
             .player_by_handle(player)
             .map(|p| {
-                let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
+                let has = |power| ee_sim::units::player_civ::has_power(world.data(), p, power);
                 RallyPowers {
-                    fanaticism: has(EECivPowerID::kCivPowerFanaticism)
+                    fanaticism: has(known::civ_power::FANATICISM)
                         && ee_sim::units::UnitMembership { unit: Some(unit), index: 0x2f }.resolve(world),
-                    jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
+                    jit: has(known::civ_power::JUST_IN_TIME_MANUFACTURING) && can_rally(world, unit),
                     jit_on: p.fields.jit_manufacturing,
                 }
             })

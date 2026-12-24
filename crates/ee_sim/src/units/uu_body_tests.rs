@@ -138,7 +138,7 @@ impl ConstructionHost for Mock {
         self.grants.push((grant.player, upgrade, self.log.len()));
         self.restored.push((grant.player, grant.points, self.log.len()));
         if self.local == grant.player {
-            self.announcements.push((grant.source, Acquired::Power(42)));
+            self.announcements.push((grant.source, Acquired::Power(known::civ_power::FANATICISM)));
         }
     }
     fn copy_from(&mut self, new: Option<UnitHandle>, source: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -493,15 +493,15 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
         .with_health(UNIT, |v| v.built = true)
         .local(PLAYER)
         .with_class_at(known::unit::B_SETTLEMENT, UnitClassHandle::fixture(32));
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
     h.recipient.points = 12;
-    h.source.powers.push(0x27);
+    h.source.powers.push(known::civ_power::SLAVERY);
     convert_unit(&mut h, UNIT, 1, true, sim_world);
-    assert_eq!(h.acquired, [Acquisition::Power { power: 0x27, category: 5 }]);
+    assert_eq!(h.acquired, [Acquisition::Power { power: known::civ_power::SLAVERY, category: 5 }]);
     assert_eq!(h.grants[0].1, 77);
     assert_eq!(h.restored, [(Some(PLAYER), 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());
-    assert_eq!(h.announcements, [(UNIT, Acquired::Power(42))]);
+    assert_eq!(h.announcements, [(UNIT, Acquired::Power(known::civ_power::FANATICISM))]);
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(32)));
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
     assert_eq!(h.stats[0], (Some(PLAYER), 5));
@@ -515,13 +515,13 @@ fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
     h.source.upgrades.push(CivUpgrade::new(0, 1));
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
     h.source.upgrades.push(CivUpgrade::new(0, 2));
     assert!(ConversionPlan::read(&h, UNIT, 1).needs_draw());
-    h.source.powers.push(crate::tech::civ::POWER_FIRST);
+    h.source.powers.push(known::civ_power::FLAMING_ARROWS);
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
 }
 
@@ -533,7 +533,7 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
     let level = |level| CivUpgrade::new(0, level);
     h.source.upgrades = [56, 55, 54].map(level).to_vec();
     h.recipient.upgrades = vec![level(54)];
@@ -1026,27 +1026,6 @@ fn rejected_target_reloads_the_link_before_preparing_the_search() {
     find_new_target_near_old(&mut h, UNIT, u(60), sim_world);
     assert_eq!(h.searches, [(UNIT, u(63), [7, 8], 1)]);
     assert_eq!(h.site_reads.get(), 2);
-}
-
-#[test]
-fn the_constants_are_the_headers() {
-    // CIV_POWER_* are checked here (header_consts.rs does not know the prefix)
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tech_consts.rs")).unwrap();
-    for (name, value) in [
-        ("kCivPowerFlamingArrows", CIV_POWER_FLAMING_ARROWS),
-        ("kCivPowerCrusaders", CIV_POWER_CRUSADERS),
-        ("kCivPowerEmissaries", CIV_POWER_EMISSARIES),
-        ("kCivPowerAdaptation", CIV_POWER_ADAPTATION),
-    ] {
-        let line = text.lines().find(|l| l.trim_start().starts_with(&format!("{name} ="))).unwrap();
-        let v = line.split('=').nth(1).unwrap().split(',').next().unwrap().trim();
-        let parsed = if let Some(hex) = v.strip_prefix("0x") {
-            i64::from_str_radix(hex, 16).unwrap()
-        } else {
-            v.parse().unwrap()
-        };
-        assert_eq!(parsed, value, "{name}");
-    }
 }
 
 #[test]

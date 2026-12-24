@@ -1,63 +1,9 @@
-//! The civilization powers' ids (ee/EECivPowerIDs.h), the calamity captures' event ids (ee/EETechCapture.h) and the
-//! area-effect kinds (ee/EEAreaEffectKindIDs.h).
+//! The calamity captures' event ids (ee/EETechCapture.h) and the area-effect kinds (ee/EEAreaEffectKindIDs.h).
 //! See tech_tree_ids.rs for tech IDs.
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, non_upper_case_globals, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 use crate::numbered::with_from_id;
-
-/// Civilization power ids (`EECivPower::mID`, dbcivpowers.dat record +0x68; `EECivPowersManager::GetPower` 0x6831d0 /
-/// GetPowerRecord index the records by id - 0x26; HasPower tests the civilization attribute index); names from the
-/// record names (+0x00).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EECivPowerID {
-    /// dbcivpowers.dat record 0 id (+0x68) 38 "Flaming Arrows"
-    kCivPowerFlamingArrows = 0x26,
-    /// dbcivpowers.dat record 1 id (+0x68) 39 "Slavery"
-    kCivPowerSlavery = 0x27,
-    /// dbcivpowers.dat record 2 id (+0x68) 40 "Priest Tower"
-    kCivPowerPriestTower = 0x28,
-    /// dbcivpowers.dat record 3 id (+0x68) 41 "Crusaders"
-    kCivPowerCrusaders = 0x29,
-    /// dbcivpowers.dat record 4 id (+0x68) 42 "Fanaticism"
-    kCivPowerFanaticism = 0x2a,
-    /// dbcivpowers.dat record 5 id (+0x68) 43 "Emissaries"
-    kCivPowerEmissaries = 0x2b,
-    /// dbcivpowers.dat record 6 id (+0x68) 44 "Exploration"
-    kCivPowerExploration = 0x2c,
-    /// dbcivpowers.dat record 7 id (+0x68) 45 "Insurance"
-    kCivPowerInsurance = 0x2d,
-    /// dbcivpowers.dat record 8 id (+0x68) 46 "Metallurgy"
-    kCivPowerMetallurgy = 0x2e,
-    /// dbcivpowers.dat record 9 id (+0x68) 47 "Advanced Mining"
-    kCivPowerAdvancedMining = 0x2f,
-    /// dbcivpowers.dat record 10 id (+0x68) 48 "Pathfinding"
-    kCivPowerPathfinding = 0x30,
-    /// dbcivpowers.dat record 11 id (+0x68) 49 "Camouflage"
-    kCivPowerCamouflage = 0x31,
-    /// dbcivpowers.dat record 12 id (+0x68) 50 "Bundeswehr"
-    kCivPowerBundeswehr = 0x32,
-    /// dbcivpowers.dat record 13 id (+0x68) 51 "SAS"
-    kCivPowerSAS = 0x33,
-    /// dbcivpowers.dat record 14 id (+0x68) 52 "Paratroopers"
-    kCivPowerParatroopers = 0x34,
-    /// dbcivpowers.dat record 15 id (+0x68) 53 "Market"
-    kCivPowerMarket = 0x35,
-    /// dbcivpowers.dat record 16 id (+0x68) 54 "Cyber Ninja"
-    kCivPowerCyberNinja = 0x36,
-    /// dbcivpowers.dat record 17 id (+0x68) 55 "Missile Base"
-    kCivPowerMissileBase = 0x37,
-    /// dbcivpowers.dat record 18 id (+0x68) 56 "Cloaking"
-    kCivPowerCloaking = 0x38,
-    /// dbcivpowers.dat record 19 id (+0x68) 57 "Adaptation"
-    kCivPowerAdaptation = 0x39,
-    /// dbcivpowers.dat record 20 id (+0x68) 58 "Expansionism"
-    kCivPowerExpansionism = 0x3a,
-    /// dbcivpowers.dat record 21 id (+0x68) 59 "Conquistadors"
-    kCivPowerConquistadors = 0x3b,
-    /// dbcivpowers.dat record 22 id (+0x68) 60 "Just In Time Manufacturing"
-    kCivPowerJustInTimeManufacturing = 0x3c,
-}
 
 /// TEST ONLY (the simulation capture, ee/EETechCapture.h): the CALT record's world calls of a calamity's Start or
 /// Stop, in order (`EECalamityCaptureStartEvent`).
@@ -134,13 +80,6 @@ pub enum EEAreaEffectKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_power_ids_are_the_records_ids() {
-        assert_eq!(EECivPowerID::kCivPowerFlamingArrows as i32, 0x26);
-        assert_eq!(EECivPowerID::kCivPowerJustInTimeManufacturing as i32, 0x3c);
-        assert_eq!(EECivPowerID::kCivPowerMetallurgy as i32 - EECivPowerID::kCivPowerFlamingArrows as i32, 8);
-    }
 
     #[test]
     fn the_capture_events_count_from_one() {

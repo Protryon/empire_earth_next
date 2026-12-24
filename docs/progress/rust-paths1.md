@@ -138,6 +138,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 34. An upgrade of the civilization builder is `CivUpgrade`, a category and a level. It was a `u32` with the category above the low 16 bits, and about 40 places took it apart. `from_record` and `to_record` read and write that number for saves, messages and captures; `from_file` and `to_file` the 6-bit form of the original game's files. Neither the category nor the level need exist. `ee_mods` still reads the 6-bit numbers itself: it looks a category up by its place in the changed tables.
 
+35. A special power of a civilization is `CivPower`. It has two numbers, 38 apart: its own, which the record and the recordings hold, and its row in dbcivpowers, which the rules name (`of_row`, `row`). The powers that the code names are `known::civ_power`, and the game compares them with the table when it loads it; `EECivPowerID` and the constants beside it are gone.
+
 ## Left
 
 Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.

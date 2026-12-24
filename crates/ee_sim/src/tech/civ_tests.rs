@@ -1,7 +1,7 @@
 //! The civilization manager's tables, its simulation and the civilization files (civ.rs, civ_apply.rs,
 //! civ_file.rs) over the default rules (civbuilder.yaml's and civpowers.yaml's vanilla values) and test hosts.
 
-use crate::ids::{CivUpgrade, ClassId, TechnologyId};
+use crate::ids::{CivPower, CivUpgrade, ClassId, TechnologyId};
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
@@ -313,11 +313,11 @@ fn a_levels_name_and_power() {
     assert_eq!(level_name_id(r, 22), 22 + IDS_CIV_BONUS_BASE as i32);
     assert_eq!(level_name_id(r, 0x50), 0x50 + IDS_CIV_POWER_BASE as i32);
     assert!(!is_power_level(r, 21) && !is_power_level(r, 22) && is_power_level(r, 0x26) && is_power_level(r, 0x3d));
-    assert_eq!(power_level(r, 0x31), 49);
-    assert_eq!(power_level(r, 0x70), 0x70);
-    assert!(has_power(r, &[CivUpgrade::new(4, 1), CivUpgrade::new(2, 49)], 0x31));
-    assert!(!has_power(r, &[CivUpgrade::new(2, 49)], 0x30));
-    assert!(!has_power(r, &[], 0x31));
+    assert_eq!(power_level(r, CivPower::new(0x31)), 49);
+    assert_eq!(power_level(r, CivPower::new(0x70)), 0x70);
+    assert!(has_power(r, &[CivUpgrade::new(4, 1), CivUpgrade::new(2, 49)], CivPower::new(0x31)));
+    assert!(!has_power(r, &[CivUpgrade::new(2, 49)], CivPower::new(0x30)));
+    assert!(!has_power(r, &[], CivPower::new(0x31)));
 }
 
 #[test]
@@ -326,15 +326,15 @@ fn powers_by_id() {
     let _fixture = CivFixture::empty();
     load_standard();
     with_tables(|t| {
-        assert_eq!(t.power(0x27).map(|p| p.technology), Some(7039));
-        assert_eq!(t.power(0x25), None);
-        assert_eq!(t.power(0x3d), None);
+        assert_eq!(t.power(CivPower::new(0x27)).map(|p| p.technology), Some(7039));
+        assert_eq!(t.power(CivPower::new(0x25)), None);
+        assert_eq!(t.power(CivPower::new(0x3d)), None);
     });
     with_tables_mut(|t| t.powers[1].id = 0);
-    assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
+    assert_eq!(with_tables(|t| t.power(CivPower::new(0x27)).copied()), None);
     assert_eq!(with_tables(|t| t.powers[1].id), 0);
     let mut w = World::new();
-    apply_power(&mut w, 1, 0x27, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x27), sim_world);
     assert!(w.log.is_empty());
 }
 
@@ -526,7 +526,7 @@ fn apply_upgrade_level(
     apply_level(h, &effect, unit_type, value, player, sim_world);
 }
 
-fn apply_power(h: &mut World, player: i32, id: i32, sim_world: &mut crate::World) {
+fn apply_power(h: &mut World, player: i32, id: CivPower, sim_world: &mut crate::World) {
     let effect = with_tables(|tables| LevelEffect::power(tables, &Rules::default(), id));
     apply_level(h, &effect, ClassId::new(0), 0., player, sim_world);
 }
@@ -687,28 +687,28 @@ fn a_power_level_applies_only_its_power() {
     );
     w.log.clear();
     w.researched = false;
-    apply_power(&mut w, 1, 0x26, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x26), sim_world);
     assert_eq!(w.log.len(), 4);
     // exploration: a pulse of the power's amount per unit type; advanced mining: its limit; camouflage
     w.log.clear();
-    apply_power(&mut w, 1, 0x2c, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x2c), sim_world);
     assert_eq!(w.log[1..], [Event::Pulse(35, 12.5), Event::Pulse(41, 12.5)]);
     w.log.clear();
-    apply_power(&mut w, 1, 0x2f, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x2f), sim_world);
     assert_eq!(w.log[1], Event::Mining(4));
     w.log.clear();
-    apply_power(&mut w, 1, 0x31, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x31), sim_world);
     assert_eq!(w.log[1], Event::Camouflage);
     // expansionism: disallow, then allow
     w.log.clear();
-    apply_power(&mut w, 1, 0x3a, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x3a), sim_world);
     assert_eq!(w.log[1..], [Event::Allow(1028, false), Event::Allow(1025, true)]);
     // a power without a rule: only its technology; an unknown power: nothing
     w.log.clear();
-    apply_power(&mut w, 1, 0x27 + 3, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x27 + 3), sim_world);
     assert_eq!(w.log[0], Event::Research(7042));
     w.log.clear();
-    apply_power(&mut w, 1, 0x70, sim_world);
+    apply_power(&mut w, 1, CivPower::new(0x70), sim_world);
     assert!(w.log.is_empty());
 }
 

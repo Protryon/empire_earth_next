@@ -109,21 +109,21 @@ fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
 // replacement upgrades they grant, independently for every player.
 fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     use ee_data::generated::rules_gen::K_POWER_RESEARCH_IF_RESEARCHED;
-    use ee_sim::{tech::civ, tech_consts::EECivPowerID::*};
+    use ee_data::known::civ_power;
+    use ee_sim::tech::civ;
 
     let rules = &source.data().rules;
     for (state, _) in &linked.pending().players {
         let player = state.staged.player.player;
         let purchased = state.civilization.purchased_upgrades.as_slice();
         let researched = |id| linked.technology(player, TechnologyId::new(id)).unwrap().is_researched;
-        for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
-            let id = power as i32;
-            if !civ::has_power(rules, purchased, id) {
+        for power in [civ_power::CRUSADERS, civ_power::BUNDESWEHR, civ_power::CONQUISTADORS] {
+            if !civ::has_power(rules, purchased, power) {
                 continue;
             }
-            let tech = source.tech().civ_tables().power(id).unwrap().technology;
+            let tech = source.tech().civ_tables().power(power).unwrap().technology;
             assert!(researched(tech), "missing power technology {tech} for {player:?}");
-            let Some(rule) = civ::find_power_rule(rules, id - kCivPowerFlamingArrows as i32) else { continue };
+            let Some(rule) = civ::find_power_rule(rules, power) else { continue };
             for effect in &rule.effects {
                 if effect.action == K_POWER_RESEARCH_IF_RESEARCHED && researched(effect.if_tech) {
                     assert!(researched(effect.tech), "missing power upgrade {} for {player:?}", effect.tech);

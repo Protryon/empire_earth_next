@@ -147,7 +147,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
             }
         }
         if let SiteAccess::Land { from, continent } = self.access {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
+            let power = known::civ_power::PATHFINDING;
             let pathfinding = world
                 .player_by_handle(self.player.0)
                 .is_some_and(|player| crate::units::player_civ::has_power(world.data(), player, power));

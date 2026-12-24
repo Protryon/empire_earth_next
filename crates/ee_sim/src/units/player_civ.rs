@@ -4,32 +4,32 @@
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
 //! ([`civ_free`]).
 
-use crate::ids::{CivUpgrade, ClassId};
+use crate::ids::{CivPower, CivUpgrade, ClassId};
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub fn has_power(data: &ee_data::tables::SimulationData, player: &crate::world::Player, id: i32) -> bool {
-    crate::tech::civ::has_power(&data.rules, player.civilization.purchased_upgrades.as_slice(), id)
+pub fn has_power(data: &ee_data::tables::SimulationData, player: &crate::world::Player, power: CivPower) -> bool {
+    crate::tech::civ::has_power(&data.rules, player.civilization.purchased_upgrades.as_slice(), power)
 }
 
-pub(super) fn has_power_in(world: &crate::World, player: impl Into<super::player::PlayerLookup>, id: i32) -> bool {
-    super::player::with_player_in(world, player, |pl| has_power(world.data(), pl, id)).unwrap_or(false)
+pub(super) fn has_power_in(
+    world: &crate::World,
+    player: impl Into<super::player::PlayerLookup>,
+    power: CivPower,
+) -> bool {
+    super::player::with_player_in(world, player, |pl| has_power(world.data(), pl, power)).unwrap_or(false)
 }
 
 #[cfg(test)]
-pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::PlayerHandle, power: i32) {
+pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::PlayerHandle, power: CivPower) {
     use ee_data::generated::rules_gen::{CivApply, CivAttribute, K_CIV_STAT_POWER};
     let attribute = CivAttribute {
-        level: power,
-        applies: vec![CivApply {
-            stat: K_CIV_STAT_POWER,
-            power: power - crate::tech::civ::POWER_FIRST,
-            ..Default::default()
-        }],
+        level: power.raw(),
+        applies: vec![CivApply { stat: K_CIV_STAT_POWER, power: power.row(), ..Default::default() }],
         ..Default::default()
     };
     std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.insert(0, attribute);
-    let upgrade = CivUpgrade::new(2, power as u32);
+    let upgrade = CivUpgrade::new(2, power.raw() as u32);
     world.player_by_handle_mut(player).unwrap().civilization.purchased_upgrades.push(upgrade);
 }
 

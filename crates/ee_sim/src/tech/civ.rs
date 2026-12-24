@@ -12,7 +12,7 @@
 //!
 //! Civilization attributes and powers come from the rules of the world applying the upgrade.
 
-use crate::ids::{CivUpgrade, ClassId};
+use crate::ids::{CivPower, CivUpgrade, ClassId};
 use ee_base::fs;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::generated::rules_gen::{
@@ -21,9 +21,6 @@ use ee_data::generated::rules_gen::{
 use ee_data::rules::Rules;
 use ee_data::traits::AddedCategory;
 use std::os::raw::c_char;
-
-/// `kCivPowerFlamingArrows`: the first power id (the powers' records are indexed by id - 0x26)
-pub(crate) const POWER_FIRST: i32 = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
 
 /// One level of a category: its value and bonus (`EECivilizationUpgradeValue`).
 #[repr(C)]
@@ -180,9 +177,9 @@ pub fn find_attribute(rules: &Rules, level: i32) -> Option<&CivAttribute> {
     rules.civ_builder.attributes.iter().find(|a| a.level == level)
 }
 
-/// `EECivPowerRules::Find`: a power's rule by its row (the power id - 0x26).
-pub fn find_power_rule(rules: &Rules, row: i32) -> Option<&CivPowerRule> {
-    rules.civ_powers.powers.iter().find(|p| p.power == row)
+/// `EECivPowerRules::Find`: a power's rule.
+pub fn find_power_rule(rules: &Rules, power: CivPower) -> Option<&CivPowerRule> {
+    rules.civ_powers.powers.iter().find(|p| p.power == power.row())
 }
 
 // ------------------------------------------------------------------------------------------------ the loads
@@ -576,10 +573,9 @@ impl CivTables {
 
     // -------------------------------------------------------------------------------------------- the powers
 
-    /// `GetPower`: the record of a power id (powers start at 0x26); None when its slot is empty or holds another id.
-    pub fn power(&self, id: i32) -> Option<&EeTechCivPower> {
-        let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
-        self.powers.get(index).filter(|p| p.id > 0 && p.id == id)
+    /// `GetPower`: a power's record; None when its row is empty or holds another power.
+    pub fn power(&self, power: CivPower) -> Option<&EeTechCivPower> {
+        self.powers.get(power.row() as u32 as usize).filter(|p| p.id > 0 && p.id == power.raw())
     }
 }
 
@@ -606,30 +602,30 @@ pub fn is_power_level(rules: &Rules, level: u32) -> bool {
     }
 }
 
-/// `PowerLevel`: the level of the attribute that applies a power id (the id itself without one).
-pub fn power_level(rules: &Rules, power_id: u32) -> u32 {
+/// `PowerLevel`: the level of the attribute that applies a power (the power's own number without one).
+pub fn power_level(rules: &Rules, power: CivPower) -> u32 {
     for a in &rules.civ_builder.attributes {
         for p in &a.applies {
-            if p.stat == K_CIV_STAT_POWER && p.power.wrapping_add(POWER_FIRST) as u32 == power_id {
+            if p.stat == K_CIV_STAT_POWER && CivPower::of_row(p.power) == power {
                 return a.level as u32;
             }
         }
     }
-    power_id
+    power.raw() as u32
 }
 
-/// The power ids a level's attribute applies (`HasPower`'s test, `ApplyUpgradeLevel`'s first power).
-pub fn level_powers(rules: &Rules, level: u32) -> impl Iterator<Item = i32> + '_ {
+/// The powers a level's attribute applies (`HasPower`'s test, `ApplyUpgradeLevel`'s first power).
+pub fn level_powers(rules: &Rules, level: u32) -> impl Iterator<Item = CivPower> + '_ {
     find_attribute(rules, level as i32)
         .into_iter()
         .flat_map(|a| a.applies.iter())
         .filter(|p| p.stat == K_CIV_STAT_POWER)
-        .map(|p| p.power.wrapping_add(POWER_FIRST))
+        .map(|p| CivPower::of_row(p.power))
 }
 
 /// `HasPower`: a purchased upgrade's attribute applies the power.
-pub fn has_power(rules: &Rules, purchased: &[CivUpgrade], id: i32) -> bool {
-    purchased.iter().any(|&u| level_powers(rules, u.level()).any(|p| p == id))
+pub fn has_power(rules: &Rules, purchased: &[CivUpgrade], power: CivPower) -> bool {
+    purchased.iter().any(|&u| level_powers(rules, u.level()).any(|p| p == power))
 }
 
 // ------------------------------------------------------------------------------------------------ the public API
@@ -743,9 +739,9 @@ pub(super) enum LevelEffect {
 }
 
 impl LevelEffect {
-    pub(super) fn power(tables: &CivTables, rules: &Rules, id: i32) -> Self {
+    pub(super) fn power(tables: &CivTables, rules: &Rules, id: CivPower) -> Self {
         Self::Power(tables.power(id).map(|power| {
-            let rule = find_power_rule(rules, power.id.wrapping_sub(POWER_FIRST));
+            let rule = find_power_rule(rules, id);
             PowerGrant {
                 technology: power.technology,
                 amount: power.amount,
@@ -757,7 +753,7 @@ impl LevelEffect {
 
     pub(super) fn resolve(tables: &CivTables, rules: &Rules, changes: Vec<CivApply>) -> Self {
         if let Some(change) = changes.iter().find(|c| c.stat == K_CIV_STAT_POWER) {
-            return Self::power(tables, rules, change.power.wrapping_add(POWER_FIRST));
+            return Self::power(tables, rules, CivPower::of_row(change.power));
         }
         let sight = changes.iter().any(|c| c.stat == K_CIV_STAT_LINE_OF_SIGHT);
         Self::Stats { changes, sight }

@@ -106,7 +106,7 @@ impl WorldCell {
 
     pub(super) fn announce_adaptation(&self, colour: [f32; 3], name: &[u8], acquired: Acquired) {
         let label = match acquired {
-            Acquired::Power(power) => resource((power as i32).wrapping_add(32780)).unwrap_or_default(),
+            Acquired::Power(power) => resource(power.raw().wrapping_add(32780)).unwrap_or_default(),
             Acquired::Upgrade { value, category, attribute, power } => {
                 upgrade_text(value, resource(category), || resource(attribute), || power)
             }

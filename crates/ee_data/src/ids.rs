@@ -1,4 +1,5 @@
-//! The numbers of the rows that everything else names: a unit type, a technology, a calamity and a unit family.
+//! The numbers of the rows that everything else names: a unit type, a technology, a calamity, a unit family
+//! and a civilization power.
 //!
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
@@ -127,6 +128,36 @@ impl CalamityId {
     }
 }
 
+/// A special power of a civilization. Its number is its row in dbcivpowers after the 38 other attributes that an upgrade
+/// can raise. A mod may add rows, and not every number has one.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct CivPower(i32);
+
+impl CivPower {
+    /// The number of the first row.
+    const FIRST: i32 = 0x26;
+
+    /// The power with this number.
+    pub const fn new(number: i32) -> Self {
+        Self(number)
+    }
+
+    /// Its number, as the record, the recordings and the texts' numbers have it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// The power of this row, as the rules write it.
+    pub const fn of_row(row: i32) -> Self {
+        Self(row.wrapping_add(Self::FIRST))
+    }
+
+    /// Its row in dbcivpowers.
+    pub const fn row(self) -> i32 {
+        self.0.wrapping_sub(Self::FIRST)
+    }
+}
+
 /// An upgrade of the civilization builder: a category of bonuses and a level in it, which count from 0 and from 1. The
 /// data, the messages and the saves hold any number, so neither part need exist: whoever looks one up finds nothing.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -210,6 +241,13 @@ mod tests {
             assert_eq!(CalamityId::from_record(number), None, "{number}");
         }
         assert_eq!(CalamityId::from_record(28).map(CalamityId::raw), Some(28));
+    }
+
+    #[test]
+    fn a_civilization_power_counts_its_rows_from_38() {
+        for (number, row) in [(38, 0), (60, 22), (0, -38), (i32::MIN, i32::MAX - 37)] {
+            assert_eq!((CivPower::new(number).row(), CivPower::of_row(row).raw()), (row, number));
+        }
     }
 
     #[test]

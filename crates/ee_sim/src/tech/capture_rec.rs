@@ -6,7 +6,7 @@
 
 use crate::app::capture;
 use crate::ids::TechnologyId;
-use crate::ids::{CivUpgrade, ClassId, PlayerHandle};
+use crate::ids::{CivPower, CivUpgrade, ClassId, PlayerHandle};
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -200,7 +200,7 @@ pub fn civilization_upgrades(
         let purchased = p.civilization.purchased_upgrades.as_slice();
         // Flaming Arrows through the two IDs after Just In Time Manufacturing.
         for id in 0x26..=0x3c + 2 {
-            r.u32(civ::has_power(&world.data.rules, purchased, id) as u32);
+            r.u32(civ::has_power(&world.data.rules, purchased, CivPower::new(id)) as u32);
         }
         r.0.extend(civilization_tree(world, player));
     }
@@ -441,14 +441,14 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
     for level in 0..=0x50u32 {
         r.i32(civ::level_name_id(rules, level) as i64);
         r.u32(civ::is_power_level(rules, level) as u32);
-        r.u32(civ::power_level(rules, level));
+        r.u32(civ::power_level(rules, CivPower::new(level as i32)));
         r.u32(t.power_upgrade(level).to_record());
         r.u32(CivUpgrade::new(level & 7, level).to_record());
     }
     // the powers
     r.u32(t.powers.len() as u32);
     for id in 0x20..=0x42 {
-        let (ok, power) = match t.power(id) {
+        let (ok, power) = match t.power(CivPower::new(id)) {
             Some(p) => (true, *p),
             None => (false, EeTechCivPower::default()),
         };
@@ -523,11 +523,11 @@ mod tests {
         world.tech_mut().civ_mut().eras.push(44);
         std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.clear();
         let upgrades = [CivUpgrade::new(2, 49)];
-        assert!(civ::has_power(files.rules(), &upgrades, 0x31));
+        assert!(civ::has_power(files.rules(), &upgrades, ee_data::known::civ_power::CAMOUFLAGE));
         assert!(files.tables().eras.is_empty());
         let changed = CivilizationFiles::from_world(&world);
         assert_eq!(changed.tables().eras, [44]);
-        assert!(!civ::has_power(changed.rules(), &upgrades, 0x31));
+        assert!(!civ::has_power(changed.rules(), &upgrades, ee_data::known::civ_power::CAMOUFLAGE));
         drop(world);
         assert!(std::ptr::eq(files.recording(), owner.as_ref()));
         assert!(std::ptr::eq(changed.recording(), files.recording()));
