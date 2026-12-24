@@ -272,8 +272,11 @@ Proposed order:
   af3cab7d63 did. Its test of a join with lost answers drops the packets itself now.
 - **The vote on edicts.** In the C++ too, nothing proposed an edict and nothing set the number of players that the votes
   were compared with. Its five message numbers (0x41, 0x42, 0x43, 0x46, 0x47) stay reserved, and a packet with one is
-  dropped like any other of no known type. The sweep of the message capture (`NMSW`) has 45 records less, so the goldens in
-  `tools/sim_capture` have another count and digest for that tag; every other payload is as before.
+  dropped like any other of no known type.
+  - **To do: the goldens in `tools/sim_capture` need new `NMSW` lines.** The sweep of the message capture has 45 records
+    less (five types, nine patterns each). The files still hold the old count and digest, so a comparison reports that tag
+    until they are recorded again. The sweep still draws the random bytes of the five types, so the payloads after them
+    should be the same; no capture has been run to show it.
 
 ### The engine's search for games on the LAN is gone
 
