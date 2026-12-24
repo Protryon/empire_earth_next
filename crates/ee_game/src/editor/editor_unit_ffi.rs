@@ -111,7 +111,7 @@ impl<'a> Host<'a> {
     /// The tile under the mouse.
     fn mouse_tile(&self, world: &ee_sim::World) -> [i32; 2] {
         let mouse = crate::gamecpp::msg_direct::mouse_position();
-        let at = crate::gamecpp::utilities::point_unit_or_tile(mouse, true, world).position;
+        let at = crate::gamecpp::utilities::point_unit_or_tile(&self.owner.camera, mouse, true, world).position;
         [at.x as i32, at.y as i32]
     }
 
@@ -408,7 +408,7 @@ impl UnitHost for Host<'_> {
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_base::math::types::Ge3DPoint> {
         use crate::input::cu_direct;
-        let hit = cu_direct::point_at(at, sim_world);
+        let hit = cu_direct::point_at(&self.owner.camera, at, sim_world);
         if hit.is_none() {
             let mut click = GameAction::new(ActionKind::EditorClick);
             cu_direct::execute_fields(
@@ -429,7 +429,7 @@ impl UnitHost for Host<'_> {
         height: f32,
     ) -> (Option<ee_base::math::types::Ge3DPoint>, f32) {
         (
-            crate::input::cu_direct::ground(&self.owner.camera.frame, at, height),
+            crate::input::cu_direct::ground(&self.owner.camera, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }
@@ -443,7 +443,7 @@ impl UnitHost for Host<'_> {
         }
     }
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
-        crate::ui_host::obj_direct::view_rect()
+        self.owner.camera.viewport().view_rectangle
     }
     fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
         use crate::ui_host::{obj_direct::window_size, tk_direct::mouse_set_bounds};
@@ -505,7 +505,7 @@ pub(crate) fn units_tab_new(form: FormKey, index: &mut u32, sim_world: &mut ee_s
     let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
     let tools = UnitTools::new();
     let placements = Placements::new(sim_world);
-    let view = crate::ui_host::obj_direct::view_rect();
+    let view = owner.camera.viewport().view_rectangle;
     std::rc::Rc::new(UnitTab::new(view, tools, form, index, model, session, owner, placements))
 }
 

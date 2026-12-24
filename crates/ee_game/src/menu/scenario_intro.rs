@@ -2,6 +2,7 @@
 //! screens' mailbox owns it, from its first use on.
 
 use crate::menu::scenario_screens::{IntroFlags, IntroPage};
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::spec::TempSpec;
 
 /// A scenario's media strings: the aftermath, the hints, the history, the movie, the sound, the instructions and the
@@ -31,6 +32,8 @@ pub(crate) struct ScenarioIntro {
     scenario: Option<Vec<u8>>,
     /// The scenario as last found, for the game that starts with it.
     found: Option<TempSpec>,
+    /// The form of the running game that the scenarios' list was opened from: its Cancel goes back there.
+    game_form: Option<FormKey>,
 }
 
 impl ScenarioIntro {
@@ -169,6 +172,22 @@ pub(crate) mod live {
     }
     pub(crate) fn history(out: EeScreensShimOut) {
         text(IntroPage::History, out);
+    }
+
+    /// Remembers the main game's form for [`open_game_form`].
+    pub(crate) fn keep_game_form() {
+        let form = crate::ui_runtime::ui_objects::main_game_form();
+        with_scenario_intro(|intro| intro.game_form = form);
+    }
+    pub(crate) fn forget_game_form() {
+        with_scenario_intro(|intro| intro.game_form = None);
+    }
+    pub(crate) fn has_game_form() -> bool {
+        with_scenario_intro(|intro| intro.game_form.is_some())
+    }
+    pub(crate) fn open_game_form() {
+        let form = with_scenario_intro(|intro| intro.game_form);
+        crate::ui_runtime::ui_objects::UiSignal::OpenForm(form).post();
     }
 
     pub(crate) fn in_game() -> bool {

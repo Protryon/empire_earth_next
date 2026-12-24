@@ -977,9 +977,10 @@ fn scenario_id(world: &ee_sim::World) -> ee_sim::ids::ScenarioManagerId {
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager(
+    owner: &crate::sim_world::WorldCell,
     sim_world: &ee_sim::World,
 ) -> Option<std::sync::Arc<ee_render::gfx::manager_obj::EeGfxEffectManager>> {
-    crate::gamecpp::fx_world::current(sim_world)
+    crate::gamecpp::fx_world::current(owner, sim_world)
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1086,7 +1087,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             .update(std::panic::Location::caller(), |sim_world| players.update_units(Some(frame.header), sim_world))
     });
     crate::sim_world::check_capture(&shared.recording, result);
-    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), effect_manager) {
+    if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), |world| effect_manager(frame.owner, world)) {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             let scope = WorldScope::outputs(sim_world);
             m.update(
@@ -1436,7 +1437,7 @@ pub(crate) fn swap_camera(
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
 pub(crate) fn swap_effects(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     pair: ee_sim::world::outputs::UnitSwap,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1445,7 +1446,7 @@ pub(crate) fn swap_effects(
         pair.handles(world)
     })
     .expect("held swap units");
-    if let Some(m) = effect_manager(sim_world) {
+    if let Some(m) = effect_manager(owner, sim_world) {
         m.replace_unit(old, new, sim_world);
     }
 }

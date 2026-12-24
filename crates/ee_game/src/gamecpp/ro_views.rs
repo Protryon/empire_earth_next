@@ -530,7 +530,7 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 pub fn te_place_terrain(g: &mut System, lists: &super::ro_lists::FrameLists) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
-    let orthographic = orthographic();
+    let orthographic = g.renderer().media().camera.orthographic();
     let fog = super::render_object::scene_fog(g.renderer());
     let r = g.renderer();
     {
@@ -566,7 +566,7 @@ pub fn te_place_terrain(g: &mut System, lists: &super::ro_lists::FrameLists) {
 pub fn te_place_sky(g: &mut System) {
     let (fade, cloud) = super::render_object::sky_lights(g.renderer().game_scene());
     let viewport = super::rast::frame_viewport(g);
-    let orthographic = orthographic();
+    let orthographic = g.renderer().media().camera.orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
         ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
     }
@@ -635,12 +635,6 @@ impl Snapshot {
     pub(crate) fn step_grid(&mut self, backwards: bool) {
         self.grid_mode = ee_render::gfx::terrain::grid_mode_step(self.grid_mode, backwards);
     }
-}
-
-/// `gOrthographicView`.
-#[cfg(not(test))]
-fn orthographic() -> bool {
-    super::orthographic()
 }
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
