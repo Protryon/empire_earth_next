@@ -83,6 +83,7 @@ to its own [result tables](results/).
 
 * [Check pursuit limits and measure actual returns from raids](CLASSIC_GUARD_AND_RETREAT.md).
 * [Keep enemies threatening nearby workers in the guard's target list](CLASSIC_GUARD_WORKERS.md).
+* [Retest the guard, repair and retreat rules on eight fresh maps](CLASSIC_FRESH_DEFENSE.md).
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).

@@ -2,6 +2,15 @@
 
 ## Retesting close decisions
 
+[On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
+exposed repairs with ample food saved 218 citizens over 32
+draws and gained 4,546 on average. Guarding nearby workers
+while limiting pursuit gained 4,425 but had a negative
+ordinary-draw mean. The first direct move home brought
+307 of 343 soldiers back versus 309 with ordinary routing.
+Keep the ordinary retreat and verify the other two rules
+from both seats.
+
 [Counting food income without a farm minimum](CLASSIC_FOOD_INCOME.md)
 gives the same signs across 20 comparisons at half and zero
 surplus value. With an additional reserve requirement the
