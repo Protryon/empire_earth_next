@@ -4,6 +4,9 @@
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation, ShotEnd};
 use crate::combat::world_views::stats_in;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::{
     audio::{self, Playback},
     step::UnitStep,
@@ -114,7 +117,7 @@ enum Resume {
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
     Cast(crate::tech::calamity_record::CastAdmission),
-    Done(i32),
+    Done(Option<EEUnitGoalKind>),
 }
 
 impl PostFire {
@@ -256,7 +259,7 @@ impl Shot<'_> {
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
         let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
-        if i32::from(goal.kind) != super::shots::GOAL_ATTACK_UNIT {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
             return false;
         }
         let target = attack_target(w, cx.goal_id());
@@ -290,7 +293,7 @@ impl Shot<'_> {
 
     /// Run local edits together up to the next sight, UI, RNG or cast callback.
     /// Each callback may replace the shot or its goal before we continue.
-    pub(super) fn settle_projectile(&self, sim_world: &mut crate::World) -> i32 {
+    pub(super) fn settle_projectile(&self, sim_world: &mut crate::World) -> Option<EEUnitGoalKind> {
         use crate::world::game_hooks::DrawStep::{Done, Wait};
         let mut phase = PostFire::Fired;
         loop {
@@ -308,8 +311,7 @@ impl Shot<'_> {
                 },
                 sim_world,
             );
-            let Some(next) = next else { return -1 };
-            phase = match next {
+            phase = match next? {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
                     prepared.run(self.owner, point, on, sim_world);
@@ -437,7 +439,7 @@ impl UnitStep<'_> {
         let id = self.key?;
         let flight = Flight::read(w, self.handle);
         #[cfg(not(test))]
-        if flight.command == super::shots::A_UNIT_ROTTING {
+        if flight.command == Some(EEUnitActionID::kActionUnitRotting) {
             crate::units::ucp_people::game::rotting_time(w, self.handle);
         }
         if let Some(opacity) = timer.fade(flight.command, || {
@@ -494,8 +496,8 @@ impl Shot<'_> {
     pub(super) fn announce_hit(&self, sim_world: &mut crate::World) {
         sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
     }
-    pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
-        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
+    pub(super) fn start_action(&self, action: EEUnitActionID, sim_world: &mut crate::World) {
+        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, action as i64, sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
@@ -633,7 +635,7 @@ mod tests {
             let container_handle = UnitHandle::from_u64(handle);
             let (cargo_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
 
-            let goal_id = w.goals_mut().alloc(super::super::shots::GOAL_ATTACK_UNIT as u8, false, 0);
+            let goal_id = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
             w.goals_mut().get_mut(goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: target_handle, ..Default::default() });
 
@@ -924,7 +926,7 @@ mod tests {
                 class: Some(ids.class_handle),
             };
             let result = shot.owner.update(|sim_world| shot.settle_projectile(sim_world));
-            assert_eq!(result, -1);
+            assert_eq!(result, None);
             assert_eq!(world.inspect(|w| w.gameplay_seed()), ee_base::random::URandom::new(27).next_in_series());
         }
     }
@@ -941,13 +943,13 @@ mod tests {
             assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
             let end = PostFire::Clear.advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Ok(Resume::Done(super::super::shots::GOAL_ATTACK_UNIT))));
+            assert!(matches!(end, Ok(Resume::Done(Some(EEUnitGoalKind::kGoalAttackUnit)))));
             let u = w.units_mut().get_mut(ids.shot_id).unwrap();
             assert_eq!(u.unit.mHitPoints, 0);
             // A traced draw can remove the goal even if no cast is admitted.
             u.complex.mGoalState = None;
             let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Ok(Resume::Done(-1))));
+            assert!(matches!(end, Ok(Resume::Done(None))));
         });
     }
 
@@ -966,7 +968,7 @@ mod tests {
         });
         assert_eq!(
             shot.owner.update(|sim_world| shot.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
         owner.update(|w| {
             assert_eq!(w.units().get(ids.shot_id).unwrap().unit.mHitPoints, 0);
@@ -1032,7 +1034,7 @@ mod tests {
         assert_eq!([p.x, p.y], [24, 5]);
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
 
         assert_eq!(
@@ -1082,7 +1084,7 @@ mod tests {
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
-            super::super::shots::GOAL_ATTACK_UNIT
+            Some(EEUnitGoalKind::kGoalAttackUnit)
         );
         shot_a.owner.update(|sim_world| shot_a.finish(ShotEnd::Retire, false, sim_world));
 

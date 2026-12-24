@@ -3670,7 +3670,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x20"
+     "comment": "+0x20 an EETechEffectKind's number (`kind()`)"
     },
     {
      "name": "mMediaIndex",

@@ -2,6 +2,35 @@
 
 ## Retesting close decisions
 
+The [standalone granary check](CLASSIC_FIELD_REPLAY.md)
+matched eight maps on both sides of the host fix. All 14
+players with granaries had staffed fields. Both checkpoint
+resumes matched the full game.
+
+[Buying a substitute defender](CLASSIC_SUBSTITUTES.md)
+changed only two of 32 games on the next eight maps.
+Both towns lost fewer citizens but more buildings.
+Farms accounted for 27 of 30 net additional completed
+building losses. Check the same rule on sixteen more maps.
+
+[Where the worker died](CLASSIC_MINE_RECOVERY.md) matters.
+The two targeting rules each killed 38 citizens doing metal
+work within three tiles of a mine. Of 26 distinct incidents
+there with prior production and ten minutes of follow-up,
+only three matched their earlier deliveries in minutes six
+through ten. Test whether a party can reach a staffed mine.
+
+[Returning defenders](CLASSIC_GUARD_RETURNS.md) can repeat
+the same move every second. Switching them to the normal
+movement timer removed 4,058 of 4,059 rapid repeats but
+citizen deaths rose by 342. All four tested changes left
+smaller armies. Keep the existing movement rule.
+
+Raids [prioritizing mining crews](CLASSIC_MINER_RAIDS.md)
+killed 17 more metal workers across 64 games. The enemy
+delivered 266 less metal out of 1.42 million and finished
+with the same number of victories. Keep normal targeting.
+
 The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
 destinations and blocked docks. In Stone, clear the launch
 once after three minutes of stalled production. The second

@@ -17,6 +17,7 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
 
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
+use ee_sim::app::options_fields::SlotField;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
@@ -33,9 +34,9 @@ pub(crate) fn ui_lobby_update_options() {
     UiSignal::Lobby(LobbyUpdate::Options).post();
 }
 
-/// `gUserInterface->PostLobbyUpdatePlayer(x, y)` (0x436).
-pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
-    UiSignal::Lobby(LobbyUpdate::Player { slot: x as i32, flags: y as i32 }).post();
+/// `gUserInterface->PostLobbyUpdatePlayer` (0x436): a slot's one value, or (`None`) the whole row.
+pub(crate) fn ui_lobby_update_player(slot: i32, field: Option<SlotField>) {
+    UiSignal::Lobby(LobbyUpdate::Player { slot, field }).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).

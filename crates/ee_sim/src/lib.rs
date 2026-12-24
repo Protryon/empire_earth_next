@@ -35,6 +35,8 @@ pub mod message_ids;
 pub mod mods;
 /// The crate ee_netmsg before the restructure.
 pub mod netmsg;
+/// Enums found by the numbers that records and tables hold.
+mod numbered;
 /// Orders the simulation may rely on: only what std documents (MODERNIZATION_PLAN G14).
 pub mod order;
 /// The records C++ classes derive from or embed (include/rust/sim/records.h, declaring no function).

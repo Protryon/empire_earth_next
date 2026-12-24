@@ -106,7 +106,7 @@ fn drop_point_scales_lowers_and_places() {
     t[1][3] = 20.0;
     t[2][3] = 1.0;
     let model = EeCombatDropIn {
-        kind: DROP_KIND_MODEL,
+        kind: DropKind::Model,
         offset: [1.0, 2.0, 4.0],
         scale: 0.5,
         built: 1,
@@ -118,9 +118,9 @@ fn drop_point_scales_lowers_and_places() {
     assert_eq!(drop_point(&model), EeCombatDropOut { x: 10.5, y: 21.0, z: 3.0 });
     // unbuilt: the height x hit points / maximum
     assert_eq!(drop_point(&EeCombatDropIn { built: 0, ..model }), EeCombatDropOut { x: 10.5, y: 21.0, z: 1.5 });
-    let tile = EeCombatDropIn { kind: DROP_KIND_TILE, tile_x: 3, tile_y: 7, tile_height: 2.25, ..Default::default() };
+    let tile = EeCombatDropIn { kind: DropKind::Tile, tile_x: 3, tile_y: 7, tile_height: 2.25, ..Default::default() };
     assert_eq!(drop_point(&tile), EeCombatDropOut { x: 3.5, y: 7.5, z: 2.25 });
-    assert_eq!(drop_point(&EeCombatDropIn { kind: DROP_KIND_NONE, ..model }), EeCombatDropOut::default());
+    assert_eq!(drop_point(&EeCombatDropIn { kind: DropKind::None, ..model }), EeCombatDropOut::default());
 }
 
 /// A world of walls: per tile, the height its top reaches (bare: 1 above the ground for any wall).

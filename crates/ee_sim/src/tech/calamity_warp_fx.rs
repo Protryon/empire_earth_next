@@ -113,9 +113,7 @@ impl Visual {
                 };
                 // An absent graphic preserves the previous handle. A rejected
                 // request replaces it with zero. Tint still applies either way.
-                if graphic_effect.is_none() {
-                    return None;
-                }
+                graphic_effect?;
                 Some(Effect::Complete(world.create_effect(EffectRequest { graphic_effect, place }).handle.0))
             }
         }
@@ -151,9 +149,7 @@ pub(super) fn launch(
     sim_world: &mut crate::World,
 ) -> Option<u32> {
     let graphic_effect = class.effects[0];
-    if graphic_effect.is_none() {
-        return None;
-    }
+    graphic_effect?;
     Visual::Launch { caster: links.mCasterUnit, target: links.mTargetUnit }.run(owner, graphic_effect, sim_world)
 }
 
@@ -188,9 +184,7 @@ pub(super) fn tint(
 }
 
 pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &ClassSnapshot) -> Option<Pose> {
-    if class.effects[3].is_none() {
-        return None;
-    }
+    class.effects[3]?;
     let (id, unit) = target.resolve(world)?;
     Some(Pose::read(world, id, unit, None))
 }

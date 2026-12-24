@@ -5,6 +5,8 @@
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
+use crate::numbered::with_from_id;
+
 /// Effect class kinds (EEEffect::mKind, the ctor argument; EEGraphicEffect::mKind = the kind a graphic-effect record
 /// creates): EEEffectManager.cpp creates each class by kind (load, create, copy switches); names from the RTTI class
 /// created (EEE prefix dropped).
@@ -401,6 +403,7 @@ pub enum EETerrainType {
     kTerrainSpace = 12,
 }
 
+with_from_id! {
 /// A calamity class's enum (dbcalamity.dat +0x84; EECalamityClass::mClassEnum). Enum and enumerator names are
 /// provisional: the
 /// game's callers of GetCalamityClass(const&) pass converted temporaries (`x - 6`, the literal 7), so the parameter
@@ -429,11 +432,13 @@ pub enum EECalamityEnum {
     kCalamityLineOfSight = 25,
     kCalamitySpecialLocation = 26,
 }
+}
 
 /// How a hit's damage is formed (EEUnitClass::ComputeDamage)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EEDamageForm {
     /// a unit's or projectile's hit (EEUnitClass::ApplyHit)
+    #[default]
     kDamageDirect = 0,
     /// splash damage around it (EEUnitClass::ApplyAreaDamage)
     kDamageSplash = 1,
@@ -461,7 +466,41 @@ mod tests {
         assert_eq!(EEAIPathKind::kAIPathNonSpace as i32, 4);
         assert_eq!(EEAITileKind::kAITileForest as i32, 4);
         assert_eq!(EETerrainType::kTerrainSpace as i32, 12);
-        assert_eq!(EECalamityEnum::kCalamitySpecialLocation as i32, 26);
         assert_eq!(EEDamageForm::kDamageTrample as i32, 2);
+    }
+
+    /// The calamities' table, the saved games and the captures hold them.
+    #[test]
+    fn the_calamities_keep_their_numbers() {
+        use EECalamityEnum::*;
+        let calamities = [
+            (kCalamityEarthquake, 3),
+            (kCalamityHurricane, 4),
+            (kCalamityPlague, 7),
+            (kCalamityLeprosy, 8),
+            (kCalamityVolcano, 9),
+            (kCalamityFire, 10),
+            (kCalamityMorale, 13),
+            (kCalamityTimeWarp, 14),
+            (kCalamityTeleport, 15),
+            (kCalamityAreaEffect, 16),
+            (kCalamityAEExtraDamage, 17),
+            (kCalamitySpecialAttack, 18),
+            (kCalamityAEMindControl, 19),
+            (kCalamityConscription, 20),
+            (kCalamityLogicBomb, 21),
+            (kCalamityDropObject, 22),
+            (kCalamityCloaking, 23),
+            (kCalamityMeteorStorm, 24),
+            (kCalamityLineOfSight, 25),
+            (kCalamitySpecialLocation, 26),
+        ];
+        for (calamity, number) in calamities {
+            assert_eq!(calamity as u32, number);
+        }
+        for number in 0..40 {
+            let named = calamities.iter().find(|row| row.1 == number).map(|row| row.0);
+            assert_eq!(EECalamityEnum::from_id(number), named, "number {number}");
+        }
     }
 }

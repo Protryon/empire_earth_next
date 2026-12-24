@@ -17,7 +17,7 @@ use ee_sim::netmsg::{
     },
     records::EE_NETMSG_RECORD_BYTES,
 };
-use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
+use ee_sim::tech::calamity_class::FunctorKind;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::{contagion, contagion_store};
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
@@ -651,7 +651,7 @@ impl Driver {
                 let passengers = passengers.map(|unit| UnitHandle::from_u64(unit).expect("a passenger"));
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
-                        mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                        mKind: FunctorKind::Fire,
                         mUpdates: 1,
                         mUnitSet: 1,
                         mChance: 0.75,

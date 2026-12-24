@@ -2,12 +2,12 @@
 //! area is installed and stops between its release and clearing the flag.
 
 use super::{
-    area_effect::EE_AREA_EFFECT_CLOAKING,
     area_records::{AreaRecords, AreaVariant},
     calamity_class::ClassSnapshot,
     calamity_record::OrderMedia,
 };
 use crate::ids::{AreaEffectHandle, CastHandle, UnitHandle, UnitId};
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     rec,
@@ -20,7 +20,8 @@ use crate::world::{
 use ee_base::math::types::Ge3DPoint;
 use std::sync::Arc;
 
-const CLOAK_TEMPLATE: u32 = 0x2e;
+/// The area effect of a cloaked capitol.
+const CLOAK_TEMPLATE: u32 = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL as u32;
 
 pub(super) struct Cloak {
     caster: UnitId,
@@ -98,13 +99,10 @@ impl Stop {
         let link = match self.phase {
             Phase::Find => {
                 let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
-                    let effect = unit
-                        .complex
-                        .mAreaEffects
-                        .items
-                        .iter()
-                        .copied()
-                        .find(|&e| world.area_effects.fields(e).mKind == EE_AREA_EFFECT_CLOAKING)?;
+                    let effect =
+                        unit.complex.mAreaEffects.items.iter().copied().find(|&e| {
+                            world.area_effects.fields(e).mKind == Some(EEAreaEffectKind::kAreaEffectCloaking)
+                        })?;
                     Some((key, effect))
                 });
                 if let Some((key, effect)) = link {
@@ -154,7 +152,7 @@ mod tests {
     fn add_template(world: &mut crate::World) {
         let records = &world.shared.areas;
         let template = records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
+            EeAreaEffectTemplateFields { mKind: Some(EEAreaEffectKind::kAreaEffectCloaking), ..Default::default() },
             Default::default(),
         );
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];

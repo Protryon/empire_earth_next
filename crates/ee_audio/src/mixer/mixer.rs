@@ -230,9 +230,9 @@ impl Channel {
         self.right = volume * if pan < 0.0 { 1.0 + pan } else { 1.0 };
     }
 
-    fn set_step(&mut self, pitch: f32, device_rate: u32) {
-        self.step = match &self.data {
-            Some(data) if device_rate != 0 => f64::from(data.rate) * f64::from(pitch) / f64::from(device_rate),
+    fn set_step(&mut self, pitch: f32, output_rate: Option<u32>) {
+        self.step = match (&self.data, output_rate) {
+            (Some(data), Some(output_rate)) => f64::from(data.rate) * f64::from(pitch) / f64::from(output_rate),
             _ => 0.0,
         };
     }
@@ -291,13 +291,17 @@ struct State {
     channels: Vec<Channel>,
     samples: Samples,
     volume: f32,
-    maximum_channels: u32,
-    device_rate: u32,
-    active: bool,
+    /// The device's rate while it is open.
+    output_rate: Option<u32>,
     limiter: Limiter,
 }
 
 impl State {
+    /// As many channels as there may be: none while the device is closed.
+    fn maximum_channels(&self) -> u32 {
+        self.output_rate.map_or(0, |_| MAXIMUM_CHANNELS)
+    }
+
     /// The sample's channel, when the channel holds it.
     fn channel_of(&mut self, sample: Sample) -> Option<&mut Channel> {
         let index = self.samples.get(sample)?.channel?;
@@ -346,8 +350,7 @@ struct Limiter {
 
 impl Limiter {
     fn new(rate: u32) -> Self {
-        let release =
-            if rate == 0 { 1.0 } else { 1.0 - (-1.0 / (LIMITER_RELEASE_SECONDS * f64::from(rate))).exp() as f32 };
+        let release = 1.0 - (-1.0 / (LIMITER_RELEASE_SECONDS * f64::from(rate))).exp() as f32;
         Limiter { enabled: true, gain: 1.0, release }
     }
 
@@ -406,10 +409,8 @@ impl Mixer {
                 channels: Vec::new(),
                 samples: Samples::default(),
                 volume: 1.0,
-                maximum_channels: 0,
-                device_rate: 0,
-                active: false,
-                limiter: Limiter::new(0),
+                output_rate: None,
+                limiter: Limiter { enabled: true, gain: 1.0, release: 1.0 },
             }),
             stats: Mutex::new(MixStats::default()),
             sources: Mutex::new(Sources { music: None, buffer: Vec::new() }),
@@ -423,10 +424,8 @@ impl Mixer {
     /// The device opened at `rate`: the channel limit applies and the channels are created.
     pub fn activated(&self, rate: u32) {
         let mut state = self.state();
-        state.device_rate = rate;
+        state.output_rate = Some(rate);
         state.limiter = Limiter::new(rate);
-        state.maximum_channels = MAXIMUM_CHANNELS;
-        state.active = true;
         if state.channels.is_empty() {
             state.channels = vec![Channel::default(); MAXIMUM_CHANNELS as usize];
         }
@@ -434,23 +433,12 @@ impl Mixer {
 
     /// The device closed.
     pub fn deactivated(&self) {
-        let mut state = self.state();
-        state.maximum_channels = 0;
-        state.active = false;
+        self.state().output_rate = None;
     }
 
-    pub fn is_active(&self) -> bool {
-        self.state().active
-    }
-
-    /// The device's rate, 0 while it is closed.
-    pub fn output_rate(&self) -> u32 {
-        let state = self.state();
-        if state.active {
-            state.device_rate
-        } else {
-            0
-        }
+    /// The device's rate, while it is open.
+    pub fn output_rate(&self) -> Option<u32> {
+        self.state().output_rate
     }
 
     /// `count` channels, or as many as there may be. [`MixerRefusal::ChannelBusy`] when there are some already.
@@ -459,7 +447,7 @@ impl Mixer {
         if !state.channels.is_empty() {
             return Err(MixerRefusal::ChannelBusy);
         }
-        let count = count.min(state.maximum_channels);
+        let count = count.min(state.maximum_channels());
         state.channels = vec![Channel::default(); count as usize];
         Ok(())
     }
@@ -482,7 +470,7 @@ impl Mixer {
     }
 
     pub fn maximum_channel_count(&self) -> u32 {
-        self.state().maximum_channels
+        self.state().maximum_channels()
     }
 
     pub fn channel_state(&self, channel: u32) -> ChannelState {
@@ -534,7 +522,7 @@ impl Mixer {
             None => {}
         }
         let freed = state.stop_channel(channel);
-        let State { channels, samples, device_rate, .. } = &mut *state;
+        let State { channels, samples, output_rate, .. } = &mut *state;
         let c = &mut channels[channel as usize];
         c.position = 0.0;
         c.playing = false;
@@ -545,7 +533,7 @@ impl Mixer {
             c.data = s.data.clone();
             c.looping = s.looping;
             c.set_gains(s.volume, s.pan);
-            c.set_step(s.pitch, *device_rate);
+            c.set_step(s.pitch, *output_rate);
         }
         drop(state);
         drop(freed);
@@ -636,9 +624,9 @@ impl Mixer {
         if let Some(s) = state.samples.get_mut(sample) {
             s.pitch = pitch;
         }
-        let device_rate = state.device_rate;
+        let output_rate = state.output_rate;
         if let Some(c) = state.channel_of(sample) {
-            c.set_step(pitch, device_rate);
+            c.set_step(pitch, output_rate);
         }
     }
 
@@ -901,7 +889,7 @@ mod tests {
 
     fn bind(m: &Mixer, c: usize, data: Arc<SampleData>, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let mut state = m.state();
-        let device_rate = state.device_rate;
+        let output_rate = state.output_rate;
         let channel = &mut state.channels[c];
         channel.sample = Some(Sample(1000 + c));
         channel.data = Some(data);
@@ -909,7 +897,7 @@ mod tests {
         channel.playing = true;
         channel.looping = looping;
         channel.set_gains(volume, pan);
-        channel.set_step(pitch, device_rate);
+        channel.set_step(pitch, output_rate);
     }
 
     fn golden_setup() -> Mixer {
@@ -1206,11 +1194,11 @@ mod tests {
     #[test]
     fn volumes_and_output_rate() {
         let m = Mixer::new(Arc::default());
-        assert_eq!(m.output_rate(), 0);
+        assert_eq!(m.output_rate(), None);
         assert_eq!(m.create_channels(4), Ok(()));
         assert_eq!(m.channel_count(), 0, "no maximum yet");
         let m = mixer();
-        assert_eq!(m.output_rate(), 44100);
+        assert_eq!(m.output_rate(), Some(44100));
         assert_eq!(m.set_volume(1.5), Err(MixerRefusal::BadParameter));
         assert_eq!(m.set_volume(0.5), Ok(()));
         assert_eq!(m.volume(), 0.5);
@@ -1238,7 +1226,7 @@ mod tests {
         assert_eq!(m.channel_count(), MAXIMUM_CHANNELS, "capped");
         m.deactivated();
         assert_eq!(m.maximum_channel_count(), 0);
-        assert!(!m.is_active());
+        assert_eq!(m.output_rate(), None);
     }
 
     #[test]

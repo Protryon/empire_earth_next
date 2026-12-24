@@ -17,13 +17,6 @@ pub enum Batch {
     GoalObjects,
 }
 
-pub const EE_COMBAT_FOLD_CONDITION: Batch = Batch::Condition;
-pub const EE_COMBAT_FOLD_HOST_READS: Batch = Batch::HostReads;
-pub const EE_COMBAT_FOLD_SHOTS: Batch = Batch::Shots;
-pub const EE_COMBAT_FOLD_X_READS: Batch = Batch::ExtraReads;
-pub const EE_COMBAT_FOLD_X_ACTIONS: Batch = Batch::ExtraActions;
-pub const EE_COMBAT_FOLD_GOAL_OBJECTS: Batch = Batch::GoalObjects;
-
 const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 const BATCH: u32 = 4096;
@@ -123,7 +116,7 @@ pub(super) fn capture_condition(
     let mut data = Vec::with_capacity(EeCombatConditionIn::WIRE_SIZE + EeCombatConditionOut::WIRE_SIZE);
     input.write_le(&mut data);
     output.write_le(&mut data);
-    owner.fold_combat(EE_COMBAT_FOLD_CONDITION, &data);
+    owner.fold_combat(Batch::Condition, &data);
 }
 
 #[cfg(test)]
@@ -181,6 +174,6 @@ mod tests {
     #[test]
     fn the_tags() {
         assert_eq!(folders(&[])[0].tag, u32::from_le_bytes(*b"CBTC"));
-        assert_eq!(folders(&[])[EE_COMBAT_FOLD_X_ACTIONS as usize].tag, u32::from_le_bytes(*b"CBXA"));
+        assert_eq!(folders(&[])[Batch::ExtraActions as usize].tag, u32::from_le_bytes(*b"CBXA"));
     }
 }

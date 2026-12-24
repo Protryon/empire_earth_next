@@ -3,6 +3,8 @@
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
+use crate::numbered::with_from_id;
+
 /// The AI's unit kinds (dbobjects record +0x224, EEUnitClass::mL1D0 / mAIKind; counter kinds mL1D4..mL1DC). Provisional
 /// names from the dbobjects members of each kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +49,7 @@ pub enum EEUnitAIKind {
     kAIKindSpaceCarrier = 0x27,
 }
 
+with_from_id! {
 /// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitCategory {
@@ -120,6 +123,7 @@ pub enum EEUnitCategory {
     kUnitCategorySpaceTransport = 0x21,
     /// CreateUnitClasses 0x6358b1: category 34 -> new EEUCPlanetSpaceship (RTTI); setrilo UnitClassCode
     kUnitCategoryPlanetSpaceship = 0x22,
+}
 }
 
 /// Unit families (dbobjects record +0x68, EEUnitClass::mL1C8 / mFamily): the row index of dbfamily.dat.
@@ -670,6 +674,7 @@ pub enum EEUnitMediaFlag {
     kMediaAll = 0x7f,
 }
 
+with_from_id! {
 /// Unit-AI action ids: EEUnitAction::RegisterAll 0x62bd05 registers each name with its id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitActionID {
@@ -1008,7 +1013,9 @@ pub enum EEUnitActionID {
     /// EEUnitAction::RegisterAll 0x62bd05 Register("TurnToFaceHealee", 16002)
     kActionTurnToFaceHealee = 16002,
 }
+}
 
+with_from_id! {
 /// Unit-AI trigger (condition) ids: EEUnitTrigger::RegisterAll 0x62a8e5 registers each name with its id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitTriggerID {
@@ -1511,7 +1518,9 @@ pub enum EEUnitTriggerID {
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("CanISeeEnemy", 20002)
     kTriggerCanISeeEnemy = 20002,
 }
+}
 
+with_from_id! {
 /// EEUnitGoal::mKind: EEUnitGoal::CreateGoal 0x23c3e6 creates the goal class of each kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitGoalKind {
@@ -1539,4 +1548,5 @@ pub enum EEUnitGoalKind {
     kGoalLoadGarrison = 12,
     /// EEUnitGoal::CreateGoal 0x23c3e6 case 15: new EEUGHealUnit (RTTI)
     kGoalHealUnit = 15,
+}
 }

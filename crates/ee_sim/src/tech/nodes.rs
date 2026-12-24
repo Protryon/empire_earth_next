@@ -22,8 +22,9 @@
 use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
-    self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
+    self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction, ResearchResult,
 };
+use crate::tech_tree_ids::{EETechEffectKind, EETechKind};
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 /// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
@@ -37,7 +38,7 @@ pub struct EeTechNodeDataFields {
     pub mDefaultUnitClass: i32,
     /// a calamity's `EECalamityEnum` (the cast-calamity goal)
     pub mCalamity: u32,
-    /// 3 repeatable, 4 a wonder, 5 never researched
+    /// an [`EETechKind`]'s number ([`Self::kind`])
     pub mKind: i32,
     /// an epoch's: its position; a node's: from 1000
     pub mID: i32,
@@ -61,9 +62,16 @@ pub struct EeTechNodeDataFields {
     pub mResearchedWithEpoch: bool,
 }
 
+impl EeTechNodeDataFields {
+    /// What the technology is; `None` for a number that names no kind.
+    pub fn kind(&self) -> Option<EETechKind> {
+        EETechKind::from_id(self.mKind as u32)
+    }
+}
+
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
 /// epochs are made and freed by Rust: tree_objects.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNodeFields {
     pub mIsResearched: bool,
     /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
@@ -95,31 +103,6 @@ pub struct EeTechNodeFields {
     pub mButton: Option<crate::ids::ButtonHandle>,
 }
 
-impl Default for EeTechNodeFields {
-    fn default() -> Self {
-        Self {
-            mIsResearched: false,
-            mIsObsolete: false,
-            mIsAvailable: false,
-            mPrerequisiteFlags: 0,
-            mIsAllowed: false,
-            mScenEditorObsoleted: false,
-            mIsCountingSOL: false,
-            mEpoch: 0,
-            mObsoleteEpoch: 0,
-            mResearchDelay: 0,
-            mRequiredSOL: 0,
-            mFirstNodeID: 0,
-            mCurrentSOL: 0,
-            mNextEpoch: 0,
-            mTitleID: 0,
-            mData: None,
-            mTree: None,
-            mButton: None,
-        }
-    }
-}
-
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -132,7 +115,7 @@ pub struct EeTechTreeSaved {
 }
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct EeTechTreeFields {
     pub mCurrentEpoch: i32,
     pub mStartEpoch: i32,
@@ -151,24 +134,6 @@ pub struct EeTechTreeFields {
     /// the epochs, one per epoch of the tech tree file (ids into the world's tech store; None before the first;
     /// pointer-sized, None when zeroed: `gTechTree`'s storage)
     pub mEpochs: Option<Box<Vec<TechNodeId>>>,
-}
-
-impl Default for EeTechTreeFields {
-    fn default() -> Self {
-        EeTechTreeFields {
-            mCurrentEpoch: 0,
-            mStartEpoch: 0,
-            mEndEpoch: 0,
-            mEpochsBeforeWonders: 0,
-            mMediaID: 0,
-            mEpochNameID: 0,
-            mIsLoaded: false,
-            mSaved: None,
-            mPlayerIndex: 0,
-            mPlayer: None,
-            mEpochs: None,
-        }
-    }
 }
 
 /// The event hooks the walks fire (`kEventHookTechResearched`, `kEventHookEpochAvailable`, ee/EEEvent.h).
@@ -308,14 +273,19 @@ pub enum NodeNotice {
 
 pub trait TechHost: TreeRecords {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>>;
-    fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>, sim_world: &mut crate::World) -> i32;
+    fn research_node(
+        &mut self,
+        n: TechNodeId,
+        unit: Option<crate::ids::UnitId>,
+        sim_world: &mut crate::World,
+    ) -> ResearchResult;
     fn research_epoch(
         &mut self,
         e: TechNodeId,
         id: i32,
         unit: Option<crate::ids::UnitId>,
         sim_world: &mut crate::World,
-    ) -> i32;
+    ) -> ResearchResult;
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World);
     /// What the player's civilization looks like in the epoch it has reached (`traits`).
     fn show_epoch(&mut self, _epoch: i32, _sim_world: &mut crate::World) {}
@@ -413,7 +383,7 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
     let d = &s.node_data(n).expect("a loaded tech node's data").fields;
     EeTechNode {
         id: d.mID as i32,
-        kind: d.mKind as i32,
+        kind: d.kind(),
         epoch: f.mEpoch as i32,
         obsolete_epoch: f.mObsoleteEpoch as i32,
         research_delay: f.mResearchDelay as i32,
@@ -587,7 +557,7 @@ pub fn node_research<H: TechHost + ?Sized>(
     n: TechNodeId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     let tree = h.tree();
     apply_research(h, tree, n, ResearchTarget::Node, unit, None, sim_world)
 }
@@ -842,7 +812,7 @@ enum EpochPass {
     Obsolete(Tree),
     Unlock(Tree),
     ResearchAll { all_nodes: bool },
-    ResearchKind { kind: i32, epoch_only: bool },
+    ResearchKind { kind: EETechKind, epoch_only: bool },
 }
 
 enum MemberAction {
@@ -886,7 +856,7 @@ impl EpochPass {
                 tree::research_all_takes(d.mResearchedWithEpoch, all_nodes).then_some(MemberAction::Research)
             }
             Self::ResearchKind { kind, epoch_only } => {
-                tree::research_kind_takes(d.mKind, kind, epoch_only, d.mResearchedWithEpoch)
+                tree::research_kind_takes(d.kind(), kind, epoch_only, d.mResearchedWithEpoch)
                     .then_some(MemberAction::Research)
             }
         }
@@ -997,13 +967,13 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(
 pub fn epoch_research_kind<H: TechHost + ?Sized>(
     h: &mut H,
     e: TechNodeId,
-    kind: i32,
+    kind: EETechKind,
     epoch_only: bool,
     sim_world: &mut crate::World,
 ) {
     h.walk_begin();
     EpochPass::ResearchKind { kind, epoch_only }.run(h, e, sim_world);
-    h.walk(2, true, Some(e), kind, i32::from(epoch_only), 0, sim_world);
+    h.walk(2, true, Some(e), kind as i32, i32::from(epoch_only), 0, sim_world);
 }
 
 /// `EETechTreeEpoch::Research`'s body: a node of the epoch (9 without one) or the epoch itself (its nodes get the
@@ -1015,7 +985,7 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     apply_research(h, t, e, ResearchTarget::Epoch(id), unit, None, sim_world)
 }
 
@@ -1048,10 +1018,10 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
     unit: Option<crate::ids::UnitId>,
     trace: Option<&mut cap::TargetTrace>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     enum Research {
         Member(TechNodeId),
-        Result(i32),
+        Result(ResearchResult),
         Node(i32),
         Epoch(i32, Vec<TechNodeId>),
     }
@@ -1077,7 +1047,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
             };
             if s.node_data(target_node).expect("loaded epoch").fields.mID != id {
                 return (
-                    s.epoch_member(target_node, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member),
+                    s.epoch_member(target_node, id).map_or(Research::Result(ResearchResult::Refused), Research::Member),
                     NodeNotice::None,
                 );
             }
@@ -1095,7 +1065,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
         Research::Member(node) => return h.research_node(node, unit, sim_world),
         Research::Node(id) => {
             h.finish_research(id, Some(target_node), sim_world);
-            return tree::RESULT_RESEARCHED;
+            return ResearchResult::Researched;
         }
         Research::Epoch(id, nodes) => (id, nodes),
     };
@@ -1113,7 +1083,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
     tree_obsolete_outdated(h, t, sim_world);
     h.finish_research(id, None, sim_world);
     h.show_epoch(id, sim_world);
-    tree::RESULT_RESEARCHED
+    ResearchResult::Researched
 }
 
 // ---- the tree
@@ -1184,7 +1154,7 @@ pub(super) fn research_with_trace<H: TechHost + ?Sized>(
         return trace;
     };
     let result = h.research_epoch(epoch, id, unit, sim_world);
-    if !matches!(result, tree::RESULT_ALREADY | tree::RESULT_RESEARCHED) {
+    if result == ResearchResult::Refused {
         return trace;
     }
     // Decide the contribution and record epoch statistics in the same generation.
@@ -1230,7 +1200,9 @@ pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i
             tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e, sim_world),
             tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false, sim_world),
             tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e, sim_world),
-            tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true, sim_world),
+            tree::EeTechEpochStepKind::ResearchKind7 => {
+                epoch_research_kind(h, e, EETechKind::kTechKindUpgrade, true, sim_world)
+            }
             tree::EeTechEpochStepKind::ShowName => {
                 h.commit_node(
                     |s| {
@@ -1989,12 +1961,18 @@ pub fn node_fields_new() -> EeTechNodeFields {
 
 // ---- gTechTree's event effects by unit type (was sUnitClassInfo, EETechTree.cpp)
 
-/// The effect kinds the table keeps a list for: the model (6), the sounds (0xf .. 0x15 but 0x13).
-const MEDIA_KINDS: [i32; 7] = [6, 0xf, 0x10, 0x11, 0x12, 0x14, 0x15];
-/// The kind whose technology upgrades a class into another.
-const KIND_UPGRADE: i32 = 9;
+/// The effect kinds the table keeps a list for: the model and the sounds.
+const MEDIA_KINDS: [EETechEffectKind; 7] = [
+    EETechEffectKind::kTechEffectUnitModel,
+    EETechEffectKind::kTechEffectAcknowledgeSound,
+    EETechEffectKind::kTechEffectCreationSound,
+    EETechEffectKind::kTechEffectDeathSound,
+    EETechEffectKind::kTechEffectSelectionSound,
+    EETechEffectKind::kTechEffectAcknowledgeSound2,
+    EETechEffectKind::kTechEffectSelectionSound2,
+];
 
-/// One unit type's entry: per media kind the techs whose research event changes it, the kind-9 technology.
+/// One unit type's entry: per media kind the techs whose research event changes it, the technology that upgrades it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitClassInfo {
     pub techs: [Vec<i32>; 7],
@@ -2057,14 +2035,14 @@ fn class_effects(
                 else {
                     continue;
                 };
-                if effect.mKind == KIND_UPGRADE {
+                if effect.kind() == Some(EETechEffectKind::kTechEffectObsolete) {
                     let built = store.tree_get(tree, effect.mTechnology).map(|t| data(t).mUnitClass as i32);
                     if let Some(unit_type) = built.and_then(class_type) {
                         changes.push(ClassEffect::Upgrade { unit_type, technology: id });
                     }
                 } else if effect.mUnitClass > 0 {
                     if let (Some(unit_type), Some(kind)) =
-                        (class_type(effect.mUnitClass), MEDIA_KINDS.iter().position(|m| *m == effect.mKind))
+                        (class_type(effect.mUnitClass), MEDIA_KINDS.iter().position(|m| Some(*m) == effect.kind()))
                     {
                         changes.push(ClassEffect::Media { unit_type, kind, technology: id });
                     }
@@ -2085,7 +2063,7 @@ pub(crate) fn build_class_info(world: &mut crate::World) {
 }
 
 /// Later effects of the same media kind and unit type, after the first matching event.
-fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> Option<&[i32]> {
+fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: EETechEffectKind) -> Option<&[i32]> {
     let k = MEDIA_KINDS.iter().position(|m| *m == kind)?;
     let list = &table.get(&unit_type)?.techs[k];
     let at = list.iter().position(|x| *x == id)?;
@@ -2129,7 +2107,8 @@ impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
 pub(crate) struct LatestEffect {
     pub id: i32,
     pub unit_type: i32,
-    pub kind: i32,
+    /// `None`: an effect whose number names no kind.
+    pub kind: Option<EETechEffectKind>,
 }
 
 impl crate::units::player::PlayerQuery for LatestEffect {
@@ -2144,7 +2123,8 @@ impl LatestEffect {
     /// A later effect takes precedence if it predates the start epoch
     /// and isn't obsoleted in the editor. Unlisted effects always apply.
     fn in_tree(self, store: &store::TechStore, tree: TechTreeId, table: &UnitClassTable) -> bool {
-        let Some(ids) = later_effects(table, self.id, self.unit_type, self.kind) else { return true };
+        let later = self.kind.and_then(|kind| later_effects(table, self.id, self.unit_type, kind));
+        let Some(ids) = later else { return true };
         let start = store.tree_fields(tree).mStartEpoch;
         for &later in ids {
             if let Some(node) = store.tree_get(tree, later) {
@@ -2247,7 +2227,12 @@ impl TechHost for TreeWalk<'_> {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
         self.recording.active().then(|| self.recording.clone())
     }
-    fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>, sim_world: &mut crate::World) -> i32 {
+    fn research_node(
+        &mut self,
+        n: TechNodeId,
+        unit: Option<crate::ids::UnitId>,
+        sim_world: &mut crate::World,
+    ) -> ResearchResult {
         cap::research_node(self, self.t, n, unit, sim_world)
     }
     fn research_epoch(
@@ -2256,7 +2241,7 @@ impl TechHost for TreeWalk<'_> {
         id: i32,
         unit: Option<crate::ids::UnitId>,
         sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> ResearchResult {
         cap::research_epoch(self, self.t, e, id, unit, sim_world)
     }
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World) {
@@ -2557,7 +2542,7 @@ impl crate::units::player::PlayerQuery for ActiveTree {
 // Each top-level mutation starts with empty capture state. Nested operations
 // keep using that same host so capture depth and callbacks stay ordered.
 impl TreeWalk<'_> {
-    pub fn research_node_now(mut self, node: TechNodeId, sim_world: &mut crate::World) -> i32 {
+    pub fn research_node_now(mut self, node: TechNodeId, sim_world: &mut crate::World) -> ResearchResult {
         let t = self.t;
         cap::research_node(&mut self, t, node, None, sim_world)
     }
@@ -2571,7 +2556,7 @@ impl TreeWalk<'_> {
         node_make_available(&mut self, node, sim_world);
     }
     #[cfg(not(test))]
-    pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32, sim_world: &mut crate::World) {
+    pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: EETechKind, sim_world: &mut crate::World) {
         epoch_research_kind(&mut self, epoch, kind, true, sim_world);
     }
     pub fn research(mut self, id: i32, researcher: Option<crate::ids::UnitId>, sim_world: &mut crate::World) {

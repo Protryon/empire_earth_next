@@ -539,14 +539,6 @@ impl UnitHandleKey for u64 {
     }
 }
 
-/// The game crate's render lists, driver and fixture still carry a unit as a `usize`, 0 for none. `ee_sim` does not.
-impl UnitHandleKey for usize {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self)
-    }
-}
-
 /// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
 /// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
 pub trait HandleKey<H>: Copy {
