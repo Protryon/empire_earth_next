@@ -7,6 +7,8 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
+use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
@@ -125,7 +127,7 @@ fn with_technology<R>(
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -294,7 +296,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
@@ -450,7 +452,7 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology.raw(), 0x20, 1);
+        let order = (Some(technology), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {

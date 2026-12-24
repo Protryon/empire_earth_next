@@ -1,6 +1,7 @@
 //! Replay a small, fixed scenario through the same tick phases as ee_game.
 //! The connected driver consumes batches immediately. The standalone driver
 //! drains the World at tick boundaries, without a game, renderer or device.
+use ee_data::known;
 use ee_data::tables::{EeDataWorldEntry, SimulationData};
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::{
@@ -343,8 +344,7 @@ impl Driver {
         world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let technology = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(technology).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(technology).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, technology);
         world.tech_mut().node_data_mut(technology).unwrap().fields.costs[2] = 12;
 

@@ -30,8 +30,9 @@ impl ClassId {
 }
 
 /// A technology: its `id` in dbtechtree, which stays when a mod adds rows. Not every number has a row: a mod or an old
-/// save may name one that the data no longer has, and the tech tree then finds nothing.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+/// save may name one that the data no longer has, and the tech tree then finds nothing. An epoch's `id` is its place, so the
+/// default, 0, is the first epoch.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct TechnologyId(i32);
 
 impl TechnologyId {
@@ -43,9 +44,19 @@ impl TechnologyId {
         Self(id)
     }
 
+    /// The technology that is the epoch in this place: the two have the same number.
+    pub const fn of_epoch(epoch: i32) -> Self {
+        Self(epoch)
+    }
+
     /// Its `id` as the data writes it.
     pub const fn raw(self) -> i32 {
         self.0
+    }
+
+    /// Whether the number lies where `id`s do: 0 up to the one for no technology.
+    pub const fn in_range(self) -> bool {
+        0 <= self.0 && self.0 < Self::NONE
     }
 
     /// Reads a record's number, where 100000 names no technology. Any other number is kept, 0 and those below it too:

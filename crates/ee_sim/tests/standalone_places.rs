@@ -1,4 +1,6 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::netmsg::batch::TickHeader;
@@ -60,7 +62,8 @@ fn world() -> Rc<WorldStore> {
         for (class, _) in CLASSES {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            (data.id, data.makes_unit, data.unit_class) = (i32::from(class) + 100, true, class.into());
+            (data.id, data.makes_unit, data.unit_class) =
+                (TechnologyId::new(i32::from(class) + 100), true, class.into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -80,7 +83,7 @@ fn world() -> Rc<WorldStore> {
             if map.terrain.is_valid_tile(x as u32, y as u32) {
                 let (index, _) = map.take_next_tile(0.0).unwrap();
                 map.set_grid_slot(x as _, y as _, Some(index));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
     }

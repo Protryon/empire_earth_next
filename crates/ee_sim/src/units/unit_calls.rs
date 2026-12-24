@@ -1,7 +1,7 @@
 //! Direct calls on the RTSUnit hierarchy. The live kind is checked at each
 //! virtual boundary because destruction changes it before calling base methods.
 
-use crate::game_ids::EEResourceType;
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -23,7 +23,7 @@ pub(crate) fn unit_is_passable_by(
     let class = &class.fields;
     !class.blocks_tile
         || (unit.unit.hit_points == 0 && class.category != EEUnitCategory::kUnitCategoryResource)
-        || (class.resource_type == EEResourceType::kResourceWood as i32
+        || (class.resource_type == ResourceType::WOOD
             && crate::world::UnitView::from_world_handle(world, other)
                 .and_then(|o| o.stats())
                 .is_some_and(|s| (s.upgrade().fields.terrain_mask >> 14) & 1 != 0))

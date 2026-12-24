@@ -1,5 +1,6 @@
 //! Exercise accepted cheat actions without the application or a published roster.
 use ee_sim::app::cheats::CheatAction;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClassUpgrade};
@@ -65,10 +66,16 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
         })
     };
     assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
-    assert_eq!(store.update(|sim_world| CheatAction::AddResource(3, 1000).apply(&store, 2, sim_world)), None);
+    assert_eq!(
+        store.update(|sim_world| CheatAction::AddResource(ResourceType::WOOD, 1000).apply(&store, 2, sim_world)),
+        None
+    );
     assert_eq!(state(&store), (1000, true));
     assert_eq!(state(&other), (0, false));
-    assert_eq!(store.update(|sim_world| CheatAction::ClearResource(3).apply(&store, 2, sim_world)), None);
+    assert_eq!(
+        store.update(|sim_world| CheatAction::ClearResource(ResourceType::WOOD).apply(&store, 2, sim_world)),
+        None
+    );
     assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
     assert_eq!(state(&store), (0, false));
 }

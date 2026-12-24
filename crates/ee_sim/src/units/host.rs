@@ -36,7 +36,7 @@ pub enum EeGoalSpec {
     Location { point: [f32; 3], forced: bool, rotating: bool, facing: f32, group_movement: bool },
     Unload { first: u32, tile: [f32; 2], b1c: bool },
     Move { point: [f32; 2], b1c: bool },
-    Cast { caster: u32, target: u32, tile: [i32; 2], technology: i32, b1c: bool },
+    Cast { caster: u32, target: u32, tile: [i32; 2], technology: TechnologyId, b1c: bool },
     Build { target: u32, b1c: bool },
 }
 
@@ -1349,7 +1349,7 @@ pub mod game {
                     crate::units::player_kind::can_produce_in(
                         world,
                         player,
-                        (technology.raw(), ee_data::known::unit::CITIZEN as _, 1),
+                        (Some(technology), ee_data::known::unit::CITIZEN as _, 1),
                         true,
                         3,
                         None,
@@ -1843,8 +1843,7 @@ pub mod game {
             self.command_member(unit)
                 .map(|u| {
                     let complex = u.complex_fields();
-                    let current = TechnologyId::from_record(complex.current_research);
-                    (u.build_queue_len(), current, complex.is_disabled)
+                    (u.build_queue_len(), complex.current_research, complex.is_disabled)
                 })
                 .unwrap_or_default()
         }
@@ -2195,7 +2194,7 @@ pub(crate) mod tests {
                         self.calls.push(Call::Location(facing.to_bits(), rotating as u8, group_movement as u8))
                     }
                     EeGoalSpec::Cast { tile: [x, y], technology, .. } => {
-                        self.calls.push(Call::Ints([x, y, technology].map(i64::from)))
+                        self.calls.push(Call::Ints([x, y, technology.raw()].map(i64::from)))
                     }
                     _ => {}
                 }

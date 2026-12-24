@@ -1,6 +1,10 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
@@ -1141,7 +1145,7 @@ fn resource_on_map(world: &mut World) -> UnitHandle {
     resource.rts.tile_y = i32::from(middle);
     resource.unit.unit_class = Some(class);
     resource.unit.hit_points = 1;
-    resource.unit.resource_type = 3;
+    resource.unit.resource_type = ResourceType::WOOD;
     resource.unit.resource_amount = 275;
     let (_, handle) = world.units_mut().insert(resource, false);
     let mut neutral = Box::new(Player::new());
@@ -1175,7 +1179,7 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         map.reset_grid(1);
         let (tile, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(tile));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(6);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROUGH_GRASS);
         world.install_map(map);
         install_resource(world);
     });
@@ -1790,16 +1794,16 @@ fn citizen_fixture(
             for x in 0..width {
                 let (tile, _) = map.take_next_tile(2.).unwrap();
                 map.set_grid_slot(x, y, Some(tile));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
         world.install_map(map);
-        let citizen = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        let citizen = known::tech::CITIZEN;
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         // The generic building lacks its technology. Only the funded wall
         // can occupy the terrain and has enough wood for exactly one tile.
-        for (tech, class) in [(citizen, 17), (1130, 32), (1132, 34)] {
+        for (tech, class) in [(citizen, 17), (TechnologyId::new(1130), 32), (TechnologyId::new(1132), 34)] {
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             fields.id = tech;
@@ -1845,13 +1849,17 @@ fn citizen_fixture(
             EEUnitCategory::kUnitCategoryGate,
         );
         // The period gate (46) exists in the class table but not the player's technology tree.
-        for (class, kind, tech) in
-            [(17, land, citizen), (32, building, 1130), (33, building, 1131), (34, gate, 1132), (46, gate, 1133)]
-        {
+        for (class, kind, tech) in [
+            (17, land, citizen),
+            (32, building, TechnologyId::new(1130)),
+            (33, building, TechnologyId::new(1131)),
+            (34, gate, TechnologyId::new(1132)),
+            (46, gate, TechnologyId::new(1133)),
+        ] {
             let mut row = UnitClass::new();
             row.fields.category = kind;
             row.fields.unit_type = class;
-            row.fields.technology = tech;
+            row.fields.technology = Some(tech);
             row.fields.is_wall = class == 32;
             row.fields.tile_size = 1;
             row.fields.builds_on_elevation = true;
@@ -2011,7 +2019,7 @@ fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHa
         class.category = EEUnitCategory::kUnitCategoryBuilding;
         class.is_land_building_class = true;
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
-        producer.complex.current_research = 100000;
+        producer.complex.current_research = None;
         producer.complex.is_commandable = true;
     });
     building
@@ -2019,8 +2027,7 @@ fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHa
 
 #[test]
 fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
-    use ee_sim::tech_tree_ids::EETechTreeTechID;
-    let citizen = EETechTreeTechID::kTechCitizen as i32;
+    let citizen = known::tech::CITIZEN;
     for built in [false, true] {
         let (store, player, worker) = citizen_session(24, false);
         let building = add_producer(&store, player, built);
@@ -2075,7 +2082,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             let archive = UnitArchive::decode(&bytes).unwrap();
             store.update(|world| archive.restore(world)).unwrap();
             let mut host = Game::for_owner(store.as_ref());
-            store.update(|sim_world| remove_research(&mut host, Some(building), i64::from(citizen), 0, sim_world));
+            store.update(|sim_world| remove_research(&mut host, Some(building), citizen, 0, sim_world));
             store.inspect(|world| {
                 assert!(world.units().get_by_handle(building).unwrap().complex.build_queue.is_empty());
                 assert_eq!(world.player(seat).unwrap().saved.resource_caps[3], 7);
@@ -2584,7 +2591,7 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
     let epoch = world.tech().tree_fields(tree).epochs()[0];
     let node = world.tech_mut().prepare_node(epoch);
     let data = world.tech_mut().node_data_mut(node).unwrap();
-    data.fields.id = 1700;
+    data.fields.id = TechnologyId::new(1700);
     data.fields.calamity = 0;
     data.classes.classes.push(17);
     world.tech_mut().index_database_node(epoch, 0, node);
@@ -2715,9 +2722,9 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
                 add_field(&store, player, 0x0100_0003, [6, 8], false);
             }
             Plan::Deliver => store.update(|world| {
-                world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 2;
+                world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = ResourceType::FOOD;
                 let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-                u.unit.resource_type = 2;
+                u.unit.resource_type = ResourceType::FOOD;
                 u.unit.resource_amount = 5;
             }),
             Plan::Approach => {
@@ -2805,9 +2812,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
     store.update(|world| {
         // the town centre takes any resource; the citizen carries wood from the resource
-        world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 1;
+        world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = ResourceType::ANY;
         let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-        u.unit.resource_type = 3;
+        u.unit.resource_type = ResourceType::WOOD;
         u.unit.resource_amount = 5;
         u.complex.goal_state = Some(goal);
     });
@@ -3169,7 +3176,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
         world.upgrade_mut(stats[17]).unwrap().fields.work_rate = 100;
         world.upgrade_mut(stats[32]).unwrap().fields.build_time_scale = 1.;
         let tree = world.player(me).unwrap().objects.technologies.unwrap();
-        let node = world.tech().tree_get(tree, 1130).unwrap();
+        let node = world.tech().tree_get(tree, TechnologyId::new(1130)).unwrap();
         world.tech_mut().node_data_mut(node).unwrap().fields.build_time = 2000;
         let graphics = [0, 1].map(|index| {
             let graphic = GraphicObjectHandle::from_media_index(world.data(), index);
@@ -3238,7 +3245,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             let research = tech.prepare_node(epoch);
             for (node, id) in [(epoch, 0), (research, 120)] {
                 let data = &mut tech.node_data_mut(node).unwrap().fields;
-                data.id = id;
+                data.id = TechnologyId::new(id);
                 data.costs[3] = 10;
             }
             tech.index_database_node(epoch, 0, research);
@@ -3274,10 +3281,10 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         let tech = world.tech_mut();
         let tree = tech.new_tree();
         let epoch = tech.prepare_epoch(tree, 0);
-        tech.node_data_mut(epoch).unwrap().fields.id = 0;
+        tech.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         let node = tech.prepare_node(epoch);
         let data = tech.node_data_mut(node).unwrap();
-        data.fields.id = 120;
+        data.fields.id = TechnologyId::new(120);
         data.fields.costs[3] = 10;
         data.classes.classes.push(1);
         tech.fields_mut(node).is_available = true;
@@ -3294,17 +3301,17 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         store.update(|sim_world| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None, sim_world))
     };
     // Computer players accept epochs even when the tree lacks the entry.
-    assert!(allowed(14, true));
-    assert!(!allowed(15, false));
-    assert!(allowed(120, false));
-    assert!(!allowed(120, true));
+    assert!(allowed(Some(TechnologyId::new(14)), true));
+    assert!(!allowed(Some(TechnologyId::new(15)), false));
+    assert!(allowed(Some(TechnologyId::new(120)), false));
+    assert!(!allowed(Some(TechnologyId::new(120)), true));
     store.update(|world| world.player_mut(slot).unwrap().saved.resource_caps[3] = 10);
-    assert!(allowed(120, true));
+    assert!(allowed(Some(TechnologyId::new(120)), true));
     store.update(|world| world.tech_mut().node_data_mut(node).unwrap().fields.kind = 5);
-    assert!(!allowed(120, true));
+    assert!(!allowed(Some(TechnologyId::new(120)), true));
     store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Human);
-    assert!(allowed(120, true));
-    assert!(!allowed(14, true));
+    assert!(allowed(Some(TechnologyId::new(120)), true));
+    assert!(!allowed(Some(TechnologyId::new(14)), true));
     store.update(|world| {
         let buyer = world.player_mut(slot).unwrap();
         assert_eq!(buyer.saved.resource_caps[3], 10);
@@ -3344,10 +3351,10 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
             tech.fields_mut(epoch).required_sol = 4;
-            tech.node_data_mut(epoch).unwrap().fields.id = 0;
+            tech.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
             let node = tech.prepare_node(epoch);
             let fields = &mut tech.node_data_mut(node).unwrap().fields;
-            fields.id = 120;
+            fields.id = TechnologyId::new(120);
             fields.costs[3] = 7;
             tech.node_data_mut(node).unwrap().classes.classes.push(1);
             tech.fields_mut(node).is_available = true;
@@ -3358,7 +3365,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let mut kind = UnitClass::new();
             kind.fields.unit_type = 1;
             kind.fields.category = EEUnitCategory::kUnitCategoryLand;
-            kind.fields.technology = 120;
+            kind.fields.technology = Some(TechnologyId::new(120));
             kind.fields.hit_points = 50;
             kind.links.improvements = UpgradeDataHandle::from_raw(1);
             world.unit_classes_mut().insert(class, kind);
@@ -3444,11 +3451,11 @@ fn a_kept_technology_list_equals_one_read_anew() {
         let tech = world.tech_mut();
         let tree = tech.new_tree();
         let epoch = tech.prepare_epoch(tree, 0);
-        tech.node_data_mut(epoch).unwrap().fields.id = 0;
+        tech.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         let [made, _] = [(120, true), (121, false)].map(|(id, makes)| {
             let node = tech.prepare_node(epoch);
             let data = tech.node_data_mut(node).unwrap();
-            data.fields.id = id;
+            data.fields.id = TechnologyId::new(id);
             data.fields.makes_unit = makes;
             data.fields.unit_class = 1;
             data.fields.costs[3] = 7;
@@ -3460,7 +3467,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
         for id in [1, 2] {
             let mut kind = UnitClass::new();
             kind.fields.unit_type = id.into();
-            kind.fields.technology = 120;
+            kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(ClassId::new(id), kind);
         }
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().objects.technologies = Some(tree);
@@ -3664,7 +3671,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             let epoch = tech.prepare_epoch(tree, 0);
             let node = tech.prepare_node(epoch);
             let fields = &mut tech.node_data_mut(node).unwrap().fields;
-            fields.id = 120;
+            fields.id = TechnologyId::new(120);
             fields.kind = 4;
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
@@ -3672,7 +3679,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             let mut kind = UnitClass::new();
             kind.fields.unit_type = 2;
             kind.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-            kind.fields.technology = 120;
+            kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(class, kind);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
@@ -4124,7 +4131,6 @@ fn installed_replant_budgets_only_farms_with_complete_grid_footprints() {
 fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, expected: Option<u32>) {
     use ee_sim::{
         ids::{ClassId, SavedUnitId, UnitId},
-        tech_tree_ids::EETechTreeTechID,
         unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
@@ -4146,7 +4152,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
         let mut row = UnitClass::new();
         row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         row.fields.unit_type = farm.index() as u32;
-        row.fields.technology = 1701;
+        row.fields.technology = Some(TechnologyId::new(1701));
         row.fields.tile_size = 2;
         row.fields.is_complex = 1;
         row.fields.is_land_building_class = true;
@@ -4155,11 +4161,11 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
         world.unit_classes_mut().insert(farm, row);
         let tree = world.player(seat).unwrap().objects.technologies.unwrap();
         let epoch = world.tech().tree_fields(tree).epochs()[0];
-        for id in robotic.map(|_| EETechTreeTechID::kTechRoboticFarmUpgrade as i32).into_iter().chain([1701]) {
+        for id in robotic.map(|_| known::tech::ROBOTIC_FARM_UPGRADE).into_iter().chain([TechnologyId::new(1701)]) {
             let node = world.tech_mut().prepare_node(epoch);
             let data = world.tech_mut().node_data_mut(node).unwrap();
             data.fields.id = id;
-            if id == 1701 {
+            if id == TechnologyId::new(1701) {
                 data.fields.kind = 1;
                 data.fields.makes_unit = true;
                 data.fields.unit_class = farm.index() as i32;
@@ -4237,7 +4243,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             second.fields.is_complex = 1;
             second.fields.max_velocity = 1.;
             second.fields.hit_points = 100;
-            second.fields.technology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            second.fields.technology = Some(known::tech::CITIZEN);
             if ready {
                 let mut stats = UnitClassUpgrade::new(Some(packed));
                 stats.fields.max_hit_points = 100;
@@ -4712,8 +4718,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     world.player_mut(owner).unwrap().objects.technologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let player = world.player_key(owner);
     let mut site = Box::new(Unit::new(true));

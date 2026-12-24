@@ -533,7 +533,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let epoch = tech.new_node(true);
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
-    row.fields.id = 0;
+    row.fields.id = TechnologyId::new(0);
     row.fields.unit_class = known::unit::B_CAPITOL;
     row.classes.classes.push(3);
     tech.fields_mut(epoch).data = Some(data);

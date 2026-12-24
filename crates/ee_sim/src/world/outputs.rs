@@ -195,7 +195,7 @@ pub enum Output {
     /// A technology whose graphics the host can load while it is researched.
     Preload(super::preload::PreloadPost),
     #[cfg(test)]
-    Researched(i32),
+    Researched(crate::ids::TechnologyId),
 }
 
 impl Output {
@@ -363,7 +363,7 @@ impl crate::World {
     }
 
     #[cfg(test)]
-    pub(crate) fn researched(&mut self, id: i32) {
+    pub(crate) fn researched(&mut self, id: crate::ids::TechnologyId) {
         self.outputs.push(Output::Researched(id));
     }
 

@@ -18,7 +18,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     for unit_type in 0..4 {
         let mut class = UnitClass::new();
         class.fields.unit_type = unit_type;
-        class.fields.technology = MAKES + unit_type as i32;
+        class.fields.technology = Some(TechnologyId::new(MAKES + unit_type as i32));
         class.fields.scale = 1. + unit_type as f32;
         class.links.model = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as usize);
         world.unit_classes_mut().insert(ClassId::new(unit_type as u16), class);
@@ -44,15 +44,15 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         store.fields_mut(node).tree = Some(tree);
         store.fields_mut(node).obsolete_epoch = 99;
         let data = store.data_mut(data).unwrap();
-        data.fields.id = id;
+        data.fields.id = TechnologyId::new(id);
         data.fields.unit_class = unit_type;
         data.fields.makes_unit = event == 0;
         data.fields.researched_event = event;
         data.fields.costs = [id; 7];
         data.fields.name_id = id;
         data.classes.classes = vec![id as u32];
-        store.lists_mut(epoch).unwrap().nodes.insert(id, node);
-        store.register_node_epoch(id, 0);
+        store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(id), node);
+        store.register_node_epoch(TechnologyId::new(id), 0);
     };
     for unit_type in 1..4 {
         node(MAKES + unit_type, unit_type, 0);
@@ -115,7 +115,7 @@ fn the_first_trait_of_the_civilization_s_tags_replaces_a_unit_once() {
 #[test]
 fn the_technology_makes_the_new_unit_for_its_player_alone() {
     let (mut world, _, tree) = world();
-    let node = |world: &crate::World, id| world.tech().tree_get(tree, id).unwrap();
+    let node = |world: &crate::World, id| world.tech().tree_get(tree, TechnologyId::new(id)).unwrap();
     let maker = node(&world, MAKES + SWORD);
     let shared = world.tech().fields(maker).data.unwrap();
     let count = world.tech().data_count();
@@ -123,7 +123,7 @@ fn the_technology_makes_the_new_unit_for_its_player_alone() {
 
     let store = world.tech();
     let data = store.node_data(maker).unwrap();
-    assert_eq!((data.fields.id, data.fields.unit_class), (MAKES + SWORD, GUARD));
+    assert_eq!((data.fields.id.raw(), data.fields.unit_class), (MAKES + SWORD, GUARD));
     // the price and the name are the new unit's, the place in the tree and the buildings the old one's
     assert_eq!((data.fields.costs, data.fields.name_id), ([MAKES + GUARD; 7], MAKES + GUARD));
     assert_eq!(data.classes.classes, [(MAKES + SWORD) as u32]);
@@ -142,12 +142,12 @@ fn the_technology_makes_the_new_unit_for_its_player_alone() {
 fn a_replacing_unit_s_technology_is_the_one_that_makes_it() {
     let (mut world, player, _) = world();
     let made_by = |world: &crate::World, unit_type| {
-        world.technology_of(world.player_by_handle(player), class_at(world, unit_type).unwrap())
+        world.technology_of(world.player_by_handle(player), class_at(world, unit_type).unwrap()).map(TechnologyId::raw)
     };
-    assert_eq!(made_by(&world, GUARD), MAKES + GUARD);
+    assert_eq!(made_by(&world, GUARD), Some(MAKES + GUARD));
     world.player_by_handle_mut(player).unwrap().civilization.replaced_units.push(replaced());
-    assert_eq!(made_by(&world, GUARD), MAKES + SWORD);
-    assert_eq!(made_by(&world, BOW), MAKES + BOW);
+    assert_eq!(made_by(&world, GUARD), Some(MAKES + SWORD));
+    assert_eq!(made_by(&world, BOW), Some(MAKES + BOW));
 }
 
 #[test]
@@ -190,14 +190,17 @@ fn a_look_gives_its_model_and_size_in_its_epochs() {
 fn the_computers_may_train_the_new_unit_by_the_old_technology_and_pay_it_once() {
     let (mut world, player, tree) = world();
     world.tech_mut().tree_fields_mut(tree).player = Some(player);
-    let maker = |world: &crate::World, unit_type| world.tech().tree_get(tree, MAKES + unit_type).unwrap();
+    let maker =
+        |world: &crate::World, unit_type| world.tech().tree_get(tree, TechnologyId::new(MAKES + unit_type)).unwrap();
     for unit_type in [SWORD, GUARD] {
         let node = maker(&world, unit_type);
         world.tech_mut().fields_mut(node).is_available = true;
     }
     let units = |world: &crate::World| world.available_units(world.player_by_handle(player).unwrap(), tree);
     assert_eq!(units(&world), [(SWORD, maker(&world, SWORD)), (GUARD, maker(&world, GUARD))]);
-    let cost = |world: &crate::World| crate::tech::sweep::sum_record(world, tree, MAKES + SWORD, 0)[2];
+    let cost = |world: &crate::World| {
+        crate::tech::sweep::sum_record(world, tree, Some(TechnologyId::new(MAKES + SWORD)), 0)[2]
+    };
     assert_eq!(cost(&world), MAKES + SWORD);
 
     world.player_by_handle_mut(player).unwrap().civilization.replaced_units.push(replaced());

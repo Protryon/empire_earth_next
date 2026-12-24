@@ -4,7 +4,7 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
+use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;
 
@@ -31,8 +31,8 @@ pub(super) fn selected_by(
         || p.objects.viewed_unit == unit
 }
 
-pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
-    terrain.is_some_and(|t| t != kTerrainDeepWater as i32 && t != kTerrainShallowWater as i32)
+pub(super) fn dry_tile(terrain: Option<TerrainType>) -> bool {
+    terrain.is_some_and(|t| !t.is_water())
 }
 
 pub(super) fn area_result(result: Option<bool>) -> i64 {
@@ -98,7 +98,6 @@ pub fn scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
     use crate::ids::UnitHandle;
 
     #[test]
@@ -149,9 +148,9 @@ mod tests {
         assert_eq!(area_result(None), -1);
         assert_eq!(area_result(Some(true)), 1);
         assert_eq!(area_result(Some(false)), 0);
-        assert!(dry_tile(Some(4)));
-        assert!(!dry_tile(Some(kTerrainDeepWater as i32)));
-        assert!(!dry_tile(Some(kTerrainShallowWater as i32)));
+        assert!(dry_tile(Some(TerrainType::MUD)));
+        assert!(!dry_tile(Some(TerrainType::DEEP_WATER)));
+        assert!(!dry_tile(Some(TerrainType::SHALLOW_WATER)));
         assert!(!dry_tile(None));
     }
 

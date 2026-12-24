@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -120,10 +121,8 @@ impl tr::TransportMap for TransportView<'_> {
         use super::uu::PlacementReader;
         super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(Some(tile))
-            .in_world(self.world)
-            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType {
+        rec::TileSource::Handle(Some(tile)).in_world(self.world).map_or(TerrainType::LAND, |t| t.terrain_type())
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))

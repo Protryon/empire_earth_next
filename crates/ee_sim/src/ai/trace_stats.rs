@@ -2,10 +2,10 @@
 //! spending, the profile, the losses' incidents and the time of the next sim hash line. The game plays the same
 //! whatever is here. `next_trace` makes the lines.
 
+use crate::game_ids::ResourceType;
 use std::collections::BTreeMap;
 
 pub(super) const MAX_TRACED: usize = 64;
-pub(super) const RESOURCE_IRON: usize = 6;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct LossHit {
@@ -56,7 +56,7 @@ pub(super) struct Counters {
     pub(super) lost_near: [i32; 3],
     /// citizens lost by their last attacker: a player's unit, a wild one (player 0), none
     pub(super) lost_by: [i32; 3],
-    pub(super) income: [i32; RESOURCE_IRON + 1],
+    pub(super) income: [i32; ResourceType::IRON.index() + 1],
     pub(super) spend: [[i32; 5]; 8],
 }
 
@@ -128,9 +128,11 @@ pub(super) fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Cou
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
-    if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
-        counters(world, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
+pub(crate) fn trace_income(world: &crate::World, player: u32, resource: ResourceType, amount: i32) {
+    if (player as usize) < MAX_TRACED && (ResourceType::NONE..=ResourceType::IRON).contains(&resource) && amount > 0 {
+        counters(world, player, |c| {
+            c.income[resource.index()] = c.income[resource.index()].wrapping_add(amount);
+        });
     }
 }
 

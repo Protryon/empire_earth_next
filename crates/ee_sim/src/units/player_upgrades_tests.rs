@@ -96,7 +96,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let mut w = crate::World::new();
     let id = ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.technology = 1025;
+    class.fields.technology = Some(TechnologyId::new(1025));
     class.fields.weight = 2;
     class.fields.unit_type = 0x313;
     class.fields.ai_kind = crate::unit_ids::AiKind::HERO;
@@ -113,7 +113,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
         c,
         Class {
             handle: Some(handle),
-            tech: 1025,
+            tech: Some(TechnologyId::new(1025)),
             weight: 2,
             population: 2,
             teleporter: true,
@@ -183,7 +183,7 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     let pid = PlayerId::new(1).unwrap();
     world.set_player(pid, player(None));
     let mut source = UnitClass::new();
-    source.fields.technology = 1025;
+    source.fields.technology = Some(TechnologyId::new(1025));
     let source_id = ClassId::new(3);
     let class = world.unit_classes_mut().insert(source_id, source);
     let made = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
@@ -201,7 +201,7 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
         Some(Production { producer_class: class, producer: Some(handle), product_class: Some(made) })
     );
     assert_eq!(source.resolve(&world).production(4), None);
-    assert_eq!(node, Some((None, 1025)));
+    assert_eq!(node, Some((None, Some(TechnologyId::new(1025)))));
 }
 
 #[test]

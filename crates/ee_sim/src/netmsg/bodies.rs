@@ -6,6 +6,7 @@
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
 use crate::app::options_fields::{LobbyOption, SlotField};
+use crate::game_ids::ResourceType;
 use crate::ids::{
     ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
 };
@@ -179,7 +180,7 @@ pub enum WorldCommand {
         from: Option<PlayerHandle>,
         to_player: Option<PlayerHandle>,
         viewer: i64,
-        order: Vec<u8>,
+        order: Vec<ResourceType>,
         amounts: [u32; 7],
     },
     ResignText {
@@ -488,6 +489,9 @@ impl<'a> Record<'a> {
     pub fn point(&self, index: u32) -> (f32, f32) {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
+    }
+    fn technology(&self, index: u32) -> TechnologyId {
+        TechnologyId::new(self.i32(index))
     }
     pub(crate) fn gate_order(&self) -> GateOrder {
         let (x, y) = self.point(1);
@@ -1127,7 +1131,7 @@ enum PlayerOrder {
     ChatTarget { sender: PlayerHandle },
     LockCivilizations { local: Option<PlayerHandle> },
     Accepted(AcceptedCommand),
-    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<u8> },
+    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<ResourceType> },
 }
 
 impl PlayerOrder {
@@ -1148,16 +1152,15 @@ impl PlayerOrder {
             Self::Tribute { from, to, mut amounts, ref order } => {
                 // (no such player: nothing leaves the form)
                 to?;
-                for &r in order {
-                    let paid = from.map_or(0, |p| accepted::pay_from_held(world, p, i32::from(r), amounts[r as usize]));
-                    amounts[r as usize] = paid;
+                for &resource in order {
+                    let paid =
+                        from.map_or(0, |p| accepted::pay_from_held(world, p, resource, amounts[resource.index()]));
+                    amounts[resource.index()] = paid;
                     if paid == 0 {
                         continue;
                     }
-                    let transfer = crate::units::player_stats::Tribute {
-                        resource: i32::from(r),
-                        amount: amounts[r as usize] as i32,
-                    };
+                    let transfer =
+                        crate::units::player_stats::Tribute { resource, amount: amounts[resource.index()] as i32 };
                     transfer.transfer_in(world, from, to);
                 }
                 if amounts.iter().any(|&amount| amount > 0) {
@@ -1781,13 +1784,13 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
 }
 
 /// `EEMPayTribute`'s order of the resources (the decision), recorded.
-fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool) -> Vec<u8> {
+fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool) -> Vec<ResourceType> {
     let order = crate::netmsg::execute::tribute_order(amounts, text);
     let n = order.len();
     let mut v = vec![amounts[2] as i64, amounts[3] as i64, amounts[4] as i64, amounts[5] as i64, amounts[6] as i64];
     v.push(text as i64);
     v.push(n as i64);
-    v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
+    v.extend((0..5).map(|i| if i < n { order[i].raw() as i64 } else { 0 }));
     h.decision(DecisionKind::TributeOrder, &v);
     order
 }
@@ -1869,7 +1872,7 @@ impl Simulation for View<'_> {
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
         let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.unit_class?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, Some(player))?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology?).read(self.0, Some(player))?;
         Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).float_value })
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
@@ -1926,7 +1929,8 @@ impl Simulation for View<'_> {
         if !class.fields.can_disband {
             return None;
         }
-        let technology = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, player);
+        let technology =
+            class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
         Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
@@ -2690,7 +2694,7 @@ mod tests {
                 from: Some(from),
                 to_player: Some(to),
                 viewer: 2,
-                order: vec![2, 3, 4, 5, 6],
+                order: ResourceType::STOCKED.to_vec(),
                 amounts
             }]
         );
@@ -2908,32 +2912,33 @@ mod tests {
             handle
         });
         let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.resource_caps[2]);
-        fn stock(world: &mut crate::World, resource: i32, amount: u32, add: u8) {
+        fn stock(world: &mut crate::World, resource: ResourceType, amount: u32, add: u8) {
             let fields: [(u32, &[u8]); 4] =
-                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.raw().to_le_bytes()), (4, &[add])];
             let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
             AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(world);
         }
         let pay = |world: &mut crate::World, amount: u32| {
             let amounts = [0, 0, amount, 0, 0, 0, 0];
-            let order = PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![2] };
+            let order =
+                PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![ResourceType::FOOD] };
             let mut r = record(t::PAY_TRIBUTE, &[]);
             order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
         };
         // nothing is held yet: neither paid nor given back; more than there is: not taken
         assert!(!pay(&mut world, 100));
-        stock(&mut world, 2, 100, 1);
-        stock(&mut world, 2, 301, 0);
-        stock(&mut world, 2, 301, 1);
+        stock(&mut world, ResourceType::FOOD, 100, 1);
+        stock(&mut world, ResourceType::FOOD, 301, 0);
+        stock(&mut world, ResourceType::FOOD, 301, 1);
         assert_eq!(food(&world), [300, 300]);
-        stock(&mut world, 2, 140, 0);
+        stock(&mut world, ResourceType::FOOD, 140, 0);
         assert!(pay(&mut world, 60));
         assert_eq!(food(&world), [160, 360]);
-        stock(&mut world, 2, 140, 1);
+        stock(&mut world, ResourceType::FOOD, 140, 1);
         assert_eq!(food(&world), [216, 360]);
         assert!(!pay(&mut world, 1));
         // more than the form holds: what it holds is paid
-        stock(&mut world, 2, 50, 0);
+        stock(&mut world, ResourceType::FOOD, 50, 0);
         assert!(pay(&mut world, u32::MAX));
         assert_eq!(food(&world), [166, 410]);
     }
@@ -3034,7 +3039,7 @@ mod tests {
             let tree = store.new_tree();
             for index in 0..3 {
                 let node = store.prepare_epoch(tree, index);
-                store.node_data_mut(node).unwrap().fields.id = index as i32;
+                store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(index as i32);
             }
             store.finish_database(tree, 3);
             let fields = store.tree_fields_mut(tree);

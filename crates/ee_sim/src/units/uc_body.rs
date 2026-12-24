@@ -2,6 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -246,7 +247,7 @@ pub enum UnitEdit {
         slot: Option<u32>,
         rank: i32,
     },
-    EmptyLoad(u32),
+    EmptyLoad(ResourceType),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -350,10 +351,10 @@ impl UnitEdit {
             }
             Self::ResourceFrom(class) => {
                 let fields = &world.unit_classes().by_handle(class)?.fields;
-                let (kind, amount) = (fields.resource_type as u32, fields.resource_amount);
+                let (kind, amount) = (fields.resource_type, fields.resource_amount);
                 let dest = &mut world.units_mut().get_mut(id)?.unit;
                 dest.resource_type = kind;
-                if kind != 0 {
+                if kind != ResourceType::NONE {
                     dest.resource_amount = amount;
                 }
             }
@@ -1368,7 +1369,7 @@ pub trait UcHost {
         crate::units::cu_misc::play_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
-            100000,
+            None,
             sim_world,
         );
         #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Resolve saved complex unit references in simulation order. World leases
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
+use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -9,7 +10,6 @@ use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
 use crate::world::Unit;
 
-const TECH_NONE: i32 = 100000;
 const TECH_LIMIT: i32 = 200000;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
@@ -73,7 +73,7 @@ pub(super) fn clear_classless(u: &mut Unit) {
     UnitEdit::ClearCargo.apply(u);
     let c = &mut u.complex;
     c.patrol_group = None;
-    c.current_research = TECH_NONE;
+    c.current_research = None;
     c.build_queue.clear();
     c.previous_part = None;
     c.next_part = None;
@@ -94,9 +94,9 @@ pub(super) fn clear_classless(u: &mut Unit) {
 /// once afterwards. A nested repair can never clear the outer list.
 fn repair_build_queue(
     mut queue: Vec<EeUnitsProductionEntry>,
-    mut exists: impl FnMut(i32) -> bool,
+    mut exists: impl FnMut(TechnologyId) -> bool,
 ) -> Vec<EeUnitsProductionEntry> {
-    queue.retain(|entry| entry.technology < TECH_LIMIT && exists(entry.technology));
+    queue.retain(|entry| entry.technology.raw() < TECH_LIMIT && exists(entry.technology));
     queue
 }
 
@@ -137,11 +137,11 @@ pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
     // Special production actions at and above TECH_LIMIT can be current,
     // but the pending build queue contains only technology orders.
     let mut repaired = |tech, building| player.is_some_and(|player| repair_technology(world, player, tech, building));
-    let clear = current == TECH_NONE || (current < TECH_LIMIT && !repaired(current, building));
+    let clear = current.is_none_or(|tech| tech.raw() < TECH_LIMIT && !repaired(tech, building));
     let queue = repair_build_queue(queue, |tech| repaired(tech, true));
     let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
     if clear {
-        record.complex.current_research = TECH_NONE;
+        record.complex.current_research = None;
         record.complex.production_time = 0;
     }
     record.complex.build_queue = queue;
@@ -152,9 +152,9 @@ fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
     fn setup() -> (crate::World, UnitId) {
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.complex.current_research = 42;
+        unit.complex.current_research = Some(TechnologyId::new(42));
         unit.complex.production_time = 44;
-        unit.complex.build_queue.push(super::cu_records::production_entry(42, 0));
+        unit.complex.build_queue.push(super::cu_records::production_entry(TechnologyId::new(42), 0));
         let (key, _) = world.units_mut().insert(unit, true);
         (world, key)
     }
@@ -162,10 +162,10 @@ fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
     let (second, other) = setup();
     repair_research_in(&mut first, unit);
     let repaired = &first.units().get(unit).unwrap().complex;
-    assert_eq!((repaired.current_research, repaired.production_time), (TECH_NONE, 0));
+    assert_eq!((repaired.current_research, repaired.production_time), (None, 0));
     assert!(repaired.build_queue.is_empty());
     let retained = &second.units().get(other).unwrap().complex;
-    assert_eq!((retained.current_research, retained.production_time), (42, 44));
+    assert_eq!((retained.current_research, retained.production_time), (Some(TechnologyId::new(42)), 44));
     assert_eq!(retained.build_queue.len(), 1);
 }
 
@@ -185,7 +185,7 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
 /// The research that the save interrupted: its graphics can load.
 fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.current_research;
-    (tech != TECH_NONE).then(|| crate::world::preload::PreloadPost::read(world, Some(unit), tech))
+    tech.map(|tech| crate::world::preload::PreloadPost::read(world, Some(unit), tech))
 }
 
 fn repair_wonder(
@@ -194,13 +194,13 @@ fn repair_wonder(
     version: Version,
 ) -> Option<super::player_units::wonders::Pending> {
     let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
-    let tech = class.map_or(0, |c| c.fields.technology);
+    let tech = class.and_then(|c| c.fields.technology);
     let kind = unit
         .rts
         .player
         .and_then(|id| world.player(id))
         .and_then(|p| p.objects.technologies)
-        .and_then(|tree| world.tech().tree_get(tree, tech))
+        .and_then(|tree| world.tech().tree_get(tree, tech?))
         .and_then(|node| world.tech().node_data(node))
         .and_then(|n| n.fields.kind());
     let loading = wonder_timer(version, kind, unit.unit.hit_points, unit.complex.is_built)?;

@@ -1,5 +1,7 @@
 use super::*;
 use crate::game_ids::EEImprovementKind::*;
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -74,7 +76,7 @@ impl PlayerHost for World {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
             handle: crate::ids::UnitClassHandle::from_u64(t as u64),
-            tech: c.1,
+            tech: Some(TechnologyId::new(c.1)),
             weight: c.2,
             population: c.3,
             teleporter: c.4,
@@ -119,15 +121,15 @@ impl PlayerHost for World {
         self.scenario
     }
 
-    fn node(&mut self, tech: i32) -> Option<crate::ids::TechNodeId> {
-        self.nodes.iter().position(|n| n.0 == tech).and_then(|p| tree_node(p as u64 + 1))
+    fn node(&mut self, tech: TechnologyId) -> Option<crate::ids::TechNodeId> {
+        self.nodes.iter().position(|n| n.0 == tech.raw()).and_then(|p| tree_node(p as u64 + 1))
     }
     fn node_info(&mut self, node: Option<crate::ids::TechNodeId>) -> Node {
         let n = self.node_at(node);
         Node {
             makes_unit: n.1,
             unit_class: n.2,
-            cost_resource: n.3,
+            cost_resource: ResourceType::new(n.3),
             required_statistic: n.4,
             required_value: n.5,
             kind: Some(EETechKind::kTechKindNone),
@@ -137,9 +139,9 @@ impl PlayerHost for World {
     fn available(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
         self.node_at(node).6
     }
-    fn cost(&mut self, node: Option<crate::ids::TechNodeId>, resource: i32, _: i32) -> i32 {
-        self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
-        self.node_at(node).8[resource as usize]
+    fn cost(&mut self, node: Option<crate::ids::TechNodeId>, resource: ResourceType, _: i32) -> i32 {
+        self.log.push(format!("cost {} {}", self.node_at(node).0, resource.raw()));
+        self.node_at(node).8[resource.index()]
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
         cost * self.scale
@@ -148,18 +150,18 @@ impl PlayerHost for World {
         assert_eq!(power, crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32);
         self.metallurgy
     }
-    fn take(&mut self, resource: i32, amount: i32) {
-        self.saved.borrow_mut().resource_caps[resource as usize] -= amount;
-        if resource == GOLD {
+    fn take(&mut self, resource: ResourceType, amount: i32) {
+        self.saved.borrow_mut().resource_caps[resource.index()] -= amount;
+        if resource == ResourceType::GOLD {
             if let Some(iron) = self.iron_after_gold_debit.take() {
-                self.saved.borrow_mut().resource_caps[IRON as usize] = iron;
+                self.saved.borrow_mut().resource_caps[ResourceType::IRON.index()] = iron;
             }
         }
-        self.log.push(format!("take {resource} {amount}"));
+        self.log.push(format!("take {} {amount}", resource.raw()));
     }
-    fn add(&mut self, resource: i32, amount: i32) {
-        self.saved.borrow_mut().resource_caps[resource as usize] += amount;
-        self.log.push(format!("add {resource} {amount}"));
+    fn add(&mut self, resource: ResourceType, amount: i32) {
+        self.saved.borrow_mut().resource_caps[resource.index()] += amount;
+        self.log.push(format!("add {} {amount}", resource.raw()));
     }
     fn lower_stat(&mut self, series: i32, value: i32) {
         self.log.push(format!("lower {series} {value}"));
@@ -299,51 +301,51 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     r.w.saved.borrow_mut().population_count = 9;
     // 2 + 9 > 0 + 10, and 9 == 10 - 1 but 11 > 10: over the limit
     let mut reason = None;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut reason)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut reason)), None);
     assert_eq!(reason.take(), Some(Rejection::Population));
     assert_eq!(r.w.limit_checks, 3);
     assert!(r.w.hero_checks.is_empty());
     r.w.extra = 1;
     // the hero limit (1 hero of 1)
     r.w.log.clear();
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut reason)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut reason)), None);
     assert_eq!(reason.take(), Some(Rejection::HeroLimit));
     assert_eq!(r.w.limit_checks, 4);
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 1, &mut None)), None);
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 2, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), true, 1, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), true, 2, &mut None)), None);
     assert_eq!(r.w.hero_checks, [(true, true), (false, true), (true, false)]);
     assert!(r.w.log.is_empty());
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
     assert_eq!(
-        r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)),
+        r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), true, 0, &mut reason)),
         Some(Approved { kind: Some(EETechKind::kTechKindNone) })
     );
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
     assert_eq!(
-        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)),
         Some(Approved { kind: Some(EETechKind::kTechKindNone) })
     );
     r.w.scenario = false;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)), None);
     // the teleporter: one
     r.w.classes[0].4 = true;
     r.fields.num_teleporters = 1;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)), None);
     // an unavailable node or one without a unit class: no
     r.w.nodes[0].6 = false;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)), None);
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     // The listed producer has no class record. Presence alone suffices.
     assert_eq!(
-        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)),
         Some(Approved { kind: Some(EETechKind::kTechKindNone) })
     );
     r.w.nodes[0].7.clear();
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((Some(TechnologyId::new(1003)), 0, 1), false, 3, &mut None)), None);
 }
 
 #[test]
@@ -699,7 +701,7 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
 fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
     let offer = Offer {
         class: crate::ids::UnitClassHandle::fixture(17),
-        tech: 1,
+        tech: Some(TechnologyId::new(1)),
         level: 1,
         points: i32::MAX,
         improvement: Improvement {
@@ -729,7 +731,7 @@ fn granting_technology_rechecks_construction_after_enabling_the_original_class()
     p.objects.technologies = Some(world.tech_mut().create_player_tree());
     let player = world.register_unplaced_player(p);
     let mut class = crate::world::UnitClass::new();
-    class.fields.technology = 1025;
+    class.fields.technology = Some(TechnologyId::new(1025));
     let class_id = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(class_id, class);
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -740,11 +742,15 @@ fn granting_technology_rechecks_construction_after_enabling_the_original_class()
     unit.complex.is_built = false;
     let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let mut grant = UnitGrant::Begin;
-    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Enable(1025)))));
+    assert!(
+        matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Enable(id))) if id.raw() == 1025)
+    );
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.unit_class = None;
     unit.complex.is_built = true;
-    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Research(1025)))));
+    assert!(
+        matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Research(id))) if id.raw() == 1025)
+    );
     assert!(grant.next(source.resolve(&world), player).is_none());
 }
 
@@ -760,7 +766,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let mut class = crate::world::UnitClass::new();
-    class.fields.technology = 1025;
+    class.fields.technology = Some(TechnologyId::new(1025));
     let class_id = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(class_id, class);
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -773,8 +779,10 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let research = |w: &crate::World| {
         let mut grant = UnitGrant::Begin;
-        assert!(matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Enable(1025)))));
-        matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Research(1025))))
+        assert!(
+            matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Enable(id))) if id.raw() == 1025)
+        );
+        matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Research(id))) if id.raw() == 1025)
     };
     assert!(!research(&world));
     world.set_standalone_rate(2, 1.);

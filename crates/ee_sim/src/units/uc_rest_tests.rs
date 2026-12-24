@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
@@ -21,7 +22,7 @@ pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
 
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
     reachable: u64,
@@ -66,7 +67,7 @@ impl ContainerHost for Mock {
                 let tile = self.tile_at(xy);
                 (
                     Some(AreaHandle::fixture(7)),
-                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF,
+                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TerrainType::CLIFF,
                 )
             }),
         )
@@ -511,10 +512,10 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = 3;
+    h.rest.terrain = TerrainType::new(3);
     assert!(tile_free(&mut h, 1, 2, sim_world));
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = TERRAIN_SPACE;
+    h.rest.terrain = TerrainType::SPACE;
     assert!(!tile_free(&mut h, 1, 2, sim_world));
     assert!(h.rest.edges.is_empty());
 }

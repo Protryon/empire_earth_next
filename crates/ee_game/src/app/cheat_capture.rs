@@ -9,6 +9,7 @@
 //! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::world::{Header, PlayerView, WorldView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
@@ -94,14 +95,11 @@ const CHEAT_LINES: [Line; 42] = [
     line("my name is methos", true, -1),
 ];
 
-/// `kResourceFood` .. `kResourceIron`
-const RESOURCES: std::ops::RangeInclusive<usize> = 2..=6;
-
 /// A player's part of CHEF.
 fn player_state(world: &ee_sim::World, r: &mut Payload, p: &PlayerView<'_>) {
     let caps: [i32; 7] = p.player().saved.resource_caps;
-    for i in RESOURCES {
-        r.i32(caps[i]);
+    for resource in ResourceType::STOCKED {
+        r.i32(caps[resource.index()]);
     }
     let instant: bool = p.player().fields.instant_build;
     r.u32(u32::from(instant) | u32::from(p.sees_all()) << 1);

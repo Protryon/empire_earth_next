@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
 
 use crate::units::unit_save::*;
@@ -219,7 +220,12 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         is_valid: true,
         ..Default::default()
     };
-    let unit = EeUnitsUnitFields { resource_type: 2, hit_points: 50, resource_amount: 300, ..Default::default() };
+    let unit = EeUnitsUnitFields {
+        resource_type: ResourceType::FOOD,
+        hit_points: 50,
+        resource_amount: 300,
+        ..Default::default()
+    };
     let cx = EeUnitsComplexUnitFields {
         conversion_effect: EeUnitsEffectHandle { value: 9 },
         heal_effect: EeUnitsEffectHandle { value: 10 },
@@ -233,7 +239,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         height: 1.25,
         velocity: 3.5,
         f220: 6.25,
-        current_research: 100000,
+        current_research: None,
         animation: 7,
         facing: 3,
         launch_yaw: 0.5,
@@ -353,7 +359,7 @@ fn a_load_reads_back_what_the_save_wrote() {
     assert_eq!(base, 0);
     assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world), 0);
     assert_eq!(r2, EeUnitsRtsUnitFields { is_editor_selected: false, ..rts });
-    assert_eq!((u2.resource_type, u2.resource_amount), (2, 300));
+    assert_eq!((u2.resource_type, u2.resource_amount), (ResourceType::FOOD, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
     assert_eq!(u2.hit_points as u32, 0.5f32.to_bits());
     assert_eq!(c2.last_hit_points as u32, 0.25f32.to_bits());

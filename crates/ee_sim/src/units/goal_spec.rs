@@ -5,6 +5,7 @@
 //! [`plan`] is the pure part: what a spec makes (the kind, the argument, the body operation and its handles and
 //! block), the units resolved by id; [`make_in`] carries a plan out.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
@@ -130,7 +131,7 @@ pub fn plan(
                 GoalAction::NewCalamity,
                 GoalArgs::Units(Some(unit(caster)?), unit(target)),
             );
-            p.i[..3].copy_from_slice(&[x, y, technology].map(i64::from));
+            p.i[..3].copy_from_slice(&[x, y, technology.raw()].map(i64::from));
             p
         }
     })
@@ -174,7 +175,7 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
         (GOAL_CAST_CALAMITY, GoalAction::NewCalamity, None) => {
             let (source, target) = plan.args.units();
             let tile = [plan.i[0] as i32, plan.i[1] as i32];
-            GoalSeed::Cast(super::calamity::Cast::new(source, target, tile, plan.i[2] as i32))
+            GoalSeed::Cast(super::calamity::Cast::new(source, target, tile, TechnologyId::new(plan.i[2] as i32)))
         }
         (GOAL_HEAL_UNIT, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.args.unit()),
         (GOAL_GATHER, GoalAction::NewGather, None) => {

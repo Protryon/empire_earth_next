@@ -4,6 +4,7 @@
 
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::storage::*;
+use crate::game_ids::TerrainType;
 
 fn hashed(w: i32) -> Storage {
     let mut s = Storage::new(StorageKind::Hashed);
@@ -502,13 +503,13 @@ impl View for MapView {
         self.queries.push(format!("has {x} {y}"));
         x >= 0 && y >= 0 && x < self.n() && y < self.n()
     }
-    fn terrain(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
         self.queries.push(format!("terrain {x} {y}"));
         match self.rows[y as usize][x as usize] {
-            b'~' => TERRAIN_DEEP_WATER,
-            b'#' => TERRAIN_CLIFF,
-            b'*' => TERRAIN_SPACE,
-            _ => 0,
+            b'~' => TerrainType::DEEP_WATER,
+            b'#' => TerrainType::CLIFF,
+            b'*' => TerrainType::SPACE,
+            _ => TerrainType::LAND,
         }
     }
     fn is_edge(&mut self, x: i32, y: i32) -> bool {

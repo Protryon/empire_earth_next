@@ -5,6 +5,7 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::{
     ids::{PlayerId, SavedUnitId},
@@ -295,7 +296,7 @@ fn allocate(
     unit.rts.is_queued_for_delete = base.queued_for_delete;
     unit.rts.is_valid = base.valid;
     unit.unit.resource_amount = base.resource_amount;
-    unit.unit.resource_type = base.resource_type;
+    unit.unit.resource_type = ResourceType::from_saved(base.resource_type);
     unit.unit.hit_points = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);

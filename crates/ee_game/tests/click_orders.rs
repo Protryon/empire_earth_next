@@ -4,6 +4,7 @@
 use ee_base::math::types::Ge2DPoint;
 use ee_game::sim_world::WorldCell;
 use ee_game::test_fixture::{right_click, seat_players, OrderAt};
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TilePos, UnitHandle, UnitId};
 use ee_sim::netmsg::bodies::Order;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
@@ -36,7 +37,7 @@ struct Thing {
     /// The resource's kind and what is left of it.
     resource: (u32, i32),
     /// The kind of resource the class takes, 0 for none.
-    stores: i32,
+    stores: ResourceType,
     /// Only a plain resource is not a complex unit.
     complex: bool,
 }
@@ -46,19 +47,19 @@ const SOLDIER: Thing = Thing {
     category: EEUnitCategory::kUnitCategoryLand,
     hit_points: 50,
     resource: (0, 0),
-    stores: 0,
+    stores: ResourceType::NONE,
     complex: true,
 };
 const CITIZEN: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandCitizen, ..SOLDIER };
 const BARRACKS: Thing = Thing { category: EEUnitCategory::kUnitCategoryBuilding, ..SOLDIER };
-const TOWN_CENTER: Thing = Thing { stores: 1, ..BARRACKS };
+const TOWN_CENTER: Thing = Thing { stores: ResourceType::ANY, ..BARRACKS };
 const TRANSPORT: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandTransport, ..SOLDIER };
 const TREE: Thing = Thing {
     player: NATURE,
     category: EEUnitCategory::kUnitCategoryResource,
     hit_points: 0,
     resource: (3, 500),
-    stores: 0,
+    stores: ResourceType::NONE,
     complex: false,
 };
 

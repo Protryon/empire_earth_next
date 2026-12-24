@@ -1,5 +1,6 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::Trace;
@@ -8,10 +9,18 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn research_node(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i64,
+        technology: TechnologyId,
         sim_world: &mut crate::World,
     ) -> Option<TechNodeId> {
-        TechNodeId::tagged(self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4], sim_world) as u64)
+        TechNodeId::tagged(self.record(
+            Trace::ResearchNode,
+            unit,
+            0,
+            i64::from(technology.raw()),
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u64)
     }
 
     fn current_node(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<TechNodeId> {
@@ -368,8 +377,21 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         self.record(Trace::StartAction, unit, 0, action as i64, 0, &mut [0.0; 4], sim_world);
     }
-    fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) {
-        self.record(Trace::PlayEffect, unit, 0, technology, 0, &mut [0.0; 4], sim_world);
+    fn play_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: Option<TechnologyId>,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(
+            Trace::PlayEffect,
+            unit,
+            0,
+            i64::from(TechnologyId::to_record(technology)),
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::ClearGoals, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -812,8 +834,13 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     ) {
         self.record(Trace::UpdateFreeUnitPower, unit, PlayerHandle::opt_u64(player), 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn can_produce(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> bool {
-        self.record(Trace::CanProduce, unit, 0, technology, 0, &mut [0.0; 4], sim_world) != 0
+    fn can_produce(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: TechnologyId,
+        sim_world: &mut crate::World,
+    ) -> bool {
+        self.record(Trace::CanProduce, unit, 0, i64::from(technology.raw()), 0, &mut [0.0; 4], sim_world) != 0
     }
     fn pay(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World) {
         self.record(Trace::Pay, unit, TechNodeId::tag(node), 0, 0, &mut [0.0; 4], sim_world);
@@ -1183,8 +1210,13 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn post_unload_technology(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::PostUnloadTechnology, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn post_load_technology(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) {
-        self.record(Trace::PostLoadTechnology, unit, 0, technology, 0, &mut [0.0; 4], sim_world);
+    fn post_load_technology(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: TechnologyId,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(Trace::PostLoadTechnology, unit, 0, i64::from(technology.raw()), 0, &mut [0.0; 4], sim_world);
     }
     fn continent_category(&mut self, unit: Option<UnitHandle>, continent: u64, sim_world: &mut crate::World) -> u8 {
         self.record(Trace::ContinentCategory, unit, continent, 0, 0, &mut [0.0; 4], sim_world) as u8

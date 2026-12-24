@@ -1,5 +1,7 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
+use ee_data::known;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
@@ -92,7 +94,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     actor.rts.tile_y = 12;
     actor.rts.is_valid = true;
     actor.unit.hit_points = 67_108_865;
-    actor.unit.resource_type = 4;
+    actor.unit.resource_type = ResourceType::STONE;
     actor.unit.resource_amount = 19;
     actor.physical_model.location.m[0][3] = 37.25;
     actor.physical_model.location.m[1][3] = 12.5;
@@ -495,8 +497,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
         world.player_mut(seat()).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         world
     };

@@ -2256,7 +2256,7 @@ impl crate::units::player_body::MapRules for World {
             return false;
         }
         for tech in dock.technologies() {
-            self.log.push(format!("body tech_allow 0x0 {tech} 0"));
+            self.log.push(format!("body tech_allow 0x0 {} 0", tech.raw()));
         }
         true
     }

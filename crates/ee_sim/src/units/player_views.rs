@@ -1,6 +1,7 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
+use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
@@ -27,7 +28,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     r.complex = x.map(|c| c.key());
     if let Some(c) = u.class_in(world) {
         r.unit_type = c.unit_type() as u32;
-        r.technology = c.technology() as i32;
+        r.technology = c.technology();
         r.population = population(&c);
         r.category = Some(c.category());
         r.ai_kind = c.ai_kind();
@@ -47,7 +48,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     r.tile_x = u.tile_xy().0 as i32;
     r.resource_amount = u.resource_amount() as i32;
     r.container = x.and_then(|x| world.units().key_of(x.container_id()?));
-    r.current_research = x.map_or(0, |x| x.current_research() as i32);
+    r.current_research = x.map_or(Some(TechnologyId::new(0)), |x| x.current_research());
     r.build_queue = x.map_or(0, |x| x.build_queue_len() as i32);
     r
 }

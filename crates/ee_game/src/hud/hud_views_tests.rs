@@ -1,5 +1,6 @@
 //! The HUD's reads over synthetic world/player/unit fixtures.
 
+use ee_sim::ids::TechnologyId;
 use ee_sim::world::unit::Unit;
 
 use super::*;
@@ -133,12 +134,18 @@ fn hud_reads_over_the_views() {
                 u.rts.tile_y = -3;
                 u.unit.hit_points = 19;
                 u.complex.production_time = 1234;
-                u.complex.current_research = -1;
+                u.complex.current_research = Some(TechnologyId::new(-1));
                 u.complex.power = 6;
                 u.complex.cargo = vec![Some(cargo_id)];
                 u.complex.build_queue = vec![
-                    ee_sim::world::unit_fields::EeUnitsProductionEntry { technology: 101, flag: 0 },
-                    ee_sim::world::unit_fields::EeUnitsProductionEntry { technology: 202, flag: 0 },
+                    ee_sim::world::unit_fields::EeUnitsProductionEntry {
+                        technology: ee_sim::ids::TechnologyId::new(101),
+                        flag: 0,
+                    },
+                    ee_sim::world::unit_fields::EeUnitsProductionEntry {
+                        technology: ee_sim::ids::TechnologyId::new(202),
+                        flag: 0,
+                    },
                 ];
                 u
             },

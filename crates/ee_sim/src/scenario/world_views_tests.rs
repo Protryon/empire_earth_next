@@ -1,5 +1,7 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
 
 use super::*;
@@ -162,8 +164,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert!(map.tile(0, 0).is_some());
         assert!(map.tile(1, 0).is_none());
         let water = map.tile(0, 0).unwrap();
-        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type()).z, 0.);
+        assert_eq!(
+            placement_point(3, 4, 2.5, TerrainType::LAND),
+            ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 }
+        );
         assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
@@ -349,17 +354,17 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(published)).records(
             |records| {
-                assert!(!records.matches_technology(&[-1, 12], 0, true));
-                assert!(!records.matches_technology(&[], 0, false));
+                assert!(!records.matches_technology(&[-1, 12], TechnologyId::new(0), true));
+                assert!(!records.matches_technology(&[], TechnologyId::new(0), false));
             },
             sim_world,
         )
     });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
-    assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
-    assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
-    assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::WOOD)), Some(500));
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(-1))), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
@@ -491,14 +496,14 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
         UnitEdit::Power(8),
         UnitEdit::Rotting(91),
         UnitEdit::ReloadTimer(7),
-        UnitEdit::ResourceType(5),
+        UnitEdit::ResourceType(ResourceType::GOLD),
     ] {
         assert_eq!(edit.apply(&mut world, handle), Some(0));
     }
     let state = change_state(&world, handle).unwrap();
     assert_eq!((state.amount, state.flight, state.variables, state.ammo), (-5, 4000, [8, -12, 0], u32::MAX));
     assert_eq!((state.power.1, state.rotting.1, state.reload.1), (8, 91, 7));
-    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, 5);
+    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, ResourceType::GOLD);
     assert_eq!(world.units().get(cid).unwrap().complex.unit_variables, [8, -12]);
     assert_eq!(UnitEdit::Power(0).apply(&mut world, None::<crate::ids::UnitHandle>), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, None::<crate::ids::UnitHandle>), Some(0));

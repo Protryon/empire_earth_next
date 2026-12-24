@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::GraphicObjectHandle;
+use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -419,7 +420,7 @@ enum CopyCall {
     Passengers(PassengerTransfer),
     Clear(usize),
     Clone { queue: usize, index: usize, goal: Option<GoalId>, unload: Option<super::goal_obj::GoalCall> },
-    Research(i64),
+    Research(Option<TechnologyId>),
     Release(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease),
     Done(bool),
 }
@@ -492,7 +493,7 @@ impl CopyPhase {
                         return CopyCall::Clear(queue);
                     }
                     pair.copy(CopyStep::WaypointsAndBuildQueue);
-                    return CopyCall::Research(pair.source(Query::Research));
+                    return CopyCall::Research(TechnologyId::from_record(pair.source(Query::Research) as i32));
                 }
                 Self::Goal { queue, index } => {
                     if let Some((goal, unload)) = pair.goal(queue, index) {
@@ -732,7 +733,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     let research = copy_records(s.h, pair, |records| {
         records.copy(CopyStep::WaypointsAndBuildQueue, sim_world);
-        records.source(Query::Research, sim_world)
+        TechnologyId::from_record(records.source(Query::Research, sim_world) as i32)
     });
     s.h.play_effect(s.unit, research, sim_world);
     // the original assigns each of the other unit's containers to itself, which clears them

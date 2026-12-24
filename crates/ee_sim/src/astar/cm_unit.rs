@@ -7,8 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-/// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
-pub const TERRAIN_SPACE: i32 = 0xc;
 
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,6 +20,7 @@ pub struct Reach {
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
@@ -108,7 +107,7 @@ impl ReachInput {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().as_ref().map(|s| &s.upgrade().fields),
-                    TERRAIN_SPACE,
+                    TerrainType::SPACE,
                 )
             }),
             complex: complex

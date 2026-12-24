@@ -5,7 +5,8 @@
 //! preserves their position relative to the samples. A thread of its own writes the
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
-use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
+use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::{PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
@@ -342,7 +343,7 @@ pub fn count(
     built: bool,
     tower: bool,
     goal: Option<u8>,
-    gather_type: impl FnOnce() -> u64,
+    gather_type: impl FnOnce() -> ResourceType,
 ) {
     if !kind.counted() {
         return;
@@ -356,7 +357,7 @@ pub fn count(
             None => c.idle += 1,
             Some(EE_GAME_LOG_GOAL_GATHER) => {
                 let t = gather_type();
-                c.gather[if t < 7 { t as usize } else { 0 }] += 1;
+                c.gather[if (ResourceType::NONE..=ResourceType::IRON).contains(&t) { t.index() } else { 0 }] += 1;
             }
             Some(EE_GAME_LOG_GOAL_BUILD_REPAIR) => c.builders += 1,
             _ => {}
@@ -374,13 +375,17 @@ pub fn count(
 }
 
 /// A unit class's value in a sample: the cost of the player's tech node of the class's technology, every resource.
-pub fn unit_value(player: PlayerHandle, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
+pub fn unit_value(
+    player: PlayerHandle,
+    technology: Option<TechnologyId>,
+    unit_type: u32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     let tree = crate::tech_tree::objects::player_tree(player, sim_world);
-    let node = if tree != 0 { crate::tech_tree::objects::get(tree, technology, sim_world) } else { None };
+    let node = technology.filter(|_| tree != 0).and_then(|id| crate::tech_tree::objects::get(tree, id, sim_world));
     let mut value: i32 = 0;
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
-        for r in 2..=6 {
-            // kResourceFood .. kResourceIron
+        for r in ResourceType::STOCKED {
             value =
                 value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(node, r, unit_type as i32, 1.0, sim_world));
         }
@@ -437,7 +442,7 @@ fn sample(
         let mut c = Counts::default();
         let mut fields = Fields::default();
         let mut strength = 0i32;
-        let mut classes = std::collections::BTreeMap::<(i32, u32), i32>::new();
+        let mut classes = std::collections::BTreeMap::<(Option<TechnologyId>, u32), i32>::new();
         crate::gamecpp::records::visit_player_units(
             &p,
             |world, u| {
@@ -451,7 +456,7 @@ fn sample(
                 }
                 if kind.counted() {
                     if let Some(class) = u.class() {
-                        *classes.entry((class.technology() as i32, class.unit_type() as u32)).or_default() += 1;
+                        *classes.entry((class.technology(), class.unit_type() as u32)).or_default() += 1;
                     }
                     if !kind.citizen() && !kind.building() {
                         if let Some(stats) = u.stats() {
@@ -466,7 +471,7 @@ fn sample(
                 let goal_kind = if goal.is_none() { None } else { goal_kind.or(Some(0xff)) };
                 count(&mut c, kind, x.is_built(), tower, goal_kind, || {
                     let resource = ee_sim::units::gather::resource_type_in(world, goal);
-                    if resource == 2 {
+                    if resource == ResourceType::FOOD {
                         fields
                             .food_targets
                             .insert(UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(world, goal).0));
@@ -724,19 +729,19 @@ mod tests {
         let boat = Kind { category: EEUnitCategory::kUnitCategoryNavalCitizen, land_building: false };
         let house = Kind { category: EEUnitCategory::kUnitCategoryBuilding, land_building: true };
         let tower = Kind { category: EEUnitCategory::kUnitCategoryFortress, land_building: false };
-        count(&mut c, citizen, true, false, None, || 0);
-        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 3);
-        count(&mut c, boat, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 99);
-        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_BUILD_REPAIR), || 0);
-        count(&mut c, house, false, false, None, || 0);
-        count(&mut c, tower, true, true, None, || 0);
+        count(&mut c, citizen, true, false, None, || ResourceType::NONE);
+        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || ResourceType::WOOD);
+        count(&mut c, boat, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || ResourceType::new(99));
+        count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_BUILD_REPAIR), || ResourceType::NONE);
+        count(&mut c, house, false, false, None, || ResourceType::NONE);
+        count(&mut c, tower, true, true, None, || ResourceType::NONE);
         count(
             &mut c,
             Kind { category: EEUnitCategory::kUnitCategoryNaval, land_building: false },
             true,
             false,
             None,
-            || 0,
+            || ResourceType::NONE,
         );
         count(
             &mut c,
@@ -744,7 +749,7 @@ mod tests {
             true,
             false,
             None,
-            || 0,
+            || ResourceType::NONE,
         );
         assert_eq!(
             c,

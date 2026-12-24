@@ -1,5 +1,6 @@
 use super::super::rust_goal::{EeUnitsGoalHost, GoalContext};
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 
 #[test]
@@ -52,12 +53,12 @@ fn health_is_resolved_again_after_a_building_part_changes() {
 fn a_deposit_needs_a_load_the_container_takes() {
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
-    carrier.unit.resource_type = 3;
+    carrier.unit.resource_type = ResourceType::WOOD;
     let (id, source) = world.units_mut().insert(carrier, false);
     let (dest, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for (amount, kind, allowed) in [(0, 1, false), (-1, 3, false), (5, 4, false), (5, 1, true), (5, 3, true)] {
         world.units_mut().get_mut(id).unwrap().unit.resource_amount = amount;
-        world.units_mut().get_mut(dest).unwrap().unit.resource_type = kind;
+        world.units_mut().get_mut(dest).unwrap().unit.resource_type = ResourceType::new(kind);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(
             (&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| deposit_allowed(
@@ -93,7 +94,7 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
         let (_, unit) = world.units_mut().insert(worker, true);
         let mut wood = Box::new(Unit::new(false));
         wood.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-        wood.unit.resource_type = 3;
+        wood.unit.resource_type = ResourceType::WOOD;
         let (_, resource) = world.units_mut().insert(wood, false);
         (world, unit, resource)
     }
@@ -111,13 +112,13 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     let mut world = crate::World::new();
     let mut resource = Box::new(crate::world::Unit::new(false));
     resource.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-    resource.unit.resource_type = RESOURCE_STONE as u32;
+    resource.unit.resource_type = ResourceType::STONE;
     let (id, handle) = world.units_mut().insert(resource, false);
     let stone = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert_eq!(stone.work_factor, None);
     assert_eq!(stone.work_ticks(), 0);
     assert_eq!(stone.ticks, 0);
-    world.units_mut().get_mut(id).unwrap().unit.resource_type = u32::MAX;
+    world.units_mut().get_mut(id).unwrap().unit.resource_type = ResourceType::from_saved(u32::MAX);
     let unknown = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert!(unknown.work_factor.is_some());
     assert_eq!(unknown.ticks, 0);

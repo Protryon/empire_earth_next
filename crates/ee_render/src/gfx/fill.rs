@@ -7,6 +7,8 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
@@ -19,8 +21,6 @@ use crate::gfx::render_lists::ListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::renderer::textures::AnimatedTextureId;
 
-const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
-const EE_GFX_FILL_TECH_NONE: i32 = 100000;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
@@ -76,7 +76,7 @@ pub struct EeGfxFillUnit {
     pub unit_class_index: u32,
     pub l118: i32,
     pub command_type: i32,
-    pub current_research: i32,
+    pub current_research: Option<TechnologyId>,
     pub animation: i32,
     pub grid_size: i32,
     pub current_frame: u32,
@@ -298,7 +298,7 @@ pub fn fill_unit_fields<H: FillHost>(
     let owner = unit.player_in(world).expect("a unit's owner");
     let (tile_x, tile_y) = unit.tile_xy();
     let category = class.category();
-    let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
+    let food = unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
     out.head.info = Some(class.handle());
     out.head.grid_size = tile_size(class);
@@ -312,7 +312,7 @@ pub fn fill_unit_fields<H: FillHost>(
     out.head.ff4 = if alive { class_fields.l170 } else { 0.0 };
     out.head.selection_size = class_fields.selection_size;
     out.head.player_id = owner.id() as i32;
-    out.head.current_research = EE_GFX_FILL_TECH_NONE;
+    out.head.current_research = None;
     out.head.unit_id = unit.id();
     out.head.source2 = None;
     out.head.is_tinted = false;
@@ -381,10 +381,9 @@ pub fn fill_unit_fields<H: FillHost>(
         } else if frame.collision_spheres {
             out.set_name(&host.stats_name(ch));
         }
-        let research = cf.current_research;
         let production = cf.production_time;
-        if research != EE_GFX_FILL_TECH_NONE && production > 0 {
-            out.head.current_research = research;
+        if production > 0 {
+            out.head.current_research = cf.current_research;
         }
         if !foundation {
             out.head.current_frame = host.physical_frame(ch);
@@ -510,7 +509,7 @@ pub fn unit_drawn_facts(
     let owner = unit.player_in(world).expect("a unit's owner");
     let (tile_x, tile_y) = unit.tile_xy();
     let mut f = EeGfxUnitFacts {
-        food: unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0,
+        food: unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
         category: class.category(),
         owner_id: owner.id() as i32,

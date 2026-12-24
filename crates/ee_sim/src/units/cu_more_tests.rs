@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
@@ -137,11 +138,19 @@ impl CuMoreHost for Mock {
     fn queue_uncaptured(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         front: bool,
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4], sim_world);
+        self.record(
+            Trace::QueueUncaptured,
+            unit,
+            0,
+            i64::from(technology.raw()),
+            i64::from(front),
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
 }
 
@@ -154,15 +163,22 @@ fn the_tqrs_tag_is_the_capture_tags_order() {
 fn queue_research_records_tqrs_around_the_body() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(queue_research(&mut h, Some(UnitHandle::fixture(1)), 7, true, None, sim_world).is_none());
+    assert!(queue_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(7), true, None, sim_world).is_none());
     assert_eq!(h.ops(), vec![Trace::QueueUncaptured]);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::PlayerId), 0, 2)
         .answer(Trace::Read(Query::UnitId), 0, 30)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 40)
         .answer(Trace::Read(Query::QueueSize), 0, 1);
-    let record =
-        queue_research(&mut h, Some(UnitHandle::fixture(1)), 7, false, Some(Default::default()), sim_world).unwrap();
+    let record = queue_research(
+        &mut h,
+        Some(UnitHandle::fixture(1)),
+        TechnologyId::new(7),
+        false,
+        Some(Default::default()),
+        sim_world,
+    )
+    .unwrap();
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     assert_eq!(record.data, bytes);

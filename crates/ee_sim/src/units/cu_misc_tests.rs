@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_cargo::CuCargoHost;
@@ -160,14 +161,14 @@ fn the_water_state_by_level_or_kind() {
         crate::units::step::UnitStep::for_tick(&mut world, handle).update_water_state(on_tile);
         world.units().get(key).unwrap().complex.water_state
     };
-    assert_eq!(update(Domains::SEA, 2, 10, 1, true), 2);
-    assert_eq!(update(Domains::SEA, 2, 10, 0, true), 3);
-    assert_eq!(update(Domains::SEA, 1, 10, -1, true), 0);
-    assert_eq!(update(Domains::SEA, 1, 3, 0, true), 7);
-    assert_eq!(update(Domains::NONE, 1, 10, 0, true), 7);
-    assert_eq!(update(Domains::SPACE, 2, 12, 1, true), 2);
-    assert_eq!(update(Domains::SEA, 1, 3, -1, false), 2);
-    assert_eq!(update(Domains::NONE, 1, 10, 0, false), 0);
+    assert_eq!(update(Domains::SEA, 2, TerrainType::SHALLOW_WATER, 1, true), 2);
+    assert_eq!(update(Domains::SEA, 2, TerrainType::SHALLOW_WATER, 0, true), 3);
+    assert_eq!(update(Domains::SEA, 1, TerrainType::SHALLOW_WATER, -1, true), 0);
+    assert_eq!(update(Domains::SEA, 1, TerrainType::new(3), 0, true), 7);
+    assert_eq!(update(Domains::NONE, 1, TerrainType::SHALLOW_WATER, 0, true), 7);
+    assert_eq!(update(Domains::SPACE, 2, TerrainType::SPACE, 1, true), 2);
+    assert_eq!(update(Domains::SEA, 1, TerrainType::new(3), -1, false), 2);
+    assert_eq!(update(Domains::NONE, 1, TerrainType::SHALLOW_WATER, 0, false), 0);
 }
 
 #[test]
@@ -320,7 +321,7 @@ fn play_effect_switches_the_research_media() {
     let sim_world = &mut crate::World::new();
     let mut h =
         Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
-    play_effect(&mut h, Some(UnitHandle::fixture(1)), 100000, sim_world);
+    play_effect(&mut h, Some(UnitHandle::fixture(1)), None, sim_world);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));

@@ -1,6 +1,7 @@
 //! Technology database loading, presentation and media requests from the simulation.
 
-use ee_sim::ids::TechNodeId;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::{TechNodeId, TechnologyId};
 use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
@@ -63,7 +64,7 @@ pub(crate) fn load_database(
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
-pub fn tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_sim::World) -> Vec<i32> {
+pub fn tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_sim::World) -> Vec<TechnologyId> {
     let tree = ob::live_tree(tree);
     sim_world.tech().node_keys(tree, (!all).then_some(epoch)).collect()
 }
@@ -81,7 +82,7 @@ pub(crate) fn write_tech_cost(
         let carbon = ee_sim::world::WorldView::from_world(sim_world).is_some_and(|v| v.using_carbon());
         (carbon, PreparedCost::in_world(sim_world, node, unit_class))
     };
-    let mut cost = |r: i32, s: f32| price.resource(sim_world, r, s);
+    let mut cost = |r: ResourceType, s: f32| price.resource(sim_world, r, s);
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
     text.push(0);
@@ -89,6 +90,6 @@ pub(crate) fn write_tech_cost(
 }
 
 /// [`tech_node_ids`] of every epoch.
-pub fn node_ids(tree: P, sim_world: &ee_sim::World) -> Vec<i32> {
+pub fn node_ids(tree: P, sim_world: &ee_sim::World) -> Vec<TechnologyId> {
     tech_node_ids(tree, true, 0, sim_world)
 }
