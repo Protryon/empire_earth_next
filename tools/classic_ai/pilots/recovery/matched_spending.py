@@ -16,7 +16,7 @@ KINDS = ("citizens", "soldiers", "buildings", "techs", "epochs", "boats", "impro
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
 
 
-def spending(lines, seat, end, *, pre_jobs=False):
+def spending(lines, seat, end, *, pre_jobs=False, breakdown=False):
     """cp spend contains deltas. The last sample can trail the economic cutoff by one period."""
     clock, totals = [], Counter()
 
@@ -37,6 +37,8 @@ def spending(lines, seat, end, *, pre_jobs=False):
                         amounts = game_log.five(costs)
                         totals[kind] += sum(amounts)
                         totals.update(dict(zip(RESOURCES, amounts, strict=True)))
+                        if breakdown:
+                            totals.update({kind+"_"+r: a for r, a in zip(RESOURCES, amounts, strict=True)})
             yield line
 
     hires = labor.measure(scan(), seat, 0, end, check_jobs=not pre_jobs)
@@ -45,9 +47,14 @@ def spending(lines, seat, end, *, pre_jobs=False):
     if not clock or clock[0] > 2_000 or end - clock[-1] > 32_000 or any(
             not 0 < b - a <= 32_000 for a, b in zip(clock, clock[1:])):
         raise ValueError("expected a complete spending trace from the start of the game")
-    return clock, dict(until_ms=end, spending_ms=clock[-1], reports=len(clock),
-                       orders=hires["orders"], low_food=hires["under_30"], cancels=hires["cancels"],
-                       **{k: totals[k] for k in KINDS + RESOURCES}, total=sum(totals[k] for k in KINDS))
+    summary = dict(until_ms=end, spending_ms=clock[-1], reports=len(clock),
+                   orders=hires["orders"], low_food=hires["under_30"], cancels=hires["cancels"],
+                   **{k: totals[k] for k in KINDS + RESOURCES}, total=sum(totals[k] for k in KINDS))
+    if breakdown:
+        for k in KINDS:
+            for r in RESOURCES:
+                summary[k+"_"+r] = totals[k+"_"+r]
+    return clock, summary
 
 
 def compare(a, b, prices, label, modules, audit_army=None, *, pre_jobs=None, audit_cutters=False, audit_forage=False,

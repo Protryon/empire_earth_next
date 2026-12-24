@@ -22,7 +22,8 @@ local tower = {id = 40, type = "b_guard_tower_copper", x = 21, y = 20, attack = 
 local soldier = {id = 50, type = "spear", x = 25, y = 20, attack = 5, action = "attack", hp = 1}
 local people = {[10] = damaged, [11] = safe, [20] = {id = 20, x = 19, y = 20}, [30] = enemy}
 local calls, selected, hurt = 0, nil, true
-local sea = policy == "shorecover" or policy == "standstore" or policy == "guardstore"
+local by_food = policy == "fed" or policy == "thin" or policy == "either"
+local sea = by_food or policy == "shorecover" or policy == "standstore" or policy == "guardstore"
 local raiders, guards = {30}, 0
 ai = {
     unit = function(id) return people[id] end,
@@ -61,6 +62,41 @@ local function expect(id)
     calls, selected = 0, nil
     repair(view, memory)
     assert(calls == 1 and selected == id, "wanted " .. id .. ", got " .. tostring(selected))
+end
+
+if by_food then
+    local price = 40
+    local U = require("classic_lua.units")
+    U.cost = function(k) assert(k == C.citizen); return {food = price} end
+    local staffed, plots = {}, {}
+    for id = 101, 108 do
+        people[id] = {id = id, type = C.farm, built = true}
+        plots[#plots+1], staffed[id] = id, 1
+    end
+    local units = ai.units
+    ai.units = function(q)
+        if q.type == C.farm then return plots end
+        return units(q)
+    end
+    ai.gatherers = function() return staffed end
+    view.income, view.stock = {food = 120}, {food = 200}
+    local rich = policy == "thin" and 10 or 11
+    local thin = policy == "fed" and 10 or 11
+    expect(rich)
+    memory.t.deathmatch = true
+    expect(10)
+    memory.t.deathmatch = false
+    staffed[108] = 0
+    expect(thin)
+    staffed[108], people[108].built = 1, false
+    expect(thin)
+    people[108].built, view.income.food = true, 119
+    expect(thin)
+    view.income.food, view.stock.food = 120, 199
+    expect(thin)
+    view.stock.food, price = 200, 50
+    expect(thin)
+    if policy == "fed" then price = 40 end
 end
 
 expect(11)  -- unprotected, the same worker can take another job

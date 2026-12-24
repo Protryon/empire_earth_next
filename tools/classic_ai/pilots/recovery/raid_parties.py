@@ -197,9 +197,23 @@ class Party:
                     **(self.withdrawal.fields(self) if self.withdrawal else {}))
 
 
-def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False, miner_deaths=None):
+def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False, miner_deaths=None,
+            split_metal=False):
     role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
     work = RecentWork(miner_deaths) if recent_work or miner_deaths is not None else None
+    if split_metal and not (work and returns):
+        raise ValueError("splitting miner deaths requires recent work and withdrawal tracking")
+
+    def finish(party, ms, why):
+        row = party.finish(ms, why)
+        if split_metal:
+            # The final hit and withdrawal can share a timestamp. Use
+            # the counters at the command, in the original event order.
+            key = "metal_at_work_or_recent"
+            w = party.withdrawal
+            row["after_metal"] = party.c[key] - w.before[key] if w.at is not None else 0
+        return row
+
     active = aim = None
     hits = {}
     tick = last = None
@@ -238,12 +252,12 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False,
                     active.withdrawal.start(active, ms, d, True)
             elif active and msg.startswith(role + "done "):
                 active.back = int(d["back"])
-                yield active.finish(ms, d["why"])
+                yield finish(active, ms, d["why"])
                 active = None
             elif active and d.get("id") == active.group:
                 if msg.startswith("group gone "):
                     active.back = 0
-                    yield active.finish(ms, "gone")
+                    yield finish(active, ms, "gone")
                     active = None
                 elif msg.startswith("group flee ") and active.flee == "":
                     active.flee = ms - active.at
@@ -266,7 +280,7 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False,
     if work and not work.last:
         raise ValueError("no positive opponent deposits, enable EE_AI_EXP=deposits for recent work")
     if active:
-        yield active.finish(last if end is None else end, "cutoff")
+        yield finish(active, last if end is None else end, "cutoff")
 
 
 def sites(lines, seat, end):
