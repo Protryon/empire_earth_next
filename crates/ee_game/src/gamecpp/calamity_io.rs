@@ -118,17 +118,16 @@ fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
-/// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
+/// each `long`; a load appends to the six the construction made; the first error.
 fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
-        let mut size: u32 = 0;
-        let mut result = file.read_u32().store_in(&mut size);
-        let mut element: i32 = 0;
-        for _ in 0..size {
-            result = file.read_i32().store_in(&mut element);
-            c.tail.effect_generation.push(element);
-        }
-        return result;
+        let mut read = || -> ee_base::fs::Result<()> {
+            for _ in 0..file.read_u32()? {
+                c.tail.effect_generation.push(file.read_i32()?);
+            }
+            Ok(())
+        };
+        return read().code();
     }
     let values = &c.tail.effect_generation;
     let mut write = || {

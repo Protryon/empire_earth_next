@@ -198,7 +198,7 @@ fn class_handles(sim_world: &ee_sim::World) -> Vec<CalamityClassHandle> {
 }
 
 /// The world owns the classes. The ones before them go last, in database order: a sample that both have stays loaded.
-fn install_classes(rows: Vec<Option<CalamityClassRecord>>, sim_world: &mut ee_sim::World) {
+pub(super) fn install_classes(rows: Vec<Option<CalamityClassRecord>>, sim_world: &mut ee_sim::World) {
     let old = class_handles(sim_world);
     let mut install = |record: CalamityClassRecord| {
         let has_contagions = record.functor.is_some();

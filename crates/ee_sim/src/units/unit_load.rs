@@ -849,6 +849,9 @@ fn load_rotation(
 }
 
 fn load_turrets(host: &mut impl SaveIo, cx: &mut EeUnitsComplexUnitFields, count: i64) -> i32 {
+    if host.remaining_bytes().is_some_and(|remaining| count as u32 as usize > remaining / 4) {
+        return 1;
+    }
     cx.turret_angles = vec![0.; count as u32 as usize];
     cx.num_turret_angles = count as _;
     for angle in &mut cx.turret_angles {

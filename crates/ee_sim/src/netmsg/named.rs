@@ -33,7 +33,8 @@ impl Claim {
     }
 }
 
-/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world alone decides, so every machine answers alike.
+/// Whether the sender in `slot` may give this order, and a new unit has its place on the map and its player. The world
+/// alone decides, so every machine answers alike.
 pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
     let own_seat = |player: Option<PlayerId>| {
         let Some(sender) = sender(world, slot) else { return Claim::Late };
@@ -66,7 +67,9 @@ pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
         // A click on a friend's unit takes it aboard (-1: the sender's selection).
         t::LOAD_TRANSPORT if record.i32(2) != -1 => is_friends_unit(world, slot, record.u32(2)),
         // (the other orders look for the tile themselves, and a move ends at the edge of the map)
-        t::HACK_A_NEW_UNIT => Claim::of(is_on_map(world, record.point(2))),
+        t::HACK_A_NEW_UNIT => {
+            Claim::of(is_on_map(world, record.point(2)) && seat(world, record.u8(3).into()).is_some())
+        }
         _ => Claim::Holds,
     }
 }
@@ -337,9 +340,9 @@ mod tests {
         assert!(holds(&table(), SLOT, &record));
     }
 
-    /// A small map: the middle of the grid's 8 by 8 places is on it, the grid's corners are not.
+    /// A small map: the unit is for the sender. The middle of the grid's 8 by 8 places is on it, the grid's corners are not.
     #[test]
-    fn a_new_unit_is_put_on_the_map() {
+    fn a_new_unit_is_put_on_the_map_for_a_player() {
         let mut world = table();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.size = 8;
@@ -352,13 +355,16 @@ mod tests {
                 map.set_grid_slot(x as _, y as _, Some(index));
             }
         }
-        let puts = |world: &World, x: f32, y: f32| {
+        let member = |index| crate::netmsg::records::record_member(t::HACK_A_NEW_UNIT, index).offset as usize;
+        let puts_for = |world: &World, x: f32, y: f32, player: u8| {
             let mut fields = [0; EE_NETMSG_RECORD_BYTES];
-            let at = crate::netmsg::records::record_member(t::HACK_A_NEW_UNIT, 2).offset as usize;
+            fields[member(3)] = player;
+            let at = member(2);
             fields[at..at + 4].copy_from_slice(&x.to_le_bytes());
             fields[at + 4..at + 8].copy_from_slice(&y.to_le_bytes());
             claim(world, SLOT, &Record::new(t::HACK_A_NEW_UNIT, &mut fields))
         };
+        let puts = |world: &World, x, y| puts_for(world, x, y, 2);
         assert_eq!(puts(&world, 4.5, 4.5), Claim::Fails, "no map yet");
         world.install_map(map);
         assert_eq!(puts(&world, 4.5, 4.5), Claim::Holds);
@@ -366,6 +372,10 @@ mod tests {
             [(0.5, 0.5), (-0.5, 4.5), (4.5, -0.5), (8.0, 4.5), (4.5, 1e9), (f32::NAN, 4.5), (4.5, f32::INFINITY)]
         {
             assert_eq!(puts(&world, x, y), Claim::Fails, "{x}, {y}");
+        }
+        // players 1, 2 and 4 are there
+        for (player, there) in [(1, true), (4, true), (3, false), (9, false), (u8::MAX, false)] {
+            assert_eq!(puts_for(&world, 4.5, 4.5, player) == Claim::Holds, there, "player {player}");
         }
     }
 }

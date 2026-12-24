@@ -165,7 +165,7 @@ pub(crate) fn reset_collections(cx: &mut EeUnitsComplexUnitFields) {
 
 pub(crate) fn reset_map_state(cx: &mut EeUnitsComplexUnitFields) {
     cx.unit_variables.clear();
-    cx.unit_variables.resize(3, 0);
+    cx.unit_variables.resize(crate::world::unit_fields::UNIT_VARIABLES, 0);
     cx.last_map_position = Default::default();
     cx.u0dc.x = -10000.0;
     cx.u0dc.y = -10000.0;
