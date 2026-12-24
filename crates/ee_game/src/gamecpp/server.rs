@@ -525,9 +525,6 @@ impl SessHost for session_objs::Frame {
     fn host_migrated(&mut self) {
         sd::ui_host_migrated();
     }
-    fn connect_status(&mut self, connected: bool) {
-        sd::lobby_connect_status(connected);
-    }
     fn retry(&mut self, text: i64) {
         // the connecting box with the retries ("%s Retry: %ld times")
         // (no live client: no tries made)

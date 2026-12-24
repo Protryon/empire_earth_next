@@ -78,12 +78,6 @@ pub fn lobby_view_names() -> (&'static str, &'static str) {
     ("none", "none")
 }
 
-/// The game's client connected to a lobby game's host, or not (the launch waits for it).
-#[cfg(not(test))]
-pub fn lobby_connect_status(connected: bool) {
-    lobby_screens::lobby_launch::connect_status(connected);
-}
-
 /// The lobby is left for the main menu: a launch still being made is given up.
 #[cfg(not(test))]
 pub fn lobby_left() {
