@@ -139,7 +139,7 @@ fn the_lighting_set_ups_match_the_cpp() {
                 Op::FogType(kind) => format!(" fogt {kind} {screen}"),
                 Op::AmbientColor(color) => format!(" ambc{} {screen}", c(color)),
                 Op::AmbientIntensity(value) => format!(" ambi {} {screen}", b(value)),
-                Op::RemoveLights => format!(" rem {screen}"),
+                Op::Light(false) => format!(" rem {screen}"),
                 Op::Lighting(on) => format!(" lit {} {screen}", on as u32),
                 Op::LightColor(color) => {
                     light.color = color.map(clamp);
@@ -156,14 +156,17 @@ fn the_lighting_set_ups_match_the_cpp() {
                     light.direction.normalize();
                     String::new()
                 }
-                Op::AddLight => {
+                Op::Light(true) => {
                     slot = 7;
                     format!(" add {screen}{}", light.text())
                 }
-                Op::UpdateLight => format!(" upd {slot} {screen}{}", light.text()),
             };
             text.push_str(&t);
         });
+        // the original told its device of the changed light; here the light itself is the scene's
+        if i.unit_lighting && matches!(KINDS[kind as usize], EeGfxLighting::RestoreUnit | EeGfxLighting::DimUnit) {
+            text.push_str(&format!(" upd {slot} {screen}{}", light.text()));
+        }
         text.push_str(&format!(" | {slot}{}", light.text()));
         assert_eq!(text, lines.next().expect("a golden line"), "case {case}");
     }

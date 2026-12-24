@@ -6,14 +6,13 @@
 //! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
 //! are drawn in the original's order and count; the same f32 operations in order.
 
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
 
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom, EffectState};
 
 /// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `int_param2`, the
 /// linked effects 1-3).
@@ -70,7 +69,11 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         with_record(self.token.effects().at(effect), |r| test(r)).unwrap_or(false)
     }
     fn renew(&mut self, effect: EffectId) {
-        with_record(self.token.effects().at(effect), |r| r.ambient.age = 0.0);
+        with_record(self.token.effects().at(effect), |r| {
+            if let EffectState::Decal(decal) = &mut r.own {
+                decal.age = 0.0;
+            }
+        });
     }
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32 {
         crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)
@@ -124,10 +127,11 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
 /// manager's list (compared in double, as the original's literals were).
 fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
     let near = |d: &EeGfxEffectRecord| {
-        if d.kind != BATTLEFIELD_DECAL || d.ambient.kind != kind {
+        let EffectState::Decal(d) = &d.own else { return false };
+        if d.kind != kind {
             return false;
         }
-        let (x, y) = ((at.x - d.ambient.center.x) as f64, (at.y - d.ambient.center.y) as f64);
+        let (x, y) = ((at.x - d.center.x) as f64, (at.y - d.center.y) as f64);
         x < 0.05 && x > -0.05 && y < 0.05 && y > -0.05
     };
     let mut effect = h.next(None, sim_world);
@@ -139,9 +143,6 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_
     }
     None
 }
-
-/// `kEffect2DBattlefieldAmbient`.
-const BATTLEFIELD_DECAL: EffectKind = crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL;
 
 /// `EEPlaceImpactDecal` (0xde374) after its tests (ambient effects on, the class's shell hole effect `effect`): up to
 /// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
@@ -251,6 +252,8 @@ impl EeGfxDecalHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_kinds::EffectKind;
+    use crate::gfx::effect_record::{own, own_mut};
 
     struct Log {
         rng: EffectRandom,
@@ -282,7 +285,7 @@ mod tests {
             test(&self.decals[effect.index()])
         }
         fn renew(&mut self, effect: EffectId) {
-            self.decals[effect.index()].ambient.age = 0.0;
+            own_mut!(self.decals[effect.index()], Decal).age = 0.0;
         }
         fn height(&mut self, _point: &Ge3DPoint, world: &ee_sim::World) -> f32 {
             world.map().map_or(7.0, |map| map.tile_by_array_index(0).unwrap().height())
@@ -337,7 +340,7 @@ mod tests {
         let mut h = log(vec![effect]);
         let other = log(vec![effect]);
         let mut check = ee_base::random::URandom::new(1);
-        h.decals.push(EeGfxEffectRecord::new(BATTLEFIELD_DECAL));
+        h.decals.push(EeGfxEffectRecord::new(crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL));
         impact(&mut h, id(1), &Ge3DPoint::default(), sim_world);
         // The first placement skips both the variant and chance draws.
         // Its nearby decal triggers one scatter roll and two offsets.
@@ -361,14 +364,14 @@ mod tests {
     fn a_hole_on_a_hole_renews_it() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(1.0, 1, 0)]);
-        let mut r = EeGfxEffectRecord::new(BATTLEFIELD_DECAL);
-        r.ambient.center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
-        r.ambient.age = 0.5;
+        let mut r = EeGfxEffectRecord::new(crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL);
+        own_mut!(r, Decal).center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
+        own_mut!(r, Decal).age = 0.5;
         h.decals.push(EeGfxEffectRecord::new(EffectKind(3)));
         h.decals.push(r);
         impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }, sim_world);
         assert!(h.placed.is_empty());
-        assert_eq!(h.decals[1].ambient.age, 0.0);
+        assert_eq!(own!(h.decals[1], Decal).age, 0.0);
     }
 
     #[test]

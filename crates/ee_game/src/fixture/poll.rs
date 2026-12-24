@@ -647,6 +647,12 @@ fn execute(
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
         std::thread::spawn(move || super::cast::run(worker, b as i64, c as i64));
         result = "cast-started";
+    } else if op == "effect" && on_form {
+        result = super::effect::run(line, worker, sim_world);
+    } else if op == "unit" && on_form {
+        result = super::effect::run_unit(line, worker, sim_world);
+    } else if op == "remove" && five && on_form {
+        result = super::effect::remove_unit(b, c, worker, sim_world);
     } else if op == "order" && on_form {
         hold_release();
         result = super::orders::start(seq, b, worker, sim_world);
@@ -654,7 +660,7 @@ fn execute(
         hold_release();
         result = super::orders::pick_select(b, worker, sim_world);
     } else if op == "halt" && five && on_form {
-        super::scene::halt(c);
+        super::scene::halt(c, b != 0);
         result = "halted";
     } else if op == "freeze" && five && on_form && c <= u64::from(u32::MAX) {
         super::scene::freeze((b != 0).then_some(c as u32));
