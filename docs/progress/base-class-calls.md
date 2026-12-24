@@ -64,7 +64,36 @@ The rest of the two lists is the old interface's controls, which are gone. The r
 command buttons, the improvements, the saved groups, the players' colours and the editor's rotation; that was seen in the
 code, not tried.
 
+## The reverse: virtual calls answered with one fixed body
+
+The other way round: the C++ makes a virtual call, and the port answers every class with the same body although a class
+below overrides the method. A script listed each virtual method with more than one body; the port's answer was looked up
+for each class. Goals, orders, combat, transports and the creation of units have none. **Two were found, both among the
+computer player's overrides, both open:**
+
+| C++ | Here | What a player would notice |
+|---|---|---|
+| `EEPlayer:768, 770`, `EEUnitClass:1251` GetExtraPopulation; `EEComputerPlayer:999` answers 50, not 1, for the two citizens while it fills a garrison or a fortress is due | `units/uc_produce.rs` `production_route`, `units/player.rs` `extra`: 1 for everyone | a computer player at its limit trains no citizens above it to fill a settlement or capitol |
+| `EESMEffect:1018` NoticeTargetPlayer; `EEComputerPlayer:430` takes the attack groups against that player out of the fight | `scenario/player_effects.rs` `notice_target`: nothing | after a trigger makes peace, an attack group already on its way may go on |
+
+The same, each class with its own answer:
+
+| Family | Where |
+|---|---|
+| goals, 13 classes | `goal_obj.rs`, `rust_goal.rs` `run_kind_in`, `combat/goal_dispatch.rs`, `combat/goals.rs`, `load.rs` |
+| unit classes, 35 | `uck_kinds.rs`, `uck_dispatch.rs`, `cls_condition.rs`, `cls_transport.rs`, `cls_dispatch.rs`, `cls_air.rs`, `ucx_transports.rs`, `ucs_shots.rs`, `ucs_impact.rs`, `ucg_sea.rs`, `ucb_gate.rs` |
+| physics models, 12 | `pm.rs`, by `Kind` |
+| powers and what they infect with | `tech/calamity_class.rs`, `calamity_cast.rs`, `calamity_spread.rs`, `contagion_functor.rs` |
+| units and groups | `unit_calls.rs`, `cu_world.rs`, `eu_body.rs`, `group_obj.rs` |
+
+`EEUGLoadContainer::Abandon` hands `remove_passenger` no kind of goal, and that is right: the original takes the
+container's active goal (`GetLoadGoal`) and accepts both load goals. Only `LoadUnit` asks for the current goal of one
+kind.
+
 ## What this does not cover
 
 - The 867 ordinary super calls (the same method, the next class up) were not read one by one.
-- The reverse, a virtual call that is answered with one fixed body here, is not found by looking for `Base::`.
+- The reverse was not looked for in the interface, the renderer, the scenario editor, the random maps' clumps, the
+  world and its tiles, saving and loading, and the old computer player's own classes.
+- Of the powers' Start, Stop and Update only the choice by class was checked, not each body. The groups' Validate and
+  the teleporter's charge for unloading were not compared.
