@@ -1,7 +1,6 @@
 //! The game state's own bodies (was EEGameState.cpp, 0x1304e4..0x131b7c): `Create` (a saved game, a scenario or a
 //! campaign scenario loaded, or the players, teams, managers and random map of a new game made from the options),
-//! `Init`, `Clear`, `Reset`, `RepairRestorables` and the two manager setters. Each C++ call or member is a case of
-//! EEGameState.cpp's `EEGameStateOp`; EEGameState's methods forward here.
+//! `Init`, `Clear`, `Reset`, `RepairRestorables` and the two manager setters.
 //!
 //! The state is the World's [`StagedGame`](ee_sim::world::state::StagedGame).
 

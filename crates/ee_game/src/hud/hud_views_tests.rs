@@ -177,7 +177,7 @@ fn hud_reads_over_the_views() {
     });
     {
         use crate::ui_runtime::uit_direct::{portrait_build_scale, portrait_unit_alive};
-        let [unit, airport] = [citizen_h, airport_h].map(|unit| unit);
+        let [unit, airport] = [citizen_h, airport_h];
         assert!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(unit, sim_world)));
         assert!(!ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(airport, sim_world)));
         let id = ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().new_node(false));

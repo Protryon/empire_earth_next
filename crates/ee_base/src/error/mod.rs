@@ -10,7 +10,7 @@
 //! original compared each line with `';'`, which converted to an empty string). A message starting with `!` always
 //! passes; with no filter, every message passes in `-` mode and none in `+` mode.
 //!
-//! `golden_filter.txt` is the trace of the original function (`tests/error/es_filter_golden.cpp`); `golden.rs`
+//! `golden_filter.txt` is the trace of the original function (`tests/error/es_filter_golden.cpp`, deleted); `golden.rs`
 //! replays it.
 
 pub mod checksum;

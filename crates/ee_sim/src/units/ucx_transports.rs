@@ -1,4 +1,4 @@
-//! The transports' unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClassTransports.cpp):
+//! The transports' unit bodies over their host (the units' lane, round 7; were EEUnitClassTransports.cpp):
 //! `TransportFindBoardingLocation` (the searches the unit utilities' Rust, as the C++ called them),
 //! `TransportUnitCreated`, `TransportUnloadAt`, `LandTransportBadlyHurt`, `HelicopterTransportUnitCreated`,
 //! `EEHelicopterTransportPathToGoal`, `SpaceTransportUnitCreated`, `SpaceTransportAddToTile`/`RemoveFromTile`,

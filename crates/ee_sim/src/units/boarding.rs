@@ -264,7 +264,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: PlayerHandle::from_u64(P as u64),
+            player: Some(PlayerHandle::fixture(P)),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             hit_points: 100,
             tile_x: 10,

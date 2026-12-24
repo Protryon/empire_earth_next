@@ -1,7 +1,7 @@
 //! The computer player and its economy (the AI Thread's port, lane B): what of `EEComputerPlayer`, its placement,
 //! resource centres, towns, herds and the influence table moved into Rust whole.
 //!
-//! - `fields`: `EEComputerPlayer`'s plain members as the record the class derives from ([`fields::EeCpFields`]);
+//! - `fields`: `EEComputerPlayer`'s plain members as a record ([`fields::EeCpFields`]);
 //! - `objects`: its pointer members and engine, the record after it ([`objects::EeCpObjects`]);
 //! - `influence`: `EEInfluenceTable` whole (the regions' influence by player, the enemies' sums);
 //! - `init`: `Init`'s tuning values from the behaviour table;
@@ -11,21 +11,20 @@
 //! - `timers`: the experiments' timers (Rust's) and the resource state's save blocks;
 //! - `file`: the saved game's primitives as these loads and saves use them;
 //! - `placement`: `EECPPlacement` whole (the site searches, `CanBuildAt`, the "unit near" tests, the epoch's classes,
-//!   the verbs' `EECPNextPlaceSearch`); `resource_center`: `EECPResourceCenter`'s bodies; `place_host`: the world
-//!   both ask ([`place_host::PlaceHost`]); `place_game`: its game host and their C ABI;
+//!   the verbs' `EECPNextPlaceSearch`); `resource_center`: `EECPResourceCenter`'s bodies; `place_host`: the world both
+//!   ask ([`place_host::PlaceHost`]); `place_game`: its game host;
 //! - `events`: `EEComputerPlayer`'s own bodies (the population cap, the centres' grouping, the favourite types,
 //!   the civilization's pick, the retired units, the pending epoch, `AvoidsEnemies`) over [`events::PlayerHost`];
 //! - `legacy_load`: the readers that step over a retail file's deleted C++ manager blocks (`EECPLegacyLoad.cpp`);
-//! - `herd`: `EEHerd` whole (its members as the record the class derives from, its lists, every body) over
-//!   [`herd::HerdHost`]; `herd_game`: its game host and C ABI;
-//! - `town`: `EETown`'s bodies (its counters as the record the class derives from) over [`town::TownHost`];
-//!   `town_game`: its game host and C ABI;
+//! - `herd`: `EEHerd` whole (its members as a record, its lists, every body) over [`herd::HerdHost`]; `herd_game`: its
+//!   game host;
+//! - `town`: `EETown`'s bodies (its counters as a record) over [`town::TownHost`]; `town_game`: its game host;
 //! - `lists`: the computer player's lists (the resource centres whole, with their forwarders' PLCE records, the
 //!   favourite types' history, the units to kill, the danger zones);
 //! - `place_capture`: TEST ONLY, the PLCE and CPEV capture scopes (was EECPPlaceCapture.cpp);
 //! - `player_game`: `EEComputerPlayer`'s members in the game (the events, the tick, the start, the load and save's
 //!   C++ parts, the favourite screener, the hero count); `player_ops`: their rules;
-//! - `ffi`: the C ABI the C++ calls (`rust/sim/cp.h`).
+//! - `ffi`: the entry points.
 
 pub mod difficulty;
 pub mod events;
@@ -56,7 +55,6 @@ pub mod placement;
 mod placement_tests;
 pub mod player;
 pub mod player_game;
-/// cbindgen:ignore
 pub mod player_ops;
 pub mod player_world;
 pub mod resource_center;
@@ -218,9 +216,7 @@ mod access_tests {
     #[test]
     fn saves_can_read_unplaced_owners_but_rosters_and_captures_cannot() {
         let mut world = crate::World::new();
-        let player =
-            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64())
-                .unwrap();
+        let player = world.register_unplaced_player(Box::new(Player::new()));
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.stage_player(slot, player);
         assert_eq!(Owner::Player(player).select_in(&world).unwrap().handle(), player);

@@ -11,10 +11,10 @@
 //! - version 4: the militia and held reflexes (0/1 each; before it a load had the militia on and held off, the
 //!   C++ defaults, whatever `ai.reflex` had set).
 //!
-//! The lists are in the C++ containers' order on both sides: the encoder writes them as given, the decoder returns
-//! them as read, and the C++ puts them back into its sets and maps (a repeated key: the last wins, as before). The
-//! limits of the counts the C++ owns (`kMaxEvents`, `kMaxRemembered`, `kMaxTrades`, the event kinds) come with each
-//! decode; the format's own are 2^20 held units and forwards, 256 hurt spots, 64 marks.
+//! The lists are in the C++ containers' order on both sides: the encoder writes them as given, the decoder returns them
+//! as read, and the caller puts them back into its sets and maps (a repeated key: the last wins, as before). The limits
+//! of the counts the caller owns (`kMaxEvents`, `kMaxRemembered`, `kMaxTrades`, the event kinds) come with each decode;
+//! the format's own are 2^20 held units and forwards, 256 hurt spots, 64 marks.
 
 /// The version the encoder writes.
 pub(crate) const VERSION: i32 = 4;
@@ -82,7 +82,7 @@ pub struct UnitsSave {
     pub reflex_held: bool,
 }
 
-/// The limits of a decode the C++ owns.
+/// The limits of a decode that the caller owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAiUnitsLimits {
     pub max_events: i32,

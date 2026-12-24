@@ -19,7 +19,7 @@ pub const EE_NETMSG_NE_PAUSED: u8 = 2;
 /// No response rule, no send-to-all-and-wait member.
 pub const EE_NETMSG_NE_NONE: u8 = 0xff;
 
-/// One engine type: everything the C++ class answered beyond its members.
+/// One engine type: everything the original's class answered beyond its members.
 #[derive(Clone, Copy, Debug)]
 pub struct EeNetMsgNeType {
     /// the codec class (`EE_NETMSG_NE_*`), `u32::MAX` for a type the engine does not build

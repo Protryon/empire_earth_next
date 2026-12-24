@@ -1,8 +1,7 @@
-//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
-//! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
-//! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
-//! C++ call or member is a case of EEGameOps.cpp; EEWorld's methods forward here.
+//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state (`StartGame`,
+//! `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the replacement of a
+//! player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the active lists'
+//! queues, the diplomacy and slot moves, the shared media, the time of day.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 
@@ -211,8 +210,6 @@ pub fn init(sim_world: &mut ee_sim::World) {
 ///
 /// # Safety
 /// `player` must be a live `EEPlayer` pointer.
-///
-/// cbindgen:ignore
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
@@ -1389,7 +1386,6 @@ mod tests {
 
 /// The Rust bodies the world calls directly (were Empire Earth.cpp's one-call cases). The tests run none of them (as
 /// the host's cases: a call there is a bug of the test).
-/// cbindgen:ignore
 pub(crate) mod direct {
     pub fn apply_pending(
         owner: &crate::sim_world::WorldCell,

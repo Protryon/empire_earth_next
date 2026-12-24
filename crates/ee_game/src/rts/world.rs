@@ -4,10 +4,9 @@
 //!
 //! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
 //! virtuals, scenario/RTS lane round 3); RTSWorld's plain members are the Rust record `EeRtsWorldFields` (ee_sim
-//! records.rs, a base of the class), the players' and the map's virtuals one-statement shims of `Empire Earth.cpp`
-//! ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly. The record is borrowed from
-//! its owner through [`WorldRecord`]: the simulation's World in the game, the test's own record in the tests. Reads
-//! are copies; no player or map call runs while it is borrowed.
+//! records.rs), the players' and the map's virtuals are [`WorldCpp`]'s; what were EEWorld's overrides are its Rust
+//! bodies, called directly. The record is borrowed from its owner through [`WorldRecord`]: the simulation's World in
+//! the game, the test's own record in the tests. Reads are copies; no player or map call runs while it is borrowed.
 
 use super::roster::Roster;
 use ee_sim::ids::{MapHandle, PlayerHandle, PlayerId, UnitHandle};

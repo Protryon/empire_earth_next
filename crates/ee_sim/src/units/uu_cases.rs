@@ -680,7 +680,7 @@ mod tests {
         unit.rts.player = Some(id);
         unit.complex.sight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
-        assert_eq!(View(&w).sight_source(Some(handle)), Some((PlayerHandle::from_u64(w.player_handle(id)), 3.)));
+        assert_eq!(View(&w).sight_source(Some(handle)), Some((w.player_key(id), 3.)));
         w.enable_sight(false, sim_world);
         assert_eq!(View(&w).sight_source(Some(handle)), None);
         assert!(World::new().sight_updates_enabled);

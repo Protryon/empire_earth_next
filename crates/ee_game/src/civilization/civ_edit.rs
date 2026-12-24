@@ -1,7 +1,7 @@
 //! The civilization being edited in the builder whole: the original `EECBEditableCivilization` (a player's
-//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and
-//! its subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
-//! unlimited with the free camera, its points then counting up as spent). The `EECivilization` it edits stays C++:
+//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and its
+//! subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
+//! unlimited with the free camera, its points then counting up as spent). The civilization it edits is the caller's:
 //! its costs, purchases, points and name come from the host ([`CivCatalog`], [`CivGame`]).
 
 use std::sync::{Mutex, MutexGuard};

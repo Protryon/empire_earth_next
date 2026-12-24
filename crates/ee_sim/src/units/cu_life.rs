@@ -1,8 +1,7 @@
-//! `EEComplexUnit`'s life-cycle bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp):
-//! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
-//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
-//! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
-//! are here.
+//! `EEComplexUnit`'s life-cycle bodies over its members (the units' lane, round 7; were EEComplexUnit.cpp): `CopyFrom`,
+//! `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
+//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order. Consecutive record
+//! writes share a borrow between callbacks. The choices, loops and arithmetic are here.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

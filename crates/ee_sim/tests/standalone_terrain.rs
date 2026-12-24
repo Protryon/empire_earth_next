@@ -228,9 +228,9 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
             assert!(table.region(11 / size, 2 / size).unwrap().is_empty());
         }
         saved.install(&mut target).unwrap();
-        let handle = target.units().first_placed().unwrap().as_handle();
+        let handle = target.units().first_placed().unwrap().key().unwrap();
         let map = target.map().unwrap();
-        assert_eq!(map.tile(11, 2).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![handle]));
+        assert_eq!(map.tile(11, 2).unwrap().units(), vec![handle]);
         if let Some(table) = map.unit_regions_ref() {
             assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[None]);
         }
@@ -466,7 +466,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     assert_eq!(list(143), &[*first]);
     let restored = target.doppelganger(*first).unwrap();
     let unit = target.units().first_placed().unwrap();
-    assert_eq!(restored.base.unit.live().unwrap().raw_u64(), unit.as_handle());
+    assert_eq!(restored.base.unit.live(), unit.key());
     assert_eq!(restored.base.player, ImageLink::Live(target.player(slot).unwrap().handle()));
     assert_eq!(restored.base.tile, Some(9));
     assert_eq!(restored.complex.frame, 42);

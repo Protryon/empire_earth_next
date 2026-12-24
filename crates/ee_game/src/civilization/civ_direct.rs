@@ -67,9 +67,7 @@ pub(crate) fn cbh_civ_locked(sim_world: &ee_sim::World) -> bool {
 }
 
 fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved), sim_world: &mut ee_sim::World) {
-    let Some(handle) =
-        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.handle())
-    else {
+    let Some(handle) = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player_key()) else {
         return;
     };
     if let Some(player) = sim_world.player_by_handle_mut(handle) {

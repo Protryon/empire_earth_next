@@ -29,7 +29,7 @@ pub struct EeAppMiniMapItem {
     pub y: i32,
 }
 
-// the constants (static_assert'd in EEMiniMap.cpp)
+// the constants
 /// A class without a mini map colour.
 const MM_NO_COLOR: i32 = 0x44;
 const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
@@ -92,10 +92,9 @@ impl EeAppMiniMapItem {
                 item.x = unit.rts.tile_x;
                 item.y = unit.rts.tile_y;
                 if item.shown && complex.is_some_and(|c| c.complex.is_foundation) {
-                    let current = crate::world::WorldView::from_world(world)
-                        .and_then(|w| w.current_player())
-                        .map_or(0, |p| p.handle());
-                    item.shown = unit.rts.player.is_some_and(|id| world.player_handle(id) == current);
+                    let current =
+                        crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
+                    item.shown = unit.rts.player.is_some_and(|id| world.player_key(id) == current);
                 }
                 unit.unit.resource_type as i32
             }

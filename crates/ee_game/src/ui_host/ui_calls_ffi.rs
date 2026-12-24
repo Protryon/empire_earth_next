@@ -1,6 +1,5 @@
-//! `extern "C"` for the UI thread's members that are Rust's (`ui_calls.rs`): `EEUserInterface::ChangeRasterizer`,
-//! `ResizeGameScreen`, `PauseGraphics` and `UpdateInterface` forward
-//! here (`User Interface Thread/EEUserInterface.cpp`).
+//! The entry points of the UI thread's members (`ui_calls.rs`): `EEUserInterface::ChangeRasterizer`,
+//! `ResizeGameScreen`, `PauseGraphics` and `UpdateInterface`.
 
 // (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]

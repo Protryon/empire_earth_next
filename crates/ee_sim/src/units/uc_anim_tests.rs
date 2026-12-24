@@ -275,7 +275,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     let class = world.unit_classes_mut().insert(id, base);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.can_fire_over_walls = true;
-    stats.links.model = GraphicObjectHandle::from_raw(47);
+    stats.links.model = Some(GraphicObjectHandle::fixture(47));
     let stats = world.register_upgrade(stats);
     let mut u = Unit::new(true);
     u.unit.stats = Some(stats);
@@ -298,7 +298,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     for paused in [false, true] {
         u.complex.is_animation_paused = paused;
         let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));
-        assert_eq!(snapshot.model, GraphicObjectHandle::from_raw(47));
+        assert_eq!(snapshot.model, Some(GraphicObjectHandle::fixture(47)));
         u.complex.is_animation_paused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
         h.animation_state = 8;
@@ -437,7 +437,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     farm.fields.unit_type = 0x33a;
     w.unit_classes_mut().insert(ClassId::new(6), farm);
     let mut fallow = UnitClass::new();
-    fallow.links.model = GraphicObjectHandle::from_raw(81);
+    fallow.links.model = Some(GraphicObjectHandle::fixture(81));
     w.unit_classes_mut().insert(ClassId::new(0x33b), fallow);
     let mut u = Unit::new(true);
     u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -446,11 +446,11 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     u.complex.animation = 3;
     let snapshot = AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(10));
     assert_eq!(snapshot.model, None);
-    assert_eq!(snapshot.fallback_model, GraphicObjectHandle::from_raw(81));
+    assert_eq!(snapshot.fallback_model, Some(GraphicObjectHandle::fixture(81)));
     let graphic = UnitGraphic::read(&w, &u);
     assert_eq!(
         (graphic.model(), graphic.scale(), graphic.attack_state()),
-        (GraphicObjectHandle::from_raw(81), None, 0)
+        (Some(GraphicObjectHandle::fixture(81)), None, 0)
     );
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.animation = 4;
@@ -472,7 +472,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let mut stats = UnitClassUpgrade::new(Some(class));
     stats.fields.scale = 1.5;
     stats.fields.can_fire_over_walls = true;
-    stats.links.model = GraphicObjectHandle::from_raw(83);
+    stats.links.model = Some(GraphicObjectHandle::fixture(83));
     let mut unit = Unit::new(true);
     unit.complex.is_firing_high = true;
     unit.unit.stats = Some(world.register_upgrade(stats));
@@ -481,7 +481,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let graphic = UnitGraphic::read(&world, &unit);
     assert_eq!(
         (graphic.model(), graphic.scale(), graphic.attack_state()),
-        (GraphicObjectHandle::from_raw(83), Some(1.5), 8)
+        (Some(GraphicObjectHandle::fixture(83)), Some(1.5), 8)
     );
     assert_eq!(graphic.attack_progress(), None);
     unit.complex.animation = 8;

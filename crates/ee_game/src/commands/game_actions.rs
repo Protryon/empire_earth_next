@@ -57,7 +57,7 @@ pub enum ActionKind {
     EditorWhole = 26,
 }
 
-/// An action's plain members (the C++ class's second base; the names are the original members').
+/// An action's plain members.
 #[derive(Debug, Clone)]
 pub struct GaState {
     pub kind: ActionKind,

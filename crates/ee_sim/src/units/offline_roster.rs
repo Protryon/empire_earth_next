@@ -276,7 +276,7 @@ impl Roster {
                 {
                     return Err("incompatible existing human");
                 }
-            } else if world.player_handle(id) != 0 {
+            } else if world.player_key(id).is_some() {
                 return Err("occupied player slot");
             }
         }

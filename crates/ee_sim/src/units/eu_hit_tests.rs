@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::host::Numbered;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// The unit that shot the projectile.
@@ -94,7 +95,7 @@ impl Mock {
             self.events.push(DamageEffect);
             return (Damage::Survived(points), tracers);
         }
-        let loss = super::Loss { credited_player: PlayerHandle::from_raw(player as usize), ..self.loss };
+        let loss = super::Loss { credited_player: Numbered::numbered(player as usize), ..self.loss };
         if let Some((player, series)) = loss.credit(player, complex) {
             self.events.push(Event::Loss(PlayerHandle::opt_raw(player) as u32, series));
         }
@@ -279,7 +280,7 @@ fn resource_and_friendly_losses_never_credit_an_attacker() {
     let mut loss = super::Loss {
         category: Some(EEUnitCategory::kUnitCategoryResource),
         owner: 1,
-        credited_player: PlayerHandle::from_raw(10),
+        credited_player: Some(PlayerHandle::fixture(10)),
         ..Default::default()
     };
     assert_eq!(loss.credit(2, true), None);

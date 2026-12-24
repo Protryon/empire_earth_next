@@ -1,8 +1,7 @@
-//! The game's helpers (game core lane, round 10, lane D; was EEGameUtilities.cpp's bodies): the local player's
-//! sound, the load or sync failure's report (with the game state's checksum), the display devices' list, a graphic
-//! object's frame sound, the camera-space point, the click confirmation effect, the ground or tile under a screen
-//! point, the first selected unit and leaving the game. Each C++ call or member is a one-statement case of
-//! EEGameUtilities.cpp's `EECore10OpD`.
+//! The game's helpers (game core lane, round 10, lane D; was EEGameUtilities.cpp's bodies): the local player's sound,
+//! the load or sync failure's report (with the game state's checksum), the display devices' list, a graphic object's
+//! frame sound, the camera-space point, the click confirmation effect, the ground or tile under a screen point, the
+//! first selected unit and leaving the game.
 //!
 //! None of it is simulation code: the sounds, the report, the devices, the camera point and the effects run on the
 //! UI and graphics threads (only a live game reaches them: the tour).

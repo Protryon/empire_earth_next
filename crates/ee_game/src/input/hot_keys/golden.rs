@@ -4,7 +4,7 @@
 //! and the group buttons), the keyboard's Shift, the map under the view's centre, the camera, the mini map, the
 //! alarm sound (loaded for the second half) and the communications: one session of 2,000 cases, each perturbing the
 //! units (printed), then firing one event drawn from the creators' arguments and a few more (`golden_hot_keys.txt`).
-//! The replay builds the host's unit records from the printed units the way `ee_screenscpp_hot_key_units` does and
+//! The replay builds the host's unit records from the printed units the way `hud_views::hot_key_units` does and
 //! prints what the driver's fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate
 //! prints the same file, and the same on seeds 2-4 at 25,000 cases.
 

@@ -209,7 +209,7 @@ impl UnitClassTable {
         }
     }
 
-    /// Registers a class (previously allocated via [`alloc_pending`]) into slot `id`, or
+    /// Registers a class (previously allocated via [`Self::alloc_pending`]) into slot `id`, or
     /// releases slot `id` when there is no handle.
     pub fn set_slot(&mut self, id: ClassId, handle: Option<UnitClassHandle>) {
         let idx = id.index();

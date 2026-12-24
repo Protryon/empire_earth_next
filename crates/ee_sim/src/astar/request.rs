@@ -1,8 +1,7 @@
-//! The path requests (`EEAutoPathRequest`, a C++ class of EEPathManager.cpp until the paths lane's round 2): a
-//! player's graph path request between two tiles with its walker flags, its found path (the sub sectors' tiles),
-//! its summed length and whether it is done. A request is a Rust record behind the `EEAutoPathRequest*` handle the
-//! C++ keeps (an opaque type: ee/EEAutoPathRequest.h), reference counted as the `UReferenceCounter` was (one
-//! reference at creation, freed at the last `Dereference`).
+//! The path requests (`EEAutoPathRequest`, a C++ class of EEPathManager.cpp until the paths lane's round 2): a player's
+//! graph path request between two tiles with its walker flags, its found path (the sub sectors' tiles), its summed
+//! length and whether it is done. A request is reference counted as the `UReferenceCounter` was (one reference at
+//! creation, freed at the last `Dereference`).
 //!
 //! Also the owners waiting for a loaded request (`EEAwaitAutoPathRequest`: the saved game's graph searches give
 //! their requests back at the loaded game's first tick) and the request's saved record (`EESaveAutoPathRequest`,

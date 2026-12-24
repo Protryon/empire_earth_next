@@ -1,9 +1,8 @@
-//! The goals' world searches (RUST_PLAN R5b.4, round 22): the helpers the build/repair and gather goals' C++ host
-//! kept after round 19 (EEUGRust.cpp), now Rust over finer host calls: the radius searches of the next job
-//! (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b) and the footprint tests
-//! (`IsBuildSiteTaken` 0x61f4f5, `IsFootprintClear` 0x61f5fc, `IsSiteFreeOfUnits` 0x61f85e), and the gathering
-//! (`BeginGathering` 0x622ae2, `Work` 0x62410b, `SearchNavalResource`'s world part 0x624250). A unit's fields come
-//! from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
+//! The goals' world searches (RUST_PLAN R5b.4, round 22): the build/repair and gather goals' helpers over the host's
+//! calls: the radius searches of the next job (`EEHelpBuildNearby` 0x61eb31, `BuildFarms`' search 0x62333b) and the
+//! footprint tests (`IsBuildSiteTaken` 0x61f4f5, `IsFootprintClear` 0x61f5fc, `IsSiteFreeOfUnits` 0x61f85e), and the
+//! gathering (`BeginGathering` 0x622ae2, `Work` 0x62410b, `SearchNavalResource`'s world part 0x624250). A unit's fields
+//! come from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
 //! gathering's effects and the goal calls are host operations.
 
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
@@ -321,7 +320,15 @@ mod tests {
         }
         w.radius_units.insert(0, UnitHandle::fixture(0x2000)); // the target itself is passed over
         help_build_nearby(&mut w, U, UnitHandle::fixture(0x2000), sim_world);
-        assert_eq!(w.log, vec!["radius [7.0, 9.0] 4", "build 50 3005", "set goal 1000 b005 0 0", "start 1000 8017"]);
+        assert_eq!(
+            w.log,
+            vec![
+                "radius [7.0, 9.0] 4",
+                "build 50 3005",
+                "set goal 1000 b005 0 0",
+                "start 1000 kActionMoveToRepairSite"
+            ]
+        );
         // nothing fits: no goal
         let mut w2 = World::default();
         unit(&mut w2, U, P, 1, 10);

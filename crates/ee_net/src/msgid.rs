@@ -1,9 +1,8 @@
-//! The LLE's named integer constants, as plain (unscoped) C enums for its C++ headers; each comment gives the
-//! evidence for its name, "(provisional name)" marks an inferred one.
+//! The LLE's named integer constants; each comment gives the evidence for its name, "(provisional name)" marks an
+//! inferred one.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// NEMClientConnectionRequestResponse::mError: the server's answer to a connection request (EEServer::ProcessConnectionRequest / BootPlayer / RefuseClient send it; EEClient::HandleMessage case 0x23 reacts).
-/// cbindgen:enum-class=false
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NEConnectionResult {
@@ -30,7 +29,6 @@ pub enum NEConnectionResult {
 }
 
 /// Engine network message type ids (NEMessage::mType): NEMessage::BuildNEMessage case -> new NEM<Name>; each NEM ctor passes its id.
-/// cbindgen:enum-class=false
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NEMessageID {
@@ -89,7 +87,6 @@ pub enum NEMessageID {
 }
 
 /// Special send-to slot ids (NEMessage originating / for-specific slot, RTSPlayer::mSlot, NEMessageManager slots).
-/// cbindgen:enum-class=false
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NESlot {

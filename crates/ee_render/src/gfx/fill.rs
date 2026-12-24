@@ -1,8 +1,8 @@
 //! The render fill over the world's views (`EERenderObject.cpp`'s `FillObjectFields` and `FillUnitFields`, the object
 //! plan's Lane R): every read and field write of a filled entry, in the C++'s order, through `ee_sim::world`'s views;
 //! what is not a view (the terrain mesh, the graphic objects, the physical model, virtual class members, the render
-//! lists' vectors and names) through [`FillHost`]. The C++ keeps the calls into other objects (the media, the ambient
-//! counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
+//! lists' vectors and names) through [`FillHost`]. The caller makes the calls into other objects (the media, the
+//! ambient counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -29,7 +29,7 @@ const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBI
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 
-/// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
+/// `EERenderShadow`, field for field.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
@@ -49,8 +49,7 @@ pub struct EeGfxFillObject {
     pub gap: [u8; 3],
 }
 
-/// `EERenderUnit`'s head (ee/EERenderLists.h): every member but the vectors and the name, which follow it (the C++
-/// static_asserts every offset).
+/// `EERenderUnit`'s head: every member but the vectors and the name, which follow it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillUnit {
     pub transformation: GeTransformation,
@@ -126,7 +125,7 @@ pub struct EeGfxFillUnitResult {
     pub circle: bool,
 }
 
-/// What the fill asks of the C++ that is not a view.
+/// What the fill asks of the game that is not a view.
 pub trait FillHost {
     /// `theMap->mTerrainMesh.GetMeshZ(x, y)`
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
@@ -265,7 +264,7 @@ pub fn fill_object_fields<H: FillHost>(
 fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut ListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
-    if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
+    if cargo > 0 && (owner.key() == current.key() || owner.enemy(current.id() as usize) == 0) {
         out.health_bars.resize(cargo + 1, 0.0);
         for j in 0..cargo {
             let c = complex.cargo_in(world, j).expect("a cargo unit");
@@ -523,7 +522,7 @@ pub fn unit_drawn_facts(
         unit_count,
         object_count,
         tile_size: tile_size(class),
-        mine: owner.handle() == current.handle(),
+        mine: owner.key() == current.key(),
         // EEUnit::Fn27C0B4: the original's ICF-folded `return false`
         marker_shown: false,
         path_marker: class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT,

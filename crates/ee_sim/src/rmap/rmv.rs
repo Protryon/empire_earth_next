@@ -2,11 +2,9 @@
 //! (`#define`, `#if`/`#elif`/`#else`/`#endif`, `#include`), the keyword tables, the value parser (`OneOf`,
 //! `Between`, the `#if` conditions) and `SetRandomMapValues`' defaults and rescaling.
 //!
-//! The reader writes the map's scalar settings in place (`EeRmapScriptScalars`, the twin of `EERandomMap`'s block from
-//! `map_size` to `mIsSpaceMap`) and its kind spacing, and returns the lists a script builds (features, walls,
-//! terrains, forests, herds...) for the C++ host (`Default.cpp`) to store in the map. The host reads the script files
-//! (`FSFileSpec` + `PlatFOpen` in text mode, `fread`) and draws the map's random numbers, so the draws are the
-//! C++'s `URandomIntegers`/`URandom` in the original's order.
+//! The reader writes the map's scalar settings in place (`EeRmapScriptScalars`) and its kind spacing, and returns the
+//! lists a script builds (features, walls, terrains, forests, herds...) for the host to store in the map. The host
+//! reads the script files (`FSFileSpec`) and draws the map's random numbers, so the draws are in the original's order.
 //!
 //! Semantics kept from the C++ (simulation input: RUST_PLAN 2.1):
 //! - lines are what `fgets` with a 0x200 buffer returned: at most 511 bytes, up to and including a newline, cut at a

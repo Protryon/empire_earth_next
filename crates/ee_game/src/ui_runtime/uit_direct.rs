@@ -172,7 +172,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &e
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             let class = world.class(stats.class_id()?)?;
             class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
         },
@@ -186,7 +186,7 @@ pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim:
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?)?;
             stats.fields.armor.get(usize::try_from(index).ok()?).copied()
         },
         sim_world,
@@ -468,7 +468,7 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.calamity.is_some()
 }
-/// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
+/// `EEDamageFactor(a, b)`: the damage table's checked read.
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
         let world = &*sim_world;

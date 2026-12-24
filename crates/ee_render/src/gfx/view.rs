@@ -1,8 +1,8 @@
-//! The frame capture's view tests: the effects' bounding-sphere frustum test (`EEEffect2D::Queue`,
-//! `EEEffect3D::Queue`: the sphere's six extreme points through the view's normalisation, each against one side of
-//! the screen or depth range) and `GetUnitOpacity`'s near-plane fade of a land building (`EERenderObject.cpp`: its
-//! bounding sphere's near side within half a world unit of the front clipping plane fades it out). The C++ keeps the
-//! effects' tile and visibility tests, the units' see-through modes and their models' centres.
+//! The frame capture's view tests: the effects' bounding-sphere frustum test (`EEEffect2D::Queue`, `EEEffect3D::Queue`:
+//! the sphere's six extreme points through the view's normalisation, each against one side of the screen or depth
+//! range) and `GetUnitOpacity`'s near-plane fade of a land building (`EERenderObject.cpp`: its bounding sphere's near
+//! side within half a world unit of the front clipping plane fades it out). The effects' tile and visibility tests, the
+//! units' see-through modes and their models' centres are the caller's.
 //!
 //! This is the renderer's, not the simulation's.
 

@@ -53,7 +53,7 @@ struct Fake {
 
 const PLAYER: PlayerHandle = PlayerHandle::fixture(0x1000);
 const CLASS: UnitClassHandle = UnitClassHandle::fixture(0x2000);
-const UPGRADE: Option<crate::ids::StatsHandle> = crate::ids::StatsHandle::from_raw(0x3000);
+const UPGRADE: Option<crate::ids::StatsHandle> = Some(crate::ids::StatsHandle::fixture(0x3000));
 
 impl Fake {
     fn new() -> Fake {
@@ -586,7 +586,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let target = plan(&mut world, None).unwrap();
     assert_eq!(target.player, world.player_key(slot));
     assert_eq!(target.queued, Some((Some(class_handle), 203)));
-    let published = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64());
+    let published = Some(world.register_unplaced_player(Box::new(Player::new())));
     assert_eq!(plan(&mut world, Some(published)).unwrap().player, published);
     assert_eq!(plan(&mut world, Some(None)).unwrap().player, None);
     let _old = world.set_player(slot, Box::new(Player::new()));
@@ -628,7 +628,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
     player.objects.technologies = Some(tree);
     world.set_player(slot, player);
-    let handle = world.player_handle(slot);
+    let handle = world.player_key(slot);
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = 42;
     let class_id = crate::ids::ClassId::new(2);
@@ -639,9 +639,9 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: 0, unit: Some(unit), set: 0 };
     world.tech_mut().data_mut(data).unwrap().fields.kind = 2;
-    assert_eq!(source().read(&world, PlayerHandle::from_u64(handle)), None);
+    assert_eq!(source().read(&world, handle), None);
     world.tech_mut().data_mut(data).unwrap().fields.kind = 3;
-    assert_eq!(source().read(&world, PlayerHandle::from_u64(handle)), Some((42, false)));
+    assert_eq!(source().read(&world, handle), Some((42, false)));
 }
 
 #[test]
@@ -681,7 +681,7 @@ fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
     let sim_world = &mut crate::World::new();
     use crate::scenario::world_views::{read_world, write_world};
     let f = crate::world::view_tests::fixture(sim_world);
-    let player = PlayerHandle::from_raw(f.player_addr).unwrap();
+    let player = f.player_key;
     let mut snapshot = RosterWalk::Snapshot { player: Some(player), handles: None };
     let mut linked = RosterWalk::Linked { player, previous: None };
     read_world(|world| {
@@ -737,7 +737,7 @@ fn model_progress_comes_from_the_same_class_and_a_live_upgrade() {
     world.units_mut().get_mut(key).unwrap().physical_model.frame = 36;
     assert_eq!((first.unit, first.state, first.frame), (Some(unit), 4, 35));
     assert_eq!(world.model_progress(unit, class, upgrade).unwrap().frame, 36);
-    world.remove_upgrade(upgrade.raw_u64());
+    world.remove_upgrade(upgrade);
     assert!(world.model_progress(unit, class, upgrade).is_none());
 }
 
@@ -1142,8 +1142,8 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![171], ..Default::default() }));
     let media = target().read(&world, Some(handle)).unwrap();
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![191], ..Default::default() }));
-    assert_eq!(media.model, GraphicObjectHandle::from_raw(171));
-    assert_eq!(target().read(&world, Some(handle)).unwrap().model, GraphicObjectHandle::from_raw(191));
+    assert_eq!(media.model, Some(GraphicObjectHandle::fixture(171)));
+    assert_eq!(target().read(&world, Some(handle)).unwrap().model, Some(GraphicObjectHandle::fixture(191)));
     assert_eq!(media.target.class.handle, class_handle);
     assert_eq!(Some(media.upgrade), Some(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
@@ -1213,11 +1213,11 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     store.data_mut(data).unwrap().fields.unit_class = 1;
     let fields = store.fields_mut(node);
     fields.data = Some(data);
-    fields.button = ButtonHandle::from_raw(10);
+    fields.button = Some(ButtonHandle::fixture(10));
 
     let target = world.set_button(node, player, 1).expect("the class it makes");
     assert_eq!(target.active, Some(present));
-    assert_eq!(world.tech().fields(node).button, ButtonHandle::from_raw(20));
+    assert_eq!(world.tech().fields(node).button, Some(ButtonHandle::fixture(20)));
 }
 
 struct NoButton;

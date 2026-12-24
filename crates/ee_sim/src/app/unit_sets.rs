@@ -1,8 +1,7 @@
-//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was
-//! EEUnitSet.cpp and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and
-//! may name an included and an excluded set; `Contains` is the test the effects, the calamities, the civilization
-//! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
-//! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
+//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was EEUnitSet.cpp
+//! and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and may name an
+//! included and an excluded set; `Contains` is the test the effects, the calamities, the civilization builder, the tech
+//! tree and the scenario editor ask.
 
 use crate::ids::UnitSetHandle;
 use crate::world::unit_class::UnitClassTable;
@@ -559,7 +558,7 @@ mod tests {
         let s = crate::world::game_hooks::with_world(|w| {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
-            assert_eq!(s, UnitSetHandle::from_raw(1), "an id, not an address");
+            assert_eq!(s, Some(UnitSetHandle::fixture(1)), "an id, not an address");
             assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, None, 12));
             assert_eq!(unit_types_in(w, 0), [12, 14]);
             assert!(unit_types_in(w, 1).is_empty());

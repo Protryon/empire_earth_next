@@ -1,5 +1,5 @@
-//! The sends' members: the C++ casts kept (`(long)` 32 bits on Windows, `(unsigned char)`, `!= 0`), the ops that
-//! stay the C++'s.
+//! The sends' members: the original's casts kept (`(long)` 32 bits on Windows, `(unsigned char)`, `!= 0`), and the ops
+//! that are not here.
 
 use super::*;
 

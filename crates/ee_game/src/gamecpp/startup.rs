@@ -1,8 +1,7 @@
 //! The game's start-up and shutdown wiring (was Empire Earth.cpp): the engine's initialisations in order (the display,
 //! the graphics and their fonts, the sound, the network and its checksum, the database tables, the game objects, the
-//! threads), the screen changes (the video mode, the menus' screen, a new screen size), the game's end and the
-//! shutdown routines. Each C++ call or member is a case of Empire Earth.cpp's `EEStartupOp`;
-//! the C++ functions forward here.
+//! threads), the screen changes (the video mode, the menus' screen, a new screen size), the game's end and the shutdown
+//! routines.
 //!
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
 

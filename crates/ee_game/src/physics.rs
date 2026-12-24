@@ -215,7 +215,6 @@ pub(crate) fn new_physics(
     worker
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(super) fn blink_game_options() {
@@ -318,8 +317,7 @@ fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMess
 
 use crate::gamecpp::records::world_handle;
 
-// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs over
-// the world layout: no C++ call; were the host's one-statement cases)
+// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
 
 /// The physics thread holds the world for each entry. Only the published
 /// layout is stable across callbacks. Resolve player slots anew on each use.
@@ -389,7 +387,7 @@ fn ne_get(m: &NetMessage, index: u32, size: usize) -> u64 {
     crate::lle::netrecord::integer(m, index, size)
 }
 
-/// A C string the C++ reads for the call.
+/// A C string for the call.
 fn cstr(text: &str) -> Vec<u8> {
     let mut bytes = text.as_bytes().to_vec();
     bytes.push(0);

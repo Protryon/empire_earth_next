@@ -1,9 +1,9 @@
 //! The volcano's mesh (`EEE3DVolcano::BuildModel`, `src/Empire Earth/Graphics Thread/EEE3DVolcano.cpp`): each tile of
 //! its area split 3 x 3 on the terrain's heights, coloured by the terrain's colours and light and blended into the
 //! volcano image's colours near the centre, faded out towards the edges; the cone's heights from the image's alpha,
-//! blended into the terrain away from the middle. The C++ keeps the image's surface (its creation, load and lock),
+//! blended into the terrain away from the middle. The caller keeps the image's surface (its creation, load and lock),
 //! the model (its creation, material, normals, bounds and texture), the placement and the bounding radius; it hands
-//! Rust the locked pixels and the terrain's questions, and stores the mesh.
+//! over the locked pixels and the terrain's questions, and stores the mesh.
 //!
 //! This is the renderer's except for the centre's z: the original leaves `center` at the last vertex's height, and
 //! `center` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its

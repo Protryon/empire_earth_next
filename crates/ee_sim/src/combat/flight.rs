@@ -1,9 +1,9 @@
-//! The physics models' steps of projectiles and missiles (R5b.2, fourth round): `EEPMProjectile::Step0` (the
-//! launched shot placed on its arc, `arc` in lib.rs giving the move and the pitch), `EEPMProjectile::Step2` (a tick
-//! along the heading, the nose pulled down by gravity), `EEPMMissile::Accelerate` and `EEPMMissile::Home` (the turn
-//! toward the drop target by at most the turn rate, the speed by how far off target it points). Pure: the C++ keeps
-//! the objects, gathers the inputs (the ground point, the drop target) and sets the unit's location and tile from
-//! the result (`EEUpdateUnitTile`).
+//! The physics models' steps of projectiles and missiles (R5b.2, fourth round): `EEPMProjectile::Step0` (the launched
+//! shot placed on its arc, `arc` in lib.rs giving the move and the pitch), `EEPMProjectile::Step2` (a tick along the
+//! heading, the nose pulled down by gravity), `EEPMMissile::Accelerate` and `EEPMMissile::Home` (the turn toward the
+//! drop target by at most the turn rate, the speed by how far off target it points). Pure: the caller keeps the
+//! objects, gathers the inputs (the ground point, the drop target) and sets the unit's location and tile from the
+//! result (`EEUpdateUnitTile`).
 
 use crate::combat::geometry::matrix;
 use ee_base::math::transform::RotationOrder;
@@ -193,7 +193,7 @@ pub fn missile_home(i: &EeCombatFlightIn) -> EeCombatFlightOut {
     EeCombatFlightOut { moved: 1, speed, matrix: rows(&new) }
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 #[cfg(test)]
 mod tests {

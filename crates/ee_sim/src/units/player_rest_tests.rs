@@ -651,7 +651,6 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
     let mut first = Unit::new(true);
     first.complex.next_part = Some(child);
     let (_, root) = units.insert(Box::new(first), false);
-    let [root, part] = [root, part].map(|unit| unit);
     set_cloakable_chain(&mut units, root, true);
     set_cloaked_chain(&mut units, root, true);
     let child = &units.get_by_handle(part).unwrap().complex;

@@ -222,7 +222,7 @@ impl EeCpLists {
     }
 }
 
-// ---- the forwarders (the C++ members' PLCE scopes: the scope's words only when it records)
+// ---- the captured calls (the members' PLCE scopes: the scope's words only when it records)
 
 struct Scope(u64);
 

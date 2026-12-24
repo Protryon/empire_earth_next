@@ -1,7 +1,6 @@
-//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit`
-//! and `AddKey`): ee_game app camera_ffi.rs's callback answered in Rust, each C++ call or member a one-statement
-//! case of EECameraControl.cpp's `EECore10OpD7`. The context is the
-//! camera; a unit is resolved from its id each call (NULL for none or one that no longer resolves).
+//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit` and
+//! `AddKey`): the answers to ee_game app camera.rs's questions. The context is the camera; a unit is resolved from its
+//! id each call (`None` for none or one that no longer resolves).
 //!
 //! The camera runs on the UI thread and the physics thread's update (the tour draws it; the app capture profile
 //! compares CAMU).
