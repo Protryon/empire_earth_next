@@ -1319,7 +1319,7 @@ pub(super) mod tests {
         let machine = (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| row.new_graph(1, 6, sim_world));
         let (id, unit) =
-            row.session().update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+            row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         let args = GraphStart {
             target: GraphTarget { unit: Some(unit), request: None },
             modifier: Some(GraphPlanner::wall(3, 4)),
@@ -1402,7 +1402,7 @@ pub(super) mod tests {
                     host.session(),
                     h,
                     |world, search| {
-                        let (_, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+                        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
                         search.goal.unit = Some(unit); // Transfer the only reference to the search.
                         search.m.steps = 12;
                     },
@@ -1516,7 +1516,7 @@ pub(super) mod tests {
             })
             .unwrap();
         let (id, unit) =
-            row.session().update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+            row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| row.release_graph(h, sim_world));
         let input = GraphLoad { modifier: None, unit: Some(unit), saved: &saved, storage: &bytes };
@@ -1593,7 +1593,7 @@ pub(super) mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         unit.complex.mGoalState = Some(original);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit: Some(handle),
             goals: vec![Some(original)],

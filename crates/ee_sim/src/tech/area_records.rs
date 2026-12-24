@@ -1236,7 +1236,7 @@ mod tests {
             u.complex.mIsBuilt = false;
             u.physical_model.location.m[0][3] = 5.;
             u.physical_model.location.m[1][3] = 6.;
-            world.units_mut().insert_unit(u, false)
+            world.units_mut().insert(u, false)
         };
         let covers = |w: &crate::World, x| {
             w.area_effects
@@ -1272,7 +1272,7 @@ mod tests {
         let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
             owner.complex.mAreaEffects.items.push(a);
-            world.units_mut().insert_unit(owner, false)
+            world.units_mut().insert(owner, false)
         };
         let owner = Some(unit);
         world.area_effects.effects.update(a, |r| r.fields.mUnit = owner);
@@ -1297,7 +1297,7 @@ mod tests {
     fn spawn_cloak_preserves_first_match_even_without_a_valid_owner() {
         use ee_base::math::types::Ge2DPoint;
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let records = &world.shared.areas;
         let template = Some(records.template_from_parts(
             EeAreaEffectTemplateFields {
@@ -1363,7 +1363,7 @@ mod tests {
         for queued in [false, true] {
             let mut world = crate::World::new();
             let records = world.shared.areas.clone();
-            let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let items = [(); 2].map(|_| {
                 world.units_mut().add_holder(key).unwrap();
                 let template = records.template_from_parts(
@@ -1467,7 +1467,7 @@ mod tests {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: Default::default(),
         });
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let count = world.units().holders(key).unwrap();
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(player);
         assert_eq!(
@@ -1498,7 +1498,7 @@ mod tests {
         let (id, unit) = session.update(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert_unit(u, false)
+            w.units_mut().insert(u, false)
         });
         let make = |kind| {
             session.update(|w| {
@@ -1552,7 +1552,7 @@ mod tests {
     #[test]
     fn winner_is_retained_before_the_first_destructor_and_the_old_list_remains_visible() {
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
 
         let winner = world.area_effects.fixture_healing(6);
         let loser = world.area_effects.fixture_healing(1);
@@ -1587,7 +1587,7 @@ mod tests {
     #[test]
     fn shared_duplicate_lists_clear_without_a_callback_but_queued_output_delays_release() {
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
 
         let effect = world.area_effects.fixture_healing(6);
         for _ in 0..2 {
@@ -1740,7 +1740,7 @@ mod tests {
         stats.fields.mAreaEffectScale = 1.5;
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mStats = Some(world.register_upgrade(stats));
-        let (_, handle) = world.units_mut().insert_unit(unit, false);
+        let (_, handle) = world.units_mut().insert(unit, false);
 
         let template = EeAreaEffectTemplateFields { mRadius: 4., ..Default::default() };
         let mut source = ModifierOwner { world: &world, owner: None };
@@ -1783,7 +1783,7 @@ mod tests {
                 u.rts.mUnitID = unit_id;
                 u.unit.mHitPoints = hp;
                 u.unit.mUnitClass = Some(cid);
-                let (uid, handle) = w.units_mut().insert_unit(u, false);
+                let (uid, handle) = w.units_mut().insert(u, false);
                 let owner_handle = Some(handle);
 
                 let mut mk = |level| {

@@ -326,7 +326,7 @@ mod tests {
             assert!(input.prepare(&w).is_none());
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = id;
-            let (_, unit) = w.units_mut().insert_unit(unit, false);
+            let (_, unit) = w.units_mut().insert(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
             bucket.first = Some(unit);
             bucket.count = 1;
@@ -355,7 +355,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
-            bucket.first = crate::ids::UnitHandle::from_u64(handle);
+            bucket.first = Some(handle);
             bucket.count = 1;
             id
         });
@@ -402,7 +402,7 @@ mod tests {
         let mut world = World::new();
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
-        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut pass =
             Selection { player: world.player_key(player), unit: Some(unit), passes: 2, ..Default::default() };

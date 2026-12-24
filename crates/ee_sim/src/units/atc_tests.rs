@@ -788,7 +788,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
-    let (key, unit) = world.units_mut().insert_unit(plane, true);
+    let (key, unit) = world.units_mut().insert(plane, true);
     world.unit_ids.register(42, unit);
     let mut order = ClearOrder { id: 42, queue: None };
     assert!(matches!(order.advance(&mut world), Continue(false)));
@@ -834,7 +834,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     plane.rts.mPlayer = Some(id);
     plane.unit.mUnitClass = Some(slot);
     plane.complex.mCollisionResolutionCount = 5.;
-    let (key, unit) = world.units_mut().insert_unit(plane, true);
+    let (key, unit) = world.units_mut().insert(plane, true);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| lose_unit(&owner, unit, sim_world));
     let world = owner.0.into_inner().unwrap();

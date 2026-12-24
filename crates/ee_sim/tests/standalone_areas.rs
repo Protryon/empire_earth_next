@@ -52,7 +52,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (_, handle) = w.units_mut().insert(u, false);
-        map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+        map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
         handle
     };
     let boundary = add(5.5, 3.);
@@ -62,7 +62,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     let center = [3., 3., 10.];
     assert!(units_near_in(&w, center, 2.5).is_empty());
     w.set_standalone_rate(2, 1.);
-    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary].map(|unit| UnitHandle::from_u64(unit).unwrap()));
+    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary].map(|unit| unit));
 }
 
 fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
@@ -114,9 +114,9 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     p.rts.mPlayerID = 2;
     p.lists = Some(Box::default());
     p.rts.mUnitCount = 1;
-    p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    p.objects.mFirstUnit = Some(handle);
     p.objects.mLastUnit = p.objects.mFirstUnit;
-    p.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    p.buckets[7].first = Some(handle);
     p.buckets[7].count = 1;
     world.set_player(player, p);
     world.initialize_player_groups(player);
@@ -125,7 +125,6 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
         store.shared().graphic_effects.replace(vec![None, Some(row)]);
     }
     let areas = &store.shared().areas;
-    let handle = UnitHandle::from_u64(handle).unwrap();
     let effects =
         [EEAreaEffectKind::kAreaEffectMoraleFromBuildings, EEAreaEffectKind::kAreaEffectHealing].map(|kind| {
             let graphic = i32::from(kind == EEAreaEffectKind::kAreaEffectHealing);
@@ -180,7 +179,7 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
         for &effect in world.active_area_effects.items() {
-            assert_eq!(world.area_effects.fields(effect).mUnit.unwrap().raw_u64(), handle);
+            assert_eq!(world.area_effects.fields(effect).mUnit.unwrap(), handle);
         }
     });
 }
@@ -309,13 +308,13 @@ impl Match {
             let player = world.player_mut(slot).unwrap();
             player.rts.mUnitCount = 2;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
-            player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-            player.buckets[8].first = ee_sim::ids::UnitHandle::from_u64(handle);
+            player.objects.mLastUnit = Some(handle);
+            player.buckets[8].first = Some(handle);
             player.buckets[8].count = 1;
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 1;
             map.init_unit_regions(1, 1);
-            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+            map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
             world.install_map(map);
             let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
             world.set_standalone_rate(2, 1.);

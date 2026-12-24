@@ -600,10 +600,7 @@ mod tests {
             let u = world.units_mut().get_mut(worker).unwrap();
             u.unit.mResourceType = kind;
             u.unit.mResourceAmount = amount;
-            assert_eq!(
-                prepare_load(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(resource)),
-                RESOURCE_WOOD
-            );
+            assert_eq!(prepare_load(&mut world, Some(unit), Some(resource)), RESOURCE_WOOD);
             assert_eq!(world.units().get(worker).unwrap().unit.mResourceAmount, expected);
         }
     }

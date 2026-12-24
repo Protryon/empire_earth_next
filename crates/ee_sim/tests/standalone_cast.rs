@@ -99,7 +99,7 @@ impl Session {
             unit.unit.mResourceAmount = 73;
             unit.complex.mCurrentResearch = 100000;
             unit.complex.mProductionTime = 123;
-            let (key, handle) = world.units_mut().insert_unit(unit, false);
+            let (key, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -358,7 +358,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         unit.rts.mPlayer = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         bucket.count = 1;
         key
     });

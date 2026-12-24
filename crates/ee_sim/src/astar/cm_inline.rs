@@ -810,7 +810,7 @@ mod tests {
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 u.unit.mUnitClass = Some(cid);
-                w.units_mut().insert_unit(u, true).1
+                w.units_mut().insert(u, true).1
             });
             (cell, unit)
         };

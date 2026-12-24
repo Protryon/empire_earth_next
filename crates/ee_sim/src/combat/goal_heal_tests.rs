@@ -151,11 +151,11 @@ fn world() -> World {
             unit.rts.mUnitID = if id == 0x41 { 0x0200_0041 } else { 0x0200_0042 };
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = (id == 0x41).then_some(key);
-            world.unit_ids.register(id, crate::ids::UnitHandle::from_u64(handle));
+            world.unit_ids.register(id, Some(handle));
             handle
         })
     }))
-    .map(crate::ids::UnitHandle::from_u64);
+    .map(Some);
     let [first, second] = w.actors;
     w.place(first, [3.5, -1.25, 2.0]);
     w.place(second, [7.0, 8.0, 0.0]);
