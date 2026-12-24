@@ -252,3 +252,24 @@ fn load_and_save_ignore_the_base() {
     let mut short = WordFile { items: f.items[..5].to_vec(), at: 0 };
     assert_eq!(volcano_file(true, of!(back, Volcano), &mut short, &mut h), Err(Error::EndOfFile));
 }
+
+#[test]
+fn an_area_of_another_size_is_not_loaded() {
+    let mut r = made();
+    let (mut f, mut h) = (WordFile::default(), Host::default());
+    assert_eq!(volcano_file(false, of!(r, Volcano), &mut f, &mut h), Ok(()));
+    // the left, top, right and bottom edges
+    for (edge, value) in
+        [(2, 5000.0), (2, 1e9), (0, -5000.0), (0, 14.0), (1, 5000.0), (3, f32::NAN), (2, f32::INFINITY)]
+    {
+        let mut broken = WordFile { items: f.items.clone(), at: 0 };
+        broken.items[edge] = value.to_bits();
+        let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+        assert_eq!(volcano_file(true, of!(back, Volcano), &mut broken, &mut h), Err(Error::Failed), "{edge} {value}");
+    }
+    // every edge is as far
+    let mut far = WordFile { items: f.items.clone(), at: 0 };
+    far.items[..4].fill(3e9_f32.to_bits());
+    let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+    assert_eq!(volcano_file(true, of!(back, Volcano), &mut far, &mut h), Err(Error::Failed));
+}
