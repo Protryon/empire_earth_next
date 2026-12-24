@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use ee_base::math::um::floor;
 
@@ -55,8 +56,6 @@ impl std::ops::IndexMut<GatePart> for GatePieces {
     }
 }
 
-const ACTION_IDLE: u32 = 5000;
-const ACTION_CLOSED: u32 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
 #[cfg(test)]
 const ARRIVED_SPEED: f32 = 0.05;
@@ -155,7 +154,7 @@ pub trait GateHost {
     fn wall_replacement(&mut self, unit: Option<UnitHandle>, plan: GatePlan, sim_world: &crate::World) -> (f32, u32);
     fn rotate(&mut self, piece: Option<UnitHandle>, direction: i32, part: GatePart, sim_world: &mut crate::World);
     fn link_parts(&mut self, a: Option<UnitHandle>, b: Option<UnitHandle>, sim_world: &mut crate::World);
-    fn start(&mut self, piece: Option<UnitHandle>, action: u32, sim_world: &mut crate::World);
+    fn start(&mut self, piece: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn replacement(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (Option<UnitClassHandle>, i32);
     #[cfg(test)]
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
@@ -247,8 +246,8 @@ fn build_gate<H: GateConstruction + ?Sized>(
     link(h, &gate, sim_world);
     for part in GatePart::CHAIN {
         let action = match part {
-            GatePart::FirstPost | GatePart::SecondPost => ACTION_IDLE,
-            GatePart::FirstDoor | GatePart::Head | GatePart::SecondDoor => ACTION_CLOSED,
+            GatePart::FirstPost | GatePart::SecondPost => EEUnitActionID::kActionIdle,
+            GatePart::FirstDoor | GatePart::Head | GatePart::SecondDoor => EEUnitActionID::kActionClosed,
         };
         h.start(gate[part], action, sim_world);
     }
@@ -298,13 +297,13 @@ fn gate_replaced<H: GateHost + ?Sized>(
         pieces[part] = piece;
     }
     link(h, &pieces, sim_world);
-    let mut start = |h: &mut H, piece: Option<UnitHandle>, action: u32| {
+    let mut start = |h: &mut H, piece: Option<UnitHandle>, action: EEUnitActionID| {
         if piece.is_some() {
             h.start(piece, action, sim_world);
         }
     };
-    start(h, pieces[GatePart::SecondPost], ACTION_IDLE);
-    start(h, pieces[GatePart::FirstPost], ACTION_IDLE);
+    start(h, pieces[GatePart::SecondPost], EEUnitActionID::kActionIdle);
+    start(h, pieces[GatePart::FirstPost], EEUnitActionID::kActionIdle);
     for door in [pieces[GatePart::SecondDoor], pieces[GatePart::FirstDoor]] {
         if door.is_some() {
             h.start_door(door, pieces[GatePart::Head], sim_world);
@@ -653,7 +652,7 @@ pub mod game {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit, sim_world)
         }
         fn close_head(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
-            cu_body::start_action(&mut Game::for_owner(self.0), unit, i64::from(ACTION_CLOSED), sim_world);
+            cu_body::start_action(&mut Game::for_owner(self.0), unit, EEUnitActionID::kActionClosed, sim_world);
             uck_kinds::game::action_for_owner(self.0, class, unit, sim_world);
         }
         fn complete_space(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -746,10 +745,10 @@ pub mod game {
             );
             cu_misc::link_part(&mut Game::for_owner(self.0), piece, previous, sim_world);
         }
-        fn start(&mut self, piece: Option<UnitHandle>, action: u32, sim_world: &mut crate::World) {
+        fn start(&mut self, piece: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
             let complex =
                 rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::key, sim_world).flatten();
-            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
+            cu_body::start_action(&mut Game::for_owner(self.0), complex, action, sim_world);
         }
         fn replacement(
             &mut self,
@@ -798,12 +797,15 @@ pub mod game {
                 self.0,
                 |target| {
                     let world = target.world;
-                    let action = target.view().and_then(|u| u.complex_unit_in(world)).map_or(0, |c| c.command_type());
+                    let action = target
+                        .view()
+                        .and_then(|u| u.complex_unit_in(world))
+                        .map_or(EEUnitActionID::kActionInvalid, |c| c.command_type());
                     (rec::complex_of(world, piece), action)
                 },
                 sim_world,
             );
-            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
+            cu_body::start_action(&mut Game::for_owner(self.0), complex, action, sim_world);
         }
         fn tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [i32; 2] {
             self.inspect_unit(

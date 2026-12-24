@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
@@ -232,9 +233,9 @@ impl UaiHost for Mock {
         self.log.push((Step::NewBuildRepair, site.raw_u64(), 0, 0));
         GoalId::tagged(self.answers.get(&(Step::NewBuildRepair, site.raw_u64())).copied().unwrap_or(0) as u64).unwrap()
     }
-    fn start_action(&mut self, unit: UnitHandle, action: i32, _sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, _sim_world: &mut crate::World) {
         assert_eq!(unit, U);
-        self.log.push((Step::StartAction, 0, i64::from(action), 0));
+        self.log.push((Step::StartAction, 0, action as i64, 0));
     }
     fn select_to_release(
         &mut self,
@@ -420,7 +421,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.player_id = 3;
-    cp.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    cp.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     cp.computer_mut().unwrap().fields.max_attack_response_range = 27.5;
     world.set_player(id, cp);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
@@ -428,7 +429,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
     pending.rts.player_id = 3;
-    pending.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    pending.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     world.set_player(id, pending);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer);

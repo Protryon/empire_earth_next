@@ -80,7 +80,7 @@ pub(super) fn apply(
                 let mut message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 crate::lle::nemsg::set_originating_slot(&mut message, slot);
-                super::net::global().local_input(message, 0xff).ok();
+                super::net::global().local_input(message, None).ok();
             }
             CheatOutput::EndGame { victory } => {
                 owner.physics().end_game(victory, sim_world);

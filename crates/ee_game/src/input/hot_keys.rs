@@ -116,7 +116,7 @@ pub struct EeScreensHotKeyUnit {
     pub selected: bool,
     pub unit_type: i32,
     pub category: EEUnitCategory,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub max_velocity: f32,
     pub c_commandable: bool,
     /// The complex unit's tile x is not -10000.
@@ -199,8 +199,8 @@ fn select_units<H: HotKeyHost + ?Sized>(
         let entry = (i, u.complex_id, u.selected);
         let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen
             || u.category == EEUnitCategory::kUnitCategoryNavalCitizen;
-        let idle = u.command == EEUnitActionID::kActionIdle as u32;
-        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition as u32) {
+        let idle = u.command == EEUnitActionID::kActionIdle;
+        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition) {
             units.push(entry);
         }
         if idle_military && !citizen && idle && u.max_velocity > 0.0 {

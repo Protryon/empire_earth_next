@@ -1,6 +1,6 @@
-//! Replays the original filter's trace (`tests/error/es_filter_golden.cpp`, format in its header): each sequence's
-//! `Filter.txt` text is loaded (when the startup path is set: the original reads nothing without it) and every
-//! message's verdict must be the golden's. `golden_filter.txt` holds the first 60 sequences;
+//! Replays the original filter's trace (`tests/error/es_filter_golden.cpp`, deleted; format in its header): each
+//! sequence's `Filter.txt` text is loaded (when the startup path is set: the original reads nothing without it) and
+//! every message's verdict must be the golden's. `golden_filter.txt` holds the first 60 sequences;
 //! `EE_ERROR_GOLDEN=<file>` replays a longer run.
 
 use super::Filters;

@@ -58,7 +58,7 @@ const FULL_ARC: f32 = 6.2831855;
 // the C++'s literal 3.1415927f: the same f32
 const PI: f32 = std::f32::consts::PI;
 
-/// The world's reads of the bodies here (`EeCombatQueryHost` over the C++, a mock in the tests).
+/// The world's reads of the bodies here (a mock in the tests).
 pub trait QueryHost: QueryReads {
     #[cfg(not(test))]
     fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld;
@@ -619,7 +619,7 @@ fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
     }
     let complex = complex_in(world, target, record.complex);
     let carrier = first_part_in(world, complex);
-    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed as u32)
+    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed)
 }
 
 /// A single goal read supplies both the current class range and the positions.

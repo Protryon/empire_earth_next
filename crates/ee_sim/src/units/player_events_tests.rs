@@ -238,11 +238,8 @@ fn drive(owner: &dyn GameWorld, mut batch: EventBatch, sim_world: &mut crate::Wo
     batch.accepted
 }
 
-fn addition(owner: u64, add: DeferredAdd) -> EventBatch {
-    EventBatch {
-        next: Some(Delivery::Player(PlayerHandle::from_u64(owner).unwrap(), Edit::Add(add))),
-        ..EventBatch::default()
-    }
+fn addition(owner: PlayerHandle, add: DeferredAdd) -> EventBatch {
+    EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() }
 }
 
 /// Emulate the game boundary. The ping can trigger another alert only after
@@ -271,21 +268,13 @@ impl GameWorld for AddingOwner {
             if let PlayerAlert::Ping { x: 40, y: 40 } = alert {
                 let owner: &dyn GameWorld = self;
                 let slot = crate::ids::PlayerId::new(1).unwrap();
-                let player = sim_world.player_handle(slot);
+                let player = sim_world.player_key(slot).unwrap();
                 for tile in [(80, 80), (120, 120)] {
                     drive(
                         owner,
                         addition(
                             player,
-                            DeferredAdd {
-                                local: None,
-                                tile,
-                                from: NONE,
-                                kind: 3,
-                                player: PlayerHandle::from_u64(player).unwrap(),
-                                text: -1,
-                                force: false,
-                            },
+                            DeferredAdd { local: None, tile, from: NONE, kind: 3, player, text: -1, force: false },
                         ),
                         sim_world,
                     )
@@ -318,10 +307,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     // Unpublished worlds have no current viewer, so the outer alert is marked
     // as the viewer's own. Its nested add still looks the viewer up.
     let local = |tile| {
-        addition(
-            p.raw_u64(),
-            DeferredAdd { local: Some(true), tile, from: NONE, kind: 3, player: p, text: -1, force: false },
-        )
+        addition(p, DeferredAdd { local: Some(true), tile, from: NONE, kind: 3, player: p, text: -1, force: false })
     };
     owner.update(|sim_world| drive(owner, local((1, 1)), sim_world)).unwrap();
     let tiles = || {
@@ -537,39 +523,31 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     map.set_grid_slot(4, 3, Some(index));
     world.install_map(map);
     let store = WorldStore::new(world);
-    let player = seats[0].raw_u64();
+    let player = seats[0];
     let counts = || {
         store.inspect(|w| {
             let tile = w.map().unwrap().tile(4, 3).unwrap();
             [1, 2, 3].map(|id| tile.visibility(id))
         })
     };
-    let attack = DeferredAdd {
-        local: None,
-        tile: (1, 1),
-        from: (4, 3),
-        kind: 1,
-        player: PlayerHandle::from_u64(player).unwrap(),
-        text: -1,
-        force: false,
-    };
+    let attack = DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player, text: -1, force: false };
     (&store as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| drive(&store, addition(player, attack), sim_world))
         .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     // Disabling sharing must hide the alert from the ally under the old
     // flag before restoring the owner's sight under the new one.
-    let refs = crate::units::player::refs_of(&store, PlayerHandle::from_u64(player)).unwrap();
+    let refs = crate::units::player::refs_of(&store, Some(player)).unwrap();
     store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, false, sim_world));
     assert_eq!(counts(), [2, 1, 0]);
     store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, true, sim_world));
     assert_eq!(counts(), [2, 2, 0]);
     (&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| drive(&store, EventBatch::tick(PlayerHandle::from_u64(player).unwrap(), 4999.), sim_world))
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 4999.), sim_world))
         .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     (&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| drive(&store, EventBatch::tick(PlayerHandle::from_u64(player).unwrap(), 2.), sim_world))
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 2.), sim_world))
         .unwrap();
     assert_eq!(counts(), [1, 1, 0]);
     assert!(store.update(crate::World::take_outputs).is_none());
@@ -614,7 +592,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
 
     let attack = || {
         addition(
-            ally.raw_u64(),
+            ally,
             DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player: ally, text: -1, force: false },
         )
     };

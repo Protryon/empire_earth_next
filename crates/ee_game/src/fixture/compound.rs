@@ -1,5 +1,5 @@
 //! The fixture's compound operations (game core round 9): what EETestFixture.cpp's host computed in a case of several
-//! statements is done here over finer operations, one C++ statement each ([`EeFixtureOp`]'s second half). The callers
+//! statements is done here over finer operations, one C++ statement each ([`EeFixtureOp`](super::host::EeFixtureOp)'s second half). The callers
 //! keep their operations: [`super::host::Call::run`] answers a compound one here, with the same result, outputs and
 //! sink the C++ case gave.
 //!
@@ -127,7 +127,7 @@ pub(super) fn run(
             };
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(move || {
-                crate::gamecpp::net::global().local_input(message, 255).ok();
+                crate::gamecpp::net::global().local_input(message, None).ok();
             });
             0
         }
@@ -261,7 +261,7 @@ pub(super) fn run(
         }
         Op::FxTownPatrolGroup => sim_world
             .towns()
-            .get(c.h)
+            .get(ee_sim::ids::TownHandle::from_u64(c.h))
             .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {

@@ -1,8 +1,7 @@
 //! The game's entry wiring that was left in Empire Earth.cpp and EECommandLine.cpp (game core round 9): the data
 //! checksum of a directory's files (EEGetFileChecksum), the network's start and the game version's checksum suffix
 //! (EEInitializeNetwork), and the command line's commands (EEParseCommandLine: hostgame, joinbyip, update_saved_games,
-//! loadgame, balancer; the client and the main menu without one). Each C++ call or member is a case of Empire
-//! Earth.cpp's `EEStartupOp`; the C++ functions forward here.
+//! loadgame, balancer; the client and the main menu without one).
 //!
 //! The checksum runs at every start (EE-SIM too: the oracle starts the network); the command line's no-command path
 //! at every game's start (the tour, gates.sh); its commands only from a command line no gate passes.
@@ -54,7 +53,7 @@ pub fn entry_excluded_name() -> CString {
     CString::new(&text[..end]).unwrap_or_default()
 }
 
-/// A C string the C++ reads for the call's duration.
+/// A C string for the call's duration.
 fn cstr(s: &[u8]) -> CString {
     CString::new(s.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).unwrap_or_default()
 }
@@ -370,7 +369,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff).ok();
+        super::net::global().local_input(message, None).ok();
     } else {
         start_client(None, owner);
     }
@@ -414,7 +413,6 @@ pub fn entry_parse_command_line(
 }
 
 /// The platform's window system and paths.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
 
@@ -423,7 +421,6 @@ mod run_sys {
 }
 
 /// The tests run no platform: a call is a bug of the test.
-/// cbindgen:ignore
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod run_sys {

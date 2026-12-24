@@ -7,6 +7,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
@@ -259,8 +260,6 @@ const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEG
 #[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-pub(super) const ACTION_IDLE: u32 = 5000;
-const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;
@@ -1378,7 +1377,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
                 ShotStage::Attack
             }
             ShotCall::Idle => {
-                h.start_unit_action(unit, ACTION_IDLE, sim_world);
+                h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
                 ShotStage::Clear
             }
             ShotCall::Publish(next) => next,
@@ -1654,7 +1653,7 @@ pub(super) fn start_escape(
     sim_world: &mut crate::World,
 ) {
     h.assign_unit_goal(unit, goal, sim_world);
-    h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    h.start_unit_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     h.unit_action_changed(unit, sim_world);
 }
 
@@ -1753,7 +1752,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(
     {
         h.initialize_health(class, unit, sim_world);
         h.initialize_loadout(class, unit, sim_world);
-        h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
     }
     h.class_action_changed(class, unit, sim_world);
 }

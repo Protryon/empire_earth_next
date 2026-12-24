@@ -1,14 +1,15 @@
-//! The buildings' unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClassBuildings.cpp):
-//! `BuildingSelectUnitToRelease`, `NavalBuildingSelectUnitToRelease`, `ReleaseUnit` (an air base's, dock's or
-//! carrier's exiting unit placed, given its goals and sent off), `BuildingUnitCreated`, `UpdateArmed`,
-//! `PriestVirtualB8` (the temple's tick), `BuildingCreateUnit`/`BuildingCreateUnitAt`, the mining and space
-//! buildings' creations, `BuildingGetSurroundingTiles`, `EEGetWallPiecePart`. Building-specific operations act on typed snapshots. Queue
+//! The buildings' unit bodies over their host (the units' lane, round 7; were EEUnitClassBuildings.cpp):
+//! `BuildingSelectUnitToRelease`, `NavalBuildingSelectUnitToRelease`, `ReleaseUnit` (an air base's, dock's or carrier's
+//! exiting unit placed, given its goals and sent off), `BuildingUnitCreated`, `UpdateArmed`, `PriestVirtualB8` (the
+//! temple's tick), `BuildingCreateUnit`/`BuildingCreateUnitAt`, the mining and space buildings' creations,
+//! `BuildingGetSurroundingTiles`, `EEGetWallPiecePart`. Building-specific operations act on typed snapshots. Queue
 //! entries are read again after callbacks, which can change the queues.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -20,16 +21,6 @@ use std::f32::consts::{FRAC_PI_2, PI};
 const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
-const ACTION_FIND_UNEXPLORED_AREA: u32 = 11002;
-const ACTION_TAKEOFF: u32 = 1000;
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_ATTACK_LOCATION: u32 = 2002;
-const ACTION_TRACK_ENEMY_UNIT: u32 = 2011;
-const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
-#[cfg(test)]
-const ACTION_UNIT_ROTTING: u32 = 6002;
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
 const UNIT_TYPE_PARATROOPER_PLANE: i64 = ee_data::known::unit::A_PARATROOPER_PLANE as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
@@ -341,7 +332,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
             h.edit_unit(unit, UnitEdit::ExitingUnit(id), sim_world);
         }
         if rally == Rally::Explore {
-            h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.start_unit_action(cargo, EEUnitActionID::kActionFindUnexploredArea, sim_world);
             h.unit_action_changed(cargo, sim_world);
         }
     }
@@ -681,7 +672,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
         }
     }
     h.set_home(cargo, unit, sim_world);
-    h.start_unit_action(cargo, ACTION_TAKEOFF, sim_world);
+    h.start_unit_action(cargo, EEUnitActionID::kActionTakeoff, sim_world);
     h.unit_action_changed(cargo, sim_world);
     h.edit_unit(unit, UnitEdit::ExitingUnit(-1), sim_world);
 }
@@ -734,11 +725,11 @@ enum BuildingFacing {
 }
 
 /// The attack frame's fire for the attacking commands (`track`: the tracking one too)
-fn is_firing_command(command: u32, track: bool) -> bool {
-    command == ACTION_ATTACK_ENEMY_UNIT
-        || command == ACTION_ATTACK_LOCATION
-        || command == ACTION_WAIT_FOR_RELOAD
-        || (track && command == ACTION_TRACK_ENEMY_UNIT)
+fn is_firing_command(command: EEUnitActionID, track: bool) -> bool {
+    command == EEUnitActionID::kActionAttackEnemyUnit
+        || command == EEUnitActionID::kActionAttackLocation
+        || command == EEUnitActionID::kActionWaitForReload
+        || (track && command == EEUnitActionID::kActionTrackEnemyUnit)
 }
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
@@ -807,9 +798,9 @@ pub fn priest_update<H: BuildingActions + ?Sized>(
     let command = h.finish_tick(unit.into(), None, Some(CommandTick::Priest { class }), sim_world);
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame, sim_world);
-    } else if command == ACTION_CONVERT_ENEMY_UNIT {
+    } else if command == EEUnitActionID::kActionConvertEnemyUnit {
         return true;
-    } else if command == ACTION_RESOURCES_ROTTING {
+    } else if command == EEUnitActionID::kActionResourcesRotting {
         return false;
     }
     if h.converting(unit, sim_world) {

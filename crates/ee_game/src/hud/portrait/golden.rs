@@ -73,14 +73,34 @@ fn hex_list(s: &str) -> Vec<u32> {
     s.split(' ').filter(|x| !x.is_empty()).map(|x| u32::from_str_radix(x, 16).unwrap()).collect()
 }
 
+/// An operation's second argument and its answer. The driver researched any of 16 improvements, but 13 is none and
+/// nothing sets it. An operation of the recording that has it is read as one of the area effect: the portrait passes on
+/// what is researched, whichever it is.
+fn named_improvement(op: u32, b: i64, ret: i64) -> (i64, i64) {
+    const NAMELESS: i64 = 13;
+    let named = EEImprovementKind::kImprovementAreaEffect as i64;
+    match op {
+        EE_SCREENS_PT_OP_RESEARCHED if ret == NAMELESS => (b, named),
+        EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL
+        | EE_SCREENS_PT_OP_IMPROVEMENT_TIME
+        | EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT
+            if b == NAMELESS =>
+        {
+            (named, ret)
+        }
+        _ => (b, ret),
+    }
+}
+
 fn parse_op(line: &str) -> Op {
     let parts: Vec<&str> = line.splitn(4, '|').collect();
     let v: Vec<i64> = parts[0].split(' ').map(|x| x.parse().unwrap()).collect();
+    let (b, ret) = named_improvement(v[0] as u32, v[2], v[3]);
     Op {
         op: v[0] as u32,
         a: v[1],
-        b: v[2],
-        ret: v[3],
+        b,
+        ret,
         before: hex_list(parts[1]),
         after: hex_list(parts[2]),
         text: parts[3].to_string(),

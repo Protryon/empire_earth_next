@@ -106,14 +106,14 @@ impl<T: Numbered> ButtonHost for T {
     fn node_name_id(&mut self, _: &World) -> i32 {
         self.o(72) as i32
     }
-    fn node_calamity(&mut self, _: &World) -> u32 {
-        self.o(54) as u32
+    fn node_calamity(&mut self, _: &World) -> Option<CalamityId> {
+        CalamityId::of_technology(self.o(54) as i32)
     }
     fn node_calamity_cost(&mut self, _: &World) -> i64 {
         self.o(44)
     }
-    fn calamity_cost(&mut self, calamity: u32, _: &World) -> i32 {
-        self.a(55, calamity.into()) as i32
+    fn calamity_cost(&mut self, calamity: CalamityId, _: &World) -> i32 {
+        self.a(55, calamity.raw().into()) as i32
     }
     fn class_present(&mut self, class: ClassId, _: &World) -> bool {
         self.a(CLASS_PRESENT, class.raw().into()) != 0

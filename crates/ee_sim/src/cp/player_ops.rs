@@ -562,7 +562,6 @@ pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
-pub(crate) const ACTION_IDLE: i64 = 5000;
 pub(crate) const RESOURCE_FOOD: i32 = 2;
 pub(crate) const RESOURCE_GOLD: usize = 5;
 pub(crate) const RESOURCE_IRON: usize = 6;

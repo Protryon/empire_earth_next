@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
 
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
@@ -740,10 +740,10 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = 3;
     world.tech_mut().fields_mut(node).is_allowed = true;
     world.player_mut(slot).unwrap().fields.hero_limit = 2;
-    let owner = world.player(slot).unwrap().as_handle();
+    let owner = world.player(slot).unwrap().key();
     let order = ResearchAdmission(node);
     let check = |w: &crate::World, scenario| {
-        assert_eq!(Scenario.read(w, PlayerHandle::from_u64(owner)), scenario);
+        assert_eq!(Scenario.read(w, owner), scenario);
         if scenario {
             assert!(matches!(order.resolve(w, Some(unit)), Eligibility::Allowed));
         } else {

@@ -498,7 +498,7 @@ impl Shot<'_> {
         sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
     }
     pub(super) fn start_action(&self, action: EEUnitActionID, sim_world: &mut crate::World) {
-        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, action as i64, sim_world);
+        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, action, sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);

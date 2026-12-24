@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Debug, PartialEq)]
@@ -8,7 +9,7 @@ enum Event {
     Waypoint(u64, [f32; 3], bool),
     Aim(u64),
     Landing([f32; 3]),
-    Start(i32),
+    Start(EEUnitActionID),
     Explore,
     Step,
     Map([i32; 2]),
@@ -63,7 +64,7 @@ impl UcHost for Flight {
     fn class_profile(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> ClassProfile {
         ClassProfile { cruise: self.cruise, ..Default::default() }
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -136,7 +137,7 @@ impl UcaRust for Flight {
         self.events.push(Explore);
         [0.; 3]
     }
-    fn start_action(&mut self, _: Option<UnitHandle>, action: i32, _sim_world: &mut crate::World) {
+    fn start_action(&mut self, _: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
         self.events.push(Start(action));
     }
     fn step_goal(&mut self, _: Option<GoalId>, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -224,8 +225,8 @@ impl UcaRust for Flight {
     fn set_goal(&mut self, _: Option<UnitHandle>, goal: GoalId, _sim_world: &mut crate::World) {
         self.events.push(SetGoal(goal));
     }
-    fn goal_action(&mut self, _: GoalId, _sim_world: &mut crate::World) -> i32 {
-        0
+    fn goal_action(&mut self, _: GoalId, _sim_world: &mut crate::World) -> EEUnitActionID {
+        EEUnitActionID::kActionInvalid
     }
     fn action_changed(&mut self, _: Option<UnitClassHandle>, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.events.push(Changed);
@@ -367,10 +368,10 @@ fn an_explore_goal_without_a_target_finds_an_area_first() {
         h.events,
         [
             Explore,
-            Start(ACTION_FIND_UNEXPLORED_AREA),
+            Start(EEUnitActionID::kActionFindUnexploredArea),
             Step,
             Explore,
-            Start(ACTION_CONTINUE_TO_TAXI),
+            Start(EEUnitActionID::kActionContinueToTaxi),
             Landing([0.; 3]),
             Path([0.; 3], true)
         ]
@@ -454,7 +455,13 @@ fn a_secondary_target_near_the_first_is_taken() {
     choose_secondary_target(&mut h, (Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))), sim_world);
     assert_eq!(
         h.events,
-        [Search([4, 5], 3.), NewLocation([4.5, 5.5, 0.], true), SetGoal(GoalId::fixture(60)), Start(0), Changed]
+        [
+            Search([4, 5], 3.),
+            NewLocation([4.5, 5.5, 0.], true),
+            SetGoal(GoalId::fixture(60)),
+            Start(EEUnitActionID::kActionInvalid),
+            Changed
+        ]
     );
 }
 
@@ -607,7 +614,7 @@ fn a_plane_leaving_flies_off_the_map() {
             SetGoal(GoalId::fixture(60))
         ]
     );
-    assert_eq!(h.base.start_actions, [(70, ACTION_FLY)]);
+    assert_eq!(h.base.start_actions, [(70, EEUnitActionID::kActionFly)]);
 }
 
 #[test]
@@ -828,7 +835,13 @@ fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
     choose_secondary_target(&mut h, (Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))), sim_world);
     assert_eq!(
         h.events,
-        [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(GoalId::fixture(60)), Start(0), Changed]
+        [
+            Search([2, 3], 3.),
+            NewLocation([6.5, 9.5, 4.], true),
+            SetGoal(GoalId::fixture(60)),
+            Start(EEUnitActionID::kActionInvalid),
+            Changed
+        ]
     );
 }
 

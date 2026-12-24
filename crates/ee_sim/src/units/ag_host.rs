@@ -4,6 +4,7 @@
 
 use super::goals::QueueEntry;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_body::{EditTarget, UnitEdit};
@@ -45,7 +46,7 @@ impl ag::AgRecords for crate::World {
         EeUnitsAgGroup {
             goal,
             goal_kind: self.goals().kind(goal),
-            action: f.action as i32,
+            action: f.action,
             count,
             speed: f.speed,
             queued: f.is_queued as u8,
@@ -140,7 +141,7 @@ impl ag::AgRecords for crate::World {
             _ => (None, None),
         })
     }
-    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
+    fn has_action(&self, class: Option<UnitClassHandle>, action: EEUnitActionID) -> bool {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action).is_some())
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
@@ -185,7 +186,7 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
 
 struct Assignment {
     goal: GroupGoal,
-    action: i32,
+    action: EEUnitActionID,
     queued: bool,
     pending: Option<PlayerHandle>,
     phase: AssignmentPhase,
@@ -270,7 +271,7 @@ impl AgGame<'_> {
         group: crate::ids::GroupId,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     ) {
@@ -419,8 +420,8 @@ impl AgHost for AgGame<'_> {
             sim_world,
         );
     }
-    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32 {
-        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
+    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID {
+        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command()
     }
     fn set_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
         goals::unit_set_goal_in(self.owner, u, entry, false, sim_world);
@@ -432,13 +433,8 @@ impl AgHost for AgGame<'_> {
     fn add_time(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
         goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
     }
-    fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World) {
-        super::cu_body::start_action(
-            &mut ComplexUnitGame::for_owner(self.owner),
-            Some(u),
-            i64::from(action),
-            sim_world,
-        );
+    fn act(&mut self, u: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
+        super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), Some(u), action, sim_world);
         super::uck_kinds::game::current_action(self.owner, Some(u), true, sim_world);
     }
     fn squadron(

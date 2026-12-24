@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_records::{ClassField, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
@@ -94,7 +95,7 @@ impl CuHost for Mock {
     }
 
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
+        assert_eq!(graphic.handle, Some(crate::ids::GraphicObjectHandle::fixture(30)));
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -295,7 +296,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
         panic!()
     };
     assert_eq!((remaining, u.goal_queue_count()), (1, 2));
-    assert_eq!(queue.unit, UnitHandle::from_u64(u.as_handle()));
+    assert_eq!(queue.unit, u.key());
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
     assert_eq!(u.goal_queue_count(), 1);
 }
@@ -326,7 +327,7 @@ fn init_offsets_a_large_units_placement() {
         Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(50)),
         placement,
-        PlayerHandle::from_raw(60),
+        Some(PlayerHandle::fixture(60)),
         4,
         sim_world,
     );
@@ -441,7 +442,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionIdle as i64)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(None)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::TileSize)), 50, 0, 1)
@@ -452,7 +453,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     assert!(step_aside(
         &mut h,
         Some(UnitHandle::fixture(1)),
-        PlayerHandle::from_raw(9),
+        Some(PlayerHandle::fixture(9)),
         Some(UnitClassHandle::fixture(50)),
         10,
         10,
@@ -464,16 +465,16 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let goal = h.log.iter().find(|e| e.0 == Trace::NewLocationGoal).unwrap();
     assert_eq!((goal.4[0], goal.4[1]), (11.5, 12.5));
     assert!(h.asked(Trace::SetGoal, 77, 0));
-    assert!(h.asked(Trace::StartAction, 0, ACTION_PREPARE_TO_MOVE));
+    assert!(h.asked(Trace::StartAction, 0, EEUnitActionID::kActionPrepareToMove as i64));
     // an enemy's footprint does not move it
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionIdle as i64)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(
         &mut h,
         Some(UnitHandle::fixture(1)),
-        PlayerHandle::from_raw(9),
+        Some(PlayerHandle::fixture(9)),
         Some(UnitClassHandle::fixture(50)),
         10,
         10,
@@ -489,14 +490,14 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
     for (goal, found) in [(0, false), (77, false), (77, true)] {
         let mut h = Mock::default()
             .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-            .answer(Trace::CommandType, 0, 0, ACTION_WAIT_FOR_OPEN_POSITION)
+            .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionWaitForOpenPosition as i64)
             .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
             .answer(Trace::GatherGoal, 0, 0, goal)
             .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
         assert!(!step_aside(
             &mut h,
             Some(UnitHandle::fixture(1)),
-            PlayerHandle::from_raw(9),
+            Some(PlayerHandle::fixture(9)),
             Some(UnitClassHandle::fixture(50)),
             10,
             10,
@@ -504,7 +505,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
             sim_world
         ));
         assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
-        assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
+        assert_eq!(h.asked(Trace::StartAction, 0, EEUnitActionID::kActionMoveToWaitingArea as i64), found);
         assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
         assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
     }
@@ -866,7 +867,7 @@ fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
     assert_eq!(w.units().get(id).unwrap().complex.last_map_position.x, 4.5);
     w.units_mut().get_mut(id).unwrap().rts.player = Some(p);
     let owners = UnitStep::new(&mut w, dst, false).copy_movement(Some(src));
-    assert_eq!(owners, PassengerTransfer { player: PlayerHandle::from_u64(w.player_handle(p)), conversion: true });
+    assert_eq!(owners, PassengerTransfer { player: w.player_key(p), conversion: true });
     w.units_mut().get_mut(key).unwrap().rts.player = Some(p);
     assert!(owners.conversion);
     assert!(!UnitStep::new(&mut w, dst, false).copy_movement(Some(src)).conversion);
@@ -1147,8 +1148,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut placement = [[0.; 4]; 4];
     placement[0][3] = 2.25;
     placement[1][3] = 6.75;
-    let setup =
-        InitialPlacement { class: None, placement, player: PlayerHandle::from_u64(world.player_handle(player)) };
+    let setup = InitialPlacement { class: None, placement, player: world.player_key(player) };
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();

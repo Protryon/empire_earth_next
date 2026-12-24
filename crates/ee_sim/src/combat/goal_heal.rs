@@ -5,11 +5,11 @@
 //! The original derived from the location goal: the parts of `EEUGLocation` it used are the record's `location` (the
 //! healee's position when the goal was made; 0, 0, 0 for the load's empty goal, whose `Load` reads no location) and
 //! constants: its yaw 0, its forced-move, facing and auto-waypoint flags false (no caller set them on a heal goal; the
-//! group path state and group movement flag it could be given are read only for `kGoalLocation`). Its inherited
-//! bodies are restated here: the debug line (`EEUGLocation::GetDebugLine`), the destination (`EEUnitGoal`'s: the goal
-//! location told to the unit's group), the trigger test's fallback (`EEUGLocation::EvaluateCondition`: the C++ host's
-//! base read, EECombatGoals.cpp). Its `Save` and `Load` write and read no base goal data (EEUGRust.cpp skips the base
-//! goal's for this kind), its `Start` does nothing, its `DumpOutOfSynch` and checksum add the base goal's only.
+//! group path state and group movement flag it could be given are read only for `kGoalLocation`). Its inherited bodies
+//! are restated here: the debug line (`EEUGLocation::GetDebugLine`), the destination (`EEUnitGoal`'s: the goal location
+//! told to the unit's group), the trigger test's fallback (`EEUGLocation::EvaluateCondition`: the host's base read).
+//! Its `Save` and `Load` write and read no base goal data (the base goal's is skipped for this kind), its `Start` does
+//! nothing, its `DumpOutOfSynch` and checksum add the base goal's only.
 //!
 //! Units are handles (the healee's names a complex unit). Between `Load` and
 //! `RepairPointers` the goal has no target but the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's

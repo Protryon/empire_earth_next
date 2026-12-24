@@ -170,7 +170,7 @@ pub struct EeCombatStepIn {
     /// CombatGoal capture tag
     pub kind: i32,
     /// the unit's command's `kind` (0 without one)
-    pub command: u32,
+    pub command: Command,
     pub unit_id: u32,
     /// the target's id (0 without one; attack ground: 0)
     pub target_id: u32,
@@ -684,13 +684,13 @@ pub(super) enum StepAction {
 
 impl StepAction {
     pub(super) fn select(kind: CombatGoal, record: &EeCombatStepIn) -> Self {
-        match (kind, Command::from_id(record.command)) {
-            (CombatGoal::AttackUnit, Some(Command::kActionChangeTargetForSpecialEnemy)) => Self::Retarget,
-            (CombatGoal::AttackUnit, Some(Command::kActionFaceEnemyUnit))
-            | (CombatGoal::Heal, Some(Command::kActionTurnToFaceHealee)) => Self::Face,
-            (CombatGoal::AttackUnit, Some(Command::kActionAttackEnemyUnit)) => Self::Fire(ShotSource::Unit),
-            (CombatGoal::AttackGround, Some(Command::kActionFaceLocation)) => Self::FaceGround,
-            (CombatGoal::AttackGround, Some(Command::kActionAttackEnemyUnit | Command::kActionAttackLocation)) => {
+        match (kind, record.command) {
+            (CombatGoal::AttackUnit, Command::kActionChangeTargetForSpecialEnemy) => Self::Retarget,
+            (CombatGoal::AttackUnit, Command::kActionFaceEnemyUnit)
+            | (CombatGoal::Heal, Command::kActionTurnToFaceHealee) => Self::Face,
+            (CombatGoal::AttackUnit, Command::kActionAttackEnemyUnit) => Self::Fire(ShotSource::Unit),
+            (CombatGoal::AttackGround, Command::kActionFaceLocation) => Self::FaceGround,
+            (CombatGoal::AttackGround, Command::kActionAttackEnemyUnit | Command::kActionAttackLocation) => {
                 Self::Fire(ShotSource::Ground { over_walls: record.fire_over_walls != 0 })
             }
             _ => Self::None,

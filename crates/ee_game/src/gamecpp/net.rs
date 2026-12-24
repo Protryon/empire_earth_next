@@ -12,6 +12,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet};
 use ee_net::net::server::STATE_CLOSED;
 use ee_net::net::NetError;
+use ee_sim::ids::NetSlot;
 use std::sync::Arc;
 
 pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
@@ -45,8 +46,8 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerHandle, message: NetMessage, slot: u8, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, message, slot, unregister)) {
+pub(super) fn connection_response(server: ServerHandle, message: NetMessage, slot: Option<NetSlot>, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, message, NetSlot::to_wire(slot), unregister)) {
         input.deliver().ok();
     }
 }
@@ -205,21 +206,21 @@ impl Net {
         // A freed server or client has no tick left to set.
         set.ok();
     }
-    /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
+    /// `ProcessLocalUserInput(message, slot)`: the server's or the client's (not guaranteed), for one machine or all;
     /// [`NetError::Gone`] with no session to send through (the input dropped).
-    pub fn local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
-        self.send_input(message, player, false)
+    pub fn local_input(&self, message: NetMessage, to: Option<NetSlot>) -> Result<(), NetError> {
+        self.send_input(message, to, false)
     }
-    /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
-    pub fn guaranteed_local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
-        self.send_input(message, player, true)
+    /// `ProcessGuaranteedLocalUserInput(message, slot)`: the server's (its local input) or the client's.
+    pub fn guaranteed_local_input(&self, message: NetMessage, to: Option<NetSlot>) -> Result<(), NetError> {
+        self.send_input(message, to, true)
     }
 
-    fn send_input(&self, message: NetMessage, player: u8, guaranteed: bool) -> Result<(), NetError> {
+    fn send_input(&self, message: NetMessage, to: Option<NetSlot>, guaranteed: bool) -> Result<(), NetError> {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self.clone(), message, player, guaranteed)) {
+        match enqueue(Input::Local(self.clone(), message, NetSlot::to_wire(to), guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

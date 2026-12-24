@@ -137,7 +137,7 @@ pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World)
 }
 
 /// The random map's and the single player's slots into the world's lobby options (a single player game; a closed
-/// slot a new slot with its number) (`ee_screenscpp_lobby_fill`).
+/// slot a new slot with its number).
 pub(crate) fn fill<C: Cpp + ?Sized>(
     c: &mut C,
     slots: &[StartSlot; 16],

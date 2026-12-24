@@ -1,6 +1,7 @@
 //! Aircraft and spaceship paths, landings, weapons and carrier loading.
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
 use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
@@ -10,10 +11,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, sqrt, um_arccos, um_arctan2, um_cos};
 
-const ACTION_TAKEOFF: i32 = 1000;
-const ACTION_CONTINUE_TO_TAXI: i32 = 1003;
-const ACTION_FLY: u32 = 1006;
-const ACTION_FIND_UNEXPLORED_AREA: i32 = 11002;
 /// "no tile" (`-10000`)
 const NO_TILE: i32 = -10000;
 /// the carrier's default aircraft class (no fighter tech)
@@ -264,7 +261,7 @@ pub trait UcaRust: UcHost {
         sim_world: &crate::World,
     ) -> FlightOrder;
     fn explore_center(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3];
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn step_goal(&mut self, goal: Option<GoalId>, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn traffic_type(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
         self.airfield(unit, sim_world).traffic_type
@@ -310,7 +307,7 @@ pub trait UcaRust: UcHost {
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> GoalId;
     fn set_goal(&mut self, unit: Option<UnitHandle>, goal: GoalId, sim_world: &mut crate::World);
-    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32;
+    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID;
     fn action_changed(
         &mut self,
         class: Option<UnitClassHandle>,
@@ -425,11 +422,14 @@ fn follow_order<H: UcaRust + ?Sized>(
     } else if kind == Some(K::kGoalExplore) {
         target = h.explore_center(goal, sim_world);
         if target[0] <= 0.5 && target[1] <= 0.5 {
-            h.start_action(unit, ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.start_action(unit, EEUnitActionID::kActionFindUnexploredArea, sim_world);
             h.step_goal(goal, unit, sim_world);
             target = h.explore_center(goal, sim_world);
-            let action =
-                if matches!(h.traffic_type(unit, sim_world), 2 | 4) { ACTION_CONTINUE_TO_TAXI } else { ACTION_TAKEOFF };
+            let action = if matches!(h.traffic_type(unit, sim_world), 2 | 4) {
+                EEUnitActionID::kActionContinueToTaxi
+            } else {
+                EEUnitActionID::kActionTakeoff
+            };
             h.start_action(unit, action, sim_world);
         }
     } else if kind == Some(K::kGoalUnloadTransport) {
@@ -861,7 +861,7 @@ impl DeparturePlan {
     #[cfg(not(test))]
     fn read(world: &crate::World, plane: &crate::world::Unit) -> Option<Self> {
         if crate::units::script::registered_command(world, plane.complex.command)
-            != Some(crate::units::script::DEPARTURE)
+            != Some(EEUnitActionID::kActionSendParatrooperPlaneOffMap)
         {
             return None;
         }
@@ -899,7 +899,7 @@ fn fly_off_map<H: UcaRust + ?Sized>(
         h.add_waypoint_at(plane, [fx, fy, cruise], true);
     }
     h.set_goal(plane, goal, sim_world);
-    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.start_unit_action(plane, EEUnitActionID::kActionFly, sim_world);
     h.unit_action_changed(plane, sim_world);
 }
 

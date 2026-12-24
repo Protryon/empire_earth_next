@@ -1,10 +1,10 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::AreaEffectHandle,
     units::{
-        commands::EE_ACTION_CALAMITY_PRE_CAST,
         goals::{CombatOrder, PendingCombatOrder},
         kinds::EE_OBJECT_COMPLEX_UNIT,
         rust_goal::{EeUnitsGoalHost, GoalHost, OpHost},
@@ -41,7 +41,11 @@ impl Event {
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
+                OpHost::with_owner(&table, owner).start_action(
+                    member,
+                    EEUnitActionID::kActionCalamityPreCast.into(),
+                    sim_world,
+                );
             }
         }
     }

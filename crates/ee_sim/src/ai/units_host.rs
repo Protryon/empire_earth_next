@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
 
@@ -13,9 +14,7 @@ use super::more::EeAiUnitsTuning;
 use super::*;
 use crate::world::UnitView;
 
-/// cbindgen:ignore
 mod k {
-    pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
     pub(super) const CATEGORY_WATER: i32 = 2;
     /// `kAITileCliff`, `kAITileForest`
     pub(super) const TILE_CLIFF: usize = 3;
@@ -109,7 +108,7 @@ pub(super) fn facts(
             f.inside = u.complex_fields().container.and_then(|id| units.get(id)).map(|v| v.rts.unit_id as i32);
             let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t)).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
-                && u.command_type() == k::ACTION_WAIT_FOR_SITE
+                && u.command_type() == EEUnitActionID::kActionWaitForBuildSiteToClear
                 && target_u
                     .and_then(|v| v.unit.complex_unit)
                     .and_then(|cid| units.get(cid))

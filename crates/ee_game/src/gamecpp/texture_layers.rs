@@ -60,7 +60,7 @@ struct Layered {
     /// Whether the running mods lay anything.
     any: bool,
     /// This frame's coats, by the player's number and the unit type.
-    coats: HashMap<(i32, i32), Option<Coats>>,
+    coats: HashMap<(PlayerId, i32), Option<Coats>>,
 }
 
 struct Job {
@@ -222,9 +222,10 @@ impl Layered {
 }
 
 /// The layers of a player's unit type now, those of its graphic object's texture among them or not.
-fn coats(player: i32, unit_type: i32, world: &World) -> Option<Coats> {
-    // (nature has none)
-    let player = u8::try_from(player).ok().filter(|&n| n != 0).and_then(PlayerId::new)?;
+fn coats(player: PlayerId, unit_type: i32, world: &World) -> Option<Coats> {
+    if player.raw() == 0 {
+        return None; // nature has none
+    }
     let layers = world.texture_layers(world.player(player)?, everyones());
     let coat = |l: &&TextureLayer| Coat { name: l.name.clone(), mode: l.mode, color: l.color };
     let coats: Vec<Coat> = layers_on(unit_type, &layers).iter().map(coat).collect();
@@ -255,7 +256,7 @@ impl TextureLayers {
     /// The texture that a unit is drawn with in place of `own`, the one it has without layers; None: with that one.
     pub(crate) fn texture_for(
         &mut self,
-        player: i32,
+        player: PlayerId,
         unit_type: i32,
         own: AnimatedTextureId,
         world: &World,

@@ -1,7 +1,7 @@
 //! The movement bodies of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClass.cpp until this round):
 //! `FindPath` (the melee sidestep, the bounded path toward the next waypoints), the class's `NextWaypoint` (the
 //! blocked-tile and cut-corner tests), `PathToGoal`, `PathToward`, `AddWaypointAt`, `BaseHasArrived`, `Flee` and
-//! `FleeAttacker`. The C++ members are one-line calls of the entry points in cls_move_host.rs.
+//! `FleeAttacker`.
 //!
 //! The world is the [`MoveHost`]: the unit's and class's plain members are read (and the plain stores the C++ made
 //! on them written) in place on the records their objects derive from ([`EeUnitsUuUnit`]), never across a host call;
@@ -21,6 +21,7 @@
 use crate::combat::goal_attack::Sidestep;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
@@ -30,11 +31,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2};
 
 /// The C++ enums the bodies test.
-/// cbindgen:ignore
 pub mod k {
-    pub const MV_ACTION_FIND_NEW_RESOURCE: i32 = 4006;
-    pub const MV_ACTION_IDLE: i32 = 5000;
-    pub const MV_ACTION_PREPARE_TO_MOVE: i32 = 8000;
     /// `kHeadingUnset`
     pub const MV_HEADING_UNSET: f32 = -10000.0;
     /// `kMinWaypointDistanceSquared`
@@ -130,7 +127,7 @@ impl super::step::UnitStep<'_> {
         mut self,
         goal: Option<GoalId>,
         resume: Option<super::cu_body::LinkDrain>,
-    ) -> Result<Option<i32>, (super::cu_body::LinkDrain, super::step::FinalRelease)> {
+    ) -> Result<Option<EEUnitActionID>, (super::cu_body::LinkDrain, super::step::FinalRelease)> {
         use super::cu_body::LinkSlot;
         let mut drain = if let Some(drain) = resume {
             drain
@@ -156,7 +153,7 @@ impl super::step::UnitStep<'_> {
                 .units()
                 .get_by_handle(link.gather_resource())
                 .is_some_and(|u| u.unit.resource_type == RESOURCE_WOOD);
-        Ok(Some(if wood { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE }))
+        Ok(Some(if wood { EEUnitActionID::kActionFindNewResource } else { EEUnitActionID::kActionIdle }))
     }
 
     /// After dropping a path, the attack handle and route may both have changed.
@@ -528,7 +525,7 @@ pub trait MoveHost {
         -> Vec<Ge3DPoint>;
     /// `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
     /// `gPathManager.CancelPaths(unit, true)`, `initial_contact_location = point`
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn action_changed(
         &mut self,
         class: Option<UnitClassHandle>,
@@ -770,7 +767,7 @@ pub fn find_path<H: MoveHost + ?Sized>(
 pub(super) fn collision_action<H: MoveHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    action: i32,
+    action: EEUnitActionID,
     sim_world: &mut crate::World,
 ) {
     h.start_action(unit, action, sim_world);
@@ -1288,7 +1285,7 @@ fn flee_from<H: MoveHost + ?Sized>(
     }
     if count <= 7 {
         h.flee_goal(unit, destination, old_goal, sim_world);
-        h.start_action(unit, MV_ACTION_PREPARE_TO_MOVE, sim_world);
+        h.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
         h.action_changed(class, unit, sim_world);
     } else {
         idle(h, unit, sim_world);
@@ -1298,7 +1295,7 @@ fn flee_from<H: MoveHost + ?Sized>(
 
 /// Idles the unit through its own class (`mUnitClass->ActionChanged`).
 fn idle<H: MoveHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-    h.start_action(unit, MV_ACTION_IDLE, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
     let unit_class = h.unit(unit, sim_world).class_obj;
     h.action_changed(unit_class, unit, sim_world);
 }

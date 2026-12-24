@@ -11,7 +11,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
 
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
 use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
@@ -27,9 +27,6 @@ fn n(f: &session_objs::Frame) -> net::Net {
     session_objs::handles(f.comms)
 }
 
-/// `kSlotServer`, `kSlotNone` (rust/net/msgid.h).
-pub const SS_SLOT_SERVER: i64 = 0xfe;
-pub const SS_SLOT_NONE: i64 = 0xff;
 /// The strings the session's lines show (ee/EEStringIDs.h; cpp_consts_tests.rs checks them): `IDS_MSG_GAME`,
 /// `IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT`, `IDS_SECONDS`.
 pub const SS_IDS_MSG_GAME: i64 = 31813;
@@ -54,12 +51,12 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
-pub fn client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
+pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
     if player.slot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
-        super::msg_direct::ui_lobby_update_player(slot.into(), None);
+        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
     }
 }
 
@@ -121,8 +118,8 @@ impl SessHost for session_objs::Frame {
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8
     }
-    fn default_color(&self, index: usize) -> i32 {
-        crate::app::game_options::DEFAULT_PLAYER_COLORS[index]
+    fn default_color(&self, seat: LobbySeat) -> i32 {
+        crate::app::game_options::DEFAULT_PLAYER_COLORS[seat.index()]
     }
     fn citizens_default(&self) -> u32 {
         session_objs::citizens_default()
@@ -152,9 +149,8 @@ impl SessHost for session_objs::Frame {
         // (no live client: the tick a game starts at)
         n(self).client.and_then(|c| c.current_physics_tick()).unwrap_or(0)
     }
-    fn my_send_to_slot(&self) -> u8 {
-        // (no live client: slot 0; nothing reaches a slot without one)
-        n(self).client.and_then(|c| c.my_send_to_slot()).unwrap_or(0)
+    fn my_send_to_slot(&self) -> Option<NetSlot> {
+        n(self).client.and_then(|c| c.my_send_to_slot()).and_then(NetSlot::from_wire)
     }
     fn world_players(&self, sim_world: &ee_sim::World) -> u32 {
         sim_world.rts_record.num_players
@@ -171,15 +167,15 @@ impl SessHost for session_objs::Frame {
     fn form_is_current(&self, form: i64) -> bool {
         sd::form_is_current(form)
     }
-    fn send_to_slot(&self, slot: u8) -> u8 {
-        session_objs::send_to_slot(self.comms, slot)
+    fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot> {
+        session_objs::send_to_slot(self.comms, seat)
     }
-    fn same_address(&self, slot: u8, other: u8) -> bool {
+    fn same_address(&self, slot: NetSlot, other: NetSlot) -> bool {
         let [first, second] = [slot, other].map(|slot| sd::client_address(self.comms, slot));
         first.is_some() && first == second
     }
-    fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
-        session_objs::player_send_to_slot(slot, sim_world)
+    fn player_send_to(&self, player: PlayerId, sim_world: &ee_sim::World) -> Option<NetSlot> {
+        session_objs::player_send_to_slot(player, sim_world)
     }
     fn default_player(&self) -> LobbyPlayer {
         LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() }
@@ -187,15 +183,15 @@ impl SessHost for session_objs::Frame {
     fn incoming(&self) -> &LobbyPlayer {
         &self.incoming
     }
-    fn load_slot(&self, slot: usize) -> LobbyPlayer {
+    fn load_slot(&self, seat: LobbySeat) -> LobbyPlayer {
         super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
-            let (fields, name) = options.lobby_slot_mut(slot);
+            let (fields, name) = options.lobby_slot_mut(seat.index());
             LobbyPlayer { fields: *fields, name: name.bytes_vec() }
         })
     }
-    fn store_slot(&mut self, slot: usize, player: &LobbyPlayer) {
+    fn store_slot(&mut self, seat: LobbySeat, player: &LobbyPlayer) {
         super::global_objects::with_lobby_options(&self.owner().expect("live session owner").shared(), |options| {
-            let (fields, name) = options.lobby_slot_mut(slot);
+            let (fields, name) = options.lobby_slot_mut(seat.index());
             *fields = player.fields;
             name.assign_bytes(&player.name);
         });
@@ -214,69 +210,70 @@ impl SessHost for session_objs::Frame {
     fn record_name(&self, message: &NetMessage) -> Vec<u8> {
         super::mrecord::string(message).to_vec()
     }
-    fn send_player(&mut self, player: &LobbyPlayer, slot: u8, from_server: bool) {
+    fn send_player(&mut self, player: &LobbyPlayer, to: Option<NetSlot>, from_server: bool) {
         let mut info = super::mrecord::new_full_player(&player.fields, &player.name);
         if from_server {
-            nemsg::set_originating_slot(&mut info, session_objs::SLOT_SERVER);
+            nemsg::set_originating_slot(&mut info, Some(NetSlot::Host));
         }
-        n(self).local_input(info, slot).ok();
+        n(self).local_input(info, to).ok();
     }
-    fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields, _: &mut ee_sim::World) {
-        client_slot_update(slot, player);
+    fn slot_update(&mut self, seat: LobbySeat, player: &EeAppOptionsPlayerFields, _: &mut ee_sim::World) {
+        client_slot_update(seat, player);
     }
 
     fn respond(&mut self, reply: ConnectionReply) {
         session_objs::send_connection_response(
             self.comms,
-            i64::from(reply.slot),
+            Some(reply.slot),
             i64::from(reply.error),
-            i64::from(reply.send_to),
-            i64::from(reply.lobby_slot),
+            Some(reply.slot),
+            reply.seat,
             reply.unregister,
         );
     }
-    fn local_response(&mut self, error: i64, slots: ResponseSlots) {
-        let response = sd::new_connection_response(self.comms, error, slots.send_to, slots.lobby);
-        n(self).local_input(response, slots.origin).ok();
+    fn local_response(&mut self, error: i64, slot: NetSlot, seat: Option<LobbySeat>) {
+        let response = sd::new_connection_response(self.comms, error, Some(slot), seat);
+        n(self).local_input(response, Some(slot)).ok();
     }
-    fn send_options(&mut self, slot: u8) {
+    fn send_options(&mut self, to: NetSlot) {
         net::global()
-            .local_input(super::mrecord::new_full_options(&self.owner().expect("live session owner").shared()), slot)
+            .local_input(
+                super::mrecord::new_full_options(&self.owner().expect("live session owner").shared()),
+                Some(to),
+            )
             .ok();
     }
     fn new_record(&mut self, message_type: u8, values: &[i64]) -> NetMessage {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
         super::mrecord::new_record(message_type, &fields)
     }
-    fn ping_stat(&mut self, slot: u8, quality: f32) {
-        session_objs::send_ping_stat(self.comms, i64::from(slot), quality, self.owner().expect("live session owner"));
+    fn ping_stat(&mut self, seat: LobbySeat, quality: f32) {
+        session_objs::send_ping_stat(self.comms, seat, quality, self.owner().expect("live session owner"));
     }
-    fn slot_info(&mut self, player: u8, send_to: u8) {
-        let address = if send_to == SS_SLOT_SERVER as u8 {
-            sd::local_address()
-        } else if send_to != SS_SLOT_NONE as u8 {
-            sd::client_address(self.comms, send_to).unwrap_or_default()
-        } else {
-            Vec::new()
+    fn slot_info(&mut self, player: PlayerId, send_to: Option<NetSlot>) {
+        let address = match send_to {
+            Some(NetSlot::Host) => sd::local_address(),
+            Some(client) => sd::client_address(self.comms, client).unwrap_or_default(),
+            None => Vec::new(),
         };
         let message = sd::new_slot_info(self.comms, player, send_to, &address);
-        net::global().local_input(message, SS_SLOT_NONE as u8).ok();
+        net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
         nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values)
     }
     fn check_response(&mut self, id: u32) {
         let response = nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
-        n(self).local_input(response, 0xff).ok();
+        n(self).local_input(response, None).ok();
     }
 
     fn message_type(&mut self, m: &NetMessage) -> u8 {
         nemsg::message_type(m)
     }
-    fn origin(&mut self, m: &NetMessage) -> u8 {
+    fn origin(&mut self, m: &NetMessage) -> Option<NetSlot> {
         nemsg::originating_slot(m)
     }
-    fn destination(&mut self, m: &NetMessage) -> u8 {
+    fn destination(&mut self, m: &NetMessage) -> Option<NetSlot> {
         nemsg::for_specific_slot(m)
     }
     fn value(&mut self, m: &NetMessage, index: u32) -> usize {
@@ -290,7 +287,7 @@ impl SessHost for session_objs::Frame {
     }
     fn refuse(&mut self, m: &NetMessage) {
         if let Some(owner) = self.owner() {
-            owner.shared().log.refused(nemsg::originating_slot(m), nemsg::message_type(m));
+            owner.shared().log.refused(NetSlot::to_wire(nemsg::originating_slot(m)), nemsg::message_type(m));
         }
     }
     fn execute(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
@@ -310,13 +307,13 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn broadcast(&mut self, m: &mut NetMessage) {
-        nemsg::set_originating_slot(m, session_objs::SLOT_SERVER);
+        nemsg::set_originating_slot(m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             s.broadcast_message(m).ok();
         }
     }
     fn send_all(&mut self, mut m: NetMessage) {
-        nemsg::set_originating_slot(&mut m, session_objs::SLOT_SERVER);
+        nemsg::set_originating_slot(&mut m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             super::net::lag_status(s, m);
         }
@@ -327,25 +324,25 @@ impl SessHost for session_objs::Frame {
     fn is_game(&mut self, m: &NetMessage) -> bool {
         nemsg::is_game(m)
     }
-    fn local_input(&mut self, m: NetMessage, slot: u8) {
-        n(self).local_input(m, slot).ok();
+    fn local_input(&mut self, m: NetMessage, to: Option<NetSlot>) {
+        n(self).local_input(m, to).ok();
     }
     fn take_request(&mut self, m: &NetMessage) {
         session_objs::take_connection_request(self.comms, m);
     }
 
-    fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        crate::gamecpp::records::player_in(sim_world, index)
+    fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        crate::gamecpp::records::player_in(sim_world, player.index())
     }
-    fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        super::message::player_by_slot(slot, sim_world)
+    fn player_by_slot(&mut self, slot: NetSlot, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        super::world::player_by_slot(Some(slot), sim_world)
     }
     fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
         crate::gamecpp::records::player_is_human(player, sim_world)
     }
-    fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u8 {
-        super::records::player_rts(player, sim_world).slot
+    fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> Option<NetSlot> {
+        NetSlot::from_wire(super::records::player_rts(player, sim_world).slot)
     }
     fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         super::records::with_player(player, |p| p.objects.human_player, sim_world).is_some()
@@ -353,9 +350,9 @@ impl SessHost for session_objs::Frame {
     fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
         super::records::player_rts(player, sim_world).player_id
     }
-    fn set_slot(&mut self, player: PlayerHandle, slot: u8, sim_world: &mut ee_sim::World) {
+    fn set_slot(&mut self, player: PlayerHandle, slot: Option<NetSlot>, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(player, |p| p.rts.slot = slot, sim_world);
+        super::records::with_player_mut(player, |p| p.rts.slot = NetSlot::to_wire(slot), sim_world);
     }
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
@@ -368,15 +365,16 @@ impl SessHost for session_objs::Frame {
         let bytes = super::mrecord::string(m);
         super::records::with_player_mut(player, |p| p.names.human_name.assign_bytes(bytes), sim_world);
     }
-    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
+    fn reconnect(&mut self, player: PlayerId, slot: NetSlot, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        if index >= sim_world.rts_record.num_players as usize {
+        if player.index() >= sim_world.rts_record.num_players as usize {
             return false;
         }
-        let Some(player) = crate::gamecpp::records::player_in(sim_world, index) else { return false };
+        let Some(player) = crate::gamecpp::records::player_in(sim_world, player.index()) else { return false };
         super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
-    fn remove_player(&mut self, index: u32, sim_world: &mut ee_sim::World) {
+    fn remove_player(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
+        let index = u32::from(player.raw());
         use ee_sim::units::player_diplomacy::Departure;
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
@@ -418,31 +416,31 @@ impl SessHost for session_objs::Frame {
             c.set_current_physics_tick(tick).ok();
         }
     }
-    fn register(&mut self, slot: u8) {
+    fn register(&mut self, slot: NetSlot) {
         if let Some(s) = n(self).server {
-            s.register_slot(slot).ok();
+            s.register_slot(slot.raw()).ok();
         }
     }
-    fn unregister(&mut self, slot: u8) {
+    fn unregister(&mut self, slot: NetSlot) {
         if let Some(s) = n(self).server {
-            s.unregister_slot(slot).ok();
+            s.unregister_slot(slot.raw()).ok();
         }
     }
     fn clear_slots(&mut self) {
         session_objs::with_seats(self.comms, |seats| seats.clear_slots());
     }
-    fn insert_slot(&mut self, lobby: u8, slot: u8) {
-        session_objs::with_seats(self.comms, |seats| seats.insert(lobby, slot));
+    fn insert_slot(&mut self, seat: LobbySeat, slot: NetSlot) {
+        session_objs::with_seats(self.comms, |seats| seats.insert(seat, slot));
     }
-    fn erase_slot(&mut self, lobby: u8) {
-        session_objs::with_seats(self.comms, |seats| seats.erase(lobby));
+    fn erase_slot(&mut self, seat: LobbySeat) {
+        session_objs::with_seats(self.comms, |seats| seats.erase(seat));
     }
-    fn take_seat(&mut self, slot: u8) -> Option<u8> {
+    fn take_seat(&mut self, slot: NetSlot) -> Option<LobbySeat> {
         session_objs::with_seats(self.comms, |seats| seats.take(slot)).flatten()
     }
-    fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
+    fn remove_in_progress(&mut self, slot: NetSlot, booted: bool, exiting: bool) {
         if let Some(s) = n(self).server {
-            s.remove_player_from_game_in_progress(slot, booted, false, exiting).ok();
+            s.remove_player_from_game_in_progress(slot.raw(), booted, false, exiting).ok();
         }
     }
     fn start_game(&mut self) {
@@ -460,8 +458,8 @@ impl SessHost for session_objs::Frame {
         // the host removed: the server deleted, a client in its place
         net::global().sv_set(EeNetSvSet::Ping, 0);
         if let Some(s) = n(self).server {
-            s.unregister_slot(SS_SLOT_SERVER as u8).ok();
-            s.register_slot(SS_SLOT_SERVER as u8).ok();
+            s.unregister_slot(NetSlot::Host.raw()).ok();
+            s.register_slot(NetSlot::Host.raw()).ok();
         }
         if net::present() {
             super::comm_delete(false);
@@ -511,10 +509,10 @@ impl SessHost for session_objs::Frame {
         UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: None }.post();
     }
 
-    fn lobby_player(&mut self, slot: i64) {
-        super::msg_direct::ui_lobby_update_player(slot as i32, None);
+    fn lobby_player(&mut self, seat: LobbySeat) {
+        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
     }
-    fn post_remove(&mut self, slot: u8, exiting: bool, _: &mut ee_sim::World) {
+    fn post_remove(&mut self, slot: NetSlot, exiting: bool, _: &mut ee_sim::World) {
         super::post_action(super::app_direct::remove_player_action(slot, exiting));
     }
     fn post_boot(&mut self, text: i32, _: &mut ee_sim::World) {

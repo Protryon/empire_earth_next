@@ -1,12 +1,13 @@
-//! The ground and sea classes' unit bodies over their C++ statements (the units' lane, round 7; were
-//! EEUnitClassGround.cpp): `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`,
-//! `ResourceSimpleUnitCreated`, `LandUnitCreated`, `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward`
-//! called it), `NavalUnitCreated`, `NavalHasArrived`, `UpdateResourceUnit`.
+//! The ground and sea classes' unit bodies over their host (the units' lane, round 7; were EEUnitClassGround.cpp):
+//! `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`, `ResourceSimpleUnitCreated`, `LandUnitCreated`,
+//! `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward` called it), `NavalUnitCreated`, `NavalHasArrived`,
+//! `UpdateResourceUnit`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -17,9 +18,6 @@ use ee_base::math::um::floor;
 pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
-const ACTION_FLY: u32 = 1006;
-#[cfg(test)]
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
@@ -192,7 +190,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     h.edit_unit(plane, UnitEdit::FlightTime(1_000_000), sim_world);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true, sim_world);
-    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.start_unit_action(plane, EEUnitActionID::kActionFly, sim_world);
     h.unit_action_changed(plane, sim_world);
 }
 

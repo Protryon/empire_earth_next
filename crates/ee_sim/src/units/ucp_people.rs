@@ -9,6 +9,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
@@ -17,9 +18,6 @@ use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-const ACTION_IDLE: u32 = 5000;
-const ACTION_REPAIR_BUILDING: u32 = 4002;
-const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
@@ -127,7 +125,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     if stop {
-        h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
         h.unit_action_changed(unit, sim_world);
     }
     finish_citizen(h, unit, Some(technology), sim_world);
@@ -240,8 +238,8 @@ fn research_action(world: &mut crate::World, unit: UnitRef) -> CitizenAction {
     }
 }
 
-fn is_work(action: u32) -> bool {
-    action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE
+fn is_work(action: EEUnitActionID) -> bool {
+    action == EEUnitActionID::kActionRepairBuilding || action == EEUnitActionID::kActionGatherResource
 }
 
 fn restarted_timer(work: i32, step: i32) -> Option<i32> {
@@ -316,7 +314,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         h.clear_goals(unit, sim_world);
         h.finish_conversion(UnitQueries { unit, class }, None, sim_world);
         if h.current_goal(unit, sim_world).is_none() {
-            h.start_unit_action(unit, ACTION_IDLE, sim_world);
+            h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
         }
         h.class_action_changed(class, unit, sim_world);
         return;

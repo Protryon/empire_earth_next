@@ -5,6 +5,7 @@
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cls_condition::{Member, Owner};
@@ -45,7 +46,6 @@ const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIShortWaitFactor`, `kUnitAILongWaitFactor`
 const SHORT_WAIT: f32 = 0.5;
 const LONG_WAIT: f32 = 1.5;
-const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
 /// Current motion sampled after the wait draw, before any collision count reset.
 #[derive(Default, Clone, Copy)]
@@ -280,7 +280,7 @@ pub trait UaiHost {
         -> Option<UnitHandle>;
     fn pop_build_target(&mut self, unit: UnitHandle, sim_world: &mut crate::World) -> Option<UnitHandle>;
     fn new_build_repair(&mut self, unit: UnitHandle, site: UnitHandle, sim_world: &mut crate::World) -> GoalId;
-    fn start_action(&mut self, unit: UnitHandle, action: i32, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     fn select_to_release(
         &mut self,
         unit: UnitHandle,
@@ -489,7 +489,7 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: UnitHandle,
     let Some(site) = h.pop_build_target(unit, sim_world) else { return false };
     let goal = h.new_build_repair(unit, site, sim_world);
     h.set_goal(unit, goal, false, sim_world);
-    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
     true
 }
 

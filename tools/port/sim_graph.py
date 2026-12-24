@@ -8,7 +8,7 @@
   python -I tools/port/sim_graph.py units            units' files grouped by the prefix of their names
 
 A path is counted once where it is written: `use crate::units::rec;` is one path however often `rec::` follows.
-Comments and strings are blanked first (tools/crate_move.py's lexer). A `#[cfg(test)]` item or file is a test.
+Comments and strings are blanked first (rust_source.py). A `#[cfg(test)]` item or file is a test.
 """
 import argparse
 import collections
@@ -17,8 +17,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-import crate_move as cm  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools" / "port"))
+import rust_source  # noqa: E402
 
 SRC = ROOT / "crates" / "ee_sim" / "src"
 TEST_ATTR = re.compile(r"#\[\s*(?:cfg\s*\(\s*(?:test|all\s*\(\s*test\b[^\]]*|any\s*\(\s*test\b[^\]]*)\s*\)|test)\s*\]")
@@ -64,9 +64,9 @@ class File:
     def __init__(self, path, module, is_test, is_mod_rs):
         self.path, self.module, self.is_test, self.is_mod_rs = path, module, is_test, is_mod_rs
         self.text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-        self.code = cm.strip_code(self.text)
+        self.code = rust_source.strip_code(self.text)
         self.spans = [(0, len(self.code))] if is_test else test_spans(self.code)
-        self.inlines = cm.inline_modules(self.code)
+        self.inlines = rust_source.inline_modules(self.code)
         self.krate, self.root_kind = "ee_sim", "lib"
 
     @property
@@ -93,11 +93,11 @@ def load():
         seen.add(path)
         f = File(path, module, is_test, is_mod_rs)
         out.append(f)
-        for m in cm.MOD_DECL.finditer(f.code):
+        for m in rust_source.MOD_DECL.finditer(f.code):
             if m.group(3) != ";":
                 continue
             name = m.group(2)
-            inner = cm.enclosing_inline(f.inlines, m.start())
+            inner = rust_source.enclosing_inline(f.inlines, m.start())
             attrs = f.text[max(0, m.start() - 400):m.start()]
             pm = re.search(r'#\[\s*path\s*=\s*"([^"]+)"\s*\](?:\s*#\[[^\]]*\]|\s*pub(?:\([^)]*\))?)*\s*$', attrs)
             base = path.parent if is_mod_rs else path.parent / path.stem
@@ -120,7 +120,7 @@ def load():
 
 def target(f, pos, segs):
     """The path from the crate's root that a path written at `pos` names."""
-    cur = [] if segs[0] == "crate" else f.module + cm.enclosing_inline(f.inlines, pos)
+    cur = [] if segs[0] == "crate" else f.module + rust_source.enclosing_inline(f.inlines, pos)
     i = 1 if segs[0] == "crate" else 0
     while i < len(segs) and segs[i] in ("self", "super"):
         if segs[i] == "super":
@@ -135,8 +135,8 @@ def reexports(files, mods):
     for f in files:
         for m in re.finditer(r"\bpub(?:\s*\([^)]*\))?\s+use\s+", f.code):
             end = f.code.index(";", m.end())
-            here = tuple(f.module + cm.enclosing_inline(f.inlines, m.start()))
-            for segs in cm.parse_use_tree(f.code[m.end():end]):
+            here = tuple(f.module + rust_source.enclosing_inline(f.inlines, m.start()))
+            for segs in rust_source.parse_use_tree(f.code[m.end():end]):
                 name = segs[-1].split(" as ")[-1].strip()
                 segs = [x.split(" as ")[0].strip() for x in segs]
                 if segs[0] not in ("crate", "self", "super"):
@@ -158,20 +158,20 @@ def declared(files):
     out = collections.defaultdict(set)
     for f in files:
         for m in DECL.finditer(f.code):
-            out[tuple(f.module + cm.enclosing_inline(f.inlines, m.start()))].add(m.group(1))
+            out[tuple(f.module + rust_source.enclosing_inline(f.inlines, m.start()))].add(m.group(1))
     return out
 
 
 def refs(f, mods, aliases, decls):
     """(offset, in a test, target module path, item) of every path that starts at crate, self or super."""
     found, covered = [], []
-    for start, end in cm.use_spans(f.code):
+    for start, end in rust_source.use_spans(f.code):
         covered.append((start, end))
-        for segs in cm.parse_use_tree(f.code[start:end]):
+        for segs in rust_source.parse_use_tree(f.code[start:end]):
             segs = [x.split(" as ")[0] for x in segs if x]
             if segs and segs[0] in ("crate", "self", "super"):
                 found.append((start, segs))
-    for m in cm.PATH.finditer(f.code):
+    for m in rust_source.PATH.finditer(f.code):
         if m.group(2) not in ("crate", "self", "super") or any(s <= m.start() < e for s, e in covered):
             continue
         found.append((m.start(2), [m.group(2)] + [x.strip() for x in m.group(3).split("::") if x.strip()]))
@@ -234,7 +234,7 @@ def main():
     mods = {tuple(f.module) for f in files}
     for f in files:
         for s, e, name in f.inlines:
-            mods.add(tuple(f.module + cm.enclosing_inline(f.inlines, s) + [name]))
+            mods.add(tuple(f.module + rust_source.enclosing_inline(f.inlines, s) + [name]))
     aliases, decls = reexports(files, mods), declared(files)
     owner = {}   # an inline module belongs to its file
     for f in files:

@@ -8,12 +8,12 @@
 //! kind's override chosen as its vtable chose it ([`Kind`]). Aircraft death rolls use the same arithmetic with a
 //! motion sample borrowed during the class update.
 //!
-//! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`,
-//! `EeUnitsComplexUnitFields`, the C++ object's bases): read and written in place through [`EeUnitsPmUnit`]'s
-//! pointers, one field at a time, never as a reference held across a host call. Everything else (the location's
-//! transformation, the angular velocity and orientation, the path, the goals, the map, the tiles' units, the effects,
-//! the class's virtuals) is a [`PmHost`] call, made where the C++ made it. The transformation arithmetic is ee_ge's
-//! (the C++'s `Apply`, `SetOrientationYPR`, `Revolve`, the `UM*` tables forward there).
+//! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`, `EeUnitsComplexUnitFields`):
+//! read and written in place through [`EeUnitsPmUnit`]'s pointers, one field at a time, never as a reference held
+//! across a host call. Everything else (the location's transformation, the angular velocity and orientation, the path,
+//! the goals, the map, the tiles' units, the effects, the class's virtuals) is a [`PmHost`] call, made where the C++
+//! made it. The transformation arithmetic is ee_ge's (the C++'s `Apply`, `SetOrientationYPR`, `Revolve`, the `UM*`
+//! tables forward there).
 //!
 //! Determinism (RUST_PLAN 2.1): the C++'s `f32` statements in their order and association; the random draws
 //! (`EEPMBuilding::Step2`'s two) in order; the USST notes of the arithmetic leaves (physics.rs, motion.rs) with the
@@ -39,6 +39,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use ee_base::math::transform::RotationOrder;
@@ -108,7 +109,7 @@ pub struct EeUnitsPmTick {
 /// scale belong to the aircraft that survives the tile and dock callbacks.
 #[derive(Clone, Copy, Default)]
 pub struct AircraftStart {
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub yaw_rate: f32,
     pub pose: GeTransformation,
 }
@@ -128,7 +129,7 @@ pub struct AirRoute {
     pub yaw_rate: f32,
     pub location: GeTransformation,
     pub traffic: i32,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub clearance: bool,
     pub waypoints: i32,
     pub next: Ge3DPoint,
@@ -150,7 +151,7 @@ impl AirRoute {
             yaw_rate: u.complex.angular_velocity.yaw,
             location: u.physical_model.location,
             traffic: class.map_or(0, |c| c.fields.air_traffic_type),
-            command: view.as_ref().map_or(0, |u| u.command_type()),
+            command: view.as_ref().map_or(EEUnitActionID::kActionInvalid, |u| u.command_type()),
             clearance: u.complex.is_clearance_granted,
             waypoints: path.map_or(0, |p| p.len() as i32),
             next: path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |wp| {
@@ -361,7 +362,7 @@ pub struct SteadyTurnInputs {
     pub max: f32,
     pub rate: f32,
     pub order: u32,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub location: GeTransformation,
 }
 
@@ -571,7 +572,6 @@ impl PushInputs {
     }
 
     fn contact_allowed(mover: &super::unit_queries::Target<'_>, peer: &super::unit_queries::Target<'_>) -> bool {
-        const GATE_OPEN_COMMAND: u32 = 0x3a99;
         let mut allowed = true;
         if peer.unit().is_some_and(|u| u.complex.is_citizen) {
             let goal = MotionGoal::linked(peer, &peer.current_goal());
@@ -587,7 +587,7 @@ impl PushInputs {
             return allowed;
         }
         let gate = super::cls_condition::class_kinds(&class.fields).is(super::kinds::ClassKinds::GATE);
-        !gate || peer.view().is_some_and(|view| view.command_type() == GATE_OPEN_COMMAND)
+        !gate || peer.view().is_some_and(|view| view.command_type() == EEUnitActionID::kActionClosed)
     }
 
     pub(super) fn read(
@@ -815,7 +815,7 @@ pub trait PmHost {
     }
     fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
-    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32;
+    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EEUnitActionID;
     fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> Option<TileHandle>;
     fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
     fn motion_goal(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> MotionGoal {
@@ -833,7 +833,7 @@ pub trait PmHost {
     fn trample(&mut self, obj: UnitHandle, other: UnitHandle, sim_world: &mut crate::World);
     fn idle_shuffle(&mut self, obj: UnitHandle, sim_world: &crate::World) -> bool {
         let mut shuffle = false;
-        if self.command_type(obj, sim_world) == ACTION_IDLE {
+        if self.command_type(obj, sim_world) == EEUnitActionID::kActionIdle {
             self.with_cx(obj, &mut |cx| shuffle = cx.animation == 0xd, sim_world);
         }
         shuffle
@@ -980,14 +980,6 @@ pub(crate) const CONTACT_WINDOW: f32 = 0.25;
 const MOVE_DISTANCE: f32 = 0.03;
 
 pub(crate) const RESOURCE_WOOD: u32 = 3;
-pub(crate) const ACTION_TAXI: u32 = 1002;
-pub(crate) const ACTION_DESCEND: u32 = 1012;
-pub(crate) const ACTION_CONTINUE_TO_DESCEND: u32 = 1013;
-pub(crate) const ACTION_BRAKE: u32 = 1014;
-pub(crate) const ACTION_CONTINUE_TO_BRAKE: u32 = 1015;
-pub(crate) const ACTION_FIND_NEW_RESOURCE: i32 = 4006;
-pub(crate) const ACTION_IDLE: u32 = 5000;
-pub(crate) const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
 pub(crate) const TERRAIN_SPACE: i32 = 12;
 pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
@@ -1603,7 +1595,7 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::Worl
             bits(rate),
             bits(current),
             order,
-            command,
+            command as u32,
             bits(t.rate),
             bits(t.heading),
         ];
@@ -2012,7 +2004,7 @@ impl super::step::UnitStep<'_> {
                 let idle = matches!(push.kind, PushKind::Base { past_move: true, .. })
                     && !matches!(action, 0 | 5)
                     && crate::world::UnitView::from_world_handle(self.world, self.handle)
-                        .is_some_and(|v| v.command_type() == ACTION_IDLE);
+                        .is_some_and(|v| v.command_type() == EEUnitActionID::kActionIdle);
                 let sphere = class.map_or(0., |c| c.fields.inner_collision_sphere);
                 let row = self.world.units_mut().get_by_handle_mut(self.handle).expect("resolved pushed unit");
                 match push.apply(&mut row.complex, idle, sphere) {
@@ -2171,7 +2163,7 @@ impl super::step::UnitStep<'_> {
             },
             || {
                 crate::world::UnitView::from_world_handle(self.world, self.handle)
-                    .is_some_and(|v| v.command_type() == ACTION_IDLE)
+                    .is_some_and(|v| v.command_type() == EEUnitActionID::kActionIdle)
             },
         );
         // Zero velocity between attempts is normal when a route is blocked.
@@ -2794,7 +2786,8 @@ impl BlockerChange {
     pub(super) fn advance(
         &mut self,
         world: &mut crate::World,
-    ) -> std::ops::ControlFlow<Option<i32>, super::cu_transition::Pause<Option<i32>, BlockerCall>> {
+    ) -> std::ops::ControlFlow<Option<EEUnitActionID>, super::cu_transition::Pause<Option<EEUnitActionID>, BlockerCall>>
+    {
         use super::cu_records::{Link, LinkedUnit};
         use super::cu_transition::Pause;
         use super::cu_world::{LinkChange, PendingLink};
@@ -2828,7 +2821,11 @@ impl BlockerChange {
                 }
                 let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
                 let wood = MotionGoal::read(target, MotionAim::AfterClear).0.wood;
-                return Break(Some(if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 }));
+                return Break(Some(if wood {
+                    EEUnitActionID::kActionFindNewResource
+                } else {
+                    EEUnitActionID::kActionIdle
+                }));
             }
         }
         if matches!(self.reason, Blocked::Contact(_)) {

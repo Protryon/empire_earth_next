@@ -83,7 +83,7 @@ fn the_flat_costs() {
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
-        crate::ids::AreaHandle::from_raw(5),
+        Some(crate::ids::AreaHandle::fixture(5)),
         None
     ));
 }

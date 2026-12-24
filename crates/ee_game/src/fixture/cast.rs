@@ -38,11 +38,11 @@ pub(super) fn nearest(
     y: i64,
     sim_world: &ee_sim::World,
 ) -> Option<(u32, UnitHandle)> {
-    let current = world.current_player_handle();
+    let current = world.current_player_key();
     let mut best: Option<((u32, UnitHandle), i64)> = None;
     for k in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(k) else { continue };
-        if (Some(p.handle()) == current) != mine {
+        if (Some(p.key()) == current) != mine {
             continue;
         }
         visit_player_units_in(

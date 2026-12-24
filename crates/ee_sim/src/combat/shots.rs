@@ -52,7 +52,7 @@ impl Flight {
 
     fn from_record(record: super::store::EeCombatStoredUnit) -> Self {
         Self {
-            command: EEUnitActionID::from_id(record.command),
+            command: Some(record.command),
             location: record.location.map(f32::from_bits),
             goal: record.goal_kind,
             unit_type: record.unit_type.map_or(-1, |id| id as i32),
@@ -250,7 +250,7 @@ impl FlightTimer {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealWorkIn {
     /// the healer's command's `kind` (0 without one)
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub has_target: i32,
     /// `gWorld.in_cinematic`
     pub cinematic: i32,
@@ -279,7 +279,7 @@ pub struct EeCombatHealWorkOut {
 /// each full second, up to the target's maximum.
 pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
     let mut out = EeCombatHealWorkOut::default();
-    if i.command != EEUnitActionID::kActionHealUnit as u32
+    if i.command != EEUnitActionID::kActionHealUnit
         || i.has_target == 0
         || i.cinematic != 0
         || i.target_hp <= 0
@@ -302,14 +302,18 @@ pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
 /// need the starting tile until physics and effects have run.
 pub(crate) struct ShotAction {
     start: ShotStart,
-    before: u32,
+    before: EEUnitActionID,
 }
 
 impl ShotAction {
     pub(crate) fn read(source: &crate::units::unit_queries::Target<'_>, capture: bool) -> Self {
         use super::shot_view::Shot;
         let w = source.world;
-        let before = if capture { source.view().map_or(0, |u| u.command_type()) } else { 0 };
+        let before = if capture {
+            source.view().map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
+        } else {
+            EEUnitActionID::kActionInvalid
+        };
         let flight = source.unit().map_or_else(Flight::default, |u| Flight::from_unit(w, u));
         let impact = if flight.command == Some(EEUnitActionID::kActionHitTarget) {
             Shot::impact(source)
@@ -329,15 +333,16 @@ impl ShotAction {
 
 pub(crate) struct ShotTick {
     tile_x: i32,
-    before: u32,
+    before: EEUnitActionID,
 }
 
 impl ShotTick {
     pub(crate) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
         let before = if world.shared.recording.active() {
-            crate::world::UnitView::from_world_handle(world, unit.key()).map_or(0, |u| u.command_type())
+            crate::world::UnitView::from_world_handle(world, unit.key())
+                .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
         } else {
-            0
+            EEUnitActionID::kActionInvalid
         };
         Self { tile_x: unit.rts.tile_x, before }
     }
@@ -406,7 +411,7 @@ pub(crate) mod game {
         end: ShotEnd,
         recording: Option<&crate::app::capture::Recording>,
         func: ShotRecord,
-        before: u32,
+        before: EEUnitActionID,
         sim_world: &mut crate::World,
     ) {
         use crate::combat::capture_units::game::ShotCapture;

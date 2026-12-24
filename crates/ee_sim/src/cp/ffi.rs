@@ -1,4 +1,4 @@
-//! The C ABI of the computer player's Rust (`rust/sim/cp.h`).
+//! The computer player's entry points.
 
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts to the 32-bit words are needed there
 #![allow(clippy::unnecessary_cast)]

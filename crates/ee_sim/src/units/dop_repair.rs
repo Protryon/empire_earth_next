@@ -11,7 +11,6 @@ use crate::world::Unit;
 
 const TECH_NONE: i32 = 100000;
 const TECH_LIMIT: i32 = 200000;
-const ACTION_IDLE: i64 = 5000;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
@@ -387,8 +386,9 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
             Returned::Cleared(0)
                 if classed
                     && super::rec::unit_in(world, unit).is_some_and(|u| u.unit.unit_class.is_some())
-                    && crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type())
-                        != 6000 =>
+                    && crate::world::UnitView::from_world_handle(world, unit)
+                        .map_or(crate::unit_ids::EEUnitActionID::kActionInvalid, |u| u.command_type())
+                        != crate::unit_ids::EEUnitActionID::kActionDying =>
             {
                 return GoalWork::Idle;
             }
@@ -550,7 +550,8 @@ impl RepairTail {
                 c.fields.category,
                 EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
             )
-        }) && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
+        }) && crate::world::UnitView::from_world_handle(world, unit)
+            .is_some_and(|u| u.command_type() == crate::unit_ids::EEUnitActionID::kActionResourcesRotting)
             && u.unit.resource_amount != 0
         {
             RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, unit);

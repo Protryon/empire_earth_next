@@ -675,7 +675,7 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
         assert_eq!(portrait(&world, 2), None);
-        world.upgrade_mut(upgrade).unwrap().links.button = ButtonHandle::from_raw(123);
+        world.upgrade_mut(upgrade).unwrap().links.button = Some(ButtonHandle::fixture(123));
         assert_eq!(portrait(&world, 2), Some(123));
         for invalid in [1, u32::MAX] {
             assert_eq!(portrait(&world, invalid), None);

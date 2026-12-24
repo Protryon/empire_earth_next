@@ -4,6 +4,7 @@ use super::atc::*;
 #[cfg(test)]
 use super::rec;
 use crate::ids::{SavedUnitId, UnitId};
+use crate::unit_ids::EEUnitActionID;
 
 use crate::world::game_hooks::GameWorld;
 pub(super) struct Planes;
@@ -74,8 +75,8 @@ impl PlaneRecords for Planes {
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32 {
         complex(world, unit).map(|u| u.hit_points() as i32).unwrap_or_default()
     }
-    fn command_type(&self, world: &crate::World, unit: UnitId) -> i64 {
-        complex(world, unit).map(|u| i64::from(u.command_type())).unwrap_or_default()
+    fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID {
+        complex(world, unit).map(|u| u.command_type()).unwrap_or_default()
     }
     fn family(&self, world: &crate::World, unit: UnitId) -> i64 {
         complex(world, unit).and_then(|u| u.class().map(|c| c.family() as i64)).unwrap_or_default()
@@ -127,13 +128,12 @@ pub(super) fn kill(owner: &dyn GameWorld, unit: UnitId, complex: bool, sim_world
 }
 #[cfg(not(test))]
 pub(super) fn reroute(owner: &dyn GameWorld, plane: UnitId, target: UnitId, sim_world: &mut crate::World) {
-    const ACTION_REQUEST_LANDING: i64 = 1021;
     let [u, target] = [plane, target].map(|unit| sim_world.units().key_of(unit));
     super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target, sim_world);
     super::cu_body::start_action(
         &mut super::cu_body::game::Game::for_owner(owner),
         u,
-        ACTION_REQUEST_LANDING,
+        EEUnitActionID::kActionRequestLanding,
         sim_world,
     );
     // The action change can enqueue the plane at its new airport.

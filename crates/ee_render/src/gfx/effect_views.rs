@@ -5,6 +5,7 @@
 
 use ee_base::math::types::GeTransformation;
 use ee_data::unit_roles::Role;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::world::{PlayerView, UnitView};
 use ee_sim::World;
 
@@ -12,8 +13,6 @@ use crate::gfx::effect_farm::EeGfxFarmUnit;
 use crate::gfx::effect_nuclear::EeGfxUnitTile;
 use crate::gfx::effect_vent::EeGfxVentUnit;
 use crate::gfx::effects::EeGfxColor;
-
-const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")
@@ -32,7 +31,7 @@ fn hidden(world: &World, c: UnitView<'_>, current: Option<PlayerView<'_>>) -> bo
     }
     let owner = c.player_in(world).expect("a unit's owner");
     let current = current.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0
 }
 
 /// `mUnit->mStats->GetScale()` (also the 2D `mStats->mScale`)
@@ -74,7 +73,10 @@ pub fn unit_tile(world: &World, unit: Option<UnitView<'_>>) -> EeGfxUnitTile {
 /// The damage vent's unit: dead (its complex unit's command), its stats' maximum hit points.
 pub fn vent_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxVentUnit {
     let max = the(unit).stats().expect("a unit's stats").max_hit_points() as i32;
-    EeGfxVentUnit { dead: complex(world, unit).command_type() == EE_GFX_FILL_ACTION_DEAD, max_hit_points: max as f32 }
+    EeGfxVentUnit {
+        dead: complex(world, unit).command_type() == EEUnitActionID::kActionDead,
+        max_hit_points: max as f32,
+    }
 }
 
 /// `mUnit->GetClass()->GetScale()`
@@ -111,7 +113,7 @@ pub fn selection_size(world: &World, unit: Option<UnitView<'_>>) -> f32 {
 pub fn confirm_enemy(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
     let owner = the(unit).player_in(world).expect("a unit's owner");
     let current = player.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
 }
 
 /// The effect has a unit with a complex unit.

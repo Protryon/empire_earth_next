@@ -8,6 +8,7 @@ use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
@@ -899,7 +900,7 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
         if !attack
             && original.is_none()
             && kind != Some(EEUnitGoalKind::kGoalHealUnit)
-            && view.command_type() != crate::units::location::ACTION_IDLE as u32
+            && view.command_type() != EEUnitActionID::kActionIdle
         {
             return None;
         }

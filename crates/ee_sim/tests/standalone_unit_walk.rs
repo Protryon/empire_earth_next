@@ -65,7 +65,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             player: Some(player.handle()),
             kind: GroupKind::Selected,
             references: 1,
-            units: [a, b].map(|unit| unit).to_vec(),
+            units: [a, b].to_vec(),
             ..Default::default()
         });
         player.objects.active_group = Some(group);

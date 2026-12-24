@@ -1,7 +1,7 @@
-//! The sea and ambient classes' bodies over their C++ statements (the units' lane, round 9; were
-//! EEUnitClassGround.cpp): `AmbientLocationToTile`, `SubmergedNavalGroundLocation`,
-//! `SubmergedNavalLocationToTile`, `SubmergedNavalCreateUnitAt`, `SubmergedNavalCreateUnit`,
-//! `SubmergedNavalAddToTile`, `SubmergedNavalHasArrived`, `SeaAnimalAdjustPath` and `EEComplexUnit::UpdateWheels`.
+//! The sea and ambient classes' bodies over their host (the units' lane, round 9; were EEUnitClassGround.cpp):
+//! `AmbientLocationToTile`, `SubmergedNavalGroundLocation`, `SubmergedNavalLocationToTile`,
+//! `SubmergedNavalCreateUnitAt`, `SubmergedNavalCreateUnit`, `SubmergedNavalAddToTile`, `SubmergedNavalHasArrived`,
+//! `SeaAnimalAdjustPath` and `EEComplexUnit::UpdateWheels`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

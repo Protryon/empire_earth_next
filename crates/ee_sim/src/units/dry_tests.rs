@@ -122,7 +122,7 @@ fn groups_get_tags_and_their_calls_log_them() {
     let selection = h.selection();
     let g = h.active_group_new(player(), sim_world);
     assert_ne!(g, selection);
-    h.group_order(g, GroupGoal::Prepared(None), false, 3, GroupStart::Replace, sim_world);
+    h.group_order(g, GroupGoal::Prepared(None), false, EEUnitActionID::kActionIdle, GroupStart::Replace, sim_world);
     h.pending_push(player(), g, sim_world);
     h.group_add_unit(g, 0xffff_fff0, sim_world);
     let mut ids = Vec::new();
@@ -143,7 +143,7 @@ fn groups_get_tags_and_their_calls_log_them() {
             1,
             SET_ACTION,
             1,
-            3,
+            EEUnitActionID::kActionIdle as u32,
             PLAN,
             1,
             PENDING,
@@ -384,7 +384,14 @@ fn rejected_boarders_publish_their_order_before_the_first_plan() {
     let mut h = dry(&[]);
     let group = h.active_group_new(player(), sim_world);
     let spec = EeGoalSpec::Move { point: [12., 19.], b1c: true };
-    h.group_order(group, GroupGoal::Create(spec), false, 8000, GroupStart::Publish(player()), sim_world);
+    h.group_order(
+        group,
+        GroupGoal::Create(spec),
+        false,
+        crate::unit_ids::EEUnitActionID::kActionPrepareToMove,
+        GroupStart::Publish(player()),
+        sim_world,
+    );
     let (log, _) = h.finish();
     assert!(log.ends_with(&[SET_GOAL, 1, goal_trace(spec).tag, 0, SET_ACTION, 1, 8000, PENDING, 7, 1, PLAN, 1]));
 }
@@ -395,7 +402,14 @@ fn failed_group_constructor_still_sets_the_action_and_plans() {
     let mut h = dry(&[]);
     let group = h.active_group_new(player(), sim_world);
     let spec = EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: false };
-    h.group_order(group, GroupGoal::Create(spec), true, 6000, GroupStart::Replace, sim_world);
+    h.group_order(
+        group,
+        GroupGoal::Create(spec),
+        true,
+        crate::unit_ids::EEUnitActionID::kActionDying,
+        GroupStart::Replace,
+        sim_world,
+    );
     let (log, _) = h.finish();
     let none = EE_UNIT_ID_NONE;
     assert_eq!(

@@ -4,6 +4,7 @@
 // the units are boxed for stable record addresses; `c_long` casts; the C++'s constants and `* -1` as written
 #![allow(clippy::vec_box, clippy::unnecessary_cast, clippy::neg_multiply, clippy::approx_constant)]
 
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
@@ -28,7 +29,7 @@ struct MockUnit {
     air_traffic_type: i32,
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
-    command: u32,
+    command: EEUnitActionID,
     goal_kind: Option<EEUnitGoalKind>,
     goal_location: Ge3DPoint,
     attack: Option<UnitHandle>,
@@ -265,7 +266,7 @@ impl PmHost for World {
         let u = self.u(obj);
         u.location.m[0][3] = push.xy[0];
         u.location.m[1][3] = push.xy[1];
-        let action = push.apply(&mut u.cx, u.command == ACTION_IDLE, u.class.inner_collision_sphere);
+        let action = push.apply(&mut u.cx, u.command == EEUnitActionID::kActionIdle, u.class.inner_collision_sphere);
         let point = match push.kind {
             PushKind::Base { on_ground, .. } => {
                 let frame = if action == PushAnimation::StartShuffle {
@@ -326,7 +327,7 @@ impl PmHost for World {
             remaining: l.distance_to(*u.waypoints.last()?),
         })
     }
-    fn command_type(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> u32 {
+    fn command_type(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
         self.u(obj).command
     }
     fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, _sim_world: &mut crate::World) -> MotionGoal {
@@ -379,7 +380,7 @@ impl PmHost for World {
         if matches!(reason, Blocked::GiveUp) {
             row.goal_kind = None;
             row.cx.collision_state = 0;
-            row.command = ACTION_IDLE;
+            row.command = EEUnitActionID::kActionIdle;
         }
     }
     fn can_stand_on(&mut self, _obj: UnitHandle, x: i32, y: i32, _sim_world: &crate::World) -> bool {
@@ -1130,7 +1131,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     assert_eq!(w.u(a).cx.velocity, 0.0);
     assert_eq!(w.u(a).cx.current_physics_action, 6);
     assert_eq!(w.u(a).cx.collision_state, 0);
-    assert_eq!(w.u(a).command, 5000);
+    assert_eq!(w.u(a).command, EEUnitActionID::kActionIdle);
     assert_eq!(w.u(a).goal_kind, None);
 }
 
@@ -1150,7 +1151,7 @@ fn deck_world() -> (World, UnitHandle, UnitHandle) {
     let p = w.u(plane);
     p.home = Some(carrier);
     p.air_traffic_type = 2;
-    p.command = ACTION_TAXI;
+    p.command = EEUnitActionID::kActionTaxi;
     p.cx.is_clearance_granted = true;
     p.waypoints = vec![Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 }];
     (w, carrier, plane)
@@ -1173,9 +1174,11 @@ fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
     assert!(!docked(&mut w));
     w.u(plane).waypoints.clear();
     assert!(docked(&mut w));
-    for (att, command, clearance) in
-        [(1, ACTION_TAXI, true), (2, ACTION_CONTINUE_TO_BRAKE, true), (4, ACTION_BRAKE, false)]
-    {
+    for (att, command, clearance) in [
+        (1, EEUnitActionID::kActionTaxi, true),
+        (2, EEUnitActionID::kActionContinueToBrake, true),
+        (4, EEUnitActionID::kActionBrake, false),
+    ] {
         let p = w.u(plane);
         p.air_traffic_type = att;
         p.command = command;
@@ -1195,7 +1198,7 @@ fn aircraft_motion_uses_the_post_docking_pose_once() {
     let (mut host, _, plane) = deck_world();
     host.u(plane).cx.angular_velocity.yaw = 0.75;
     let start = host.aircraft_start(plane, true, sim_world);
-    assert_eq!(start.command, ACTION_TAXI);
+    assert_eq!(start.command, EEUnitActionID::kActionTaxi);
     assert_eq!(start.yaw_rate, 0.75);
     assert_eq!(start.pose.m, host.u(plane).location.m);
     assert_ne!(start.pose.z(), 0.2);
@@ -1768,7 +1771,7 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
         (row.collision_resolution_count, row.velocity, row.collision_state, row.current_physics_action),
         (0., 0., 2, 6)
     );
-    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == ACTION_IDLE as i32));
+    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == EEUnitActionID::kActionIdle));
     assert_eq!(world.units().get(key).unwrap().complex.collision_state, 0);
 }
 

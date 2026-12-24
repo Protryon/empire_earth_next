@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
@@ -751,7 +752,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().command
     }
     /// `mCommand ? mCommand->mType : 0`
-    pub fn command_type(&self) -> u32 {
+    pub fn command_type(&self) -> EEUnitActionID {
         crate::units::script::command_kind(self.world, self.complex_fields().command)
     }
     /// Number of queued waypoints in the unit's movement path.
@@ -1198,7 +1199,7 @@ impl<'t> PlayerView<'t> {
     }
     /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn handle(&self) -> u64 {
-        self.player.as_handle() as u64
+        self.player.handle().raw_u64()
     }
     pub fn key(&self) -> PlayerHandle {
         self.player.handle()
@@ -1226,6 +1227,10 @@ impl<'t> PlayerView<'t> {
     /// `player_id` (the index into another player's `enemies`)
     pub fn id(&self) -> u32 {
         self.player().rts.player_id as u32
+    }
+    /// [`PlayerView::id`] by type.
+    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(self.id() as usize)
     }
     /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
@@ -1383,6 +1388,10 @@ impl<'t> WorldView<'t> {
     /// `current_player` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
         self.records.fields().current_player as i64
+    }
+    /// [`WorldView::current_player_index`] by type; none before a game has its local player.
+    pub fn current_player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(usize::try_from(self.current_player_index()).ok()?)
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {

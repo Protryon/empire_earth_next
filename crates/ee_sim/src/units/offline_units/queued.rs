@@ -5,6 +5,7 @@ use super::{
     UnitArchive,
 };
 use crate::combat::{goal_heal::EeCombatHealGoal, goal_objects::GroundGoal};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::SavedUnitId,
@@ -500,7 +501,7 @@ impl QueuedGoals {
                     f.write_u8(entry.wire_kind())?;
                 }
                 f.write_u32(b.id)?;
-                f.write_u32(b.action)?;
+                f.write_u32(b.action as u32)?;
                 f.write_u32(b.start_time)?;
                 f.write_u32(b.creation_time)?;
                 f.write_i32(b.path_attempts)?;
@@ -581,7 +582,7 @@ impl QueuedGoals {
                     kind => EEUnitGoalKind::from_id(kind.into()),
                 };
                 let id = f.read_u32()?;
-                let action = f.read_u32()?;
+                let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
                 let start_time = f.read_u32()?;
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;
@@ -704,7 +705,7 @@ mod tests {
                         id: 4,
                         kind: EEUnitGoalKind::kGoalPatrol,
                         is_active: true,
-                        action: 0,
+                        action: EEUnitActionID::kActionInvalid,
                         start_time: 0,
                         creation_time: 0,
                         path_attempts: 0,

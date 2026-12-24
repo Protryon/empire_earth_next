@@ -1,6 +1,7 @@
 //! Operations on generational goal keys.
 use super::goal_spec::{make_from, Construction};
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
 use crate::units::location::EeUnitsLocationGoal;
@@ -465,11 +466,14 @@ pub fn goal_create_in(
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
 /// `kActionIdle` (5000) into `out` while not active; the answer is `is_active`.
-pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32) -> bool {
-    if goal.kind == EEUnitGoalKind::kGoalGather && !goal.is_active {
-        *out = 5000;
+pub fn idle_action(goal: &crate::units::goal_obj::GoalBaseSnapshot) -> Option<EEUnitActionID> {
+    if goal.is_active {
+        None
+    } else if goal.kind == EEUnitGoalKind::kGoalGather {
+        Some(EEUnitActionID::kActionIdle)
+    } else {
+        Some(EEUnitActionID::kActionInvalid)
     }
-    goal.is_active
 }
 
 #[cfg(test)]
@@ -583,20 +587,16 @@ mod tests {
 
     #[test]
     fn only_an_inactive_gather_goal_reports_idle() {
-        let mut out = 7;
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let mut g = crate::units::goal_obj::goal_base(goal, &world).unwrap();
         g.is_active = false;
-        assert!(!is_active(&g, &mut out));
-        assert_eq!(out, 5000);
-        out = 7;
+        assert_eq!(idle_action(&g), Some(EEUnitActionID::kActionIdle));
         g.is_active = true;
-        assert!(is_active(&g, &mut out));
+        assert_eq!(idle_action(&g), None);
         g.is_active = false;
         g.kind = EEUnitGoalKind::kGoalLocation;
-        assert!(!is_active(&g, &mut out));
-        assert_eq!(out, 7);
+        assert_eq!(idle_action(&g), Some(EEUnitActionID::kActionInvalid));
     }
 
     #[test]

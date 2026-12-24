@@ -1,6 +1,7 @@
 //! Complex unit staging for saved unit goals. Read through
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
@@ -55,7 +56,7 @@ impl NativeQueue {
             let [kind] = file.take().ok_or("missing native goal type")?;
 
             let base = GoalBase {
-                action: file.number()?,
+                action: EEUnitActionID::from_id(file.number()?).ok_or("unknown native goal action")?,
                 b1c: file.flag()?,
                 id: file.number()?,
                 b1d: file.flag()?,

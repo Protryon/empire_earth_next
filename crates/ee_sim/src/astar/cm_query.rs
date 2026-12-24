@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn connections() {
         let areas = objects::AreaTable::default();
-        let area = AreaHandle::from_raw(7);
+        let area = Some(AreaHandle::fixture(7));
         assert!(!are_connected(&areas, None, None, 1));
         assert!(are_connected(&areas, area, area, 0));
         assert!(!are_connected(&areas, area, None, 1));

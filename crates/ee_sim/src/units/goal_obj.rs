@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
@@ -81,7 +82,7 @@ pub(super) fn update_attempts(
     goals: &mut Goals,
     goal: impl Into<Option<GoalId>>,
     value: i32,
-    action: Option<u32>,
+    action: Option<EEUnitActionID>,
     _explicit_host: bool,
 ) {
     #[cfg(test)]
@@ -126,7 +127,7 @@ pub fn goal_creation_time_in(w: &World, goal: impl Into<Option<GoalId>>) -> u32 
 }
 
 /// Sets a goal object's `action` in `w`.
-pub fn goal_set_action_in(w: &mut World, goal: impl Into<Option<GoalId>>, value: u32) {
+pub fn goal_set_action_in(w: &mut World, goal: impl Into<Option<GoalId>>, value: EEUnitActionID) {
     if let Some(x) = w.goals_mut().get_mut(goal) {
         x.action = value;
     }
@@ -169,7 +170,7 @@ pub struct GoalBaseSnapshot {
     pub is_active: bool,
     pub kind: EEUnitGoalKind,
     /// `action` (the action the goal starts: `kActionIdle` when made)
-    pub action: u32,
+    pub action: EEUnitActionID,
     pub start_time: u32,
     pub creation_time: u32,
     /// `id`: the goal's number (`sGoalCounter`'s value when made)
@@ -376,10 +377,6 @@ pub fn goal_base(goal: impl Into<Option<GoalId>>, sim_world: &crate::World) -> O
     goal?;
     GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).base
 }
-
-/// `kActionIdle`
-#[cfg(test)]
-const ACTION_IDLE: u32 = 5000;
 
 /// Allocates a new goal in `w` stamped with `time`.
 pub fn goal_new_in(w: &mut World, kind: EEUnitGoalKind, arg: bool, time: u32) -> GoalId {
@@ -1211,6 +1208,16 @@ pub fn invoke_in(
     invoke_io_in(owner, goal, action, args, &mut local, sim_world)
 }
 
+/// The action a unit starts when it takes `goal` (`GetStartAction`).
+pub fn start_action_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    sim_world: &mut crate::World,
+) -> EEUnitActionID {
+    let action = invoke_in(owner, goal, GoalAction::StartAction, GoalArgs::None, sim_world);
+    EEUnitActionID::from_id(action as u32).unwrap_or_default()
+}
+
 /// Runs one body of `goal` in `owner` with a caller-owned `EeUnitsGoalIo`.
 pub fn invoke_io_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -1700,7 +1707,7 @@ mod tests {
         goal_set_b1d_in(&mut world, g, true);
         goal_set_path_attempts_in(&mut world, g, 2);
         goal_add_path_attempts_in(&mut world, g, 3);
-        goal_set_action_in(&mut world, g, 42);
+        goal_set_action_in(&mut world, g, EEUnitActionID::kActionIdle);
         goal_set_start_time_in(&mut world, g, 5678);
         goal_set_id_in(&mut world, g, 99);
         assert!(goal_b1d_in(&world, g));
@@ -1708,7 +1715,7 @@ mod tests {
         assert_eq!(goal_start_time_in(&world, g), 5678);
         assert_eq!(goal_id_at_in(&world, g), 99);
         let snap = goal_base_in(&world, g).unwrap();
-        assert_eq!((snap.action, snap.id, snap.path_attempts, snap.b1d), (42, 99, 5, true));
+        assert_eq!((snap.action, snap.id, snap.path_attempts, snap.b1d), (EEUnitActionID::kActionIdle, 99, 5, true));
         dealloc_in(&mut world, g);
         assert!(goal_base_in(&world, g).is_none());
     }
@@ -1766,12 +1773,12 @@ mod tests {
             }),
         );
         for (attempts, reset, expected) in [(2, true, 5), (0, false, 5), (0, true, 0)] {
-            update_attempts(&mut goals, goal, attempts, Some(8), reset);
+            update_attempts(&mut goals, goal, attempts, Some(EEUnitActionID::kActionIdle), reset);
             let g = goals.get(goal).unwrap();
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
             assert_eq!(
                 (g.action, g.path_attempts, a.sidestep, a.target),
-                (8, attempts, expected, Some(UnitHandle::fixture(44)))
+                (EEUnitActionID::kActionIdle, attempts, expected, Some(UnitHandle::fixture(44)))
             );
         }
     }
@@ -1852,15 +1859,15 @@ mod tests {
     fn restarting_keeps_the_kind_and_updates_only_the_live_goal() {
         let mut world = World::new();
         let goal = goal_new_in(&mut world, EEUnitGoalKind::kGoalGather, true, 123);
-        update_attempts(world.goals_mut(), goal, 2, Some(71), true);
+        update_attempts(world.goals_mut(), goal, 2, Some(EEUnitActionID::kActionIdle), true);
         update_attempts(world.goals_mut(), goal, -1, None, true);
         let g = goal_base_in(&world, goal).unwrap();
-        assert_eq!((g.action, g.path_attempts, g.creation_time), (71, -1, 123));
+        assert_eq!((g.action, g.path_attempts, g.creation_time), (EEUnitActionID::kActionIdle, -1, 123));
         dealloc_in(&mut world, goal);
         let other = goal_new_in(&mut world, EEUnitGoalKind::kGoalLocation, false, 321);
-        update_attempts(world.goals_mut(), goal, 42, Some(87), true);
+        update_attempts(world.goals_mut(), goal, 42, Some(EEUnitActionID::kActionGatherResource), true);
         let g = goal_base_in(&world, other).unwrap();
-        assert_eq!((g.action, g.path_attempts), (ACTION_IDLE, 0));
+        assert_eq!((g.action, g.path_attempts), (EEUnitActionID::kActionIdle, 0));
     }
 
     #[test]
@@ -2015,7 +2022,7 @@ mod tests {
                 && f.b1c
                 && !f.b1d
                 && f.kind == EEUnitGoalKind::kGoalPatrol
-                && f.action == ACTION_IDLE as u32
+                && f.action == EEUnitActionID::kActionIdle
                 && f.path_attempts == 0
         );
         assert_eq!(f.creation_time, 1234);
@@ -2038,7 +2045,7 @@ mod tests {
         let owner = crate::units::rust_goal::TEST_GOAL_OWNER;
         assert!(goal_b1c(goal, sim_world));
         let fields = GoalBase {
-            action: 7,
+            action: EEUnitActionID::kActionFly,
             b1c: false,
             id: 99,
             b1d: true,
@@ -2215,7 +2222,8 @@ mod tests {
                 u.rts.tile_y = 3;
                 u.unit.unit_class = Some(cid);
                 u.complex.goal_state = Some(goal);
-                u.complex.command = Some(crate::units::script::fixture_command(w, 11002));
+                u.complex.command =
+                    Some(crate::units::script::fixture_command(w, EEUnitActionID::kActionFindUnexploredArea));
                 let (uid, uh) = w.units_mut().insert(u, true);
                 w.units_mut().get_mut(uid).unwrap().unit.complex_unit = Some(uid);
                 (goal, uh)

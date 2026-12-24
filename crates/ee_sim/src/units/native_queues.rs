@@ -178,6 +178,7 @@ mod tests {
     use super::super::NativeQueue;
     use super::*;
     use crate::ids::UnitHandle;
+    use crate::unit_ids::EEUnitActionID;
     use crate::{
         combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
         units::{build::Build, gather::Gather, goals::GoalTimer, rust_goal::GoalBase},
@@ -187,7 +188,7 @@ mod tests {
     fn orders() -> NativeComplex {
         let mut queue = NativeQueue { goals: Vec::new(), timer: GoalTimer { start: 12, time: 55, started: true } };
         let saved = GoalBase {
-            action: 5010,
+            action: EEUnitActionID::kActionIdle,
             id: 43,
             b1c: true,
             b1d: true,

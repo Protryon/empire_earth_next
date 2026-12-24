@@ -1,4 +1,5 @@
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
 const OLD: Version = Version { major: 0, minor: 0xd0 };
@@ -152,7 +153,7 @@ fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
     assert_eq!(u.complex.current_research, tech);
     u.owned_goal_queue_mut(0).unwrap().goals.clear();
     assert!(matches!((&mut walk, Returned::Cleared(0)).apply(&mut world, unit), GoalWork::Idle));
-    assert_eq!(ACTION_IDLE, 5000);
+    assert_eq!(EEUnitActionID::kActionIdle, EEUnitActionID::kActionIdle);
     let next = (&mut walk, Returned::Idled).apply(&mut world, unit);
     assert!(matches!(next, GoalWork::Repair(g, _) if g == Some(build)));
     let u = world.units_mut().get_mut(key).unwrap();

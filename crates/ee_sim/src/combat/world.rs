@@ -69,7 +69,7 @@ const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
-/// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
+/// The world of the bodies here: the reads plus the operations (a mock in the tests).
 pub trait WorldHost: QueryHost {
     fn other_continent(
         &mut self,
@@ -1079,7 +1079,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
-            EEUnitActionID::kActionIdle as i64,
+            EEUnitActionID::kActionIdle,
             sim_world,
         );
     }

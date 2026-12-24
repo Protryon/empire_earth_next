@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::uc_body::UnitEdit;
@@ -243,10 +244,10 @@ pub trait GoalHost {
     fn unit_id(&mut self, unit: UnitHandle, sim_world: &crate::World) -> u32;
     fn unit_tile(&mut self, unit: UnitHandle, sim_world: &crate::World) -> (i64, i64);
     fn unit_valid(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool;
-    fn unit_command(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i64;
+    fn unit_command(&mut self, unit: UnitHandle, sim_world: &crate::World) -> EEUnitActionID;
     /// the goal's `SetPathAttempts(0)`; the unit's `StartAction(a)` and its class's `ActionChanged`
     fn reset_path_attempts(&mut self, goal: GoalId, sim_world: &mut crate::World);
-    fn start_action(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     /// a unit's `GetPosition`; the map's `GetTileLocation(x, y)`
     fn unit_position(&mut self, unit: UnitHandle, sim_world: &crate::World) -> [f32; 3];
     fn tile_location(&mut self, x: i64, y: i64, sim_world: &crate::World) -> [f32; 3];
@@ -338,7 +339,7 @@ impl GoalContext for EeUnitsGoalHost {
 /// The base goal's action, flags, ID, times, number of attempted paths and whether its path's end made it inactive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
-    pub action: u32,
+    pub action: EEUnitActionID,
     pub b1c: bool,
     pub id: u32,
     pub b1d: bool,
@@ -356,7 +357,9 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
     if !has_attempts {
         f.path_attempts = 0;
     }
-    let mut result = h.read_u32(&mut f.action);
+    let mut action = f.action as u32;
+    let mut result = h.read_u32(&mut action);
+    f.action = EEUnitActionID::from_id(action).unwrap_or_default();
     if major == 0 && minor <= 14 {
         return result;
     }
@@ -390,7 +393,7 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
 
 /// `EEUnitGoal::Save` (0x23c7bd): the action, flags, id, both times and versioned path attempt count.
 pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &GoalBase) -> i32 {
-    let mut result = h.write_u32(f.action);
+    let mut result = h.write_u32(f.action as u32);
     if result == 0 {
         result = h.write_bool(f.b1c);
     }
@@ -593,7 +596,7 @@ pub struct EeUnitsBuildUnit {
     pub builders: i32,
     pub tile_x: i32,
     pub tile_y: i32,
-    pub command: i32,
+    pub command: EEUnitActionID,
     /// `mStats->mRepairRate`, `mStats->mWorkRate`, `mStats->mBuildTimeScale`, `GetLineOfSight()`, the physical
     /// model's location
     pub repair_rate: i32,
@@ -794,7 +797,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.animation = c.animation as i32;
         f.next = u.next_part_id().and_then(|id| world.units().key_of(id));
         f.builders = c.num_builders as i32;
-        f.command = u.command_type() as i32;
+        f.command = u.command_type();
         // `GetLineOfSight()`: the stats' line of sight and the unit's own
         f.line_of_sight = unit_line_of_sight(u);
         f.location = u.location();
@@ -841,12 +844,12 @@ impl<'w> super::step::UnitStep<'w> {
 }
 
 impl OpHost<'_> {
-    fn begin_action(&self, unit: UnitHandle, action: i64, sim_world: &mut crate::World) {
+    fn begin_action(&self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         super::cu_body::start_action(
             &mut super::cu_body::game::Game::for_owner(self.owner),
             unit.into(),
-            action as i32 as i64,
+            action,
             sim_world,
         );
         #[cfg(test)]
@@ -882,13 +885,13 @@ impl GoalHost for OpHost<'_> {
     fn unit_valid(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool {
         read_unit_for(self.owner, unit, |_, u| u.valid(), sim_world)
     }
-    fn unit_command(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i64 {
-        read_unit_for(self.owner, unit, |_, u| i64::from(u.command_type()), sim_world)
+    fn unit_command(&mut self, unit: UnitHandle, sim_world: &crate::World) -> EEUnitActionID {
+        read_unit_for(self.owner, unit, |_, u| u.command_type(), sim_world)
     }
     fn reset_path_attempts(&mut self, goal: GoalId, sim_world: &mut crate::World) {
         GoalUpdate::Attempts { value: 0, explicit_host: true }.apply_for(self.owner, goal, sim_world);
     }
-    fn start_action(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
         self.begin_action(unit, action, sim_world);
         super::world::WorldHost::action_changed(self, unit, sim_world);
     }
@@ -1008,9 +1011,6 @@ pub(super) fn replacement_for(
     Some(super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
 }
 
-const ACTION_FIND_STORAGE: u32 = 4021;
-const ACTION_FIND_NEW_STORAGE: u32 = 4007;
-
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum StorageAction {
     Clear(crate::ids::GroupId),
@@ -1024,7 +1024,7 @@ pub(super) enum StorageAction {
 pub(super) enum StorageRequest {
     Dispatched { class: Option<UnitClassHandle>, any: bool },
     Worker { any: bool },
-    Released { command: u32 },
+    Released { command: EEUnitActionID },
     Cleared,
 }
 
@@ -1050,8 +1050,10 @@ impl StorageRequest {
 }
 
 impl StorageAction {
-    fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
-        if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
+    fn after_release(world: &crate::World, u: &crate::world::UnitView, command: EEUnitActionID) -> Self {
+        if matches!(command, EEUnitActionID::kActionFindStorage | EEUnitActionID::kActionFindNewStorage)
+            && !player_human_in(world, u)
+        {
             if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_key())) {
                 if let Some(group) =
                     cp.objects.active_group.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
@@ -1065,7 +1067,7 @@ impl StorageAction {
     }
 
     fn search(world: &crate::World, u: &crate::world::UnitView) -> (Option<UnitClassHandle>, bool) {
-        (u.class_in(world).map(|c| c.handle()), u.command_type() == ACTION_FIND_NEW_STORAGE)
+        (u.class_in(world).map(|c| c.handle()), u.command_type() == EEUnitActionID::kActionFindNewStorage)
     }
 }
 
@@ -1129,7 +1131,7 @@ impl goal_obj::GoalMutation for BeginCastStep {
         let Self { unit, goal } = self;
         let cast = Cast::from_record(&goal_obj::GoalRecord::in_world(world, goal));
         let command = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type();
-        let step = cast.next_step(i64::from(command), |technology| CastClass::read_in(world, unit, technology))?;
+        let step = cast.next_step(command, |technology| CastClass::read_in(world, unit, technology))?;
         if matches!(step, CastStep::Cast(_) | CastStep::Face) {
             UnitEdit::PhysicsAction(1).apply_in(world, unit);
         }
@@ -1694,7 +1696,7 @@ impl UnloadHost for OpHost<'_> {
     fn hit_points(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i32 {
         read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32, sim_world)
     }
-    fn start_action_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World) {
+    fn start_action_only(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
         self.begin_action(unit, action, sim_world);
     }
     fn fire_cargo(&mut self, carrier: Carrier, sim_world: &mut crate::World) {
@@ -2418,7 +2420,7 @@ impl GatherHost for OpHost<'_> {
     fn storage_search(
         &mut self,
         unit: UnitHandle,
-        command: u32,
+        command: EEUnitActionID,
         sim_world: &mut crate::World,
     ) -> Option<Option<UnitHandle>> {
         // ReleaseFireEffect may change the command. Only its pre-release
@@ -2483,7 +2485,7 @@ impl GatherHost for OpHost<'_> {
         if !order.assign(self.owner, sim_world) {
             return false;
         }
-        self.start_action(unit, i64::from(goals::WorkerOrder::HUNT_ACTION), sim_world);
+        self.start_action(unit, goals::WorkerOrder::HUNT_ACTION, sim_world);
         true
     }
     fn set_gathered(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -2885,7 +2887,7 @@ pub fn hex8(value: u32) -> String {
 }
 
 impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
-    fn start_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World) {
+    fn start_only(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
         self.begin_action(unit, action, sim_world);
     }
     fn choose_farm(
@@ -3201,7 +3203,11 @@ mod work_site_tests {
     #[test]
     fn only_the_cast_and_face_commands_enter_cast_physics() {
         use goal_obj::GoalMutation;
-        for (kind, expected) in [(2017, 1), (2012, 1), (0, 6)] {
+        for (kind, expected) in [
+            (EEUnitActionID::kActionCastCalamity, 1),
+            (EEUnitActionID::kActionFaceEnemyUnit, 1),
+            (EEUnitActionID::kActionInvalid, 6),
+        ] {
             let mut world = crate::World::new();
             let mut caster = Box::new(crate::world::Unit::new(true));
             caster.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -3209,7 +3215,7 @@ mod work_site_tests {
             caster.complex.command = Some(crate::units::script::fixture_command(&mut world, kind));
             let (key, unit) = world.units_mut().insert(caster, true);
             let action = BeginCastStep { unit, goal: GoalId::fixture(1) }.prepare_in(&mut world);
-            assert_eq!(action.is_some(), kind != 0);
+            assert_eq!(action.is_some(), kind != EEUnitActionID::kActionInvalid);
             assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, expected);
         }
     }
@@ -3278,7 +3284,8 @@ mod work_site_tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.player = Some(owner);
-        worker.complex.command = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
+        worker.complex.command =
+            Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionFindNewStorage));
         let (_, unit) = world.units_mut().insert(worker, true);
         let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, Some(unit));
         assert_eq!(
@@ -3290,14 +3297,14 @@ mod work_site_tests {
                 .resolve(&world, Some(unit)),
             StorageAction::Search(Some(UnitClassHandle::fixture(73)), true)
         );
-        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(None, true));
+        assert_eq!(next(&world, EEUnitActionID::kActionFindStorage), StorageAction::Search(None, true));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
-        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
+        assert_eq!(next(&world, EEUnitActionID::kActionFindStorage), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
         assert_eq!(StorageRequest::Cleared.resolve(&world, Some(unit)), StorageAction::Search(None, true));
-        assert_eq!(next(&world, 0), StorageAction::Search(None, true));
+        assert_eq!(next(&world, EEUnitActionID::kActionInvalid), StorageAction::Search(None, true));
         world.player_mut(owner).unwrap().kind.kind = EeUnitsPlayerKindTag::Human;
-        assert_eq!(next(&world, ACTION_FIND_NEW_STORAGE), StorageAction::Search(None, true));
+        assert_eq!(next(&world, EEUnitActionID::kActionFindNewStorage), StorageAction::Search(None, true));
     }
 
     #[test]
@@ -3306,7 +3313,8 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.animation = 8;
-        unit.complex.command = Some(crate::units::script::fixture_command(&mut world, 12011));
+        unit.complex.command =
+            Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionWaitForTransport));
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
         world.goals_mut().set_kind_state(
             goal,
@@ -3593,7 +3601,7 @@ mod archive_tests {
                 let saved = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, true, 900);
                 world.goals_mut().set_kind_state(saved, GoalKind::Heal(heal));
                 let base = GoalBase {
-                    action: 16002,
+                    action: EEUnitActionID::kActionTurnToFaceHealee,
                     b1c: true,
                     id: 77,
                     b1d: true,
@@ -3640,7 +3648,7 @@ mod archive_tests {
         let id = arena.alloc(EEUnitGoalKind::kGoalLocation, true, 0);
         let handle = id;
         arena.set_kind_state(handle, GoalKind::Location(EeUnitsLocationGoal::default()));
-        let base = GoalBase { action: 14, id: 77, ..Default::default() };
+        let base = GoalBase { action: EEUnitActionID::kActionIdle, id: 77, ..Default::default() };
         // A stream callback can update the live goal between the initial
         // dispatch and the last base field. Older versions omit some fields.
         let updated = EeUnitsLocationGoal { forced_move: true, location: [9., -7., 3.], ..Default::default() };

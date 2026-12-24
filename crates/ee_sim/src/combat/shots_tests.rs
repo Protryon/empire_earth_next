@@ -210,7 +210,7 @@ impl Shot<'_> {
         self.events.push(SoundRefresh);
     }
     pub(super) fn finish_motion(&mut self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
-        if self.state.command == Some(EEUnitActionID::kActionUnitRotting) {
+        if self.state.command == Some(crate::unit_ids::EEUnitActionID::kActionUnitRotting) {
             self.events.push(RotTick);
         }
         if let Some(value) = timer.fade(self.state.command, || self.position_z) {
@@ -232,7 +232,7 @@ impl Shot<'_> {
 
 #[test]
 fn a_projectile_hit_on_land() {
-    let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
     m.state.location = [3.5, 4.5, 0.5];
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackUnit);
     m.impact = Impact {
@@ -258,7 +258,7 @@ fn a_projectile_hit_on_land() {
             Sight(false),
             ClearHealth,
             Sight(true),
-            Start(EEUnitActionID::kActionDead),
+            Start(crate::unit_ids::EEUnitActionID::kActionDead),
             ActionChanged,
             Remains
         ]
@@ -267,7 +267,7 @@ fn a_projectile_hit_on_land() {
 
 #[test]
 fn an_empty_parachute_finishes_unloading_without_kills() {
-    let mut shot = Shot::new(EEUnitActionID::kActionHitTarget);
+    let mut shot = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
     shot.state.unit_type = known::unit::PARACHUTE_BOMB;
     shot.run(projectile_action);
     assert!(shot.events.contains(&Unload(0, 0)));
@@ -276,7 +276,7 @@ fn an_empty_parachute_finishes_unloading_without_kills() {
 
 #[test]
 fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
-    let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
     m.state.location = [7.75, 2.25, -0.5];
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackGround);
     m.state.unit_type = known::unit::PARACHUTE_BOMB;
@@ -298,7 +298,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
             Unload(7, 2),
             KillCargo,
             ClearHealth,
-            Start(EEUnitActionID::kActionDying),
+            Start(crate::unit_ids::EEUnitActionID::kActionDying),
             ActionChanged
         ]
     );
@@ -306,29 +306,38 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
 
 #[test]
 fn firing_can_replace_the_goal_before_untint_and_death() {
-    let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackGround);
     m.state.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     m.after_fire = Some(Flight { goal: Some(EEUnitGoalKind::kGoalAttackUnit), ..m.state });
     m.run(projectile_action);
-    assert_eq!(m.events[3..], [Fire, Untint, ClearHealth, Start(EEUnitActionID::kActionDead), ActionChanged]);
+    assert_eq!(
+        m.events[3..],
+        [Fire, Untint, ClearHealth, Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged]
+    );
 }
 
 #[test]
 fn the_goal_after_the_ignition_draw_controls_the_death_action() {
-    let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackUnit);
     m.state.unit_type = known::unit::FLAMING_ARROW;
     m.in_set = true;
     m.goal_after_draw = Some(EEUnitGoalKind::kGoalAttackGround);
     m.run(projectile_action);
-    assert!(m.events.ends_with(&[Random, Chance, Cast, Start(EEUnitActionID::kActionDying), ActionChanged]));
+    assert!(m.events.ends_with(&[
+        Random,
+        Chance,
+        Cast,
+        Start(crate::unit_ids::EEUnitActionID::kActionDying),
+        ActionChanged
+    ]));
 }
 
 #[test]
 fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance() {
     for (eligible, roll, cast) in [(true, 0.25, true), (true, 0.2501, false), (false, 0., false)] {
-        let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+        let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
         m.state.unit_type = known::unit::FLAMING_ARROW;
         m.in_set = eligible;
         m.draw = roll;
@@ -352,7 +361,7 @@ fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() 
         (true, 0, vec![Start(EEUnitActionID::kActionDying), ActionChanged]),
         (true, 5, vec![Retarget(Some(GoalId::fixture(61)), Some(UnitHandle::fixture(97)))]),
     ] {
-        let mut m = Shot::new(EEUnitActionID::kActionSelectNewTarget);
+        let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionSelectNewTarget);
         m.target = AttackTarget {
             goal: Some(GoalId::fixture(61)),
             health,
@@ -370,17 +379,20 @@ fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() 
 
 #[test]
 fn the_other_actions() {
-    let mut m = Shot::new(EEUnitActionID::kActionUnitRotting);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionUnitRotting);
     m.rotting_time = 4000;
     m.run(projectile_action);
     assert_eq!(m.events, [Animation(5), Rot(4000)]);
-    let mut m = Shot::new(EEUnitActionID::kActionAdvance);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionAdvance);
     m.run(missile_action);
     assert_eq!(m.events, [BaseAction]);
-    let mut m = Shot::new(EEUnitActionID::kActionSwitchToAttackGround);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionSwitchToAttackGround);
     m.attack_location = ([1., 2., 3.], true);
     m.run(missile_action);
-    assert_eq!(m.events, [Ground([1., 2., 3.], true), Start(EEUnitActionID::kActionAdvance), ActionChanged]);
+    assert_eq!(
+        m.events,
+        [Ground([1., 2., 3.], true), Start(crate::unit_ids::EEUnitActionID::kActionAdvance), ActionChanged]
+    );
 }
 
 #[test]
@@ -391,18 +403,18 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
             0,
             1,
             3,
-            vec![Fire, Start(EEUnitActionID::kActionDead), ActionChanged, Population(3), Hide],
+            vec![Fire, Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Population(3), Hide],
         ),
         (
             EEUnitGoalKind::kGoalAttackGround,
             known::unit::CP_ICBM,
             0,
             0,
-            vec![Start(EEUnitActionID::kActionDead), ActionChanged, Hide],
+            vec![Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Hide],
         ),
         (EEUnitGoalKind::kGoalAttackGround, 0, 1, 0, vec![Fire]),
     ] {
-        let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
+        let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
         m.state.goal = Some(goal);
         m.state.unit_type = ty;
         m.state.health = hp;
@@ -415,14 +427,17 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
 #[test]
 fn a_physics_step_can_change_the_order_and_flight_timer() {
     let sim_world = &mut crate::World::new();
-    let mut m = Shot::new(EEUnitActionID::kActionAdvance);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionAdvance);
     m.physics = true;
     m.tick = 50;
-    m.after_step =
-        Some(Flight { command: Some(EEUnitActionID::kActionUnitRotting), flight_time: 100, ..Default::default() });
+    m.after_step = Some(Flight {
+        command: Some(crate::unit_ids::EEUnitActionID::kActionUnitRotting),
+        flight_time: 100,
+        ..Default::default()
+    });
     m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
-    let mut m = Shot::new(EEUnitActionID::kActionFadingOutInSpace);
+    let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionFadingOutInSpace);
     m.physics = true;
     m.tile_x = OFF_MAP;
     m.position_z = -3.;
@@ -458,7 +473,7 @@ fn the_missile_and_torpedo_ticks() {
 #[test]
 fn the_heal_goal_works_each_second() {
     let i = EeCombatHealWorkIn {
-        command: EEUnitActionID::kActionHealUnit as u32,
+        command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
         has_target: 1,
         target_hp: 50,
         same_player: 1,
@@ -474,7 +489,7 @@ fn the_heal_goal_works_each_second() {
         EeCombatHealWorkOut { work: 1, elapsed: 35, heal: 0, hit_points: 0 }
     );
     for no in [
-        EeCombatHealWorkIn { command: 0, ..i },
+        EeCombatHealWorkIn { command: crate::unit_ids::EEUnitActionID::kActionInvalid, ..i },
         EeCombatHealWorkIn { has_target: 0, ..i },
         EeCombatHealWorkIn { cinematic: 1, ..i },
         EeCombatHealWorkIn { target_hp: 0, ..i },
@@ -491,7 +506,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     let mut world = crate::World::new();
     world.combat_records.put_unit(crate::combat::store::EeCombatStoredUnit {
         object: Some(UnitHandle::fixture(0x700)),
-        command: 6002,
+        command: crate::unit_ids::EEUnitActionID::kActionUnitRotting,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: None,
         unit_type: Some(0x2d5),
@@ -524,8 +539,8 @@ fn shot_entries_freeze_only_the_initial_state_before_physics() {
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.rts.tile_x = 32;
     unit.unit.hit_points = 0;
-    assert_eq!((action.start.flight.health, action.before), (91, 0));
-    assert_eq!((tick.tile_x, tick.before), (OFF_MAP, 0));
+    assert_eq!((action.start.flight.health, action.before), (91, EEUnitActionID::kActionInvalid));
+    assert_eq!((tick.tile_x, tick.before), (OFF_MAP, EEUnitActionID::kActionInvalid));
     let live = ShotAction::read(&query.resolve(&world), false);
     let live_tick = ShotTick::read(&world, world.units().get(id).unwrap());
     assert_eq!((live_tick.tile_x, live.start.flight.health), (32, 0));

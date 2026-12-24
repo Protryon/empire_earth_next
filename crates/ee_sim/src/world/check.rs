@@ -103,7 +103,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     for v in loc {
         f.float(v);
     }
-    f.word(u.command_type());
+    f.word(u.command_type() as u32);
     let g = u.goal_in(world);
     match g {
         Some((kind, id)) => {

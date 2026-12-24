@@ -495,16 +495,16 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: crate::ids::UnitHandle::from_u64(healer),
-        player: crate::ids::PlayerHandle::from_raw(0x9),
-        command: 16001,
-        stats: crate::ids::StatsHandle::from_raw(0x7_1300),
+        player: Some(crate::ids::PlayerHandle::fixture(0x9)),
+        command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
+        stats: Some(crate::ids::StatsHandle::fixture(0x7_1300)),
         ..Default::default()
     });
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: crate::ids::UnitHandle::from_u64(target),
-        player: crate::ids::PlayerHandle::from_raw(0x9),
+        player: Some(crate::ids::PlayerHandle::fixture(0x9)),
         hit_points: 150,
-        stats: crate::ids::StatsHandle::from_raw(0x7_1400),
+        stats: Some(crate::ids::StatsHandle::fixture(0x7_1400)),
         ..Default::default()
     });
     records.combat_records.put_stats(0x7_1300, EeCombatStoredStats { healing_points: 30, ..Default::default() });

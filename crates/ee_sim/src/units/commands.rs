@@ -5,16 +5,13 @@
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
-use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
+use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
-/// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
-pub const EE_ACTION_IDLE: i32 = 5000;
-pub const EE_ACTION_MOVE_TO_STORAGE: i32 = 8009;
-pub const EE_ACTION_CALAMITY_PRE_CAST: i32 = 2030;
 
 fn is_granary(unit_type: i32) -> bool {
     unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
@@ -245,7 +242,7 @@ impl BuildJob<'_> {
             host.unit_add_build_target(worker, building, sim_world);
             let kind = host.unit(worker, sim_world).and_then(|u| u.goal_kind);
             if kind.is_some_and(|kind| kind != EEUnitGoalKind::kGoalBuildRepair) {
-                host.unit_start_action(worker, EE_ACTION_IDLE, sim_world);
+                host.unit_start_action(worker, EEUnitActionID::kActionIdle, sim_world);
             }
         } else {
             host.unit_order_build(worker, building, sim_world);
@@ -364,7 +361,7 @@ pub fn smart_farmers(
                 if !sites.is_empty() {
                     if sites.contains(&target) && host.can_take(target, unit, sim_world) {
                         host.unit_drop_gathered(unit, sim_world);
-                        host.unit_start_action(unit, EE_ACTION_MOVE_TO_STORAGE, sim_world);
+                        host.unit_start_action(unit, EEUnitActionID::kActionMoveToStorage, sim_world);
                         continue;
                     }
                 } else {
@@ -381,11 +378,11 @@ pub fn smart_farmers(
             }
             let (goal, action) = if host.can_drop_carried(target, unit, sim_world) {
                 let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
-                (host.goal_new(&spec, sim_world), EE_ACTION_MOVE_TO_STORAGE)
+                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionMoveToStorage)
             } else {
                 let (tx, ty) = tile(host, target, sim_world);
                 let spec = EeGoalSpec::Move { point: [tx as f32, ty as f32], b1c: true };
-                (host.goal_new(&spec, sim_world), EE_ACTION_PREPARE_TO_MOVE)
+                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionPrepareToMove)
             };
             if let Some(goal) = goal {
                 host.unit_set_goal(unit, goal, sim_world);
@@ -470,7 +467,7 @@ pub fn cast_calamity(
                 if let Some(copy) = goal.as_ref().and_then(|g| host.goal_clone(g, sim_world)) {
                     host.unit_set_goal(unit, copy, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
             }
             if let Some(goal) = goal {
                 host.goal_release(goal, sim_world);
@@ -498,9 +495,9 @@ pub fn cast_calamity(
                 let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
                     || technology == known::tech::CONQUISTADORS_SPELL
                 {
-                    EE_ACTION_CALAMITY_PRE_CAST
+                    EEUnitActionID::kActionCalamityPreCast
                 } else {
-                    EE_ACTION_PREPARE_TO_MOVE
+                    EEUnitActionID::kActionPrepareToMove
                 };
                 host.unit_start_action(unit, action, sim_world);
                 host.group_add_member(group, unit, sim_world);
@@ -517,7 +514,7 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
                 host.group_add_member(group, unit, sim_world);
             }
             i += 1;
@@ -709,7 +706,7 @@ mod tests {
             &[
                 Call::MakeBuilding(0x25, 1, 2),
                 Call::AddBuildTarget(a, 0x0100_0050),
-                Call::StartAction(a, EE_ACTION_IDLE),
+                Call::StartAction(a, EEUnitActionID::kActionIdle),
                 Call::AddBuildTarget(b, 0x0100_0050),
                 Call::Random(0, 1),
                 Call::Acknowledge(r(P), r(G), 0),
@@ -778,7 +775,7 @@ mod tests {
                 Call::DropSites(0x0100_0070),
                 Call::CanTake(target, a),
                 Call::DropGathered(a),
-                Call::StartAction(a, EE_ACTION_MOVE_TO_STORAGE),
+                Call::StartAction(a, EEUnitActionID::kActionMoveToStorage),
                 Call::LoadFarm(b),
                 Call::DropSites(0x0100_0071),
                 Call::WorkFarm(0x0100_0071, b),
@@ -838,13 +835,13 @@ mod tests {
                 Call::GoalNew(4, 1),
                 Call::Spec(4, none, target, [0; 3], 1, 0),
                 Call::UnitSetGoal(a, 6),
-                Call::StartAction(a, EE_ACTION_MOVE_TO_STORAGE),
+                Call::StartAction(a, EEUnitActionID::kActionMoveToStorage),
                 Call::LoadFarm(b),
                 Call::CanTake(target, b),
                 Call::GoalNew(11, 0),
                 Call::Spec(11, none, none, [12f32.to_bits(), 34f32.to_bits(), 0], 0, 0),
                 Call::UnitSetGoal(b, 1),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::Random(0, 1),
                 Call::Acknowledge(r(P), r(G), 0),
                 Call::Pending(r(P), r(G)),
@@ -875,7 +872,7 @@ mod tests {
             unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
-            class: crate::ids::CalamityClassHandle::from_u64(51),
+            class: Some(crate::ids::CalamityClassHandle::fixture(51)),
             technology: 900,
             scope: CastScope::Group,
         };
@@ -914,7 +911,7 @@ mod tests {
                 Call::Spec(12, b, none, [0; 3], 1, 0),
                 Call::Ints([5, 6, 900]),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_CALAMITY_PRE_CAST),
+                Call::StartAction(b, EEUnitActionID::kActionCalamityPreCast),
                 Call::AddMember(r(G), b),
                 Call::Pending(r(P), r(G)),
             ]
@@ -939,7 +936,7 @@ mod tests {
                 Call::CanCast(b, 5, 6, a),
                 Call::GoalNew(12, 1),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::AddMember(r(G), b),
                 Call::Pending(r(P), r(G)),
             ]
@@ -970,7 +967,7 @@ mod tests {
                 Call::ClearGoals(b),
                 Call::Clone(11),
                 Call::UnitSetGoal(b, 11),
-                Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
+                Call::StartAction(b, EEUnitActionID::kActionPrepareToMove),
                 Call::Release(r(G)),
             ]
         );

@@ -149,7 +149,7 @@ impl Trace {
                         if alive { "ended" } else { "removed" },
                         u.goal_in(world).map_or(0, |g| g.0 as u8),
                         u.active_goal_in(world).map_or(0, |g| g.0 as u8),
-                        u.command_type(),
+                        u.command_type() as u32,
                         u.complex_fields().current_physics_action,
                         u.active_group_id().map_or(0, |id| id.to_raw())
                     )?;
@@ -224,13 +224,13 @@ impl Fixture {
                 }
                 ids.push(u.id());
                 let [x, y, _] = u.location_in(world);
-                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type())?;
+                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type() as u32)?;
             }
         }
         if !self.sent && ms >= 15000 && ids.len() == self.count {
             let send = |msg| {
                 crate::gamecpp::net::global()
-                    .local_input(msg, 255)
+                    .local_input(msg, None)
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();

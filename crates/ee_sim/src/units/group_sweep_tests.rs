@@ -187,7 +187,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         d.unit_class = UNIT_TYPE_GRANARY as i32;
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         store.lists_mut(epoch).unwrap().nodes.insert(0, epoch);
-        let player = world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
+        let player = world.player_by_handle_mut(f.player_key).unwrap();
         player.objects.technologies = Some(tree);
         let sweep = GroupSweep::read(world, WorldView::fixture(&f.world));
         world.tech_mut().data_mut(data).unwrap().fields.kind = 4;
@@ -206,7 +206,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         .visit(|player, index, case, units| {
             if count == 0 {
                 assert_eq!(index, 1);
-                assert_eq!(player.raw(), f.player_addr);
+                assert_eq!(player, f.player_key);
                 assert_eq!(case.body, SWEEP_ATTACK_GROUND);
                 assert_eq!(units, [0x0100_0002]);
                 crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));

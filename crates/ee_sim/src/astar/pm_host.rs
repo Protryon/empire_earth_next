@@ -825,7 +825,7 @@ mod tests {
     #[test]
     fn graph_queries_borrow_only_the_given_world() {
         let mut world = crate::World::new();
-        let other = crate::ids::AreaHandle::from_raw(99);
+        let other = Some(crate::ids::AreaHandle::fixture(99));
         let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
         world.areas_mut().sector_mut(sector).unwrap().center = crate::astar::hull::EeHullPoint { x: 14, y: 23 };

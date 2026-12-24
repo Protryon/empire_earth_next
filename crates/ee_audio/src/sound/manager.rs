@@ -292,7 +292,7 @@ pub struct OneShot {
     pub instance_id: InstanceId,
 }
 
-/// The manager's state (`SESoundManager`'s members, without the C++ objects: path, mixer, thread, events, lock).
+/// The manager's state (`SESoundManager`'s members, without the path, the mixer, the thread, the events and the lock).
 pub struct SoundManager {
     pub random: URandom,
     pub one_shots: Vec<OneShot>,

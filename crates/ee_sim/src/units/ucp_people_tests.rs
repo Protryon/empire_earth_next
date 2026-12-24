@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -30,13 +31,13 @@ impl UcHost for Citizen {
     fn stop_unit_effect(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.base.stop_unit_effect(u, sim_world)
     }
-    fn unit_command(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> EEUnitActionID {
         self.base.unit_command(u, sim_world)
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -164,7 +165,7 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
         ..Default::default()
     };
     update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
-    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
+    assert_eq!(h.base.start_actions, [(2, EEUnitActionID::kActionIdle)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
     assert_eq!(h.base.life_reads, [2, 2]);
@@ -208,9 +209,11 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
 fn work_callbacks_restart_the_timer_before_color_and_research() {
     let sim_world = &mut crate::World::new();
     use crate::world::graphic_effects::EffectRow;
-    for (command, tick, expected) in
-        [(ACTION_REPAIR_BUILDING, 400, 1), (ACTION_GATHER_RESOURCE, 100, 250), (ACTION_IDLE, 400, 0)]
-    {
+    for (command, tick, expected) in [
+        (EEUnitActionID::kActionRepairBuilding, 400, 1),
+        (EEUnitActionID::kActionGatherResource, 100, 250),
+        (EEUnitActionID::kActionIdle, 400, 0),
+    ] {
         let mut world = Box::new(crate::World::new());
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -243,8 +246,8 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!(fields.work_timer, expected);
         assert_eq!(fields.production_time, 0);
-        assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal));
-        if command == ACTION_IDLE {
+        assert_eq!(h.worked, (command != EEUnitActionID::kActionIdle).then_some(goal));
+        if command == EEUnitActionID::kActionIdle {
             assert_eq!(world.fanaticism_colors.time, u32::MAX);
         } else {
             assert_eq!(world.fanaticism_colors.time, 0);
@@ -311,7 +314,7 @@ impl UcHost for Priest {
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -411,7 +414,7 @@ impl ConversionHost for Priest {
     ) -> Option<Option<crate::ids::PlayerHandle>> {
         target?;
         self.release(priest.unit, sim_world);
-        Some(crate::ids::PlayerHandle::from_raw(3))
+        Some(Some(crate::ids::PlayerHandle::fixture(3)))
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
         self.events.push(Play(sound.handle.raw_u64()))
@@ -430,7 +433,7 @@ impl ConversionHost for Priest {
             ConversionQuery::Direct(target) => (target, target),
             ConversionQuery::Area(area) => {
                 assert_eq!(area.converted, Some(UnitHandle::fixture(50)));
-                if area.stats.replace(StatsHandle::from_raw(60)).is_none() && self.area {
+                if area.stats.replace(Some(StatsHandle::fixture(60))).is_none() && self.area {
                     area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
                 loop {
@@ -438,7 +441,7 @@ impl ConversionHost for Priest {
                         self.edit_unit(priest, UnitEdit::SpendFaith(5), sim_world);
                         assert_eq!(
                             (area.stats, area.old_player),
-                            (Some(StatsHandle::from_raw(60)), crate::ids::PlayerHandle::from_raw(3))
+                            (Some(Some(StatsHandle::fixture(60))), Some(crate::ids::PlayerHandle::fixture(3)))
                         );
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
@@ -513,7 +516,7 @@ fn a_priest_stops_converting_an_ally() {
     let mut h = Priest::default();
     update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), convert, sim_world);
     assert_eq!(h.events, [Release, Clear]);
-    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
+    assert_eq!(h.base.start_actions, [(2, EEUnitActionID::kActionIdle)]);
 }
 
 #[test]
@@ -854,11 +857,8 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
     world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
-    let owner = world.player_handle(slot);
-    assert_eq!(
-        claim_target(&mut world, Some(priest), Some(target)),
-        Some((crate::ids::PlayerHandle::from_u64(owner), true))
-    );
+    let owner = world.player_key(slot);
+    assert_eq!(claim_target(&mut world, Some(priest), Some(target)), Some((owner, true)));
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
     assert_eq!(world.units().get_by_handle(priest).unwrap().complex.conversion_effect.value, 19);
 }
@@ -879,7 +879,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     let mut area = ConversionArea {
         converted: Some(unit),
         old_player: None,
-        stats: Some(StatsHandle::from_raw(5)),
+        stats: Some(Some(StatsHandle::fixture(5))),
         near: vec![unit, unit, unit, UnitHandle::fixture(usize::MAX)],
     };
     let next = |area: &mut ConversionArea, world: &crate::World| {
@@ -892,7 +892,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     world.player_mut(owner).unwrap().rts.sees_all = false;
     assert_eq!(next(&mut area, &world), None);
     assert!(area.near.is_empty());
-    assert_eq!(area.stats, Some(StatsHandle::from_raw(5)));
+    assert_eq!(area.stats, Some(Some(StatsHandle::fixture(5))));
 }
 
 #[test]

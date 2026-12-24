@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
@@ -9,7 +10,7 @@ struct Mock {
     reads: usize,
     buildings: Vec<(u64, u64)>,
     current: Option<GoalId>,
-    starts: Vec<(u64, u32)>,
+    starts: Vec<(u64, EEUnitActionID)>,
     gather: Vec<(u64, u64, Option<GoalId>)>,
     edits: Vec<(u64, UnitEdit)>,
     garrison: Vec<(Option<GoalId>, u64)>,
@@ -160,7 +161,7 @@ impl Production for Mock {
             let goal = self.current_goal(created, sim_world);
             return Inheritance::Finished(goal.is_some().then(|| {
                 assert_eq!(goal, tagged(1));
-                11
+                EEUnitActionID::kActionIdle
             }));
         };
         *index += 1;
@@ -314,7 +315,7 @@ impl UcHost for Mock {
     fn current_goal(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GoalId> {
         self.current
     }
-    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: u32, _sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
         self.starts.push((UnitHandle::opt_u64(unit), action))
     }
     fn edit_unit(
@@ -558,7 +559,7 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
     assert_eq!(h.handed, [(9, tagged(80))]);
     assert_eq!(h.changed, [9]);
-    assert_eq!(h.starts, [(9, 11)]);
+    assert_eq!(h.starts, [(9, EEUnitActionID::kActionIdle)]);
 }
 
 #[test]

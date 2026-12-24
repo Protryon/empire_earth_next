@@ -1,8 +1,8 @@
-//! The terrain's render object's sky and clouds (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`): the time of
-//! day's blend of the four sky bands (`UpdateSkyColors`: 17 steps, the fog colour the lowest band), the sky dome's
-//! and the star models' points stretched over the map's square, the cloud layer's points and its scrolled texture
-//! coordinates (`UpdateCloudLayer`), and the scenario editor's grid mode step (`StepGridMode`). The C++ keeps the
-//! models, every vertex-array call and the draws.
+//! The terrain's render object's sky and clouds (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`): the time of day's
+//! blend of the four sky bands (`UpdateSkyColors`: 17 steps, the fog colour the lowest band), the sky dome's and the
+//! star models' points stretched over the map's square, the cloud layer's points and its scrolled texture coordinates
+//! (`UpdateCloudLayer`), and the scenario editor's grid mode step (`StepGridMode`). The models, every vertex-array call
+//! and the draws are the caller's.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 

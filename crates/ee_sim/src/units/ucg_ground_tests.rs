@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -125,7 +126,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     assert!(h.edited(Some(UnitHandle::fixture(40)), UnitEdit::FlightTime(1_000_000)));
     assert_eq!(h.goals_queued, [(40, GoalId::tagged(41))]);
     assert_eq!(h.ground.path, Some((40, true)));
-    assert_eq!(h.start_actions, [(40, ACTION_FLY)]);
+    assert_eq!(h.start_actions, [(40, EEUnitActionID::kActionFly)]);
 }
 
 #[test]
@@ -161,7 +162,7 @@ fn a_ship_arrives_slow_or_at_its_last_tile() {
 #[test]
 fn a_fish_rots_by_its_command() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(ACTION_RESOURCES_ROTTING);
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionResourcesRotting);
     update_resource_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(
         h.ticks,

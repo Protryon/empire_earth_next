@@ -6,6 +6,7 @@
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 
@@ -47,7 +48,7 @@ pub struct EeCombatStoredUnit {
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
-    pub command: u32,
+    pub command: EEUnitActionID,
     /// the location's x, y, z as float bits
     pub location: [u32; 3],
     /// `velocity`, the class's `GetHealThreshold()` (0: no class) as float bits
