@@ -8,16 +8,15 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_storm::EeGfxEffectStorm;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::with_storm;
+use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
@@ -146,7 +145,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
 }
 
 /// `Queue` (the rain's 0xf76da, the snow's 0xf9e42): the base's, then the drop or flake model on first use, the drops
-/// copied for the frame's draw and the storm queued in render queue 4.
+/// copied for the frame's draw and the storm queued in the water's queue.
 fn queue<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &mut DrawList) -> OpResult {
     h.base_queue(r.base)?;
     if r.own.model.is_null() {
@@ -158,27 +157,21 @@ fn queue<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: 
         d.draws.resize(l.drops.len(), Default::default());
         effect_storm::storm_draws(l, &mut d.draws);
     }
-    h.queue(4);
+    h.queue(r.base.kind.queue());
     Ok(())
 }
 
-/// `DrawPass6` (the rain's 0xf7b55, the snow's 0xfa404): the graphic object's alpha reference, depth test only, alpha
+/// The draw (the rain's 0xf7b55, the snow's 0xfa404): the graphic object's alpha reference, depth test only, alpha
 /// blending, the clouds' light and the scene's fog; then every queued drop's model turned to the camera (a flake also
 /// spun by its angle and fading within 1 of the camera).
-fn draw(r: &EffectOf<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mut DrawList) -> OpResult {
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Cloud);
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    x.look(Look { lighting: EeGfxLighting::Cloud, ..Look::BLENDED }, g);
     x.lighting(EeGfxLighting::SceneFog);
     let (snow, model) = (r.base.kind == EE_GFX_EFFECT_KIND_SNOW, r.own.model);
     let draws = r.own.draws.as_deref().map_or(&[][..], |d| &d.draws[..]);
     let mut t = identity();
     for d in draws {
-        t.m[0][3] = d.position.x;
-        t.m[1][3] = d.position.y;
-        t.m[2][3] = d.position.z;
+        t.place(&d.position);
         let yaw = x.camera_yaw();
         if snow {
             t.set_orientation(RotationOrder::Ypr, yaw, 0.0, d.angle);
@@ -197,7 +190,6 @@ fn draw(r: &EffectOf<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mut DrawL
         x.model_transform(model, &t);
         x.model_draw(model, 1.0);
     }
-    Ok(())
 }
 
 /// The weather storms' virtuals.
@@ -234,7 +226,6 @@ pub fn weather<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::Queue => queue(r, h, x),
-        EeGfxEffect3DOp::DrawPass6 => draw(r, g, x),
         // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
         // out, both levels); then the storm's 0xfa70d: the drops and the age
         EeGfxEffect3DOp::Step => {

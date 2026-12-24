@@ -411,45 +411,14 @@ pub(crate) fn set_game_window(
     std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
-/// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EffectQueue {
-    /// Pass 2: with the ground shadows.
-    Ground,
-    /// Pass 3: EEE3DGoal's 2D text overlay (R3.7 in-world 2D), with the unit labels.
-    Labels,
-    /// Pass 4: with the terrain.
-    Terrain,
-    /// Pass 5: with the units.
-    Units,
-    /// Pass 6: with the water.
-    Water,
-}
-
-impl EffectQueue {
-    /// `queues_draw`'s pass number.
-    fn pass(self) -> u32 {
-        match self {
-            Self::Ground => 2,
-            Self::Labels => 3,
-            Self::Terrain => 4,
-            Self::Units => 5,
-            Self::Water => 6,
-        }
-    }
-}
-
-/// Draws the effects of `queue` (`queues_draw`) in the graphics system the caller holds. The 3D queues are drawn in
-/// the effects' scene block; the labels' queue is 2D and is not.
-pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
-    let record = queue != EffectQueue::Labels;
-    if record {
-        g.begin_block(ee_render::renderer::RecordTarget::Effects);
-    }
-    ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
-    if record {
-        g.end_block(ee_render::renderer::RecordTarget::Effects);
-    }
+/// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
+pub(crate) fn effect_queues_draw_in(
+    g: &mut ee_render::renderer::system::System,
+    queue: ee_render::gfx::effect_draw::EffectQueue,
+) {
+    g.begin_block(ee_render::renderer::RecordTarget::Effects);
+    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
 /// Acquires or releases [`crate::sim_world::WorldCell`] for reading.

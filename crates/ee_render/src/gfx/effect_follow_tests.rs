@@ -1,6 +1,7 @@
 //! `effect_follow.rs`'s tests: the blast wave's and shield's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::effect3d;
@@ -8,7 +9,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxEffectShield;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -30,24 +31,15 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Ok(())
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {
         self.calls.push("follow".into());
-    }
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
@@ -59,9 +51,6 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -84,8 +73,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 #[test]
@@ -101,20 +96,18 @@ fn the_blast_wave_grows_ages_and_dims() {
     assert_eq!(own!(b, Follow).aged.age, 0.25);
     assert_eq!(h.calls, ["move", "media", "follow", "follow"]);
     let _ = run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h);
-    assert_eq!(h.calls.last().map(String::as_str), Some("queue 4"));
+    assert_eq!(h.calls.last().map(String::as_str), Some("queue Water"));
     // a quarter through: growing to max(0.1, 1 - fade^2) of the size; full light
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut b, &facts(), &mut h);
+    let x = draw(&b, &facts(), &TestPictures::default());
     let fade = 0.75f32 * 0.75;
     let scale = (1.0 - fade * fade) * 2.0;
     assert!(x.calls.contains(&format!("scale {scale}")));
     assert!(x.calls.contains(&"ambient 0.5 0.5 0.5".to_string()));
-    assert_eq!(x.calls.last().map(String::as_str), Some("fog 1"));
+    assert_eq!(x.calls.last().map(String::as_str), Some("draw 1"));
     // shrinking (flag 1) at its end: the smallest scale; past half its light dims
     own_mut!(b, Follow).aged.draw_age = 1.0;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut b, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
+    let x = draw(&b, &EeGfxGraphicFacts { flag1: true, ..facts() }, &TestPictures::default());
     assert!(x.calls.contains(&"scale 0.1".to_string()) && x.calls.contains(&"ambient 0 0 0".to_string()));
-    // an empty draw pass
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut b, &facts(), &mut h).1.calls.len(), 0);
 }
 
 #[test]
@@ -148,10 +141,10 @@ fn the_shield_scrolls_flashes_and_fades() {
     let _ = run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h);
     assert_eq!(
         (own!(s, Follow).shield.draw_scroll, h.calls.last().map(String::as_str)),
-        (own!(s, Follow).shield.scroll, Some("queue 3"))
+        (own!(s, Follow).shield.scroll, Some("queue Units"))
     );
     own_mut!(s, Follow).aged.draw_age = 0.95;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut s, &facts(), &mut h);
+    let x = draw(&s, &facts(), &TestPictures::default());
     assert_eq!(x.calls[4], "lighting Unit");
     assert!(x.calls.contains(&format!("opacity {}", (1.0f32 - 0.95) * 10.0)));
     assert_eq!(x.calls.last().map(String::as_str), Some("draw 1"));
