@@ -22,6 +22,8 @@ With --leave-launch back|dissolve|tab|close: the joiner stops answering before t
 the host leaves: its game by Dissolve Game, then also the lobby by Logout, the lobby at once by Logout (and OK) from the LAN tab over
 its game, or the program by its window's close. The launch must be given up and must not go on past its 90 s; after Logout
 the lobby is opened again and a random map is played.
+With --silent-client a third player joins too, and the joiner stops answering while the host still waits for the third
+one: the host's server must give the joiner's seat up, the third player must see it, and the two play without it.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -74,6 +76,16 @@ def parse_lannet(text):
                 except ValueError:
                     pass
             return out
+    return None
+
+
+def parse_seats(text):
+    """The fixture's `seats` line -> dict(server=, state=, seats=[(kind, connected, name)]), or None without a session."""
+    for line in text.splitlines():
+        p = line.split()
+        if p[:2] == ['seats', 'server'] and len(p) >= 5:
+            seats = [seat.split(':', 2) for seat in p[5:]]
+            return dict(server=int(p[2]), state=int(p[4]), seats=[(int(k), int(r), name) for k, r, name in seats])
     return None
 
 
@@ -1007,6 +1019,61 @@ def close_window(g):
     g.note('WINDOW close requested')
 
 
+SILENT_WAIT = 80        # less than LAUNCH_WAIT: the host must not wait for a silent player until it gives the launch up
+
+
+def silent_client(a, host, joiner, third, summary):
+    """The joiner connects and then answers nothing more, while the host still waits for the third player. Record what
+    the host and the third player see of its seat."""
+    started, seen = time.monotonic(), summary.setdefault('seats', [])
+
+    def look():
+        for g in (host, third):
+            g.check_alive()
+            now = parse_seats(g.raw())
+            before = next((row['view'] for row in reversed(seen) if row['end'] == g.label), None)
+            if now != before:
+                seen.append(dict(second=round(time.monotonic() - started, 1), end=g.label, view=now))
+                g.note(f'SEATS {seen[-1]["second"]} s: {now}')
+
+    def seat(g, name):
+        return next((s for s in (parse_seats(g.raw()) or {}).get('seats', []) if s[2] == name), (0, 0, name))
+
+    def wait_seat(what, pred, timeout):
+        end = time.monotonic() + timeout
+        while not pred():
+            look()
+            if time.monotonic() > end:
+                raise RuntimeError(f'{what}: not in {timeout} s')
+            time.sleep(0.25)
+        look()
+
+    human = 1
+    os.kill(third.proc.pid, signal.SIGSTOP)
+    third.note('STOPPED before the launch')
+    try:
+        host.iclick('ws_launch', 'Start Game')
+        wait_seat('the joiner connected', lambda: seat(host, 'lanjoiner')[:2] == (human, 1), 60)
+        os.kill(joiner.proc.pid, signal.SIGSTOP)
+        started = time.monotonic()
+        joiner.note('STOPPED after its connection')
+        time.sleep(3)
+        os.kill(third.proc.pid, signal.SIGCONT)
+        third.note('CONTINUED')
+        wait_seat('the third player connected', lambda: seat(third, 'lanthird')[1] == 1, 60)
+        for g in (host, third):
+            wait_seat(f'the {g.label} without the silent player', lambda g=g: seat(g, 'lanjoiner')[0] != human, SILENT_WAIT)
+        wait_launched((host, third), 1)
+        for g in (host, third):
+            fixture_driver.wait_running(g, timeout=240)
+        time.sleep(a.play_seconds)
+        summary['final'] = {g.label: g.state()['telemetry'] for g in (host, third)}
+    finally:
+        for g in (joiner, third):
+            if g.alive():
+                os.kill(g.proc.pid, signal.SIGCONT)
+
+
 def leave_launch(a, host, joiner, summary):
     """The host leaves while its launch waits for a joiner that does not answer."""
     fg = fixture_game
@@ -1461,6 +1528,15 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
             launch_holds(host, joiner, a, lambda: host.iclick('ws_launch', 'Start Game'), summary)
         summary['result'] = 'PASS'
         return
+    if a.silent_client:
+        third = ends[2]
+        net_join_game(third, a.discovery_timeout)
+        host.wait_net(lambda s: s['staging'] >= 3, 'the third player in the host\'s game', 60)
+        third.iclick('ws_ready', 'Ready')
+        host.wait_net(lambda s: s['ready'] > before + 1, 'the third player ready', 30)
+        silent_client(a, host, joiner, third, summary)
+        summary['result'] = 'PASS'
+        return
     if a.leave_launch:
         leave_launch(a, host, joiner, summary)
         summary['leave_launch'] = a.leave_launch
@@ -1556,6 +1632,9 @@ def exercise_lan(a, info=None):
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner', joiner_stage)
         ends.append(joiner)
+        if a.silent_client:
+            time.sleep(3)
+            ends.append(End(a, out, 'third'))
         summary['protocol'] = 'lobby'
         open_lan_screen(host, info)
         st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol')
@@ -1569,6 +1648,9 @@ def exercise_lan(a, info=None):
         summary['password_join'] = bool(password)
         set_lan_name(host, 'lanhost')
         set_lan_name(joiner, 'lanjoiner')
+        if a.silent_client:
+            open_lan_screen(ends[2])
+            set_lan_name(ends[2], 'lanthird')
         exercise_lobby(a, host, joiner, ends, out, summary, password, saves)
     except Exception as e:
         summary['error'] = str(e)
@@ -1659,6 +1741,9 @@ def main():
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--leave-launch', choices=('back', 'dissolve', 'tab', 'close'),
                     help='the host leaves while its launch waits for a joiner that does not answer (POSIX)')
+    ap.add_argument('--silent-client', action='store_true',
+                    help='a third player joins, and the joiner stops answering while the host waits for the third '
+                         '(POSIX)')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--direct-join', action='store_true',
                     help='the joiner adds the host\'s address (127.0.0.1) on the Direct Connect tab and joins by it')
@@ -1684,8 +1769,10 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):
         ap.error('--leave-launch plays no LAN match')
-    if a.leave_launch and not hasattr(signal, 'SIGSTOP'):
-        ap.error('--leave-launch stops the joiner by a signal: not on Windows')
+    if a.silent_client and (a.lobby_only or a.leave_launch or a.share_file or a.return_via_summary):
+        ap.error('--silent-client is a run of its own')
+    if (a.leave_launch or a.silent_client) and not hasattr(signal, 'SIGSTOP'):
+        ap.error('--leave-launch and --silent-client stop a player by a signal: not on Windows')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
