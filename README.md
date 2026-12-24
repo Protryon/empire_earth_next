@@ -3,9 +3,8 @@
 *Empire Earth: The Art of Conquest* (Stainless Steel Studios / Sierra, 2002), rebuilt from source for today's
 machines. It is still the same classic game, and we keep improving it.
 
-The project began from the community's source reconstruction of the game. Since then it has been rebuilt with a
-modern toolchain and is being ported to Rust one piece at a time. It runs on Windows, macOS and Linux from a single
-codebase.
+The project began from the community's source reconstruction of the game, in C++. It has since been ported to Rust as a
+whole. It runs on Windows, macOS and Linux from a single codebase.
 
 This repository contains no game data from the original release. You need a legal copy of the game to play.
 
@@ -14,9 +13,9 @@ This repository contains no game data from the original release. You need a lega
 - **The same classic game, made better.** The epochs, the units, the civilization builder, the scenarios and the
   feel of a 2002 RTS all stay. Within that, we fix what was broken, smooth what was awkward and improve what was
   weak, such as the computer players. Changes come in small steps, so the game stays playable the whole way.
-- **Clean code.** The game is moving from its original C++ to Rust, one whole class at a time, with no throwaway
-  layers left behind. The aim is a codebase people can read and change with confidence. At the start there were
-  about 584,000 lines of C++ in 1,487 files; now there are about 56,000 lines in 43 files, and the goal is zero.
+- **Clean code.** At the start there were about 584,000 lines of C++ in 1,487 files; now there are none. Much of the
+  Rust still has the shape of the C++ it came from, and that is what we are changing now. The aim is a codebase people
+  can read and change with confidence.
 - **Tested.** Every change runs through automated checks before it reaches `main`:
   - seeded games that must play out exactly as before;
   - recorded game states that must still match;
@@ -28,8 +27,8 @@ This repository contains no game data from the original release. You need a lega
   The game is deterministic, so any change in behaviour shows up and has to be explained.
 - **Moddable.** The game's rules are data. The unit and tech tables, combat, the epochs, the civilization powers
   and the computer players' personalities are plain text files (CSV and YAML) that you can edit. The computer
-  players are Lua scripts. Several of the original's fixed limits are lifted, and more are planned
-  (`docs/MODDING_PLAN.md`).
+  players are Lua scripts. Mods are folders of Lua in [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s
+  format ([docs/MODS.md](docs/MODS.md)). Several of the original's fixed limits are lifted.
 - **Portable and open formats.** One program per platform, with no registry, no installer and no old DLLs. Models
   are glTF, textures are PNG, and settings live in one `config.yaml`.
 
@@ -44,22 +43,17 @@ There is no aim to stay compatible with the original's data files, saved games o
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |
 
 - **Data:** `data/db` (the tables and rules), `data/lang` (translations) and `data/ai` (the computer players) are in this repository.
-  The models, textures, sounds and music come from the media release
-  [open-media-38dc66f1e](https://github.com/Protryon/empire_earth_next/releases/tag/open-media-38dc66f1e)
-  (`ee_open_media-38dc66f1e.zip`); the optional 4x textures (1.3 GB) from
-  [open-textures-4x-cb74e27](https://github.com/Protryon/empire_earth_next/releases/tag/open-textures-4x-cb74e27)
-  (`ee_textures_4x-cb74e27.zip`).
+  The models, textures, sounds and music come from the newest `open-media-*`
+  [release](https://github.com/Protryon/empire_earth_next/releases), the optional 4x textures (1.3 GB) from the newest
+  `open-textures-4x-*`. `tools/fetch_data.py` finds both.
 - **Computer players** include Classic, a Lua port of the original game's computer player, and Age of AI,
   a port of Grille's [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
   Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
 - **Online:** the original online services are long gone. Internet games run through our own lobby server
   (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.
-- **UI (`iced` migration)** — All screens use iced by default. Model-backed menus ignore their old
-  `ui_iced` settings. The HUD, scenario editor and multiplayer screens still have switches during
-  migration. Remove the `ui_iced` block from an older `config.yaml` to restore the defaults.
-  The [Phase 3 plan](docs/progress/iced-phase3-plan.md) tracks the remaining toolkit dependencies
-  and the screenshot comparisons against frozen references.
+- **UI:** every screen is drawn with [iced](https://iced.rs). The original's toolkit is gone, and an old `ui_iced` block in
+  `config.yaml` has no effect.
 - **Bugs:** known ones are tracked in the [issues](https://github.com/Protryon/empire_earth_next/issues). Wide
   screens, for example, still show parts of the old 4:3 layout in places.
 
@@ -104,8 +98,8 @@ set EE_DATA_ROOT=%CD%\build\data-root       # PowerShell: $env:EE_DATA_ROOT = "$
 build\game\EE-AOC.exe
 ```
 
-`fetch_data.py` also makes `build/data-root`: its `Data` is a link to `data/` (the repository's db and ai plus the
-media), beside the `Users` folder and the `.cfg` files. The game's settings (`config.yaml`) and logs land there.
+`fetch_data.py` also makes `build/data-root`: its `Data` is a link to `data/` (the repository's db, lang and ai plus
+the media), beside the `Users` folder and the `.cfg` files. The game's settings (`config.yaml`) and logs land there.
 
 **macOS (Apple Silicon) and Linux.**
 1. Install the requirements in [docs/DEVELOPING.md](docs/DEVELOPING.md#linux-and-macos). On a Mac: `brew install
@@ -140,8 +134,8 @@ python -I update.py                         # git pull, refresh the pinned fonts
 
 `update.py` pulls the current branch from its upstream (merge, never rebase), fetches the pinned fonts,
 refreshes `build/open_data/tree` when it exists, rebuilds, and downloads only the media release parts that
-are newer than the ones already in `data/`. Use `--no-pull`, `--no-build`, `--no-data`, `--4x`, `--remote NAME`
-and `--branch NAME` to narrow it.
+are newer than the ones already in `data/`. Use `--no-pull`, `--no-toolchain`, `--no-build`, `--no-data`, `--4x`,
+`--remote NAME` and `--branch NAME` to narrow it.
 
 The game's settings (`config.yaml`) and its logs are written to `build/data-root`.
 `python -I tools/make_play_dir.py C:\EE-play --data build/data-root` makes a stand-alone folder to play from.
@@ -152,14 +146,18 @@ The game's settings (`config.yaml`) and its logs are written to `build/data-root
 
 ## Modding
 
-Edit the files under `data/db`, `data/lang` and `data/ai`; the game reads them directly the next time it starts.
+A mod is a folder in `Mods`, beside `Data`. The **Mods** tab of the game's settings turns it on.
+[docs/MODS.md](docs/MODS.md) says what a mod can change and how. One comes with the game: *Empire Earth Classic*, the
+content of the original game ([docs/CLASSIC_MOD.md](docs/CLASSIC_MOD.md)).
+
+To change the game itself, edit the files under `data/db`, `data/lang` and `data/ai`; the game reads them directly the next time it starts.
 - **Rules documents:** `combat.yaml`, `gameoptions.yaml`, `civbuilder.yaml`, `civpowers.yaml`,
   `aipersonalities.yaml` and `epochs.yaml`.
 - **Game tables:** units, techs, effects and the rest, in CSV and YAML.
 - **Computer players:** each one's Lua script, plus `ais.json`, the manifest the lobby's choices come from.
 
-The formats are described in `docs/DATA_FORMATS.md`, `docs/MODEL_FORMATS.md` and `docs/MODDING_PLAN.md`; the Lua
-interface is in `docs/Ai/AI_LUA_PLAN.md`.
+The formats are described in `docs/DATA_FORMATS.md` and `docs/MODEL_FORMATS.md`, the computer players' Lua interface in
+`docs/Ai/AI_LUA_PLAN.md`.
 
 ### LLM (Age of AI)
 
@@ -196,19 +194,24 @@ them. Keep one concern per change. History is merged, never rebased.
 | Document | What it covers |
 |---|---|
 | [docs/DEVELOPING.md](docs/DEVELOPING.md) | building, data, Linux and macOS, testing and benches |
-| [PORT.md](PORT.md) | how the port is done and where it stands |
+| [docs/PORTING.md](docs/PORTING.md) | how branches, rounds of work and the checks go |
+| [docs/idiomatic.md](docs/idiomatic.md) | the state of the Rust code and what is left to improve |
+| [PORT.md](PORT.md) | the port from C++: what was done |
 | [PORT_LEARNINGS.md](PORT_LEARNINGS.md) | every problem met so far and its fix |
-| [docs/RUST_PLAN.md](docs/RUST_PLAN.md), [docs/progress/](docs/progress/) | the move to Rust, area by area |
-| [docs/MODDING_PLAN.md](docs/MODDING_PLAN.md), [docs/DATA_FORMATS.md](docs/DATA_FORMATS.md), [docs/MODEL_FORMATS.md](docs/MODEL_FORMATS.md) | rules as data, the file formats |
+| [docs/RUST_PLAN.md](docs/RUST_PLAN.md), [docs/progress/](docs/progress/) | the move to Rust, area by area (history) |
+| [docs/MODS.md](docs/MODS.md), [docs/CLASSIC_MOD.md](docs/CLASSIC_MOD.md) | mods, and the one that comes with the game |
+| [docs/DATA_FORMATS.md](docs/DATA_FORMATS.md), [docs/MODEL_FORMATS.md](docs/MODEL_FORMATS.md) | the file formats |
+| [docs/MODDING_PLAN.md](docs/MODDING_PLAN.md) | rules as data and lifted limits: what is done, what is left |
+| [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md) | the languages |
 | [Computer players](docs/Ai/README.md) | AI research, strategy, Lua interfaces and benchmarks |
 | [Classic AI campaign](docs/Ai/CLASSIC_AI_CAMPAIGN.md) | playtest notes, experiment results, rejected changes and replay instructions |
 | [tools/harness/README.md](tools/harness/README.md) | the live-game test harness |
 
 ## License
 
-No license is granted. Empire Earth is the property of its rights holders. The third-party libraries under
-`src/ThirdParty/` keep their own licenses, as do the Rust crates the build fetches. Among them is Lua 5.5 (MIT;
-Lua.org, PUC-Rio), the computer players' script language, compiled from the `lua-src` crate's sources.
+No license is granted. Empire Earth is the property of its rights holders. The Rust crates the build fetches keep their
+own licenses. Among them is Lua 5.5 (MIT; Lua.org, PUC-Rio), the script language of the computer players and the mods,
+compiled from the `lua-src` crate's sources.
 
 The "Age of AI" computer player (`data/ai/ageofai/`) is a Lua port of Grille's
 [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI) (GPL-3.0, Copyright Grille and the Age
