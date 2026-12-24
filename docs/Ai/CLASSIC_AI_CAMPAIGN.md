@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+[Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
+151 citizen deaths to jobs building farms. In 120 cases
+someone had already died after an earlier order to that
+plot. Test a local pause while leaving healthy farms open.
+
 On the [third playtest map](CLASSIC_MINING_HIGH.md),
 faster mining coincided with 77 more citizen deaths.
 Most of that difference came later, among workers who
