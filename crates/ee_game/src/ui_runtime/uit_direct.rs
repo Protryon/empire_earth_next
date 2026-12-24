@@ -101,8 +101,7 @@ fn node_data(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ee_sim::tech
 
 /// Resolve the class in the same session and generation as the form's node.
 fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    let index = sim_world.tech().node_data(rec.o.node?)?.fields.unit_class;
-    let id = ClassId::new(u16::try_from(index).ok()?);
+    let id = sim_world.tech().node_data(rec.o.node?)?.fields.unit_class?;
     Some(sim_world.class(id)?.as_handle())
 }
 
@@ -213,7 +212,7 @@ pub(crate) fn portrait_build_scale(
             if !data.makes_unit {
                 return None;
             }
-            let upgrade = *owner.player().objects.upgrades.get(data.unit_class as u32 as usize)?;
+            let upgrade = *owner.player().objects.upgrades.get(data.unit_class?.index())?;
             Some(w.upgrade(upgrade)?.fields.build_time_scale)
         },
         sim_world,
@@ -233,10 +232,9 @@ pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) ->
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.kind) as i64
 }
-/// The class the node makes: none for 0 and below.
+/// The class the node makes: none for 0 too.
 pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
-    let class = node_data(node, sim_world)?.unit_class;
-    u16::try_from(class).ok().filter(|&class| class > 0).map(ClassId::new)
+    node_data(node, sim_world)?.unit_class.filter(|&class| class != ClassId::default())
 }
 pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     node_data(node, sim_world).is_some_and(|d| d.makes_unit)

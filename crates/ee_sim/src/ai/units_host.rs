@@ -23,13 +23,12 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
 pub(super) fn can_place(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    ty: i32,
+    class: ClassId,
     x: i32,
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    ClassId::from_record(ty)
-        .is_some_and(|ty| crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world))
+    crate::units::uu_ffi::can_build_at(owner, Some(me.0), class, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions

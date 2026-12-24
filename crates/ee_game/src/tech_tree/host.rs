@@ -1,7 +1,7 @@
 //! Technology database loading, presentation and media requests from the simulation.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::{TechNodeId, TechTreeId, TechnologyId};
+use ee_sim::ids::{ClassId, TechNodeId, TechTreeId, TechnologyId};
 use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
@@ -78,7 +78,7 @@ pub fn tech_node_ids(
 /// into `out` (wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
 pub(crate) fn write_tech_cost(
     node: TechNodeId,
-    unit_class: i32,
+    unit_class: Option<ClassId>,
     scale: f32,
     out: &mut ee_base::ustring::ByteText,
     sim_world: &ee_sim::World,

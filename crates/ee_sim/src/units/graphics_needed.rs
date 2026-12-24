@@ -106,8 +106,8 @@ impl<'w> GraphicsNeeded<'w> {
     fn node(&mut self, owner: PlayerId, node: crate::ids::TechNodeId) {
         let world = self.world;
         let Some(data) = world.tech().node_data(node).map(|data| data.fields) else { return };
-        if data.makes_unit {
-            self.named_class(owner, data.unit_class);
+        if let Some(class) = data.unit_class.filter(|_| data.makes_unit) {
+            self.class(owner, class);
         }
         if data.kind() == Some(EETechKind::kTechKindCalamity) {
             data.calamity.into_iter().for_each(|id| self.calamity(owner, id));
@@ -143,8 +143,8 @@ impl<'w> GraphicsNeeded<'w> {
     }
 
     /// The unit type that a table's number names, if it names one.
-    fn named_class(&mut self, owner: PlayerId, unit_type: i32) {
-        if let Some(class) = ClassId::from_record(unit_type) {
+    fn named_class(&mut self, owner: PlayerId, unit_type: Option<ClassId>) {
+        if let Some(class) = unit_type {
             self.class(owner, class);
         }
     }
@@ -249,7 +249,8 @@ mod tests {
         for (id, class) in (1000..).zip(1..=3) {
             let node = store.prepare_node(epoch);
             let (fields, data) = store.node_and_data_mut(node).unwrap();
-            (data.fields.id, data.fields.makes_unit, data.fields.unit_class) = (TechnologyId::new(id), true, class);
+            (data.fields.id, data.fields.makes_unit, data.fields.unit_class) =
+                (TechnologyId::new(id), true, Some(ClassId::new(class)));
             // Hidden by the scenario editor, and obsolete.
             (fields.scen_editor_obsoleted, fields.is_obsolete) = (class == 2, class == 3);
             store.index_database_node(epoch, 0, node);

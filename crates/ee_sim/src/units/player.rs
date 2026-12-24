@@ -126,8 +126,8 @@ pub trait PlayerHost {
         panic!("unexpected citizen check {unit_type:?}");
     }
     #[cfg(test)]
-    fn cost(&mut self, node: Option<TechNodeId>, resource: ResourceType, unit_class: i32) -> i32 {
-        panic!("missing cost {node:?} {resource:?} {unit_class}")
+    fn cost(&mut self, node: Option<TechNodeId>, resource: ResourceType, unit_class: Option<ClassId>) -> i32 {
+        panic!("missing cost {node:?} {resource:?} {unit_class:?}")
     }
     #[cfg(test)]
     fn scale_cost(&mut self, cost: i32) -> i32 {
@@ -367,7 +367,7 @@ pub struct Approved {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Node {
     makes_unit: bool,
-    pub(crate) unit_class: i64,
+    pub(crate) unit_class: Option<ClassId>,
     cost_resource: ResourceType,
     required_statistic: i32,
     required_value: i32,
@@ -376,7 +376,7 @@ pub struct Node {
 }
 #[cfg(test)]
 impl Node {
-    pub(crate) fn for_test(kind: Option<EETechKind>, unit_class: i64) -> Self {
+    pub(crate) fn for_test(kind: Option<EETechKind>, unit_class: Option<ClassId>) -> Self {
         Self { kind, unit_class, ..Default::default() }
     }
 }
@@ -467,7 +467,7 @@ impl PlayerEdit<'_> {
     #[cfg(not(test))]
     pub(super) fn approved_production(
         &mut self,
-        (tech, unit_class, count): (Option<TechnologyId>, i32, i32),
+        (tech, unit_class, count): (Option<TechnologyId>, Option<ClassId>, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
@@ -478,7 +478,7 @@ impl PlayerEdit<'_> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn refund_technology(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32) {
+    pub(super) fn refund_technology(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, fraction: f32) {
         self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None });
     }
 
@@ -498,7 +498,7 @@ mod payment;
 /// Resolve the pre-decision technology ID before evaluating either price path.
 pub(crate) struct AffordQuote {
     pub node: Option<TechNodeId>,
-    pub unit_class: i32,
+    pub unit_class: Option<ClassId>,
     pub count: i32,
 }
 impl PlayerQuery for AffordQuote {
@@ -570,24 +570,30 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    pub fn can_afford_scaled(&mut self, node: Option<TechNodeId>, unit_class: i32, scale: f32, count: i32) -> bool {
+    pub fn can_afford_scaled(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        scale: f32,
+        count: i32,
+    ) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Scaled(scale))
     }
 
     #[cfg(test)]
-    pub fn can_afford_single(&mut self, node: Option<TechNodeId>, unit_class: i32, count: i32) -> bool {
+    pub fn can_afford_single(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Single)
     }
 
     #[cfg(test)]
-    pub fn can_afford(&mut self, node: Option<TechNodeId>, unit_class: i32, count: i32) -> bool {
+    pub fn can_afford(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
 
     #[cfg(test)]
     pub fn approved_production(
         &mut self,
-        (tech, unit_class, count): (Option<TechnologyId>, i32, i32),
+        (tech, unit_class, count): (Option<TechnologyId>, Option<ClassId>, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
@@ -601,8 +607,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     return None;
                 }
                 let info = self.h.node_info(node);
-                let class =
-                    info.makes_unit.then(|| self.h.class(ClassId::from_record(info.unit_class as i32)?)).flatten();
+                let class = info.makes_unit.then(|| self.h.class(info.unit_class?)).flatten();
                 Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
             }
         };
@@ -632,7 +637,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// Test and debit a single reservation against the same player ledger.
-    pub fn try_pay(&mut self, node: Option<TechNodeId>, unit_class: i32, sim_world: &mut crate::World) -> bool {
+    pub fn try_pay(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        sim_world: &mut crate::World,
+    ) -> bool {
         if node.is_none() {
             return false;
         }
@@ -651,7 +661,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             sim_world,
         )
     }
-    pub fn pay(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32, sim_world: &mut crate::World) {
+    pub fn pay(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        fraction: f32,
+        sim_world: &mut crate::World,
+    ) {
         if node.is_some() {
             self.settle(Price { node, unit_class }, Payment::Technology(fraction), None, sim_world);
         }
@@ -661,7 +677,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        unit_class: i32,
+        unit_class: Option<ClassId>,
         fraction: f32,
         sim_world: &mut crate::World,
     ) {
@@ -709,7 +725,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         #[cfg(test)]
         if let Some((node, scale)) = self.improvement_scale(order) {
-            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale), None, sim_world);
+            self.settle(Price { node: Some(node), unit_class: None }, Payment::Improvement(scale), None, sim_world);
         }
     }
 
@@ -723,7 +739,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     ) {
         let Some((node, scale)) = self.improvement_scale(order) else { return };
         self.settle(
-            Price { node: Some(node), unit_class: 0 },
+            Price { node: Some(node), unit_class: None },
             Payment::Refund { fraction, improvement: Some(scale) },
             Some(owner),
             sim_world,
@@ -792,7 +808,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let offer = self.offer(order)?;
                 offer.can_buy(|tech, scale| {
                     let node = self.h.node(tech);
-                    self.can_afford_scaled(node, 0, scale, 1)
+                    self.can_afford_scaled(node, None, scale, 1)
                 })
             }
             #[cfg(not(test))]
@@ -1292,17 +1308,16 @@ pub(super) struct RepairCost {
     pub amount: u32,
 }
 impl PlayerQuery for RepairCost {
-    type Output = (i32, i32, bool);
+    type Output = (Option<ClassId>, Option<ClassId>, bool);
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let damaged = super::rec::unit_in(w, self.unit);
         let maximum = damaged.and_then(|u| w.upgrade(u.unit.stats)).map_or(0, |s| s.fields.max_hit_points as u32);
         let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
         // A site that is gone is priced as the first epoch, not refused.
         let tech = class.map_or(Some(TechnologyId::of_epoch(0)), |c| c.fields.technology);
-        let unit_type = class.map_or(0, |c| i32::from(c.fields.unit_type.raw()));
-        let other_type = super::rec::unit_in(w, self.other)
-            .and_then(|u| w.class(u.unit.unit_class?))
-            .map_or(0, |c| i32::from(c.fields.unit_type.raw()));
+        let unit_type = class.map(|c| c.fields.unit_type);
+        let other_type =
+            super::rec::unit_in(w, self.other).and_then(|u| w.class(u.unit.unit_class?)).map(|c| c.fields.unit_type);
         let affordable = tech.and_then(|id| PlayerNode(id).read(w, player)).is_some_and(|node| {
             let scale = self.amount as f32 / maximum as f32;
             let price = Price { node: Some(node), unit_class: other_type };
@@ -1335,7 +1350,7 @@ impl PlayerQuery for NodeInfo {
         let d = &data.fields;
         Some(Node {
             makes_unit: d.makes_unit,
-            unit_class: d.unit_class as i64,
+            unit_class: d.unit_class,
             cost_resource: ResourceType::new(d.cost_resource as i32),
             required_statistic: d.required_statistic as i32,
             required_value: d.required_statistic_value as i32,
@@ -1378,13 +1393,13 @@ impl Candidate {
     fn check(
         self,
         policy: &mut (impl ProductionPolicy + ?Sized),
-        price: Option<(i32, i32)>,
+        price: Option<(Option<ClassId>, i32)>,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
     ) -> Option<Approved> {
         if let Some(class) = self.class {
             let need = class.population.wrapping_add(self.population);
-            let made = ClassId::from_record(self.info.unit_class as i32).unwrap_or_default();
+            let made = self.info.unit_class.unwrap_or_default();
             // Preserve every cap check, including the original one-slot retry.
             if class.weight != 0
                 && need > policy.extra(made).wrapping_add(policy.limit())
@@ -1423,7 +1438,8 @@ impl PlayerQuery for Production {
             return None;
         }
         let info = NodeInfo(id).read(w, p).unwrap_or_default();
-        let class = ClassId::from_record(info.unit_class as i32)
+        let class = info
+            .unit_class
             .filter(|_| info.makes_unit)
             .and_then(|class| super::player_upgrades::ClassAt(class).read(w, p));
         let owner = w.player_by_handle(p).expect("production owner");
@@ -1438,7 +1454,7 @@ trait ProductionPolicy {
     fn limit(&mut self) -> i32;
     fn scenario(&self) -> bool;
     fn heroes(&mut self, living: bool, orders: bool) -> i32;
-    fn affordable(&mut self, node: Option<TechNodeId>, order: (i32, i32)) -> bool;
+    fn affordable(&mut self, node: Option<TechNodeId>, order: (Option<ClassId>, i32)) -> bool;
 }
 
 #[cfg(not(test))]
@@ -1453,7 +1469,7 @@ impl ProductionPolicy for PlayerEdit<'_> {
         super::player_econ::game::Heroes(super::player_units::HeroTotal { living, orders })
             .read(self.world, Some(self.player))
     }
-    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (i32, i32)) -> bool {
+    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (Option<ClassId>, i32)) -> bool {
         let query = crate::cp::player_game::AffordQuery { node, unit_type, count };
         super::player_econ::game::Purchase { query, base: false }.read(self.world, Some(self.player))
     }
@@ -1473,8 +1489,8 @@ impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
     fn heroes(&mut self, living: bool, orders: bool) -> i32 {
         self.hero_count(living, orders)
     }
-    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (i32, i32)) -> bool {
-        self.can_afford(node, ClassId::new(unit_type as u16), count)
+    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (Option<ClassId>, i32)) -> bool {
+        self.can_afford(node, unit_type.unwrap_or_default(), count)
     }
 }
 
@@ -1494,11 +1510,9 @@ impl PlayerQuery for CitizenContains {
         // Standalone resource owners can have no technology tree. There
         // are then no citizen producers whose capitol permissions change.
         if super::rec::standalone_orders(w) {
-            return node
-                .and_then(|id| w.tech().node_data(id))
-                .is_some_and(|data| data.contains_class(self.0.raw().into()));
+            return node.and_then(|id| w.tech().node_data(id)).is_some_and(|data| data.contains_class(self.0));
         }
-        w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0.raw().into())
+        w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0)
     }
 }
 

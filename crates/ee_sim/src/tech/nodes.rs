@@ -18,8 +18,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
+use crate::ids::{CalamityId, ClassId};
 use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
@@ -36,7 +36,7 @@ pub struct EeTechNodeDataFields {
     pub cost_resource: i32,
     pub required_statistic: i32,
     /// past the end of the unit classes (`GetUnitClass`)
-    pub default_unit_class: i32,
+    pub default_unit_class: Option<ClassId>,
     /// the calamity that it casts (the cast-calamity goal)
     pub calamity: Option<CalamityId>,
     /// an [`EETechKind`]'s number ([`Self::kind`])
@@ -48,8 +48,8 @@ pub struct EeTechNodeDataFields {
     pub build_time: i32,
     /// 0 for none: the first epoch, which every player has.
     pub prerequisites: [TechnologyId; 4],
-    /// the `gUnitClassTable` index of what it builds
-    pub unit_class: i32,
+    /// what it builds; `None` for a -1 in the table. A node that builds nothing may hold a 0, which no row has.
+    pub unit_class: Option<ClassId>,
     pub required_statistic_value: i32,
     pub name_id: i32,
     pub hot_key: i32,
@@ -1918,9 +1918,9 @@ pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.obsolete_event = r.obsolete_event as i32;
     d.build_time = r.build_time as i32;
     d.prerequisites = r.prerequisites();
-    d.unit_class = r.unit_class as i32;
+    d.unit_class = ClassId::from_record(r.unit_class);
     d.makes_unit = r.makes_unit != 0;
-    d.default_unit_class = r.default_unit_class as i32;
+    d.default_unit_class = ClassId::from_record(r.default_unit_class);
     d.counts_toward_epoch = r.counts_toward_epoch != 0;
     d.name_id = r.name_id as i32;
     d.kind = r.kind as i32;
@@ -1985,12 +1985,12 @@ pub struct UnitClassInfo {
     pub technology: Option<TechnologyId>,
 }
 
-type UnitClassTable = std::collections::BTreeMap<i32, UnitClassInfo>;
+type UnitClassTable = std::collections::BTreeMap<ClassId, UnitClassInfo>;
 
 /// Preserve event order while gathering changes outside the World borrow.
 enum ClassEffect {
-    Upgrade { unit_type: i32, technology: TechnologyId },
-    Media { unit_type: i32, kind: usize, technology: TechnologyId },
+    Upgrade { unit_type: ClassId, technology: TechnologyId },
+    Media { unit_type: ClassId, kind: usize, technology: TechnologyId },
 }
 
 fn apply_class_effects(table: &mut UnitClassTable, effects: Vec<ClassEffect>) {
@@ -2015,10 +2015,7 @@ fn class_effects(
     events: &crate::scenario::event::EvTable,
 ) -> Vec<ClassEffect> {
     let data = |n| &store.node_data(n).expect("a loaded tech node's data").fields;
-    let class_type = |index| {
-        let id = crate::ids::ClassId::new(u16::try_from(index).ok()?);
-        classes.get(id).map(|class| i32::from(class.fields.unit_type.raw()))
-    };
+    let class_type = |id: ClassId| classes.get(id).map(|class| class.fields.unit_type);
     let mut changes = Vec::new();
     for epoch in 0..store.epochs.count {
         let nodes = store.tree_fields(tree).epoch(epoch.into()).and_then(|e| store.lists(e));
@@ -2037,13 +2034,13 @@ fn class_effects(
                 };
                 if effect.kind() == Some(EETechEffectKind::kTechEffectObsolete) {
                     let built =
-                        store.tree_get(tree, TechnologyId::new(effect.technology)).map(|t| data(t).unit_class as i32);
+                        store.tree_get(tree, TechnologyId::new(effect.technology)).and_then(|t| data(t).unit_class);
                     if let Some(unit_type) = built.and_then(class_type) {
                         changes.push(ClassEffect::Upgrade { unit_type, technology: id });
                     }
-                } else if effect.unit_class > 0 {
+                } else if let Some(class) = effect.unit_class.filter(|&id| id != ClassId::default()) {
                     if let (Some(unit_type), Some(kind)) =
-                        (class_type(effect.unit_class), MEDIA_KINDS.iter().position(|m| Some(*m) == effect.kind()))
+                        (class_type(class), MEDIA_KINDS.iter().position(|m| Some(*m) == effect.kind()))
                     {
                         changes.push(ClassEffect::Media { unit_type, kind, technology: id });
                     }
@@ -2066,7 +2063,7 @@ pub(crate) fn build_class_info(world: &mut crate::World) {
 fn later_effects(
     table: &UnitClassTable,
     id: TechnologyId,
-    unit_type: i32,
+    unit_type: ClassId,
     kind: EETechEffectKind,
 ) -> Option<&[TechnologyId]> {
     let k = MEDIA_KINDS.iter().position(|m| *m == kind)?;
@@ -2111,7 +2108,7 @@ impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
 
 pub(crate) struct LatestEffect {
     pub id: TechnologyId,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// `None`: an effect whose number names no kind.
     pub kind: Option<EETechEffectKind>,
 }

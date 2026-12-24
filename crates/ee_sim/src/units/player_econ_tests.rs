@@ -20,7 +20,7 @@ impl PlayerHost for Host {
         self.calls.push("node");
         TechNodeId::tagged((i64::from(tech.raw()) + 1000) as u64)
     }
-    fn cost(&mut self, _: Option<TechNodeId>, _: ResourceType, _: i32) -> i32 {
+    fn cost(&mut self, _: Option<TechNodeId>, _: ResourceType, _: Option<ClassId>) -> i32 {
         self.calls.push("cost");
         10
     }
@@ -103,7 +103,7 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
         assert!((Economy { p, e: &mut e }).can_afford(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             TechNodeId::tagged(1005),
-            (4, 1),
+            (Some(ClassId::new(4)), 1),
             sim_world
         ));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
@@ -164,7 +164,7 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     let data = tech.data_mut(data).unwrap();
     data.fields.id = TechnologyId::new(0);
     data.fields.costs = [0, 0, 90, 0, 0, 0, 0];
-    data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
+    data.classes.costs.push((ClassId::new(9), [0, 0, 10, 0, 0, 0, 0]));
     let [damaged, other] = [6, 9].map(|ty| {
         let id = crate::ids::ClassId::new(ty);
         let mut class = crate::world::unit_class::UnitClass::new();
@@ -270,12 +270,12 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
         Economy { p, e: &mut e }.refund(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             TechNodeId::tagged(1005),
-            -1,
+            None,
             0.75,
             sim_world,
         );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
-        assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
+        assert_eq!(e.records, [vec![8, 3, 5, 0, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });
 }
 
@@ -292,7 +292,8 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     world.tech_mut().fields_mut(node).data = Some(data);
     world.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(37);
     assert_eq!(
-        crate::units::player::AffordQuote { node: None, unit_class: 8, count: 1 }.read(&world, Some(handle)),
+        crate::units::player::AffordQuote { node: None, unit_class: Some(ClassId::new(8)), count: 1 }
+            .read(&world, Some(handle)),
         (-1, false)
     );
     let participant = DecisionContext.read(&world, Some(handle));
@@ -314,7 +315,7 @@ fn a_missing_payment_still_records_the_null_technology_sentinel() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay(None, 2, 0.5, sim_world);
+        Economy { p, e: &mut e }.pay(None, Some(ClassId::new(2)), 0.5, sim_world);
         assert!(p.h.calls.is_empty());
         assert_eq!(e.records, [vec![6, 3, -1, 2, 0x3f000000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });

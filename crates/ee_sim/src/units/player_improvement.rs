@@ -166,7 +166,7 @@ impl PlayerQuery for CheckBuy {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
-            let price = Price { node: Some(id), unit_class: 0 };
+            let price = Price { node: Some(id), unit_class: None };
             payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })
     }
@@ -199,7 +199,12 @@ impl PlayerEdit<'_> {
         payment.apply(&mut Account::new(&mut *self.world, Some(self.player), price));
     }
     #[cfg(not(test))]
-    pub(in crate::units) fn pay_technology(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32) {
+    pub(in crate::units) fn pay_technology(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        fraction: f32,
+    ) {
         self.settle(Price { node, unit_class }, Payment::Technology(fraction));
     }
 
@@ -218,13 +223,13 @@ impl PlayerEdit<'_> {
     pub(super) fn pay_class(&mut self, class: UnitClassHandle, kind: EEImprovementKind) -> Option<ClassId> {
         let (unit_type, charge) = ClassCharge { class, kind }.read(self.world, Some(self.player));
         if let Some((node, scale)) = charge {
-            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale));
+            self.settle(Price { node: Some(node), unit_class: None }, Payment::Improvement(scale));
         }
         unit_type
     }
     pub(super) fn pay_order(&mut self, order: Order) {
         if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
-            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale));
+            self.settle(Price { node: Some(node), unit_class: None }, Payment::Improvement(scale));
         }
     }
     pub(super) fn queue(&mut self) -> &mut EeUnitsQueued {
@@ -243,7 +248,7 @@ impl PlayerEdit<'_> {
         let Some(at) = order.remove(self.queue(), not_running) else { return };
         if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
             self.settle(
-                Price { node: Some(node), unit_class: 0 },
+                Price { node: Some(node), unit_class: None },
                 Payment::Refund { fraction: 1., improvement: Some(scale) },
             );
         }

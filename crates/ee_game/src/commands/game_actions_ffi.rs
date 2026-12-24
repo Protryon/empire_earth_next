@@ -445,15 +445,15 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (Some(technology), 0x20, 1);
+        let order = (Some(technology), Some(ee_data::known::unit::CITIZEN), 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
-        let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
-        Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
+        let class = with_technology(technology, world, |data| data.fields.unit_class)??;
+        Some(ClassView::from_world(world, class)?.tile_size())
     }
     fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, world: &World) -> bool {
-        with_technology(technology, world, |data| data.contains_class(unit_type.raw().into())).unwrap_or(false)
+        with_technology(technology, world, |data| data.contains_class(unit_type)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
         let at = crate::gamecpp::world::screen_to_world(&self.action_owner().camera.viewport(), screen);

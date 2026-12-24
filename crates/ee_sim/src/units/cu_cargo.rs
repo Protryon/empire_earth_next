@@ -101,15 +101,18 @@ impl crate::units::cu_records::RecordQuery for HeroLimit {
     }
 }
 
+/// The unit type in a recorded answer; neither -1 nor 0 names one.
+#[cfg(test)]
+fn made_class(number: i32) -> Option<ClassId> {
+    ClassId::from_record(number).filter(|&class| class != ClassId::default())
+}
+
 #[derive(Clone, Copy)]
-struct HeroClass(i32);
+struct HeroClass(ClassId);
 impl crate::units::cu_records::RecordQuery for HeroClass {
     type Value = bool;
     fn resolve(self, world: &crate::World, _unit: Option<UnitHandle>) -> bool {
-        u16::try_from(self.0)
-            .ok()
-            .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-            .is_some_and(|class| class.fields.ai_kind == AiKind::HERO)
+        world.class(self.0).is_some_and(|class| class.fields.ai_kind == AiKind::HERO)
     }
     #[cfg(test)]
     fn recorded(
@@ -117,7 +120,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
-        let class = UnitClassHandle::from_u64(Query::LookupClass(self.0).recorded(peer, &mut read) as u64);
+        let class = UnitClassHandle::from_u64(Query::LookupClass(Some(self.0)).recorded(peer, &mut read) as u64);
         class.is_some()
             && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == i64::from(AiKind::HERO.number())
     }
@@ -142,8 +145,8 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
         if !world.tech().fields(node).is_allowed {
             return Eligibility::Disallowed;
         }
-        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.unit_class);
-        if kind > 0 && HeroClass(kind).resolve(world, unit) {
+        let kind = super::tech_cases::node_class(world, Some(node));
+        if kind.is_some_and(|kind| HeroClass(kind).resolve(world, unit)) {
             return HeroLimit.resolve(world, unit).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
         Eligibility::Allowed
@@ -160,7 +163,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
             return Eligibility::Disallowed;
         }
         let kind = long(read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0));
-        if kind > 0 && HeroClass(kind).recorded(peer, &mut read) {
+        if made_class(kind).is_some_and(|kind| HeroClass(kind).recorded(peer, &mut read)) {
             return HeroLimit.recorded(peer, read).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
         Eligibility::Allowed
@@ -171,8 +174,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
 /// be disabled after payment and announced to the UI.
 fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
-    let index = data.map_or(0, |d| d.unit_class);
-    let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
+    let class = data.and_then(|d| world.class(d.unit_class?));
     if class.is_some() || data.is_some_and(|d| d.kind() == Some(EETechKind::kTechKindRepeatable)) {
         return false;
     }
@@ -194,9 +196,8 @@ impl HeroSlot {
         }
     }
     fn apply_node(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) {
-        let index = super::tech_cases::node_class(step.world, node);
-        if index > 0 {
-            self.apply_in(step, HeroClass(index));
+        if let Some(made) = super::tech_cases::node_class(step.world, node) {
+            self.apply_in(step, HeroClass(made));
         }
     }
 
@@ -208,11 +209,8 @@ impl HeroSlot {
         node: Option<TechNodeId>,
         sim_world: &mut crate::World,
     ) {
-        let index = long(h.node_unit_class(unit, node, sim_world));
-        if index <= 0 {
-            return;
-        }
-        if !h.read_record(unit, HeroClass(index), sim_world) {
+        let Some(made) = made_class(long(h.node_unit_class(unit, node, sim_world))) else { return };
+        if !h.read_record(unit, HeroClass(made), sim_world) {
             return;
         }
         if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction, sim_world)) <= 0 {
@@ -249,14 +247,14 @@ enum Refund {
 
 impl Refund {
     fn release_in(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) -> bool {
-        let index = super::tech_cases::node_class(step.world, node);
-        if self == Self::Cancel || index <= 0 {
+        let made = super::tech_cases::node_class(step.world, node);
+        if self == Self::Cancel || made.is_none() {
             step.world.tech_mut().fields_mut(node.expect("live node")).is_allowed = true;
         }
-        if index > 0 {
-            HeroSlot::Release.apply_in(step, HeroClass(index));
+        if let Some(made) = made {
+            HeroSlot::Release.apply_in(step, HeroClass(made));
         }
-        index <= 0
+        made.is_none()
     }
 
     #[cfg(test)]
@@ -272,7 +270,7 @@ impl Refund {
             HeroSlot::Release.apply(h, unit, node, sim_world);
             return false;
         }
-        if long(h.node_unit_class(unit, node, sim_world)) <= 0 {
+        if made_class(long(h.node_unit_class(unit, node, sim_world))).is_none() {
             h.set_node_allowed(unit, node, true, sim_world);
             return true;
         }
@@ -919,8 +917,8 @@ pub fn queue_research<H: CuHost + ?Sized>(
             (node, notice)
         };
         let changed = {
-            let index = long(h.node_unit_class(unit, node, sim_world));
-            let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index), sim_world) == 0;
+            let made = ClassId::from_record(long(h.node_unit_class(unit, node, sim_world)));
+            let no_class = made.is_none() || h.read_record(unit, Query::LookupClass(made), sim_world) == 0;
             if no_class
                 && h.record(
                     super::cu_records::Trace::NodeKind,

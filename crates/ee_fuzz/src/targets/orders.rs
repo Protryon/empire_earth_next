@@ -68,7 +68,7 @@ pub fn small_world() -> WorldStore {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).expect("a new node").fields;
             (data.id, data.makes_unit, data.unit_class) =
-                (TechnologyId::new(i32::from(class) + 100), true, class.into());
+                (TechnologyId::new(i32::from(class) + 100), true, Some(ClassId::new(class)));
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);

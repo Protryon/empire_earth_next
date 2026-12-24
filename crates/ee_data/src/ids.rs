@@ -19,6 +19,11 @@ impl ClassId {
         u16::try_from(number).ok().map(Self)
     }
 
+    /// The number a record holds, the inverse of [`Self::from_record`]: -1 for no unit type.
+    pub fn to_record(class: Option<Self>) -> i32 {
+        class.map_or(-1, |class| class.0.into())
+    }
+
     /// Returns the index as `usize` for slice indexing.
     pub const fn index(self) -> usize {
         self.0 as usize

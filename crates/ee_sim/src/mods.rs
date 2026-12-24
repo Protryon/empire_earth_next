@@ -189,7 +189,7 @@ impl ModState {
             for text in given.tags.iter().chain(&given.traits) {
                 hash = add(add(hash, text.as_bytes()), &[0xff]);
             }
-            let units = given.replacements.iter().flat_map(|r| [r.old, r.new]);
+            let units = given.replacements.iter().flat_map(|r| [r.old, r.new].map(|unit| i32::from(unit.raw())));
             let hash = units.fold(hash, |h, unit| add(h, &unit.to_le_bytes()));
             given.layers.iter().fold(hash, |h, layer| {
                 let words = layer_words(layer).into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
@@ -515,8 +515,8 @@ impl SavedMods {
             }
             write_count(file, given.replacements.len())?;
             for r in &given.replacements {
-                done(file.write_long(r.old))?;
-                done(file.write_long(r.new))?;
+                done(file.write_long(r.old.raw().into()))?;
+                done(file.write_long(r.new.raw().into()))?;
             }
             write_count(file, given.layers.len())?;
             for layer in &given.layers {
@@ -551,7 +551,7 @@ impl SavedMods {
             }
             for _ in 0..read_word(file)? {
                 let (old, new) = (read_word(file)? as i32, read_word(file)? as i32);
-                given.replacements.push(ReplacedUnit { old, new });
+                given.replacements.extend(ReplacedUnit::from_numbers(old, new));
             }
             for _ in 0..if has_layers { read_word(file)? } else { 0 } {
                 given.layers.push(read_layer(file)?);

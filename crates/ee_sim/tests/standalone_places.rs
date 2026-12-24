@@ -63,7 +63,7 @@ fn world() -> Rc<WorldStore> {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             (data.id, data.makes_unit, data.unit_class) =
-                (TechnologyId::new(i32::from(class.raw()) + 100), true, class.raw().into());
+                (TechnologyId::new(i32::from(class.raw()) + 100), true, Some(class));
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);

@@ -152,9 +152,9 @@ struct Fake {
     mesh: Vec<f32>,
     painted: Vec<(i32, i32, i32)>,
     flood_after_paint: Option<(u32, u32)>,
-    at_point: Vec<(u32, u32, f32, f32, f32)>,
-    at_tile: Vec<(u32, u32, i32, i32, f32)>,
-    walls: Vec<(u32, Point, Point, u32)>,
+    at_point: Vec<(u32, ClassId, f32, f32, f32)>,
+    at_tile: Vec<(u32, ClassId, i32, i32, f32)>,
+    walls: Vec<(ClassId, Point, Point, u32)>,
     water: Vec<Point>,
     normals: u32,
     shorelines: u32,
@@ -162,7 +162,7 @@ struct Fake {
     classes: Vec<Option<EeRmapGameClass>>,
     citizens: i32,
     ambient: Option<EeRmapGameTerrainInfo>,
-    resource_of: Vec<(u32, ResourceType)>,
+    resource_of: Vec<(ClassId, ResourceType)>,
 }
 
 impl Fake {
@@ -254,19 +254,16 @@ impl GameHost for Fake {
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         (texture >= 0).then(|| self.ambient.unwrap_or_default())
     }
-    fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> i32 {
-        index as i32 + 1
+    fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> ClassId {
+        ClassId::new(index as u16 + 1)
     }
     fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
         scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)], sim_world)
     }
-    fn unit_class_count(&mut self) -> u32 {
-        self.classes.len() as u32
+    fn unit_class(&mut self, class: ClassId) -> Option<EeRmapGameClass> {
+        self.classes.get(class.index()).copied().flatten()
     }
-    fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
-        self.classes.get(class as usize).copied().flatten()
-    }
-    fn class_allows_terrain(&mut self, _class: u32, terrain_type: TerrainType) -> bool {
+    fn class_allows_terrain(&mut self, _class: ClassId, terrain_type: TerrainType) -> bool {
         terrain_type == TerrainType::LAND
     }
     fn max_starting_citizens(&mut self, _player: u32, _sim_world: &crate::World) -> i32 {
@@ -275,7 +272,7 @@ impl GameHost for Fake {
     fn create_unit_at_point(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: f32,
         y: f32,
         heading: f32,
@@ -287,7 +284,7 @@ impl GameHost for Fake {
     fn create_unit_at_tile(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: i32,
         y: i32,
         heading: f32,
@@ -295,7 +292,7 @@ impl GameHost for Fake {
     ) {
         self.at_tile.push((owner, class, x, y, heading));
     }
-    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, _sim_world: &mut crate::World) {
+    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: u32, _sim_world: &mut crate::World) {
         self.walls.push((class, start, end, player));
     }
 }
@@ -564,7 +561,7 @@ fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
     f.players = vec![EeRmapGamePlayer { position: Point::new(5.0, 5.0), index: 1, is_neutral: 0 }];
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 3, size: 2 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(3), size: 2 }];
     f.features = vec![Feature { position: Point::new(1.5, -2.0), unit_type: 0, ..Default::default() }];
     f.walls = vec![EeRmapGameWall { start_x: -3, start_y: 2, end_x: -1, end_y: 2, unit_type: 0 }];
     let i = h.at(10, 11);
@@ -664,7 +661,7 @@ fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
     assert!(!cells.contains(&(7, 4)));
     assert!(cells.contains(&(1, 1)) && cells.contains(&(6, 6)));
     assert_eq!(cells.len(), 35);
-    assert!(h.at_tile.iter().all(|u| u.0 == 0 && (u.1 == 1 || u.1 == 2) && u.4 == 0.0));
+    assert!(h.at_tile.iter().all(|u| u.0 == 0 && (1..=2).contains(&u.1.raw()) && u.4 == 0.0));
     assert_eq!(f.claimed.get(1, 1), 1);
     // the stream drawn once per unclaimed cell, the integers once per unit: replay them
     let mut r = URandom { seed: 11 };
@@ -694,7 +691,7 @@ fn age_of_ai_maps_skip_ambient_units_and_space_map_walls() {
     assert!(f.claimed.data.iter().all(|&cell| cell == 0));
     // a wall from the borrowed script is placed on a normal map, but not on a space map (it can be a space wall)
     f.players = vec![EeRmapGamePlayer { position: Point::new(4.0, 4.0), index: 2, is_neutral: 0 }];
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 2, size: 1 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(2), size: 1 }];
     f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 0 }];
     h.classes[2] = Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 });
     f.run(&mut h, |g, h| g.place_features(h, sim_world));
@@ -714,7 +711,7 @@ fn objects_become_natures_units_on_their_tiles() {
     for c in [0x26, 0x13b, 5] {
         h.classes[c] = class(1);
     }
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 5, size: 1 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(5), size: 1 }];
     f.animals = vec![0];
     f.objects = vec![
         Object { location: Point::new(2.7, 3.2), kind: MapObject::Stone, object_type: 0 },
@@ -726,13 +723,13 @@ fn objects_become_natures_units_on_their_tiles() {
     h.terrain[i] = TerrainType::CLIFF;
     f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     assert_eq!(h.at_tile.len(), 2);
-    assert_eq!(h.at_tile[0], (0, 0x26, 2, 3, 3.1415927));
+    assert_eq!(h.at_tile[0], (0, known::unit::RES_STONE_MINE, 2, 3, 3.1415927));
     assert_eq!(h.painted, vec![(2, 3, 10)]);
     let mut r = URandom { seed: 11 };
     let mut n = URandom { seed: 13 };
     n.generate_int(0, 0);
     let heading = r.generate() * 6.2831855 - 3.1415927;
-    assert_eq!(h.at_tile[1], (0, 5, 5, 5, heading));
+    assert_eq!(h.at_tile[1], (0, ClassId::new(5), 5, 5, heading));
     assert_eq!((f.state.random_seed, f.state.random_integers_seed), (r.seed, n.seed));
 }
 
@@ -742,14 +739,17 @@ fn trees_take_a_random_type_of_their_forest_and_its_texture() {
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     h.classes = vec![class(1); 10];
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 7, size: 1 }, EeRmapGameUnitName { unit_class: 8, size: 1 }];
+    f.unit_names = vec![
+        EeRmapGameUnitName { unit_class: ClassId::new(7), size: 1 },
+        EeRmapGameUnitName { unit_class: ClassId::new(8), size: 1 },
+    ];
     f.forest_tree_types = vec![1, 0, 1];
     f.forests = vec![EeRmapGameForest { tree_types_start: 1, tree_types_len: 2, terrain_texture: 42 }];
     f.objects = vec![Object { location: Point::new(3.0, 3.0), kind: MapObject::Tree, object_type: 0 }];
     f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     let mut n = URandom { seed: 13 };
     let pick = n.generate_int(0, 1) as usize;
-    assert_eq!(h.at_tile[0].1, [7, 8][pick]);
+    assert_eq!(h.at_tile[0].1.raw(), [7, 8][pick]);
     assert_eq!(h.painted, vec![(3, 3, 42)]);
 }
 
@@ -761,11 +761,12 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
     h.classes = vec![None, Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 1, is_wall: 0 }), class(1), None];
     h.classes.push(Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 }));
     h.citizens = 1;
-    h.resource_of = vec![(2, ResourceType::GOLD)];
+    let [citizen, gold] = [1, 2].map(ClassId::new);
+    h.resource_of = vec![(ClassId::new(2), ResourceType::GOLD)];
     f.unit_names = vec![
-        EeRmapGameUnitName { unit_class: 1, size: 1 },
-        EeRmapGameUnitName { unit_class: 2, size: 1 },
-        EeRmapGameUnitName { unit_class: 4, size: 1 },
+        EeRmapGameUnitName { unit_class: ClassId::new(1), size: 1 },
+        EeRmapGameUnitName { unit_class: ClassId::new(2), size: 1 },
+        EeRmapGameUnitName { unit_class: ClassId::new(4), size: 1 },
     ];
     f.players = vec![EeRmapGamePlayer { position: Point::new(8.0, 8.0), index: 2, is_neutral: 0 }];
     let feature =
@@ -780,11 +781,11 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
     f.run(&mut h, |g, h| g.place_features(h, sim_world));
     assert_eq!(
         h.at_point,
-        vec![(2, 1, 9.0, 8.0, 0.25), (0, 2, 7.0, 7.0, 0.25), (0, 2, 3.5, 4.5, 0.25)],
+        vec![(2, citizen, 9.0, 8.0, 0.25), (0, gold, 7.0, 7.0, 0.25), (0, gold, 3.5, 4.5, 0.25)],
         "the second citizen is past the limit; the world unit and the herd are nature's"
     );
     assert_eq!(h.painted, vec![(7, 7, 11), (3, 4, 11)]);
-    assert_eq!(h.walls, vec![(4, Point::new(9.5, 9.5), Point::new(11.5, 9.5), 2)]);
+    assert_eq!(h.walls, vec![(ClassId::new(4), Point::new(9.5, 9.5), Point::new(11.5, 9.5), 2)]);
 }
 
 #[test]
@@ -793,7 +794,7 @@ fn ring_units_land_on_a_free_tile_and_claim_it() {
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
     h.classes = vec![None, class(1)];
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 1, size: 1 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(1), size: 1 }];
     f.players = vec![EeRmapGamePlayer { position: Point::new(16.0, 16.0), index: 1, is_neutral: 0 }];
     f.features = vec![Feature { position: Point::new(3.0, 6.0), unit_type: 0, in_ring: 1, ..Default::default() }];
     f.run(&mut h, |g, h| g.place_features(h, sim_world));
@@ -802,7 +803,7 @@ fn ring_units_land_on_a_free_tile_and_claim_it() {
     let radius = r.generate() * 3.0 + 3.0;
     let x = floor(um_cos(angle) * radius + 16.0);
     let y = floor(um_sin(angle) * radius + 16.0);
-    assert_eq!(h.at_point, vec![(1, 1, x as f32 + 0.5, y as f32 + 0.5, 0.0)]);
+    assert_eq!(h.at_point, vec![(1, ClassId::new(1), x as f32 + 0.5, y as f32 + 0.5, 0.0)]);
     assert_eq!(f.claimed.get(x as u32, y as u32), 1);
     assert_eq!(f.state.random_seed, r.seed);
 }
@@ -819,7 +820,7 @@ fn a_ring_unit_with_no_free_tile_is_dropped() {
             f.claimed.set(x, y, 1);
         }
     }
-    f.unit_names = vec![EeRmapGameUnitName { unit_class: 1, size: 1 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(1), size: 1 }];
     f.players = vec![EeRmapGamePlayer { position: Point::new(16.0, 16.0), index: 1, is_neutral: 0 }];
     f.features = vec![Feature { position: Point::new(3.0, 6.0), unit_type: 0, in_ring: 1, ..Default::default() }];
     f.run(&mut h, |g, h| g.place_features(h, sim_world));

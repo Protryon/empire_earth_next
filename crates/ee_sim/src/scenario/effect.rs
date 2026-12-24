@@ -700,9 +700,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             if !selects(&f) {
                 let list = players(h, f.owner, sim_world);
                 for &p in &list {
-                    let class =
-                        h.pick_object_class(e.object, sim_world).and_then(|class| ClassId::from_record(class as i32));
-                    let Some(class) = class else { continue };
+                    let Some(class) = h.pick_object_class(e.object, sim_world) else { continue };
                     if !targets.contains(&(class, p)) {
                         targets.push((class, p));
                     }

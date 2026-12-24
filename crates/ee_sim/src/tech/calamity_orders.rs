@@ -263,16 +263,13 @@ impl Spell {
         #[cfg(not(test))]
         {
             use crate::units::player_econ::game::Purchase;
-            let query = crate::cp::player_game::AffordQuery {
-                node: self.node,
-                unit_type: self.unit_type.raw().into(),
-                count: 1,
-            };
+            let query =
+                crate::cp::player_game::AffordQuery { node: self.node, unit_type: Some(self.unit_type), count: 1 };
             Purchase { query, base: false }.read(world, Some(self.player))
         }
         #[cfg(test)]
         {
-            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type.raw().into(), count: 1 }
+            crate::units::player::AffordQuote { node: self.node, unit_class: Some(self.unit_type), count: 1 }
                 .read(world, Some(self.player))
                 .1
         }

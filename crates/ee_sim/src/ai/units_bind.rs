@@ -1020,17 +1020,6 @@ fn read_filter<'a>(l: LuaCtx<'a>, s: StateRef, table: i32) -> EeAiUnitsFilter<'a
     f
 }
 
-/// `EECPUnitsTypeMatch`
-fn type_match(f: &EeAiUnitsFilter<'_>, t: i32) -> bool {
-    if f.kind_type == -1 {
-        return true;
-    }
-    if f.kind_type != -3 {
-        return t == f.kind_type;
-    }
-    f.types[..f.type_count.clamp(0, 16) as usize].contains(&t)
-}
-
 /// `EECPUnitsPasses` -> the sort key (the squared distance with near, else 0)
 fn passes(
     u: &UnitView<'_>,
@@ -1038,8 +1027,7 @@ fn passes(
     class: Option<ClassView<'_>>,
     on_map: impl FnOnce() -> bool,
 ) -> Option<i64> {
-    let t = class.map_or(-1, |c| c.unit_type().raw() as i32);
-    if !type_match(f, t) {
+    if !f.unit_type.takes(class.map(|c| c.unit_type())) {
         return None;
     }
     if let Some(cat) = f.category {
@@ -1786,7 +1774,7 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let observer = if f.armed >= 0 { me.view(world) } else { None };
         for (&id, r) in &st.memory {
             if (f.player >= 0 && r.player != f.player)
-                || !type_match(&f, r.unit_type)
+                || !f.unit_type.takes(ClassId::from_record(r.unit_type))
                 || r.seen < since
                 || (buildings >= 0 && r.building != buildings as i32)
             {
@@ -1802,7 +1790,7 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 }
             }
             if let Some(cat) = f.category {
-                let class = class_at(world, r.unit_type);
+                let class = class_at(world, ClassId::from_record(r.unit_type));
                 match class {
                     Some(c) if cat == category_class(&c, false) => {}
                     _ => continue,
@@ -2691,7 +2679,7 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 struct ClaimFoundation<'a, 't> {
     game: &'a CommandSeat<'t>,
     state: UnitsStateId,
-    unit_type: i32,
+    unit_type: ClassId,
     tile: [i32; 2],
     above: i32,
 }
@@ -2706,7 +2694,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         for u in g.me.units_in(world) {
             let (ux, uy) = u.tile_or_far();
             let id = u.id() as i32;
-            if u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32) == unit_type
+            if u.class_in(world).is_some_and(|c| c.unit_type() == unit_type)
                 && ux == x as i64
                 && uy == y as i64
                 && id > above
@@ -2721,10 +2709,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
             // A null pending slot ends the search.
             let Some(u) = UnitView::from_world_handle(world, me.pending_unit_key(k)) else { break };
             let (ux, uy) = u.tile_or_far();
-            if u.class_in(world).is_some_and(|c| ClassId::from_record(unit_type) == Some(c.unit_type()))
-                && ux == x as i64
-                && uy == y as i64
-            {
+            if u.class_in(world).is_some_and(|c| c.unit_type() == unit_type) && ux == x as i64 && uy == y as i64 {
                 best = u.id() as i32;
             }
             k += 1;
@@ -2738,8 +2723,9 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
     }
 }
 
-fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
-    units_lua::class_arg(l, i, |name| class_by_name(l, s, name))
+/// The unit type that a script names at `i`, by its number or its name.
+fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> Option<ClassId> {
+    ClassId::from_record(units_lua::class_number(l, i, |name| class_by_name(l, s, name)))
 }
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
@@ -2748,7 +2734,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    let unit_type = class_arg(l, s, 2);
+    let class = class_arg(l, s, 2);
     if !is_int(l, 3) || !is_int(l, 4) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2759,29 +2745,29 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             s.command().state().owner,
             g.me_handle.0,
             |edit| {
-                let class = class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?;
+                let row = class_at(edit.world, class).filter(|c| is_building(c) || host_ops::land_building(c))?;
                 let player = edit.world.player_by_handle(g.me_handle.0);
-                let tech = edit.world.technology_of(player, class.unit_class());
+                let tech = edit.world.technology_of(player, row.unit_class());
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     Some(g.me_handle.0),
-                    (tech, known::unit::CITIZEN.raw().into(), 1),
+                    (tech, Some(known::unit::CITIZEN), 1),
                     true,
                     3,
                     None,
                 );
-                Some((tech, approved.is_some()))
+                Some((class?, tech, approved.is_some()))
             },
             sim_world,
         )
     });
-    let Some((tech, approved)) = offer else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some((unit_type, tech, approved)) = offer else { return result(l, BAD_ARGUMENT, 0, 0) };
     if !approved {
-        trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
+        trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type.raw().into(), x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     if !s.command().query(|sim_world| host_ops::can_place(g.world_owner(), g.me_handle, unit_type, x, y, sim_world)) {
-        trace_cmd(&g, s, "build", CANNOT_PLACE, 0, unit_type, x);
+        trace_cmd(&g, s, "build", CANNOT_PLACE, 0, unit_type.raw().into(), x);
         return result(l, CANNOT_PLACE, 0, 0);
     }
     let before = s.read(|world, _| g.me.units_in(world).map(|u| u.id() as i32).fold(0, i32::max));
@@ -2799,7 +2785,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let new = s.command().submit(ClaimFoundation { game: &g, state: s.ctx, unit_type, tile: [x, y], above: before });
     let n = ids_len(s);
     let reason = if new != 0 { OK } else { CANNOT_PLACE };
-    trace_cmd(&g, s, "build", reason, n, unit_type, new);
+    trace_cmd(&g, s, "build", reason, n, unit_type.raw().into(), new);
     result(l, reason, if new != 0 { n } else { 0 }, new)
 }
 
@@ -3145,7 +3131,7 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let class = (l.type_of(2) == LUA_TSTRING).then(|| class_arg(l, s, 2));
     let (first, selected) = s.read(|world, state| {
         let player = world.player_by_handle(g.me_handle.0);
-        let class = class.and_then(|ty| class_at(world, ty));
+        let class = class_at(world, class.flatten());
         let tech = class.map(|c| TechnologyId::to_record(world.technology_of(player, c.unit_class())));
         (i64::from(state.ids2[0]), tech)
     });
@@ -3450,7 +3436,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tiles = (3..=6).all(|i| is_int(l, i)).then(|| [(int_at(l, 3), int_at(l, 4)), (int_at(l, 5), int_at(l, 6))]);
     let plan = s.read(|world, _| {
         let unit_type =
-            explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Wall).raw().into());
+            explicit.unwrap_or_else(|| Some(world_ops::epoch_class(world, &g, world_ops::Fortification::Wall)));
         let class = class_at(world, unit_type).filter(|c| c.wall())?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let tiles = tiles?;
@@ -3463,13 +3449,13 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
                     node: Some(node),
-                    unit_type: known::unit::CITIZEN.raw().into(),
+                    unit_type: Some(known::unit::CITIZEN),
                     count: 1,
                 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
                     || crate::units::player_econ::game::affordable(world, Some(g.me_handle.0), query)
             });
-        Some((unit_type, tech, tiles, affordable))
+        Some((unit_type?.raw().into(), tech, tiles, affordable))
     });
     let Some((unit_type, tech, [(x1, y1), (x2, y2)], affordable)) = plan else {
         return result(l, BAD_ARGUMENT, 0, 0);
@@ -3721,9 +3707,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let (s, map) = StateRef::on_order_map(l, input);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let unit_type = class_arg(l, s, 1);
-    let Some(class) = ClassId::from_record(unit_type) else { return 0 };
-    let Some(size) = s.read(|world, _| class_at(world, unit_type).map(|c| tile_size(&c))) else { return 0 };
+    let Some(class) = class_arg(l, s, 1) else { return 0 };
+    let Some(size) = s.read(|world, _| class_at(world, Some(class)).map(|c| tile_size(&c))) else { return 0 };
     let Some(handle) = map else { return 0 };
     if !is_int(l, 2) || !is_int(l, 3) {
         return 0;
