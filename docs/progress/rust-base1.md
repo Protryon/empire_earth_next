@@ -87,6 +87,11 @@ the loader; "device thread" is the audio callback's.
 | `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | gone: the times are filled in when the file is read, so the device thread writes nothing |
 | the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | gone: `&mut self` |
 
+The device callback is not held up by the game's locks. In a four minute game (periods of 10 ms, a machine with 12
+processors and a load of about 17), 4 of some 25,000 callbacks took longer than half a period. The longest took 17.6 ms, of
+which it ran 0.1 ms and waited 17.4 ms for a processor; no callback ran for more than 0.4 ms. Nothing in the program to
+change.
+
 ## ee_net and ee_net_tcp
 
 14 mutable statics before (outside tests), 1 after. `ee_net_tcp` has none.
@@ -168,6 +173,62 @@ Read from the code, outside tests. Nothing was changed; "later" names what is wo
 | Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
 | TCP `clients`, `detected`, `cipher`, `random` (4) | addresses, found games, keys | the server's threads, the search thread, UI | belongs |
 | TCP `search_lock`, `searcher` (2) | one search at a time | the search thread, whoever starts or stops it | belongs |
+
+### What is left in ee_net and ee_net_tcp
+
+Counted outside the tests, 2026-12-24 (two files' test modules are in the first two rows):
+
+| | Count | Where most of them are |
+|---|---|---|
+| `unwrap`, `expect` | 40 | tests; outside them 9 (below) |
+| `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
+| Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
+| Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
+| Locks | 30 | the table above |
+| Atomics | 82 | `server.rs` 36, `client.rs` 13, `tune.rs` 13, `lagloss.rs` 10 |
+| `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
+| Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
+| 0, -1 or 0xff for "none" | `Msg` 0, `SLOT_NONE` in 28 places, `NONE32`, the last tick's -1 and -2, `WAIT_INFINITE` in 27 | `server.rs`, `client.rs`, `msgmgr.rs`, `tune.rs` |
+| `unsafe` | 0 | |
+
+**Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
+of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
+events, files and seats, the room rules of a LAN host's own lobby, and the LLM's answers. No index, slice, division or
+`unwrap` was found that a packet can reach with a bad value. The `unwrap`s left are on what the object itself made (its
+events, its message manager), on starting a thread or a runtime, and in the cipher on a slice whose length is constant.
+The fuzz targets `netmsg`, `packet_factory`, `commands`, the plug-in's datagrams and the discovery ([fuzzing.md](fuzzing.md))
+try the same with broken bytes. Neither covers what an order that reads well but names wild values does when the
+simulation carries it out: only the message bodies themselves were read for that, not the functions they call.
+
+The LAN host's lobby (`ee_lobby_pocket`, `ee_lobby_rooms`) takes its locks with `expect("... poisoned")`. That stays: a
+release build ends at any panic, so a poisoned lock is only ever seen by a test.
+
+Found on the way: an order too large for a tick stopped every order after it, and a click on a unit card with more than
+about 130 units selected, or a long text pasted into the chat, made one. All three are fixed.
+
+Open, found while the large selections were fixed:
+
+- **A part of a selection can go missing on a joining player's machine.** A selection of more than 63 units in a box, or
+  more than 120 on the unit cards, goes out in several messages. A client sends about ten orders a second and sends a lost
+  packet of orders only once. If a part is lost, the others make a smaller selection than the player sees; if it is the
+  last one, the orders after it are not carried out, since they name a selection that never came. A box always had this
+  gap. From reading, not seen in a game.
+- **The selection sound can play once for each part.** It is queued for each message that adds units. Later, if easy.
+- **The client's queue of guaranteed messages stops at one that does not fit into its answer to a tick**, as the server's
+  queue did. Only lobby settings, player names and the start of loading go that way, and none was seen to be that long.
+  To be fixed as the server's was, once the messages are values.
+
+Proposed order:
+
+1. The engine's own search for games on the LAN, if the owner agrees: the lobby's discovery replaced it. No screen starts it.
+   Still, each hosted game broadcasts its question when it is published and waits a second for an answer that only a game
+   started with the command line's `hostgame` gives. The one thing lost would be that `hostgame` refuses a name that
+   another `hostgame` on the LAN uses.
+2. In `ee_net_tcp`: the packets' layouts by name in place of offsets; no lock held while a name is resolved.
+3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
+   message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
+4. `pause_lock` and `Tune.slots`; the step that only checks a thread's name.
+5. The atomics that only one thread writes and reads: plain fields of what that thread owns.
 
 ## ee_data
 
