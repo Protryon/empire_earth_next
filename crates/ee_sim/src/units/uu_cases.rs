@@ -6,6 +6,7 @@
 #![deny(non_snake_case, unreachable_patterns)]
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::{player_key_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -284,8 +285,8 @@ impl Records for View<'_> {
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool {
         unit_in(self.0, unit).is_some_and(|u| u.complex.mIsPaidFor)
     }
-    fn category(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.class(unit).map_or(0, |c| c.fields.mCategory as i32)
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+        self.class(unit).map(|c| c.fields.mCategory)
     }
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
@@ -331,10 +332,8 @@ impl Records for View<'_> {
         unit_in(self.0, unit).is_some_and(|u| u.unit.mComplexUnit.is_some())
     }
     fn is_ambient(&mut self, unit: Option<UnitHandle>) -> bool {
-        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
-        self.class(unit)
-            .and_then(|c| EE_UNIT_CLASS_KINDS.get(c.fields.mCategory as usize))
-            .is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0)
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
+        self.class(unit).is_some_and(|c| class_kinds_of(c.fields.mCategory).is(ClassKinds::AMBIENT))
     }
     fn scale(&mut self, unit: Option<UnitHandle>) -> f32 {
         self.complex_record(unit).map_or(1., |u| u.physical_model.scale)
@@ -695,11 +694,12 @@ mod tests {
 
     #[test]
     fn only_live_placed_sites_and_deletable_ambient_objects_are_changed() {
-        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+        use crate::units::kinds::{class_kinds_of, ClassKinds};
         let mut w = World::new();
         let class = ClassId::new(4);
         let mut c = UnitClass::new();
-        c.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+        c.fields.mCategory =
+            (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
         c.fields.mIsDeletable = false;
         c.fields.mUnitType = 0;
         w.unit_classes_mut().insert(class, c);
@@ -849,7 +849,7 @@ mod tests {
         assert_eq!(View(&w).complex_hp(Some(a)), 15.);
         use super::super::uu_body::{wall_state, WallState};
         let mut gate = UnitClass::new();
-        gate.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
+        gate.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryGate;
         assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
         assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
         assert_eq!(View(&w).complex_max_hp(Some(a)), 60.);

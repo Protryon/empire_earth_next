@@ -6,12 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-/// `EEUnitClass::mDomains`' bits
-pub const MOVEMENT_AIR: u8 = 1;
-pub const MOVEMENT_SEA: u8 = 4;
-pub const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
-/// `kUnitCategoryPlanetSpaceship`, `kUnitTypeAirport`
-pub const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 /// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
 pub const TERRAIN_SPACE: i32 = 0xc;
@@ -20,15 +14,16 @@ pub const TERRAIN_SPACE: i32 = 0xc;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reach {
     /// the unit's class domains and whether it can move on space tiles
-    pub domains: u8,
+    pub domains: Domains,
     pub can_space: bool,
     /// the complex unit's class: category, domains, type (None: no complex unit)
-    pub complex: Option<(u64, u8, u64)>,
+    pub complex: Option<(EEUnitCategory, Domains, u64)>,
 }
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::ids::{AreaHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
 
 /// Only assigning a missing planet or recording a footprint requires
@@ -75,25 +70,25 @@ impl ReachInput {
             return Done(false);
         }
         let at = |(x, y)| manager.continent_at_in(world, TilePoint { x, y });
-        let blocked = self.reach.domains & MOVEMENT_AIR != 0 && !self.reach.can_space;
+        let blocked = self.reach.domains.has(Domains::AIR) && !self.reach.can_space;
         if at(self.tile) == at(to) && !blocked {
             return Done(true);
         }
         let Some((category, domains, unit_type)) = self.reach.complex else { return Done(false) };
-        if category == CATEGORY_PLANET_SPACESHIP {
+        if category == EEUnitCategory::kUnitCategoryPlanetSpaceship {
             return Done(true);
         }
-        if domains & MOVEMENT_SEA_OR_SPACE != 0 {
-            let kind = if domains & MOVEMENT_SEA != 0 { PathRegion::WaterBody } else { PathRegion::Space };
+        if domains.has(Domains::SEA | Domains::SPACE) {
+            let kind = if domains.has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::Space };
             return Footprint { unit: self.complex, kind };
         }
-        if domains & MOVEMENT_AIR == 0 && unit_type != TYPE_AIRPORT {
+        if !domains.has(Domains::AIR) && unit_type != TYPE_AIRPORT {
             return Done(false);
         }
         if !self.space_map || !blocked {
             return Done(true);
         }
-        let id = if domains & MOVEMENT_AIR == 0 {
+        let id = if !domains.has(Domains::AIR) {
             region_at(world, self.complex_tile, PathRegion::Surface)
         } else if self.planet != 0 {
             self.planet
@@ -108,7 +103,7 @@ impl ReachInput {
         let class = u.class_in(world);
         let complex = u.complex_unit_in(world);
         let reach = Reach {
-            domains: class.map_or(0, |c| c.unit_class().fields.mDomains),
+            domains: class.map_or(Domains::NONE, |c| c.unit_class().fields.mDomains),
             can_space: class.is_some_and(|c| {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
@@ -390,7 +385,7 @@ mod game {
                 let blocks = u.is_some_and(|u| {
                     !(u.is_complex() && u.complex_fields().mIsFoundation)
                         && u.class_in(world)
-                            .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
+                            .is_some_and(|c| c.blocks_tile() || c.category() == EEUnitCategory::kUnitCategoryGate)
                 });
                 let mut q = Query::in_world(world, Kind::UpdateWallUnit);
                 q.i(id);

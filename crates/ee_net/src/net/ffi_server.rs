@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use ee_net_tcp::plugin::{self, ProtocolError, Publication};
 
 use crate::net::comms::Comms;
-use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
+use crate::net::ffi::{MessageIo, QueueAdapter};
 use crate::net::handles::{NetError, Slot};
 use crate::net::native;
 use crate::net::protocol::Plugin;
@@ -71,28 +71,28 @@ pub enum EeNetSvEvent {
 
 /// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,
 /// and the game's `EEServer` members. The protocol, the clock, the events and the threads are
-/// the engine's own; the messages' reference counts are the queues' ([`QueueServices`]).
-pub trait ServerServices: Send + Sync {
+/// the engine's own.
+pub trait ServerServices<M>: Send + Sync {
     /// `GetType()`
-    fn msg_type(&self, m: Msg) -> u8;
+    fn msg_type(&self, m: &M) -> u8;
     /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
-    fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8);
     /// The sender is the connection `slot`, and the message's type says who runs it
-    fn msg_from_client(&self, m: Msg, slot: u8);
+    fn msg_from_client(&self, m: &mut M, slot: u8);
     /// One of the message's virtual flags
-    fn msg_flag(&self, m: Msg, flag: EeNetSvMsgFlag) -> bool;
+    fn msg_flag(&self, m: &M, flag: EeNetSvMsgFlag) -> bool;
     /// `GetOriginatingSlot()`
-    fn msg_slot(&self, m: Msg) -> u8;
+    fn msg_slot(&self, m: &M) -> u8;
     /// An engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
-    fn msg_get(&self, m: Msg, i: u32) -> u32;
+    fn msg_get(&self, m: &M, i: u32) -> u32;
     /// `NEMCommunicationsTick::AddPlayerInput(input)`
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool;
+    fn msg_add_input(&self, tick: &mut M, input: &M) -> bool;
     /// `SetSendToAllAndWaitMessageID(id)`
-    fn msg_set_s2aw_id(&self, m: Msg, id: u32);
+    fn msg_set_s2aw_id(&self, m: &mut M, id: u32);
     /// `sent->IsResponse(resp)`
-    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool;
-    /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
-    fn new_response(&self, kind: u8, sent: Msg) -> Msg;
+    fn msg_is_response(&self, sent: &M, resp: &M) -> bool;
+    /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot
+    fn new_response(&self, kind: u8, sent: &M) -> M;
 
     // the game's EEServer
     /// `BootPlayer(slot, booted, exiting)`
@@ -111,17 +111,17 @@ pub trait ServerServices: Send + Sync {
     /// `GetPlayerSendToSlot(player)`
     fn player_send_to_slot(&self, player: u8) -> u8;
     /// `FilterPlayerInput(m)`
-    fn filter_player_input(&self, m: Msg) -> bool;
-    /// Releases a client's message that is not taken, and notes it in the game log
-    fn refuse_player_input(&self, m: Msg);
+    fn filter_player_input(&self, m: &M) -> bool;
+    /// Notes a client's message that is not taken in the game log
+    fn refuse_player_input(&self, m: &M);
     /// `PrepareLocalInput(m)`
-    fn prepare_local_input(&self, m: Msg);
+    fn prepare_local_input(&self, m: &mut M);
     /// `IsPlayerPresent(player)`
     fn is_player_present(&self, player: u8) -> bool;
     /// The lagging slots (the list is the tuner's for the call), a warning or the boot
     fn report_laggers(&self, slots: &[u8], warning: bool);
     /// `ProcessSystemMessage(m)`
-    fn process_system_message(&self, m: Msg);
+    fn process_system_message(&self, m: &M);
 }
 
 /// The constructor's arguments (NESynchronousServer's).
@@ -156,16 +156,16 @@ const SERVICE: &[u8] = b"EEService";
 
 /// The game's server: the game's [`ServerServices`], its session's network plug-in (with the constructor's publish
 /// arguments and the published server), the engine's clock, events and threads.
-pub struct SvFfiHost {
-    services: Box<dyn ServerServices>,
-    q: QueueAdapter,
+pub struct SvFfiHost<M: Message> {
+    services: Box<dyn ServerServices<M>>,
+    q: QueueAdapter<M>,
     name: Vec<u8>,
     network: Option<NetworkGame>,
     plugin: Arc<Plugin>,
     published: OnceLock<plugin::Server>,
 }
 
-impl SvFfiHost {
+impl<M: Message> SvFfiHost<M> {
     fn published(&self) -> Result<&plugin::Server, ProtocolError> {
         self.published.get().ok_or(ProtocolError::Unavailable)
     }
@@ -176,9 +176,10 @@ impl SvFfiHost {
     }
 }
 
-impl QHost for SvFfiHost {
+impl<M: Message> QHost for SvFfiHost<M> {
     type Event = native::Event;
     type Thread = native::Thread;
+    type Msg = M;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -212,21 +213,15 @@ impl QHost for SvFfiHost {
     fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
-    fn msg_reference(&self, m: Msg) {
-        self.q.msg_reference(m)
-    }
-    fn msg_dereference(&self, m: Msg) {
-        self.q.msg_dereference(m)
-    }
-    fn msg_export_size(&self, m: Msg) -> u32 {
+    fn msg_export_size(&self, m: &M) -> u32 {
         self.q.msg_export_size(m)
     }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<M> {
         self.q.msg_from_bytes(data)
     }
 }
 
-impl ServerHost for SvFfiHost {
+impl<M: Message> ServerHost for SvFfiHost<M> {
     fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any(events, timeout)
     }
@@ -245,7 +240,7 @@ impl ServerHost for SvFfiHost {
     fn sim_mode(&self) -> bool {
         ee_base::plat_core::sim::SIM_MODE.get()
     }
-    fn manager(&self) -> &dyn ManagerHost {
+    fn manager(&self) -> &dyn ManagerHost<Msg = M> {
         self
     }
     fn publish(&self, data_event: &native::Event) -> Result<(), ProtocolError> {
@@ -284,37 +279,37 @@ impl ServerHost for SvFfiHost {
             let _ = self.plugin.close_server(server);
         }
     }
-    fn msg_type(&self, m: Msg) -> u8 {
+    fn msg_type(&self, m: &M) -> u8 {
         self.services.msg_type(m)
     }
-    fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
+    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8) {
         self.services.msg_set_slot(m, originating, slot)
     }
-    fn msg_from_client(&self, m: Msg, slot: u8) {
+    fn msg_from_client(&self, m: &mut M, slot: u8) {
         self.services.msg_from_client(m, slot)
     }
-    fn msg_flag(&self, m: Msg, f: crate::net::server::MsgFlag) -> bool {
+    fn msg_flag(&self, m: &M, f: crate::net::server::MsgFlag) -> bool {
         self.services.msg_flag(m, f)
     }
-    fn msg_slot(&self, m: Msg) -> u8 {
+    fn msg_slot(&self, m: &M) -> u8 {
         self.services.msg_slot(m)
     }
-    fn msg_get(&self, m: Msg, i: u32) -> u32 {
+    fn msg_get(&self, m: &M, i: u32) -> u32 {
         self.services.msg_get(m, i)
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
+    fn msg_new(&self, message_type: u8, values: &[u32]) -> M {
         (self.q.io.make_fixed)(message_type, values)
     }
-    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg> {
+    fn msg_tick_response_input(&self, m: &M, i: u32) -> Option<M> {
         (self.q.io.player_input)(m, i)
     }
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
+    fn msg_add_input(&self, tick: &mut M, input: &M) -> bool {
         self.services.msg_add_input(tick, input)
     }
-    fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
+    fn msg_set_s2aw_id(&self, m: &mut M, id: u32) {
         self.services.msg_set_s2aw_id(m, id)
     }
-    fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
+    fn msg_export_bytes(&self, m: &M) -> Vec<u8> {
         (self.q.io.export)(m)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
@@ -339,13 +334,13 @@ impl ServerHost for SvFfiHost {
     fn player_send_to_slot(&self, player: u8) -> u8 {
         self.services.player_send_to_slot(player)
     }
-    fn filter_player_input(&self, m: Msg) -> bool {
+    fn filter_player_input(&self, m: &M) -> bool {
         self.services.filter_player_input(m)
     }
-    fn refuse_player_input(&self, m: Msg) {
+    fn refuse_player_input(&self, m: &M) {
         self.services.refuse_player_input(m)
     }
-    fn prepare_local_input(&self, m: Msg) {
+    fn prepare_local_input(&self, m: &mut M) {
         self.services.prepare_local_input(m)
     }
     fn is_player_present(&self, player: u8) -> bool {
@@ -354,39 +349,35 @@ impl ServerHost for SvFfiHost {
     fn report_laggers(&self, slots: &[u8], warning: bool) {
         self.services.report_laggers(slots, warning)
     }
-    fn process_system_message(&self, m: Msg) {
+    fn process_system_message(&self, m: &M) {
         self.services.process_system_message(m)
     }
 }
 
 /// The message manager's calls out: the protocol server's sends and resets here, the reference counts the queues', the rest the game's.
-impl ManagerHost for SvFfiHost {
-    fn msg_reference(&self, m: Msg) {
-        self.q.msg_reference(m)
-    }
-    fn msg_dereference(&self, m: Msg) {
-        self.q.msg_dereference(m)
-    }
-    fn msg_type(&self, m: Msg) -> u8 {
+impl<M: Message> ManagerHost for SvFfiHost<M> {
+    type Msg = M;
+
+    fn msg_type(&self, m: &M) -> u8 {
         self.services.msg_type(m)
     }
-    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+    fn msg_is_response(&self, sent: &M, resp: &M) -> bool {
         self.services.msg_is_response(sent, resp)
     }
-    fn msg_slot(&self, m: Msg) -> u8 {
+    fn msg_slot(&self, m: &M) -> u8 {
         self.services.msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
+    fn msg_send_to(&self, slot: u8, m: &M) -> Result<(), ProtocolError> {
         let mut data = (self.q.io.export)(m);
         self.server_send_to(slot, &mut data)
     }
-    fn msg_tick(&self, m: Msg) -> u32 {
+    fn msg_tick(&self, m: &M) -> u32 {
         self.services.msg_get(m, 0)
     }
-    fn new_response(&self, kind: u8, m: Msg) -> Msg {
+    fn new_response(&self, kind: u8, m: &M) -> M {
         self.services.new_response(kind, m)
     }
-    fn process_system_message(&self, m: Msg) {
+    fn process_system_message(&self, m: &M) {
         self.services.process_system_message(m)
     }
     fn reset_client_connection(&self, slot: u8) {
@@ -399,25 +390,24 @@ impl ManagerHost for SvFfiHost {
 /// A handle to the lock-step server (`NESynchronousServer`): shared by its copies. A freed server's calls do
 /// nothing: its reads answer `None` and its operations [`NetError::Gone`].
 #[derive(Clone)]
-pub struct ServerHandle(Slot<Server<SvFfiHost>>);
+pub struct ServerHandle<M: Message>(Slot<Server<SvFfiHost<M>>>);
 
-impl fmt::Debug for ServerHandle {
+impl<M: Message> fmt::Debug for ServerHandle<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(if self.live().is_some() { "ServerHandle(live)" } else { "ServerHandle(freed)" })
     }
 }
 
 /// The game's physics seams pass the server to its communications tick.
-impl ee_base::seam::FakeArg for ServerHandle {}
+impl<M: Message> ee_base::seam::FakeArg for ServerHandle<M> {}
 
-impl ServerHandle {
+impl<M: Message> ServerHandle<M> {
     /// `NESynchronousServer`'s constructor as the game calls it.
     #[allow(clippy::too_many_arguments)]
     pub fn new_game(
         plugin: Arc<Plugin>,
-        services: Box<dyn ServerServices>,
-        queue: Box<dyn QueueServices>,
-        io: MessageIo,
+        services: Box<dyn ServerServices<M>>,
+        io: MessageIo<M>,
         comms: Arc<Comms>,
         max_players: u8,
         default_send_interval: u32,
@@ -448,22 +438,21 @@ impl ServerHandle {
             name: name.to_vec(),
             network,
         };
-        Self::new(plugin, services, queue, io, &args, comms)
+        Self::new(plugin, services, io, &args, comms)
     }
 
     /// The constructor (published or not: `get(GameWasPublished)`), through its session's `plugin`
     /// ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
         plugin: Arc<Plugin>,
-        services: Box<dyn ServerServices>,
-        queue: Box<dyn QueueServices>,
-        io: MessageIo,
+        services: Box<dyn ServerServices<M>>,
+        io: MessageIo<M>,
         a: &EeNetSvArgs,
         comms: Arc<Comms>,
     ) -> Self {
         let h = SvFfiHost {
             services,
-            q: QueueAdapter { services: queue, io },
+            q: QueueAdapter { io },
             name: a.name.clone(),
             network: a.network,
             plugin,
@@ -491,17 +480,17 @@ impl ServerHandle {
         Self(Slot::closed())
     }
 
-    fn live(&self) -> Option<Arc<Server<SvFfiHost>>> {
+    fn live(&self) -> Option<Arc<Server<SvFfiHost<M>>>> {
         self.0.get()
     }
 
     /// An operation on the live server: [`NetError::Gone`] (nothing done) when there is none.
-    fn op(&self, f: impl FnOnce(&Arc<Server<SvFfiHost>>)) -> Result<(), NetError> {
+    fn op(&self, f: impl FnOnce(&Arc<Server<SvFfiHost<M>>>)) -> Result<(), NetError> {
         self.live().map(|srv| f(&srv)).ok_or(NetError::Gone)
     }
 
     /// Bind to this exact transport: a later server never receives local input meant for this one.
-    pub fn downgrade(&self) -> Weak<Server<SvFfiHost>> {
+    pub fn downgrade(&self) -> Weak<Server<SvFfiHost<M>>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
 
@@ -561,7 +550,7 @@ impl ServerHandle {
         self.op(|srv| srv.sim_communications_tick())
     }
     /// `BroadcastMessage`: the first failed send's status as [`NetError::Protocol`].
-    pub fn broadcast_message(&self, msg: usize) -> Result<(), NetError> {
+    pub fn broadcast_message(&self, msg: &M) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.broadcast_message(msg)?)
     }
     pub fn message_manager_current_number(&self) -> Option<u32> {
@@ -573,14 +562,14 @@ impl ServerHandle {
     pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: u8) -> Result<(), NetError> {
         self.op(|srv| srv.log_checksum_response(tick, checksum, slot))
     }
-    pub fn log_response(&self, msg: usize) -> Result<(), NetError> {
+    pub fn log_response(&self, msg: &M) -> Result<(), NetError> {
         self.op(|srv| srv.log_response(msg))
     }
     pub fn pause_game(&self, pause: bool) -> Result<(), NetError> {
         self.op(|srv| srv.pause_game(pause))
     }
-    /// `ProcessLocalUserInput`: the input queued, or released when it may not be sent now.
-    pub fn process_local_user_input(&self, msg: usize, player: u8) -> Result<(), NetError> {
+    /// `ProcessLocalUserInput`: the input queued, or dropped when it may not be sent now.
+    pub fn process_local_user_input(&self, msg: M, player: u8) -> Result<(), NetError> {
         self.op(|srv| srv.process_local_user_input(msg, player))
     }
     pub fn register_slot(&self, slot: u8) -> Result<(), NetError> {
@@ -603,25 +592,16 @@ impl ServerHandle {
         Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     /// `SendTo` one client: the message's number.
-    pub fn send_message_to(&self, slot: u8, msg: usize, guaranteed: bool) -> Result<u32, NetError> {
+    pub fn send_message_to(&self, slot: u8, msg: &M, guaranteed: bool) -> Result<u32, NetError> {
         self.live().ok_or(NetError::Gone)?.send_message_to(slot, msg, guaranteed)
     }
     /// `Send` to all: a guaranteed message's number.
-    pub fn send_message_to_all(&self, msg: usize, guaranteed: bool) -> Result<Option<u32>, NetError> {
+    pub fn send_message_to_all(&self, msg: &M, guaranteed: bool) -> Result<Option<u32>, NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.send_message_to_all(msg, guaranteed))
     }
     /// `SendToAllAndWait`: queued for the next tick.
-    pub fn send_to_all_and_wait(&self, msg: usize, timeout: u32, retries: u32) -> Result<(), NetError> {
+    pub fn send_to_all_and_wait(&self, msg: M, timeout: u32, retries: u32) -> Result<(), NetError> {
         self.op(|srv| srv.send_to_all_and_wait(msg, timeout, retries))
-    }
-    /// Queue the producer's reference, or drop it if the server has already closed.
-    pub fn enqueue_owned(
-        &self,
-        message: crate::net::server::OwnedMessage,
-        timeout: u32,
-        retries: u32,
-    ) -> Result<(), NetError> {
-        self.op(|server| server.enqueue_owned(message, timeout, retries))
     }
     pub fn tune_server(&self) -> Option<bool> {
         self.live().map(|srv| srv.tune_server())
@@ -638,7 +618,7 @@ impl ServerHandle {
 mod tests {
     use super::*;
     use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
-    use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
+    use crate::net::ffi::tests::io;
     use crate::net::ffi_client::{ClientHandle, ClientServices, EeNetClMsgFlag as ClientFlag};
     use crate::net::protocol::tests::unused_plugin;
     use crate::net::server::{
@@ -651,16 +631,16 @@ mod tests {
     /// One typed call the server or its message manager made on the game.
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Call {
-        Type(Msg),
-        SetSlot(Msg, bool, u8),
-        FromClient(Msg, u8),
-        Flag(Msg, MsgFlag),
-        Slot(Msg),
-        Get(Msg, u32),
-        AddInput(Msg, Msg),
-        SetS2awId(Msg, u32),
-        IsResponse(Msg, Msg),
-        NewResponse(u8, Msg),
+        Type(usize),
+        SetSlot(usize, bool, u8),
+        FromClient(usize, u8),
+        Flag(usize, MsgFlag),
+        Slot(usize),
+        Get(usize, u32),
+        AddInput(usize, usize),
+        SetS2awId(usize, u32),
+        IsResponse(usize, usize),
+        NewResponse(u8, usize),
         Boot(u8, bool, bool),
         Slot28,
         Hold(u32),
@@ -668,12 +648,12 @@ mod tests {
         BeforeRemoving,
         ReconnectTimedOut,
         SendToSlot(u8),
-        Filter(Msg),
-        Refuse(Msg),
-        Prepare(Msg),
+        Filter(usize),
+        Refuse(usize),
+        Prepare(usize),
         Present(u8),
         Laggers(Vec<u8>, bool),
-        System(Msg),
+        System(usize),
     }
 
     /// Logs every call in order; each answer is derived from the call so a wrong forward shows.
@@ -688,42 +668,42 @@ mod tests {
         }
     }
 
-    impl ServerServices for Arc<Log> {
-        fn msg_type(&self, m: Msg) -> u8 {
-            self.push(Call::Type(m));
-            m as u8 + 1
+    impl ServerServices<usize> for Arc<Log> {
+        fn msg_type(&self, m: &usize) -> u8 {
+            self.push(Call::Type(*m));
+            *m as u8 + 1
         }
-        fn msg_from_client(&self, m: Msg, slot: u8) {
-            self.push(Call::FromClient(m, slot));
+        fn msg_from_client(&self, m: &mut usize, slot: u8) {
+            self.push(Call::FromClient(*m, slot));
         }
-        fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
-            self.push(Call::SetSlot(m, originating, slot));
+        fn msg_set_slot(&self, m: &mut usize, originating: bool, slot: u8) {
+            self.push(Call::SetSlot(*m, originating, slot));
         }
-        fn msg_flag(&self, m: Msg, flag: MsgFlag) -> bool {
-            self.push(Call::Flag(m, flag));
+        fn msg_flag(&self, m: &usize, flag: MsgFlag) -> bool {
+            self.push(Call::Flag(*m, flag));
             flag == MsgFlag::IsAvailableToSend
         }
-        fn msg_slot(&self, m: Msg) -> u8 {
-            self.push(Call::Slot(m));
-            m as u8 + 2
+        fn msg_slot(&self, m: &usize) -> u8 {
+            self.push(Call::Slot(*m));
+            *m as u8 + 2
         }
-        fn msg_get(&self, m: Msg, i: u32) -> u32 {
-            self.push(Call::Get(m, i));
-            m as u32 * 100 + i
+        fn msg_get(&self, m: &usize, i: u32) -> u32 {
+            self.push(Call::Get(*m, i));
+            *m as u32 * 100 + i
         }
-        fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
-            self.push(Call::AddInput(tick, input));
-            input == 9
+        fn msg_add_input(&self, tick: &mut usize, input: &usize) -> bool {
+            self.push(Call::AddInput(*tick, *input));
+            *input == 9
         }
-        fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
-            self.push(Call::SetS2awId(m, id));
+        fn msg_set_s2aw_id(&self, m: &mut usize, id: u32) {
+            self.push(Call::SetS2awId(*m, id));
         }
-        fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
-            self.push(Call::IsResponse(sent, resp));
-            sent + 1 == resp
+        fn msg_is_response(&self, sent: &usize, resp: &usize) -> bool {
+            self.push(Call::IsResponse(*sent, *resp));
+            sent + 1 == *resp
         }
-        fn new_response(&self, kind: u8, sent: Msg) -> Msg {
-            self.push(Call::NewResponse(kind, sent));
+        fn new_response(&self, kind: u8, sent: &usize) -> usize {
+            self.push(Call::NewResponse(kind, *sent));
             sent + 1000
         }
         fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
@@ -751,15 +731,15 @@ mod tests {
             self.push(Call::SendToSlot(player));
             player + 10
         }
-        fn refuse_player_input(&self, m: Msg) {
-            self.push(Call::Refuse(m));
+        fn refuse_player_input(&self, m: &usize) {
+            self.push(Call::Refuse(*m));
         }
-        fn filter_player_input(&self, m: Msg) -> bool {
-            self.push(Call::Filter(m));
+        fn filter_player_input(&self, m: &usize) -> bool {
+            self.push(Call::Filter(*m));
             m.is_multiple_of(2)
         }
-        fn prepare_local_input(&self, m: Msg) {
-            self.push(Call::Prepare(m));
+        fn prepare_local_input(&self, m: &mut usize) {
+            self.push(Call::Prepare(*m));
         }
         fn is_player_present(&self, player: u8) -> bool {
             self.push(Call::Present(player));
@@ -768,45 +748,34 @@ mod tests {
         fn report_laggers(&self, slots: &[u8], warning: bool) {
             self.push(Call::Laggers(slots.to_vec(), warning));
         }
-        fn process_system_message(&self, m: Msg) {
-            self.push(Call::System(m));
+        fn process_system_message(&self, m: &usize) {
+            self.push(Call::System(*m));
         }
     }
 
-    fn host() -> (SvFfiHost, Arc<Log>, Arc<QueueLog>) {
+    fn host() -> (SvFfiHost<usize>, Arc<Log>) {
         let log = Arc::new(Log::default());
-        let queue = Arc::new(QueueLog::default());
         let h = SvFfiHost {
             services: Box::new(log.clone()),
-            q: QueueAdapter { services: Box::new(queue.clone()), io: io() },
+            q: QueueAdapter { io: io() },
             name: b"game".to_vec(),
             network: None,
             plugin: unused_plugin(),
             published: OnceLock::new(),
         };
-        (h, log, queue)
+        (h, log)
     }
 
-    fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>, services: Arc<Log>) -> ServerHandle {
+    fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>, services: Arc<Log>) -> ServerHandle<usize> {
         server_with(plugin, network, Box::new(services), io())
     }
 
     fn server_with(
         plugin: &Arc<Plugin>,
         network: Option<NetworkGame>,
-        services: Box<dyn ServerServices>,
-        messages: MessageIo,
-    ) -> ServerHandle {
-        server_with_sizes(plugin, network, services, Box::new(Arc::new(QueueLog::default())), messages)
-    }
-
-    fn server_with_sizes(
-        plugin: &Arc<Plugin>,
-        network: Option<NetworkGame>,
-        services: Box<dyn ServerServices>,
-        queue: Box<dyn QueueServices>,
-        messages: MessageIo,
-    ) -> ServerHandle {
+        services: Box<dyn ServerServices<usize>>,
+        messages: MessageIo<usize>,
+    ) -> ServerHandle<usize> {
         let args = EeNetSvArgs {
             max_players: 16,
             default_send_interval: 0x15e,
@@ -822,7 +791,7 @@ mod tests {
             name: b"game".to_vec(),
             network,
         };
-        ServerHandle::new(plugin.clone(), services, queue, messages, &args, Arc::new(Comms::new(0)))
+        ServerHandle::new(plugin.clone(), services, messages, &args, Arc::new(Comms::new(0)))
     }
 
     #[test]
@@ -886,7 +855,7 @@ mod tests {
     /// A message as a number: its type, the sender its bytes name, and the message inside it, as two more bytes.
     #[derive(Default)]
     struct Received {
-        senders: Mutex<std::collections::HashMap<Msg, u8>>,
+        senders: Mutex<std::collections::HashMap<usize, u8>>,
         /// What came to the game: the type and the sender of each.
         inputs: Mutex<Vec<(u8, u8)>>,
         /// What the server did not take, the same.
@@ -897,39 +866,39 @@ mod tests {
         /// The requests to join that the game answers: the sender of each.
         requests: Mutex<Vec<u8>>,
         /// The server that sends the answers (none are sent without it).
-        answers: OnceLock<ServerHandle>,
+        answers: OnceLock<ServerHandle<usize>>,
     }
 
-    impl ServerServices for Arc<Received> {
-        fn msg_type(&self, m: Msg) -> u8 {
-            m as u8
+    impl ServerServices<usize> for Arc<Received> {
+        fn msg_type(&self, m: &usize) -> u8 {
+            *m as u8
         }
-        fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
+        fn msg_set_slot(&self, m: &mut usize, originating: bool, slot: u8) {
             if originating {
-                self.senders.lock().unwrap().insert(m, slot);
+                self.senders.lock().unwrap().insert(*m, slot);
             }
         }
-        fn msg_from_client(&self, m: Msg, slot: u8) {
-            self.senders.lock().unwrap().insert(m, slot);
+        fn msg_from_client(&self, m: &mut usize, slot: u8) {
+            self.senders.lock().unwrap().insert(*m, slot);
         }
-        fn msg_flag(&self, _: Msg, _: MsgFlag) -> bool {
+        fn msg_flag(&self, _: &usize, _: MsgFlag) -> bool {
             true
         }
-        fn msg_slot(&self, m: Msg) -> u8 {
-            self.senders.lock().unwrap().get(&m).copied().unwrap_or((m >> 8) as u8)
+        fn msg_slot(&self, m: &usize) -> u8 {
+            self.senders.lock().unwrap().get(m).copied().unwrap_or((m >> 8) as u8)
         }
-        fn msg_get(&self, m: Msg, i: u32) -> u32 {
+        fn msg_get(&self, m: &usize, i: u32) -> u32 {
             u32::from(i == 3 && m >> 16 != 0)
         }
-        fn msg_add_input(&self, _: Msg, input: Msg) -> bool {
-            self.sent.lock().unwrap().push(input as u8);
+        fn msg_add_input(&self, _: &mut usize, input: &usize) -> bool {
+            self.sent.lock().unwrap().push(*input as u8);
             true
         }
-        fn msg_set_s2aw_id(&self, _: Msg, _: u32) {}
-        fn msg_is_response(&self, _: Msg, _: Msg) -> bool {
+        fn msg_set_s2aw_id(&self, _: &mut usize, _: u32) {}
+        fn msg_is_response(&self, _: &usize, _: &usize) -> bool {
             false
         }
-        fn new_response(&self, _: u8, _: Msg) -> Msg {
+        fn new_response(&self, _: u8, _: &usize) -> usize {
             0
         }
         fn boot_player(&self, _: u8, _: bool, _: bool) {}
@@ -947,24 +916,24 @@ mod tests {
         fn player_send_to_slot(&self, _: u8) -> u8 {
             0xff
         }
-        fn filter_player_input(&self, m: Msg) -> bool {
+        fn filter_player_input(&self, m: &usize) -> bool {
             self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
             self.takes.load(SeqCst)
         }
-        fn refuse_player_input(&self, m: Msg) {
+        fn refuse_player_input(&self, m: &usize) {
             self.refused.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
         }
-        fn prepare_local_input(&self, _: Msg) {}
+        fn prepare_local_input(&self, _: &mut usize) {}
         fn is_player_present(&self, _: u8) -> bool {
             false
         }
         fn report_laggers(&self, _: &[u8], _: bool) {}
-        fn process_system_message(&self, m: Msg) {
+        fn process_system_message(&self, m: &usize) {
             if self.msg_type(m) == MSG_CLIENT_CONNECTION_REQUEST {
                 let slot = self.msg_slot(m);
                 self.requests.lock().unwrap().push(slot);
                 if let Some(server) = self.answers.get() {
-                    server.send_message_to(slot, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true).unwrap();
+                    server.send_message_to(slot, &MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true).unwrap();
                 }
             }
         }
@@ -974,7 +943,7 @@ mod tests {
 
     /// A server on a free port of this machine, and what came to its game.
     struct Hosted {
-        server: ServerHandle,
+        server: ServerHandle<usize>,
         received: Arc<Received>,
         port: u16,
         runtime: crate::runtime::NetRuntime,
@@ -988,10 +957,10 @@ mod tests {
 
     impl Hosted {
         fn new() -> Self {
-            Self::with(Box::new(Arc::new(QueueLog::default())), io())
+            Self::with(io())
         }
 
-        fn with(queue: Box<dyn QueueServices>, messages: MessageIo) -> Self {
+        fn with(messages: MessageIo<usize>) -> Self {
             let runtime = crate::runtime::NetRuntime::new().unwrap();
             let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
             let received = Arc::new(Received::default());
@@ -999,7 +968,7 @@ mod tests {
                 import: Box::new(|bytes| {
                     let mut inside = [0; 2];
                     inside[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
-                    usize::from_le_bytes([bytes[1], bytes[3], inside[0], inside[1], 0, 0, 0, 0])
+                    Some(usize::from_le_bytes([bytes[1], bytes[3], inside[0], inside[1], 0, 0, 0, 0]))
                 }),
                 // (a number of its own: the same bytes can come alone as well)
                 player_input: |m, _| Some(m >> 16 | 1 << 40),
@@ -1007,7 +976,7 @@ mod tests {
             };
             let network = Some(NetworkGame { announce: false, adapter: 0 });
             let services = Box::new(received.clone());
-            let server = server_with_sizes(&sockets(&runtime, port), network, services, queue, messages);
+            let server = server_with(&sockets(&runtime, port), network, services, messages);
             assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
             assert_eq!(server.start_threads(), Ok(()));
             Self { server, received, port, runtime }
@@ -1098,9 +1067,9 @@ mod tests {
     #[test]
     fn restored_orders_carry_the_servers_slot() {
         let received = Arc::new(Received::default());
-        let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
+        let messages = MessageIo { make_fixed: |kind, _| usize::from(kind), ..io() };
         let server = server_with(&unused_plugin(), None, Box::new(received.clone()), messages);
-        let saved_by = |slot: Msg| super::super::server::OwnedMessage::new(slot << 8 | Msg::from(ORDER), |_| {});
+        let saved_by = |slot: usize| slot << 8 | usize::from(ORDER);
         server.live().unwrap().restore_local_inputs(vec![saved_by(3), saved_by(0xff)]);
         assert_eq!(server.start_threads(), Ok(()));
         assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
@@ -1118,25 +1087,16 @@ mod tests {
 
     const LARGE: u8 = 0x96;
 
-    /// Message sizes: [`LARGE`] is longer than a tick can be.
-    struct Sizes;
-
-    impl QueueServices for Sizes {
-        fn msg_reference(&self, _: Msg) {}
-        fn msg_dereference(&self, _: Msg) {}
-        fn msg_export_size(&self, m: Msg) -> u32 {
-            if m as u8 == LARGE {
-                0x300
-            } else {
-                20
-            }
-        }
+    /// Messages with their sizes: [`LARGE`] is longer than a tick can be.
+    fn sized() -> MessageIo<usize> {
+        let export_size = |m: &usize| if *m as u8 == LARGE { 0x300 } else { 20 };
+        MessageIo { make_fixed: |kind, _| usize::from(kind), export_size, ..io() }
     }
 
     /// The same for an order that another machine sent, as a packet of its own or inside its answer to a tick.
     #[test]
     fn a_players_order_too_large_for_a_tick_is_refused() {
-        let hosted = Hosted::with(Box::new(Sizes), MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() });
+        let hosted = Hosted::with(sized());
         hosted.received.takes.store(true, SeqCst);
         let send = hosted.client();
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
@@ -1161,8 +1121,7 @@ mod tests {
     fn an_order_too_large_for_a_tick_holds_up_no_other() {
         let received = Arc::new(Received::default());
         received.takes.store(true, SeqCst);
-        let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
-        let server = server_with_sizes(&unused_plugin(), None, Box::new(received.clone()), Box::new(Sizes), messages);
+        let server = server_with(&unused_plugin(), None, Box::new(received.clone()), sized());
         for order in [ORDER, LARGE, ORDER + 1] {
             assert_eq!(server.process_local_user_input(order.into(), 0), Ok(()));
         }
@@ -1200,38 +1159,40 @@ mod tests {
         hosted.stop();
     }
 
-    /// A joining player's game: how its connection is doing, and the answers it got and gave back unread.
-    #[derive(Default)]
-    struct Joiner {
-        state: Mutex<Option<ConnectionState>>,
-        lost: AtomicUsize,
+    /// A message of a joining player: its type. The answers that nobody took are counted.
+    struct Letter {
+        kind: u8,
+        lost: Arc<AtomicUsize>,
     }
 
-    impl QueueServices for Arc<Joiner> {
-        fn msg_reference(&self, _: Msg) {}
-        fn msg_dereference(&self, m: Msg) {
-            if m as u8 == MSG_CLIENT_CONNECTION_REQUEST_RESPONSE {
+    impl Drop for Letter {
+        fn drop(&mut self) {
+            if self.kind == MSG_CLIENT_CONNECTION_REQUEST_RESPONSE {
                 self.lost.fetch_add(1, SeqCst);
             }
         }
-        fn msg_export_size(&self, _: Msg) -> u32 {
-            4
-        }
     }
 
-    impl ClientServices for Arc<Joiner> {
-        fn msg_type(&self, m: Msg) -> u8 {
-            m as u8
+    /// A joining player's game: how its connection is doing, and the messages it got.
+    #[derive(Default)]
+    struct Joiner {
+        state: Mutex<Option<ConnectionState>>,
+        taken: Mutex<Vec<Arc<Letter>>>,
+    }
+
+    impl ClientServices<Arc<Letter>> for Arc<Joiner> {
+        fn msg_type(&self, m: &Arc<Letter>) -> u8 {
+            m.kind
         }
-        fn msg_flag(&self, _: Msg, _: ClientFlag) -> bool {
+        fn msg_flag(&self, _: &Arc<Letter>, _: ClientFlag) -> bool {
             true
         }
-        fn msg_set_slot(&self, _: Msg, _: bool, _: u8) {}
-        fn msg_get(&self, _: Msg, i: u32) -> usize {
+        fn msg_set_slot(&self, _: &mut Arc<Letter>, _: bool, _: u8) {}
+        fn msg_get(&self, _: &Arc<Letter>, i: u32) -> usize {
             // (the first member is the answer's result)
             usize::from(i == 0) * CONNECTION_ACCEPTED as usize
         }
-        fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
+        fn msg_add_input(&self, _: &mut Arc<Letter>, _: &Arc<Letter>) -> bool {
             false
         }
         fn is_playback_recording_session(&self) -> bool {
@@ -1246,8 +1207,10 @@ mod tests {
         fn set_connection_state(&self, state: ConnectionState) {
             *self.state.lock().unwrap() = Some(state);
         }
-        fn handle_message(&self, _: Msg) {}
-        fn handle_user_input(&self, _: Msg) {}
+        fn handle_message(&self, m: &Arc<Letter>) {
+            self.taken.lock().unwrap().push(m.clone());
+        }
+        fn handle_user_input(&self, _: &mut Arc<Letter>) {}
         fn handle_connection_lost(&self) {}
         fn handle_start_game(&self, _: u32) -> u32 {
             0
@@ -1261,12 +1224,23 @@ mod tests {
         let hosted = Hosted::new();
         assert!(hosted.received.answers.set(hosted.server.clone()).is_ok());
         let joiner = Arc::new(Joiner::default());
-        let messages =
-            MessageIo { export: |m| vec![0, m as u8, 0xff, 0xff], import: Box::new(|bytes| bytes[1].into()), ..io() };
+        let lost_answers = Arc::new(AtomicUsize::new(0));
+        let count = lost_answers.clone();
+        let letter = move |kind| Arc::new(Letter { kind, lost: count.clone() });
+        let request = letter(MSG_CLIENT_CONNECTION_REQUEST);
+        let messages = MessageIo {
+            export: |m: &Arc<Letter>| vec![0, m.kind, 0xff, 0xff],
+            export_size: |_| 4,
+            // (the test server makes all its own messages 0: its keep-alives are no messages here)
+            import: Box::new(move |bytes| (bytes[1] != 0).then(|| letter(bytes[1]))),
+            make_fixed: |_, _| panic!("the joining player makes no message"),
+            wait_id: |_| None,
+            player_input: |_, _| None,
+        };
         let plugin = sockets(&hosted.runtime, hosted.port);
         plugin.get_status(); // (the cipher's key)
         let services = Box::new(joiner.clone());
-        let client = ClientHandle::new(plugin, services, Box::new(joiner.clone()), messages, Arc::new(Comms::new(0)));
+        let client = ClientHandle::new(plugin, services, messages, Arc::new(Comms::new(0)));
         let state = || *joiner.state.lock().unwrap();
         let loses = |on: bool| {
             let client = client.downgrade().upgrade().unwrap();
@@ -1280,20 +1254,19 @@ mod tests {
         assert_eq!(client.start_threads(), Ok(()));
         assert_eq!(client.connect_text(b"127.0.0.1", b"", b""), Ok(()));
         assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
-        let request = MSG_CLIENT_CONNECTION_REQUEST.into();
-        assert_eq!(client.send_start_connect_message(request), Ok(()));
+        assert_eq!(client.send_start_connect_message(request.clone()), Ok(()));
         assert_eq!(client.process_user_input(request, 0xff, false), Ok(()));
         // it asks again after 10 seconds, then every 5, and says when it gives up
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while state() == Some(ConnectionState::Connecting) {
             assert!(std::time::Instant::now() < patience);
-            if joiner.lost.load(SeqCst) >= lost {
+            if lost_answers.load(SeqCst) >= lost {
                 loses(false);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let requests = hosted.received.requests.lock().unwrap().clone();
-        assert_eq!((state(), joiner.lost.load(SeqCst)), (Some(ConnectionState::Connected), lost), "{requests:?}");
+        assert_eq!((state(), lost_answers.load(SeqCst)), (Some(ConnectionState::Connected), lost), "{requests:?}");
         assert_eq!(requests, vec![0; lost + 1], "each request was answered, on the connection's one seat");
         assert_eq!(client.stop_threads(), Ok(()));
         assert_eq!(client.disconnect(), Ok(()));
@@ -1311,7 +1284,7 @@ mod tests {
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
-    fn assert_gone(gone: ServerHandle) {
+    fn assert_gone(gone: ServerHandle<usize>) {
         assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
         assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
         assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
@@ -1321,16 +1294,16 @@ mod tests {
         assert_eq!(gone.queue_lengths(), None);
         assert_eq!(gone.tune_server(), None);
         assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
-        assert_eq!(gone.broadcast_message(5), Err(NetError::Gone));
+        assert_eq!(gone.broadcast_message(&5), Err(NetError::Gone));
         assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
-        assert_eq!(gone.send_message_to(1, 5, true), Err(NetError::Gone));
-        assert_eq!(gone.send_message_to_all(5, true), Err(NetError::Gone));
+        assert_eq!(gone.send_message_to(1, &5, true), Err(NetError::Gone));
+        assert_eq!(gone.send_message_to_all(&5, true), Err(NetError::Gone));
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.pause_game(true), Err(NetError::Gone));
         assert_eq!(gone.start_threads(), Err(NetError::Gone));
         assert_eq!(gone.register_slot(1), Err(NetError::Gone));
-        assert_eq!(gone.log_response(5), Err(NetError::Gone));
+        assert_eq!(gone.log_response(&5), Err(NetError::Gone));
         assert_eq!(gone.sim_communications_tick(), Err(NetError::Gone));
         gone.free();
     }
@@ -1344,18 +1317,18 @@ mod tests {
     /// back unchanged; a hold at tick 0 is no hold.
     #[test]
     fn server_calls_keep_their_order_arguments_and_answers() {
-        let (h, log, queue) = host();
-        assert_eq!(ServerHost::msg_type(&h, 4), 5);
-        h.msg_set_slot(4, true, 3);
-        h.msg_set_slot(4, false, 0xfe);
-        h.msg_from_client(4, 2);
-        assert!(!h.msg_flag(4, MsgFlag::CanSendWhilePaused));
-        assert!(h.msg_flag(4, MsgFlag::IsAvailableToSend));
-        assert_eq!(ServerHost::msg_slot(&h, 4), 6);
-        assert_eq!(h.msg_get(4, 3), 403);
-        assert!(h.msg_add_input(4, 9));
-        assert!(!h.msg_add_input(4, 8));
-        h.msg_set_s2aw_id(4, 77);
+        let (h, log) = host();
+        assert_eq!(ServerHost::msg_type(&h, &4), 5);
+        h.msg_set_slot(&mut 4, true, 3);
+        h.msg_set_slot(&mut 4, false, 0xfe);
+        h.msg_from_client(&mut 4, 2);
+        assert!(!h.msg_flag(&4, MsgFlag::CanSendWhilePaused));
+        assert!(h.msg_flag(&4, MsgFlag::IsAvailableToSend));
+        assert_eq!(ServerHost::msg_slot(&h, &4), 6);
+        assert_eq!(h.msg_get(&4, 3), 403);
+        assert!(h.msg_add_input(&mut 4, &9));
+        assert!(!h.msg_add_input(&mut 4, &8));
+        h.msg_set_s2aw_id(&mut 4, 77);
         h.boot_player(2, true, false);
         assert!(h.server_slot28());
         assert_eq!(h.test_physics_tick_hold(40), Some(20));
@@ -1365,12 +1338,12 @@ mod tests {
         h.before_removing_players();
         h.handle_reconnect_wait_timed_out();
         assert_eq!(h.player_send_to_slot(3), 13);
-        assert!(h.filter_player_input(6));
-        h.refuse_player_input(7);
-        h.prepare_local_input(6);
+        assert!(h.filter_player_input(&6));
+        h.refuse_player_input(&7);
+        h.prepare_local_input(&mut 6);
         assert!(!h.is_player_present(9));
         h.report_laggers(&[1, 4], true);
-        ServerHost::process_system_message(&h, 5);
+        ServerHost::process_system_message(&h, &5);
         use Call::*;
         assert_eq!(
             *log.0.lock().unwrap(),
@@ -1403,28 +1376,24 @@ mod tests {
                 System(5),
             ]
         );
-        assert!(queue.calls.lock().unwrap().is_empty());
     }
 
-    /// The message manager's calls: reference counts go to the queues' services, the tick is the message's first
-    /// member, the rest the game's, all in the manager's order.
+    /// The message manager's calls: the tick is the message's first member, the rest the game's, all in the
+    /// manager's order.
     #[test]
     fn manager_calls_keep_their_order_arguments_and_answers() {
-        let (h, log, queue) = host();
+        let (h, log) = host();
         let m = h.manager();
-        m.msg_reference(4);
-        assert_eq!(m.msg_type(4), 5);
-        assert!(m.msg_is_response(4, 5));
-        assert_eq!(m.msg_slot(4), 6);
-        assert_eq!(m.msg_tick(4), 400);
-        assert_eq!(m.new_response(0x26, 4), 1004);
-        m.process_system_message(4);
-        m.msg_dereference(4);
+        assert_eq!(m.msg_type(&4), 5);
+        assert!(m.msg_is_response(&4, &5));
+        assert_eq!(m.msg_slot(&4), 6);
+        assert_eq!(m.msg_tick(&4), 400);
+        assert_eq!(m.new_response(0x26, &4), 1004);
+        m.process_system_message(&4);
         use Call::*;
         assert_eq!(
             *log.0.lock().unwrap(),
             [Type(4), IsResponse(4, 5), Slot(4), Get(4, 0), NewResponse(0x26, 4), System(4),]
         );
-        assert_eq!(*queue.calls.lock().unwrap(), [QueueCall::Reference(4), QueueCall::Dereference(4)]);
     }
 }

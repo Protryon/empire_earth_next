@@ -517,6 +517,13 @@ impl Mouse {
         self.suspended = true;
     }
 
+    /// No button is held any more, and none was released: a drag ends without the click it would have been. (The
+    /// original's suspended mouse held its buttons on.)
+    pub fn let_go(&mut self) {
+        self.buttons = [0; 4];
+        self.last_buttons = [0; 4];
+    }
+
     // ---- the entities, by index 0..6
 
     pub fn value(&self, index: usize) -> i32 {

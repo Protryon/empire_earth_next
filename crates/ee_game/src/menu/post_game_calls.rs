@@ -1,8 +1,8 @@
 //! Typed projections of an archived match for the post-game summary.
 
 use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer, EPOCHS};
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimText};
-use crate::ui_host::texts_calls::{decrypted, out_text};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
+use crate::ui_host::texts_calls::decrypted;
 use ee_sim::app::statistics::StatsHistory;
 use ee_sim::units::player_stats::{EeUnitsStatPoint, STATS_RECORD_CLEAR};
 
@@ -14,21 +14,7 @@ const REPORT_FILE: &[u8] = b"B7B226CDB7B226CD2C112D1E2C99B50E9C2355F6C48226BEB7B
 
 /// The stats server of the report file; none without the file or a session.
 pub(crate) fn stats_server<C: Cpp + ?Sized>(c: &mut C) -> Option<StatsServer> {
-    let file = decrypted(REPORT_FILE);
-    let spec = c.spec_new();
-    c.spec_set_volume_startup(spec);
-    c.tt_spec_installed_directory(spec);
-    c.spec_set_file(spec, EeScreensShimText::of(&file));
-    if c.tt_spec_fopen_read(spec).is_err() || !c.gv_comms() {
-        c.spec_delete(spec);
-        return None;
-    }
-    let address = out_text(|out| c.tt_server_address(spec, out));
-    c.spec_close(spec);
-    c.spec_delete(spec);
-    // `host\0port`
-    let split = address.iter().position(|&byte| byte == 0)?;
-    Some(StatsServer::new(&address[..split], &address[split + 1..]))
+    c.stats_server_of(Text::of(&decrypted(REPORT_FILE)))
 }
 
 /// The summary displays only the first NUL-terminated field.
@@ -98,17 +84,10 @@ mod tests {
 
     #[test]
     fn the_stats_server_is_missing_without_its_file_or_a_session() {
+        assert_eq!(stats_server(&mut Fake::default()), None);
         let mut f = Fake::default();
-        f.answer("spec_new", &[9]).answer("tt_spec_fopen_read", &[1]);
-        assert_eq!(stats_server(&mut f), None);
-        assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
-        let mut f = Fake::default();
-        f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
-        f.text("tt_server_address", b"h\x0080");
+        f.text("stats_server_of", b"h\x0080");
         assert_eq!(stats_server(&mut f), Some(StatsServer { host: b"h".to_vec(), port: 80 }));
-        assert!(f
-            .calls()
-            .contains("tt_server_address(FileHandle(9), out)\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
         assert!(!decrypted(REPORT_FILE).is_empty());
     }
 

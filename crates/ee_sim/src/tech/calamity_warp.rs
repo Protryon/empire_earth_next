@@ -441,7 +441,7 @@ mod tests {
     fn only_airplanes_and_planet_spaceships_resume_circling() {
         let action = |category: Category| {
             let mut class = crate::world::UnitClass::new();
-            class.fields.mCategory = category as u32;
+            class.fields.mCategory = category;
             resume_action(Some(&class))
         };
         assert_eq!(action(Category::kUnitCategoryAirplane), Action::kActionCircle);

@@ -599,7 +599,7 @@ impl PmHost for Game<'_> {
             self.owner,
             self.row(unit),
             |w, u, cls| {
-                cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+                cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
                     && !u
                         .unit
                         .mComplexUnit

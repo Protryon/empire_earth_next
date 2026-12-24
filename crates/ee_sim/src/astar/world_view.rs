@@ -13,6 +13,7 @@ use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -182,11 +183,6 @@ const Q_MODIFIER_COST: i32 = 33;
 const EV_VIEW: u8 = b'V';
 
 // ---- the game's constants the reads test
-pub(crate) const CATEGORY_RESOURCE: u64 = 1;
-pub(crate) const CATEGORY_SUBMERGED_NAVAL: u64 = 0xa;
-pub(crate) const CATEGORY_NAVAL_BUILDING: u64 = 0x15;
-pub(crate) const CATEGORY_GATE: u64 = 0x19;
-pub(crate) const CATEGORY_SEA_ANIMAL: u64 = 0x1b;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
@@ -194,8 +190,6 @@ const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 pub(crate) const RESOURCE_WOOD: i64 = 3;
 const TERRAIN_DEEP_WATER: i64 = 1;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
 const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
 const ACTION_IDLE: u32 = 5000;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
@@ -208,7 +202,8 @@ const FULL: f32 = 1.0;
 pub(crate) struct TileUnit {
     pub id: u32,
     pub hit_points: i64,
-    pub category: u64,
+    /// `None`: no class
+    pub category: Option<EEUnitCategory>,
     pub unit_type: u64,
     pub blocks_tile: bool,
     pub is_wall: bool,
@@ -218,15 +213,18 @@ pub(crate) struct TileUnit {
 
 impl TileUnit {
     fn alive_or_resource(&self) -> bool {
-        self.hit_points > 0 || self.category == CATEGORY_RESOURCE
+        self.hit_points > 0 || self.category == Some(EEUnitCategory::kUnitCategoryResource)
     }
     /// The area fills' blocker: (it blocks tiles or is a gate), not a foundation, alive or a resource.
     pub(crate) fn blocks_area(&self) -> bool {
-        (self.blocks_tile || self.category == CATEGORY_GATE) && !self.foundation && self.alive_or_resource()
+        (self.blocks_tile || self.category == Some(EEUnitCategory::kUnitCategoryGate))
+            && !self.foundation
+            && self.alive_or_resource()
     }
     /// `GetFirstObstacleID`'s test (the same facts in its own order).
     pub(crate) fn is_obstacle(&self) -> bool {
-        self.alive_or_resource() && ((self.blocks_tile && !self.foundation) || self.category == CATEGORY_GATE)
+        self.alive_or_resource()
+            && ((self.blocks_tile && !self.foundation) || self.category == Some(EEUnitCategory::kUnitCategoryGate))
     }
 }
 
@@ -255,8 +253,9 @@ pub(crate) struct Mover {
     pub collision_radius: f32,
     pub command_type: u32,
     pub velocity: f32,
-    pub domains: u8,
-    pub category: u64,
+    pub domains: Domains,
+    /// `None`: no class
+    pub category: Option<EEUnitCategory>,
     pub air_traffic_type: i64,
 }
 
@@ -283,21 +282,26 @@ pub(crate) fn crowd_step(
     }
 }
 
-fn submerged(category: u64) -> bool {
-    category == CATEGORY_SUBMERGED_NAVAL || category == CATEGORY_SEA_ANIMAL
+fn submerged(category: Option<EEUnitCategory>) -> bool {
+    matches!(category, Some(EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal))
 }
 
 /// `EEAStarIsSeaBlocker` (the walker's handle, group and category).
-pub(crate) fn sea_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<GroupId>, walker_category: u64) -> bool {
+pub(crate) fn sea_blocker(
+    u: &Mover,
+    walker: UnitHandle,
+    walker_group: Option<GroupId>,
+    walker_category: Option<EEUnitCategory>,
+) -> bool {
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
-    if u.domains & MOVEMENT_SEA == 0 || !u.collidable {
+    if !u.domains.has(Domains::SEA) || !u.collidable {
         return false;
     }
     (u.active_group.is_none()
         || u.active_group != walker_group
-        || (u.category == CATEGORY_NAVAL_BUILDING && u.air_traffic_type != 0))
+        || (u.category == Some(EEUnitCategory::kUnitCategoryNavalBuilding) && u.air_traffic_type != 0))
         && submerged(u.category) == submerged(walker_category)
 }
 
@@ -306,7 +310,7 @@ pub(crate) fn land_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<G
     if u.velocity != 0.0 || u.handle == walker {
         return false;
     }
-    u.domains & MOVEMENT_SPACE != 0 && u.collidable && (u.active_group.is_none() || u.active_group != walker_group)
+    u.domains.has(Domains::SPACE) && u.collidable && (u.active_group.is_none() || u.active_group != walker_group)
 }
 
 // ---- the reads
@@ -478,7 +482,7 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> TileUnit {
     TileUnit {
         id: u.id(),
         hit_points: u.hit_points(),
-        category: c.map_or(0, |c| c.category()),
+        category: c.map(|c| c.category()),
         unit_type: c.map_or(0, |c| c.unit_type()),
         blocks_tile: c.is_some_and(|c| c.blocks_tile()),
         is_wall: c.is_some_and(|c| c.wall()),
@@ -506,8 +510,8 @@ fn mover(world: &crate::World, u: &UnitView<'_>) -> Mover {
         collision_radius: complex.mCollisionRadius,
         command_type: u.command_type(),
         velocity: complex.mVelocity,
-        domains: f.map_or(0, |f| f.mDomains),
-        category: c.map_or(0, |c| c.category()),
+        domains: f.map_or(Domains::NONE, |f| f.mDomains),
+        category: c.map(|c| c.category()),
         air_traffic_type: f.map_or(0, |f| f.mAirTrafficType as i64),
     }
 }
@@ -691,7 +695,7 @@ impl ModView for SearchView<'_> {
         let world = self.world;
         let Some(w) = self.walker(walker) else { return false };
         let (handle, group) = (w.key(), w.complex_fields().mActiveGroup);
-        let category = w.class_in(world).map_or(0, |c| c.category());
+        let category = w.class_in(world).map(|c| c.category());
         tile_movers(world, self, x, y).any(|m| {
             if sea {
                 sea_blocker(&m, handle, group, category)
@@ -743,7 +747,7 @@ impl ModView for SearchView<'_> {
         let world = self.world;
         self.walker(walker)
             .and_then(|w| w.class_in(world))
-            .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
+            .is_some_and(|c| c.unit_class().fields.mDomains.has(Domains::SEA))
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {
@@ -904,7 +908,7 @@ impl AreaView for SearchView<'_> {
                 found: true,
                 unit_id: u.id as i32,
                 player_id: u.player_id,
-                is_gate: u.category == CATEGORY_GATE,
+                is_gate: u.category == Some(EEUnitCategory::kUnitCategoryGate),
                 is_wall: u.is_wall,
             },
         );
@@ -920,7 +924,11 @@ impl AreaView for SearchView<'_> {
 
     fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool {
         for u in tile_units(self, x, y) {
-            if u.is_wall && u.hit_points > 0 && u.category != CATEGORY_GATE && u.player_id == player_id && !u.foundation
+            if u.is_wall
+                && u.hit_points > 0
+                && u.category != Some(EEUnitCategory::kUnitCategoryGate)
+                && u.player_id == player_id
+                && !u.foundation
             {
                 return note_bool(self, Q_OWN_WALL_FIRST, x, y, true, player_id, 0);
             }
@@ -933,13 +941,13 @@ impl AreaView for SearchView<'_> {
 
     fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
         for u in tile_units(self, x, y) {
-            if !(u.hit_points > 0) && u.category != CATEGORY_RESOURCE {
+            if !(u.hit_points > 0) && u.category != Some(EEUnitCategory::kUnitCategoryResource) {
                 continue;
             }
-            if u.category == CATEGORY_GATE && u.player_id == player_id {
+            if u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.player_id == player_id {
                 return note(self, Q_AREA_GATE_OWNER, x, y, u.id as i32, player_id, 0);
             }
-            if (u.blocks_tile || u.category == CATEGORY_GATE) && !u.foundation {
+            if (u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate)) && !u.foundation {
                 return note(self, Q_AREA_GATE_OWNER, x, y, u.id as i32, player_id, 0);
             }
         }
@@ -948,7 +956,9 @@ impl AreaView for SearchView<'_> {
 
     fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
         for u in tile_units(self, x, y) {
-            if (u.category == CATEGORY_GATE && u.hit_points > 0 && u.player_id == player_id) || u.blocks_area() {
+            if (u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.hit_points > 0 && u.player_id == player_id)
+                || u.blocks_area()
+            {
                 return note(self, Q_SECTOR_GATE_OWNER, x, y, u.id as i32, player_id, 0);
             }
         }

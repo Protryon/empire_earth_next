@@ -13,18 +13,13 @@
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
 
-/// `kMovement*` (ee/EEUnitClassIDs.h `EEMovementDomain`)
-pub const EE_MOVEMENT_AIR: u8 = 1;
-pub const EE_MOVEMENT_LAND: u8 = 2;
-pub const EE_MOVEMENT_SEA: u8 = 4;
-pub const EE_MOVEMENT_SPACE: u8 = 8;
-/// `kUnitCategorySubmergedNaval`
-pub const EE_UNIT_CATEGORY_SUBMERGED_NAVAL: i64 = 0xa;
 /// `kActionFindUnexploredArea` (ee/EEUnitAction.h)
 pub const EE_ACTION_FIND_UNEXPLORED_AREA: i32 = 11002;
 
@@ -33,11 +28,11 @@ pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
     let domains = unit.domains;
     match slot {
         0 => true,
-        1 => domains & EE_MOVEMENT_AIR != 0,
-        2 => domains & EE_MOVEMENT_LAND != 0 || unit.land_building != 0,
-        3 => domains & EE_MOVEMENT_SEA != 0 && unit.category != EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
-        4 => domains & EE_MOVEMENT_SEA != 0 && unit.category == EE_UNIT_CATEGORY_SUBMERGED_NAVAL,
-        5 => (domains >> 3) & 1 != 0,
+        1 => domains.has(Domains::AIR),
+        2 => domains.has(Domains::LAND) || unit.land_building,
+        3 => domains.has(Domains::SEA) && unit.category != Some(EEUnitCategory::kUnitCategorySubmergedNaval),
+        4 => domains.has(Domains::SEA) && unit.category == Some(EEUnitCategory::kUnitCategorySubmergedNaval),
+        5 => domains.has(Domains::SPACE),
         _ => false,
     }
 }
@@ -47,7 +42,7 @@ pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
 pub fn fill_members(view: &mut impl UnitView, ids: &[u32], slot: i64, out: &mut Vec<u32>) {
     for (index, &id) in ids.iter().enumerate() {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.valid != 0 && unit.hit_points > 0 && in_formation_slot(unit, slot) {
+        if unit.valid && unit.hit_points > 0 && in_formation_slot(unit, slot) {
             out.push(index as u32);
         }
     }
@@ -81,9 +76,6 @@ pub fn explore(host: &mut impl Host, player: Option<PlayerHandle>, selection: Gr
 pub const EE_ACTION_ATTACK_LOCATION: i32 = 2002;
 /// `kActionMoveToNextPatrolPoint`
 pub const EE_ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
-/// `EESendGroupCommand`'s commands (EEClient.cpp: the local command markers)
-pub const EE_GROUP_COMMAND_ATTACK: i32 = 0xb9;
-pub const EE_GROUP_COMMAND_TARGET: i32 = 0xba;
 
 /// The dry command recorder compares the store's filter with live unit fields.
 /// It always keeps the store's answer, in selection order, including duplicates.
@@ -126,7 +118,10 @@ impl MemberFilter {
                 return class.is_some_and(|c| c.fields.mCanAttackGround);
             }
             let citizen = class.is_some_and(|c| {
-                matches!(i64::from(c.fields.mCategory), EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN)
+                matches!(
+                    c.fields.mCategory,
+                    EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+                )
             });
             unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
         })
@@ -212,7 +207,7 @@ impl crate::World {
 /// `EEActiveGroup::KeepGroundAttackers`' test: the unit's class can attack the ground. A unit in no list has no
 /// record and is not kept (the groups it runs on were just filled from valid, living units).
 pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
-    unit.is_some_and(|u| u.can_attack_ground != 0)
+    unit.is_some_and(|u| u.can_attack_ground)
 }
 
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))` over the store: `RTSWorld::GetUnit` looks in the list of the
@@ -268,7 +263,7 @@ pub fn attack_ground(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Attack, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -318,7 +313,7 @@ pub fn patrol(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Target, 0, sim_world);
         host.acknowledge_group(player, group, sim_world);
     }
 }
@@ -361,7 +356,7 @@ pub fn gather(
     }
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
     host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace, sim_world);
-    host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+    host.send_group_command(group, target_id, player, CommandMarker::Target, 0, sim_world);
     host.acknowledge_group(player, group, sim_world);
 }
 
@@ -411,16 +406,14 @@ pub fn repair(
 /// naval). A unit in no list has no record and is not kept.
 pub fn keeps_non_citizen(unit: Option<&EeUnitRecord>) -> bool {
     unit.is_some_and(|u| {
-        u.commandable != 0
+        u.commandable
             && u.hit_points > 0
-            && u.category != EE_UNIT_CATEGORY_LAND_CITIZEN
-            && u.category != EE_UNIT_CATEGORY_NAVAL_CITIZEN
+            && !matches!(
+                u.category,
+                Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+            )
     })
 }
-
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub const EE_UNIT_CATEGORY_LAND_CITIZEN: i64 = 6;
-pub const EE_UNIT_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 
 /// A new patrol may create a separate point per occupied movement
 /// slot. A route extension needs just one even for a path-point leader.
@@ -527,7 +520,7 @@ pub fn attack_unit(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.send_group_command(group, target_id, player, CommandMarker::Attack, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -564,8 +557,6 @@ pub fn heal_unit(
 
 /// `kActionPrepareToMove` (ee/EEUnitAction.h)
 pub const EE_ACTION_PREPARE_TO_MOVE: i32 = 8000;
-/// `EESendGroupCommand`'s move marker
-pub const EE_GROUP_COMMAND_MOVE: i32 = 0xb8;
 
 /// EEMPathTo's options
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -617,7 +608,7 @@ pub fn path_to(
             sim_world,
         );
         host.acknowledge_group(player, group, sim_world);
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0, sim_world);
     }
     Some((x, y))
 }
@@ -662,9 +653,12 @@ pub fn dropoff_resource(
 /// has no record and is not kept.
 pub fn keeps_citizen(unit: Option<&EeUnitRecord>) -> bool {
     unit.is_some_and(|u| {
-        u.commandable != 0
+        u.commandable
             && u.hit_points > 0
-            && (u.category == EE_UNIT_CATEGORY_LAND_CITIZEN || u.category == EE_UNIT_CATEGORY_NAVAL_CITIZEN)
+            && matches!(
+                u.category,
+                Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+            )
     })
 }
 
@@ -767,7 +761,7 @@ pub fn unload_transport(
             GroupStart::Replace,
             sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0, sim_world);
         host.acknowledge_unit(player, unit, sim_world);
     }
 }
@@ -779,8 +773,16 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use std::collections::BTreeMap;
 
-    fn unit(id: u32, domains: u8) -> EeUnitRecord {
-        EeUnitRecord { id, valid: 1, hit_points: 10, domains, category: 1, unit_type: 3, ..Default::default() }
+    fn unit(id: u32, domains: Domains) -> EeUnitRecord {
+        EeUnitRecord {
+            id,
+            valid: true,
+            hit_points: 10,
+            domains,
+            category: Some(EEUnitCategory::kUnitCategoryResource),
+            unit_type: 3,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -802,7 +804,7 @@ mod tests {
         let (key, member) = w.units_mut().insert(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(w.rally_member(7, 0x41), Some(false));
-        w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = 5;
+        w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLand;
         crate::units::us_fill::insert(&mut w, member, Some((0, None)));
         assert!(w.rally_source(7, None).is_none());
         crate::units::us_fill::insert(&mut w, handle, Some((0, None)));
@@ -877,13 +879,13 @@ mod tests {
 
     #[test]
     fn the_formation_slots() {
-        let land = unit(1, EE_MOVEMENT_LAND);
-        let air = unit(2, EE_MOVEMENT_AIR);
-        let sea = unit(3, EE_MOVEMENT_SEA);
-        let sub = EeUnitRecord { category: EE_UNIT_CATEGORY_SUBMERGED_NAVAL, ..unit(4, EE_MOVEMENT_SEA) };
-        let space = unit(5, 8);
-        let building = EeUnitRecord { land_building: 1, ..unit(6, 0) };
-        let amphibious = unit(7, EE_MOVEMENT_LAND | EE_MOVEMENT_SEA);
+        let land = unit(1, Domains::LAND);
+        let air = unit(2, Domains::AIR);
+        let sea = unit(3, Domains::SEA);
+        let sub = EeUnitRecord { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..unit(4, Domains::SEA) };
+        let space = unit(5, Domains::SPACE);
+        let building = EeUnitRecord { land_building: true, ..unit(6, Domains::NONE) };
+        let amphibious = unit(7, Domains::LAND | Domains::SEA);
         let all = [land, air, sea, sub, space, building, amphibious];
         let slots: Vec<Vec<u32>> =
             (0..7).map(|s| all.iter().filter(|u| in_formation_slot(u, s)).map(|u| u.id).collect()).collect();
@@ -898,12 +900,12 @@ mod tests {
     fn fill_takes_valid_living_units_of_the_slot_in_order() {
         let mut view = BTreeMap::new();
         for u in [
-            unit(10, EE_MOVEMENT_LAND),
-            EeUnitRecord { valid: 0, ..unit(11, EE_MOVEMENT_LAND) },
-            EeUnitRecord { hit_points: 0, ..unit(12, EE_MOVEMENT_LAND) },
-            EeUnitRecord { hit_points: -5, ..unit(13, EE_MOVEMENT_LAND) },
-            unit(14, EE_MOVEMENT_AIR),
-            unit(15, EE_MOVEMENT_LAND),
+            unit(10, Domains::LAND),
+            EeUnitRecord { valid: false, ..unit(11, Domains::LAND) },
+            EeUnitRecord { hit_points: 0, ..unit(12, Domains::LAND) },
+            EeUnitRecord { hit_points: -5, ..unit(13, Domains::LAND) },
+            unit(14, Domains::AIR),
+            unit(15, Domains::LAND),
         ] {
             view.insert(u.id, u);
         }
@@ -978,10 +980,10 @@ mod tests {
             id,
             owner: id >> 24,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points: 10,
             unit_type,
-            can_attack_ground: 1,
+            can_attack_ground: true,
             ..Default::default()
         }
     }
@@ -1027,7 +1029,7 @@ mod tests {
                     Call::SetGoal(group, 3, false),
                     Call::SetAction(group, EE_ACTION_ATTACK_LOCATION),
                     Call::Plan(group),
-                    Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0),
+                    Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Attack, 0),
                     Call::AcknowledgeUnit(player, 0x0100_0003),
                 ]),
                 3 => expected.extend([Call::Pending(player, group), Call::KeepGround(group)]),
@@ -1063,7 +1065,7 @@ mod tests {
     #[test]
     fn the_ground_attackers_test() {
         assert!(keeps_ground_attacker(Some(&complex(1, 3))));
-        assert!(!keeps_ground_attacker(Some(&EeUnitRecord { can_attack_ground: 0, ..complex(1, 3) })));
+        assert!(!keeps_ground_attacker(Some(&EeUnitRecord { can_attack_ground: false, ..complex(1, 3) })));
         assert!(!keeps_ground_attacker(None));
     }
 
@@ -1102,7 +1104,7 @@ mod tests {
                 Call::SetGoal(group, 9, false),
                 Call::SetAction(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT),
                 Call::Plan(group),
-                Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0),
+                Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Target, 0),
                 Call::Random(0, 1),
                 Call::Acknowledge(player, group, 1),
             ]);
@@ -1205,7 +1207,7 @@ mod tests {
                     Call::SetGoal(group, 6, queued),
                     Call::SetAction(group, EE_ACTION_GATHER_RESOURCE),
                     Call::Plan(group),
-                    Call::Send(group, target, player, EE_GROUP_COMMAND_TARGET, 0),
+                    Call::Send(group, target, player, CommandMarker::Target, 0),
                     Call::Random(0, 1),
                     Call::Acknowledge(player, group, 1),
                 ]
@@ -1358,12 +1360,19 @@ mod tests {
 
     #[test]
     fn the_non_citizens_test() {
-        let soldier = EeUnitRecord { commandable: 1, category: 1, ..complex(1, 3) };
+        let soldier =
+            EeUnitRecord { commandable: true, category: Some(EEUnitCategory::kUnitCategoryResource), ..complex(1, 3) };
         assert!(keeps_non_citizen(Some(&soldier)));
-        assert!(!keeps_non_citizen(Some(&EeUnitRecord { commandable: 0, ..soldier })));
+        assert!(!keeps_non_citizen(Some(&EeUnitRecord { commandable: false, ..soldier })));
         assert!(!keeps_non_citizen(Some(&EeUnitRecord { hit_points: 0, ..soldier })));
-        assert!(!keeps_non_citizen(Some(&EeUnitRecord { category: EE_UNIT_CATEGORY_LAND_CITIZEN, ..soldier })));
-        assert!(!keeps_non_citizen(Some(&EeUnitRecord { category: EE_UNIT_CATEGORY_NAVAL_CITIZEN, ..soldier })));
+        assert!(!keeps_non_citizen(Some(&EeUnitRecord {
+            category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
+            ..soldier
+        })));
+        assert!(!keeps_non_citizen(Some(&EeUnitRecord {
+            category: Some(EEUnitCategory::kUnitCategoryNavalCitizen),
+            ..soldier
+        })));
         assert!(!keeps_non_citizen(None));
     }
     /// `EEMAttackUnit::Execute`'s calls: the queued flag on every new group, the spread, the draw before the goal,
@@ -1400,7 +1409,7 @@ mod tests {
                         Call::SetGoal(group, 2, queued),
                         Call::SetAction(group, EE_ACTION_ATTACK_ENEMY_UNIT),
                         Call::Plan(group),
-                        Call::Send(group, target, player, EE_GROUP_COMMAND_ATTACK, 0),
+                        Call::Send(group, target, player, CommandMarker::Attack, 0),
                         Call::AcknowledgeUnit(player, 0x0100_0003),
                     ]),
                     4 => expected.extend([Call::Pending(player, group), Call::SpreadUnit(group, target, 7, 8)]),
@@ -1522,7 +1531,7 @@ mod tests {
             if slot == 2 {
                 expected.extend([Call::Random(0, 1), Call::Acknowledge(player, group, 1)]);
             }
-            expected.push(Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0));
+            expected.push(Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0));
         }
         assert_eq!(host.calls, expected);
         assert_eq!(host.live, 0);
@@ -1600,11 +1609,21 @@ mod tests {
 
     #[test]
     fn keeps_citizen_tests_the_store() {
-        let citizen = EeUnitRecord { commandable: 1, category: EE_UNIT_CATEGORY_LAND_CITIZEN, ..complex(1, 0x20) };
+        let citizen = EeUnitRecord {
+            commandable: true,
+            category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
+            ..complex(1, 0x20)
+        };
         assert!(keeps_citizen(Some(&citizen)));
-        assert!(keeps_citizen(Some(&EeUnitRecord { category: EE_UNIT_CATEGORY_NAVAL_CITIZEN, ..citizen })));
-        assert!(!keeps_citizen(Some(&EeUnitRecord { category: 1, ..citizen })));
-        assert!(!keeps_citizen(Some(&EeUnitRecord { commandable: 0, ..citizen })));
+        assert!(keeps_citizen(Some(&EeUnitRecord {
+            category: Some(EEUnitCategory::kUnitCategoryNavalCitizen),
+            ..citizen
+        })));
+        assert!(!keeps_citizen(Some(&EeUnitRecord {
+            category: Some(EEUnitCategory::kUnitCategoryResource),
+            ..citizen
+        })));
+        assert!(!keeps_citizen(Some(&EeUnitRecord { commandable: false, ..citizen })));
         assert!(!keeps_citizen(Some(&EeUnitRecord { hit_points: 0, ..citizen })));
         assert!(!keeps_citizen(None));
     }
@@ -1720,7 +1739,7 @@ mod tests {
                     Call::SetGoal(group, 1, false),
                     Call::SetAction(group, EE_ACTION_PREPARE_TO_MOVE),
                     Call::Plan(group),
-                    Call::Send(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0),
+                    Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0),
                     Call::AcknowledgeUnit(player, unit),
                 ]);
             }

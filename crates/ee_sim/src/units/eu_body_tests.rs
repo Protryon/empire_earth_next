@@ -1,10 +1,12 @@
 use super::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
+use crate::units::hidden::HiddenFlags;
 #[derive(Default)]
 struct Mock {
     hp: i32,
     amount: i32,
-    category: i64,
+    category: EEUnitCategory,
     kind: u32,
     complex: bool,
     log: Vec<&'static str>,
@@ -20,7 +22,7 @@ impl UnitLife for Mock {
                 }
                 self.amount = 0;
                 self.log.push("clear");
-                if self.category != CATEGORY_RESOURCE {
+                if self.category != EEUnitCategory::kUnitCategoryResource {
                     return false;
                 }
                 self.log.push("minimap");
@@ -420,12 +422,21 @@ fn gathering_uses_the_current_target_and_player_records() {
     resource.rts.mPlayer = Some(mine);
     let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     resource.unit.mComplexUnit = Some(id);
-    let land = |w: &crate::World, r: &Unit| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, r, (4, 5), (true, false));
+    let land = |w: &crate::World, r: &Unit| {
+        can_gather(w, &citizen, Some(EEUnitCategory::kUnitCategoryLandCitizen), r, (4, 5), (true, false))
+    };
     resource.unit.mHitPoints = 10;
     assert!(!land(&world, &resource));
     world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
     assert!(land(&world, &resource));
-    assert!(!can_gather(&world, &citizen, CATEGORY_LAND_CITIZEN, &resource, (4, 5), (false, false)));
+    assert!(!can_gather(
+        &world,
+        &citizen,
+        Some(EEUnitCategory::kUnitCategoryLandCitizen),
+        &resource,
+        (4, 5),
+        (false, false)
+    ));
     resource.unit.mHitPoints = 4;
     assert!(!land(&world, &resource));
     resource.unit.mUnitClass = None;
@@ -448,8 +459,9 @@ fn gathering_uses_the_current_target_and_player_records() {
     tile.set_visibility_word(0, 1 << 16);
     world.install_map(map);
     resource.rts.mTile = Some(TilePos::new(0, 0));
-    let visible_tree =
-        |w: &crate::World| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, &resource, (0, 0), (false, false));
+    let visible_tree = |w: &crate::World| {
+        can_gather(w, &citizen, Some(EEUnitCategory::kUnitCategoryLandCitizen), &resource, (0, 0), (false, false))
+    };
     assert!(!visible_tree(&world), "staged map");
     world.set_standalone_rate(2, 1.);
     assert!(visible_tree(&world));
@@ -462,11 +474,13 @@ fn gathering_uses_the_current_target_and_player_records() {
 
     let ship = ClassId::new(3);
     let mut naval = UnitClass::new();
-    naval.fields.mCategory = CATEGORY_NAVAL as u32;
+    naval.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
     world.unit_classes_mut().insert(ship, naval);
     resource.unit.mUnitClass = Some(ship);
     resource.unit.mResourceAmount = 0;
-    let sea = |r: &Unit, ignore| can_gather(&world, &citizen, CATEGORY_NAVAL_CITIZEN, r, (0, 0), (true, ignore));
+    let sea = |r: &Unit, ignore| {
+        can_gather(&world, &citizen, Some(EEUnitCategory::kUnitCategoryNavalCitizen), r, (0, 0), (true, ignore))
+    };
     assert!(!sea(&resource, false));
     assert!(sea(&resource, true));
     resource.rts.mPlayer = Some(mine);
@@ -474,7 +488,7 @@ fn gathering_uses_the_current_target_and_player_records() {
 
     let worker = ClassId::new(4);
     let mut worker_class = UnitClass::new();
-    worker_class.fields.mCategory = CATEGORY_NAVAL_CITIZEN as u32;
+    worker_class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
     world.unit_classes_mut().insert(worker, worker_class);
     citizen.unit.mUnitClass = Some(worker);
     resource.rts.mPlayer = Some(theirs);
@@ -510,7 +524,7 @@ fn the_area_tile_of_a_large_unit_is_found_around_it() {
 #[test]
 fn hit_points_set_and_an_exhausted_resource_leaves() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
+    let mut h = Mock { hp: 5, category: EEUnitCategory::kUnitCategoryResource, amount: 12, ..Default::default() };
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     set_points_key(&mut world, id, 5);
@@ -534,7 +548,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     u.rts.mTileX = 12;
     u.rts.mTileY = -17;
     u.unit.mComplexUnit = Some(id);
-    u.hidden_flags.store(2, std::sync::atomic::Ordering::Relaxed);
+    u.hidden_flags.set(HiddenFlags::from_bits(2));
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
     assert_eq!(
         origin,
@@ -551,7 +565,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let u = world.units_mut().get_mut(id).unwrap();
     set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));
     assert_eq!((u.rts.mTileX, u.rts.mTileY), (i32::MIN, -10000));
-    assert_eq!(u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed), 18);
+    assert_eq!(u.hidden_flags.get().bits(), 18);
     assert_eq!(u.unit.mComplexUnit, Some(id));
     assert!(u.rts.mTile.is_none());
 }
@@ -563,7 +577,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     let mut item = crate::world::UnitClass::new();
     item.fields.mIsObstacle = true;
     item.fields.mIsProjectile = false;
-    item.fields.mDomains = 0;
+    item.fields.mDomains = Domains::NONE;
     item.fields.mMaxVelocity = 0.;
     world.unit_classes_mut().insert(class, item);
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -572,13 +586,11 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
     let (key, handle) = world.units_mut().insert(unit, true);
-    use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
-    use std::sync::atomic::Ordering;
-    world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
+    world.units().get(key).unwrap().hidden_flags.set(HiddenFlags::HIDDEN);
     assert!(begin_move(&mut world, handle, (9, 7), false).is_none());
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY, unit.rts.mTile), (9, 7, Some(old)));
-    assert_eq!(unit.hidden_flags.load(Ordering::Relaxed) & EE_UNITS_HIDDEN_HIDDEN, 0);
+    assert!(!unit.hidden_flags.get().hidden());
     world.units_mut().remove(key);
     assert_eq!(write_position(&mut world, handle, (4, 5)), None);
 }
@@ -624,7 +636,7 @@ fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
     let mut w = world.into_inner();
     let class = crate::ids::ClassId::new(2);
     let mut source = crate::world::UnitClass::new();
-    source.fields.mCategory = CATEGORY_RESOURCE as u32;
+    source.fields.mCategory = EEUnitCategory::kUnitCategoryResource;
     w.unit_classes_mut().insert(class, source);
     let item = w.units_mut().get_by_handle_mut(unit).unwrap();
     item.unit.mUnitClass = Some(class);
@@ -689,7 +701,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
         map.set_grid_slot(0, 0, Some(slot));
         world.install_map(map);
         let fields = &mut world.class_mut(crate::ids::ClassId::new(1)).unwrap().fields;
-        fields.mCategory = 0;
+        fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
         fields.mTileSize = 1;
         world.units().id_of_handle(unit).unwrap()
     };

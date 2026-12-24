@@ -606,7 +606,7 @@ pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, sim_world: &mut
 /// The game's goal records over a file and the save's version.
 struct FileRecords<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    file: ee_base::fs::FileHandle,
+    file: &'a mut ee_base::fs::GameFile,
     version: (u32, u32),
 }
 
@@ -626,14 +626,14 @@ impl GoalRecords for FileRecords<'_> {
 /// The queue header and each body share one file cursor and one owner.
 impl GoalQueueHost for FileRecords<'_> {
     fn read_u32(&mut self, value: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(&mut self.file).store_in(value)
+        ee_base::fs::FsFile::read_u32(self.file).store_in(value)
     }
     fn read_u8(&mut self, value: &mut u8) -> i32 {
-        ee_base::fs::FsFile::read_u8(&mut self.file).store_in(value)
+        ee_base::fs::FsFile::read_u8(self.file).store_in(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
         let mut byte = u8::from(*value);
-        let result = ee_base::fs::FsFile::read_u8(&mut self.file).store_in(&mut byte);
+        let result = ee_base::fs::FsFile::read_u8(self.file).store_in(&mut byte);
         *value = byte != 0;
         result
     }
@@ -648,7 +648,7 @@ impl GoalQueueHost for FileRecords<'_> {
 pub fn load_queue_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     q: &mut EeUnitsGoalQueue,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     sim_world: &mut crate::World,
 ) -> i32 {

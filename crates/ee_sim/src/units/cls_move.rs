@@ -20,6 +20,7 @@
 
 use crate::combat::goal_attack::Sidestep;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -30,10 +31,6 @@ use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2};
 /// The C++ enums the bodies test.
 /// cbindgen:ignore
 pub mod k {
-    pub const MV_MOVEMENT_AIR: u8 = 1;
-    pub const MV_MOVEMENT_LAND: u8 = 2;
-    pub const MV_MOVEMENT_SEA: u8 = 4;
-    pub const MV_MOVEMENT_SPACE: u8 = 8;
     pub const MV_GOAL_LOCATION: i32 = 1;
     pub const MV_GOAL_ATTACK_UNIT: i32 = 2;
     pub const MV_GOAL_EXPLORE: i32 = 10;
@@ -203,8 +200,8 @@ impl super::goal_obj::GoalMutation for FleeGoal {
 pub struct Route<'a> {
     pub(super) path: Option<&'a super::waypoints::EeUnitsWaypoints>,
     pub(super) origin: [f32; 3],
-    pub(super) domains: u8,
-    pub(super) unit_domains: u8,
+    pub(super) domains: Domains,
+    pub(super) unit_domains: Domains,
 }
 
 impl<'a> Route<'a> {
@@ -220,11 +217,11 @@ impl<'a> Route<'a> {
         Self {
             path: u.and_then(|u| u.waypoints.as_deref()),
             origin,
-            domains: world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mDomains),
+            domains: world.unit_classes().by_handle(class).map_or(Domains::NONE, |c| c.fields.mDomains),
             unit_domains: u
                 .and_then(|u| u.unit.mUnitClass)
                 .and_then(|id| world.class(id))
-                .map_or(0, |c| c.fields.mDomains),
+                .map_or(Domains::NONE, |c| c.fields.mDomains),
         }
     }
 
@@ -242,13 +239,13 @@ impl<'a> Route<'a> {
         let count = self.len();
         (
             count,
-            (count != 0 && (self.unit_domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0 || count >= 3))
+            (count != 0 && (!self.unit_domains.has(Domains::SEA | Domains::SPACE) || count >= 3))
                 .then(|| self.point(0)),
         )
     }
 
     pub(super) fn bounded_index(&self, count: i32) -> i32 {
-        if self.domains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0 {
+        if !self.domains.has(Domains::AIR | Domains::SEA | Domains::SPACE) {
             return (count - 1).min(7);
         }
         for i in 0..count {
@@ -263,7 +260,7 @@ impl<'a> Route<'a> {
     }
 
     fn land_step(&self) -> Option<Ge3DPoint> {
-        if self.domains & MV_MOVEMENT_LAND == 0 {
+        if !self.domains.has(Domains::LAND) {
             return None;
         }
         let [x, y, z] = self.path?.second()?;
@@ -310,18 +307,18 @@ pub enum Obstacle {
 // A failed search leaves state 2. Before abandoning a multi-step land
 // route, allow a wider search around a crowded passage with the same
 // blocker exclusions. Short final approaches use their own recovery.
-pub(super) fn detour_limit(domains: u8, state: u16, remaining: usize) -> i32 {
-    if domains == MV_MOVEMENT_LAND && state == 2 && remaining > 1 {
+pub(super) fn detour_limit(domains: Domains, state: u16, remaining: usize) -> i32 {
+    if domains == Domains::LAND && state == 2 && remaining > 1 {
         256
     } else {
         50
     }
 }
 
-pub(super) fn bounded_kind(domains: u8) -> i32 {
-    if domains & MV_MOVEMENT_SEA != 0 {
+pub(super) fn bounded_kind(domains: Domains) -> i32 {
+    if domains.has(Domains::SEA) {
         2
-    } else if domains & MV_MOVEMENT_SPACE != 0 {
+    } else if domains.has(Domains::SPACE) {
         16
     } else {
         1
@@ -694,7 +691,7 @@ pub fn find_path<H: MoveHost + ?Sized>(
         |route| {
             // A ship clipping a diagonal corner may have just one open
             // cardinal exit. Keep that exit available to the bounded search.
-            if route.unit_domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0
+            if !route.unit_domains.has(Domains::SEA | Domains::SPACE)
                 && from[0].abs_diff(to[0]) == 1
                 && from[1].abs_diff(to[1]) == 1
             {
@@ -728,8 +725,8 @@ pub fn find_path<H: MoveHost + ?Sized>(
             class,
             unit,
             |route| {
-                let ship = matches!(route.unit_domains, MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE);
-                ((route.unit_domains == MV_MOVEMENT_LAND || (ship && retry)) && route.len() > 1).then(|| route.point(1))
+                let ship = matches!(route.unit_domains, Domains::SEA | Domains::SPACE);
+                ((route.unit_domains == Domains::LAND || (ship && retry)) && route.len() > 1).then(|| route.point(1))
             },
             sim_world,
         );
@@ -1057,7 +1054,7 @@ fn retry_final_leg(world: &crate::World, handle: Option<UnitHandle>, path: &mut 
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return true };
     if !matches!(unit.complex.mCollisionState, 1 | 2)
         || from != [unit.rts.mTileX, unit.rts.mTileY]
-        || view.class_in(world).is_none_or(|c| c.domains() != MV_MOVEMENT_LAND)
+        || view.class_in(world).is_none_or(|c| c.domains() != Domains::LAND)
         || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
         || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
@@ -1182,7 +1179,7 @@ impl crate::units::step::UnitStep<'_> {
             .world
             .unit_classes()
             .by_handle(class)
-            .is_some_and(|c| c.fields.mDomains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0)
+            .is_some_and(|c| c.fields.mDomains.has(Domains::SEA | Domains::SPACE))
         {
             self.update_water_state(true);
         }

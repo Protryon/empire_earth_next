@@ -6,8 +6,11 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::net::handles::NetError;
 
-/// A C++ `NEMessage*` (0: none).
-pub type Msg = usize;
+/// A message as the client, the server and their queues hold it. Whoever has one may read it; a clone holds the same
+/// message, and the last holder's end frees it.
+pub trait Message: Clone + Send + Sync + 'static {}
+
+impl<T: Clone + Send + Sync + 'static> Message for T {}
 
 /// `kTSWaitInfinite`
 pub const WAIT_INFINITE: u32 = 0xffff_ffff;
@@ -173,6 +176,8 @@ pub trait QHost {
     type Event: Clone + Send + Sync + 'static;
     /// The engine's thread (`TSThread`) as this host starts it.
     type Thread: Send + Sync + 'static;
+    /// The game's and the engine's messages.
+    type Msg: Message;
     /// `TMGetTime`
     fn time(&self) -> u32;
     /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 0 NELagLossSimulator.cpp, 1 NERecordPlayback.cpp,
@@ -193,19 +198,17 @@ pub trait QHost {
     fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
-    fn msg_reference(&self, m: Msg);
-    fn msg_dereference(&self, m: Msg);
-    fn msg_export_size(&self, m: Msg) -> u32;
-    /// `NEMessage::ConvertMemoryToMessage` (None: the original's NULL buffer)
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
+    fn msg_export_size(&self, m: &Self::Msg) -> u32;
+    /// `NEMessage::ConvertMemoryToMessage` (None: the bytes are no message)
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<Self::Msg>;
 }
 
 /// The lag simulator's messages back to its client.
 pub trait LagHost: QHost {
     /// A received message whose lag is over.
-    fn received(&self, m: Msg);
+    fn received(&self, m: Self::Msg);
     /// The simulator's message sent by its owner
-    fn send(&self, m: Msg) -> Result<(), NetError>;
+    fn send(&self, m: Self::Msg) -> Result<(), NetError>;
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@
     clippy::unnecessary_cast
 )]
 
+use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
 
@@ -706,7 +707,10 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mu
                     continue;
                 }
                 let Some(other) = c.h.collision_candidate(unit, sim_world) else { continue };
-                if matches!(other.category, CATEGORY_SUBMERGED_NAVAL | CATEGORY_SEA_ANIMAL) {
+                if matches!(
+                    other.category,
+                    EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal
+                ) {
                     let o = c.h.view(other.body);
                     let hit = if other.radius >= MINIMUM_SPEED && radius >= MINIMUM_SPEED {
                         push_moving(c, k, u, o, sim_world)
@@ -925,7 +929,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let step = c.t.tick_seconds;
     let mut pitch_rate = 0.0f32;
     let mut pitch = 0.0f32;
-    let planet = c.h.class(u.obj, sim_world).category == CATEGORY_PLANET_SPACESHIP;
+    let planet = c.h.class(u.obj, sim_world).category == EEUnitCategory::kUnitCategoryPlanetSpaceship;
     let mut target;
     let distance;
     if let Some(next) = c.h.waypoint_leg(u.obj, sim_world).map(|leg| leg.target) {
@@ -1066,7 +1070,7 @@ impl Collapse {
             unit,
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
             unit_type: class.map_or(0, |c| c.fields.mUnitType),
-            gate: class.is_some_and(|c| c.fields.mCategory == CATEGORY_GATE),
+            gate: class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryGate),
             jitter: crate::world::game_hooks::GameplayPair::begin(world),
             tick,
             pending,

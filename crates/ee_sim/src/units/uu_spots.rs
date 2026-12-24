@@ -6,8 +6,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::UnitHandle;
-use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
-use crate::units::uu::k::UU_MOVEMENT_SEA;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu::{
     can_stand_at, pick_tile_near, tiles_around, units_on_tiles_in, PlacementRead, PlacementReader, SearchHost, UuHost,
     UuView,
@@ -210,9 +209,9 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
         keyed.sort_by_key(|k| k.0);
         tiles = keyed.into_iter().map(|k| k.1).collect();
-        if me.class().category() != UU_CATEGORY_NAVAL_CITIZEN {
+        if me.class().category() != EEUnitCategory::kUnitCategoryNavalCitizen {
             let kind =
-                if me.class().domains() & UU_MOVEMENT_SEA != 0 { PathRegion::WaterBody } else { PathRegion::LandMass };
+                if me.class().domains().has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::LandMass };
             let continent = reader.continent_of([me.tile_x(), me.tile_y()], kind);
             let mut others = Vec::new();
             let mut i = tiles.len() as i64 - 1;
@@ -290,7 +289,7 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(
     let (t, endpoints) = h.read_placement(
         |view| {
             let t = view.record(target);
-            let gate = t.class().category() == crate::units::uu::k::UU_CATEGORY_GATE;
+            let gate = t.class().category() == EEUnitCategory::kUnitCategoryGate;
             (t, gate.then(|| view.gate_points(target)))
         },
         sim_world,

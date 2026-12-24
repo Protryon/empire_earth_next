@@ -16,6 +16,7 @@
 //! their destination seat. Their weight is charged once during installation.
 #[path = "offline_units/airports.rs"]
 mod airports;
+use crate::unit_ids::EEUnitCategory;
 use airports::Airports;
 #[path = "offline_units/flight.rs"]
 mod flight;
@@ -172,7 +173,7 @@ const WITH_EXTENSION: u8 = 32;
 struct Class {
     id: ClassId,
     kind: u32,
-    category: u32,
+    category: EEUnitCategory,
     max_hp: Option<i32>,
 }
 
@@ -482,8 +483,8 @@ impl UnitArchive {
                     let mut idle =
                         Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
                     idle.status.ghost = ghost && !retired;
-                    if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
-                        != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
+                    if u.hidden_flags.get()
+                        != idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags)
                     {
                         return Err("unsupported unit visibility flags");
                     }
@@ -713,7 +714,7 @@ impl UnitArchive {
             if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
                 && b.class
                     .as_ref()
-                    .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
+                    .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient)
             {
                 return Err("ambient action on wrong unit class");
             }
@@ -798,16 +799,13 @@ impl UnitArchive {
                     return Err("invalid retired coordinates");
                 }
                 if let Some(idle) = &row.idle {
-                    if idle.status.ghost
-                        || category != kUnitCategoryProjectile as u32
-                        || !self.activity.deactivating(id)
-                    {
+                    if idle.status.ghost || category != kUnitCategoryProjectile || !self.activity.deactivating(id) {
                         return Err("invalid retired projectile");
                     }
                     // Deactivation owns a reference until the next list transfer.
                     continue;
                 }
-                if category != kUnitCategoryResource as u32 {
+                if category != kUnitCategoryResource {
                     return Err("invalid retired resource");
                 }
             }
@@ -1003,10 +1001,7 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
-            u.hidden_flags.store(
-                idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            u.hidden_flags.set(idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags));
             let patrol = u.complex.mPatrolGroup;
             let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
@@ -1034,7 +1029,7 @@ impl Row {
         if let Some(class) = &b.class {
             file.write_u16(class.id.raw())?;
             file.write_u32(class.kind)?;
-            file.write_u32(class.category)?;
+            file.write_u32(class.category as u32)?;
             if let Some(max) = class.max_hp {
                 file.write_i32(max)?;
             }
@@ -1060,7 +1055,7 @@ impl Row {
             Some(Class {
                 id: ClassId::new(file.read_u16()?),
                 kind: file.read_u32()?,
-                category: file.read_u32()?,
+                category: EEUnitCategory::from_id(file.read_u32()?).ok_or(ee_base::fs::Error::Failed)?,
                 max_hp: if bits & 128 != 0 { Some(file.read_i32()?) } else { None },
             })
         } else if bits & 128 != 0 {

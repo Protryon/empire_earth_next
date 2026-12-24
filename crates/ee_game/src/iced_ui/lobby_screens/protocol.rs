@@ -58,6 +58,8 @@ pub enum Dialog {
     AddFriend,
     /// The host's scenarios or saved games to play (their file names, extension included), one selected.
     GameFiles { mode: ApiMode, files: Vec<String>, selected: Option<usize> },
+    /// Logout pressed in a game: leave (the host: dissolve) the game?
+    LogOut { dissolve: bool },
 }
 
 /// What the live host does after a staging room action.
@@ -76,6 +78,8 @@ pub enum DialogCommand {
     None,
     /// Play this file (its name in the game type's folder): read it and share it ([`ProtocolLobby::share_file`]).
     ShareFile { mode: ApiMode, name: String },
+    /// Log out: the question was answered with OK.
+    LogOut,
 }
 
 /// What a password is asked for.
@@ -201,6 +205,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 LobbyNotice::Launch(launch) => launches.push(launch),
             }
         }
+        // the question about a game ends with the game
+        if !self.in_staging() && matches!(self.dialog, Some(Dialog::LogOut { .. })) {
+            self.dialog = None;
+        }
         let signed_in = self.state().account.is_some();
         self.view = match self.view {
             wi::LobbySubView::InternetLobby if !signed_in => wi::LobbySubView::Login,
@@ -324,6 +332,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             server_news: news.unwrap_or_default(),
             username: state.account.as_ref().map(|a| a.name.clone()).or(state.remembered.clone()).unwrap_or_default(),
             is_logged_in: state.account.is_some(),
+            in_staging: state.staging.is_some(),
             tou_text: info.and_then(|i| i.terms_of_use.clone()).unwrap_or_default(),
             account_rules: wi::AccountRules::Lobby,
             rooms,
@@ -355,13 +364,15 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     }
 
     /// The Internet screen's action: sent to the service, or handled here. The navigation that stays the lobby's
-    /// (back to the main menu, the LAN and Direct Connect tabs, the options) is returned for the caller.
+    /// (back to the main menu, the LAN and Direct Connect tabs, the options, the game's room) is returned for the
+    /// caller.
     pub fn internet_action(&mut self, action: wi::Action) -> Option<wi::Action> {
         use wi::Action as A;
         match action {
-            A::BackToMainMenu | A::SelectRootTab(wi::RootTab::Lan | wi::RootTab::DirectConnect) | A::OpenOptions => {
-                return Some(action)
-            }
+            A::BackToMainMenu
+            | A::SelectRootTab(wi::RootTab::Lan | wi::RootTab::DirectConnect)
+            | A::OpenOptions
+            | A::ReturnToGame => return Some(action),
             A::SelectRootTab(wi::RootTab::Internet) => {
                 if self.state().account.is_none() {
                     self.view = wi::LobbySubView::Login;
@@ -394,10 +405,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 self.pending = None;
                 self.view = wi::LobbySubView::CreateAccount;
             }
-            A::Logout => {
-                self.send(LobbyAction::SignOut);
-                self.view = wi::LobbySubView::Login;
-            }
+            A::Logout => self.log_out(),
             A::RefreshRooms | A::PreviewServer { .. } => self.send(LobbyAction::RefreshRooms),
             A::JoinRoom { room_id, .. } => {
                 let room = self.rooms.id(room_id.address).cloned()?;
@@ -453,8 +461,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
             }
             A::Friend(InternetFriendAction::Refresh) => {}
-            // the service has no server presets, game details, staging tab or chat commands of WON's
-            A::Preset(_) | A::Inspect(..) | A::ReturnToGame | A::ChatCommand(_) => {}
+            // the service has no server presets, game details or chat commands of WON's
+            A::Preset(_) | A::Inspect(..) | A::ChatCommand(_) => {}
         }
         None
     }
@@ -466,6 +474,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     }
 
     fn join_game(&mut self, number: u32) {
+        if self.in_staging() {
+            return;
+        }
         let Some(id) = self.games.id(number).cloned() else { return };
         let Some(game) = self.state().games.iter().find(|g| g.id == id) else { return };
         // the build, data and mods must match the host's: the server would refuse, so say why before asking
@@ -508,6 +519,12 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
                 let names = files.iter().map(|file| crate::lobby::game_files::display_name(file).to_owned()).collect();
                 lobby_dialogs::LobbyDialog::LobbyFile(lobby_dialogs::LobbyFileDialog::from_lobby(names, *selected))
+            }
+            Dialog::LogOut { dissolve } => {
+                let (title, text) =
+                    if *dissolve { ("DissolveGame", "DissolveGameConfirm") } else { ("LeaveGame", "LeaveGameConfirm") };
+                let get = |name: &str| (self.lookup)("GameStagingLogic", name).unwrap_or_else(|| name.to_owned());
+                lobby_dialogs::LobbyDialog::Confirm(lobby_dialogs::ConfirmDialog::ok_cancel(get(title), get(text)))
             }
         };
         Some(lobby_dialogs::Snapshot { dialog, texts })
@@ -556,12 +573,29 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     None => self.show_problem(ProblemCode::NotFound),
                 }
             }
+            (Dialog::LogOut { .. }, A::ConfirmAccepted) => return DialogCommand::LogOut,
             // a typed action the open dialog does not take keeps it open
             (dialog, A::SubmitPassword(_) | A::CreateGame(_) | A::AddFriend(_)) => self.dialog = Some(dialog),
             // OK on a message, Cancel on a prompt
             _ => {}
         }
         DialogCommand::None
+    }
+
+    // ---- Logout
+
+    /// In a game: asks whether to leave it before logging out. False outside one, where there is nothing to ask.
+    pub fn ask_log_out(&mut self) -> bool {
+        let Some(staging) = self.state().staging.as_ref() else { return false };
+        let dissolve = self.state().me() == Some(&staging.game.host.id);
+        self.dialog = Some(Dialog::LogOut { dissolve });
+        true
+    }
+
+    /// Signs out, which leaves the game this player is in (the host's ends).
+    pub fn log_out(&mut self) {
+        self.send(LobbyAction::SignOut);
+        self.view = wi::LobbySubView::Login;
     }
 
     // ---- the staging room's file (a scenario or saved game)
@@ -911,7 +945,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 None => Some(LobbyAction::Launch),
             },
             A::LeaveGame => Some(LobbyAction::LeaveGame),
-            // the original's citizens and observe options, join requests, browser tabs and chat commands are WON's
+            // the page's, whose screens ask first ([`Self::ask_log_out`])
+            A::Logout => None,
+            // the original's citizens and observe options, join requests and chat commands are WON's; the page's tabs
+            // are the shell's
             A::SetSlotCitizens { .. }
             | A::SetObserving { .. }
             | A::ChatCommand { .. }

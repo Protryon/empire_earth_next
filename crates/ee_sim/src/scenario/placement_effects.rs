@@ -5,6 +5,7 @@ use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
@@ -84,9 +85,11 @@ fn set_tile_position(
     }
 }
 
-fn placement_action(category: u32, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
+fn placement_action(category: EEUnitCategory, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
     // Airplanes and planet spaceships with fuel or a base circle instead of idling.
-    if matches!(category, 3 | 0x22) && (flight_time != 0 || home_base()) {
+    if matches!(category, EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
+        && (flight_time != 0 || home_base())
+    {
         1008
     } else {
         5000
@@ -101,7 +104,6 @@ fn begin_placement(
     s: &mut super::run_state::EeScenarioRunState,
     off_map: bool,
 ) -> (bool, bool) {
-    use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     let unit = crate::world::UnitView::from_world_handle(world, handle);
     let class = unit.and_then(|u| u.class_in(world)).map(|k| &k.unit_class().fields);
     let complex = unit.and_then(|u| u.complex_unit_in(world));
@@ -122,7 +124,7 @@ fn begin_placement(
                 .and_then(|map| map.tile(i64::from(point.x as i32), i64::from(point.y as i32)))
                 .map(crate::world::Tile::height)
         };
-        let air = class.is_some_and(|k| k.mDomains & kMovementAir as u8 != 0);
+        let air = class.is_some_and(|k| k.mDomains.has(Domains::AIR));
         set_tile_position(&mut s.mTransformation, point, terrain, air, || class.map_or(0., |k| k.mCruiseAltitude));
     }
     class.map_or((false, false), |k| (k.mPitchesWithTerrain, k.mRollsWithTerrain))
@@ -159,11 +161,10 @@ struct Aircraft {
 /// its counters together, leaving aircraft power until after the transform.
 fn initialize_created(w: &mut crate::World, unit: impl UnitHandleKey) -> Option<Aircraft> {
     use super::world_views as views;
-    use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     let uid = views::unit_id_in(w, unit)?;
     let u = w.units().get(uid)?;
     let class = u.unit.mUnitClass.and_then(|id| w.class(id));
-    if class.is_none_or(|k| k.fields.mDomains & kMovementAir as u8 == 0) {
+    if class.is_none_or(|k| !k.fields.mDomains.has(Domains::AIR)) {
         set_initial_power(w, unit);
         return None;
     }
@@ -516,7 +517,7 @@ fn finish_move(
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (None, 5000) };
     let Some(complex) = unit.complex_unit_in(world) else { return (None, 5000) };
     let action = unit.class_in(world).map_or(5000, |k| {
-        placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
+        placement_action(k.category(), complex.complex_fields().mFlightTime as i64, || {
             complex.home_base_id().is_some_and(|id| world.units().contains(id))
         })
     });
@@ -1003,7 +1004,7 @@ mod tests {
         let class = crate::ids::ClassId::new(0);
         let mut fields = UnitClass::new();
         fields.fields.mAirTrafficType = 1;
-        fields.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        fields.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         fields.fields.mUnitType = 17;
         fields.fields.mTileSize = 4;
         fields.fields.mTransportCapacity = 11;
@@ -1232,7 +1233,7 @@ mod tests {
             assert!(matches!(Creation::New.apply(world, UnitHandle::from_u64(handle)),
                 Some(Preparation::FinishBuilding(h)) if h == UnitHandle::from_u64(handle)));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
-            class.fields.mDomains = crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8;
+            class.fields.mDomains = Domains::AIR;
             assert!(
                 matches!(Creation::Completed.apply(world, UnitHandle::from_u64(handle)), Some(Preparation::Orient(aircraft)) if aircraft.handle == UnitHandle::from_u64(handle))
             );
@@ -1279,11 +1280,10 @@ mod tests {
     #[test]
     fn placement_borrows_the_class_transform_and_map_without_reentering_the_world() {
         let sim_world = &mut crate::World::new();
-        use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         let f = crate::world::view_tests::fixture(sim_world);
         super::super::world_views::write_world(|world| {
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
-            class.fields.mDomains = kMovementAir as u8;
+            class.fields.mDomains = Domains::AIR;
             class.fields.mCruiseAltitude = 9.5;
             class.fields.mAmmunition = 13;
             class.fields.mPitchesWithTerrain = true;
@@ -1344,11 +1344,11 @@ mod tests {
 
     #[test]
     fn only_planes_and_planet_spaceships_with_fuel_or_a_base_circle() {
-        for category in [3, 0x22] {
+        for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
             assert_eq!(placement_action(category, 0, || false), 5000);
             assert_eq!(placement_action(category, 1, || panic!("airborne with fuel")), 1008);
             assert_eq!(placement_action(category, 0, || true), 1008);
         }
-        assert_eq!(placement_action(0, 1, || panic!("land unit")), 5000);
+        assert_eq!(placement_action(EEUnitCategory::kUnitCategoryAmbient, 1, || panic!("land unit")), 5000);
     }
 }

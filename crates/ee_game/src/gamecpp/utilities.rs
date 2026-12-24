@@ -14,15 +14,10 @@ use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
+use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
+use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::UnitHandleKey;
 
-/// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
-const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
-const EFFECT_CLICK_UNIT: i64 = 0xd3;
-/// `kServerStateOpen`, `kServerStateRunning`, `kServerStatePaused`.
-const SERVER_OPEN: i64 = 0;
-const SERVER_RUNNING: i64 = 3;
-const SERVER_PAUSED: i64 = 4;
 /// The renderer's name and the display's in the settings' lists: there is one of each.
 pub const RENDERER_NAME: &str = "Direct3D Hardware TnL";
 pub const DISPLAY_NAME: &str = "wgpu display";
@@ -203,11 +198,13 @@ pub fn make_click_effect(
     let unit = unit.key();
     let mut at = *location;
     let graphic = if unit.is_none() {
-        let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
+        let graphic =
+            session.graphic_effects.id(EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickNoUnit as u32);
         at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
-        let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
+        let graphic =
+            session.graphic_effects.id(EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickUnit as u32);
         let target = if crate::gamecpp::gameops_direct::has_tile_node(unit, sim_world) {
             crate::gamecpp::records::complex_unit(unit, sim_world)
         } else {
@@ -309,8 +306,8 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
             }
         }
     } else {
-        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
-        if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
+        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
+        if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
             super::post_action(super::app_direct::remove_player_action(0xfe, true));
         }
     }

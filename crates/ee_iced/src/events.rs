@@ -59,7 +59,7 @@ pub fn to_iced(event: &platform::Event) -> Option<Event> {
             });
             Event::InputMethod(input_method::Event::Preedit(text.clone(), selection))
         }
-        E::FocusGained => Event::Window(iced_core::window::Event::Focused),
+        E::FocusGained { .. } => Event::Window(iced_core::window::Event::Focused),
         E::FocusLost => Event::Window(iced_core::window::Event::Unfocused),
         _ => return None,
     })
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn focus_events_convert_and_others_do_not() {
-        assert_eq!(to_iced(&P::FocusGained), Some(Event::Window(iced_core::window::Event::Focused)));
+        assert_eq!(to_iced(&P::FocusGained { pointer: None }), Some(Event::Window(iced_core::window::Event::Focused)));
         assert_eq!(to_iced(&P::FocusLost), Some(Event::Window(iced_core::window::Event::Unfocused)));
         assert_eq!(to_iced(&P::Resized { width: 1, height: 1 }), None, "the frame's size lays the screens out");
         assert_eq!(to_iced(&P::Close), None);

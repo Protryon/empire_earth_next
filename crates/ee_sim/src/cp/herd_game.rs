@@ -8,8 +8,8 @@ use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::{Game, AREA_KIND_HERD};
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
-use crate::units::player_save::SaveCtx;
 use crate::world::game_hooks::GameWorld;
+use ee_base::fs::GameFile;
 
 fn edit_herd_in<'a, R>(
     owner: &'a dyn GameWorld,
@@ -163,10 +163,10 @@ pub fn transfer(
     snapshot: HerdArchive,
     major: u32,
     minor: u32,
-    mut stream: SaveCtx,
+    stream: &mut GameFile,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut file = SaveFile::new(&mut stream);
+    let mut file = SaveFile::new(stream);
     match snapshot {
         HerdArchive::Save(record) => record.write(major, minor, &mut file),
         HerdArchive::Load(snapshot) => snapshot.run(

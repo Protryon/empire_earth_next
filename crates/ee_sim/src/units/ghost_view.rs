@@ -15,7 +15,7 @@ impl Class {
         Self {
             handle: Some(handle),
             kind: f.mUnitType as i32 as i64,
-            category: f.mCategory as i64,
+            category: f.mCategory,
             size: f.mTileSize as i64,
             fixed: f.mMaxAngularVelocity == 0.,
             complex: f.mIsComplex == 1,
@@ -137,7 +137,7 @@ mod live {
             })
         }
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
-            Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::ClassKinds::GATE))
         }
         fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
@@ -187,7 +187,7 @@ mod live {
             ghosts::window_in(self, GhostKey::Id(g), |list| list.mining_site())
         }
         fn land_building(&self, class: Class) -> bool {
-            crate::units::cls_dispatch::is_land_building(class.category as usize)
+            crate::units::cls_dispatch::is_land_building(class.category)
         }
         fn locate(&mut self, g: GhostId, position: [f32; 3]) {
             ghosts::finish_location(self, g, position);

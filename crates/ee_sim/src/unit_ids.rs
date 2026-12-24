@@ -5,55 +5,47 @@
 
 use crate::numbered::with_from_id;
 
-/// The AI's unit kinds (dbobjects record +0x224, EEUnitClass::mL1D0 / mAIKind; counter kinds mL1D4..mL1DC). Provisional
-/// names from the dbobjects members of each kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitAIKind {
-    /// 386 dbobjects records (resources, projectiles, ambients); the AI tests `!= 0` for 'has a kind' (provisional name)
-    kAIKindNone = 0,
-    /// data: AT guns, Bazooka Infantry, Grenade Launcher (provisional name)
-    kAIKindAntiTank = 1,
-    /// data: Priest, Prophet, Citizen, Female Citizen, Diplomat, Emissary, Senator, Flame Thrower, Trident/Triton submarines; EECPASGUPCTargetIsUnitSetScreenRangedOrSpecialUnits (provisional name)
-    kAIKindSpecial = 3,
-    /// data: Stone Thrower, Scorpion, Balistae, Culverin, Bronze Cannon, Catapult ME (provisional name)
-    kAIKindFieldWeapon = 0xa,
-    /// data: the fighters and carrier fighters (provisional name)
-    kAIKindFighter = 0xc,
-    /// data: Stinger Soldier, AA guns, AA tanks, missile towers, Anti Missile Battery (provisional name)
-    kAIKindAntiAir = 0xd,
-    /// data: the bombers, AT fighters, Transport C-47 (provisional name)
-    kAIKindBomber = 0xe,
-    /// data: Enterprise, Nexus, Japanese Flattop carriers (provisional name)
-    kAIKindAircraftCarrier = 0xf,
-    /// data: Bombard, Artillery, Colossus (provisional name)
-    kAIKindArtillery = 0x10,
-    /// data: the naval transports, fishing boats, Naval Mine (provisional name)
-    kAIKindNavalTransport = 0x11,
-    /// data: rams, siege towers, catapults, trebuchets, siege cannons (provisional name)
-    kAIKindSiege = 0x14,
-    /// data: Nautilus, Hammerhead, U Boat (provisional name)
-    kAIKindSubmarine = 0x15,
-    /// data: bowmen, slingers, cavalry/chariot/elephant archers (provisional name)
-    kAIKindArcher = 0x18,
-    /// data: walls, gates, towers, barbed wire, tank obstacles (provisional name)
-    kAIKindFortification = 0x19,
-    /// data: the buildings and wonders (85 records) (provisional name)
-    kAIKindBuilding = 0x1a,
-    /// data: the heroes (50 records); EECPUGatherHeroesCount counts it (provisional name)
-    kAIKindHero = 0x1b,
-    /// data: Sea King, Sea King II (provisional name)
-    kAIKindAntiSubmarineHelicopter = 0x1c,
-    /// data: Mech Zeus, Mech Zeus (prototype) (provisional name)
-    kAIKindMechZeus = 0x1e,
-    /// data: Sp15 Space Carrier (provisional name)
-    kAIKindSpaceCarrier = 0x27,
+/// The line of units a class belongs to for the computer players (`mAIKind` of dbobjects): what they train together
+/// and count, and what a class counters (`mCounterKind1..3`). The table may have lines without a name here, and a mod
+/// may add its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AiKind(i32);
+
+impl AiKind {
+    /// Resources, projectiles, ambients.
+    pub const NONE: Self = Self(0);
+    pub const ANTI_TANK: Self = Self(1);
+    /// Priests, citizens, prophets, flame throwers and what else is no plain fighter.
+    pub const SPECIAL: Self = Self(3);
+    pub const ANTI_AIR: Self = Self(0xd);
+    pub const AIRCRAFT_CARRIER: Self = Self(0xf);
+    pub const ARTILLERY: Self = Self(0x10);
+    /// Rams, siege towers, catapults.
+    pub const SIEGE: Self = Self(0x14);
+    /// Walls, gates, towers.
+    pub const FORTIFICATION: Self = Self(0x19);
+    pub const HERO: Self = Self(0x1b);
+    pub const ANTI_SUBMARINE_HELICOPTER: Self = Self(0x1c);
+    pub const MECH_ZEUS: Self = Self(0x1e);
+    pub const SPACE_CARRIER: Self = Self(0x27);
+
+    /// The table's number.
+    pub const fn new(number: i32) -> Self {
+        Self(number)
+    }
+
+    /// The number the table, the scripts and the recordings hold.
+    pub const fn number(self) -> i32 {
+        self.0
+    }
 }
 
 with_from_id! {
 /// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EEUnitCategory {
     /// CreateUnitClasses 0x6358b1: category 0 -> new EEUCAmbient (RTTI); setrilo UnitClassCode
+    #[default]
     kUnitCategoryAmbient = 0,
     /// CreateUnitClasses 0x6358b1: category 1 -> new EEUCResource (RTTI); setrilo UnitClassCode
     kUnitCategoryResource = 1,
@@ -576,81 +568,115 @@ pub enum EEUnitTypeID {
     kUnitTypeCapitalShipYamato = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as isize,
 }
 
-/// EEUnitClass::mFlags2D0 (+0x2d0): where the class moves; the EEUnitClass ctor 0x62f317 sets the bits by mCategory (setrilo unit_class.h movement_ '1 air, 2 land, 4 water'; 8 = the AoC space categories)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitMovementFlag {
-    /// setrilo movement_ bit 1 'air'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): categories Airplane, Helicopter, HelicopterTransport, HelicopterPriest, AirAnimal
-    kMovementAir = 1,
-    /// setrilo movement_ bit 2 'land'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Land, LandCitizen, LandPriest, LandTransport, LandMilitaryHero, towers
-    kMovementLand = 2,
-    /// setrilo movement_ bit 4 'water'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Naval, NavalCitizen, Land8, SubmergedNaval, NavalPriest, NavalTransport, NavalBuilding, SeaAnimal
-    kMovementSea = 4,
-    /// kMovementAir | kMovementSea (EECPExplorationManager.cpp:295, EEUnitClass.cpp:6384) (provisional name)
-    kMovementAirOrSea = 5,
-    /// kMovementLand | kMovementSea (EEFOFindNewTargetNearOldTarget.cpp:724) (provisional name)
-    kMovementLandOrSea = 6,
-    /// EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): Spaceship, SpaceTransport, SpaceBuilding, PlanetSpaceship; EECPExplorationManager::RequestExplorer kecpekSpace (provisional name)
-    kMovementSpace = 8,
-    /// kMovementSea | kMovementSpace (EEComplexUnit.cpp:1063) (provisional name)
-    kMovementSeaOrSpace = 0xc,
-    /// kMovementAir | kMovementSea | kMovementSpace; RequestExplorer case 0 (land explorers) takes classes without them (provisional name)
-    kMovementAirSeaOrSpace = 0xd,
+/// Where a unit class moves (`mDomains`), set by its category: none for most buildings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Domains(u8);
+
+impl Domains {
+    pub const NONE: Self = Self(0);
+    /// Airplanes, helicopters, their transports and priests, the birds.
+    pub const AIR: Self = Self(1);
+    /// Soldiers, citizens, priests, heroes, land transports, and the towers.
+    pub const LAND: Self = Self(2);
+    /// Ships, docks, submarines, fish.
+    pub const SEA: Self = Self(4);
+    /// Spaceships, their transports, the space buildings.
+    pub const SPACE: Self = Self(8);
+
+    /// Whether the class moves in one of `any`.
+    pub const fn has(self, any: Self) -> bool {
+        self.0 & any.0 != 0
+    }
+
+    /// The number a recording or a hash holds.
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
 }
 
-/// EEUnitClass::mKindFlags (+0x1e0): the class's kind for selection and commands; the EEUnitClass ctor 0x62f317 sets one kind by mCategory (setrilo unit_class.cpp layer_) and ORs the mCanEnter* bits; EEGroup::mKindFlags ORs its units' (UpdateKindFlags); EEUIFMainGame::UpdateCursorKind picks the command by them
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitKindFlag {
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category LandCitizen; EEGroup::FindUnitWithFlags(1) finds the gatherer/repairer (provisional name)
-    kUnitKindCitizen = 1,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): Airplane, Naval, Land, Helicopter, SubmergedNaval, LandMilitaryHero, Spaceship..., towers (provisional name)
-    kUnitKindMilitary = 2,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): LandPriest, NavalPriest, HelicopterPriest (not unit type 0xd8) (provisional name)
-    kUnitKindPriest = 4,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Resource (provisional name)
-    kUnitKindResource = 8,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): Building, Building19, NavalBuilding, MiningBuilding, Gate, SpaceBuilding (not towers) (provisional name)
-    kUnitKindBuilding = 0x10,
-    /// kUnitKindPriest | kUnitKindBuilding: EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category BuildingPriest (provisional name)
-    kUnitKindBuildingPriest = 0x14,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Ambient with unit type 0xdf (kUnitTypePathPoint, dbobjects 'PathPoint')
-    kUnitKindPathPoint = 0x20,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category NavalCitizen (provisional name)
-    kUnitKindNavalCitizen = 0x40,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category HelicopterTransport (RTTI EEUCHelicopterTransport); EECanEnterUnit pairs it with kUnitKindCanEnterAirTransports
-    kUnitKindHelicopterTransport = 0x80,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category LandTransport (RTTI EEUCLandTransport)
-    kUnitKindLandTransport = 0x100,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category NavalTransport (RTTI EEUCNavalTransport)
-    kUnitKindNavalTransport = 0x200,
-    /// EEUnitClass.cpp:516: set when mCanEnterAirTransports
-    kUnitKindCanEnterAirTransports = 0x400,
-    /// EEUnitClass.cpp:518: set when mCanEnterLandTransports
-    kUnitKindCanEnterLandTransports = 0x800,
-    /// EEUnitClass.cpp:520: set when mCanEnterSeaTransports
-    kUnitKindCanEnterSeaTransports = 0x1000,
-    /// EEUnitClass.cpp:522: set when mCanEnterFortresses (provisional name)
-    kUnitKindCanEnterFortresses = 0x2000,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Fortress (RTTI EEUCFortress)
-    kUnitKindFortress = 0x4000,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): added to kUnitKindMilitary when mRange > mLineOfSight; Fn265D7A tests it (provisional name)
-    kUnitKindLongRange = 0x8000,
-    /// kUnitKindLongRange | kUnitKindMilitary (EEUnitClass.cpp:480) (provisional name)
-    kUnitKindLongRangeMilitary = 0x8002,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category SpaceTransport (RTTI EEUCSpaceTransport)
-    kUnitKindSpaceTransport = 0x10000,
-    /// EEUnitClass.cpp:524: set when mCanEnterSpaceTransports (provisional name)
-    kUnitKindCanEnterSpaceTransports = 0x20000,
+impl core::ops::BitOr for Domains {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
 }
 
-/// EEUnit::mHiddenFlags (+0x44): setrilo unit.h flags_ 'bit 4 moved, bit 5 hidden, bits 0-1 the hidden check's phase' (EEUnit::UpdateHidden 0x628f90)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitHiddenFlag {
-    /// setrilo unit.h flags_ bits 0-1: the hidden check's phase ((game time / 1000) % 3)
-    kHiddenFlagPhaseMask = 3,
-    /// setrilo unit.h flags_ bit 4 'moved'; EEUnit::MoveTo sets it
-    kHiddenFlagMoved = 0x10,
-    /// setrilo unit.h flags_ bit 5 'hidden'; UpdateHidden returns it
-    kHiddenFlagHidden = 0x20,
+impl core::ops::BitOrAssign for Domains {
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
+}
+
+/// What a unit's class is for the player: `mKindFlags`, one kind by its category and what may carry it. A group holds
+/// its units' together; the pointer, the right click's order and the group's buttons are chosen by them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnitKinds(u32);
+
+impl UnitKinds {
+    pub const NONE: Self = Self(0);
+    /// It gathers and repairs on land.
+    pub const CITIZEN: Self = Self(1);
+    /// Whatever fights, the towers and the airports with them.
+    pub const MILITARY: Self = Self(2);
+    /// Not the prophet: he fights.
+    pub const PRIEST: Self = Self(4);
+    pub const RESOURCE: Self = Self(8);
+    pub const BUILDING: Self = Self(0x10);
+    /// The flag of a path.
+    pub const PATH_POINT: Self = Self(0x20);
+    pub const NAVAL_CITIZEN: Self = Self(0x40);
+    pub const HELICOPTER_TRANSPORT: Self = Self(0x80);
+    pub const LAND_TRANSPORT: Self = Self(0x100);
+    pub const NAVAL_TRANSPORT: Self = Self(0x200);
+    pub const CAN_ENTER_AIR_TRANSPORTS: Self = Self(0x400);
+    pub const CAN_ENTER_LAND_TRANSPORTS: Self = Self(0x800);
+    pub const CAN_ENTER_SEA_TRANSPORTS: Self = Self(0x1000);
+    pub const CAN_ENTER_FORTRESSES: Self = Self(0x2000);
+    pub const FORTRESS: Self = Self(0x4000);
+    /// It shoots farther than it sees.
+    pub const LONG_RANGE: Self = Self(0x8000);
+    pub const SPACE_TRANSPORT: Self = Self(0x10000);
+    pub const CAN_ENTER_SPACE_TRANSPORTS: Self = Self(0x20000);
+
+    /// Whether one of `kinds` is here.
+    pub const fn has_any(self, kinds: Self) -> bool {
+        self.0 & kinds.0 != 0
+    }
+
+    /// Whether every one of `kinds` is here.
+    pub const fn has_all(self, kinds: Self) -> bool {
+        self.0 & kinds.0 == kinds.0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The number a saved game or a recording holds.
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+impl core::ops::BitOr for UnitKinds {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl core::ops::BitOrAssign for UnitKinds {
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
 }
 
 /// The media EEUnitClassUpgrade::LoadMedia 0x63bcc3 loads, one bit each (inArg); EETechTree::GetUnitClassMediaMask 0x5cc710 starts from all of them and clears the bits of media from epochs before the start epoch
@@ -1549,4 +1575,86 @@ pub enum EEUnitGoalKind {
     /// EEUnitGoal::CreateGoal 0x23c3e6 case 15: new EEUGHealUnit (RTTI)
     kGoalHealUnit = 15,
 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AiKind, Domains, EEUnitCategory, UnitKinds};
+
+    /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
+    #[test]
+    fn the_categories_keep_their_numbers() {
+        use super::EEUnitCategory::*;
+        let some = [kUnitCategoryAmbient, kUnitCategoryLandCitizen, kUnitCategoryNavalCitizen, kUnitCategoryGate];
+        assert_eq!(some.map(|c| c as u32), [0, 6, 0x16, 0x19]);
+        for number in 0..0x23 {
+            assert_eq!(EEUnitCategory::from_id(number).map(|c| c as u32), Some(number));
+        }
+        assert_eq!([0x23, 64, u32::MAX].map(EEUnitCategory::from_id), [None; 3]);
+        assert_eq!(EEUnitCategory::default(), kUnitCategoryAmbient);
+    }
+
+    /// `dbobjects` and the computer players' scripts hold them.
+    #[test]
+    fn the_ai_kinds_keep_their_numbers() {
+        let named = [
+            AiKind::NONE,
+            AiKind::ANTI_TANK,
+            AiKind::SPECIAL,
+            AiKind::ANTI_AIR,
+            AiKind::AIRCRAFT_CARRIER,
+            AiKind::ARTILLERY,
+            AiKind::SIEGE,
+            AiKind::FORTIFICATION,
+            AiKind::HERO,
+            AiKind::ANTI_SUBMARINE_HELICOPTER,
+            AiKind::MECH_ZEUS,
+            AiKind::SPACE_CARRIER,
+        ];
+        assert_eq!(named.map(AiKind::number), [0, 1, 3, 13, 15, 16, 20, 25, 27, 28, 30, 39]);
+        // a line of a mod's own stays what it is
+        assert_eq!(AiKind::new(4000).number(), 4000);
+    }
+
+    /// The saved groups and selections and the recordings hold them.
+    #[test]
+    fn the_unit_kinds_keep_their_bits() {
+        use UnitKinds as K;
+        let all = [
+            K::CITIZEN,
+            K::MILITARY,
+            K::PRIEST,
+            K::RESOURCE,
+            K::BUILDING,
+            K::PATH_POINT,
+            K::NAVAL_CITIZEN,
+            K::HELICOPTER_TRANSPORT,
+            K::LAND_TRANSPORT,
+            K::NAVAL_TRANSPORT,
+            K::CAN_ENTER_AIR_TRANSPORTS,
+            K::CAN_ENTER_LAND_TRANSPORTS,
+            K::CAN_ENTER_SEA_TRANSPORTS,
+            K::CAN_ENTER_FORTRESSES,
+            K::FORTRESS,
+            K::LONG_RANGE,
+            K::SPACE_TRANSPORT,
+            K::CAN_ENTER_SPACE_TRANSPORTS,
+        ];
+        assert!(all.iter().enumerate().all(|(bit, kind)| kind.bits() == 1 << bit));
+        assert_eq!(K::from_bits(0x8002), K::LONG_RANGE | K::MILITARY);
+        assert!(K::from_bits(0x8002).has_any(K::MILITARY | K::PRIEST));
+        assert!(!K::from_bits(0x8002).has_all(K::MILITARY | K::PRIEST));
+        assert!(K::NONE.is_empty() && !K::CITIZEN.is_empty());
+    }
+
+    /// The recordings, the path hash and the triggers' unit lists hold them.
+    #[test]
+    fn the_domains_keep_their_numbers() {
+        let all = [Domains::NONE, Domains::AIR, Domains::LAND, Domains::SEA, Domains::SPACE];
+        assert_eq!(all.map(Domains::bits), [0, 1, 2, 4, 8]);
+        assert_eq!(all.map(|d| Domains::from_bits(d.bits())), all);
+        assert_eq!((Domains::SEA | Domains::SPACE).bits(), 12);
+        assert!((Domains::SEA | Domains::SPACE).has(Domains::AIR | Domains::SPACE));
+        assert!(!Domains::NONE.has(Domains::AIR | Domains::LAND | Domains::SEA | Domains::SPACE));
+    }
 }

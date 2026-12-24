@@ -7,16 +7,18 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::iced_ui::ScreenId;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use ee_sim::app::options_fields::LobbyOption;
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::ustring::{save_wide_text, until_nul};
 use ee_sim::ids::PlayerHandle;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
+use crate::lle::nemsg::NetMessage;
 use crate::ui_host::scratch::WideSlot as S;
 use ee_base::fs::ResultCode as _;
 
@@ -291,12 +293,12 @@ pub fn gv_humans() -> u32 {
 }
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
-pub fn send_to_server(message: usize) {
+pub fn send_to_server(message: NetMessage) {
     net::global().local_input(message, SLOT_SERVER).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
-pub(crate) fn guaranteed_local(message: usize) {
+pub(crate) fn guaranteed_local(message: NetMessage) {
     net::global().guaranteed_local_input(message, SLOT_NONE).ok();
 }
 
@@ -316,7 +318,7 @@ pub fn send_full_options(sim_world: &ee_sim::World) {
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
-fn server() -> Option<ee_net::net::ffi_server::ServerHandle> {
+fn server() -> Option<net::ServerHandle> {
     net::global().server
 }
 
@@ -843,7 +845,7 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
 /// A number (an `unsigned long`); 0 after a failed read.
-pub fn cl_read_ulong(mut file: FileHandle) -> (i32, u32) {
+pub fn cl_read_ulong(file: &mut GameFile) -> (i32, u32) {
     use ee_base::fs::FsFile;
     let mut value = 0;
     let result = file.read_u32().store_in(&mut value);
@@ -858,8 +860,8 @@ pub fn cl_read_string(file: &mut dyn ee_base::fs::FsFile) -> (i32, Vec<u8>) {
 }
 
 /// A colour; white after a failed read (which ends the log's load).
-pub fn cl_read_colour(mut file: FileHandle) -> (i32, [f32; 3]) {
-    match ee_data::value_codecs::color_load(&mut file) {
+pub fn cl_read_colour(file: &mut GameFile) -> (i32, [f32; 3]) {
+    match ee_data::value_codecs::color_load(file) {
         Ok(c) => (0, [c.red, c.green, c.blue]),
         Err(error) => (error.code(), [1.0; 3]),
     }
@@ -877,18 +879,18 @@ fn a_failed_chat_line_read_gives_no_text() {
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
-pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
-    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
+pub fn cl_write_ulong(file: &mut GameFile, value: u32) -> i32 {
+    file.as_file_mut().write_value(&value.to_ne_bytes()).code()
 }
 
 /// `UWideString::Save`.
-pub fn cl_write_string(mut file: FileHandle, text: &[u8]) -> i32 {
-    save_wide_text(&mut file, text).code()
+pub fn cl_write_string(file: &mut GameFile, text: &[u8]) -> i32 {
+    save_wide_text(file, text).code()
 }
 
 /// `GEColor::Save`.
-pub fn cl_write_colour(mut file: FileHandle, [red, green, blue]: [f32; 3]) -> i32 {
-    ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, &mut file).code()
+pub fn cl_write_colour(file: &mut GameFile, [red, green, blue]: [f32; 3]) -> i32 {
+    ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, file).code()
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -898,7 +900,7 @@ use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
-pub fn send_local(message: usize) -> i64 {
+pub fn send_local(message: NetMessage) -> i64 {
     i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
 }
 
@@ -947,7 +949,7 @@ pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
-fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::OwnedMessage {
+fn save_record(post: i64, name: EeScreensShimText) -> NetMessage {
     let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
         V::integer(0),
@@ -958,16 +960,13 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
         V::integer(0),
         V::string(name.bytes()),
     ];
-    ee_net::net::server::OwnedMessage::new(
-        new_record(M::kMessageLoadOrSaveGame as u8, &values),
-        crate::lle::nemsg::release,
-    )
+    new_record(M::kMessageLoadOrSaveGame as u8, &values)
 }
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
-pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
+pub(crate) fn save_send_wait(message: NetMessage) {
     if let Some(s) = net::global().server {
-        s.enqueue_owned(message, 15000, 12).ok();
+        s.send_to_all_and_wait(message, 15000, 12).ok();
     }
 }
 
@@ -976,7 +975,7 @@ pub fn send_save_to_all(name: EeScreensShimText) {
 }
 
 /// The message that asks the server to save the game as `name`.
-pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
+pub(crate) fn save_message(name: &[u8]) -> NetMessage {
     save_record(0, EeScreensShimText::of(name))
 }
 
@@ -1075,10 +1074,9 @@ pub fn last_quick_save(o: EeScreensShimOut) {
     str_direct::out_wide(o, settings_member(gobj::SET_LAST_QUICK_SAVE));
 }
 
-/// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
-pub fn tt_spec_installed_directory(spec: FileHandle) {
-    let directory = wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY));
-    spec.with(|f| f.spec_mut().directory.assign_bytes(&directory));
+/// The folder the game was installed from.
+pub fn installed_directory() -> Vec<u8> {
+    wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY))
 }
 
 // ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
@@ -1131,40 +1129,49 @@ pub fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) {
     crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 
-/// `validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
-pub fn validate_save_game(spec: FileHandle, sim_world: &ee_sim::World) -> bool {
+/// The saved game's header read into `header`: 0, or the first error.
+pub(crate) fn header_load(
+    header: &crate::gamecpp::persist_parts::Header,
+    file: &mut DataFile,
+    sim_world: &ee_sim::World,
+) -> i32 {
+    crate::gamecpp::persist_parts::load_header_file(header, file.file(), sim_world).code()
+}
+
+/// Whether the saved game can be loaded; the shims' message says why not.
+pub(crate) fn validate_save_game(file: &mut DataFile, sim_world: &ee_sim::World) -> bool {
     let message = str_direct::scratch(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::validate(spec, message as usize, sim_world)
+    crate::gamecpp::persist_save::validate(file.file(), message as usize, sim_world)
 }
 
 /// Dump media usage for the supplied world.
-pub fn world_dump_media(
-    spec: FileHandle,
+pub(crate) fn world_dump_media(
+    file: &mut DataFile,
     leaks: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    crate::gamecpp::world::dump_media(world_cell, spec, leaks, sim_world);
+    crate::gamecpp::world::dump_media(world_cell, &mut file.0 .0, leaks, sim_world);
 }
 
-// ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
+// ---- the names and map types taken from a file
 
-/// The file name without its extension (its last four bytes), kept as `target`. A spec that names no file leaves
-/// the target as it was.
+/// The file name without its extension (its last four bytes), kept as `target`. An empty name leaves the
+/// target as it was.
 fn name_from_file(target: gobj::LoadName, name: &[u8]) {
     if !name.is_empty() {
         target.assign_bytes(&name[..name.len().saturating_sub(4)]);
     }
 }
 
-/// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_saved_game_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::SavedGame, &spec.file_name())
+/// The saved game loaded last: the file `name` without its extension.
+pub fn load_saved_game_name_from_file(name: EeScreensShimText) {
+    name_from_file(gobj::LoadName::SavedGame, name.bytes())
 }
 
-/// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_scenario_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::Scenario, &spec.file_name())
+/// The scenario loaded last: the file `name` without its extension.
+pub fn load_scenario_name_from_file(name: EeScreensShimText) {
+    name_from_file(gobj::LoadName::Scenario, name.bytes())
 }
 
 /// The same of the scenario the intro found.
@@ -1172,12 +1179,7 @@ pub fn load_scenario_name_from_intro() {
     name_from_file(gobj::LoadName::Scenario, found_scenario().0.file.bytes())
 }
 
-/// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
-pub fn lobby_options_map_type_from_spec(spec: FileHandle, sim_world: &ee_sim::World) {
-    set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name(), sim_world);
-}
-
-/// The same of the scenario the intro found.
+/// The map type of the lobby's options: the scenario the intro found.
 pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
     set_lobby_text(gobj::OPT_MAP_TYPE, found_scenario().0.file.bytes(), sim_world);
 }

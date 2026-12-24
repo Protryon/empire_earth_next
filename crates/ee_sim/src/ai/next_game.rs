@@ -13,6 +13,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::UnitHandle;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -197,13 +198,8 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 const NO_TILE: i32 = -10000;
 const RESOURCE_FOOD: i32 = 2;
 const RESOURCE_WOOD: i32 = 3;
-const CAT_LAND: u64 = 5;
-const CAT_LAND_CITIZEN: u64 = 6;
-const CAT_NAVAL_CITIZEN: u64 = 0x16;
-const CAT_HERO: u64 = 0x17;
 const FAMILY_ANIMAL: u64 = 0x11;
 const FAMILY_FISH: u64 = 0x12;
-const MOVEMENT_SEA: u8 = 4;
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
@@ -239,12 +235,12 @@ const BUILD_HOME: i32 = 20;
 
 /// `EEUnitClass::IsBuilding`
 fn is_building(c: &ClassView<'_>) -> bool {
-    crate::units::cls_dispatch::is_building(c.category() as usize)
+    crate::units::cls_dispatch::is_building(c.category())
 }
 
 /// `EEUnitClass::IsLandBuilding`
 fn is_land_building(c: &ClassView<'_>) -> bool {
-    crate::units::cls_dispatch::is_land_building(c.category() as usize)
+    crate::units::cls_dispatch::is_land_building(c.category())
 }
 
 /// `EEUnitClass::IsDropSite`
@@ -259,7 +255,7 @@ fn is_tower(c: &ClassView<'_>) -> bool {
     c.unit_class().fields.mIsTower
 }
 
-fn domains(c: &ClassView<'_>) -> u8 {
+fn domains(c: &ClassView<'_>) -> Domains {
     c.domains()
 }
 
@@ -295,7 +291,9 @@ fn strength(u: &UnitView<'_>) -> i32 {
 
 /// Called after resolving the complex unit and checking its hit points.
 fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
-    armed(u) && !is_building(c) && matches!(c.category(), CAT_LAND | CAT_HERO)
+    armed(u)
+        && !is_building(c)
+        && matches!(c.category(), EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryLandMilitaryHero)
 }
 
 /// `EECPNextResourceLeft`: some left, on the map
@@ -563,7 +561,7 @@ impl Assignments {
     pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
-            if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
+            if u.class_in(world).is_some_and(|k| k.category() == EEUnitCategory::kUnitCategoryLandCitizen)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
                 let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
@@ -589,7 +587,7 @@ impl Assignments {
         }
         for (u, c) in living(world, me) {
             if c.active_goal_id().is_some_and(|goal| goals.contains(&goal))
-                && u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
+                && u.class_in(world).is_some_and(|k| k.category() == EEUnitCategory::kUnitCategoryLandCitizen)
             {
                 counts.add(resource);
             }
@@ -847,13 +845,13 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 } else {
                     -1
                 }
-            } else if k.category() == CAT_LAND_CITIZEN {
+            } else if k.category() == EEUnitCategory::kUnitCategoryLandCitizen {
                 SEEN_CITIZEN
-            } else if k.category() == CAT_NAVAL_CITIZEN {
+            } else if k.category() == EEUnitCategory::kUnitCategoryNavalCitizen {
                 SEEN_BOAT
             } else if soldier_class(&u, &k) {
                 SEEN_SOLDIER
-            } else if domains(&k) & MOVEMENT_SEA != 0 && armed(&u) {
+            } else if domains(&k).has(Domains::SEA) && armed(&u) {
                 SEEN_SHIP
             } else {
                 -1
@@ -982,7 +980,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
 
         let t = k.unit_type() as i32;
         let category = k.category();
-        if category == CAT_LAND_CITIZEN {
+        if category == EEUnitCategory::kUnitCategoryLandCitizen {
             v.citizens += 1;
             let goal = c.active_goal_in(world);
             let target = super::next_scan::citizen_target(world, &c);
@@ -1004,7 +1002,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             if hunting {
                 v.hunters += 1;
             }
-        } else if category == CAT_NAVAL_CITIZEN {
+        } else if category == EEUnitCategory::kUnitCategoryNavalCitizen {
             v.boats += 1;
         }
         if is_building(&k) {
@@ -1629,7 +1627,7 @@ fn trace_sites(world: &crate::World, g: &G<'_>, v: &View) {
                 "{head} cause={} owner=p{} cat={} cd={} seen={}",
                 String::from_utf8_lossy(&class_name(&g.session, k.unit_type() as i32)),
                 owner.id(),
-                k.category() as i32,
+                k.category() as u32,
                 isqrt(d2(site.x, site.y, cx, cy)),
                 g.unit_seen(&c) as i32
             ),
@@ -1755,11 +1753,11 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
             } else {
                 'b'
             }
-        } else if kclass.category() == CAT_LAND_CITIZEN {
+        } else if kclass.category() == EEUnitCategory::kUnitCategoryLandCitizen {
             'c'
         } else if k.complex_key_in(world).is_some() && hp(k) > 0 && soldier_class(k, &kclass) {
             's'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+        } else if domains(&kclass).has(Domains::SEA) {
             'n'
         } else {
             'o'
@@ -1824,10 +1822,10 @@ fn around(
             }
             if soldier_class(&u, &k)
                 || (is_building(&k) && is_tower(&k) && armed(&u))
-                || (domains(&k) & MOVEMENT_SEA != 0
+                || (domains(&k).has(Domains::SEA)
                     && armed(&u)
                     && !is_building(&k)
-                    && k.category() != CAT_NAVAL_CITIZEN)
+                    && k.category() != EEUnitCategory::kUnitCategoryNavalCitizen)
             {
                 foes += 1;
                 st = st.wrapping_add(strength(&u));
@@ -1860,7 +1858,8 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let Some(roster) = WorldView::from_world(world) else { return };
     let Some(u) = UnitView::from_world_handle(world, unit) else { return };
     let Some(c) = u.complex_unit_in(world) else { return };
-    if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
+    if u.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen) || xy(&u).0 == NO_TILE
+    {
         return;
     }
     let now = roster.game_time() as i32;

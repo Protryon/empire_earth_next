@@ -266,10 +266,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     {
         super::startup::update_data_paths(sim_world);
     }
-    {
-        let _guard = owner.ghost_section.lock();
-        clear_ghosts(owner, sim_world);
-    }
+    ee_sim::app::ghosts::clear_in(sim_world);
     if let Some(manager) = sim_world.world_record.mEnvironmentManager {
         super::weather::set_weather(owner, manager, false, sim_world);
         delete_environment(owner, sim_world);
@@ -367,8 +364,8 @@ fn world_replace_player(
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let file = memory.file();
     let replaced = player(index, sim_world).expect("replaced player");
     ee_sim::units::placement::flush_in(owner, sim_world);
     let replacement = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world);
@@ -383,7 +380,7 @@ fn world_replace_player(
         },
         sim_world,
     );
-    super::mem_file_rewind(memory.handle());
+    super::mem_file_rewind(file);
     super::player_archive::load_base(
         owner,
         replacement,
@@ -434,15 +431,6 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     }
 }
 
-/// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
-pub fn clear_ghosts(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let _world = super::WorldReadGuard::acquire();
-    if ee_sim::app::ghosts::count_in(sim_world) != 0 {
-        let _guard = owner.ghost_section.lock();
-        ee_sim::app::ghosts::clear_in(sim_world);
-    }
-}
-
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
 /// alliance ends.
 pub fn set_stance(
@@ -481,17 +469,17 @@ pub fn gaia_stances(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn dump_media(
     owner: &crate::sim_world::WorldCell,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::spec::FileSpec,
     leaks: bool,
     sim_world: &mut ee_sim::World,
 ) {
     crate::preload_media::dump_graphic_objects(file, sim_world);
     crate::preload_media::dump_sounds(file);
-    super::db_media::terrain_dump(file, sim_world);
+    super::db_media::terrain_dump(file);
     super::app_direct::dump_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, ee_sim::units::player_rest::leaked_units(sim_world));
-        dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n", sim_world);
+        file.write_stream(b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
 
@@ -1272,11 +1260,6 @@ pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]:
     let x = (px - vp.x_center) * scale;
     let y = (py - vp.y_center) * scale;
     [x * size, 0.0, -(y * size)]
-}
-
-/// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
-fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8], sim_world: &mut ee_sim::World) {
-    super::fwrite_bytes(file, bytes, sim_world);
 }
 
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {

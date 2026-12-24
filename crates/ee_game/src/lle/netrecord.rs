@@ -1,97 +1,62 @@
-//! Engine messages have opaque, odd handles. The table owns their fields,
-//! byte strings and player inputs. Wire layout comes from ee_sim.
-use std::sync::Arc;
-
-use super::message_store::{Message, Messages};
+//! An engine message's fields, byte strings and player inputs. Wire layout comes from ee_sim.
 use super::nemsg;
-use super::nemsg::MessageHeader;
+use super::nemsg::{MessageHeader, NetMessage};
 use ee_sim::netmsg::ffi::{Incoming, Input, Member, Outgoing};
 use ee_sim::netmsg::ne_records::{
     ee_netmsg_ne_field, ee_netmsg_ne_type, EeNetMsgNeField, EE_NETMSG_NE_FIELD_BOOL, EE_NETMSG_NE_FIELD_INPUTS,
     EE_NETMSG_NE_FIELD_INTEGER, EE_NETMSG_NE_FIELD_NONE, EE_NETMSG_NE_FIELD_STRING, EE_NETMSG_NE_NONE,
 };
 
-struct EeNeRecordObj {
-    header: MessageHeader,
-    record: Arc<[u8]>,
+#[derive(Clone)]
+pub(crate) struct EngineMessage {
+    pub(super) header: MessageHeader,
+    record: Vec<u8>,
     strings: [Vec<u8>; 2],
-    player_inputs: Vec<usize>,
-}
-
-impl Message for EeNeRecordObj {
-    fn header(&mut self) -> &mut MessageHeader {
-        &mut self.header
-    }
-}
-
-static RECORDS: Messages<EeNeRecordObj> = Messages::new(1);
-
-#[cfg(test)]
-pub(crate) fn is_live(m: usize) -> bool {
-    RECORDS.contains(m)
-}
-
-pub(super) fn is_engine_handle(id: usize) -> bool {
-    id & 1 != 0
-}
-
-pub(super) fn with_header<R>(id: usize, f: impl FnOnce(&mut MessageHeader) -> R) -> R {
-    RECORDS.with_header(id, f)
-}
-
-pub(super) fn release(id: usize) {
-    RECORDS.release(id);
+    player_inputs: Vec<NetMessage>,
 }
 
 fn text(bytes: &[u8]) -> Vec<u8> {
     ee_base::ustring::until_nul(bytes).to_vec()
 }
 
-impl EeNeRecordObj {
+impl EngineMessage {
     fn new(message_type: u8) -> Self {
         let ty = ee_netmsg_ne_type(message_type);
         verify(ty.class_id != u32::MAX, c"theType.class_id != 0xffffffffu");
         Self {
             header: MessageHeader::new(message_type),
-            record: vec![0; ty.record_size as usize + 1].into(),
+            record: vec![0; ty.record_size as usize + 1],
             strings: Default::default(),
             player_inputs: Vec::new(),
         }
     }
-    fn fixed(&mut self, index: u32, size: usize) -> &mut [u8] {
+    /// Where a fixed field's bytes are.
+    fn fixed(&self, index: u32, size: usize) -> std::ops::Range<usize> {
         let f = field(self.header.message_type, index);
         verify(
             f.kind != EE_NETMSG_NE_FIELD_NONE && f.size as usize == size && size != 0,
             c"theField.kind != EE_NETMSG_NE_FIELD_NONE && theField.size == inSize && inSize != 0",
         );
-        &mut Arc::make_mut(&mut self.record)[f.offset as usize..][..size]
+        f.offset as usize..f.offset as usize + size
     }
 }
 
-impl Drop for EeNeRecordObj {
-    fn drop(&mut self) {
-        while let Some(input) = self.player_inputs.pop() {
-            nemsg::release(input);
-        }
-    }
-}
-
-/// Build an engine record from a received packet or the remaining part of a tick.
-pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
-    let Some(&t) = data.get(1) else { return 0 };
+/// Build an engine message from a received packet or the remaining part of a tick. None: the bytes are no message.
+pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> Option<NetMessage> {
+    let &t = data.get(1)?;
     let class = ee_netmsg_ne_type(t).class_id;
     // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
     if class == u32::MAX {
-        return 0;
+        return None;
     }
-    let Ok(imported) = ee_sim::netmsg::ffi::try_import(class, data) else { return 0 };
-    let mut r = EeNeRecordObj::new(t);
+    let imported = ee_sim::netmsg::ffi::try_import(class, data).ok()?;
+    let mut r = EngineMessage::new(t);
     r.header.import(imported.header);
     for (i, member) in imported.members.iter().enumerate() {
         let f = field(t, i as u32);
         match *member {
             Incoming::Fixed(wire) => {
-                Arc::make_mut(&mut r.record)[f.offset as usize..][..wire.len()].copy_from_slice(wire);
+                r.record[f.offset as usize..][..wire.len()].copy_from_slice(wire);
             }
             Incoming::Str { offset, len } if f.kind == EE_NETMSG_NE_FIELD_STRING => {
                 r.strings[f.offset as usize] = text(&data[offset + 4..][..len]);
@@ -102,7 +67,7 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
                     // The original walk never advances past an unknown input.
                     // Keep the inputs before it, but reject a truncated header.
                     if rest.len() < 4 {
-                        return 0;
+                        return None;
                     }
                     if !nemsg::is_defined(rest[1]) {
                         break;
@@ -110,21 +75,17 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
                     // Only the host makes ticks and only a client answers them: neither is ever an input. Each level
                     // would copy all that is inside it.
                     if carries_inputs(rest[1]) {
-                        return 0;
+                        return None;
                     }
-                    let input = nemsg::convert_memory(rest, recording);
-                    if input == 0 {
-                        return 0;
-                    }
+                    let input = nemsg::convert_memory(rest, recording)?;
+                    rest = rest.get(nemsg::export_size(&input) as usize..)?;
                     r.player_inputs.push(input);
-                    let Some(tail) = rest.get(nemsg::export_size(input) as usize..) else { return 0 };
-                    rest = tail;
                 }
             }
             _ => {}
         }
     }
-    RECORDS.insert(r)
+    Some(r.into())
 }
 
 /// Whether a message is a list of other messages: the communications tick and its response.
@@ -133,17 +94,17 @@ fn carries_inputs(t: u8) -> bool {
         && (0..ee_netmsg_ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
 }
 
-pub fn new_filled(message_type: u8, values: &[i64], strings: &[&[u8]]) -> usize {
-    let mut r = EeNeRecordObj::new(message_type);
+pub fn new_filled(message_type: u8, values: &[i64], strings: &[&[u8]]) -> NetMessage {
+    let mut r = EngineMessage::new(message_type);
     fill(&mut r, values, strings);
-    RECORDS.insert(r)
+    r.into()
 }
 
-pub fn input_count(record: usize) -> usize {
-    RECORDS.with(record, |r| r.player_inputs.len())
+pub fn input_count(m: &NetMessage) -> usize {
+    m.engine().player_inputs.len()
 }
-pub fn input_at(record: usize, index: usize) -> usize {
-    RECORDS.with(record, |r| r.player_inputs[index])
+pub fn input_at(m: &NetMessage, index: usize) -> &NetMessage {
+    &m.engine().player_inputs[index]
 }
 
 /// The verifies' file (the original's `__FILE__`).
@@ -170,10 +131,10 @@ fn field(t: u8, i: u32) -> EeNetMsgNeField {
     ee_netmsg_ne_field(t, i)
 }
 
-fn fill(r: &mut EeNeRecordObj, values: &[i64], strings: &[&[u8]]) {
+fn fill(r: &mut EngineMessage, values: &[i64], strings: &[&[u8]]) {
     let t = r.header.message_type;
     let ty = ee_netmsg_ne_type(t);
-    let slice = Arc::make_mut(&mut r.record);
+    let slice = &mut r.record;
     let (mut v, mut s) = (values.iter(), strings.iter());
     let (mut v_left, mut s_left) = (values.len(), strings.len());
     for i in 0..ty.fields {
@@ -196,92 +157,90 @@ fn fill(r: &mut EeNeRecordObj, values: &[i64], strings: &[&[u8]]) {
     verify(v_left == 0 && s_left == 0, c"inValue == inValuesEnd && inString == inStringsEnd");
 }
 
-pub(crate) fn with_field<R>(record: usize, spec: (u32, usize), f: impl FnOnce(&mut [u8]) -> R) -> R {
-    RECORDS.with(record, |r| f(r.fixed(spec.0, spec.1)))
+/// A fixed field's bytes.
+pub(crate) fn fixed(m: &NetMessage, index: u32, size: usize) -> &[u8] {
+    let r = m.engine();
+    &r.record[r.fixed(index, size)]
 }
 
-pub(crate) fn integer(record: usize, index: u32, size: usize) -> u64 {
-    with_field(record, (index, size), |bytes| {
-        let mut out = [0; 8];
-        out[..bytes.len()].copy_from_slice(bytes);
-        u64::from_le_bytes(out)
-    })
+pub(crate) fn integer(m: &NetMessage, index: u32, size: usize) -> u64 {
+    let bytes = fixed(m, index, size);
+    let mut out = [0; 8];
+    out[..bytes.len()].copy_from_slice(bytes);
+    u64::from_le_bytes(out)
 }
 
 /// Scalar fields and input counts only.
-pub fn value(record: usize, index: u32) -> usize {
-    let f = field(nemsg::message_type(record), index);
+pub fn value(m: &NetMessage, index: u32) -> usize {
+    let f = field(nemsg::message_type(m), index);
     if f.kind == EE_NETMSG_NE_FIELD_INPUTS {
-        return input_count(record);
+        return input_count(m);
     }
-    integer(record, index, f.size as usize) as usize
+    integer(m, index, f.size as usize) as usize
 }
 
-pub fn string(record: usize, index: u32) -> Vec<u8> {
-    RECORDS.with(record, |r| {
-        let f = field(r.header.message_type, index);
-        verify(f.kind == EE_NETMSG_NE_FIELD_STRING, c"theField.kind == EE_NETMSG_NE_FIELD_STRING");
-        r.strings[f.offset as usize].clone()
-    })
+pub fn string(m: &NetMessage, index: u32) -> Vec<u8> {
+    let r = m.engine();
+    let f = field(r.header.message_type, index);
+    verify(f.kind == EE_NETMSG_NE_FIELD_STRING, c"theField.kind == EE_NETMSG_NE_FIELD_STRING");
+    r.strings[f.offset as usize].clone()
 }
 
 /// `GetSendToAllAndWaitMessageID`: the type's id member, if it has one.
-pub fn s2aw_id(record: usize) -> Option<u32> {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(record));
-    (ty.s2aw_field != EE_NETMSG_NE_NONE).then(|| get_u32(record, ty.s2aw_field as u32))
+pub fn s2aw_id(m: &NetMessage) -> Option<u32> {
+    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
+    (ty.s2aw_field != EE_NETMSG_NE_NONE).then(|| get_u32(m, ty.s2aw_field as u32))
 }
 
 /// `SetSendToAllAndWaitMessageID`.
-pub fn set_s2aw_id(record: usize, id: u32) {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(record));
+pub fn set_s2aw_id(m: &mut NetMessage, id: u32) {
+    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
     if ty.s2aw_field != EE_NETMSG_NE_NONE {
-        with_field(record, (ty.s2aw_field as u32, 4), |b| b.copy_from_slice(&id.to_le_bytes()));
+        let r = m.engine_mut();
+        let place = r.fixed(ty.s2aw_field as u32, 4);
+        r.record[place].copy_from_slice(&id.to_le_bytes());
     }
 }
 
 /// `IsResponse`: the type's rule (a tick and the response for its tick, a pause or an unpause and the response with
 /// its unique id).
-pub fn is_response(record: usize, other: usize) -> bool {
-    let ty = ee_netmsg_ne_type(nemsg::message_type(record));
+pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
+    let ty = ee_netmsg_ne_type(nemsg::message_type(m));
     ty.response_type != 0
         && nemsg::message_type(other) == ty.response_type
-        && get_u32(record, ty.response_mine as u32) == get_u32(other, ty.response_theirs as u32)
+        && get_u32(m, ty.response_mine as u32) == get_u32(other, ty.response_theirs as u32)
 }
 
-fn get_u32(record: usize, index: u32) -> u32 {
-    integer(record, index, 4) as u32
+fn get_u32(m: &NetMessage, index: u32) -> u32 {
+    integer(m, index, 4) as u32
 }
 
-/// `AddPlayerInput`: whether it had room.
-pub fn add_player_input(record: usize, input: usize) -> bool {
-    RECORDS.with(record, |r| {
-        let room = r.player_inputs.len() < 255;
-        if room {
-            r.player_inputs.push(input);
-        }
-        room
-    })
+/// `AddPlayerInput`: whether it had room; then it holds the input too.
+pub fn add_player_input(m: &mut NetMessage, input: &NetMessage) -> bool {
+    let inputs = &mut m.engine_mut().player_inputs;
+    let room = inputs.len() < 255;
+    if room {
+        inputs.push(input.clone());
+    }
+    room
 }
 
 /// `GetPlayerInput(index)`.
-pub fn player_input(record: usize, index: u32) -> Option<usize> {
-    RECORDS.with(record, |r| r.player_inputs.get(index as usize).copied())
+pub fn player_input(m: &NetMessage, index: u32) -> Option<NetMessage> {
+    m.engine().player_inputs.get(index as usize).cloned()
 }
 
-/// Borrow the record and any nested exports only while the codec is running.
-pub(super) fn with_outgoing<R>(record: usize, encode: bool, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
-    // Never hold the registry lock while exporting nested inputs or running
-    // the codec. The fixed members are shared until a writer changes them.
-    let (header, fields, strings, inputs) =
-        RECORDS.with(record, |r| (r.header.clone(), r.record.clone(), r.strings.clone(), r.player_inputs.clone()));
-    let buffers: Vec<_> = inputs
+/// The members to export, with the inputs' own exports or, not encoding, only their sizes.
+pub(super) fn with_outgoing<R>(m: &NetMessage, encode: bool, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
+    let EngineMessage { header, record, strings, player_inputs } = m.engine();
+    let buffers: Vec<_> = player_inputs
         .iter()
-        .map(|&m| {
+        .map(|input| {
             if encode {
-                let bytes = nemsg::export_msg_bytes(m);
+                let bytes = nemsg::export_msg_bytes(input);
                 (bytes.len(), Some(bytes))
             } else {
-                (nemsg::export_size(m) as usize, None)
+                (nemsg::export_size(input) as usize, None)
             }
         })
         .collect();
@@ -295,15 +254,15 @@ pub(super) fn with_outgoing<R>(record: usize, encode: bool, run: impl FnOnce(u32
             EE_NETMSG_NE_FIELD_INPUTS => Member::Inputs(
                 buffers.iter().map(|(size, bytes)| Input { size: *size, bytes: bytes.as_deref() }).collect(),
             ),
-            _ => Member::Fixed(&fields[f.offset as usize..][..f.size as usize]),
+            _ => Member::Fixed(&record[f.offset as usize..][..f.size as usize]),
         });
     }
     let header = header.wire();
     run(ty.class_id, &Outgoing { header, members })
 }
 
-pub fn export_size(record: usize) -> u32 {
-    with_outgoing(record, false, ee_sim::netmsg::ffi::export_size)
+pub fn export_size(m: &NetMessage) -> u32 {
+    with_outgoing(m, false, ee_sim::netmsg::ffi::export_size)
 }
 
 #[cfg(test)]
@@ -315,55 +274,36 @@ mod tests {
         let name = b"Ren\xc3\xa9\0junk".to_vec();
         let request = new_filled(0x22, &[1, 0xfeed_beef], &[b"v1", &name]);
         drop(name);
-        assert!(is_engine_handle(request));
-        let copy = build(&nemsg::export_msg_bytes(request), None);
-        let version = string(request, 1);
-        nemsg::release(request);
-        assert_ne!(request, copy);
-        assert!(!RECORDS.contains(request));
+        let copy = build(&nemsg::export_msg_bytes(&request), None).expect("a message");
+        let (version, held) = (string(&request, 1), request.watch());
+        drop(request);
+        assert!(!held());
         assert_eq!(version, b"v1");
-        assert_eq!(string(copy, 2), b"Ren\xc3\xa9");
-        assert_eq!(value(copy, 3), 0xfeed_beef);
-        nemsg::release(copy);
+        assert_eq!(string(&copy, 2), b"Ren\xc3\xa9");
+        assert_eq!(value(&copy, 3), 0xfeed_beef);
     }
 
     #[test]
-    fn tick_export_callback_can_release_the_tick_and_its_inputs() {
-        let tick = new_filled(0x26, &[], &[]);
-        let input = new_filled(0x22, &[0, 7], &[b"version", b"player"]);
-        assert!(add_player_input(tick, input));
-        let wire = nemsg::export_msg_bytes(tick);
-        with_outgoing(tick, true, |class, outgoing| {
-            nemsg::release(tick);
-            assert!(!RECORDS.contains(input));
-            let mut actual = vec![0; wire.len()];
-            ee_sim::netmsg::ffi::export(class, outgoing, &mut actual);
-            assert_eq!(actual, wire);
-        });
-    }
-
-    #[test]
-    fn concurrent_references_and_nested_ticks_release_their_inputs_once() {
-        let outer = new_filled(0x26, &[], &[]);
-        let inner = new_filled(0x26, &[], &[]);
+    fn nested_ticks_end_with_their_last_holder() {
+        let mut outer = new_filled(0x26, &[], &[]);
+        let mut inner = new_filled(0x26, &[], &[]);
         let request = new_filled(0x22, &[0, 7], &[b"1", b"A"]);
-        assert!(add_player_input(inner, request));
-        assert!(add_player_input(outer, inner));
-        let wire = nemsg::export_msg_bytes(outer);
+        assert!(add_player_input(&mut inner, &request));
+        assert!(add_player_input(&mut outer, &inner));
+        let held = [request.watch(), inner.watch(), outer.watch()];
+        drop((request, inner));
+        let wire = nemsg::export_msg_bytes(&outer);
         std::thread::scope(|scope| {
             for _ in 0..4 {
-                scope.spawn(|| {
-                    nemsg::reference(outer);
-                    assert_eq!(nemsg::export_msg_bytes(outer), wire);
-                    nemsg::release(outer);
-                });
+                let outer = outer.clone();
+                let wire = &wire;
+                scope.spawn(move || assert_eq!(nemsg::export_msg_bytes(&outer), *wire));
             }
         });
-        assert_eq!(export_size(outer) as usize, wire.len());
-        nemsg::release(outer);
-        for id in [request, inner, outer] {
-            assert!(!RECORDS.contains(id));
-        }
+        assert_eq!(export_size(&outer) as usize, wire.len());
+        assert!(held.iter().all(|held| held()));
+        drop(outer);
+        assert!(held.iter().all(|held| !held()));
     }
 
     #[test]
@@ -374,27 +314,22 @@ mod tests {
             if ty.class_id == u32::MAX {
                 continue;
             }
-            let m = new_filled(t, &[], &[]);
-            RECORDS.with(m, |r| {
-                r.header.for_specific_slot = 3;
-                r.header.originating_slot = 4;
-                r.strings[0] = b"version".to_vec();
-                r.strings[1] = b"player".to_vec();
-            });
+            let mut m = new_filled(t, &[], &[]);
+            let r = m.engine_mut();
+            r.header.for_specific_slot = 3;
+            r.header.originating_slot = 4;
+            r.strings = [b"version".to_vec(), b"player".to_vec()];
             if carries_inputs(t) {
-                assert!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])));
+                assert!(add_player_input(&mut m, &new_filled(0x22, &[1, 42], &[b"one", b"two"])));
             }
-            let wire = nemsg::export_msg_bytes(m);
-            assert_eq!(wire.len(), export_size(m) as usize);
+            let wire = nemsg::export_msg_bytes(&m);
+            assert_eq!(wire.len(), export_size(&m) as usize);
             assert_eq!(&wire[..4], &[0, t, 3, 4]);
-            nemsg::release(m);
             for len in 0..wire.len() {
-                assert_eq!(build(&wire[..len], None), 0, "type {t:#x} length {len}");
+                assert!(build(&wire[..len], None).is_none(), "type {t:#x} length {len}");
             }
-            let copy = build(&wire, None);
-            assert_ne!(copy, 0);
-            assert_eq!(nemsg::export_msg_bytes(copy), wire, "type {t:#x}");
-            nemsg::release(copy);
+            let copy = build(&wire, None).expect("a message");
+            assert_eq!(nemsg::export_msg_bytes(&copy), wire, "type {t:#x}");
             checked += 1;
         }
         assert_eq!(checked, 26);
@@ -403,16 +338,14 @@ mod tests {
     #[test]
     fn a_received_type_that_names_no_message_is_dropped() {
         for kind in 0..=u8::MAX {
-            let message = nemsg::convert_memory(&[0, kind, 0, 0], None);
-            if message != 0 {
+            if nemsg::convert_memory(&[0, kind, 0, 0], None).is_some() {
                 assert!(nemsg::is_defined(kind), "type {kind:#x}");
-                nemsg::release(message);
             }
         }
         // one unassigned type in each factory's range
         for kind in [0x2c, 0xc2] {
             assert!(!nemsg::is_defined(kind), "type {kind:#x}");
-            assert_eq!(nemsg::convert_memory(&[0, kind], None), 0);
+            assert!(nemsg::convert_memory(&[0, kind], None).is_none());
         }
     }
 
@@ -429,45 +362,38 @@ mod tests {
         assert!((0..=u8::MAX).filter(|&t| carries_inputs(t)).eq([0x26, 0x27]));
         for outer in [0x26, 0x27] {
             for inner in [0x26, 0x27] {
-                let (tick, input) = (new_filled(outer, &[], &[]), new_filled(inner, &[], &[]));
-                assert!(add_player_input(tick, input));
-                let wire = nemsg::export_msg_bytes(tick);
-                nemsg::release(tick);
-                assert_eq!(build(&wire, None), 0, "{inner:#x} in {outer:#x}");
+                let mut tick = new_filled(outer, &[], &[]);
+                assert!(add_player_input(&mut tick, &new_filled(inner, &[], &[])));
+                assert!(build(&nemsg::export_msg_bytes(&tick), None).is_none(), "{inner:#x} in {outer:#x}");
             }
         }
     }
 
     fn keeps_the_input_before(unknown: u8) {
-        let tick = new_filled(0x26, &[], &[]);
-        let mut wire = nemsg::export_msg_bytes(tick);
-        nemsg::release(tick);
+        let mut wire = nemsg::export_msg_bytes(&new_filled(0x26, &[], &[]));
         *wire.last_mut().unwrap() = 3;
         let known = [0, 0x21, 0xff, 0xff];
         wire.extend_from_slice(&known);
         wire.extend_from_slice(&[0, unknown, 0, 0]);
         wire.extend_from_slice(&known);
-        let rebuilt = build(&wire, None);
-        assert_ne!(rebuilt, 0);
-        assert_eq!(input_count(rebuilt), 1);
-        assert_eq!(nemsg::export_msg_bytes(input_at(rebuilt, 0)), known);
-        nemsg::release(rebuilt);
+        let rebuilt = build(&wire, None).expect("a tick");
+        assert_eq!(input_count(&rebuilt), 1);
+        assert_eq!(nemsg::export_msg_bytes(input_at(&rebuilt, 0)), known);
     }
 
     #[test]
-    fn inputs_are_capped_at_255_and_released_with_the_owner() {
-        let parent = new_filled(0x26, &[], &[]);
+    fn inputs_are_capped_at_255_and_end_with_the_owner() {
+        let mut parent = new_filled(0x26, &[], &[]);
         let input = new_filled(0x22, &[], &[]);
         for _ in 0..255 {
-            nemsg::reference(input);
-            assert!(add_player_input(parent, input));
+            assert!(add_player_input(&mut parent, &input));
         }
-        assert!(!add_player_input(parent, input));
-        assert_eq!(player_input(parent, 254), Some(input));
-        assert_eq!(player_input(parent, 255), None);
-        nemsg::release(parent);
-        assert_eq!(RECORDS.with(input, |r| r.header.reference_count), 1);
-        nemsg::release(input);
+        assert!(!add_player_input(&mut parent, &input));
+        assert_eq!(input.holders(), 256);
+        assert!(player_input(&parent, 254).is_some_and(|last| last.is_same(&input)));
+        assert!(player_input(&parent, 255).is_none());
+        drop(parent);
+        assert_eq!(input.holders(), 1);
     }
 
     #[test]
@@ -476,7 +402,7 @@ mod tests {
         let t = 0x22u8;
         let ty = ee_netmsg_ne_type(t);
         assert_ne!(ty.class_id, u32::MAX);
-        let mut r = EeNeRecordObj::new(t);
+        let mut r = EngineMessage::new(t);
         let ints: Vec<i64> = (0..ty.fields)
             .filter(|&i| matches!(field(t, i).kind, EE_NETMSG_NE_FIELD_INTEGER | EE_NETMSG_NE_FIELD_BOOL))
             .map(|i| 0x1_0000_0000 + i as i64 + 2)

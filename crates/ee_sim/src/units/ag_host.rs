@@ -4,6 +4,7 @@
 
 use super::goals::QueueEntry;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -154,7 +155,7 @@ pub(super) enum MarkerSource {
 }
 
 impl MarkerSource {
-    pub(super) fn send(self, group: crate::ids::GroupId, command: i32, world: &mut crate::World) {
+    pub(super) fn send(self, group: crate::ids::GroupId, command: ag::CommandMarker, world: &mut crate::World) {
         let (target, player_id, queue) = match self {
             Self::Planner { target } => {
                 let player = go::player_of_in(world, group);
@@ -328,8 +329,8 @@ impl AgHost for AgGame<'_> {
     }
     fn send_command(&mut self, g: crate::ids::GroupId, marker: ag::PlannerMarker, sim_world: &mut crate::World) {
         if self.markers {
-            let (target, command) = marker.encode();
-            MarkerSource::Planner { target }.send(g, command as i32, sim_world);
+            let (target, command) = marker.shown();
+            MarkerSource::Planner { target }.send(g, command, sim_world);
         }
     }
     fn arrange(
@@ -617,7 +618,13 @@ impl GroupAction {
 }
 
 /// `kUnitCategory*` of `IsTransport()`
-const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
+const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
+    EEUnitCategory::kUnitCategoryLandTransport,
+    EEUnitCategory::kUnitCategoryHelicopterTransport,
+    EEUnitCategory::kUnitCategoryNavalTransport,
+    EEUnitCategory::kUnitCategorySpaceTransport,
+    EEUnitCategory::kUnitCategoryFortress,
+];
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
@@ -652,10 +659,10 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     }
     if let Some(c) = class {
         let f = &c.unit_class().fields;
-        o.category = c.category() as u32;
+        o.category = c.category();
         o.unit_type = c.unit_type() as u32;
         o.set_roles = f.mSetRoles;
-        o.ai_kind = c.ai_kind() as u32;
+        o.ai_kind = c.ai_kind();
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
         o.air_traffic_type = f.mAirTrafficType;

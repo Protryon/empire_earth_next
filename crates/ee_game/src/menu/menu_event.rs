@@ -3,6 +3,7 @@
 use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::editor::scenario_editor::ScenarioEvent;
+use crate::hud::main_game::MainGameEvent;
 use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
@@ -66,7 +67,10 @@ pub enum MenuEvent {
     Editor(ScenarioEvent),
     /// Of the random map setup and its load screens.
     Lobby(LobbyEvent),
-    /// Of a screen that still numbers its events, or of the main game form. 0 is none.
+    /// Of the main game form.
+    Game(MainGameEvent),
+    /// A recorded number that no screen has.
+    #[cfg(test)]
     Numbered(u32),
 }
 
@@ -92,13 +96,22 @@ impl MenuEvent {
             Self::Settings(event) => event.number(),
             Self::Editor(event) => event.number(),
             Self::Lobby(event) => event.number(),
+            Self::Game(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
 }
 
+#[cfg(test)]
 impl From<u32> for MenuEvent {
     fn from(number: u32) -> Self {
+        Self::from_number(number).unwrap_or(Self::Numbered(number))
+    }
+}
+
+impl MenuEvent {
+    /// The event a script names by its number.
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
         let chat = || ChatEvent::from_number(number).map(Self::Chat);
         let chat_log = || ChatLogEvent::from_number(number).map(Self::ChatLog);
         let diplomacy = || DiplomacyEvent::from_number(number).map(Self::Diplomacy);
@@ -120,6 +133,7 @@ impl From<u32> for MenuEvent {
         let settings = || SettingsEvent::from_number(number).map(Self::Settings);
         let editor = || ScenarioEvent::from_number(number).map(Self::Editor);
         let lobby = || LobbyEvent::from_number(number).map(Self::Lobby);
+        let game = || MainGameEvent::from_number(number).map(Self::Game);
         named
             .or_else(menu)
             .or_else(save_load)
@@ -127,7 +141,7 @@ impl From<u32> for MenuEvent {
             .or_else(settings)
             .or_else(editor)
             .or_else(lobby)
-            .unwrap_or(Self::Numbered(number))
+            .or_else(game)
     }
 }
 
@@ -157,7 +171,8 @@ from_screen!(
     CampaignEditor(CampaignEditorEvent),
     Settings(SettingsEvent),
     Editor(ScenarioEvent),
-    Lobby(LobbyEvent)
+    Lobby(LobbyEvent),
+    Game(MainGameEvent)
 );
 
 #[cfg(test)]

@@ -2,13 +2,14 @@
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
     pub handle: Option<crate::ids::UnitClassHandle>,
     pub kind: i64,
-    pub category: i64,
+    pub category: EEUnitCategory,
     pub size: i64,
     pub fixed: bool,
     pub complex: bool,
@@ -60,8 +61,6 @@ pub trait GhostHost {
     type Records: GhostRecords;
     fn read_ghosts<R>(&self, read: impl FnOnce(&Self::Records) -> R, sim_world: &crate::World) -> R;
     fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R, sim_world: &mut crate::World) -> R;
-    type Guard;
-    fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
     fn clear(&mut self, sim_world: &mut crate::World);
     fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut crate::World) -> Option<GhostId>;
@@ -150,8 +149,6 @@ impl GhostObj {
         }
     }
 }
-/// `kUnitCategoryMiningBuilding`
-const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 #[cfg(test)]
@@ -373,7 +370,7 @@ fn plain<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, volcano: bo
 pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world: &mut crate::World) {
     let p = h.read_ghosts(|r| r.placement(g), sim_world);
     match p.class.kind {
-        _ if p.class.category == CATEGORY_MINING_BUILDING => update_footprint(h, g, sim_world),
+        _ if p.class.category == EEUnitCategory::kUnitCategoryMiningBuilding => update_footprint(h, g, sim_world),
         UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => rim(h, g, p, false, sim_world),
         UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => {
             rim(h, g, p, true, sim_world)
@@ -386,7 +383,6 @@ pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world: &mut
 /// The cursor position is shared by successive parts, including the last
 /// height when a snapped part falls outside the map.
 pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
-    let _lock = h.lock();
     if !h.in_view() || h.read_ghosts(|r| r.count(), sim_world) == 0 {
         h.changed(false);
         return;
@@ -527,7 +523,6 @@ fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, i: usize, sim_world
 /// Turn and place the three pieces in centre, left, right order. The centre
 /// tests the cursor's tile for water, the others test their own tiles.
 pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_world: &mut crate::World) {
-    let _lock = h.lock();
     if !h.in_view() {
         h.changed(false);
         return;

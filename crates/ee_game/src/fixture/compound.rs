@@ -9,6 +9,7 @@ use ee_base::plat_core::sim::SIM_PORT_OFFSET;
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
+use crate::lle::nemsg::{self, NetMessage};
 use ee_base::plat_core::time::{milliseconds, time_factor};
 use ee_sim::ids::UnitHandle;
 
@@ -20,12 +21,6 @@ fn on(op: Op, h: u64) -> Call {
 /// A fine operation's result.
 fn go(fixture_owner: &crate::sim_world::WorldCell, op: Op, h: u64, i: &[i64], sim_world: &mut ee_sim::World) -> i64 {
     on(op, h).i(i).go(fixture_owner, sim_world)
-}
-
-/// A game message as local input (`gCommunications->ProcessLocalUserInput(message, kSlotNone)`; it takes the
-/// message's reference).
-fn send_local(message: usize) {
-    crate::gamecpp::net::global().local_input(message, 255).ok();
 }
 
 /// A fine operation's float answer (its f0).
@@ -130,7 +125,9 @@ pub(super) fn run(
                 _ => new_record(M::kMessageStopActiveGroup as u8, &[]),
             };
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
-            crate::sim_driver::sed_run::post_call(send_local, message);
+            crate::sim_driver::sed_run::post_call(move || {
+                crate::gamecpp::net::global().local_input(message, 255).ok();
+            });
             0
         }
         Op::CenterCamera => {
@@ -246,20 +243,6 @@ pub(super) fn run(
             })
         }
         Op::Goal => goal(fixture_owner, c, sim_world),
-        Op::MessageValue => {
-            // the game record's member i0 (an int32, a bool or a float: EEMRecord::Get, its size verified)
-            use crate::gamecpp::mrecord::field;
-            let m = c.h as usize;
-            let index = i[0] as u32;
-            match i[1] {
-                0 => i64::from(i32::from_le_bytes(field(m, index))),
-                1 => i64::from(field::<1>(m, index)[0] != 0),
-                _ => {
-                    c.f[0] = f32::from_le_bytes(field(m, index));
-                    0
-                }
-            }
-        }
         Op::BuildQueue => {
             for k in 0..go(fixture_owner, Op::FxBuildQueueSize, c.h, &[], sim_world) {
                 sink.ids.push(go(fixture_owner, Op::FxBuildQueueAt, c.h, &[k], sim_world));
@@ -363,19 +346,16 @@ fn debug_to_stderr(text: &std::ffi::CStr) {
 
 /// gEEMessageExecutedTestHook (EEPhysics::DrainInput, the world's write lock held): an input message before (phase
 /// 0) and after (1) it executes, and whether the local player sent it (was EETestFixture.cpp's MessageHook).
-///
-/// # Safety
-/// `message` is the executing message.
 fn message_hook(
     fixture_owner: &crate::sim_world::WorldCell,
-    message: usize,
+    message: &NetMessage,
     phase: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = message as u64;
-    let kind = go(fixture_owner, Op::FxMessageType, m, &[], sim_world) as u64;
-    let local = go(fixture_owner, Op::FxMessageLocal, m, &[], sim_world) != 0;
-    super::orders::message(fixture_owner, m, kind, local, phase, sim_world);
+    let current = crate::gamecpp::map::local(sim_world);
+    let sender = crate::gamecpp::world::player_by_slot(nemsg::originating_slot(message), sim_world);
+    let local = current.is_some() && sender == current;
+    super::orders::message(fixture_owner, message, local, phase, sim_world);
 }
 
 #[cfg(test)]

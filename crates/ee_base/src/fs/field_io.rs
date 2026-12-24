@@ -32,7 +32,7 @@ pub trait FieldIo {
     }
 }
 
-/// A field stream over a file (a [`crate::fs::GameFile`], a [`crate::fs::FileHandle`], or a borrow of either). A
+/// A field stream over a file (a [`crate::fs::GameFile`] or a borrow of one). A
 /// plain `FSFile` has no position: both position calls fail (`Failed`).
 pub struct FileFieldIo<F>(pub F);
 

@@ -12,8 +12,7 @@ pub(crate) fn class_present(form: &FormCallHead, class: ClassId, world: &World) 
 }
 
 pub(crate) fn class_is_gate(form: &FormCallHead, class: ClassId, world: &World) -> bool {
-    form.class_at(class, |class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32, world)
-        .unwrap_or(false)
+    form.class_at(class, |class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate, world).unwrap_or(false)
 }
 
 pub(crate) fn class_name_id(form: &FormCallHead, class: ClassId, world: &World) -> i64 {

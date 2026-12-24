@@ -75,7 +75,7 @@ The tests `a_worker_can_return_after_the_shutdown_callback`, `the_physics_thread
 
 The remaining 13 `EePhysCpp` operations and the six-integer argument buffer are gone. Input counters and the last checksum use the worker record directly. Network sends use the engine slot constants. Pause and response logging use the available server handle. The options button blinks only on the main game form.
 
-Save requests use a FIFO of `PendingMessage` owners shared with the network input code. A direct queue call retains an extra reference. Worker delivery transfers an existing reference. The batch holds the reentrant save lock, and each pop releases the queue mutex before game code runs. Each request remains alive while the save handler borrows it and is released before the next pop. Requests appended during a callback join the same batch. One response carries the final request tick. A pending simulation tick still defers the batch. Initialization and teardown release unprocessed references.
+Save requests use a FIFO of messages, each a value (docs/progress/rust-game1.md, "A message is a value"). The batch holds the reentrant save lock, and each pop releases the queue mutex before game code runs. Requests appended during a callback join the same batch. One response carries the final request tick. A pending simulation tick still defers the batch. Initialization and teardown drop unprocessed requests.
 
 `save_batch_includes_reentrant_requests_and_releases_each_reference` checks order, the final result, and reference counts around nested enqueue. `physics_is_borrowed_shared_nested_and_from_two_threads` checks teardown with 1,000 pending references across two producers.
 

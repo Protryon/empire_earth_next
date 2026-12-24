@@ -5,6 +5,7 @@
 //! for NULL (the host's remove takes the tile as it is).
 
 use crate::ids::{PlayerHandle, TileHandle};
+use crate::tech_tree_ids::EETechKind;
 
 /// A unit as the body reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -25,8 +26,8 @@ pub struct EeUnitsSightUnit {
     pub tile_size: i32,
     /// the class's `mWonderBonus`
     pub wonder_bonus: i32,
-    /// `GetTechTreeNode()->mData->mKind` (-1: no node)
-    pub node_kind: i32,
+    /// what the unit's technology is
+    pub node_kind: Option<EETechKind>,
 }
 
 /// The sharer order and wonder radius are fixed after the circle callback.
@@ -200,7 +201,7 @@ pub fn sight<H: SightHost + ?Sized>(
     } else {
         h.footprint(area, Recipients::Owner { player, visible: s.footprint_visible }, sim_world);
     }
-    if s.node_kind == 4 {
+    if s.node_kind == Some(EETechKind::kTechKindWonder) {
         h.footprint(Footprint { size, ..area }, Recipients::Everyone, sim_world);
     }
 }
@@ -301,7 +302,7 @@ mod tests {
                 hit_points: 5,
                 is_built: 1,
                 tile_size: 1,
-                node_kind: -1,
+                node_kind: None,
                 ..Default::default()
             },
             current: Some(PlayerHandle::fixture(7)),
@@ -411,7 +412,7 @@ mod tests {
     fn a_kind_4_unit_shares_with_every_player() {
         let sim_world = &mut crate::World::new();
         let mut m = mobile();
-        m.unit.node_kind = 4;
+        m.unit.node_kind = Some(EETechKind::kTechKindWonder);
         m.players = [0, 7, 0, 9].map(PlayerHandle::from_u64).to_vec();
         sight(m.unit, &mut m, 1, 1, true, sim_world);
         assert_eq!(

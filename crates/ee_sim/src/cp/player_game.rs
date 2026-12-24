@@ -12,9 +12,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[cfg(not(test))]
+use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -28,8 +31,8 @@ use super::save::{self, EeCpLoaded};
 use super::{LiveUnit, UnitKey};
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
-use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
+use ee_base::fs::GameFile;
 
 use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
@@ -274,8 +277,7 @@ pub(crate) fn construct_at_difficulty(
     let session = pl.ai_session();
     let level = super::init::ai_level(&data.rules, difficulty);
     crate::ai::personality::initialize_trace(session);
-    let cheat =
-        session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, AiCheats::COST);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
@@ -406,7 +408,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                     super::difficulty::own(player)
                         .map(u32::from)
                         .unwrap_or_else(|| rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty)),
-                    ev::CP_CHEAT_POP_BAND,
+                    AiCheats::POPULATION_BAND,
                 )
             },
         );
@@ -574,7 +576,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     player.ai_session().switches_for(world.data().clone()).cheat_on(
         player.raw_id() as u64,
         difficulty,
-        ops::CHEAT_EPOCHS as i32,
+        AiCheats::EPOCHS,
     )
 }
 
@@ -604,7 +606,7 @@ pub(crate) fn can_produce_in(
             wonder_mode,
             reason,
         )
-        .is_some_and(|kind| kind != 5);
+        .is_some_and(|approved| approved.kind != Some(EETechKind::kTechKindCalamity));
     if let Some(mut scope) = scope {
         scope.word(u32::from(allowed));
         scope.finish_event(world);
@@ -894,7 +896,7 @@ impl DamageTaken {
         let ctx = controller(world, computer).expect("registered computer player");
         let player = ctx.player;
         let view = LiveUnit(unit.into()).select_in(world);
-        let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
+        let category = view.and_then(|u| u.class_in(world)).map(|c| c.category());
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::DAMAGE_TAKEN);
         if let Some(record) = &mut scope {
             record.word(hit.0);
@@ -1069,7 +1071,7 @@ pub(crate) fn pay_in(
             && session.switches_for(world.data().clone()).cheat_on(
                 u64::from(id),
                 rules_difficulty(world, buyer),
-                ops::CHEAT_EPOCHS as i32,
+                AiCheats::EPOCHS,
             )
         {
             return;
@@ -1088,7 +1090,7 @@ pub(crate) fn pay_in(
         .map(|class| {
             let f = &class.fields;
             let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, super::player_world::building(f.mCategory), military)
+            (f.mCategory, crate::units::cls_dispatch::is_building(f.mCategory), military)
         });
     payment.finish(world, ops::pay_kind(epoch, facts));
 }
@@ -1214,10 +1216,10 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         return None;
     }
     let class = u.class_in(world)?;
-    let base = match class.category() as u32 {
-        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+    let base = match class.category() {
+        EEUnitCategory::kUnitCategoryNavalTransport => ops::TYPE_DOCK,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => ops::TYPE_AIRPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => ops::TYPE_SPACE_DOCK,
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
@@ -1458,7 +1460,7 @@ fn trace_start(
     };
     let settings = ctx.session.switches_for(world.data().clone());
     let cheats = settings.cheats(id, rules_difficulty(world, player));
-    let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
+    let extra = if cheats.has(AiCheats::EXTRA) { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
@@ -1469,7 +1471,7 @@ fn trace_start(
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
         String::from_utf8_lossy(&settings.rule(id).id),
-        crate::ai::switches::cheat_names(cheats),
+        cheats.names(),
         i32::from(settings.demand_split_on(id)),
         exp.to_string_lossy(),
     )
@@ -1555,15 +1557,15 @@ impl<'t> Update<'t> {
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
-        let cheat = |world: &crate::World, mask: i64| {
+        let cheat = |world: &crate::World, cheat: AiCheats| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
                 world.player_by_handle(player).map_or_else(|| lobby_difficulty(world), |p| rules_difficulty(world, p)),
-                mask as i32,
+                cheat,
             )
         };
         if self.start == ops::Start::Islands {
-            if cheat(world, ops::CHEAT_REVEAL) {
+            if cheat(world, AiCheats::REVEAL) {
                 crate::units::tile_sight_host::explore_unseen(world, player);
             }
             let p = world.player_by_handle(player).expect("registered player");
@@ -1599,7 +1601,7 @@ impl<'t> Update<'t> {
             scope.i(i64::from(ops::commit_civilization(p, file.as_deref()) as i32));
             scope.finish_event(world);
         }
-        let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
+        let bonus = self.start.take_bonus().then(|| cheat(world, AiCheats::EXTRA));
         if let Some(p) = self.cursor.begin_in(world, player, bonus) {
             crate::ai::next_game::ensure_next_state(p);
             self.strategy_scope = Some(scope(world, "next"));
@@ -1753,7 +1755,7 @@ impl PlayerMutation for RestoreRoster {
                     u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
-                    c.map_or(0, |c| c.domains()),
+                    c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
@@ -1874,7 +1876,7 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
         s.state(c.placement.as_deref());
     }
     let mut result = 4;
-    if c.file.is_open() {
+    if c.open {
         let mut tile = save::Sections::town_tile(c);
         result = save::town_section(file, &mut tile, load);
         if load {
@@ -1889,12 +1891,12 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
     result
 }
 
-/// The save's callback context: the player and its file.
+/// The save's callback context: the player, and whether its file is open.
 struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
-    file: ee_base::fs::FileHandle,
+    open: bool,
     major: u32,
     minor: u32,
 }
@@ -1943,44 +1945,41 @@ fn file_snapshot(
 pub struct ComputerArchive<'a> {
     cp: Cp<'a>,
     player: PlayerHandle,
-    archive: crate::units::player_save::SaveFile,
 }
 
 impl<'a> ComputerArchive<'a> {
     pub fn capture(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
-        archive: crate::units::player_save::SaveFile,
         sim_world: &crate::World,
     ) -> Option<Self> {
         let cp = Cp::controller(owner, player, sim_world)?;
-        Some(Self { cp, player, archive })
+        Some(Self { cp, player })
     }
 
-    pub fn save(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn save(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut stream = Stream(file);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
-        let mut sf = SaveFile::new(&mut stream);
+        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), major, minor };
+        let mut sf = SaveFile::new(file);
         save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
     /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-    pub fn load(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn load(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let mut stream = Stream(file);
         let mut loaded = EeCpLoaded::default();
-        let mut sf = SaveFile::new(&mut stream);
+        let open = file.is_open();
+        let mut sf = SaveFile::new(file);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
+        let mut c = SaveCtx { owner, cp, placement, open, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
         c.cp.notify(change, sim_world);
@@ -2006,13 +2005,8 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 }
 
 /// Persist experiment timers without changing the active timers on load.
-pub fn experiment_timers(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn experiment_timers(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
     }
@@ -2024,13 +2018,8 @@ pub fn experiment_timers(
 }
 
 /// Resource claims and danger zones share a block and are applied together.
-pub fn resource_state(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn resource_state(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         let running = world.cp_timers.running;
         let n = player_count(world);
@@ -2063,7 +2052,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             && u16::try_from(class)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
+                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: i64| {
         owner
@@ -2082,7 +2071,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                 ops::hero_walk_counts(
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
-                    c.category() as u32,
+                    c.category(),
                     c.unit_type() as u32,
                 ) && hero(c.unit_type() as i64)
             })
