@@ -14,11 +14,8 @@ fn object_records(bytes: &[u8]) -> Option<&[[u8; EE_DATA_OBJECT_RECORD]]> {
     rows.get(..u32::from_le_bytes(*count) as usize)
 }
 
-pub(super) fn load_objects(
-    compiler: &mut super::db_text::TableCompiler,
-    sim_world: &mut ee_sim::World,
-) -> Result<ClassRows, u32> {
-    let bytes = compiler.compile(br"db\dbobjects.dat", sim_world).map_err(|_| 5710_u32)?;
+pub(super) fn load_objects(sim_world: &mut ee_sim::World) -> Result<ClassRows, u32> {
+    let bytes = super::db_text::compile_table(br"db\dbobjects.dat", sim_world).map_err(|_| 5710_u32)?;
     let records = object_records(&bytes).ok_or(5713_u32)?;
     Ok(ClassRows::decode(records))
 }

@@ -1365,12 +1365,11 @@ pub(crate) fn um_music() {
 
 /// Install the gameplay form before loading the hotkeys it receives.
 pub(crate) fn um_load_database(sim_world: &mut ee_sim::World) {
-    use crate::gamecpp::db_text::TableCompiler;
+    use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     use ee_base::fs::GameFile;
-    let mut compiler = TableCompiler::new();
     database::load(
-        |name, sim_world| compiler.find(name, sim_world),
+        db_text::find_in_data_path,
         |table, file, sim_world| match table {
             database::Table::Hud => {
                 match database::hud_layout(GameFile::of_memory(file), EE_SCREENS_UMC_FORM_MAIN_GAME) {

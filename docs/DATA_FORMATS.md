@@ -2447,7 +2447,7 @@ Unused, with the evidence (all named `mUnused*`; the guessed meaning is in the n
 
 ### 8.5 The game reads the text
 
-`TableCompiler` (`crates/ee_game/src/gamecpp/db_text.rs`) serves every db table: it reads `db\<table>.csv|.yaml`
+`find_in_data_path` (`crates/ee_game/src/gamecpp/db_text.rs`) serves every db table: it reads `db\<table>.csv|.yaml`
 through the data path, or the text the mods left of it (docs/MODS.md), and `ee_data::content::Content` compiles it into
 the table's record stream, which the loaders read. Every record starts from the struct's base record (zero plus the
 defaults of unread fields), an unlisted row is the table's hole record (both generated into
