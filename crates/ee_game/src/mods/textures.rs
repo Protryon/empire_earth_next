@@ -151,7 +151,7 @@ impl Given {
         self.textures.insert(name.to_string(), None);
         let (library, name, answer) = (library.clone(), name.to_string(), self.answer.clone());
         let load = crate::gamecpp::global_objects::with_settings(|p| {
-            let detail = (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop);
+            let detail = (p.texture_bit_depth as u32, p.mip_levels_to_drop);
             ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
         });
         let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {

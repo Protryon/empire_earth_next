@@ -42,12 +42,12 @@ impl GameAction {
 
     /// One run of the editor's action. Its gestures go on with the same one.
     pub(crate) fn whole(action: &SewActionRef) -> Self {
-        Self::new_with(ActionKind::EditorWhole, |fields| fields.mAction = Some(action.clone()))
+        Self::new_with(ActionKind::EditorWhole, |fields| fields.action = Some(action.clone()))
     }
 
     /// One run of the editor's paint. The stroke goes on with the same one.
     pub(crate) fn paint(paint: &PaintRef) -> Self {
-        Self::new_with(ActionKind::EditorPaint, |fields| fields.mPaint = Some(paint.clone()))
+        Self::new_with(ActionKind::EditorPaint, |fields| fields.paint = Some(paint.clone()))
     }
 
     /// The end of an action, whether it ran or not: what it took from the simulation goes back.

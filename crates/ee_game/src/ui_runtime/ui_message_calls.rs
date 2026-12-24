@@ -140,7 +140,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         #[cfg(test)]
         let _ = (mode, world);
         if let Some(locked) = cursor_locked {
-            crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+            crate::hud::main_form_fields::with_fields(form, |r| r.is_cursor_locked = locked);
         }
     }
     fn show_backgrounds(&mut self, show: bool, world: &mut World) {
@@ -158,7 +158,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::hud::main_group_ffi::show_selected_commands(panel, world);
         #[cfg(test)]
         let _ = world;
-        crate::hud::main_form_fields::with_group(panel, |g| g.fields.mReset.set(true));
+        crate::hud::main_form_fields::with_group(panel, |g| g.fields.reset.set(true));
     }
     fn bind_dock(&mut self, dock: Option<i32>) {
         #[cfg(not(test))]
@@ -200,7 +200,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         self.0.c.uim_show_epoch_name(world);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         self.update_hud(HudUpdate::IconBar, world);
@@ -247,12 +247,12 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn quit(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
-            ui.mIsQuitting.store(true, Ordering::Release);
+            ui.is_quitting.store(true, Ordering::Release);
         }
     }
     fn queue_done(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
-            ui.mMessageQueueDone.set();
+            ui.message_queue_done.set();
         }
     }
 

@@ -171,13 +171,13 @@ impl MapGame for RmapWorld<'_> {
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture)?;
         Some(EeRmapGameTerrainInfo {
-            unit_count: db_media::with_terrain(p, |t| t.members.mUnitClasses.len() as u32),
+            unit_count: db_media::with_terrain(p, |t| t.members.unit_classes.len() as u32),
             ambient_chance: db_media::terrain_ambient_chance(texture),
         })
     }
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
         db_media::with_terrain(db_media::terrain_get(texture).expect("a loaded terrain"), |t| {
-            t.members.mUnitClasses[index as usize]
+            t.members.unit_classes[index as usize]
         })
     }
     fn max_starting_citizens(&self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> i32 {
@@ -209,7 +209,7 @@ impl RmapWorld<'_> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
                 let p = db_media::terrain_get(i as i32)?;
-                let name = db_media::with_terrain(p, |t| t.members.mName.to_vec());
+                let name = db_media::with_terrain(p, |t| t.members.name.to_vec());
                 Some((script_name(&name)?, i as i32))
             })
             .collect()

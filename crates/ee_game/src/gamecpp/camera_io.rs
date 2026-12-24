@@ -616,7 +616,7 @@ impl CameraHost for CameraIoHost<'_> {
     fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
         switches(
             self.targets.free(),
-            super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
+            super::records::with_settings(|s| s.b5c6), // gFarRearClipping
             sim_world.world_record.mInCinematic,
             super::orthographic(),
             self.map.is_some(),

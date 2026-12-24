@@ -145,7 +145,7 @@ fn create(dir: &str, name: &str) -> Result<(String, std::fs::File), String> {
 
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
-    let on = gobj::with_settings(|s| s.mGameLog != 0);
+    let on = gobj::with_settings(|s| s.game_log != 0);
     if !on || ee_base::plat_core::sim::SIM_MODE.get() {
         return None;
     }

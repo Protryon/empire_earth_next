@@ -309,8 +309,8 @@ pub fn area_rectangle(start_x: i32, start_y: i32, end_x: i32, end_y: i32) -> (i3
 
 /// Configure the save once, before the editor or the action queue can reference it.
 pub(crate) fn prepare_quick_save(fields: &mut crate::commands::game_actions::EeScreensGaFields) {
-    fields.mIsLoad = false;
-    fields.mWriteToFile = true;
+    fields.is_load = false;
+    fields.write_to_file = true;
 }
 
 // ---- group 2: the selection's actions (the click, the lasso, the rotation, the deletion)
@@ -789,13 +789,13 @@ mod tests {
         let mut fields = crate::commands::game_actions::EeScreensGaFields::zeroed(
             crate::commands::game_actions::ActionKind::EditorQuick,
         );
-        fields.mIsLoad = true;
-        fields.mWriteToFile = false;
-        fields.mX = 23;
+        fields.is_load = true;
+        fields.write_to_file = false;
+        fields.x = 23;
         prepare_quick_save(&mut fields);
-        assert!(!fields.mIsLoad);
-        assert!(fields.mWriteToFile);
-        assert_eq!((fields.mKind, fields.mX), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
+        assert!(!fields.is_load);
+        assert!(fields.write_to_file);
+        assert_eq!((fields.kind, fields.x), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
     }
 
     // ---- group 2

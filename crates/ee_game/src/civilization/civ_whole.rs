@@ -143,7 +143,7 @@ pub trait CivGame: CivCatalog {
     fn civilization_locked(&mut self, sim_world: &ee_sim::World) -> bool;
     fn set_civilization_chosen(&mut self, sim_world: &mut ee_sim::World);
     fn set_civilization_locked(&mut self, sim_world: &mut ee_sim::World);
-    /// `gWorld.mGameOptions.CanBuyCivilization()`.
+    /// `gWorld.game_options.CanBuyCivilization()`.
     fn can_buy_civilization(&mut self, sim_world: &ee_sim::World) -> bool;
     /// `GetCampaignMapName`.
     fn campaign_name(&mut self, sim_world: &ee_sim::World) -> Option<Vec<u8>>;

@@ -12,8 +12,6 @@
 //!
 //! `Update` runs in the simulation tick (`EEPhysics`): RUST_PLAN 2.1 applies (the C++'s `f32` operations in its order).
 
-#![allow(non_snake_case)]
-
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};

@@ -539,7 +539,7 @@ impl ViewHost for CommandContext<'_> {
             || ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended())
     }
     fn scroll_speed(&mut self) -> f32 {
-        global_objects::with_settings(|settings| settings.mSideScrollSpeed)
+        global_objects::with_settings(|settings| settings.side_scroll_speed)
     }
     fn scroll_edges(&mut self, action: &EeScreensGaFields) -> GeRectangle {
         action.data.edges
@@ -610,7 +610,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
         delete_session();
     }
     fn start_migrated_server(&mut self, state: ClientState) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
         let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
@@ -676,7 +676,7 @@ impl SessionHost for CommandContext<'_> {
         }
     }
     fn start_server(&mut self) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
         let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
@@ -977,8 +977,8 @@ pub(crate) enum Preparation {
 
 impl Preparation {
     pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
-        let new_map = || r.mAction.as_ref().is_some_and(SewActionRef::makes_a_map);
-        match r.mKind {
+        let new_map = || r.action.as_ref().is_some_and(SewActionRef::makes_a_map);
+        match r.kind {
             ActionKind::Migration => Some(Self::OwedTicks),
             ActionKind::EditorWhole if new_map() => Some(Self::PauseGraphics),
             _ => QuickLoad::of(r).map(Self::QuickLoad),
@@ -1112,9 +1112,9 @@ pub(crate) fn post_upgrade(
 ) {
     let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
         r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-        r.mImprovement = improvement;
-        r.mRaise = raise;
-        r.mIsInGame = in_game;
+        r.improvement = improvement;
+        r.raise = raise;
+        r.is_in_game = in_game;
     });
     dispatch(Some(owner), crate::sim_world::WorldScope::outputs(sim_world), |h| {
         Ga::new(&mut upgrade, h).upgrade_begin(unit, sim_world)
