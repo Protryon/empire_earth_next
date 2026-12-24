@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Comparing all exposed repair rules](CLASSIC_REPAIR_TIMING.md)
+at the same cutoff shows the well-fed check ahead of
+skipping every uncovered job by 2,297 on average but
+zero on the median map. At zero surplus food value
+the average difference falls to 404.
+
 [Reducing the value of surplus food](CLASSIC_FOOD_SURPLUS.md)
 for both deliveries and lost units flips four of 20 averages.
 Only the guard pursuit limit goes from negative to positive.

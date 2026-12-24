@@ -71,6 +71,7 @@ to its own [result tables](results/).
 * [Reprice citizen losses on both sides of 400 matched comparisons](CLASSIC_CITIZEN_VALUES.md).
 * [Test cheaper surplus food on deliveries and all unit losses across 528 pairs](CLASSIC_FOOD_SURPLUS.md).
 * [Test the same exposed repair with and without an established food supply](CLASSIC_FOOD_REPAIRS.md).
+* [Compare those repairs with skipping the job in every food state](CLASSIC_REPAIR_TIMING.md).
 * [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
