@@ -1,0 +1,66 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1158,6 +1158,55 @@
+     end
+ end
+
++-- The current gun is taking fire from the flank. Pull a handful of
++-- nearby escorts off buildings without leading them into a tower.
++local function cover_gun(g, recs, view)
++    if g.sea or (g.task ~= "attack" and g.task ~= "raid" and g.task ~= "push") then return end
++    local gun, target
++    local now, line = view.time, g.cover_gun
++    if not view.guard_hits and not line then return end
++    for _, u in ipairs(recs) do
++        if siege_types[u.type] and not M.committed[u.id] then
++            local source = view.guard_hits and view.guard_hits[u.id]
++            if not source and line and line.gun == u.id and now < line.expires then source = line.target end
++            local a = source and ai.unit(source)
++            if a and a.armed and a.category == "soldier" and (g.target == 0 or g.target == a.player)
++                    and near(u.x, u.y, a.x, a.y, 9) then
++                gun, target = u, a
++                break
++            end
++        end
++    end
++    if not target then g.cover_gun = nil; return end
++    if not line or gun.id ~= line.gun or target.id ~= line.target then
++        line = {gun=gun.id, target=target.id, expires=now+8000}
++        g.cover_gun = line
++        print(string.format("classic_lua fort.rescue group=%d gun=%d target=%d at=%d,%d near=%d,%d", g.id,
++            gun.id, target.id, gun.x, gun.y, target.x, target.y))
++    end
++    if view.guard_hits and view.guard_hits[gun.id] == target.id then line.expires = now + 8000 end
++    if defended(defences_near(target.x, target.y, 24, 1), target.x, target.y) then return end
++    local troops, orders = {}, {}
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and not siege_types[u.type] and near(u.x, u.y, gun.x, gun.y, 9)
++                and ai.can_hurt(u.type, target.type) then troops[#troops+1] = u end
++    end
++    table.sort(troops, function(a,b)
++        local d = d2(a.x,a.y,target.x,target.y)
++        local e = d2(b.x,b.y,target.x,target.y)
++        if d ~= e then return d < e end
++        return a.id < b.id
++    end)
++    for i=1,math.min(4,#troops) do
++        local u = troops[i]
++        if u.action == "attack" and u.target == target.id then M.committed[u.id] = true
++        else orders[#orders+1] = u.id end
++    end
++    if #orders > 0 and ai.attack(orders, target.id) == "ok" then
++        for _, id in ipairs(orders) do M.committed[id] = true end
++    end
++end
++
+ local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+@@ -1228,6 +1277,7 @@
+         and cx == g.x and cy == g.y and g.radius > radius then
+         radius = g.radius
+     end
++    if full_post then cover_gun(g, recs, view) end
+     local cands = candidates(g, cx, cy, radius)
+     if view.time < (g.through_t or 0) then
+         for i = #cands, 1, -1 do

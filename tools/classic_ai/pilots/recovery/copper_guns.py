@@ -203,7 +203,7 @@ def focus(root, seeds, arm):
             key = dict(seed=seed, seat=g.seat, policy=g.arm, offset=0)
             for row in follow(lines, g.seat, clock):
                 yield "guns", key | row
-            inspect = batteries if fort.FOLLOW[arm][1] == fort.BATTERY else targets
+            inspect = batteries if fort.FOLLOW[arm][1] in (fort.BATTERY, fort.ESCORT) else targets
             for row in inspect(lines, g.seat, clock):
                 yield "targets", key | row
 
@@ -263,7 +263,7 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("seeds", nargs="+", type=int)
     parser.add_argument("--arm", choices=(*VIEWS, *(name for name, (_, tag) in fort.FOLLOW.items()
-                                                   if tag in (fort.FIRE, fort.BATTERY))), required=True)
+                                                   if tag in (fort.FIRE, fort.BATTERY, fort.ESCORT))), required=True)
     parser.add_argument("--offsets", type=int, nargs="+", default=[0])
     parser.add_argument("--spacing", action="store_true", help="verify the lineview observer against fundgun")
     args = parser.parse_args()

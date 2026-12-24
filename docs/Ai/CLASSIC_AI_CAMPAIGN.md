@@ -37,6 +37,9 @@ buys a gun and what the gun hits.
 The [escort drills and saved assault](CLASSIC_ESCORT.md) separate
 reaching firing range, pulling infantry out of danger, destroying
 a tower and getting through the wall.
+The [follow-up attacks](CLASSIC_SIEGE_ORDERS.md) track each party
+and separate the decision to buy a Catapult from where to fire it.
+One spare weapon was counted repeatedly in a 32-slot attack order.
 
 ## One request while saving for the next age
 
