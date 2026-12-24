@@ -491,3 +491,19 @@ along with one in sight. The copy now takes the unit's angles when it is made (`
 carry them from version 0.303 on. In an older save it stands in the rest position until the building is seen again. The
 angles are the simulation's own, the same on every machine. The checksums compare which units a tile remembers, not how
 they look.
+
+### The mods' textures, the fill, the values and the order
+
+The second and third group, against the first, paced, on the same base:
+
+- `effects`: 42 of 42 pictures are the same. `core`: 26 of 27; `stone-volcano-later` differs by 1 level in 351 pixels,
+  where runs of one program differ too (above). `buildings` 6 of 6, `remembered` 4 of 4.
+- `remembered` with a mod that changes a player's textures: three pictures differ on purpose. A remembered building keeps
+  the mod's texture now.
+- An order from far to near for what is seen through is ready on the branch `rust-dx1-seen-through`. It changes a picture
+  on purpose and waits for the owner's decision.
+- The scaffolding of a remembered building shows in no picture; it rests on its unit test.
+
+The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
+without ground under every rally flag"): both sides had the fault, and a comparison shows only what changed. The rows that
+show it best, the rally flags (210, 212-214, 245) and the priest tower's swirl (247), are not in the set yet.
