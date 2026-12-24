@@ -415,8 +415,13 @@ pub struct ModelDraws {
 impl ModelDraws {
     /// The index of `state` in the list (added when it differs from the last one).
     pub fn state(&mut self, state: ModelState) -> u32 {
-        if self.states.last() != Some(&state) {
-            self.states.push(state);
+        self.state_of(&state)
+    }
+
+    /// [`Self::state`] of a state that is copied only when it is added.
+    pub fn state_of(&mut self, state: &ModelState) -> u32 {
+        if self.states.last() != Some(state) {
+            self.states.push(state.clone());
         }
         (self.states.len() - 1) as u32
     }

@@ -707,7 +707,7 @@ impl ModelStore {
         draw: &ModelDrawState,
         view: &ModelView,
         detail: f32,
-        state: ModelState,
+        state: &ModelState,
         meshes: &MeshTable,
         textures: &AnimatedTextures,
         dest: &mut ModelDraws,
@@ -716,7 +716,7 @@ impl ModelStore {
         let before = dest.pieces.len();
         let mut state_slot: Option<u32> = None;
         let mut path = Vec::new();
-        let walk = Walk { draw, view, detail, state: &state, meshes, textures };
+        let walk = Walk { draw, view, detail, state, meshes, textures };
         walk_node(&loaded.root, &walk, &mut path, None, &mut state_slot, dest);
         Some(dest.pieces.len() - before)
     }
@@ -834,7 +834,7 @@ fn walk_node(
                     let mat_opacity = ov.and_then(|o| o.opacity).unwrap_or(mat.opacity);
                     let specular = ov.and_then(|o| o.specular).unwrap_or(mat.specular);
                     let specular_power = ov.and_then(|o| o.specular_power).unwrap_or(mat.specular_power);
-                    let state_idx = *state_slot.get_or_insert_with(|| dest.state(state.clone()));
+                    let state_idx = *state_slot.get_or_insert_with(|| dest.state_of(state));
                     dest.pieces.push(ModelPiece {
                         mesh: node.mesh,
                         indices: first..end,

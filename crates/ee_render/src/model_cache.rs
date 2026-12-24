@@ -551,10 +551,18 @@ impl ModelCache {
         HeldDraws { table: self.nodes(), draws: self.draws() }
     }
 
-    /// The root's renderer entries; None for a stale handle.
-    pub fn render_entries(&self, h: ModelHandle) -> Option<RenderEntries> {
-        self.nodes().get(h)?;
-        self.draws().get(&h).map(|n| n.render)
+    /// The root's renderer entries, and whether it was stored from a file (its static one can be registered at a
+    /// static draw); None for a stale handle.
+    pub fn render_entries(&self, h: ModelHandle) -> Option<(RenderEntries, bool)> {
+        self.with_root(h, |_, entries, loaded| (entries, loaded))
+    }
+
+    /// `f` on the root's draw state, its renderer entries and whether it was stored from a file; None for a stale
+    /// handle. `f` runs in the draw states' lock.
+    pub fn with_root<R>(&self, h: ModelHandle, f: impl FnOnce(&ModelDrawState, RenderEntries, bool) -> R) -> Option<R> {
+        let table = self.nodes();
+        table.get(h)?;
+        self.draws().get(&h).map(|n| f(&n.draw, n.render, n.loaded))
     }
 
     /// The root's renderer entries set.
@@ -567,19 +575,15 @@ impl ModelCache {
         }
     }
 
-    /// What a draw of the root `h` needs from the cache: its draw state and renderer entries, and with `nodes`, every
-    /// node of its hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key
-    /// (cached on the node for the path and vertex edit it was hashed with). None for a stale handle.
-    pub fn draw_view(&self, h: ModelHandle, nodes: bool) -> Option<DrawView> {
+    /// What a draw that makes the root's renderer entry needs from the cache: its draw state and every node of its
+    /// hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key (cached on the node
+    /// for the path and vertex edit it was hashed with). None for a stale handle.
+    pub fn draw_view(&self, h: ModelHandle) -> Option<DrawView> {
         let table = self.nodes();
         table.get(h)?;
         let mut draws = self.draws();
         let root = draws.get(&h)?;
-        let (draw, render, loaded) = (root.draw.clone(), root.render, root.loaded);
-        let mut view = DrawView { draw, render, loaded, nodes: Vec::new() };
-        if !nodes {
-            return Some(view);
-        }
+        let mut view = DrawView { draw: root.draw.clone(), nodes: Vec::new() };
         let mut queue = vec![(h, None, Vec::new())];
         let mut at = 0;
         while at < queue.len() {
@@ -616,9 +620,6 @@ impl ModelCache {
 /// What a draw of a root needs ([`ModelCache::draw_view`]).
 pub struct DrawView {
     pub draw: ModelDrawState,
-    pub render: RenderEntries,
-    /// A root stored from a file: its static renderer entry can be registered at a static draw.
-    pub loaded: bool,
     pub nodes: Vec<DrawNode>,
 }
 

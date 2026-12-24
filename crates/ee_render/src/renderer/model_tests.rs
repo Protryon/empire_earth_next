@@ -1291,7 +1291,7 @@ fn model_store_multi_node_hierarchy_walk_composes_transforms_and_culls_without_g
             &ModelDrawState::default(),
             &view,
             1.0,
-            ModelState::default(),
+            &ModelState::default(),
             &meshes,
             &AnimatedTextures::default(),
             &mut dest,
@@ -1365,7 +1365,7 @@ fn model_store_lod_selection_and_orthographic_culling() {
         &draw_near,
         &view,
         100.0,
-        ModelState::default(),
+        &ModelState::default(),
         &meshes,
         &AnimatedTextures::default(),
         &mut draws,
@@ -1384,7 +1384,7 @@ fn model_store_lod_selection_and_orthographic_culling() {
         &draw_far,
         &view,
         1000.0,
-        ModelState::default(),
+        &ModelState::default(),
         &meshes,
         &AnimatedTextures::default(),
         &mut far_draws,
@@ -1401,7 +1401,7 @@ fn model_store_lod_selection_and_orthographic_culling() {
         &draw_near,
         &ortho_view,
         1.0,
-        ModelState::default(),
+        &ModelState::default(),
         &meshes,
         &AnimatedTextures::default(),
         &mut ortho_in,
@@ -1418,7 +1418,7 @@ fn model_store_lod_selection_and_orthographic_culling() {
         &draw_out,
         &ortho_view,
         1.0,
-        ModelState::default(),
+        &ModelState::default(),
         &meshes,
         &AnimatedTextures::default(),
         &mut ortho_out,
@@ -1489,7 +1489,7 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
     let view = ModelView::default();
     let mut draws = ModelDraws::default();
     let draw = ModelDrawState { opacity: 0.5, ..ModelDrawState::default() };
-    store.record_model(id, &draw, &view, 1.0, ModelState::default(), &meshes, &animated, &mut draws);
+    store.record_model(id, &draw, &view, 1.0, &ModelState::default(), &meshes, &animated, &mut draws);
     let p = &draws.pieces[0];
     assert_eq!(p.texture, Some(tex_default));
     assert_eq!(p.diffuse, [0.8, 0.6, 0.4, 0.25], "material opacity * model opacity");
@@ -1512,7 +1512,7 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
         }],
         ..ModelDrawState::default()
     };
-    store.record_model(id, &ov_draw, &view, 1.0, ModelState::default(), &meshes, &animated, &mut ov_draws);
+    store.record_model(id, &ov_draw, &view, 1.0, &ModelState::default(), &meshes, &animated, &mut ov_draws);
     let q = &ov_draws.pieces[0];
     assert_eq!(q.texture, Some(tex_override));
     assert_eq!(q.mip_map_bias, 0.0, "the override texture's own stage");
@@ -1852,7 +1852,7 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
             &draw,
             &view,
             1.0,
-            ModelState::default(),
+            &ModelState::default(),
             &meshes,
             &AnimatedTextures::default(),
             &mut draws
@@ -1944,7 +1944,7 @@ fn draw_state_setters_keep_the_originals_semantics_through_the_walk() {
     let walk = |d: &ModelDrawState| {
         let mut draws = ModelDraws::default();
         store
-            .record_model(id, d, &view, 1.0, ModelState::default(), &meshes, &AnimatedTextures::default(), &mut draws)
+            .record_model(id, d, &view, 1.0, &ModelState::default(), &meshes, &AnimatedTextures::default(), &mut draws)
             .unwrap();
         draws.pieces
     };

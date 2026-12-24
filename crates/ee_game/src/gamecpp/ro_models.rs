@@ -406,36 +406,30 @@ mod live {
         // The draw's per-frame state (transforms, scale, opacity, frames, material textures and colours, the
         // sub-models' sparse overrides, the vertex edits) is the root's draw state, set by the raster table's setters
         // (R4.5b steps 1, 2 and 6): nothing of it is read from the meshes here.
-        let Some(entries) = r.media().models.render_entries(handle) else { return true };
+        //
+        // A model that has its static entry is drawn with the state where it is, not a copy (each unit's draw).
+        if target != RecordTarget::Effects && r.record_static_for(target, handle, &view, detail, &state) {
+            return true;
+        }
+        let Some((entries, loaded)) = r.media().models.render_entries(handle) else { return true };
         let static_id = entries.static_id.filter(|&id| r.model_store().is_static(id));
-        let Some(first) = r.media().models.draw_view(handle, false) else { return true };
-        let plan =
-            super::plan_model_slot(target, entries.static_id, static_id.is_some(), first.loaded, entries.dynamic_id);
+        let plan = super::plan_model_slot(target, entries.static_id, static_id.is_some(), loaded, entries.dynamic_id);
         // Static models registered in `ModelStore` draw their preloaded meshes; the rest (and every effect draw, whose
         // vertex edits change its frame 0) build their `LoadedModel` from the cache's meshes, reusing it while the
         // nodes' `MeshKey`s are unchanged.
-        let (model_id, draw) = match plan {
-            super::ModelSlotPlan::UseStatic(id) => (Some(id), first.draw),
-            super::ModelSlotPlan::RegisterStatic | super::ModelSlotPlan::SyncDynamic(_) => {
-                let Some(full) = r.media().models.draw_view(handle, true) else { return true };
-                let keys = full.keys();
-                let resolved = match plan {
-                    super::ModelSlotPlan::RegisterStatic => {
-                        r.register_static_loaded(|meshes| full.loaded_model(meshes))
-                    }
-                    super::ModelSlotPlan::SyncDynamic(existing) => {
-                        r.sync_dynamic_model(existing, &keys, |meshes| full.loaded_model(meshes))
-                    }
-                    super::ModelSlotPlan::UseStatic(_) => unreachable!(),
-                };
-                r.media().models.set_render_entries(handle, super::apply_model_slot(entries, plan, resolved));
-                (resolved, full.draw)
+        let Some(full) = r.media().models.draw_view(handle) else { return true };
+        let resolved = match plan {
+            super::ModelSlotPlan::UseStatic(id) => Some(id),
+            super::ModelSlotPlan::RegisterStatic => r.register_static_loaded(|meshes| full.loaded_model(meshes)),
+            super::ModelSlotPlan::SyncDynamic(existing) => {
+                r.sync_dynamic_model(existing, &full.keys(), |meshes| full.loaded_model(meshes))
             }
         };
-        let Some(model_id) = model_id else {
+        r.media().models.set_render_entries(handle, super::apply_model_slot(entries, plan, resolved));
+        let Some(model_id) = resolved else {
             return true;
         };
-        r.record_model_for(target, model_id, &draw, &view, detail, state);
+        r.record_model_for(target, model_id, &full.draw, &view, detail, state);
         true
     }
 

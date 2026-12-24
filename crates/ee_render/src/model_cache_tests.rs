@@ -222,8 +222,8 @@ fn a_lazy_static_registration_equals_the_eager_one() {
     let eager_id = eager.register_cem_model(&model, &[]).expect("eager");
     let cache = ModelCache::new();
     let root = cache.store(&ModelKey::unshared(b"tank"), &model).expect("stored");
-    let view = cache.draw_view(root, true).expect("live");
-    assert!(view.loaded);
+    let view = cache.draw_view(root).expect("live");
+    assert_eq!(cache.render_entries(root).map(|(_, loaded)| loaded), Some(true));
     let mut lazy = Renderer::new();
     let lazy_id = lazy.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("lazy");
 
@@ -272,10 +272,12 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     turned.m[0][3] = 4.0;
     cache.with_root_draw(grandchild, |d, path| d.set_pre(path, turned.m));
     cache.with_root_draw(root, |d, path| d.set_opacity(path, 0.5));
-    let view = cache.draw_view(root, false).unwrap();
+    let view = cache.draw_view(root).unwrap();
     assert_eq!(view.draw.node(&[0, 0]).and_then(|o| o.pre_transform), Some(turned.m));
     assert_eq!(view.draw.opacity, 0.5);
-    assert!(view.nodes.is_empty());
+    let paths: Vec<_> = view.nodes.iter().map(|n| n.path.clone()).collect();
+    assert_eq!(paths, [vec![], vec![0], vec![0, 0]]);
+    assert_eq!(cache.with_root(root, |draw, _, _| *draw == view.draw), Some(true));
     assert_eq!(cache.remove(root), Ok(()));
 }
 
@@ -300,7 +302,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     assert!(cache.info(root).is_none());
     assert!(cache.render_entries(root).is_none());
     assert!(cache.with_root_draw(child, |_, _| ()).is_none());
-    assert!(cache.draw_view(root, true).is_none());
+    assert!(cache.draw_view(root).is_none());
     assert!(cache.draws.lock().is_empty() && meshes.iter().all(|mesh| mesh.upgrade().is_none()));
     // a load of the name again makes a new model; the stale handle stays stale
     let again = cache.store(&ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
@@ -441,9 +443,9 @@ fn a_released_roots_renderer_entries_go_at_the_next_frame() {
     use crate::renderer::Renderer;
     let cache = ModelCache::new();
     let root = cache.store(&ModelKey::unshared(b"tank"), &tank()).expect("stored");
-    assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
+    assert_eq!(cache.render_entries(root).map(|(e, _)| e.static_id), Some(None), "no renderer entry at the load");
     let mut renderer = Renderer::new();
-    let view = cache.draw_view(root, true).expect("live");
+    let view = cache.draw_view(root).expect("live");
     let id = renderer.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("registered at a draw");
     cache.set_render_entries(root, RenderEntries { static_id: Some(id), dynamic_id: None });
     assert_eq!(cache.remove(root), Ok(()));
