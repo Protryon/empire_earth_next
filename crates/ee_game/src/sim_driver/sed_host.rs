@@ -4,6 +4,7 @@
 use crate::commands::game_actions::ActionKind;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::lle::nemsg::NetMessage;
 use ee_base::fs::FileHandle;
 use std::ffi::CString;
 
@@ -783,13 +784,13 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 // ------------------------------------------------------------------------------------------------ the actions
 
 /// Post a click of the editor or its trigger tab that has selected what `message` says.
-pub(crate) fn post_click(kind: ActionKind, message: usize) {
-    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = std::num::NonZeroUsize::new(message)));
+pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
+    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = Some(message)));
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
 #[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
-pub fn record(kind: i64, id: Option<u32>) -> usize {
+pub fn record(kind: i64, id: Option<u32>) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
         Some(id) => new_record(kind as u8, &[V::integer(id as u32 as i64)]),

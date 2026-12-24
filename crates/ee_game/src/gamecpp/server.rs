@@ -4,6 +4,8 @@
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::input::mouse_modes::MouseMode;
+use crate::lle::nemsg::{self, NetMessage};
+use crate::lle::netrecord;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
 
@@ -13,7 +15,7 @@ use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
 use super::wstr::{self, WStr};
-use super::{net, session_objs, P};
+use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -96,8 +98,9 @@ impl Drop for SessionGuard {
 }
 
 impl SessHost for session_objs::Frame {
-    fn record_bytes(&self, message: u64) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
-        super::mrecord::fixed_fields(message as P)
+    type Msg = NetMessage;
+    fn record_bytes(&self, message: &NetMessage) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
+        super::mrecord::fixed_fields(message)
     }
 
     fn server<R>(&mut self, edit: impl FnOnce(&mut ee_sim::records::EeServerFields) -> R) -> R {
@@ -247,13 +250,13 @@ impl SessHost for session_objs::Frame {
         let _world = super::WorldReadGuard::acquire();
         sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
     }
-    fn record_name(&self, message: u64) -> Vec<u8> {
-        super::mrecord::string(message as P).to_vec()
+    fn record_name(&self, message: &NetMessage) -> Vec<u8> {
+        super::mrecord::string(message).to_vec()
     }
     fn send_player(&mut self, player: &LobbyPlayer, slot: u8, from_server: bool) {
-        let info = super::mrecord::new_full_player(&player.fields, &player.name);
+        let mut info = super::mrecord::new_full_player(&player.fields, &player.name);
         if from_server {
-            crate::lle::nemsg::set_originating_slot(info as usize, session_objs::SLOT_SERVER);
+            nemsg::set_originating_slot(&mut info, session_objs::SLOT_SERVER);
         }
         n(self).local_input(info, slot).ok();
     }
@@ -280,9 +283,9 @@ impl SessHost for session_objs::Frame {
             .local_input(super::mrecord::new_full_options(&self.owner().expect("live session owner").shared()), slot)
             .ok();
     }
-    fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64 {
+    fn new_record(&mut self, message_type: u8, values: &[i64]) -> NetMessage {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
-        super::mrecord::new_record(message_type, &fields) as u64
+        super::mrecord::new_record(message_type, &fields)
     }
     fn ping_stat(&mut self, slot: u8, quality: f32) {
         session_objs::send_ping_stat(self.comms, i64::from(slot), quality, self.owner().expect("live session owner"));
@@ -298,89 +301,75 @@ impl SessHost for session_objs::Frame {
         let message = sd::new_slot_info(self.comms, player, send_to, &address);
         net::global().local_input(message, SS_SLOT_NONE as u8).ok();
     }
-    fn physics_tick(&mut self, values: [u32; 5]) -> u64 {
-        crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values) as u64
+    fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
+        nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response =
-            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
+        let response = nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
         n(self).local_input(response, 0xff).ok();
     }
 
-    fn message_type(&mut self, m: u64) -> u8 {
-        crate::lle::nemsg::message_type(m as P)
+    fn message_type(&mut self, m: &NetMessage) -> u8 {
+        nemsg::message_type(m)
     }
-    fn origin(&mut self, m: u64) -> u8 {
-        crate::lle::nemsg::originating_slot(m as P)
+    fn origin(&mut self, m: &NetMessage) -> u8 {
+        nemsg::originating_slot(m)
     }
-    fn destination(&mut self, m: u64) -> u8 {
-        crate::lle::nemsg::for_specific_slot(m as P)
+    fn destination(&mut self, m: &NetMessage) -> u8 {
+        nemsg::for_specific_slot(m)
     }
-    fn value(&mut self, m: u64, index: u32) -> usize {
-        crate::lle::netrecord::value(m as usize, index)
+    fn value(&mut self, m: &NetMessage, index: u32) -> usize {
+        netrecord::value(m, index)
     }
-    fn input_count(&mut self, m: u64) -> usize {
-        crate::lle::netrecord::input_count(m as usize)
+    fn input_count(&mut self, m: &NetMessage) -> usize {
+        netrecord::input_count(m)
     }
-    fn input(&mut self, m: u64, index: usize) -> u64 {
-        crate::lle::netrecord::player_input(m as usize, index as u32).map_or(0, |input| input as u64)
+    fn input(&mut self, m: &NetMessage, index: usize) -> NetMessage {
+        netrecord::input_at(m, index).clone()
     }
-    fn retain(&mut self, m: u64) {
-        crate::lle::nemsg::reference(m as usize);
-    }
-    fn release(&mut self, m: u64) {
-        crate::lle::nemsg::release(m as P);
-    }
-    fn refuse(&mut self, m: u64) {
-        use crate::lle::nemsg;
+    fn refuse(&mut self, m: &NetMessage) {
         if let Some(owner) = self.owner() {
-            owner.shared().log.refused(nemsg::originating_slot(m as P), nemsg::message_type(m as P));
+            owner.shared().log.refused(nemsg::originating_slot(m), nemsg::message_type(m));
         }
-        nemsg::release(m as P);
     }
-    fn execute(&mut self, m: u64, sim_world: &mut ee_sim::World) {
+    fn execute(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         if let Some(shared) = self.message_world(&owner.shared()) {
-            crate::lle::nemsg::execute(owner, m as P, &shared, sim_world);
+            nemsg::execute(owner, m, &shared, sim_world);
         }
     }
-    fn queue(&mut self, m: u64) {
-        crate::rts::physics::server_queue_push(
-            self.owner().expect("live session owner").physics().worker(),
-            m as usize,
-        );
+    fn queue(&mut self, m: NetMessage) {
+        crate::rts::physics::server_queue_push(self.owner().expect("live session owner").physics().worker(), m);
     }
-    fn log_response(&mut self, m: u64) {
+    fn log_response(&mut self, m: &NetMessage) {
         if let Some(s) = n(self).server {
-            s.log_response(m as usize).ok();
+            s.log_response(m).ok();
         }
     }
-    fn broadcast(&mut self, m: u64) {
-        crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
+    fn broadcast(&mut self, m: &mut NetMessage) {
+        nemsg::set_originating_slot(m, session_objs::SLOT_SERVER);
         if let Some(s) = n(self).server {
-            s.broadcast_message(m as usize).ok();
+            s.broadcast_message(m).ok();
         }
     }
-    fn send_all(&mut self, m: u64) {
-        crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
+    fn send_all(&mut self, mut m: NetMessage) {
+        nemsg::set_originating_slot(&mut m, session_objs::SLOT_SERVER);
         if let Some(s) = n(self).server {
-            super::net::lag_status(s, m as usize);
-        } else {
-            crate::lle::nemsg::release(m as P);
+            super::net::lag_status(s, m);
         }
     }
-    fn set_fast_id(&mut self, m: u64, id: u8) {
-        super::mrecord::set_fast_id(m as P, id);
+    fn set_fast_id(&mut self, m: &mut NetMessage, id: u8) {
+        super::mrecord::set_fast_id(m, id);
     }
-    fn is_game(&mut self, m: u64) -> bool {
-        m != 0 && crate::lle::nemsg::is_game(m as usize)
+    fn is_game(&mut self, m: &NetMessage) -> bool {
+        nemsg::is_game(m)
     }
-    fn local_input(&mut self, m: u64, slot: u8) {
-        n(self).local_input(m as P, slot).ok();
+    fn local_input(&mut self, m: NetMessage, slot: u8) {
+        n(self).local_input(m, slot).ok();
     }
-    fn take_request(&mut self, m: u64) {
-        session_objs::take_connection_request(self.comms, m as P);
+    fn take_request(&mut self, m: &NetMessage) {
+        session_objs::take_connection_request(self.comms, m);
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
@@ -410,12 +399,12 @@ impl SessHost for session_objs::Frame {
         let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(player, |p| p.fields.mBehindFirewall = behind, sim_world);
     }
-    fn set_player_name(&mut self, player: PlayerHandle, m: u64, sim_world: &mut ee_sim::World) {
+    fn set_player_name(&mut self, player: PlayerHandle, m: &NetMessage, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
         // with the world after a network game)
-        let bytes = super::mrecord::string(m as P);
-        super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
+        let bytes = super::mrecord::string(m);
+        super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(bytes), sim_world);
     }
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
@@ -435,14 +424,14 @@ impl SessHost for session_objs::Frame {
             super::world::mark_options_out(index, sim_world);
         }
     }
-    fn execute_selection(&mut self, m: u64, sim_world: &mut ee_sim::World) {
+    fn execute_selection(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         let Some(shared) = self.message_world(&owner.shared()) else { return };
         let local = crate::gamecpp::map::local(sim_world);
         ee_sim::units::player_body::LocalSelection::server(local).execute(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            |sim_world| crate::lle::nemsg::execute(owner, m as usize, &shared, sim_world),
+            |sim_world| nemsg::execute(owner, m, &shared, sim_world),
             sim_world,
         );
     }
@@ -534,10 +523,10 @@ impl SessHost for session_objs::Frame {
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::sleep(ms);
     }
-    fn prepare_start(&mut self, m: u64, sim_world: &mut ee_sim::World) {
+    fn prepare_start(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
         // the offset start time, the physics' draw
         // gWorld.mStartTime = the start message's first member
-        let start = crate::lle::netrecord::value(m as usize, 0) as u32;
+        let start = netrecord::value(m, 0) as u32;
         sim_world.world_record.mStartTime = start as i32;
         if let Some(owner) = self.owner() {
             self.start_draw(owner, sim_world);
@@ -624,7 +613,7 @@ impl SessHost for session_objs::Frame {
         line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
         sd::display_message(&line, false, false);
     }
-    fn leave(&mut self, text_id: i64, how: Leave, message: u64, _: &mut ee_sim::World) {
+    fn leave(&mut self, text_id: i64, how: Leave, message: &NetMessage, _: &mut ee_sim::World) {
         // back to the game list, the reason shown (with the host's version and ours) or the boot posted, then
         // disconnected
         let (text, format) = (WStr::new(), WStr::new());
@@ -635,7 +624,7 @@ impl SessHost for session_objs::Frame {
             wstr::resource(format.0, text_id);
             let versions = how == Leave::Versions;
             if versions {
-                let host = crate::lle::netrecord::string(message as P, 4);
+                let host = netrecord::string(message, 4);
                 let ours = &session_objs::build_identity(self.comms).version;
                 sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(ours)]);
             }

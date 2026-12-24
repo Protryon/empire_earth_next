@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 27 | 41 | 31 | 48 |
-| `gamecpp` | 12 | 3 | 7 | 4 |
-| The first seven directories below | 4 | 9 | 9 | 25 |
+| All of ee_game | 24 | 40 | 32 | 48 |
+| `gamecpp` | 11 | 3 | 7 | 4 |
+| The first seven directories below | 3 | 8 | 10 | 25 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way it called eight more of them locks.
@@ -69,7 +69,8 @@ unit test and no headless game fills a render unit, so all of them passed. It ne
 
 The barrier of the graphics queue was one event that stays set, and nobody reset it. Only the first barrier of a run
 waited; each later one returned at once, with the scene's messages still queued. Every waiter now posts a mark with a
-number of its own and waits until the graphics thread has reached it (`rts/graphics.rs` `QueueMarks`).
+number of its own and waits until the graphics thread has reached it. (Now a waiter's request holds its answer: see "The
+graphics thread's requests".)
 
 ### Holds up others, but ends
 
@@ -90,7 +91,6 @@ number of its own and waits until the graphics thread has reached it (`rts/graph
 | frame, then the World | the renderer. It only tries for both (`try_lock_frame`), so the UI may take them the other way round (every `FrameGuard` inside a command) |
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
-| gate, then `SENDER` | `rts/physics.rs` posts to the renderer. `SENDER` is held for the post only |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## What is left, and the way out of each
@@ -110,8 +110,8 @@ deadlock, only cost time.
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two |
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | done: see "An action is a value" |
 | `ACTIONS` | `commands/runtime.rs` | UI; all post | stays: a message queue. Later a field of the session |
-| `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | a message is a value, moved from queue to queue. The largest change left, in several slices |
-| `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | stays until the messages are values; then the network threads get their session as an argument |
+| (gone) `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | done: see "A message is a value" |
+| `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | next: the network threads get their session as an argument |
 | `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings and texts belong to UI with a published copy; the options to the World and the session |
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
@@ -119,7 +119,7 @@ deadlock, only cost time.
 | `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
-| `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
+| (gone) `SENDER` | `rts/graphics.rs` | all post to G | done: see "The graphics thread's requests" |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
 | (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
@@ -138,7 +138,7 @@ deadlock, only cost time.
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | an answer by the launch's channel |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | `OPEN` a field of the shell; `SHOWN` stays |
 | `ASKED` | `restart.rs` | UI, main | stays: one flag at the end of the program |
-| `REDRAW`, `GRID_MODE` | `rts` | main, UI, G | the first stays; the second a message to G |
+| `REDRAW`, (gone) `GRID_MODE` | `rts` | main, UI, G | the first stays; the second is a request to G, which has the mode with its frame |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line |
 | (gone) `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | done: `KEPT`, one thread local, with the editor's actions in it and not their numbers |
 | `LOCK_READY` | `sim_world.rs` | all | a field of the `WorldCell`, which is made with it |
@@ -164,7 +164,7 @@ deadlock, only cost time.
 
 1. The UI's own: the random numbers, the archives' numbers, `LOAD`, the hot keys, then the forms, the stack and the
    editors (9 locks and those inside each HUD).
-2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER`, `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
+2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER` (all three done), `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
 3. The actions as values, then the messages as values, then the sessions.
 4. The settings' records; after them the screens' thread locals.
 
@@ -200,60 +200,51 @@ lock, with a number, a count of its uses and a refusal for a second thread. Now 
 - A gesture of the scenario editor (a stroke, a unit being moved) goes on after a post. Its state is shared by the
   tool and the queued run (`PaintRef`, `SewActionRef`), as before.
 
-## Plan: a message is a value
+## A message is a value
 
-Not started. It waits for the change of `ee_net` that the lane base-globals has in work, and is built on it.
+A message was a number. `mrecord::RECORDS` had the game's messages (even numbers) and `netrecord::RECORDS` the engine's (odd
+ones), each table under a lock that the UI, the physics and the network threads took for every field they read. Each owner
+counted by hand, and 0 was "no message".
 
-Now: a message is a number. `mrecord::RECORDS` has the game's messages (even numbers) and `netrecord::RECORDS` the
-engine's (odd ones), each table under a lock that the UI, the physics, the network threads and the recorder take for every
-field they read. Each owner counts by hand (`msg_reference`, `msg_dereference`); 0 is "no message".
+Now it is `lle::nemsg::NetMessage`, a shared pointer to an engine message or a game message. A clone takes the place of the
+reference, a drop the place of the release, `Option` the place of 0. Both tables, their locks, the numbers and the counting
+are gone. The bytes on the wire, their checks on import and the order of the messages are the same.
 
-Then: `ee_net::net::Msg` is a shared pointer to a message, behind the trait that `ee_game` implements for its two kinds.
-Clone takes the place of the reference, drop the place of the release, `Option<Msg>` the place of 0. Both tables, their
-locks and the numbers go. The bytes on the wire, their checks on import and the order of the messages stay.
+- `ee_net` does not know what a message is. `QHost::Msg` is any type that can be cloned and sent, and `ee_game` names its own.
+- `ee_sim::netmsg::session` has the same (`SessHost::Msg`), and lost `retain` and `release`. The bodies of the messages no
+  longer get the message's number: the host that runs them holds the message.
+- **Who may change a message.** Its holder, through `&mut`. If others hold the same message, the writer gets a copy of its own
+  (`Arc::make_mut`), so what a queue, a kept tick or a running body holds never changes. A run changes only its own copy
+  of the fields, as before.
+- **Who frees, on which thread.** The last holder, on its own thread. A drop frees memory and nothing else: no lock, no call
+  into the session or the World, no file. An input carries no inputs (`netrecord::carries_inputs`), so it goes two deep at most.
 
-**Who frees, on which thread.** The last owner, on its own thread, whichever that is. That is safe:
+What the original never gave back is freed now: a client's reconnection response, its responses to a connection, a pause and
+an unpause, and what a server that could not publish its game was asked to send.
 
-- A game message has fixed bytes, a text and a list. An engine message has the same and its inputs, which are messages.
-  Dropping one frees memory and nothing else: no lock, no call into the session or the World, no file. Today's
-  `release` does the same, and frees outside its table's lock.
-- An input cannot carry inputs (`netrecord::carries_inputs` refuses it), so a drop goes two levels deep at most.
-- It stays so by type: the message has no `Drop` of its own, only fields that are plain data. A test counts the messages
-  that live after a tick with inputs was answered, resent and forgotten.
+**Tests.** The goldens of `ee_net` have each reference and release as a numbered operation. Their replay takes those lines
+out of the sequence, counts them, and compares the count with who holds the message (`tests_held.rs`). The log of the game's
+actions gives back an unsent message: its replay compares that with the message the action still holds. For the
+fields a run changes: `a_tick_sent_again_after_its_orders_ran_has_the_same_bytes`, for every kind of message.
 
-**Who may change a message.** Its only owner, before it gives the message away. The changes that come later today:
+## The graphics thread's requests
 
-| Change | Where | Then |
-|---|---|---|
-| the sender's and the receiver's slot | `server.rs`, `client.rs` before a send | set before the message goes into the queue |
-| the slot of an answer that is kept for a resend | `client.rs` `process_communications_tick_message` | the kept one is a copy with its own slot. The slot is set at every resend, so the bytes are the same |
-| the tick a pause waits for | `send_communications_tick`, on the first of the waiting messages | the queue owns it. Whoever asked for the pause only drops its own |
-| the number of a fast selection | `prepare_local_input` | before the message goes to the recorder |
-| the inputs of a tick | while it is built | as now |
-| the fields a running message writes back | `mrecord::execute_body` | settled: a run changes only its own copy. Three kinds wrote back (a move its adjusted place, a loading report its cap, the test command for a new unit its class) and nobody read it, but the server's kept tick changed with it |
+The graphics thread's queue had a number and a word for each message (0x401 to 0x50d), and `SENDER` was a lock around the
+way to it: every post took it, and so did every question whether drawing is paused. Whoever waited had a numbered mark or
+a numbered screenshot, each kind with a lock and a condition of its own, and four events more.
 
-`Arc::get_mut` makes a change of a shared message a refusal (a verify), not a race. "The same message" in the ring of
-sent messages (`msgmgr.rs` `store`) compares the pointers.
+Now the queue is a channel of `rts::graphics::Request`, an enum. The thread is made once, so the way to it is a `OnceLock`
+with no lock: `SENDER`, the marks, the worker's id and the events for its start and its end are gone.
 
-**The numbers in `ee_sim`.** The trait of `netmsg::session` passes a message as `u64`, with `retain` and `release`. It
-gets a type of its own for the message, which `ee_game` names, and loses the two calls.
-
-**What base-globals changes first** (one commit, not there yet): the recorder of messages (`recplay.rs`) goes, and with it
-the file operations of `QHost`, `QueueServices` and `MessageIo`. Who releases a message stays. The goldens of `ee_net` have
-the reference and the release as numbered operations, so their replay must count clones and drops in the same order. A
-server whose publish failed neither uses nor releases a message (`take_in`). With a value it would be released, which is a
-change to name in the commit.
-
-**Slices**, each with the same exports of a recorded game before and after:
-
-1. `ee_net`: the hosts' traits get a type for the message; the queues hold it. The game still names a number behind a
-   small owner that counts, so that this step changes no behaviour and `ee_game` hardly at all.
-2. `ee_sim::netmsg::session` and the queues of `ee_game` (`PendingMessage`, the server's queue, `OwnedMessage`, which then goes).
-3. The two kinds become values, the tables go.
-
-**Tests.** For the fields a run changes: a tick sent again after its orders ran has the same bytes, for every kind of
-message (`a_tick_sent_again_after_its_orders_ran_has_the_same_bytes`). The queue tests of `ee_net` count what lives, not only the calls. The LAN game of two instances, with a pause
-and a save. The bytes of a recorded game's messages before and after.
+- **An answer is a drop.** A request that somebody waits for holds an `Answer`; the waiter goes on when it is dropped. That
+  is when the request is done, or when the thread has ended and drops its queue. So nobody can wait for a graphics thread
+  that is gone, and no code has to say so at each place.
+- **Pause and resume keep their state** (`PauseState`, one mutex of the thread's own): a pause is asked for in one place and
+  waited for in another. A request that must wait for an opposite one is queued with the flags in hand, so the queue has
+  the order the flags say.
+- **What cannot be done yet** (the scene's release and a screenshot, while another thread has the World) goes behind the
+  others, as before, with its answer.
+- The World's lock over a whole frame, a mode set by a message that nothing sent, is gone.
 
 ## The statics of this lane
 
@@ -270,11 +261,11 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | (gone) `SPRITE` | `iced_ui/minimap_flare.rs` | - | - | done: a field of the screens' mailbox |
 | `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
-| `SENDER` | `rts/graphics.rs` | all | one post | stays until the renderer has an owner every caller can reach |
+| (gone) `SENDER` | `rts/graphics.rs` | all | - | done: `THREAD` is set once and has the queue's end for sending |
 | (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
-| `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | stays: one flag from the editor to the renderer |
+| (gone) `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | done: `Request::StepGrid` |
 | `MOUSE` | `rts/ge_direct.rs` | UI, G | - | set once. The mouse has one lock, held for one motion: from the device's read to the pointer's move. Its input lock, owner record and two atomics are gone. A press lands on the tile under the game's own pointer: four mines of four, by the display's mouse and by the fixture |
 | `MIN_X`, `MIN_Y`, `TILE_SIZE` | `rts/mouse.rs`, `rts/map.rs` | - | - | done: fields of the mouse and of the map |
 | `REPORTED` | `rts/units.rs` | P | - | stays: one log line |
@@ -321,7 +312,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `CLASSES`, `FUNCTORS`, `CALAMITIES`, `ENVIRONMENTS` | same | - | done: `World::calamity_class_records` and `World::environments`, plain rows behind the keys of their own kind (`Keyed`). The session's lock for the owners of the classes' media is gone too: whoever takes a class out of the World releases its samples |
 | (gone) `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | - | done: an action is a value of the queue. Two threads cannot reach the same one, so hang 9 cannot be written any more |
 | (gone) `CAPTURES` | `gamecpp/render_to.rs` | - | done: the request is carried by its message (hang 1) |
-| `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
+| `SESSIONS` | `gamecpp` | UI, P, network | stays for now. (gone) `mrecord::RECORDS`, `netrecord::RECORDS`: a message is a value |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | (gone) `STATE` | `preload.rs` | - | done: nobody asked the loader to hold its messages back, and its quit ends its loop. The posts to it are in the session's `PreloadQueue` |
 | (gone) `MEDIA_LOCK` | `preload_media.rs` | - | done: each sample, song and terrain has a lock of its own, for its use count alone. No load, unload or attachment runs under a lock (`ee_data::media`) |

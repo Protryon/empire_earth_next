@@ -7,6 +7,7 @@ use ee_base::ustring::startup_path;
 
 use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
+use crate::lle::nemsg::NetMessage;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::fs::ResultCode as _;
 use ee_sim::ids::PlayerId;
@@ -174,13 +175,13 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
 
 /// `new EEMRecord(kind, {player, points, upgrades, name})`: a civilization's upgrades
 /// requested or purchased.
-pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> usize {
+pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(upgrades));
     new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
 }
 
-fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> usize {
+fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
@@ -199,8 +200,7 @@ pub(crate) fn civ_request_run(
     owner: &crate::sim_world::WorldCell,
 ) {
     let request = civ_request(player, name, upgrades);
-    crate::gamecpp::message::civ_upgrades_requested(owner, request, sim_world);
-    crate::lle::nemsg::release(request);
+    crate::gamecpp::message::civ_upgrades_requested(owner, &request, sim_world);
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's

@@ -211,7 +211,10 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     if scene_initialised(owner) {
         return;
     }
-    crate::rts::render_objects::post(crate::gamecpp::graphics::RESET_SCENE, 0);
+    {
+        use crate::rts::graphics::{post, Request};
+        post(Request::Scene(ee_render::gfx::game_scene::SceneChange::Reset));
+    }
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);

@@ -60,18 +60,17 @@ pub fn netmsg(data: &[u8]) {
     assert_eq!(format!("{message:?}"), format!("{back:?}"), "{}: a second trip", class.name);
 }
 
-/// The game's own factory over a received packet: message objects in the record tables, nested inputs included.
+/// The game's own factory over a received packet: nested inputs included.
 pub fn packet_factory(data: &[u8]) {
     // the two factories `ee_game::lle::nemsg::convert_memory` picks from, by the same type byte
     let message = match data.get(1) {
         Some(0x20..=0x3a) => ee_game::lle::netrecord::build(data, None),
         Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::ee_gamecpp_msg_build(data),
-        _ => 0,
+        _ => None,
     };
-    if message != 0 {
-        let bytes = ee_game::lle::nemsg::export_msg_bytes(message);
-        assert_eq!(bytes.len(), ee_game::lle::nemsg::export_size(message) as usize, "the export's size");
-        ee_game::lle::nemsg::release(message);
+    if let Some(message) = message {
+        let bytes = ee_game::lle::nemsg::export_msg_bytes(&message);
+        assert_eq!(bytes.len(), ee_game::lle::nemsg::export_size(&message) as usize, "the export's size");
     }
 }
 

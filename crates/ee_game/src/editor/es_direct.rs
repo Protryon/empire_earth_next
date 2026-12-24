@@ -17,6 +17,7 @@ use ee_sim::ids::PlayerHandle;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
+use crate::lle::nemsg::NetMessage;
 use crate::ui_host::scratch::WideSlot as S;
 use ee_base::fs::ResultCode as _;
 
@@ -291,12 +292,12 @@ pub fn gv_humans() -> u32 {
 }
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
-pub fn send_to_server(message: usize) {
+pub fn send_to_server(message: NetMessage) {
     net::global().local_input(message, SLOT_SERVER).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
-pub(crate) fn guaranteed_local(message: usize) {
+pub(crate) fn guaranteed_local(message: NetMessage) {
     net::global().guaranteed_local_input(message, SLOT_NONE).ok();
 }
 
@@ -316,7 +317,7 @@ pub fn send_full_options(sim_world: &ee_sim::World) {
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
-fn server() -> Option<ee_net::net::ffi_server::ServerHandle> {
+fn server() -> Option<net::ServerHandle> {
     net::global().server
 }
 
@@ -898,7 +899,7 @@ use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
-pub fn send_local(message: usize) -> i64 {
+pub fn send_local(message: NetMessage) -> i64 {
     i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
 }
 
@@ -947,7 +948,7 @@ pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
-fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::OwnedMessage {
+fn save_record(post: i64, name: EeScreensShimText) -> NetMessage {
     let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
         V::integer(0),
@@ -958,16 +959,13 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
         V::integer(0),
         V::string(name.bytes()),
     ];
-    ee_net::net::server::OwnedMessage::new(
-        new_record(M::kMessageLoadOrSaveGame as u8, &values),
-        crate::lle::nemsg::release,
-    )
+    new_record(M::kMessageLoadOrSaveGame as u8, &values)
 }
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
-pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
+pub(crate) fn save_send_wait(message: NetMessage) {
     if let Some(s) = net::global().server {
-        s.enqueue_owned(message, 15000, 12).ok();
+        s.send_to_all_and_wait(message, 15000, 12).ok();
     }
 }
 
@@ -976,7 +974,7 @@ pub fn send_save_to_all(name: EeScreensShimText) {
 }
 
 /// The message that asks the server to save the game as `name`.
-pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
+pub(crate) fn save_message(name: &[u8]) -> NetMessage {
     save_record(0, EeScreensShimText::of(name))
 }
 

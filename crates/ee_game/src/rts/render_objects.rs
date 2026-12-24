@@ -5,12 +5,12 @@
 //! The graphics object's list ([`super::graphics::GraphicsWorker`]'s `mRenderObjects`) holds kinds; each pass
 //! ([`pass`]: FrameStarting 0, SceneStarting 1, RenderScene 2, FrameDone 3) is a match on the kind over the game's
 //! bodies (gamecpp ro_views.rs, ro_units.rs, render_object.rs, ro_misc.rs); the slots a class left empty match
-//! nothing. Only the terrain's grid mode is owned by a render object. The screens provide
+//! nothing. No render object has a state of its own. The screens provide
 //! their live form data for the UI passes.
 
-use core::sync::atomic::{AtomicI32, Ordering};
-
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
+use crate::rts::graphics::{post, Request};
+use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
 /// A render object, by the byte the graphics object's list holds (in the order the game posts them).
@@ -35,11 +35,6 @@ impl RenderObject {
     /// Every render object, in the order `EEPostGraphicsAll` posts them (`ALL[n] as u8 == n`).
     pub const ALL: [Self; 6] =
         [Self::Effects, Self::Terrain, Self::GroundShadows, Self::Units, Self::Water, Self::UserInterface];
-
-    /// The render object a list byte names, if any.
-    pub fn from_u8(value: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(value)).copied()
-    }
 }
 
 /// The four frame slots each render object fills (`RTSRenderObject`'s virtuals), in the order a frame runs them.
@@ -51,22 +46,9 @@ pub enum RenderPass {
     FrameDone,
 }
 
-/// EEROTerrain's `mGridMode` (0 off; non-zero: RenderScene draws the terrain grid).
-static GRID_MODE: AtomicI32 = AtomicI32::new(0);
-/// The terrain object made (EEROTerrain's ctor): the grid off.
-pub fn new_terrain() {
-    GRID_MODE.store(0, Ordering::Relaxed);
-}
-
-/// EEROTerrain::StepGridMode: the grid mode one step forwards or backwards through 0..17, wrapping around.
+/// EEROTerrain::StepGridMode: the terrain's grid one step forwards or backwards through its modes.
 pub fn step_grid_mode(backwards: bool) {
-    let mode = GRID_MODE.load(Ordering::Relaxed);
-    GRID_MODE.store(ee_render::gfx::terrain::grid_mode_step(mode, backwards), Ordering::Relaxed);
-}
-
-/// The terrain's grid mode (`mGridMode`).
-pub fn grid_mode() -> i32 {
-    GRID_MODE.load(Ordering::Relaxed) as i32
+    post(Request::StepGrid { backwards });
 }
 
 /// The render object `kind`'s pass `which`.
@@ -128,29 +110,17 @@ pub(crate) fn pass(
     }
 }
 
-/// `gGraphics->PostClearRenderObjects()` (message 0x406).
+/// `gGraphics->PostClearRenderObjects()`.
 pub fn post_clear() {
-    post(0x406, 0);
+    post(Request::ClearObjects);
 }
 
-/// `gGraphics->PostPushRenderObject(kind's object)` (message 0x404).
+/// `gGraphics->PostPushRenderObject(kind's object)`.
 pub fn post_push(kind: RenderObject) {
-    post(0x404, kind as usize);
+    post(Request::AddObject(kind));
 }
 
-/// `gGraphics->PostFadeIn(value)` (message 0x506).
+/// `gGraphics->PostFadeIn(value)`.
 pub fn post_fade_in(value: u32) {
-    post(0x506, value as usize);
-}
-
-/// A message to the graphics thread of gGraphics (`mThread->Post(message, first, NULL, true)`).
-pub fn post(message: u32, first: usize) {
-    #[cfg(not(test))]
-    {
-        if let Some(graphics) = super::graphics::GraphicsId::current() {
-            let _ = super::graphics::post_direct(graphics, message, (first, 0));
-        }
-    }
-    #[cfg(test)]
-    let _ = (message, first);
+    post(Request::Scene(SceneChange::LightFade { down: false, frames: value }));
 }

@@ -4,7 +4,7 @@
 //!
 //! LLE/UI round 8 folded the original's pair (RTSGraphics, the engine's abstract base, and EEGraphics, the game's one
 //! concrete class) into one class with no virtuals, `EEGraphics` (`ee/EEGraphics.h`). Its members are the graphics
-//! thread's own [`GraphicsWorker`]: the other threads post messages and share its [`GraphicsSignals`]. The slots
+//! thread's own [`GraphicsWorker`]: the other threads send it a [`Request`] and read its [`GraphicsState`]. The slots
 //! EEGraphics overrode (HandleMessage, FrameStarting, SceneStarting, RenderScene, FrameDone) are direct calls into the game's bodies (gamecpp
 //! graphics.rs), which call the engine's here; the render objects are kinds ([`super::render_objects`]). The thread
 //! and the events are Rust objects (ee_base ts) reached through their slots; the display and the mouse are
@@ -14,41 +14,70 @@
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
 use core::sync::atomic::{AtomicU8, Ordering};
-use core::time::Duration;
 use ee_base::ts::Event;
+use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::Graphics;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::convert::Infallible;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use crate::gamecpp::{ambient_io, render_to::ScreenCapture};
 use crate::rts::render_objects::{RenderObject, RenderPass};
 
-use core::num::NonZeroUsize;
-
-/// The graphics worker's id, counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GraphicsId(NonZeroUsize);
-
-impl GraphicsId {
-    /// The object at `raw` (none for null).
-    pub fn from_raw(raw: usize) -> Option<Self> {
-        NonZeroUsize::new(raw).map(Self)
-    }
-
-    /// The registered graphics object: from its construction's end until its deletion starts. A stopping worker
-    /// still counts, but refuses new posts.
-    pub fn current() -> Option<Self> {
-        registration().sender.as_ref().map(|sender| sender.address)
-    }
-
-    pub fn raw(self) -> usize {
-        self.0.get()
-    }
+/// What the other threads ask of the graphics thread, which does it between two frames, in the order asked.
+#[derive(Debug)]
+pub(crate) enum Request {
+    /// The thread ends; that is the answer.
+    Quit(Answer),
+    Pause,
+    Resume,
+    /// One more render object for the frames to draw, after those there.
+    AddObject(RenderObject),
+    ClearObjects,
+    Scene(SceneChange),
+    AmbientSounds(ambient_io::Switch),
+    /// The next mode of the terrain's grid, or the one before.
+    StepGrid {
+        backwards: bool,
+    },
+    ReleaseScene(Answer),
+    Screenshot {
+        capture: ScreenCapture,
+        saved: Answer,
+    },
+    /// Only the answer: whatever was asked before it is done.
+    Reached(Answer),
 }
 
 #[cfg(test)]
-impl ee_base::seam::FakeArg for GraphicsId {}
+impl ee_base::seam::FakeArg for Request {}
 
-/// A new graphics worker starts paused. Post and acknowledge use the same
-/// state, independent of the mutable render record and its lifetime.
+/// Its drop tells whoever waits that the request is done, or never will be: a thread that ends drops the requests left.
+pub(crate) struct Answer(#[expect(dead_code, reason = "held for its drop")] Sender<Infallible>);
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("..")
+    }
+}
+
+/// The other end of an [`Answer`].
+pub(crate) struct Answered(Receiver<Infallible>);
+
+impl Answer {
+    pub(crate) fn new() -> (Self, Answered) {
+        let (answer, answered) = channel();
+        (Self(answer), Answered(answered))
+    }
+}
+
+impl Answered {
+    pub(crate) fn wait(self) {
+        let Err(_) = self.0.recv();
+    }
+}
+
+/// Whether the graphics thread is paused, and what was asked of it. A new one starts paused.
 #[derive(Default)]
 struct PauseState {
     flags: Mutex<PauseFlags>,
@@ -90,16 +119,22 @@ impl PauseState {
         self.answered.notify_all();
     }
 
-    /// Callers serialize requests on the queue. A conflicting request must
-    /// wait until the graphics thread has handled the previous one.
-    fn request(&self, pause: bool) -> bool {
-        let mut flags = self.flags();
-        let PauseFlags { pause_pending, resume_pending, .. } = &mut *flags;
-        let (pending, opposite) = if pause { (pause_pending, resume_pending) } else { (resume_pending, pause_pending) };
-        if *opposite {
+    /// Asks for a pause or a resume with `send`, after the thread has handled an opposite request -> whether it was sent.
+    fn request(&self, pause: bool, send: impl FnOnce() -> bool) -> bool {
+        let opposite =
+            |flags: &mut PauseFlags| !flags.ended && if pause { flags.resume_pending } else { flags.pause_pending };
+        let waited = self.answered.wait_while(self.flags(), opposite);
+        let mut flags = waited.unwrap_or_else(PoisonError::into_inner);
+        // Sent with the flags in hand, so that the requests are queued as the flags say. The queue has no end: sending
+        // never waits.
+        if flags.ended || !send() {
             return false;
         }
-        *pending = true;
+        if pause {
+            flags.pause_pending = true;
+        } else {
+            flags.resume_pending = true;
+        }
         true
     }
 
@@ -116,216 +151,171 @@ impl PauseState {
     }
 }
 
-/// The message that marks a place in the graphics thread's queue: its parameter is the mark.
-pub(crate) const MESSAGE_MARK: u32 = 0x50a;
-
-/// The last mark the graphics thread has reached in its queue. Several threads can wait at once, each for its own.
-#[derive(Default)]
-pub(crate) struct QueueMarks {
-    reached: Mutex<usize>,
-    moved: Condvar,
-}
-
-impl QueueMarks {
-    #[cfg(test)]
-    pub(crate) fn reached(&self) -> usize {
-        *self.reached.lock().unwrap()
-    }
-
-    pub(crate) fn reach(&self, mark: usize) {
-        *self.reached.lock().unwrap_or_else(PoisonError::into_inner) = mark;
-        self.moved.notify_all();
-    }
-
-    fn wait_for(&self, mark: usize) {
-        let reached = self.reached.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(self.moved.wait_while(reached, |reached| *reached < mark).unwrap_or_else(PoisonError::into_inner));
-    }
-}
-
-/// The physics, save and graphics threads may use these signals concurrently.
-/// A waiter keeps its own reference and never holds the sender lock while waiting.
-#[derive(Default)]
-pub(crate) struct GraphicsSignals {
-    owner: Option<Arc<Graphics>>,
+/// What the graphics thread shares with the others.
+pub(crate) struct GraphicsState {
     pause: PauseState,
-    render_now: Option<Event>,
-    created: Option<Event>,
-    done: Option<Event>,
-    pub(crate) marks: QueueMarks,
-    /// How many screenshots were saved or given up.
-    pub(crate) captures: QueueMarks,
+    /// The physics thread's word that it had its turn.
+    render_now: Event,
 }
 
-/// The graphics system the running graphics thread draws with.
+impl Default for GraphicsState {
+    fn default() -> Self {
+        Self { pause: PauseState::default(), render_now: Event::new(false) }
+    }
+}
+
+/// The graphics thread as the others reach it. It is made once, with the game's threads, and its end leaves this in
+/// place: what is asked of it then is dropped, with the answer.
+struct GraphicsThread {
+    requests: Sender<Request>,
+    state: Arc<GraphicsState>,
+    graphics: Weak<Graphics>,
+    #[cfg(not(test))]
+    thread: Arc<ee_base::ts::MessageThread>,
+}
+
+static THREAD: OnceLock<GraphicsThread> = OnceLock::new();
+
+/// Whether the graphics thread was made.
+pub(crate) fn exists() -> bool {
+    THREAD.get().is_some()
+}
+
+/// The graphics system the graphics thread draws with.
 pub(crate) fn current_graphics() -> Option<Arc<Graphics>> {
-    registration().sender.as_ref().and_then(|sender| sender.state.owner.clone())
-}
-
-pub(crate) fn signals(graphics: GraphicsId) -> Option<Arc<GraphicsSignals>> {
-    registration().sender.as_ref().filter(|sender| sender.address == graphics).map(|sender| Arc::clone(&sender.state))
+    THREAD.get()?.graphics.upgrade()
 }
 
 #[cfg(not(test))]
-pub(crate) fn signal_render_now(graphics: usize) {
-    if let Some(state) = GraphicsId::from_raw(graphics).and_then(signals) {
-        if let Some(event) = &state.render_now {
-            event.set();
-        }
+pub(crate) fn signal_render_now() {
+    if let Some(thread) = THREAD.get() {
+        thread.state.render_now.set();
     }
 }
 
-pub(crate) fn wait_render_now(graphics: GraphicsId) {
-    if let Some(state) = signals(graphics) {
-        if let Some(event) = &state.render_now {
-            event.wait();
-        }
+pub(crate) fn wait_render_now() {
+    if let Some(thread) = THREAD.get() {
+        thread.state.render_now.wait();
     }
-}
-
-/// Hold the scheduler registration through a post. Removing this sender
-/// before freeing the platform handles also excludes late posts.
-struct GraphicsSender {
-    address: GraphicsId,
-    thread: Arc<ee_base::ts::MessageThread>,
-    state: Arc<GraphicsSignals>,
-    world: &'static crate::sim_world::WorldCell,
-    stopping: bool,
-    /// How many marks were posted: the last one's number.
-    marks: usize,
-    /// How many screenshots were asked for.
-    captures: usize,
-}
-
-struct Registration {
-    /// How many workers were made: the last one's id.
-    made: usize,
-    sender: Option<GraphicsSender>,
-}
-
-static SENDER: Mutex<Registration> = Mutex::new(Registration { made: 0, sender: None });
-
-fn registration() -> MutexGuard<'static, Registration> {
-    SENDER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub(crate) fn is_paused() -> bool {
-    registration().sender.as_ref().is_some_and(|s| s.state.pause.paused())
+    THREAD.get().is_some_and(|thread| thread.state.pause.paused())
 }
 
 /// Waits until the graphics thread is paused, or runs again. Without a graphics thread there is nothing to wait for.
 pub(crate) fn wait_paused(paused: bool) {
-    let state = registration().sender.as_ref().map(|s| Arc::clone(&s.state));
-    if let Some(state) = state {
-        state.pause.wait_while(|flags| flags.paused != paused);
+    if let Some(thread) = THREAD.get() {
+        thread.state.pause.wait_while(|flags| flags.paused != paused);
     }
 }
 
-impl GraphicsSender {
-    fn post(&self, message: u32, (first, second): (usize, usize)) -> Result<(), ee_base::ts::Error> {
-        if self.stopping {
-            return Err(ee_base::ts::Error::NotFound);
-        }
-        self.thread.post(message, first, second, true);
-        Ok(())
+impl GraphicsThread {
+    fn post(&self, request: Request) {
+        // (one that has ended drops it too)
+        let _ = self.requests.send(request);
     }
 
-    /// The next mark posted behind everything queued so far. The caller has the registration, so the marks are queued
-    /// in their numbers' order.
-    fn post_mark(&mut self) -> Result<usize, ee_base::ts::Error> {
-        self.post(MESSAGE_MARK, (self.marks + 1, 0))?;
-        self.marks += 1;
-        Ok(self.marks)
+    /// Waits until the request is done; not for a thread that has ended.
+    fn ask(&self, request: impl FnOnce(Answer) -> Request) {
+        let (answer, answered) = Answer::new();
+        self.post(request(answer));
+        answered.wait();
+    }
+
+    /// Whether the thread was there to ask.
+    fn request_pause(&self, pause: bool) -> bool {
+        let request = if pause { Request::Pause } else { Request::Resume };
+        self.state.pause.request(pause, || self.requests.send(request).is_ok())
     }
 }
 
-/// Waits until the graphics thread has handled every message queued so far; at once without a thread to handle them.
+/// Asks the graphics thread for something nobody waits for. Without a graphics thread it is dropped.
+pub(crate) fn post(request: Request) {
+    if let Some(thread) = THREAD.get() {
+        thread.post(request);
+    }
+}
+
+/// Asks the graphics thread for something and waits until it is done; at once without a thread to do it.
+fn ask(request: impl FnOnce(Answer) -> Request) {
+    if let Some(thread) = THREAD.get() {
+        thread.ask(request);
+    }
+}
+
+/// Waits until the graphics thread has handled every request made so far.
 pub(crate) fn wait_for_queue() {
-    let (state, mark) = {
-        let mut slot = registration();
-        let Some(sender) = slot.sender.as_mut() else { return };
-        let Ok(mark) = sender.post_mark() else { return };
-        (Arc::clone(&sender.state), mark)
-    };
-    state.marks.wait_for(mark);
+    ask(Request::Reached);
 }
 
-/// Asks for a screenshot by its `message` and waits until it is saved. The graphics thread puts it off, behind later
-/// messages, while another thread has the World.
+/// Asks for a screenshot and waits until it is saved. The graphics thread puts it off, behind later requests, while
+/// another thread has the World.
 #[cfg(not(test))]
-pub(crate) fn capture_and_wait(message: u32, width: i32) {
-    let (state, capture) = {
-        let mut slot = registration();
-        let Some(sender) = slot.sender.as_mut() else { return };
-        if sender.post(message, (width as u32 as usize, 0)).is_err() {
-            return;
-        }
-        sender.captures += 1;
-        (Arc::clone(&sender.state), sender.captures)
-    };
-    state.captures.wait_for(capture);
+pub(crate) fn capture_and_wait(capture: ScreenCapture) {
+    ask(|saved| Request::Screenshot { capture, saved });
 }
 
-pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
-    loop {
-        let state = {
-            let slot = registration();
-            let Some(sender) = slot.sender.as_ref() else { return Err(ee_base::ts::Error::NotFound) };
-            if sender.stopping {
-                return Err(ee_base::ts::Error::NotFound);
-            }
-            if sender.state.pause.request(pause) {
-                return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
-            }
-            Arc::clone(&sender.state)
-        };
-        state.pause.wait_while(|flags| if pause { flags.resume_pending } else { flags.pause_pending });
-    }
+/// Waits until the graphics thread has released the scene between two frames. Call it with no World held: the release
+/// takes it.
+#[cfg(not(test))]
+pub(crate) fn release_scene_and_wait() {
+    ask(Request::ReleaseScene);
 }
 
-/// What the graphics thread draws with, owned by that thread. The others change it by messages.
+/// Asks for a pause or a resume -> whether there is a graphics thread to ask.
+pub(crate) fn request_pause(pause: bool) -> bool {
+    THREAD.get().is_some_and(|thread| thread.request_pause(pause))
+}
+
+/// What the graphics thread draws with, owned by that thread. The others change it by requests.
 #[allow(non_snake_case)]
 pub struct GraphicsWorker {
-    /// message 0x401: the thread ends
-    pub mIsQuitting: bool,
-    /// message 0x502: the mode of the World's lock in a frame ([`crate::gamecpp::graphics`])
-    pub(crate) lock_mode: i32,
+    /// the thread ends: the answer to whoever asked for that
+    quitting: Option<Answer>,
     /// the changes asked of the scene since the last frame, in their order
-    pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,
-    pub(crate) signals: Arc<GraphicsSignals>,
+    pub(crate) scene_changes: Vec<SceneChange>,
+    state: Arc<GraphicsState>,
+    /// the thread's own queue, for a request it puts off
+    requests: Sender<Request>,
+    #[cfg(not(test))]
+    graphics: Arc<Graphics>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
-    /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
-    /// changed by the messages 0x404..0x406)
-    pub mRenderObjects: Vec<u8>,
+    /// the render objects in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`)
+    pub mRenderObjects: Vec<RenderObject>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
     pub(crate) ambient: crate::gamecpp::ambient_io::AmbientSounds,
-    /// how many screenshots were saved or given up
-    captured: usize,
 }
 
 /// The most render objects drawn; a further one is ignored.
 const RENDER_OBJECTS: usize = 16;
 
 impl GraphicsWorker {
-    pub(crate) fn new(signals: Arc<GraphicsSignals>) -> Self {
+    pub(crate) fn new(
+        state: Arc<GraphicsState>,
+        requests: Sender<Request>,
+        #[cfg(not(test))] graphics: Arc<Graphics>,
+    ) -> Self {
         Self {
-            mIsQuitting: false,
-            lock_mode: 0,
+            quitting: None,
             scene_changes: Vec::new(),
-            signals,
+            state,
+            requests,
+            #[cfg(not(test))]
+            graphics,
             session: None,
             mRenderObjects: Vec::new(),
             frame: Default::default(),
             ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&[]),
-            captured: 0,
         }
     }
 
-    /// The oldest screenshot asked for is saved, or given up: whoever waits for it goes on.
-    pub(crate) fn capture_done(&mut self) {
-        self.captured += 1;
-        self.signals.captures.reach(self.captured);
+    /// A request that cannot be done yet goes behind the others.
+    pub(crate) fn put_off(&self, request: Request) {
+        ee_base::plat_core::time::sleep(1);
+        // (without a queue it is dropped, and whoever waits for it goes on)
+        let _ = self.requests.send(request);
     }
 }
 
@@ -348,18 +338,19 @@ pub struct FrameSystem;
 #[cfg(test)]
 impl ee_base::seam::FakeArg for &mut FrameSystem {}
 #[cfg(test)]
-fn frame_access<R>(_: &GraphicsSignals, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
-    f(&mut FrameSystem)
+fn frame_access<R>(worker: &mut GraphicsWorker, f: impl FnOnce(&mut FrameSystem, &mut GraphicsWorker) -> R) -> R {
+    f(&mut FrameSystem, worker)
 }
 
 #[cfg(not(test))]
-fn frame_access<R>(signals: &GraphicsSignals, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
-    signals.owner.as_ref().expect("frame with no graphics worker").access(f)
+fn frame_access<R>(worker: &mut GraphicsWorker, f: impl FnOnce(&mut FrameSystem, &mut GraphicsWorker) -> R) -> R {
+    let graphics = Arc::clone(&worker.graphics);
+    graphics.access(|system| f(system, worker))
 }
 
 ee_base::seam! {
     trait GraphicsCpp;
-    fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) = rust::game_handle_message;
+    fn handle(worker: &mut GraphicsWorker, request: Request) = rust::game_handle;
     fn render(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: bool) = rust::render;
     fn frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_starting;
     fn scene_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::scene_starting;
@@ -375,9 +366,9 @@ ee_base::seam! {
 }
 
 /// The graphics thread's queue and floating-point control, a trait for the tests.
-pub trait GraphicsPlat {
-    /// The next queued message, if there is one, and its first parameter.
-    fn receive(&mut self) -> Option<(u32, usize)>;
+pub(crate) trait GraphicsPlat {
+    /// The next request, if there is one.
+    fn receive(&mut self) -> Option<Request>;
     fn round_to_nearest(&mut self);
 }
 
@@ -387,9 +378,9 @@ mod rust {
     use super::*;
     use crate::gamecpp::graphics as game;
 
-    pub fn game_handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
+    pub fn game_handle(worker: &mut GraphicsWorker, request: Request) {
         let (owner, session) = worker.session.clone().expect("graphics session");
-        game::ee_gamecpp_gfx_handle_message(owner, &session, worker, message, first)
+        game::handle(owner, &session, worker, request)
     }
     pub fn render(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, worker, draw_mouse, show_scene, true);
@@ -410,15 +401,6 @@ mod rust {
     }
     pub fn game_frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         game::ee_gamecpp_gfx_frame_done(system, worker)
-    }
-}
-
-const MESSAGE_QUIT: u32 = 0x401;
-
-/// `RTSGraphics::Main`'s start: the creation event set.
-pub fn main_start(worker: &GraphicsWorker) {
-    if let Some(created) = &worker.signals.created {
-        created.set();
     }
 }
 
@@ -469,31 +451,28 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker, redraw: &Redraw) -> 
     // StartLoading can arrive while the joining player still has the connect dialog open.
     // Once we acknowledge Pause, the UI thread can close the display and open it again.
     // The lobby renderer must leave it alone until Resume.
-    if f.signals.pause.paused() || f.mIsQuitting || c.sim_mode() || !redraw.take() {
+    if f.state.pause.paused() || f.quitting.is_some() || c.sim_mode() || !redraw.take() {
         return None;
     }
     Some(if c.lobby_shown() { Frame::Lobby } else { Frame::Game })
 }
 
-/// One pass of `RTSGraphics::Main`'s loop (its `Sleep(1)` is the C++'s): false when the thread is to end (the done
-/// event set). Always service messages, including pause acknowledgments and offscreen captures while
-/// minimized. Only normal game and lobby frames are paced by window redraws.
-pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut GraphicsWorker) -> bool {
-    if worker.mIsQuitting {
+/// One pass of `RTSGraphics::Main`'s loop (its `Sleep(1)` is the C++'s): false when the thread is to end. Always handle
+/// requests, including a pause or an offscreen capture while minimized. Only normal game and lobby frames are paced by window redraws.
+fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut GraphicsWorker) -> bool {
+    if let Some(ended) = worker.quitting.take() {
         crate::iced_ui::release_graphics_runtime();
         // Whoever waits for the end may count on the session and the sounds' samples being let go.
         worker.session = None;
         worker.ambient = crate::gamecpp::ambient_io::AmbientSounds::new(&[]);
-        worker.signals.pause.end();
-        if let Some(done) = &worker.signals.done {
-            done.set();
-        }
+        worker.state.pause.end();
+        drop(ended);
         return false;
     }
-    let message = p.receive();
+    let request = p.receive();
     p.round_to_nearest();
-    if let Some((message, first)) = message {
-        c.handle_message(worker, message, first);
+    if let Some(request) = request {
+        c.handle(worker, request);
     }
     match next_frame(c, worker, &REDRAW) {
         None => {}
@@ -512,7 +491,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
 /// Draw the lobby into the same frame as the game's screens, with the game pointer on top.
 #[cfg(not(test))]
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
-    let owner = worker.signals.owner.as_ref().expect("frame with no graphics worker");
+    let owner = &worker.graphics;
     let Some((width, height)) = owner.settings().with_screen(|screen| screen.frame).flatten() else { return };
     // the mouse and the pointer read before the graphics system is held (its lock is not taken under it)
     c.mouse_follow();
@@ -530,19 +509,19 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
     drop(leftovers);
 }
 
-/// `RTSGraphics::HandleMessage`: quit, pause and resume, the render objects.
-pub fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
-    match message {
-        MESSAGE_QUIT => worker.mIsQuitting = true,
-        0x402 => worker.signals.pause.acknowledge(true),
-        0x403 => worker.signals.pause.acknowledge(false),
-        0x404 => {
+/// `RTSGraphics::HandleMessage`: quit, pause and resume, the render objects. The others are the game's
+/// ([`crate::gamecpp::graphics::handle`]).
+pub(crate) fn handle(worker: &mut GraphicsWorker, request: Request) {
+    match request {
+        Request::Quit(ended) => worker.quitting = Some(ended),
+        Request::Pause => worker.state.pause.acknowledge(true),
+        Request::Resume => worker.state.pause.acknowledge(false),
+        Request::AddObject(object) => {
             if worker.mRenderObjects.len() < RENDER_OBJECTS {
-                worker.mRenderObjects.push(first as u8);
+                worker.mRenderObjects.push(object);
             }
         }
-        0x405 => drop(worker.mRenderObjects.pop()),
-        0x406 => worker.mRenderObjects.clear(),
+        Request::ClearObjects => worker.mRenderObjects.clear(),
         _ => {}
     }
 }
@@ -562,7 +541,7 @@ pub fn render<C: GraphicsCpp>(
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
-    if !crate::gamecpp::graphics::try_lock_frame(worker) {
+    if !crate::gamecpp::graphics::try_lock_frame() {
         REDRAW.request();
         return false;
     }
@@ -570,8 +549,7 @@ pub fn render<C: GraphicsCpp>(
     let before_graphics = std::time::Instant::now();
     // Dropped at the end, after the system: gesture destruction may acquire it.
     let mut _leftovers = None;
-    let signals = Arc::clone(&worker.signals);
-    frame_access(&signals, |system| {
+    frame_access(worker, |system, worker| {
         #[cfg(all(feature = "test_profile", not(test)))]
         let entered = std::time::Instant::now();
         #[cfg(not(test))]
@@ -641,13 +619,13 @@ pub fn render<C: GraphicsCpp>(
     true
 }
 
-/// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
+/// The render objects' pass `which`, each object's slot in order; RenderScene
 /// first resets the alpha test reference. Without a map (a load that failed, or has not made it yet) only the user
 /// interface is drawn: the others are parts of the map's scene, and stay in the list until a menu replaces them.
 fn objects_pass<C: GraphicsCpp>(
     system: &mut FrameSystem,
     c: &mut C,
-    objects: &[u8],
+    objects: &[RenderObject],
     has_map: bool,
     which: RenderPass,
     mut visit: impl FnMut(&mut FrameSystem, RenderObject, RenderPass),
@@ -655,52 +633,33 @@ fn objects_pass<C: GraphicsCpp>(
     if which == RenderPass::RenderScene {
         c.reset_alpha_reference(system);
     }
-    for object in objects.iter().filter_map(|&kind| RenderObject::from_u8(kind)) {
+    for &object in objects {
         if has_map || object == RenderObject::UserInterface {
             visit(system, object, which);
         }
     }
 }
 
-/// `RTSGraphics::Shutdown`: the quit posted, then waited for.
+/// The graphics thread's own queue and floating-point control.
 #[cfg(not(test))]
-fn shutdown(graphics: GraphicsId) {
-    // Queue quit and close admissions atomically: a later capture or queue
-    // barrier cannot be accepted behind the worker's last message.
-    let state = {
-        let mut slot = registration();
-        let Some(sender) = slot.sender.as_mut().filter(|s| s.address == graphics) else { return };
-        if !sender.stopping {
-            if sender.post(MESSAGE_QUIT, (0, 0)).is_err() {
-                return;
-            }
-            sender.stopping = true;
-        }
-        Arc::clone(&sender.state)
-    };
-    if let Some(done) = &state.done {
-        done.wait();
-    }
-}
-
-/// The graphics thread's own queue.
-#[cfg(not(test))]
-struct Plat(Arc<ee_base::ts::MessageThread>);
+struct Plat(Receiver<Request>);
 
 #[cfg(not(test))]
 impl GraphicsPlat for Plat {
-    fn receive(&mut self) -> Option<(u32, usize)> {
-        self.0.receive(&ee_base::ts::SCHEDULER).ok().map(|m| (m.message, m.first))
+    fn receive(&mut self) -> Option<Request> {
+        next_request(&self.0, crate::rts::ge_direct::sim_mode())
     }
     fn round_to_nearest(&mut self) {
         ee_base::util::fp::round_to_nearest();
     }
 }
 
-/// The headless simulation's pause between two passes: until a message is there. After the quit nothing more comes.
-fn wait_for_message(queue: &ee_base::ts::MessageThread, worker: &GraphicsWorker) {
-    if !worker.mIsQuitting {
-        queue.wait_posted(Duration::from_secs(1));
+/// The next request. The headless simulation draws no frame: it has nothing to do before one is there.
+fn next_request(requests: &Receiver<Request>, headless: bool) -> Option<Request> {
+    if headless {
+        requests.recv().ok()
+    } else {
+        requests.try_recv().ok()
     }
 }
 
@@ -713,11 +672,9 @@ fn wait_for_message(queue: &ee_base::ts::MessageThread, worker: &GraphicsWorker)
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
 fn ee_rtsgcpp_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
-    main_start(&worker);
     while main_pass(&mut Ffi, &mut plat, &mut worker) {
-        // The headless simulation draws no frame: there is nothing to do before the next message.
+        // (it has waited for its request)
         if crate::rts::ge_direct::sim_mode() {
-            wait_for_message(&plat.0, &worker);
             continue;
         }
         #[cfg(windows)]
@@ -731,73 +688,35 @@ fn ee_rtsgcpp_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
 #[cfg(not(test))]
 use ee_base::seam::Live as Ffi;
 
-/// `EEGraphics::EEGraphics`: the events, the members, the thread (waited for).
+/// `EEGraphics::EEGraphics`: the thread, paused. Its requests wait until it runs.
 #[cfg(not(test))]
 pub fn construct_direct(
     owner: &'static crate::sim_world::WorldCell,
     shared: Arc<ee_sim::world::game_hooks::SharedWorld>,
     priority: ee_base::ts::ThreadPriority,
 ) {
-    let made = {
-        let mut slot = registration();
-        slot.made += 1;
-        slot.made
+    let state = Arc::new(GraphicsState::default());
+    let (requests, queue) = channel();
+    let graphics = owner.graphics();
+    let mut worker = GraphicsWorker::new(Arc::clone(&state), requests.clone(), Arc::clone(&graphics));
+    worker.session = Some((owner, shared));
+    worker.ambient = ambient_io::AmbientSounds::new(&crate::gamecpp::database::ambient());
+    let run = move || {
+        ee_rtsgcpp_main(Plat(queue), worker);
     };
-    let id = GraphicsId::from_raw(made).expect("graphics workers are counted from 1");
-    let state = Arc::new(GraphicsSignals {
-        owner: Some(owner.graphics()),
-        render_now: Some(Event::new(false)),
-        created: Some(Event::new(true)),
-        done: Some(Event::new(true)),
-        ..Default::default()
-    });
-    let worker = GraphicsWorker {
-        session: Some((owner, shared)),
-        ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&crate::gamecpp::database::ambient()),
-        ..GraphicsWorker::new(Arc::clone(&state))
-    };
-    // The scheduler makes the thread's queue before it starts the thread.
-    let (queue, own_queue) = std::sync::mpsc::channel();
-    let thread = ee_base::ts::SCHEDULER
-        .spawn_with(
-            "graphics",
-            0,
-            |thread| drop(queue.send(Arc::clone(thread))),
-            move || {
-                let queue = own_queue.recv().expect("the graphics thread's queue");
-                ee_rtsgcpp_main(Plat(queue), worker);
-            },
-        )
-        .expect("registered graphics thread");
+    let thread = ee_base::ts::SCHEDULER.spawn("graphics", 0, run).expect("registered graphics thread");
     thread.set_priority(priority);
-    if let Some(created) = &state.created {
-        created.wait();
-    }
-    registration().sender =
-        Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0, captures: 0 });
+    let made = GraphicsThread { requests, state, graphics: Arc::downgrade(&graphics), thread };
+    assert!(THREAD.set(made).is_ok(), "the graphics thread is made once");
 }
 
-/// `EEGraphics::~EEGraphics`: the game's teardown, then the thread's queue given back. The worker ended in
-/// [`shutdown`].
+/// `EEGraphics::~EEGraphics`: the game's teardown, then the thread's place in the registry given back. The thread ended
+/// in [`shutdown_direct`].
 #[cfg(not(test))]
-pub fn destruct_direct(graphics: GraphicsId, sim_world: &mut ee_sim::World) {
-    let sender = registration().sender.take_if(|s| s.address == graphics);
-    let Some(sender) = sender else { return };
-    crate::gamecpp::render_object::release_scene(sender.world, sim_world);
-    let _ = ee_base::ts::SCHEDULER.unregister(&sender.thread);
-}
-
-/// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
-pub(crate) fn post_direct(
-    graphics: GraphicsId,
-    message: u32,
-    params: (usize, usize),
-) -> Result<(), ee_base::ts::Error> {
-    registration()
-        .sender
-        .as_ref()
-        .filter(|sender| sender.address == graphics)
-        .map_or(Err(ee_base::ts::Error::NotFound), |sender| sender.post(message, params))
+pub fn destruct_direct(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let Some(thread) = THREAD.get() else { return };
+    crate::gamecpp::render_object::release_scene(owner, sim_world);
+    let _ = ee_base::ts::SCHEDULER.unregister(&thread.thread);
 }
 
 /// `RTSGraphics::Render`.
@@ -816,196 +735,193 @@ pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker
     })
 }
 
-/// `RTSGraphics::Shutdown`.
+/// `RTSGraphics::Shutdown`: the graphics thread asked to end, and waited for.
 #[cfg(not(test))]
-pub fn shutdown_direct(graphics: GraphicsId) {
-    shutdown(graphics)
+pub fn shutdown_direct() {
+    ask(Request::Quit);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::time::Duration;
     use ee_base::seam::Fake;
+    use std::sync::mpsc::RecvTimeoutError;
 
-    fn id() -> GraphicsId {
-        GraphicsId::from_raw(1).unwrap()
-    }
-
+    /// A worker with no queue behind it, and its state.
     fn worker() -> GraphicsWorker {
-        GraphicsWorker::new(Arc::default())
+        GraphicsWorker::new(Arc::default(), channel().0)
     }
 
-    /// A graphics thread's queue with these messages waiting.
-    struct Queue(Vec<(u32, usize)>);
+    /// A worker's queue, and the worker as the other threads reach it.
+    fn made() -> (GraphicsWorker, Queue, GraphicsThread) {
+        let (state, (requests, queue)) = (Arc::<GraphicsState>::default(), channel());
+        let worker = GraphicsWorker::new(Arc::clone(&state), requests.clone());
+        (worker, Queue(queue), GraphicsThread { requests, state, graphics: Weak::new() })
+    }
+
+    struct Queue(Receiver<Request>);
     impl GraphicsPlat for Queue {
-        fn receive(&mut self) -> Option<(u32, usize)> {
-            (!self.0.is_empty()).then(|| self.0.remove(0))
+        fn receive(&mut self) -> Option<Request> {
+            next_request(&self.0, false)
         }
         fn round_to_nearest(&mut self) {}
     }
 
+    const SOON: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(20);
+
+    /// `wait` on a thread of its own, and word of its end.
+    fn waiting<'a>(scope: &'a std::thread::Scope<'a, '_>, wait: impl FnOnce() + Send + 'a) -> Receiver<()> {
+        let (done, finished) = channel();
+        scope.spawn(move || {
+            wait();
+            done.send(()).unwrap();
+        });
+        finished
+    }
+
+    /// The physics thread's signal belongs to no worker, and ends one wait.
     #[test]
     fn a_physics_signal_survives_worker_release_and_resets_after_one_wait() {
-        let mut f = worker();
-        f.signals = Arc::new(GraphicsSignals { render_now: Some(Event::new(false)), ..Default::default() });
-        let waiter = Arc::clone(&f.signals);
-        let sender = Arc::clone(&f.signals);
-        drop(f);
-        let worker = std::thread::spawn(move || {
-            sender.render_now.as_ref().unwrap().set();
-            sender.marks.reach(1);
-        });
-        worker.join().unwrap();
-        let render = waiter.render_now.as_ref().unwrap();
-        assert!(render.wait_timeout(0));
-        assert!(!render.wait_timeout(0));
-        waiter.marks.wait_for(1);
+        let (worker, _queue, thread) = made();
+        drop(worker);
+        std::thread::scope(|scope| drop(scope.spawn(|| thread.state.render_now.set())));
+        assert!(thread.state.render_now.wait_timeout(0));
+        assert!(!thread.state.render_now.wait_timeout(0));
     }
 
     /// The queue's one event was never reset: only the first barrier of a run waited, the later ones came back at once.
     #[test]
-    fn every_waiter_on_the_queue_waits_for_its_own_mark() {
-        use std::sync::mpsc::{channel, RecvTimeoutError};
-        use std::time::Duration;
-        let scheduler = ee_base::ts::Scheduler::new();
-        let thread = scheduler.register_current();
-        let state = Arc::new(GraphicsSignals::default());
+    fn every_waiter_on_the_queue_waits_for_its_own_request() {
+        let (mut worker, mut queue, thread) = made();
         let world = crate::sim_world::cell();
-        let mut sender = GraphicsSender {
-            address: id(),
-            thread: Arc::clone(&thread),
-            state: Arc::clone(&state),
-            world,
-            stopping: false,
-            marks: 0,
-            captures: 0,
-        };
         let session = world.shared();
-        let mut worker = GraphicsWorker::new(Arc::clone(&state));
-        let waiting: Vec<_> = (0..2)
-            .map(|_| {
-                let (done, finished) = channel();
-                let (mark, state) = (sender.post_mark().unwrap(), Arc::clone(&state));
-                std::thread::spawn(move || {
-                    state.marks.wait_for(mark);
-                    done.send(()).unwrap();
-                });
-                finished
-            })
-            .collect();
-        for finished in waiting {
-            assert_eq!(finished.recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
-            let message = thread.receive(&scheduler).unwrap();
-            crate::gamecpp::graphics::ee_gamecpp_gfx_handle_message(
-                world,
-                &session,
-                &mut worker,
-                message.message,
-                message.first,
-            );
-            finished.recv_timeout(Duration::from_secs(20)).expect("the mark was reached");
-        }
-        sender.stopping = true;
-        assert_eq!(sender.post_mark(), Err(ee_base::ts::Error::NotFound));
-        scheduler.shutdown();
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                let first = waiting(scope, || thread.ask(Request::Reached));
+                assert_eq!(first.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+                let second = waiting(scope, || thread.ask(Request::Reached));
+                assert_eq!(second.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+                for finished in [first, second] {
+                    let request = queue.receive().expect("the waiter's request");
+                    crate::gamecpp::graphics::handle(world, &session, &mut worker, request);
+                    finished.recv_timeout(LONG).expect("its request was reached");
+                }
+            }
+        });
+    }
+
+    /// Whoever asks a thread that ends goes on, whether the request was queued before or after the end.
+    #[test]
+    fn a_thread_that_ends_answers_what_it_leaves_undone() {
+        let (mut worker, mut queue, thread) = made();
+        std::thread::scope(|scope| {
+            let quit = waiting(scope, || thread.ask(Request::Quit));
+            assert_eq!(quit.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+            let late = waiting(scope, || thread.ask(Request::ReleaseScene));
+            assert_eq!(late.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+            handle(&mut worker, queue.receive().expect("the quit"));
+            assert_eq!(quit.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+            assert!(!main_pass(&mut Fake::default(), &mut queue, &mut worker));
+            quit.recv_timeout(LONG).expect("the thread has ended");
+            drop((worker, queue));
+            late.recv_timeout(LONG).expect("nobody releases the scene any more");
+        });
+        thread.ask(Request::Reached);
+        assert!(!thread.request_pause(true) && !thread.request_pause(false));
+    }
+
+    /// What could not be done yet goes behind the requests that came meanwhile.
+    #[test]
+    fn a_request_put_off_goes_behind_the_others() {
+        let (worker, mut queue, thread) = made();
+        thread.post(Request::Pause);
+        worker.put_off(Request::ClearObjects);
+        assert!(matches!(queue.receive(), Some(Request::Pause)));
+        assert!(matches!(queue.receive(), Some(Request::ClearObjects)));
+        assert!(queue.receive().is_none());
     }
 
     #[test]
-    fn unregistered_graphics_rejects_posts_without_touching_a_thread() {
-        assert_eq!(post_direct(id(), 0x404, (0, 0)), Err(ee_base::ts::Error::NotFound));
-        assert_eq!(request_pause(true), Err(ee_base::ts::Error::NotFound));
-        assert!(!is_paused());
+    fn without_a_graphics_thread_nothing_waits() {
+        post(Request::ClearObjects);
+        wait_for_queue();
+        wait_paused(true);
+        wait_paused(false);
+        assert!(!request_pause(true) && !is_paused() && !exists());
     }
 
     #[test]
     fn opposite_requests_wait_for_the_graphics_thread_to_acknowledge() {
-        let mut f = worker();
-        let state = Arc::clone(&f.signals);
-        let pause = &state.pause;
-        assert!(pause.paused());
-        assert!(pause.request(false));
-        assert!(!pause.request(true));
-        handle_message(&mut f, 0x403, 0);
-        assert!(!pause.paused());
-        assert!(pause.request(true));
-        assert!(!pause.request(false));
-        handle_message(&mut f, 0x402, 0);
-        assert!(pause.paused());
-        assert!(pause.request(false));
+        let (mut worker, mut queue, thread) = made();
+        assert!(thread.state.pause.paused());
+        assert!(thread.request_pause(false));
+        for pause in [true, false] {
+            std::thread::scope(|scope| {
+                let asked = waiting(scope, || assert!(thread.request_pause(pause)));
+                assert_eq!(asked.recv_timeout(SOON), Err(RecvTimeoutError::Timeout));
+                handle(&mut worker, queue.receive().expect("the request before it"));
+                assert_eq!(thread.state.pause.paused(), !pause);
+                asked.recv_timeout(LONG).expect("asked once the one before it is done");
+            });
+        }
+        assert!(matches!(queue.receive(), Some(Request::Resume)));
+        assert!(queue.receive().is_none());
     }
 
     #[test]
     fn a_wait_ends_when_the_graphics_thread_acknowledges() {
-        let mut f = worker();
-        let state = Arc::clone(&f.signals);
-        state.pause.wait_while(|flags| !flags.paused); // at once: paused from the start
-        assert!(state.pause.request(false));
+        let (mut worker, mut queue, thread) = made();
+        let pause = &thread.state.pause;
+        pause.wait_while(|flags| !flags.paused); // at once: paused from the start
+        assert!(thread.request_pause(false));
         std::thread::scope(|scope| {
-            let waiter = scope.spawn(|| state.pause.wait_while(|flags| flags.paused));
-            handle_message(&mut f, 0x403, 0);
-            waiter.join().unwrap();
+            let waiter = waiting(scope, || pause.wait_while(|flags| flags.paused));
+            handle(&mut worker, queue.receive().unwrap());
+            waiter.recv_timeout(LONG).expect("the thread runs");
         });
-        assert!(!state.pause.paused());
-        // no graphics thread: nothing to wait for
-        wait_paused(true);
-        wait_paused(false);
+        assert!(!pause.paused());
     }
 
     #[test]
     fn a_wait_ends_with_the_graphics_thread() {
-        let mut f = worker();
-        let state = Arc::clone(&f.signals);
-        handle_message(&mut f, 0x403, 0);
+        let (mut worker, mut queue, thread) = made();
+        handle(&mut worker, Request::Resume);
+        handle(&mut worker, Request::Quit(Answer::new().0));
         // asked for after the quit: nobody acknowledges it
-        handle_message(&mut f, MESSAGE_QUIT, 0);
-        assert!(state.pause.request(true));
+        assert!(thread.request_pause(true));
         std::thread::scope(|scope| {
-            let waiter = scope.spawn(|| state.pause.wait_while(|flags| !flags.paused));
-            assert!(!main_pass(&mut Fake::default(), &mut Queue(Vec::new()), &mut f));
-            waiter.join().unwrap();
+            let waiter = waiting(scope, || thread.state.pause.wait_while(|flags| !flags.paused));
+            let opposite = waiting(scope, || assert!(!thread.request_pause(false)));
+            assert!(!main_pass(&mut Fake::default(), &mut queue, &mut worker));
+            waiter.recv_timeout(LONG).expect("the thread has ended");
+            opposite.recv_timeout(LONG).expect("the thread has ended");
         });
-        assert!(!state.pause.paused());
+        assert!(!thread.state.pause.paused());
     }
 
     #[test]
-    fn a_graphics_thread_waiting_for_a_message_answers_and_ends() {
-        let mut f = worker();
-        let state = Arc::clone(&f.signals);
-        let scheduler = ee_base::ts::Scheduler::new();
-        let (registered, own_queue) = std::sync::mpsc::channel();
-        let passes = std::sync::atomic::AtomicU32::new(0);
+    fn a_headless_graphics_thread_waits_for_a_request_answers_and_ends() {
+        let (mut worker, Queue(queue), thread) = made();
         std::thread::scope(|scope| {
-            let graphics = scope.spawn(|| {
-                let queue = scheduler.register_current();
-                registered.send(Arc::clone(&queue)).unwrap();
-                while !f.mIsQuitting {
-                    if let Ok(m) = queue.receive(&scheduler) {
-                        handle_message(&mut f, m.message, m.first);
-                    }
-                    passes.fetch_add(1, Ordering::Release);
-                    wait_for_message(&queue, &f);
+            let graphics = scope.spawn(move || {
+                while worker.quitting.is_none() {
+                    handle(&mut worker, next_request(&queue, true).expect("a request"));
                 }
-                main_pass(&mut Fake::default(), &mut Queue(Vec::new()), &mut f)
+                main_pass(&mut Fake::default(), &mut Queue(queue), &mut worker)
             });
-            let queue = own_queue.recv().unwrap();
-            let mut before = 0;
             for pause in [false, true, false, true] {
                 // the thread has nothing to do: it is in its wait, or on the way there
-                while passes.load(Ordering::Acquire) == before {
-                    std::thread::yield_now();
-                }
-                before = passes.load(Ordering::Acquire);
                 std::thread::sleep(Duration::from_millis(5));
-                assert!(state.pause.request(pause));
-                queue.post(if pause { 0x402 } else { 0x403 }, 0, 0, true);
-                state.pause.wait_while(|flags| flags.paused != pause);
-                assert_eq!(state.pause.paused(), pause);
+                assert!(thread.request_pause(pause));
+                thread.state.pause.wait_while(|flags| flags.paused != pause);
+                assert_eq!(thread.state.pause.paused(), pause);
             }
-            queue.post(MESSAGE_QUIT, 0, 0, true);
+            thread.ask(Request::Quit);
             assert!(!graphics.join().unwrap());
         });
-        assert!(state.pause.flags().ended);
-        scheduler.shutdown();
+        assert!(thread.state.pause.flags().ended);
     }
 
     #[test]
@@ -1013,11 +929,11 @@ mod tests {
         let (mut f, mut c) = (worker(), Fake::default());
         let redraw = Redraw::new();
         c.answer("lobby_shown", &[1, 1, 0]);
-        handle_message(&mut f, 0x403, 0);
+        handle(&mut f, Request::Resume);
         assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Lobby));
-        handle_message(&mut f, 0x402, 0);
+        handle(&mut f, Request::Pause);
         assert_eq!(next_frame(&mut c, &f, &redraw), None);
-        handle_message(&mut f, 0x403, 0);
+        handle(&mut f, Request::Resume);
         assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Lobby));
         assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Game));
     }
@@ -1025,7 +941,7 @@ mod tests {
     #[test]
     fn headless_passes_leave_the_window_redraw_pending() {
         let (mut f, mut c) = (worker(), Fake::default());
-        handle_message(&mut f, 0x403, 0);
+        handle(&mut f, Request::Resume);
         let redraw = Redraw::new();
         redraw.request();
         c.answer("sim_mode", &[1, 0]);
@@ -1040,7 +956,7 @@ mod tests {
         redraw_requested();
         redraw_requested();
         assert_eq!(next_frame(&mut c, &f, &REDRAW), None);
-        handle_message(&mut f, 0x403, 0);
+        handle(&mut f, Request::Resume);
         assert_eq!(next_frame(&mut c, &f, &REDRAW), Some(Frame::Game));
         assert_eq!(next_frame(&mut c, &f, &REDRAW), None);
         redraw_requested();
@@ -1051,12 +967,12 @@ mod tests {
     }
 
     #[test]
-    fn messages_set_the_flags() {
+    fn requests_set_the_flags() {
         let mut f = worker();
-        handle_message(&mut f, 0x403, 0);
-        handle_message(&mut f, 0x401, 0);
-        assert!(!f.signals.pause.paused());
-        assert!(f.mIsQuitting);
+        handle(&mut f, Request::Resume);
+        handle(&mut f, Request::Quit(Answer::new().0));
+        assert!(!f.state.pause.paused());
+        assert!(f.quitting.is_some());
     }
 
     #[test]
@@ -1118,21 +1034,20 @@ mod tests {
 
     #[test]
     fn a_quitting_worker_lets_its_session_go_before_it_reports_its_end() {
-        let mut f = worker();
+        let (mut f, mut queue, thread) = made();
         let session = Arc::default();
         let weak = Arc::downgrade(&session);
         f.session = Some((crate::sim_world::cell(), session));
-        f.signals = Arc::new(GraphicsSignals { done: Some(Event::new(true)), ..Default::default() });
-        let signals = Arc::clone(&f.signals);
-        let mut queue = Queue(vec![(MESSAGE_QUIT, 0)]);
         let mut c = Fake::default();
-        // the game's handler passes the message on
+        thread.post(Request::Quit(Answer::new().0));
+        // the game's handler passes the request on
         assert!(main_pass(&mut c, &mut queue, &mut f));
-        assert!(c.calls().starts_with("handle_message(worker, 1025, 0)"), "{}", c.calls());
-        handle_message(&mut f, MESSAGE_QUIT, 0);
+        assert!(c.calls().starts_with("handle(worker, Quit(..))"), "{}", c.calls());
+        let (ended, end) = Answer::new();
+        handle(&mut f, Request::Quit(ended));
         assert!(weak.upgrade().is_some());
         let waiter = std::thread::spawn(move || {
-            signals.done.as_ref().unwrap().wait();
+            end.wait();
             weak.upgrade().is_none()
         });
         assert!(!main_pass(&mut c, &mut queue, &mut f));
@@ -1142,22 +1057,19 @@ mod tests {
     #[test]
     fn the_render_objects_are_a_bounded_list() {
         let mut f = worker();
-        for kind in 0..20 {
-            handle_message(&mut f, 0x404, kind);
+        let objects: Vec<_> = RenderObject::ALL.into_iter().cycle().take(20).collect();
+        for &object in &objects {
+            handle(&mut f, Request::AddObject(object));
         }
-        assert_eq!(f.mRenderObjects, (0..16).collect::<Vec<u8>>());
-        handle_message(&mut f, 0x405, 0);
-        assert_eq!(f.mRenderObjects.len(), 15);
-        handle_message(&mut f, 0x406, 0);
-        handle_message(&mut f, 0x405, 0);
+        assert_eq!(f.mRenderObjects, objects[..16]);
+        handle(&mut f, Request::ClearObjects);
         assert!(f.mRenderObjects.is_empty());
     }
 
     #[test]
     fn the_object_passes_call_each_object_in_order() {
         let (mut f, mut c) = (worker(), Fake::default());
-        // (200 names no object)
-        f.mRenderObjects = vec![4, 200, 5];
+        f.mRenderObjects = vec![RenderObject::Water, RenderObject::UserInterface];
         let mut passes = Vec::new();
         objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, true, RenderPass::RenderScene, |_, kind, pass| {
             passes.push((kind, pass))
@@ -1178,7 +1090,7 @@ mod tests {
         {
             let mut f = worker();
             let mut c = Fake::default();
-            f.mRenderObjects = RenderObject::ALL.map(|object| object as u8).to_vec();
+            f.mRenderObjects = RenderObject::ALL.to_vec();
             let mut drawn = Vec::new();
             objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, false, pass, |_, kind, _| drawn.push(kind));
             assert_eq!(drawn, [RenderObject::UserInterface]);

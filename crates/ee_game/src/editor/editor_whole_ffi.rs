@@ -165,7 +165,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         crate::gamecpp::render_object::release_scene(owner, world);
         crate::gamecpp::render_object::initialise_scene(owner, &owner.camera);
-        let _ = crate::rts::graphics::request_pause(false);
+        crate::rts::graphics::request_pause(false);
     }
 
     fn map_size(&self, world: &World) -> u32 {
