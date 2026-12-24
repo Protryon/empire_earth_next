@@ -23,7 +23,7 @@ use ee_sim::terrain::view::{floor, GeTerrainView};
 use ee_sim::terrain::GeTmTile;
 
 /// A registered texture set as the plan reads it: its textures in
-/// column-major order (`mTextures[x][y]` at `x * height + y`), its grid and its tile coverage.
+/// column-major order (`textures[x][y]` at `x * height + y`), its grid and its tile coverage.
 #[derive(Clone, Copy, Debug)]
 pub struct GeTextureSetView<'a> {
     pub textures: &'a [Option<AnimatedTextureId>],

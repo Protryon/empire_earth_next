@@ -77,7 +77,7 @@ pub trait Host {
 
     /// The current player's tech tree's epoch; None without a current player or tech tree.
     fn current_epoch(&mut self) -> Option<i32>;
-    /// `gGamePreferences.mSettings.GetMusicVolume()`.
+    /// `gGamePreferences.settings.GetMusicVolume()`.
     fn music_volume(&self) -> f32;
     fn sleep(&mut self, ms: u32);
 

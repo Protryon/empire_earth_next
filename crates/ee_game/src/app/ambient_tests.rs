@@ -108,7 +108,7 @@ impl AmbientHost for Sounds {
 #[test]
 fn init_and_the_day_phases() {
     let s = Sounds::new();
-    assert_eq!((s.slots[3].mInterval, s.slots[3].mSoundIndex, s.slots[3].mProbability), (10000, 3, 0.5));
+    assert_eq!((s.slots[3].interval, s.slots[3].sound_index, s.slots[3].probability), (10000, 3, 0.5));
     assert_eq!((phase(0.1), phase(0.46), phase(0.6), phase(0.96)), (3, 2, 4, 1));
 }
 
@@ -117,9 +117,9 @@ fn enabling_loads_every_sound_but_the_first_and_takes_the_loop_flag() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
     set_enabled(&mut m, &mut s, true);
-    assert!(m.mIsEnabled);
+    assert!(m.is_enabled);
     assert!(!s.objects[0] && s.objects[1] && s.objects[27]);
-    assert!(s.slots[7].mIsLooping && !s.slots[8].mIsLooping);
+    assert!(s.slots[7].is_looping && !s.slots[8].is_looping);
     // disabling silences and unloads
     s.instances[5] = true;
     set_enabled(&mut m, &mut s, false);
@@ -131,28 +131,28 @@ fn enabling_loads_every_sound_but_the_first_and_takes_the_loop_flag() {
 fn fades_step_toward_the_target() {
     let mut s = Sounds::new();
     set_target_volume(&mut s, 3, 5.0);
-    assert_eq!(s.slots[3].mTargetVolume, 0.8);
+    assert_eq!(s.slots[3].target_volume, 0.8);
     set_target_volume(&mut s, 3, -1.0);
-    assert_eq!(s.slots[3].mTargetVolume, 0.0);
+    assert_eq!(s.slots[3].target_volume, 0.0);
     // over water the wind's target is its maximum
     s.water = 0.8;
-    let mut m = EeAppAmbientFields { mIsEnabled: true, ..Default::default() };
+    let mut m = EeAppAmbientFields { is_enabled: true, ..Default::default() };
     let c = EeAppAmbientCounts::default();
     // the start volume first, then doubling up to the target
     update(&mut m, &c, &mut s);
-    assert_eq!(s.slots[3].mVolume, 0.1);
+    assert_eq!(s.slots[3].volume, 0.1);
     update(&mut m, &c, &mut s);
-    assert_eq!(s.slots[3].mVolume, 0.2);
+    assert_eq!(s.slots[3].volume, 0.2);
     for _ in 0..3 {
         update(&mut m, &c, &mut s);
     }
-    assert_eq!(s.slots[3].mVolume, 0.8);
+    assert_eq!(s.slots[3].volume, 0.8);
     // out of view, the target falls to 0 and the sound fades out
     s.water = 0.0;
     for _ in 0..10 {
         update(&mut m, &c, &mut s);
     }
-    assert_eq!(s.slots[3].mVolume, 0.0);
+    assert_eq!(s.slots[3].volume, 0.0);
     assert!(!s.instances[3]);
 }
 
@@ -160,16 +160,16 @@ fn fades_step_toward_the_target() {
 fn the_day_plays_farm_calls_with_their_chance() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
-    let c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
+    let c = EeAppAmbientCounts { num_farms: 2, ..Default::default() };
     update(&mut m, &c, &mut s);
-    assert_eq!(m.mState, 3);
+    assert_eq!(m.state, 3);
     assert!(s.log.iter().any(|l| l.starts_with("play 11 ")));
-    assert_eq!(s.slots[11].mNextTime, 110_000);
-    assert_eq!(m.mNextUpdateFrame, 10);
+    assert_eq!(s.slots[11].next_time, 110_000);
+    assert_eq!(m.next_update_frame, 10);
     // a draw above the chance plays nothing
     let mut s = Sounds::new();
     s.randoms = vec![0.9];
-    let c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
+    let c = EeAppAmbientCounts { num_farms: 2, ..Default::default() };
     update(&mut m, &c, &mut s);
     assert!(!s.log.iter().any(|l| l.starts_with("play 11 ")));
 }
@@ -178,28 +178,28 @@ fn the_day_plays_farm_calls_with_their_chance() {
 fn forests_pick_their_sound_by_kind() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
-    let c = EeAppAmbientCounts { mNumTrees: 50, mForestType: 3, ..Default::default() };
+    let c = EeAppAmbientCounts { num_trees: 50, forest_type: 3, ..Default::default() };
     update(&mut m, &c, &mut s);
-    assert!(s.slots[22].mTargetVolume > 0.0);
-    assert_eq!(s.slots[20].mTargetVolume, 0.0);
+    assert!(s.slots[22].target_volume > 0.0);
+    assert_eq!(s.slots[20].target_volume, 0.0);
     // the quiet background is off while a forest sound plays
-    assert_eq!(s.slots[13].mTargetVolume, 0.0);
+    assert_eq!(s.slots[13].target_volume, 0.0);
     let c = EeAppAmbientCounts::default();
     update(&mut m, &c, &mut s);
-    assert_eq!(s.slots[13].mTargetVolume, 0.8);
+    assert_eq!(s.slots[13].target_volume, 0.8);
 }
 
 #[test]
 fn stop_sounds_and_pause() {
     let mut s = Sounds::new();
-    let mut m = EeAppAmbientFields { mNextUpdateFrame: 40, ..Default::default() };
+    let mut m = EeAppAmbientFields { next_update_frame: 40, ..Default::default() };
     s.instances[0] = true;
     s.instances[27] = true;
-    s.slots[27].mVolume = 0.5;
+    s.slots[27].volume = 0.5;
     pause(&mut m, &mut s);
-    assert!(m.mIsPaused && !s.instances[0] && !s.instances[27]);
-    assert_eq!(s.slots[27].mVolume, 0.0);
+    assert!(m.is_paused && !s.instances[0] && !s.instances[27]);
+    assert_eq!(s.slots[27].volume, 0.0);
     restart(&mut m);
-    assert!(!m.mIsPaused);
-    assert_eq!(m.mFrameCount, 40);
+    assert!(!m.is_paused);
+    assert_eq!(m.frame_count, 40);
 }

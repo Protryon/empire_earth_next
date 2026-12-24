@@ -242,7 +242,7 @@ fn control_fonts_read_size_bold_and_shadow_from_the_db_tables() {
     assert_eq!(font("tahoma_12_shadow"), ControlFont::tahoma(12, true, FontScale::Table).with_shadow());
     // `tahoma_16_bold_shadow` has `mBold = 1, mStyle10 = 1`.
     assert_eq!(font("tahoma_16_bold_shadow"), ControlFont::tahoma(16, true, FontScale::Table).with_shadow());
-    // `times_new_roman36_bold` has `mStringID = 2` (Serif), `mBold = 1`, `mStyle10 = 0`.
+    // `times_new_roman36_bold` has `string_id = 2` (Serif), `mBold = 1`, `mStyle10 = 0`.
     assert_eq!(font("times_new_roman36_bold"), ControlFont::times(36, true, FontScale::Table));
     assert!(db.font("no_font").is_none());
     assert!(db.font("nonexistent_font").is_none());

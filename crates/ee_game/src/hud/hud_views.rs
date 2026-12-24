@@ -407,10 +407,10 @@ pub(crate) struct Targets<'a, 'scope> {
 
 impl<'a> Targets<'a, '_> {
     fn picked(&self) -> Option<UnitView<'a>> {
-        UnitView::from_world_id(self.world, self.call.o.mPicked?)
+        UnitView::from_world_id(self.world, self.call.o.picked?)
     }
     fn first(&self) -> Option<UnitView<'a>> {
-        UnitView::from_world_id(self.world, self.call.o.mFirst?)
+        UnitView::from_world_id(self.world, self.call.o.first?)
     }
     fn picked_complex(&self) -> Option<UnitView<'a>> {
         self.picked().and_then(|u| u.complex_unit())

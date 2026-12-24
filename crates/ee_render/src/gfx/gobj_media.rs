@@ -26,7 +26,7 @@ use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
+/// The parts of a graphic object (`EEGraphicObject::mModels`, `textures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 
 /// The parts of the loaded shared model.

@@ -32,7 +32,7 @@ impl StartScreen {
     /// window; the original waited forever then).
     pub fn start(&mut self) {
         #[cfg(windows)]
-        if super::global_objects::with_settings(|p| p.mFullScreen) {
+        if super::global_objects::with_settings(|p| p.full_screen) {
             use ee_game_platform::splash;
             splash::reset();
             let quit = self.quit.clone();

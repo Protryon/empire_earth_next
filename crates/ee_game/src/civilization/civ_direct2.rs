@@ -157,7 +157,7 @@ pub(crate) fn civ_request_run(
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
 // map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
 
-/// `campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
+/// `campaign_map_name(&gWorld.game_options, &EEScratch<UWideString>(kScratchCBString))`.
 pub(crate) fn cbh_campaign_name(sim_world: &ee_sim::World) -> bool {
     let name = crate::ui_host::str_direct::cbh_string_at();
     crate::gamecpp::options::campaign_map_name(crate::civilization::civ_direct::game_options(sim_world), name)

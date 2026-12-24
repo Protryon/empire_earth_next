@@ -77,12 +77,12 @@ fn records() -> Records {
 
 #[test]
 fn audio_device_decoding_stays_within_the_field_and_ignores_trailing_bytes() {
-    let mut settings = EeAppSettingsFields { mAudioDevice: [b'x' as _; 128], ..Default::default() };
+    let mut settings = EeAppSettingsFields { audio_device: [b'x' as _; 128], ..Default::default() };
     assert_eq!(audio_device_name(&settings), "x".repeat(128));
-    settings.mAudioDevice[1] = 0;
-    settings.mAudioDevice[2] = 0xff_u8 as _;
+    settings.audio_device[1] = 0;
+    settings.audio_device[2] = 0xff_u8 as _;
     assert_eq!(audio_device_name(&settings), "x");
-    settings.mAudioDevice[0] = 0xff_u8 as _;
+    settings.audio_device[0] = 0xff_u8 as _;
     assert_eq!(audio_device_name(&settings), "");
 }
 
@@ -95,7 +95,7 @@ fn each_config_pass_updates_only_its_own_scalar_record() {
     file.put("game_options", "unit_limit", "600");
     file.put("display", "window_width", "1280");
     read(&mut file, &mut strings, &mut current, &defaults, false);
-    assert_eq!(current.settings.mWindowWidth, 1280);
+    assert_eq!(current.settings.window_width, 1280);
     assert_eq!(current.options, defaults.options);
     let settings = current.settings;
     read(&mut file, &mut strings, &mut current, &defaults, true);
@@ -111,7 +111,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     t.defaults.insert(EE_APP_SETTINGS_PLAYER_NAME, b"Unknown".to_vec());
     let mut s = records();
     let d = records();
-    s.settings.mModelDetail = 0;
+    s.settings.model_detail = 0;
     read(&mut f, &mut t, &mut s, &d, false);
     read(&mut f, &mut t, &mut s, &d, true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
@@ -201,16 +201,16 @@ fn values_out_of_range_are_defaults_and_clamped_ones_the_limit() {
     let mut s = records();
     let d = records();
     read(&mut f, &mut t, &mut s, &d, false);
-    assert_eq!(s.settings.mWindowMode, 0);
-    assert_eq!((s.settings.mMIPLevelsToDrop, s.settings.mTerrainMIPLevelsToDrop), (8, 0));
+    assert_eq!(s.settings.window_mode, 0);
+    assert_eq!((s.settings.mip_levels_to_drop, s.settings.terrain_mip_levels_to_drop), (8, 0));
     // a clamp's minimum "any" keeps a low value; the maximum clamps a high one
-    assert_eq!((s.settings.mModelDetail, s.settings.mEffectDetail), (-5, 2));
-    assert_eq!(s.settings.mSoundVolume, 1.0);
-    assert_eq!(s.settings.mMaxNumberOfSounds, 0.0);
-    assert_eq!(s.settings.mZoomLock, -12.0f32 * 0.01);
-    assert_eq!(s.settings.mGameWindowWidth, 800);
-    assert!(!s.settings.mDisplayShadows);
-    let device: Vec<u8> = s.settings.mAudioDevice.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    assert_eq!((s.settings.model_detail, s.settings.effect_detail), (-5, 2));
+    assert_eq!(s.settings.sound_volume, 1.0);
+    assert_eq!(s.settings.max_number_of_sounds, 0.0);
+    assert_eq!(s.settings.zoom_lock, -12.0f32 * 0.01);
+    assert_eq!(s.settings.game_window_width, 800);
+    assert!(!s.settings.display_shadows);
+    let device: Vec<u8> = s.settings.audio_device.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
     assert_eq!(device, b"Speakers (Foo)");
     // the clamped values were read (not written back), the out-of-range ones were
     assert!(!f.writes.contains(&"graphics.mip_levels_to_drop.textures".to_string()));
@@ -224,10 +224,10 @@ fn writes_take_whole_percents_and_flags() {
     let mut t = Text::default();
     t.values.insert(EE_APP_SETTINGS_LAST_GAME_FILE, b"x.ees".to_vec());
     let mut s = records();
-    s.settings.mMouseSensitivity = 0.3125;
-    s.settings.mSideScrollSpeed = 3.33;
-    s.settings.mGameLog = 5;
-    s.settings.mSoundVolume = 2.5;
+    s.settings.mouse_sensitivity = 0.3125;
+    s.settings.side_scroll_speed = 3.33;
+    s.settings.game_log = 5;
+    s.settings.sound_volume = 2.5;
     assert_eq!(write(&mut f, &mut t, &s, false), 0);
     assert_eq!(f.get("input", "mouse_sensitivity").unwrap(), "31");
     assert_eq!(f.get("input.scroll", "side_speed").unwrap(), "333");
@@ -241,17 +241,17 @@ fn writes_take_whole_percents_and_flags() {
 #[test]
 fn after_load_fixes_the_texture_resolution_and_the_switches() {
     let d = EeAppSettingsFields::default();
-    let mut s = EeAppSettingsFields { mTextureResolution: 3, mWindowMode: 1, mFrameRateLimit: 60, ..d };
-    s.mGameBitDepth = 16;
-    s.mL540 = 7;
+    let mut s = EeAppSettingsFields { texture_resolution: 3, window_mode: 1, frame_rate_limit: 60, ..d };
+    s.game_bit_depth = 16;
+    s.l540 = 7;
     assert!(after_load(&mut s, &d, true));
-    assert_eq!((s.mTextureResolution, s.mGameBitDepth, s.mTextureBitDepth, s.mL540), (0, 32, 32, 0));
-    assert!(!s.mShowBlood && !s.mFullScreen && !s.mWaitForVSync);
-    let mut s = EeAppSettingsFields { mTextureResolution: 4, ..d };
+    assert_eq!((s.texture_resolution, s.game_bit_depth, s.texture_bit_depth, s.l540), (0, 32, 32, 0));
+    assert!(!s.show_blood && !s.full_screen && !s.wait_for_vsync);
+    let mut s = EeAppSettingsFields { texture_resolution: 4, ..d };
     assert!(!after_load(&mut s, &d, false));
-    assert!(s.mShowBlood && s.mWaitForVSync);
+    assert!(s.show_blood && s.wait_for_vsync);
     // The presentation harness keeps mode zero windowed for concurrent game clients.
-    assert_eq!(s.mFullScreen, !cfg!(feature = "test_profile"));
+    assert_eq!(s.full_screen, !cfg!(feature = "test_profile"));
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn pinned_window_size_respects_fullscreen_and_explicit_dimensions() {
     let mut s = records();
     let d = records();
     read(&mut f, &mut t, &mut s, &d, false);
-    assert_eq!((s.settings.mWindowWidth, s.settings.mWindowHeight), (1024, 768));
+    assert_eq!((s.settings.window_width, s.settings.window_height), (1024, 768));
 
     // Fullscreen ignores the windowed pin
     assert_eq!(pinned_window_size(&s.settings, false), None);
@@ -273,7 +273,7 @@ fn pinned_window_size_respects_fullscreen_and_explicit_dimensions() {
     assert_eq!(window_client_size(&s.settings, Some((1920, 1080))), Some((1024, 768)));
 
     // Missing or zero dimension falls back to auto (None)
-    s.settings.mWindowHeight = 0;
+    s.settings.window_height = 0;
     assert_eq!(pinned_window_size(&s.settings, true), None);
     assert_eq!(pinned_window_size(&EeAppSettingsFields::default(), true), None);
     assert_eq!(window_client_size(&s.settings, Some((1920, 1080))), Some((1536, 864)));

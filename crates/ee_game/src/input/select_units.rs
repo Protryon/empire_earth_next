@@ -42,23 +42,22 @@ pub const EE_SCREENS_SU_CLICK_EXECUTE: u32 = 80;
 pub const EE_SCREENS_SU_L_DOWN: u32 = 81;
 
 /// `EEUICSelectUnits`' members (its protected base) but the lines and the actions.
-#[allow(non_snake_case)]
 #[derive(Debug, Default)]
 pub struct EeScreensSelectUnitsFields {
     /// The box as of the last `CopyData`, clipped to the game view.
-    pub mRA0: EeScreensRect,
+    pub ra0: EeScreensRect,
     /// The press (rounded).
-    pub mDragStart: EeScreensPoint,
+    pub drag_start: EeScreensPoint,
     /// The mouse (rounded, clamped to the game view).
-    pub mDragEnd: EeScreensPoint,
+    pub drag_end: EeScreensPoint,
     /// The drag went far enough from the press.
-    pub mDragging: bool,
+    pub dragging: bool,
     /// The box is drawn.
-    pub mD1: bool,
+    pub d1: bool,
     /// The trigger tab's control (`EESEUICTriggerSelectUnits`; port addition: the subclass's overrides are this).
-    pub mTrigger: bool,
+    pub trigger: bool,
     /// The trigger tab's: the right button is down (its press and release drive the left's).
-    pub mRightButton: bool,
+    pub right_button: bool,
 }
 
 type R = Rec<EeScreensSelectUnitsFields>;
@@ -68,22 +67,22 @@ fn finish(rec: &R, h: &mut impl HudHost) {
     h.call(EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW, 0, 0);
     h.call(EE_SCREENS_HC_SET_DISPLAY_MODE, EE_SCREENS_HC_HIDDEN, 0);
     h.call(EE_SCREENS_HC_RELEASE_MOUSE, 0, 0);
-    rec.set(|r| r.mDragging = false);
+    rec.set(|r| r.dragging = false);
 }
 
 /// `CopyData`: while dragging, the box clipped to the view is snapshotted and what it covers redrawn.
 pub fn copy_data(rec: &R, h: &mut impl HudHost) -> i64 {
-    if rec.get(|r| r.mDragging) {
+    if rec.get(|r| r.dragging) {
         let mut ra0 = h.rect(EE_SCREENS_HC_RECT).ge();
         let view = h.rect(EE_SCREENS_HC_VIEW_RECT).ge();
         ra0.and_in_place(&view);
         let ra0 = EeScreensRect::of_ge(ra0);
-        rec.set(|r| r.mRA0 = ra0);
+        rec.set(|r| r.ra0 = ra0);
         h.with_rect(EE_SCREENS_HC_ADD_DIRTY, 0, ra0);
         h.with_rect(EE_SCREENS_HC_FORM_REDRAW, 0, ra0);
-        rec.set(|r| r.mD1 = true);
+        rec.set(|r| r.d1 = true);
     } else {
-        rec.set(|r| r.mD1 = false);
+        rec.set(|r| r.d1 = false);
     }
     h.call(EE_SCREENS_HC_COPY_BASE, 0, 0)
 }
@@ -92,8 +91,8 @@ pub fn copy_data(rec: &R, h: &mut impl HudHost) -> i64 {
 #[cfg(test)]
 pub fn draw(rec: &R, h: &mut impl HudHost) -> i64 {
     use crate::hud::hud_ctl::EE_SCREENS_HC_DRAW_BASE;
-    if rec.get(|r| r.mD1) {
-        let lines = select::box_lines(&rec.get(|r| r.mRA0).ge());
+    if rec.get(|r| r.d1) {
+        let lines = select::box_lines(&rec.get(|r| r.ra0).ge());
         let mut f = [0.0; 32];
         for (i, l) in lines.points.iter().enumerate() {
             f[i * 4..i * 4 + 4].copy_from_slice(&[l[0].x, l[0].y, l[1].x, l[1].y]);
@@ -107,7 +106,7 @@ pub fn draw(rec: &R, h: &mut impl HudHost) -> i64 {
 /// base's. The trigger tab's: a unit of a complex unit under the mouse has its type selected in the view; then the
 /// click ends.
 pub fn double_click(rec: &R, h: &mut impl HudHost) -> i64 {
-    if rec.get(|r| r.mTrigger) {
+    if rec.get(|r| r.trigger) {
         let unit = h.call(EE_SCREENS_SU_PICK, 0, 0);
         if unit != 0 {
             if h.call(EE_SCREENS_SU_HAS_COMPLEX, unit, 0) != 0 {
@@ -135,13 +134,13 @@ pub fn double_click(rec: &R, h: &mut impl HudHost) -> i64 {
 
 /// `MouseLButtonUp`: the units in the dragged box selected, or the unit under a plain click in the view.
 pub fn mouse_l_up(rec: &R, h: &mut impl HudHost) -> i64 {
-    if rec.get(|r| r.mTrigger) {
+    if rec.get(|r| r.trigger) {
         return trigger_l_up(rec, h);
     }
     let modifiers = h.call(EE_SCREENS_HC_MODIFIERS, 0, 0);
-    if rec.get(|r| r.mDragging) {
-        rec.set(|r| r.mD1 = false);
-        let (start, end) = rec.get(|r| (r.mDragStart.ge(), r.mDragEnd.ge()));
+    if rec.get(|r| r.dragging) {
+        rec.set(|r| r.d1 = false);
+        let (start, end) = rec.get(|r| (r.drag_start.ge(), r.drag_end.ge()));
         let r = EeScreensRect::of_ge(select::release_box(start, end));
         h.with_rect(EE_SCREENS_SU_LASSO_BOX, modifiers, r);
     } else if h.call(EE_SCREENS_HC_VIEW_HAS_MOUSE, 0, 0) != 0 {
@@ -157,10 +156,10 @@ pub fn mouse_l_up(rec: &R, h: &mut impl HudHost) -> i64 {
 fn trigger_l_up(rec: &R, h: &mut impl HudHost) -> i64 {
     let mut point = [0.0f32; 2];
     h.op(EE_SCREENS_SU_POINT_AT, 0, 0, &mut point);
-    let right = rec.get(|r| r.mRightButton);
-    if rec.get(|r| r.mDragging) {
-        rec.set(|r| r.mD1 = false);
-        let (start, end) = rec.get(|r| (r.mDragStart.ge(), r.mDragEnd.ge()));
+    let right = rec.get(|r| r.right_button);
+    if rec.get(|r| r.dragging) {
+        rec.set(|r| r.d1 = false);
+        let (start, end) = rec.get(|r| (r.drag_start.ge(), r.drag_end.ge()));
         let r = EeScreensRect::of_ge(select::release_box(start, end));
         if right {
             h.with_rect(EE_SCREENS_SU_LASSO_IN_RECT, 2, r);
@@ -175,43 +174,43 @@ fn trigger_l_up(rec: &R, h: &mut impl HudHost) -> i64 {
         }
     }
     finish(rec, h);
-    rec.set(|r| r.mRightButton = false);
+    rec.set(|r| r.right_button = false);
     0
 }
 
 /// The trigger tab's `MouseRButtonDown`: the left press's, the right button noted.
 pub fn r_down(rec: &R, h: &mut impl HudHost) -> i64 {
-    rec.set(|r| r.mRightButton = true);
+    rec.set(|r| r.right_button = true);
     h.call(EE_SCREENS_SU_L_DOWN, 0, 0)
 }
 
 /// The trigger tab's `MouseRButtonUp`: after a right press, the left release's; else nothing.
 pub fn r_up(rec: &R, h: &mut impl HudHost) -> i64 {
-    if !rec.get(|r| r.mRightButton) {
+    if !rec.get(|r| r.right_button) {
         return 0;
     }
     let result = mouse_l_up(rec, h);
-    rec.set(|r| r.mRightButton = false);
+    rec.set(|r| r.right_button = false);
     result
 }
 
 /// `MouseMove`: the drag end follows the mouse (clamped to the view); the drag starts past the threshold; a moved
 /// end resizes the box and redraws it.
 pub fn mouse_move(rec: &R, h: &mut impl HudHost, x: f32, y: f32) -> i64 {
-    let old = rec.get(|r| r.mDragEnd);
+    let old = rec.get(|r| r.drag_end);
     let view = h.rect(EE_SCREENS_HC_VIEW_RECT).ge();
     let end = EeScreensPoint::of_ge(select::drag_end(EeScreensPoint { x, y }.ge(), &view));
-    rec.set(|r| r.mDragEnd = end);
-    if !rec.get(|r| r.mDragging)
+    rec.set(|r| r.drag_end = end);
+    if !rec.get(|r| r.dragging)
         && h.call(EE_SCREENS_HC_DISPLAY_MODE, 0, 0) == EE_SCREENS_HC_SHOWN
-        && select::starts_drag(rec.get(|r| r.mDragStart).ge(), end.ge())
+        && select::starts_drag(rec.get(|r| r.drag_start).ge(), end.ge())
     {
-        rec.set(|r| r.mDragging = true);
+        rec.set(|r| r.dragging = true);
     }
     if old == end {
         return 0;
     }
-    let (start, end) = rec.get(|r| (r.mDragStart.ge(), r.mDragEnd.ge()));
+    let (start, end) = rec.get(|r| (r.drag_start.ge(), r.drag_end.ge()));
     h.with_rect(EE_SCREENS_HC_SET_RECTANGLE, 0, EeScreensRect::of_ge(select::drag_box(start, end)));
     let now = h.rect(EE_SCREENS_HC_RECT);
     h.with_rect(EE_SCREENS_HC_ADD_DIRTY, 0, now);
@@ -223,7 +222,7 @@ pub fn mouse_move(rec: &R, h: &mut impl HudHost, x: f32, y: f32) -> i64 {
 /// `StartSelection`: a drag from the press, the mouse confined to the game view.
 pub fn start(rec: &R, h: &mut impl HudHost, x: f32, y: f32) {
     let start = EeScreensPoint::of_ge(select::start_point(EeScreensPoint { x, y }.ge()));
-    rec.set(|r| r.mDragStart = start);
+    rec.set(|r| r.drag_start = start);
     let view = h.rect(EE_SCREENS_HC_VIEW_RECT);
     h.with_rect(EE_SCREENS_HC_MOUSE_BOUNDS, 0, view);
     h.with_rect(EE_SCREENS_HC_SET_RECTANGLE, 0, EeScreensRect::new(start.x, start.y, start.x, start.y));

@@ -119,7 +119,7 @@ pub fn ee_gamecpp_msg_select_units(
         msg
     });
     let first = messages.next().expect("even an empty selection has a message");
-    if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
+    if action.kind == crate::commands::game_actions::ActionKind::Lasso {
         action.selection_tail.extend(messages);
     }
     first
