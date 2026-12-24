@@ -1444,7 +1444,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             Vec::new()
         }
         fn set_rasterizer_setting(&mut self, _: &[u8]) {}
-        fn modes(&mut self, _rasterizer: u32, _screen: Option<u32>) -> Vec<crate::menu::settings::EeScreensVideoMode> {
+        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
             Vec::new()
         }
         fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {
