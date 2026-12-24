@@ -88,8 +88,8 @@ struct Mock {
 }
 
 /// The first category whose kinds include `kind` and none of `not`.
-fn category(kind: u64, not: u64) -> u32 {
-    (0..256).find(|&c| EE_UNIT_CLASS_KINDS[c] & kind != 0 && EE_UNIT_CLASS_KINDS[c] & not == 0).unwrap() as u32
+fn category(kind: ClassKinds, not: ClassKinds) -> u32 {
+    (0..256).find(|&c| class_kinds_of(c).is(kind) && !class_kinds_of(c).is(not)).unwrap()
 }
 
 impl Mock {
@@ -552,7 +552,7 @@ fn answer(m: &mut Mock, event: u32, sim_world: &mut crate::World) -> i32 {
 #[test]
 fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
     assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_RELOADED, sim_world), 0);
     assert_eq!(m.reads, 1);
@@ -571,7 +571,7 @@ fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
 #[test]
 fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
+    let mut m = with(category(ClassKinds::LAND_CITIZEN, ClassKinds::NONE));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
     assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), 4009, sim_world), 0);
@@ -585,7 +585,7 @@ fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
 #[test]
 fn the_active_goal_answers_first_and_two_when_it_is_not_the_current_goal() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, i64::from(TRIGGER_ALWAYS_TRUE), 1);
@@ -601,7 +601,7 @@ fn the_active_goal_answers_first_and_two_when_it_is_not_the_current_goal() {
 #[test]
 fn herd_triggers_require_membership_and_a_capable_parent() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE, sim_world), 0);
     m.herd = Some(ee_data::tables::EeDataAnimalFields {
         mHasGroupFlee: true,
@@ -621,7 +621,7 @@ fn herd_triggers_require_membership_and_a_capable_parent() {
 #[test]
 fn the_goal_triggers_read_its_kind_and_flags() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL, sim_world), 0);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED, sim_world), 1);
@@ -643,7 +643,7 @@ fn the_goal_triggers_read_its_kind_and_flags() {
 #[test]
 fn the_records_answer_in_place() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     {
         let u = m.units.get_mut(&UNIT).unwrap();
         u.cx.mReloadTimer = 0;
@@ -703,8 +703,8 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
 #[test]
 fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
-    let enemy_class = m.class(0x2000, category(EE_CLASS_KIND_LAND, 0), 2);
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
+    let enemy_class = m.class(0x2000, category(ClassKinds::LAND, ClassKinds::NONE), 2);
     let attacker = m.unit(0x200, enemy_class);
     m.units.get_mut(&attacker).unwrap().class.mFamily = 1;
     m.units.get_mut(&UNIT).unwrap().class.mAmmoType = 4;
@@ -734,7 +734,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
 #[test]
 fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     for event in [
         TRIGGER_SHOULD_I_RETALIATE,
         TRIGGER_SHOULD_I_RUN,
@@ -756,9 +756,9 @@ fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
 #[test]
 fn a_defenseless_building_target_leaves_the_unit_idle() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 1, "no goal");
-    let bclass = m.class(0x3000, category(EE_CLASS_KIND_BUILDING, 0), 3);
+    let bclass = m.class(0x3000, category(ClassKinds::BUILDING, ClassKinds::NONE), 3);
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
@@ -782,7 +782,7 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
 #[test]
 fn a_guard_closes_on_the_unit_that_hit_it() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     let attacker = m.unit(0x200, CLASS);
     m.behavior.mCanTargetEnemies = true;
     m.behavior.mReturnsToInitialContactLocation = true;
@@ -803,18 +803,18 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
 fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     let sim_world = &mut crate::World::new();
     for (kind, combat) in [
-        (EE_CLASS_KIND_TORPEDO, CombatKind::Torpedo),
-        (EE_CLASS_KIND_MISSILE, CombatKind::Missile),
-        (EE_CLASS_KIND_PROJECTILE, CombatKind::Projectile),
+        (ClassKinds::TORPEDO, CombatKind::Torpedo),
+        (ClassKinds::MISSILE, CombatKind::Missile),
+        (ClassKinds::PROJECTILE, CombatKind::Projectile),
     ] {
-        let not = EE_CLASS_KIND_TORPEDO | EE_CLASS_KIND_MISSILE;
-        let mut m = with(category(kind, if kind == EE_CLASS_KIND_PROJECTILE { not } else { 0 }));
+        let not = ClassKinds::TORPEDO | ClassKinds::MISSILE;
+        let mut m = with(category(kind, if kind == ClassKinds::PROJECTILE { not } else { ClassKinds::NONE }));
         assert_eq!(
             condition(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_ALWAYS_TRUE, sim_world),
             Answer::Combat(combat)
         );
     }
-    let mut m = with(category(EE_CLASS_KIND_LANDABLE, 0));
+    let mut m = with(category(ClassKinds::LANDABLE, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 1, "the common answer");
     assert_eq!(m.reads, 1, "class and idle base answer share a read");
     m.reads = 0;
@@ -850,30 +850,30 @@ fn sunk_box_uses_world_times_model_then_scale_then_position() {
 fn dying_is_done_by_kind() {
     let sim_world = &mut crate::World::new();
     // a fortress below -2; a building below -2 or a space building at once
-    let mut m = with(category(EE_CLASS_KIND_FORTRESS, 0));
+    let mut m = with(category(ClassKinds::FORTRESS, ClassKinds::NONE));
     m.units.get_mut(&UNIT).unwrap().location[2] = -1.0;
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().location[2] = -2.5;
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
-    let plain = EE_CLASS_KIND_GATE | EE_CLASS_KIND_MINING_BUILDING | EE_CLASS_KIND_FORTRESS;
+    let plain = ClassKinds::GATE | ClassKinds::MINING_BUILDING | ClassKinds::FORTRESS;
     let mut m = with(category(
-        EE_CLASS_KIND_BUILDING,
-        plain | EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING | EE_CLASS_KIND_BUILDING_PRIEST,
+        ClassKinds::BUILDING,
+        plain | ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING | ClassKinds::BUILDING_PRIEST,
     ));
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().class.mUnitType = UNIT_TYPE_SPACE_DOCK as _;
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     // a ship once sunk; a spaceship at once; a helicopter below its tile
-    let mut m = with(category(EE_CLASS_KIND_NAVAL, EE_CLASS_KIND_NAVAL_TRANSPORT));
+    let mut m = with(category(ClassKinds::NAVAL, ClassKinds::NAVAL_TRANSPORT));
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.setf(Trace::SunkTopZ, UNIT, 0, 0, 0.5);
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     assert!(m.asked(Trace::SunkTopZ));
     m.setf(Trace::SunkTopZ, UNIT, 0, 0, -0.5);
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
-    let mut m = with(category(EE_CLASS_KIND_SPACESHIP, EE_CLASS_KIND_PLANET_SPACESHIP));
+    let mut m = with(category(ClassKinds::SPACESHIP, ClassKinds::PLANET_SPACESHIP));
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
-    let mut m = with(category(EE_CLASS_KIND_HELICOPTER, EE_CLASS_KIND_HELICOPTER_PRIEST));
+    let mut m = with(category(ClassKinds::HELICOPTER, ClassKinds::HELICOPTER_PRIEST));
     m.setf(Trace::Tile, UNIT, 0, 0, 3.0);
     m.units.get_mut(&UNIT).unwrap().location[2] = 3.0;
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
@@ -886,7 +886,7 @@ fn dying_is_done_by_kind() {
 #[test]
 fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
+    let mut m = with(category(ClassKinds::LAND_CITIZEN, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_BUILD_QUEUE_EMPTY, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_BUILDING_IN_BUILD_QUEUE, sim_world), 0);
     assert!(!m.log.contains(&(Trace::BuildQueue, 1)), "an empty queue pops nothing");
@@ -906,7 +906,7 @@ fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
 #[test]
 fn the_priests_conversion_triggers() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND_PRIEST, 0));
+    let mut m = with(category(ClassKinds::LAND_PRIEST, ClassKinds::NONE));
     let attacker = 0x200;
     m.units.get_mut(&UNIT).unwrap().cx.mPower = 50;
     m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
@@ -936,7 +936,7 @@ fn the_priests_conversion_triggers() {
 #[test]
 fn the_temple_asks_the_building_then_the_priest() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_BUILDING_PRIEST, 0));
+    let mut m = with(category(ClassKinds::BUILDING_PRIEST, ClassKinds::NONE));
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x200);
     m.set(Trace::CanConvert, UNIT, 0x200, 0, 1);
     assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET, sim_world), 1);
@@ -948,7 +948,7 @@ fn the_temple_asks_the_building_then_the_priest() {
 #[test]
 fn temple_conversion_sees_mana_changed_by_the_building_goal() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_BUILDING_PRIEST, 0));
+    let mut m = with(category(ClassKinds::BUILDING_PRIEST, ClassKinds::NONE));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x200);
     m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
@@ -961,7 +961,7 @@ fn temple_conversion_sees_mana_changed_by_the_building_goal() {
 #[test]
 fn the_gate_and_the_mine() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_GATE, 0));
+    let mut m = with(category(ClassKinds::GATE, ClassKinds::NONE));
     m.units.get_mut(&UNIT).unwrap().cx.mOpenFraction = 1.0;
     m.units.get_mut(&UNIT).unwrap().cx.mIsLocked = true;
     assert_eq!(answer(&mut m, TRIGGER_IS_OPEN, sim_world), 1);
@@ -976,7 +976,7 @@ fn the_gate_and_the_mine() {
     assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE, sim_world), 0);
     assert_eq!(m.reads, 8, "each proximity check uses the same trigger assessment");
     assert!(!m.asked(Trace::Member));
-    let mut m = with(category(EE_CLASS_KIND_MINING_BUILDING, 0));
+    let mut m = with(category(ClassKinds::MINING_BUILDING, ClassKinds::NONE));
     assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED, sim_world), 0);
     m.set(Trace::MineDepleted, UNIT, 0, 0, 1);
     assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED, sim_world), 1);
@@ -986,7 +986,7 @@ fn the_gate_and_the_mine() {
 #[test]
 fn the_waypoint_and_location_statements_are_the_hosts() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     m.set(Trace::WaypointStep, UNIT, 0, 2, 1);
     assert_eq!(answer(&mut m, TRIGGER_ARRIVED_AT_MOVE_WAYPOINT, sim_world), 1);
     assert_eq!(answer(&mut m, TRIGGER_NO_MORE_WAYPOINTS, sim_world), 0);
@@ -1072,7 +1072,7 @@ fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
 #[test]
 fn behavior_answers_are_independent() {
     let sim_world = &mut crate::World::new();
-    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     for mask in 0..16 {
         m.behavior.mCanTargetEnemies = mask & 1 != 0;
         m.behavior.mCanFlee = mask & 2 != 0;

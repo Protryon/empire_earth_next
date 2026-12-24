@@ -12,7 +12,7 @@ use ee_data::unit_roles::{Role, Roles};
 mod marker;
 #[cfg(not(test))]
 pub(super) use marker::MarkerOrder;
-pub use marker::{GroupMarker, MarkerPlacement};
+pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
 const ACTION_IDLE: i32 = 5000;
@@ -55,11 +55,6 @@ const FAMILY_ANIMAL: u32 = 0x11;
 /// `kAIKindAircraftCarrier`, `kAIKindSpaceCarrier` (the class's `mAIKind`)
 const AG_AI_KIND_AIRCRAFT_CARRIER: u32 = 0xf;
 const AG_AI_KIND_SPACE_CARRIER: u32 = 0x27;
-/// the group commands `EESendGroupCommand` sends (the acknowledgement's sound kinds)
-const AG_COMMAND_MOVE: u32 = 0xb8;
-const AG_COMMAND_ATTACK: u32 = 0xb9;
-const AG_COMMAND_HEAL: u32 = 0xba;
-const AG_COMMAND_UNLOAD: u32 = 0xbb;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -320,12 +315,12 @@ pub enum PlannerMarker {
 }
 
 impl PlannerMarker {
-    pub(super) fn encode(self) -> (Option<UnitHandle>, u32) {
+    pub(super) fn shown(self) -> (Option<UnitHandle>, CommandMarker) {
         match self {
-            Self::Move(target) => (target, AG_COMMAND_MOVE),
-            Self::Attack(target) => (target, AG_COMMAND_ATTACK),
-            Self::Heal(target) => (target, AG_COMMAND_HEAL),
-            Self::Unload => (None, AG_COMMAND_UNLOAD),
+            Self::Move(target) => (target, CommandMarker::Move),
+            Self::Attack(target) => (target, CommandMarker::Attack),
+            Self::Heal(target) => (target, CommandMarker::Target),
+            Self::Unload => (None, CommandMarker::Unload),
         }
     }
 }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::UnitHandle;
+use crate::unit_ids::Domains;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -179,7 +180,7 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     let class = crate::ids::ClassId::new(1);
     let mut obstacle = UnitClass::new();
     obstacle.fields.mIsObstacle = true;
-    obstacle.fields.mDomains = 0;
+    obstacle.fields.mDomains = Domains::NONE;
     obstacle.fields.mMaxVelocity = 0.;
     obstacle.fields.mIsProjectile = false;
     obstacle.fields.mTileSize = 1;

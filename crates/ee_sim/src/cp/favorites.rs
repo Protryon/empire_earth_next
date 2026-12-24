@@ -1,10 +1,8 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
-use super::events::{
-    names::CP_AI_KIND_NONE, FavoriteChoice, EE_CP_FAVORITE_AIR as AIR, EE_CP_FAVORITE_LAND as LAND,
-    EE_CP_FAVORITE_SEA as SEA, EE_CP_FAVORITE_SPACE as SPACE,
-};
-use super::{player_ops as ops, Selection};
+use super::events::{names::CP_AI_KIND_NONE, FavoriteChoice};
+use super::player_ops::{self as ops, Domain};
+use super::Selection;
 use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
@@ -27,7 +25,7 @@ impl Lines {
 
 /// Check class and builder technologies in class order. A unit excluded
 /// by the unit sets still triggers the builder's PLCE count.
-fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> Lines {
+fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Lines {
     let mut lines = Lines::default();
     let Some(tree) = player.objects.mTechnologies else { return lines };
     let tech = w.tech();
@@ -60,13 +58,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             continue;
         }
         let domain = ops::domain(&facts);
-        let kind = match domain {
-            ops::Domain::Air => AIR,
-            ops::Domain::Sea => SEA,
-            ops::Domain::Space => SPACE,
-            ops::Domain::Land => LAND,
-        };
-        if domain_kind != kind {
+        if domain != wanted {
             continue;
         }
         let Some(node) = tech.tree_get(tree, w.technology_of(Some(player), class)) else { continue };
@@ -128,15 +120,16 @@ impl Favorites {
         player: PlayerHandle,
         mut selected: Option<u32>,
     ) -> Option<Lines> {
-        let order = if self.restore { [AIR, LAND, SEA, SPACE] } else { [LAND, SEA, AIR, SPACE] };
+        use Domain::{Air, Land, Sea, Space};
+        let order = if self.restore { [Air, Land, Sea, Space] } else { [Land, Sea, Air, Space] };
         while let Some(&domain) = order.get(self.index) {
             let owner = world.player_by_handle(player).expect("registered player");
             let fields = &owner.computer().expect("computer player").fields;
             let (current, default) = match domain {
-                LAND => (fields.mFavoriteLandType, ee_data::known::unit::INF01_CLUBMAN as _),
-                SEA => (fields.mFavoriteSeaType, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
-                AIR => (fields.mFavoriteAirType, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
-                _ => (fields.mFavoriteSpaceType, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
+                Land => (fields.mFavoriteLandType, ee_data::known::unit::INF01_CLUBMAN as _),
+                Sea => (fields.mFavoriteSeaType, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
+                Air => (fields.mFavoriteAirType, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
+                Space => (fields.mFavoriteSpaceType, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
             };
             if selected.is_none() {
                 if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {

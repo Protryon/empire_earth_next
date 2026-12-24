@@ -28,25 +28,25 @@ fn the_swept_models_and_categories() {
 
 #[test]
 fn producers_by_traffic_and_domain() {
-    assert_eq!(producer_for(true, 1, 0), Some(Some(AIRPORT)));
-    assert_eq!(producer_for(true, 3, 0), Some(Some(2)));
-    assert_eq!(producer_for(true, 0, 0), Some(None));
-    assert_eq!(producer_for(true, 5, 0), Some(None));
-    assert_eq!(producer_for(false, 0, MOVEMENT_SPACE | MOVEMENT_SEA), Some(Some(SPACE_CARRIER)));
-    assert_eq!(producer_for(false, 0, MOVEMENT_SEA), Some(Some(DOCK)));
-    assert_eq!(producer_for(false, 0, 2), None);
+    assert_eq!(producer_for(true, 1, Domains::NONE), Some(Some(AIRPORT)));
+    assert_eq!(producer_for(true, 3, Domains::NONE), Some(Some(2)));
+    assert_eq!(producer_for(true, 0, Domains::NONE), Some(None));
+    assert_eq!(producer_for(true, 5, Domains::NONE), Some(None));
+    assert_eq!(producer_for(false, 0, Domains::SPACE | Domains::SEA), Some(Some(SPACE_CARRIER)));
+    assert_eq!(producer_for(false, 0, Domains::SEA), Some(Some(DOCK)));
+    assert_eq!(producer_for(false, 0, Domains::LAND), None);
 }
 
 #[test]
 fn targets_fall_back_to_the_town() {
     let unit = UnitHandle::fixture;
-    assert_eq!(target_of(MOVEMENT_SPACE, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(9));
-    assert_eq!(target_of(MOVEMENT_SPACE, 0, None, Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
-    assert_eq!(target_of(MOVEMENT_SEA, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
-    assert_eq!(target_of(MOVEMENT_SEA, 0, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(7));
-    assert_eq!(target_of(1, 2, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
-    assert_eq!(target_of(1, 1, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
-    assert_eq!(target_of(1, 2, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(6));
+    assert_eq!(target_of(Domains::SPACE, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(9));
+    assert_eq!(target_of(Domains::SPACE, 0, None, Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
+    assert_eq!(target_of(Domains::SEA, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
+    assert_eq!(target_of(Domains::SEA, 0, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(7));
+    assert_eq!(target_of(Domains::AIR, 2, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
+    assert_eq!(target_of(Domains::AIR, 1, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
+    assert_eq!(target_of(Domains::AIR, 2, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(6));
 }
 
 #[test]
@@ -83,8 +83,13 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     assert_eq!(produced_unit(&world, p, handle, 12), None);
     let mut classes = 5..9;
     let mut failed = 0;
-    let request =
-        Production { class: handle, index: 3, domains: 1, producer: Producer { unit: head, class: None }, before: 10 };
+    let request = Production {
+        class: handle,
+        index: 3,
+        domains: Domains::AIR,
+        producer: Producer { unit: head, class: None },
+        before: 10,
+    };
     let next = next_production(&world, p, head, &[0; 5], &mut classes, Some(request), &mut failed);
     assert!(matches!(next, Some(ProductionStep::Order { unit, attack: true, .. }) if unit == tail));
     assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class

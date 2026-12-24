@@ -5,10 +5,8 @@ use super::{calamity_class::ClassSnapshot, calamity_placement, calamity_record::
 #[cfg(not(test))]
 use super::{calamity_record::EeCalamityFields, calamity_warp_fx};
 use crate::ids::UnitHandle;
-use crate::units::{
-    cls_move::k::{MV_MOVEMENT_AIR, MV_MOVEMENT_SEA},
-    rec, uck_dispatch, unit_geom,
-};
+use crate::unit_ids::Domains;
+use crate::units::{rec, uck_dispatch, unit_geom};
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitClass;
@@ -54,9 +52,9 @@ fn adjust_height(world: &World, class: &UnitClass, transform: &mut GeTransformat
     let (x, y) = (transform.x(), transform.y());
     let ground = ground_at(world, x, y);
     let f = &class.fields;
-    if f.mDomains & MV_MOVEMENT_AIR != 0 {
+    if f.mDomains.has(Domains::AIR) {
         transform.m[2][3] = height + ground.unwrap_or_default();
-    } else if f.mDomains & MV_MOVEMENT_SEA != 0 {
+    } else if f.mDomains.has(Domains::SEA) {
         if let Some(z) = ground {
             let mut point = [x, y, transform.z()];
             uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |_, _| z);
@@ -223,18 +221,18 @@ mod tests {
         let mut class = UnitClass::new();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
         let mut at = placement(-1.);
-        class.fields.mDomains = MV_MOVEMENT_AIR | MV_MOVEMENT_SEA;
+        class.fields.mDomains = Domains::AIR | Domains::SEA;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 8.);
         at = placement(-1.);
-        class.fields.mDomains = MV_MOVEMENT_SEA;
+        class.fields.mDomains = Domains::SEA;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 0.);
         at = placement(-1.);
         at.m[0][3] = -0.25;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), -1.);
-        class.fields.mDomains = MV_MOVEMENT_AIR;
+        class.fields.mDomains = Domains::AIR;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 6.);
     }

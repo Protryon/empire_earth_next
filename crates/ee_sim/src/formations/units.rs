@@ -3,6 +3,7 @@
 //! outer collision radii are read through the world's views, the slots are written into the caller's
 //! `EEFormationSlot`s.
 
+use crate::unit_ids::Domains;
 use std::collections::HashMap;
 
 use ee_base::math::transform::RotationOrder;
@@ -167,7 +168,7 @@ impl EeFormationFields {
                     .filter(|u| u.rts.mPlayer == Some(owner))
                     .and_then(|u| u.unit.mUnitClass)
                     .and_then(|id| world.class(id))
-                    .is_some_and(|c| c.fields.mDomains == crate::units::group::EE_MOVEMENT_LAND)
+                    .is_some_and(|c| c.fields.mDomains == Domains::LAND)
             })
     }
 
@@ -686,7 +687,7 @@ mod tests {
 
     #[test]
     fn human_short_lines_keep_even_spacing_on_the_path_and_at_the_goal() {
-        use crate::units::{group::EE_MOVEMENT_LAND, group_obj::PathLayout, player_kind::EeUnitsPlayerKindTag};
+        use crate::units::{group_obj::PathLayout, player_kind::EeUnitsPlayerKindTag};
         let mut w = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
@@ -695,7 +696,7 @@ mod tests {
         let class_id = crate::ids::ClassId::new(25);
         let mut class = crate::world::UnitClass::new();
         class.fields.mOuterCollisionSphere = 0.625;
-        class.fields.mDomains = EE_MOVEMENT_LAND;
+        class.fields.mDomains = Domains::LAND;
         w.unit_classes_mut().insert(class_id, class);
         let members: Vec<_> = (0..64)
             .map(|_| {

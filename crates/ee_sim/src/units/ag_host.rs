@@ -154,7 +154,7 @@ pub(super) enum MarkerSource {
 }
 
 impl MarkerSource {
-    pub(super) fn send(self, group: crate::ids::GroupId, command: i32, world: &mut crate::World) {
+    pub(super) fn send(self, group: crate::ids::GroupId, command: ag::CommandMarker, world: &mut crate::World) {
         let (target, player_id, queue) = match self {
             Self::Planner { target } => {
                 let player = go::player_of_in(world, group);
@@ -328,8 +328,8 @@ impl AgHost for AgGame<'_> {
     }
     fn send_command(&mut self, g: crate::ids::GroupId, marker: ag::PlannerMarker, sim_world: &mut crate::World) {
         if self.markers {
-            let (target, command) = marker.encode();
-            MarkerSource::Planner { target }.send(g, command as i32, sim_world);
+            let (target, command) = marker.shown();
+            MarkerSource::Planner { target }.send(g, command, sim_world);
         }
     }
     fn arrange(

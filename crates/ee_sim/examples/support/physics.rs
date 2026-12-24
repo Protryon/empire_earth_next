@@ -20,6 +20,7 @@ use ee_sim::netmsg::{
 use ee_sim::tech::calamity_class::FunctorKind;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::{contagion, contagion_store};
+use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
@@ -49,7 +50,7 @@ pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 /// The match supplies the same citizen script, land model and movement
 /// stats to both processes. Only the parent constructs the worker itself.
 pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle) {
-    use ee_sim::units::{group::EE_MOVEMENT_LAND, pm};
+    use ee_sim::units::pm;
     use ee_sim::world::UnitClassUpgrade;
     let id = ClassId::new(17);
     let mut script = Box::<script::Script>::default();
@@ -80,7 +81,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.mIsComplex = 1;
     class.fields.mIsDeletable = true;
     class.fields.mUnitType = u32::from(id.raw());
-    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.fields.mDomains = Domains::LAND;
     class.fields.mTileSize = 1;
     class.fields.mTerrainTypes[0] = true;
     class.fields.mMaxVelocity = 0.25;

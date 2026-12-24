@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
@@ -46,9 +47,6 @@ pub mod k {
     pub const UU_CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
     pub const UU_CATEGORY_GATE: u32 = 0x19;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_MOVEMENT_AIR: u8 = 1;
-    pub const UU_MOVEMENT_SEA: u8 = 4;
-    pub const UU_MOVEMENT_SPACE: u8 = 8;
     pub const UU_TERRAIN_SPACE: i32 = 12;
 }
 use k::*;
@@ -253,11 +251,13 @@ impl UuClassView {
     fn fields(&self) -> &EeUnitsUnitClassFields {
         &self.0
     }
+    pub fn domains(&self) -> Domains {
+        self.0.mDomains
+    }
     class_field!(unit_type, mUnitType, u32);
     class_field!(category, mCategory, u32);
     class_field!(family, mFamily, u32);
     class_field!(tile_size, mTileSize, i32);
-    class_field!(domains, mDomains, u8);
     class_field!(inner, mInnerCollisionSphere, f32);
     class_field!(outer, mOuterCollisionSphere, f32);
     class_field!(max_velocity, mMaxVelocity, f32);
@@ -2002,17 +2002,17 @@ pub(super) fn stand_on_tile(
     t: Option<TileHandle>,
 ) -> bool {
     let cls = unit.class();
-    if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
+    if cls.domains().has(Domains::AIR) && unit.0.flies_over == 0 {
         return true;
     }
     let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
     if !t.is_some_and(|t| h.terrain_allows(at, t, actor)) {
         return false;
     }
-    if unit.0.flies_over != 0 || cls.domains() & UU_MOVEMENT_SPACE != 0 {
+    if unit.0.flies_over != 0 || cls.domains().has(Domains::SPACE) {
         return true;
     }
-    if cls.domains() & UU_MOVEMENT_SEA != 0 {
+    if cls.domains().has(Domains::SEA) {
         let flag = h.water_flag(at);
         if flag != 0 {
             let ok = if flag < 0 { unit.water_state() == 0 } else { unit.water_state() != 3 };
@@ -2288,7 +2288,7 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
                         || continent.is_none()
                         || continent == here
                         || reader.connected_for(obj, [here, continent])
-                        || (me.class().domains() & UU_MOVEMENT_SEA != 0 && reader.linked(here, continent)))
+                        || (me.class().domains().has(Domains::SEA) && reader.linked(here, continent)))
                 {
                     return false;
                 }
@@ -2439,7 +2439,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
                 }
                 if continent != other
                     && !reader.connected([continent, other], kind)
-                    && !((cls.domains() & UU_MOVEMENT_SEA != 0 || linked) && reader.linked(continent, other))
+                    && !((cls.domains().has(Domains::SEA) || linked) && reader.linked(continent, other))
                 {
                     return None;
                 }

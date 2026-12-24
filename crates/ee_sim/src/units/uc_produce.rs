@@ -4,6 +4,7 @@
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
@@ -14,8 +15,6 @@ const CATEGORY_PROJECTILE: i64 = 9;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const FAMILY_HELICOPTER: i64 = 0x10;
-const MOVEMENT_SEA: i64 = 4;
-const MOVEMENT_SPACE: i64 = 8;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_BUILD_REPAIR: u8 = crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8;
@@ -172,7 +171,7 @@ impl Orientation {
 
 /// Ground placement must use the live producer after any goal callbacks.
 pub struct ProductionSite {
-    domains: u8,
+    domains: Domains,
     tile: [i32; 2],
     size: i32,
     human: bool,
@@ -203,7 +202,7 @@ impl ProductionSite {
     fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
         let target = producer.resolve(world);
         Self {
-            domains: world.unit_classes().by_handle(made).map_or(0, |c| c.fields.mDomains),
+            domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.mDomains),
             tile: target.unit().map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
             size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.mTileSize),
             human: target.owner().is_some_and(crate::world::Player::is_human),
@@ -346,10 +345,7 @@ impl SpawnAlignment {
             let align = match self {
                 Self::Ship => {
                     *self = Self::Flight;
-                    world
-                        .unit_classes()
-                        .by_handle(product.class)
-                        .is_some_and(|c| i64::from(c.fields.mDomains) & MOVEMENT_SEA != 0)
+                    world.unit_classes().by_handle(product.class).is_some_and(|c| c.fields.mDomains.has(Domains::SEA))
                 }
                 Self::Flight => {
                     *self = Self::Done;
@@ -489,14 +485,14 @@ pub fn produce_unit<H: Production + ?Sized>(
         #[cfg(test)]
         let placed = {
             let site = h.production_site(producer, made, sim_world);
-            let domains = i64::from(site.domains);
-            if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) != 0 {
+            let domains = site.domains;
+            if domains.has(Domains::SEA | Domains::SPACE) {
                 h.dock_ship_placement(
                     goal_point,
                     made,
                     unit,
                     have_goal_point,
-                    domains & MOVEMENT_SEA != 0,
+                    domains.has(Domains::SEA),
                     &mut placement,
                 )
             } else {
@@ -724,8 +720,8 @@ pub(crate) mod game {
             self.records.records(
                 |world| {
                     let site = ProductionSite::read(world, producer, made);
-                    let domains = i64::from(site.domains);
-                    if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
+                    let domains = site.domains;
+                    if !domains.has(Domains::SEA | Domains::SPACE) {
                         let request = site.ground(producer.unit, made, point, face, rings);
                         return place(world, request, placement);
                     }
@@ -733,7 +729,7 @@ pub(crate) mod game {
                         world,
                         point,
                         (made, producer.unit),
-                        (face, domains & MOVEMENT_SEA != 0),
+                        (face, domains.has(Domains::SEA)),
                         placement,
                     )
                 },

@@ -1,6 +1,7 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, TechNodeId},
     unit_ids::EEUnitCategory,
@@ -181,7 +182,7 @@ fn training_ground(world: &mut World) {
     f.mTileSize = 1;
     f.mIsComplex = 1;
     f.mHitPoints = 70;
-    f.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+    f.mDomains = Domains::LAND;
     f.mTerrainTypes[0] = true;
     f.mInnerCollisionSphere = 0.25;
     f.mIsDeletable = true;

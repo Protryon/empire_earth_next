@@ -13,6 +13,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::unit_ids::Domains;
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -85,11 +86,6 @@ const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_PILLBOX: u32 = ee_data::known::unit::X_PILLBOX as u32;
 const UNIT_TYPE_PROPHET: u32 = ee_data::known::unit::PROPHET as u32;
-
-const MOVEMENT_AIR: u8 = 1;
-const MOVEMENT_LAND: u8 = 2;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
 
 const RESOURCE_WOOD: i32 = 3;
 
@@ -478,8 +474,8 @@ pub fn fill_from_bytes(
 }
 
 /// The movement domains by category (towers and the missile bases are land buildings).
-fn domains(cat: u32, ty: u32, is_tower: bool) -> u8 {
-    let mut d = 0;
+fn domains(cat: u32, ty: u32, is_tower: bool) -> Domains {
+    let mut d = Domains::NONE;
     if matches!(
         cat,
         CATEGORY_LAND
@@ -489,7 +485,7 @@ fn domains(cat: u32, ty: u32, is_tower: bool) -> u8 {
             | CATEGORY_LAND_MILITARY_HERO
     ) || (cat == CATEGORY_BUILDING && (is_tower || ty == UNIT_TYPE_MISSILE_BASE || ty == UNIT_TYPE_CP_MISSILE_BASE))
     {
-        d = MOVEMENT_LAND;
+        d = Domains::LAND;
     }
     if matches!(
         cat,
@@ -499,7 +495,7 @@ fn domains(cat: u32, ty: u32, is_tower: bool) -> u8 {
             | CATEGORY_HELICOPTER_PRIEST
             | CATEGORY_AIR_ANIMAL
     ) {
-        d |= MOVEMENT_AIR;
+        d |= Domains::AIR;
     }
     if matches!(
         cat,
@@ -512,13 +508,13 @@ fn domains(cat: u32, ty: u32, is_tower: bool) -> u8 {
             | CATEGORY_NAVAL_BUILDING
             | CATEGORY_SEA_ANIMAL
     ) {
-        d |= MOVEMENT_SEA;
+        d |= Domains::SEA;
     }
     if matches!(
         cat,
         CATEGORY_SPACESHIP | CATEGORY_SPACE_TRANSPORT | CATEGORY_SPACE_BUILDING | CATEGORY_PLANET_SPACESHIP
     ) {
-        d |= MOVEMENT_SPACE;
+        d |= Domains::SPACE;
     }
     d
 }

@@ -20,6 +20,7 @@ use ee_data::era::Era;
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
+use super::player_ops::Domain;
 
 /// cbindgen:ignore
 pub(crate) mod names {
@@ -59,12 +60,6 @@ pub(crate) mod names {
     ];
 }
 pub(crate) use names::*;
-
-/// The kinds of favourite (`ChooseFavoriteLandType` .. `ChooseFavoriteSpaceType`).
-pub const EE_CP_FAVORITE_LAND: i32 = 0;
-pub const EE_CP_FAVORITE_SEA: i32 = 1;
-pub const EE_CP_FAVORITE_AIR: i32 = 2;
-pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 
 /// Population scaling skips the human roster when a rival has enough
 /// wonders or the game is a deathmatch. Retirement still needs every seat.
@@ -341,12 +336,12 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     }
 }
 
-pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Option<u32>) -> u32 {
+pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: Option<u32>) -> u32 {
     let slot = match domain {
-        EE_CP_FAVORITE_LAND => &mut fields.mFavoriteLandType,
-        EE_CP_FAVORITE_SEA => &mut fields.mFavoriteSeaType,
-        EE_CP_FAVORITE_AIR => &mut fields.mFavoriteAirType,
-        _ => &mut fields.mFavoriteSpaceType,
+        Domain::Land => &mut fields.mFavoriteLandType,
+        Domain::Sea => &mut fields.mFavoriteSeaType,
+        Domain::Air => &mut fields.mFavoriteAirType,
+        Domain::Space => &mut fields.mFavoriteSpaceType,
     };
     if let Some(value) = selected {
         *slot = value;
@@ -358,7 +353,7 @@ pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Opt
 /// even if the screener found no replacement for the existing favourite.
 pub(super) struct FavoriteChoice {
     pub player: PlayerHandle,
-    pub domain: i32,
+    pub domain: Domain,
     pub selected: Option<u32>,
 }
 

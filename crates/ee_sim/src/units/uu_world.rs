@@ -15,6 +15,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -57,7 +58,6 @@ pub mod k2 {
     pub const UU_CATEGORY_SPACE_BUILDING: u32 = 0x20;
     pub const UU_CATEGORY_GATE: u32 = 0x19;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_MOVEMENT_SEA: u8 = 4;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
     pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
     pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
@@ -294,7 +294,7 @@ pub(super) fn unit_tiles_from(
     let class = u.class();
     if class.tile_size() > 1 {
         crate::units::uu::footprint_from(h, u, out);
-    } else if u.0.complex.is_some() && class.domains() & UU_MOVEMENT_SEA != 0 {
+    } else if u.0.complex.is_some() && class.domains().has(Domains::SEA) {
         let mut direction = h.transform(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
         let scale = margin + class.inner();

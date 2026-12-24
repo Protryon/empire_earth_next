@@ -293,6 +293,7 @@ pub fn unit_order(
 mod tests {
     use super::*;
     use crate::ids::PlayerHandle;
+    use crate::unit_ids::Domains;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
@@ -540,7 +541,7 @@ mod tests {
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points: 5,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         stage(&mut world, rec);
@@ -617,7 +618,7 @@ mod tests {
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {

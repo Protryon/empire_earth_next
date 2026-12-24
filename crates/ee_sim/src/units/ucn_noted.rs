@@ -256,7 +256,7 @@ pub(super) fn boarding_location(
                 n.c(w, class).u(w, unit).u(w, transport).p(at);
             }
             let flags = super::uck_dispatch::class_kinds(w, class);
-            (flags & super::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+            (flags.is(super::kinds::ClassKinds::TRANSPORT))
                 .then(|| super::ucx_transports::Boarding::read(w, unit, transport))
         },
         sim_world,

@@ -43,6 +43,7 @@
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
 
+use ee_sim::unit_ids::Domains;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -203,8 +204,8 @@ fn max_hit_points(u: &UnitView) -> i64 {
 /// EEActiveGroup::IsInFormationSlot for some slot 1..5
 fn in_some_slot(u: &UnitView) -> bool {
     u.class().is_some_and(|c| {
-        let domains: u8 = c.unit_class().fields.mDomains;
-        domains & 0xf != 0 || c.land_building()
+        let domains: Domains = c.unit_class().fields.mDomains;
+        domains.has(Domains::AIR | Domains::LAND | Domains::SEA | Domains::SPACE) || c.land_building()
     })
 }
 

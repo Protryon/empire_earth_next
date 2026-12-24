@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 #[derive(Default)]
 struct Mock {
     hp: i32,
@@ -563,7 +564,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     let mut item = crate::world::UnitClass::new();
     item.fields.mIsObstacle = true;
     item.fields.mIsProjectile = false;
-    item.fields.mDomains = 0;
+    item.fields.mDomains = Domains::NONE;
     item.fields.mMaxVelocity = 0.;
     world.unit_classes_mut().insert(class, item);
     let mut unit = Box::new(crate::world::Unit::new(true));
