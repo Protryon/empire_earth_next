@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Where the worker died](CLASSIC_MINE_RECOVERY.md) matters.
+The two targeting rules each killed 38 citizens doing metal
+work within three tiles of a mine. Of 26 distinct incidents
+there with prior production and ten minutes of follow-up,
+only three matched their earlier deliveries in minutes six
+through ten. Test whether a party can reach a staffed mine.
+
 [Returning defenders](CLASSIC_GUARD_RETURNS.md) can repeat
 the same move every second. Switching them to the normal
 movement timer removed 4,058 of 4,059 rapid repeats but

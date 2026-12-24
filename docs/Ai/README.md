@@ -19,6 +19,7 @@ to its own [result tables](results/).
 * [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
 * [Check whether killing more miners actually cuts enemy metal deliveries](CLASSIC_MINER_RAIDS.md).
+* [Trace the next ten minutes of deliveries from a raided mine](CLASSIC_MINE_RECOVERY.md).
 * [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).

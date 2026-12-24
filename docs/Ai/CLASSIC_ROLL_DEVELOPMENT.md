@@ -1476,3 +1476,29 @@ building losses through the common clock, military strength,
 iron, ages and the adjusted deposit lead. Repeat one-sided
 timeouts through minute 300. If the trigger remains rare,
 inspect the blocked classes and costs before any wider test.
+
+## Choose a staffed mine before leaving for the next target
+
+The [crew test](CLASSIC_MINER_RAIDS.md) kept the ordinary
+destinations. Enemy receipts appeared to fall much more when
+a raid actually reached a mine. Test a change at the point a
+land raid needs its next destination. Do not change launch,
+retreat, target selection in combat or home defense.
+
+From Copper in a regular game, prefer a reachable gold or iron
+mine with at least three of the intended opponent's visible,
+busy citizens within two tiles. Skip empty patches, the
+previous destination and sites close to known armed buildings.
+Prefer more workers, then a shorter walk as estimated by
+straight-line distance. Keep the ordinary gathering spot or
+town when there is no such mine. The players see no enemy
+ledger, work assignments or hidden citizens.
+
+First use 1545, 1554, 1555 and 1559, all four offsets.
+These maps had repeated losses of miners and are selected for
+diagnosis. Check the number of actual target changes, losses
+within three tiles, enemy metal deposits, military cost and
+citizen losses for both players. If current visibility is too
+rare to steer raids, test a short memory of observed crews.
+Do not pick winners on this sample. Use other maps before any
+decision about defaults.
