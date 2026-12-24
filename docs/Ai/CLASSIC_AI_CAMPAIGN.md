@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
+raised immediate deposits but cost 116 resources from the
+first affected workers by minute five. The median map
+gained 3,743 in economic lead while the average lost 218.
+Lowering the value of surplus food reverses the average,
+though a single map can reverse it again. Most first
+changes involved woodcutters.
+
 [After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
 6% of workers made a deposit within two minutes in two
 separate sets of ordinary games. By five minutes the
