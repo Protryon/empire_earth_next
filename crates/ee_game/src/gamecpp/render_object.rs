@@ -1235,7 +1235,7 @@ pub(crate) fn fill_render_lists(
     super::picker::reset(owner);
     let sight = super::map::Sight::capture(player, sim_world);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
-    for [y, first, last] in rows {
+    for ee_render::renderer::terrain_volume::TileRow { y, first, last } in rows {
         for x in first..=last {
             let tile =
                 crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64, sim_world);

@@ -50,8 +50,14 @@ pub fn scan_lines(outline: &[Point2]) -> BTreeMap<i32, (i32, i32)> {
     })
 }
 
-/// A visible tile row: y, first x, last x.
-pub type TileRow = (i32, i32, i32);
+/// A row of visible tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileRow {
+    pub y: i32,
+    /// the first and the last column
+    pub first: i32,
+    pub last: i32,
+}
 
 /// `GetTileRowsInVolume` over a mesh's tile rows (start, count): the rows the hull covers, clipped to the map, and
 /// their bounding box as (min x, min y), (max x, max y) (`0x7fffffff` and `0x80000000` when there is none).
@@ -80,7 +86,7 @@ pub fn tile_rows_in_volume(volume: &[Ge3DPoint], tile_rows: &[(u32, u32)]) -> (V
         }
         let first = first.max(row_start);
         let last = last.min(row_end);
-        out.push((y, first, last));
+        out.push(TileRow { y, first, last });
         min_x = min_x.min(first);
         max_x = max_x.max(last);
         min_y = min_y.min(y);
@@ -169,7 +175,7 @@ mod tests {
             Ge3DPoint::new(-1.0, 2.5, 0.0),
         ];
         let (rows, min, max) = tile_rows_in_volume(&volume, &tiles);
-        assert_eq!(rows, vec![(0, 1, 2), (1, 0, 3), (2, 0, 3)]);
+        assert_eq!(rows, [(0, 1, 2), (1, 0, 3), (2, 0, 3)].map(|(y, first, last)| TileRow { y, first, last }));
         assert_eq!(min, (0, 0));
         assert_eq!(max, (3, 2));
         // nothing on the map

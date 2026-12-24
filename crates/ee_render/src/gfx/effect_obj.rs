@@ -47,6 +47,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::{effect_decal, effect_particle, effect_parts};
 use crate::renderer::built_models::EffectPlane;
 use crate::renderer::system::System;
+use crate::renderer::terrain_volume::TileRow;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
 
@@ -1727,10 +1728,10 @@ impl LiveEffects {
 }
 
 /// `EERenderObject::QueueEffects`: the queues rebuilt from the effects of every map region under a visible tile row
-/// (`rows`: each row's y and first and last x, in the mesh's order); an effect shown only to another player is
+/// (`rows`, in the mesh's order); an effect shown only to another player is
 /// left out. Each queued entry holds its media until the next clear. All of it in the graphics system the caller
 /// holds (`system`): the effects' lists and the retired effects' releases; nothing locks it.
-pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]], sim_world: &mut ee_sim::World) {
+pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[TileRow], sim_world: &mut ee_sim::World) {
     // the previous queues hold references until this pass clears them
     let live = &token.effects();
     live.clear_queues(Some(&mut *system), sim_world);
@@ -1738,9 +1739,7 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     let Some(size) = live.with_regions(table, |t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
     for &row in rows {
-        let r = row.map(i64::from);
-        let (y, first, last) = (r[0], r[1] / size, r[2] / size);
-        let key = y / size;
+        let [key, first, last] = [row.y, row.first, row.last].map(|tile| i64::from(tile) / size);
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
     // All visibility decisions, timing facts and queued draw copies in
