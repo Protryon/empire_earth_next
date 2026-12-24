@@ -2240,17 +2240,20 @@ mod tests {
 
     #[test]
     fn the_random_map_keeps_a_copy_of_the_lobbys_options_as_a_new_game() {
+        // (the tests load no tables or map generators, so only what is copied unchecked can be compared)
         let (mut form, mut lobby) = (LobbyForm::new(), GameOptions::default());
         lobby.fields.load_type = 2;
-        lobby.fields.unit_limit = 7;
-        lobby.map_type.assign_bytes(b"Islands");
+        lobby.fields.campaign_checksum = 7;
+        lobby.scenario_name.assign_bytes(b"Islands");
         form.random_map_options(&mut lobby, 15);
-        assert_eq!((lobby.fields.load_type, lobby.fields.unit_limit, lobby.map_type.bytes()), (0, 7, &b"Islands"[..]));
-        // the copy stays as the lobby goes on
-        lobby.fields.unit_limit = 9;
-        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 7);
+        let read = |o: &GameOptions| (o.fields.load_type, o.fields.campaign_checksum, o.scenario_name.bytes().to_vec());
+        assert_eq!(read(&lobby), (0, 7, b"Islands".to_vec()));
+        assert_eq!(read(form.options(LobbySource::Copy, &lobby)), read(&lobby));
+        // the copy stays as the lobby goes on, and is taken again
+        lobby.fields.campaign_checksum = 9;
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.campaign_checksum, 7);
         form.random_map_options(&mut lobby, 15);
-        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 9);
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.campaign_checksum, 9);
     }
 
     #[test]
