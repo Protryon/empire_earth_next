@@ -287,7 +287,6 @@ impl ActionHost for Host<'_> {
     }
     fn build_gate(&mut self, gate: SewGate, world: &mut World) {
         let SewGate { x, y, player, technology, direction } = gate;
-        let technology = technology.raw();
         ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: Some(player), technology, direction }
             .apply(self.live_world(), world);
     }
