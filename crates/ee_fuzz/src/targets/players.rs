@@ -7,6 +7,7 @@ use ee_game::gamecpp::calamity_io::load_or_save_calamity;
 use ee_game::gamecpp::player_alloc::{self, NewKind};
 use ee_game::gamecpp::{persist_parts, player_archive};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::ids::TechnologyId;
 use ee_sim::save_versions::{LoadSource, CURRENT};
 use ee_sim::tech::calamity_class::{CalamityClassRecord, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -33,12 +34,12 @@ fn world_with_technologies() -> WorldStore {
         let tree = tech.global_tree();
         tech.finish_database(tree, 2);
         let epochs = [0, 1].map(|index| tech.prepare_epoch(tree, index));
-        for (epoch, id) in epochs.into_iter().zip([0, 1]) {
+        for (epoch, id) in epochs.into_iter().zip([0, 1].map(TechnologyId::new)) {
             tech.node_data_mut(epoch).expect("a new epoch").fields.id = id;
         }
         let node = tech.prepare_node(epochs[0]);
         let data = &mut tech.node_data_mut(node).expect("a new node").fields;
-        (data.id, data.makes_unit, data.unit_class) = (117, true, CLASSES[0].0.into());
+        (data.id, data.makes_unit, data.unit_class) = (TechnologyId::new(117), true, CLASSES[0].0.into());
         tech.index_database_node(epochs[0], 0, node);
     });
     store

@@ -4,8 +4,9 @@
 use ee_base::net_slot::NetSlot;
 use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
 use ee_sim::astar::continent_grid::TilePoint;
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::TerrainType;
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
@@ -66,7 +67,8 @@ pub fn small_world() -> WorldStore {
         for (class, _) in CLASSES {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).expect("a new node").fields;
-            (data.id, data.makes_unit, data.unit_class) = (i32::from(class) + 100, true, class.into());
+            (data.id, data.makes_unit, data.unit_class) =
+                (TechnologyId::new(i32::from(class) + 100), true, class.into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -105,11 +107,16 @@ fn land(world: &mut World) {
         .zip(&links)
         .map(|(index, next)| {
             let at = [index / 64, index % 64];
-            StormSector { center: at, location: at, kind: 1, neighbors: if index == 127 { &[] } else { next } }
+            StormSector {
+                center: at,
+                location: at,
+                kind: TileKind::Land,
+                neighbors: if index == 127 { &[] } else { next },
+            }
         })
         .collect();
     let grid: Vec<_> = (1_u16..=4096).map(|id| id.min(128)).collect();
-    let continents = [StormContinent { category: 1, tiles: &[TilePoint { x: 8, y: 32 }] }];
+    let continents = [StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 8, y: 32 }] }];
     StormTerrain { continents: &continents, sectors: &sectors, grid: &grid }.install(world).expect("flat land");
 }
 
