@@ -1184,7 +1184,7 @@ shims! {
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     @world_cell: &crate::sim_world::WorldCell; fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
-    fn ui_has_window() -> bool = obj_direct::ui_has_window;
+    @world_cell: &crate::sim_world::WorldCell; fn ui_has_window() -> bool = obj_direct::ui_has_window;
     fn ui_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     fn ui_lobby_shutdown() = crate::lobby::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ui15a_direct::ui_set_music_volume;

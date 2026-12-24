@@ -224,7 +224,7 @@ pub fn fixture_direct(
             .unwrap_or(0)
         }
         Op::Window => {
-            let Some((width, height)) = gc::published_window_size() else { return Some(0) };
+            let Some((width, height)) = owner.window.client_size() else { return Some(0) };
             c.i[0] = i64::from(width);
             c.i[1] = i64::from(height);
             1

@@ -85,7 +85,7 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     }
 
     fn has_window(&mut self) -> bool {
-        self.c.ui_has_window()
+        self.c.ui_has_window(self.owner)
     }
     fn has_window_and_mouse(&mut self) -> bool {
         self.c.ui_has_window_and_mouse(self.owner)

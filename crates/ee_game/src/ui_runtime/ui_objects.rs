@@ -169,6 +169,11 @@ pub(crate) fn mouse() -> Option<&'static crate::rts::mouse::GameMouse> {
     ui().map(|ui| &ui.owner.mouse)
 }
 
+/// The game's window, for the UI's code that has no owner in hand (None without an interface).
+pub(crate) fn window() -> Option<&'static ee_render::window::GameWindow> {
+    ui().map(|ui| &ui.owner.window)
+}
+
 /// The network protocol of the game that the UI belongs to (`WorldCell::network`).
 pub(crate) fn network() -> Option<Arc<ee_net::net::protocol::Protocol>> {
     ui()?.owner.network().cloned()

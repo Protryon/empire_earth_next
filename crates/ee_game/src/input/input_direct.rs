@@ -76,7 +76,7 @@ pub(crate) fn ui_has_mouse() -> bool {
     system::mouse().is_some()
 }
 pub(crate) fn ui_has_window_and_mouse(owner: &crate::sim_world::WorldCell) -> bool {
-    crate::gamecpp::game_window().is_some() && owner.mouse.present()
+    owner.window.platform_window().is_some() && owner.mouse.present()
 }
 pub(crate) fn keyboard_refresh() {
     system::keyboard().inspect(|k| k.refresh());
