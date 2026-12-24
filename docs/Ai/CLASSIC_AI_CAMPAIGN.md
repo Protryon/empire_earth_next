@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Counting food income without a farm minimum](CLASSIC_FOOD_INCOME.md)
+gives the same signs across 20 comparisons at half and zero
+surplus value. With an additional reserve requirement the
+guard pursuit limit moves from +8 to −17 at half value.
+Skipping exposed repairs with ample food still leads the
+shortlist at +1,915 on average and +1,756.5 on the median map
+when surplus food counts for nothing.
+
 [Hand Axe alongside earlier mining](CLASSIC_JOINT_RESEARCH.md)
 gained 6,954 in average lead and 7,820 on the median
 map over mining alone. The median draw tied. One map

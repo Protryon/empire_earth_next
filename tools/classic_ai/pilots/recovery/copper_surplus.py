@@ -79,15 +79,20 @@ def records(lines, row, seat, end):
     return dict(own=events[seat], enemy=events[3-seat])
 
 
-def eligible(a, b, side):
+def eligible(a, b, side, *, income_only=False):
     """Hold each player's price schedule fixed within a pair. Keep the opening at full value."""
     left, right = a[side][2], b[side][2]
     times = [s["ms"] for s in left]
     if times != [s["ms"] for s in right]:
         raise ValueError("different sample clocks")
+    def qualifies(sample):
+        if income_only:
+            return sample["age"] >= 2 and sample["per_minute"] >= 3
+        return sample["rich"]
+
     gates = []
     for x, y in zip(left, right, strict=True):
-        flow = x["rich"] and y["rich"]
+        flow = qualifies(x) and qualifies(y)
         gates.append(2 if flow and x["cash"] and y["cash"] else int(flow))
     for game in (a, b):
         values = Counter()
@@ -99,10 +104,10 @@ def eligible(a, b, side):
         yield values
 
 
-def compare(label, key, games, base, trial):
+def compare(label, key, games, base, trial, *, income_only=False):
     row = value.contrast(label, key, games, base, trial)
     for side in value.SIDES:
-        left, right = eligible(games[base], games[trial], side)
+        left, right = eligible(games[base], games[trial], side, income_only=income_only)
         for gate in GATES:
             for kind in ("delivered", *KINDS):
                 k = gate+"_"+kind
@@ -145,6 +150,9 @@ def summaries(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--income-only", action="store_true",
+                        help="drop only the staffed plot minimum in the flow and stock price schedules")
+    parser.add_argument("--second", type=Path, help="separate game directory for seat two in a mirrored study")
     parser.add_argument("--study", action="append", nargs=5, required=True,
                         metavar=("NAME", "ROOT", "GAMES", "BASE", "ORIGINAL"))
     args = parser.parse_args()
@@ -155,13 +163,14 @@ def main():
             raise ValueError(f"duplicate study {label}")
         labels.add(label)
         arms = defaultdict(list)
-        groups = value.observe(Path(source), Path(path), None if original == "-" else original, annotate=records)
+        groups = value.observe(Path(source), Path(path), None if original == "-" else original, annotate=records,
+                               second=args.second)
         for key, games in groups:
             if base not in games:
                 raise ValueError(f"missing reference {base} in {label}")
             for arm in sorted(games):
                 if arm != base:
-                    arms[arm].append(compare(label, key, games, base, arm))
+                    arms[arm].append(compare(label, key, games, base, arm, income_only=args.income_only))
         for arm, rows in arms.items():
             pairs.extend(rows)
             results.extend(dict(study=label, base=base, policy=arm) | r for r in summaries(rows))

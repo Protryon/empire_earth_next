@@ -2157,3 +2157,76 @@ losses by distance and food, army remaining, military
 exchange, lead, median map and paired draw, sensitivity
 to one map and outcome. Require evidence on fresh maps
 before a larger comparison with seats swapped.
+
+## Can high food income alone support a surplus?
+
+On the eight maps in the [paired upgrade study](CLASSIC_JOINT_RESEARCH.md)
+there were 114 extra deaths outside the farm-based surplus
+window. Fifty-one of the difference came with fewer than
+eight plots staffed but still enough food coming in for
+three citizens per minute. Drop the farm count in an
+independent sensitivity check on the same 528 historical
+pairs used in the [surplus comparison](CLASSIC_FOOD_SURPLUS.md).
+Keep the Copper minimum, the prior five minutes of food
+receipts (including boats), the actual price threshold
+of 15 citizens in both versions of that player's game,
+the optional reserve of five and the same matched clocks.
+
+Use zero and half food value for both deliveries and
+losses, on each side independently. Keep the fixed-price
+and citizen-only columns unchanged for cross-checking.
+Report mean, median map, median draw, one-map omissions
+and any change in sign. Look for policies that failed
+the eight-plot test but retain workers and strength when
+the plot count is removed from the price condition.
+Only a different score is expected. Do not infer that
+the same policy would work if farm staffing itself were
+changed. Keep the new development games separate.
+
+## Do the guard and repair changes work together?
+
+The [fresh repair and retreat comparison](#fresh-test-of-the-food-check-and-first-retreat-move)
+and [guard check](#retest-guards-who-can-still-protect-a-nearby-worker)
+are on the same 1649–1656 maps. Both the guard and the
+repair rules separately increased the average lead,
+workers and remaining army against ordinary play there.
+They can affect each other's decisions. Allowing a chase
+may remove the soldier who otherwise covers a repair.
+
+Keep the two policies intact. Use a candidate with
+both modules (`mendguard`) in the same Low Continental
+setup and rotating seat. Start with 1649–1652 at zero
+and five extra draws and check whether orders can
+differ from each single policy. If both can matter,
+complete the 32 draws. Use one common sample for all
+four policies on each map. Measure the incremental
+effect over each separate policy, plus overall changes
+against ordinary play, losses by type, resource lead
+and results with unilateral caps followed through.
+A combined policy needs a gain over the two components
+and a credible reason to carry them both before a
+mirrored test. These maps remain development evidence.
+
+## Check the mining balance after another purchase
+
+Freeze the [mirrored mining test](CLASSIC_ROLL_PROTOCOL.md#frozen-mining-check)
+as planned. Separately run a build of `7284b8dc55` with
+one new read-only Lua operation. It reads the calling
+player's current resources. For special mining and Hand
+Axe requests only, use this balance at dispatch. Keep
+the original opening snapshot and budget at selection.
+
+Play 1643 P2 at zero extra draws (mining), 1645 P1
+at one extra draw (mining and both upgrades) and 1641 P1
+at zero extra draws (both policies). The first two
+maps exercise the missed reserve and the last one is
+a negative control. In each case first require the
+unchanged research script under the new executable
+to reproduce the frozen game through minute 150 or
+the earlier result. Check the first changed command,
+the eventual payment time and margin, later upgrades
+and any failures to pay. Use actual orders and balances
+for the test. A delayed purchase can change future
+events and tells us little about ordinary win rates.
+Check replay from a save with an outstanding request
+before adopting a change.

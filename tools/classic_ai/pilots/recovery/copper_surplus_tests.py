@@ -67,6 +67,22 @@ class SurplusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(surplus.eligible(left, right, "own"))
 
+    def test_income_without_plots_still_requires_age_and_matching_rates(self):
+        def game(price, deficit, cash):
+            samples = [dict(ms=10, age=1, staffed=0, food_5=price*20, stock=price*10),
+                       dict(ms=20, age=2, staffed=7, food_5=price*15-deficit, stock=price*5),
+                       dict(ms=30, age=3, staffed=0, food_5=price*15, stock=price*cash)]
+            surplus.value.food.supply(samples, price)
+            return dict(own=(None, None, samples),
+                        events=dict(own=[(19, "worker", 50), (21, "delivered", 20), (32, "military", 30)]))
+        a, b = game(40, 0, 6), game(50, 1, 4)
+        self.assertEqual(list(surplus.eligible(a, b, "own")), [{}, {}])
+        self.assertEqual(list(surplus.eligible(a, b, "own", income_only=True)), [{"flow_military": 30}]*2)
+        c = game(50, 0, 5)
+        self.assertEqual(list(surplus.eligible(a, c, "own", income_only=True)),
+                         [{"flow_delivered": 20, "stock_delivered": 20,
+                           "flow_military": 30, "stock_military": 30}]*2)
+
     def test_both_players_deliveries_and_all_loss_types(self):
         r = scored(own_flow_worker=50, own_flow_military=20, own_flow_support=-15,
                    enemy_flow_worker=100, enemy_flow_delivered=40, own_flow_delivered=80,

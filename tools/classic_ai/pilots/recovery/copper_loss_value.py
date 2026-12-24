@@ -42,7 +42,7 @@ def assess(lines, row, player, cutoff, prefix):
     return stats, None, samples, lost
 
 
-def observe(source, path, original, *, annotate=None):
+def observe(source, path, original, *, annotate=None, second=None):
     groups = defaultdict(dict)
     with path.open() as f:
         for r in csv.DictReader(f):
@@ -57,9 +57,7 @@ def observe(source, path, original, *, annotate=None):
             if r["policy"] in groups[key]:
                 raise ValueError(f"duplicate {key}")
             seed, seat, offset, end = key
-            if seat not in (1, 2):
-                raise ValueError("expected a two-player comparison")
-            log = source/tag/str(seed)/"game.log"
+            log = panel.folder_for(source, r, second, tag=tag)/"game.log"
             groups[key][r["policy"]] = r, log
     policies = {p for arms in groups.values() for p in arms}
     if len(policies) < 2:

@@ -72,6 +72,7 @@ to its own [result tables](results/).
 * [Compare citizen losses with food production, jobs and actual recovery](CLASSIC_FOOD_LOSSES.md).
 * [Reprice citizen losses on both sides of 400 matched comparisons](CLASSIC_CITIZEN_VALUES.md).
 * [Test cheaper surplus food on deliveries and all unit losses across 528 pairs](CLASSIC_FOOD_SURPLUS.md).
+* [Check whether food income alone identifies the same promising rules](CLASSIC_FOOD_INCOME.md).
 * [Test the same exposed repair with and without an established food supply](CLASSIC_FOOD_REPAIRS.md).
 * [Compare those repairs with skipping the job in every food state](CLASSIC_REPAIR_TIMING.md).
 * [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
