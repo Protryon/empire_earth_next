@@ -50,6 +50,7 @@ pub mod stats;
 pub mod system;
 pub mod targets;
 pub mod terrain;
+pub mod terrain_corners;
 pub mod terrain_pass;
 pub mod terrain_state;
 pub mod terrain_visible;
@@ -85,6 +86,11 @@ mod water_tests;
 #[cfg(test)]
 mod world2d_tests;
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use textures::AnimatedTextureId;
+
 pub use frame::FrameDesc;
 pub use plan::Pass;
 pub use stats::FrameStats;
@@ -113,6 +119,11 @@ pub struct Renderer {
     terrain: terrain_pass::TerrainPass,
     /// the terrain's points as last uploaded (which chunks a frame uploads)
     points: terrain::PointCache,
+    /// the corners of the terrain and the water as last made
+    terrain_corners: terrain_corners::PlanCorners<terrain::TerrainPolygons>,
+    water_corners: terrain_corners::PlanCorners<water::WaterPolygons>,
+    /// the decoded texture of a terrain's, a water's or (true) a cliff's: what [`Renderer::ground_texture`] found
+    ground_textures: HashMap<(AnimatedTextureId, bool), textures::TextureId>,
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
     /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
@@ -660,6 +671,55 @@ impl Renderer {
             self.points.clear();
         }
         self.points.refresh(points, &self.terrain_lights, view)
+    }
+
+    /// The corners of the plan's terrain polygons and their draws (the last frame's while nothing changed).
+    pub fn terrain_corners(
+        &mut self,
+        plan: &Arc<terrain_visible::VisiblePlan>,
+        order: &[(Option<textures::TextureId>, u32)],
+        window: &terrain::WindowUpload,
+    ) -> (Arc<Vec<terrain::TerrainCorner>>, Vec<terrain::MaterialDraw>) {
+        self.terrain_corners.refresh(plan, order, window)
+    }
+
+    /// The plan's water over the frame's terrain, if it has one: [`water::water_draw`].
+    pub fn place_water(
+        &mut self,
+        plan: &Arc<terrain_visible::VisiblePlan>,
+        textures: &[Option<textures::TextureId>],
+        color: [f32; 3],
+    ) {
+        if let Some(t) = self.frame.as_mut().and_then(|f| f.terrain.as_mut()) {
+            t.water = water::water_draw(&mut self.water_corners, plan, textures, &t.window, color);
+        }
+    }
+
+    /// The decoded texture the ground is drawn with where a map has `texture`, as a `cliff` (16-bit texels) or not:
+    /// found by `find` (by its file's name) once. What an id was loaded from never changes, and a decoded texture found
+    /// by name stays as long as the session.
+    pub fn ground_texture(
+        &mut self,
+        texture: Option<AnimatedTextureId>,
+        cliff: bool,
+        find: impl FnOnce(&Renderer) -> Option<textures::TextureId>,
+    ) -> Option<textures::TextureId> {
+        let key = (texture?, cliff);
+        if let Some(&found) = self.ground_textures.get(&key) {
+            return Some(found);
+        }
+        let found = find(self)?;
+        self.ground_textures.insert(key, found);
+        Some(found)
+    }
+
+    /// The map is gone: what was kept of its ground is dropped.
+    pub fn forget_ground(&mut self) {
+        self.points.clear();
+        self.terrain_corners = Default::default();
+        self.water_corners = Default::default();
+        self.ground_textures.clear();
+        self.terrain.release();
     }
 
     /// The renderer's textures and the textures materials hold, shared with the game's loaders.
