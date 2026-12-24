@@ -113,7 +113,8 @@ fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
         unit.rts.mPlayer = Some(owner);
         unit.rts.mUnitID = unit_id(owner, number.into());
         unit.rts.mIsValid = true;
-        let (x, y) = (10 * i32::from(owner.raw()), 8 * i32::from(number));
+        // (the land is a diamond in the square of tiles: its middle holds them all)
+        let (x, y) = (20 + 8 * i32::from(owner.raw()), 26 + 2 * i32::from(number));
         (unit.rts.mTileX, unit.rts.mTileY) = (x as _, y as _);
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
