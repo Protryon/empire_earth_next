@@ -50,6 +50,7 @@ to its own [result tables](results/).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
 * [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
+* [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
 * [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).

@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
+9,109 over earlier mining alone on the ordinary draw.
+Across four draws it lost 1,642 on average and 1,750
+on the median map. Mining alone gained 9,195 in mean
+lead over ordinary play and 10,626 on the median map.
+It reached Bronze at much the same time and improved
+both gold and iron delivery. Check it from both seats.
+
 [The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
 found two turns where an earlier order spent the wood
 margin. Reading current balances delayed research by
