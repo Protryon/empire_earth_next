@@ -166,7 +166,7 @@ fn queue_change(
     e.attribute_unit = u32::MAX;
     e.set_action(EffectAction::Object(ObjectAction::UnitAttribute));
     e.attribute_unit_type = unit_type.raw().into();
-    e.attribute_player = player.map_or(0, |player| player.raw().into());
+    e.attribute_player = player.map_or(-1, |player| player.raw().into());
     e.object = 0;
     e.attribute = c.attribute;
     e.uses_percent = c.percent;
@@ -562,9 +562,13 @@ mod tests {
         assert_eq!((e.attribute, e.uses_percent, e.attribute_amount as i32, e.attribute_mode), (27, true, -15, 2));
         assert_eq!(capture_args(change, PlayerId::new(3), Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
         assert_eq!(capture_args(change, None, None), [27, 1, -1, -1, -15, 2, 0]);
+        // a change for no player is saved as player -1, not as Gaia's
+        queue_change(&mut store, manager, None, ClassId::new(7), change);
+        let pending = store.manager(manager).unwrap().lists.list(Pending);
+        assert_eq!(store.element(pending[1]).unwrap().as_effect().unwrap().fields.attribute_player, -1);
         store.manager_mut(manager).unwrap().fields.b234 = true;
         queue_change(&mut store, manager, PlayerId::new(3), ClassId::new(7), change);
-        assert_eq!(store.manager(manager).unwrap().lists.list(Pending).len(), 1);
+        assert_eq!(store.manager(manager).unwrap().lists.list(Pending).len(), 2);
         store.remove_manager(manager);
     }
 }
