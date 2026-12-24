@@ -1,7 +1,7 @@
 //! Pure-Cargo entry point for `ee-sim` (`cargo build --release --bin ee-sim`).
 
 // 6% of a benchmark game went into the Windows process heap, a third of that for Lua (ee_lua allocates through the
-// global allocator too). The game keeps the system's heap: a tick is a small part of its frame.
+// global allocator too).
 #[cfg(windows)]
 #[global_allocator]
 static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;

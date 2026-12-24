@@ -48,7 +48,7 @@ test_profile = ["ee_game_platform/test_profile"]
 [target.'cfg(windows)'.dependencies]
 # Executable-relative caller addresses in EE-SIM's random traces.
 backtrace = "0.3"
-# EE-SIM's heap (src/bin/ee_sim.rs). mimalloc 2: about 1% less time a game than 3, the crate's default
+# The heap of EE-SIM and the game (src/bin). mimalloc 2: about 1% less time a game than 3, the crate's default
 mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
 
 [dev-dependencies]
