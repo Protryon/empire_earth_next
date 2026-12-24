@@ -1990,7 +1990,7 @@ pub(crate) mod tests {
         Finish(GroupRef),
         CalamityOf(i32),
         CanCast(u32, i32, i32, u32),
-        Contains(i64),
+        Contains(Option<ClassId>),
         Power(u32),
         Cost,
         UnitPlayer(u32),
@@ -2094,7 +2094,7 @@ pub(crate) mod tests {
         /// contains; the units' power; the class's cost; hit points read on the objects
         pub calamity: Option<(usize, Option<EECalamityEnum>, bool)>,
         pub cast_at: BTreeMap<u32, i32>,
-        pub contains: Vec<i64>,
+        pub contains: Vec<ClassId>,
         pub power: BTreeMap<u32, i32>,
         pub cost: i32,
         pub object_hp: BTreeMap<u32, i32>,
@@ -2649,7 +2649,7 @@ pub(crate) mod tests {
                 self.command_unit_type(unit, sim_world)
             };
             self.calls.push(Call::Contains(kind));
-            let contains = self.contains.contains(&kind);
+            let contains = kind.is_some_and(|kind| self.contains.contains(&kind));
             let power = (contains && !matches!(check, CastCheck::All)).then(|| {
                 self.calls.push(Call::Power(unit));
                 self.calls.push(Call::Cost);

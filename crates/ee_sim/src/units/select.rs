@@ -40,6 +40,7 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::ClassId;
     use crate::unit_ids::Domains;
     use crate::units::store::EeUnitRecord;
     use std::collections::BTreeMap;

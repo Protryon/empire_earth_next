@@ -1375,11 +1375,12 @@ impl Candidate {
     ) -> Option<Approved> {
         if let Some(class) = self.class {
             let need = class.population.wrapping_add(self.population);
+            let made = ClassId::from_record(self.info.unit_class as i32).unwrap_or_default();
             // Preserve every cap check, including the original one-slot retry.
             if class.weight != 0
-                && need > policy.extra(self.info.unit_class).wrapping_add(policy.limit())
+                && need > policy.extra(made).wrapping_add(policy.limit())
                 && (self.population != policy.limit().wrapping_sub(1)
-                    || need > policy.extra(self.info.unit_class).wrapping_add(policy.limit()))
+                    || need > policy.extra(made).wrapping_add(policy.limit()))
             {
                 *reason = Some(Rejection::Population);
                 return None;

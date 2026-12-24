@@ -888,7 +888,7 @@ mod tests {
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
-        host.contains = vec![known::unit::B_CAPITOL.raw().into()];
+        host.contains = vec![known::unit::B_CAPITOL];
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
@@ -902,7 +902,7 @@ mod tests {
                 Call::NewGroup(r(0x9000), r(G)),
                 Call::CanCast(a, 5, 6, none),
                 Call::CanCast(b, 5, 6, none),
-                Call::Contains(known::unit::B_CAPITOL.raw().into()),
+                Call::Contains(Some(known::unit::B_CAPITOL)),
                 Call::Power(b),
                 Call::Cost,
                 Call::GoalNew(12, 1),
@@ -925,7 +925,7 @@ mod tests {
         host.units.get_mut(&a).unwrap().hit_points = 0;
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         host.cast_at.insert(b, 0);
-        host.contains = vec![3];
+        host.contains = vec![ClassId::new(3)];
         cast_calamity(
             &mut host,
             r(P),
@@ -940,7 +940,7 @@ mod tests {
         assert_eq!(
             &host.calls[3..],
             &[
-                Call::Contains(3),
+                Call::Contains(Some(ClassId::new(3))),
                 Call::CanCast(b, 5, 6, a),
                 Call::GoalNew(12, 1),
                 Call::UnitSetGoal(b, 11),

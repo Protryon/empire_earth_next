@@ -305,7 +305,7 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     h.game.cost = 9;
     assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::RejectedTarget, sim_world).is_none());
     assert!(!h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
-    h.game.contains.push(3);
+    h.game.contains.push(ClassId::new(3));
     assert!(!h
         .caster(
             player(),

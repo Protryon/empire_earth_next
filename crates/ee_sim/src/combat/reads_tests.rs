@@ -88,7 +88,7 @@ impl FixtureReads for World {
             Field::StatsScale => u.stats_scale.to_bits(),
             Field::Model => u.model as u32,
             Field::Built => u.built as u32,
-            Field::UnitType => u.unit_type,
+            Field::UnitType => u.unit_type.raw().into(),
             Field::Category => u.category as u32,
             Field::Wall => u.wall as u32,
             Field::Melee => u.melee as u32,
