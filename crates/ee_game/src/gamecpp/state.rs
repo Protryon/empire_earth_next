@@ -24,7 +24,6 @@ use ee_sim::wide_text::WideText;
 
 use super::global_objects as gobj;
 use super::wstr;
-use super::P;
 use crate::ui_host::data_file::DataFile;
 
 use ee_sim::world::restore::Restorable;
@@ -40,20 +39,9 @@ pub fn player_set(i: usize, handle: PlayerHandle, initial: Option<StartingResour
     ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
 }
 
-/// `gResource->GetString(keeCouldntOpenFile, outError)` then `"%s\n\"%s\""` of it and the file.
-fn couldnt_open(err: P, file: &[u8]) {
-    wstr::resource(err, string_ids::IDS_FILE_COULDNT_BE_OPENED);
-    let mut out = wstr::bytes(err);
-    out.extend_from_slice(b"\n\"");
-    out.extend_from_slice(file);
-    out.push(b'"');
-    wstr::assign(err, &out);
-}
-
-fn res_string_verify(dst: P, id_line: (u32, u32)) {
-    if !wstr::resource(dst, id_line.0) {
-        ee_base::error::verify("Empire Earth.cpp", id_line.1, "GetString == keseOK");
-    }
+/// The message that `file` could not be opened.
+fn couldnt_open(file: &[u8]) -> Vec<u8> {
+    [&wstr::text(string_ids::IDS_FILE_COULDNT_BE_OPENED)[..], b"\n\"", file, b"\""].concat()
 }
 
 /// The spec's file named as the game's options name it. False for a name that is not a plain file name (the options can
@@ -69,13 +57,10 @@ fn campaign_file(options: &GameOptions) -> Vec<u8> {
     [b"Campaigns\\", options.campaign_name.bytes(), gobj::gCampaignExtension].concat()
 }
 
-/// The campaign loaded and its archive found; none, with the message set, when either fails.
-fn campaign_archive(file: &[u8], err: P, sim_world: &mut ee_sim::World) -> Option<DataFile> {
-    let archive = super::campaign_loads(file, err, sim_world).then(|| DataFile::find(file).ok()).flatten();
-    if archive.is_none() {
-        couldnt_open(err, file);
-    }
-    archive
+/// The campaign loaded and its archive found, or the message when either fails.
+fn campaign_archive(file: &[u8], sim_world: &mut ee_sim::World) -> Result<DataFile, Vec<u8>> {
+    let archive = super::campaign_loads(file, sim_world).then(|| DataFile::find(file).ok()).flatten();
+    archive.ok_or_else(|| couldnt_open(file))
 }
 
 /// The campaign's archive added to the data path.
@@ -223,13 +208,13 @@ fn find_archived_scenario(map: &[u8]) -> Option<DataFile> {
     DataFile::find(&[b"Scenarios\\", map].concat()).ok()
 }
 
-/// The saved game, scenario or campaign scenario of the options loaded (`inOptions.load_type` 1, 2, 4).
+/// The saved game, scenario or campaign scenario of the options loaded (`inOptions.load_type` 1, 2, 4), or the
+/// message for the player.
 fn create_loaded(
     owner: &'static crate::sim_world::WorldCell,
     options: &GameOptions,
-    err: P,
     sim_world: &mut ee_sim::World,
-) -> Option<Launch> {
+) -> Result<Launch, Vec<u8>> {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
     crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GAME as i32);
     let map_type = options.map_type.bytes();
@@ -239,31 +224,34 @@ fn create_loaded(
     };
     let file = match options.fields.load_type {
         2 => in_folder(b"data\\Saved Games\\"),
-        4 => DataFile::find(map_type).ok().or_else(|| {
-            add_archive(&campaign_archive(&campaign_file(options), err, sim_world)?);
-            DataFile::find(map_type).ok().or_else(|| find_archived_scenario(map_type))
-        }),
+        4 => match DataFile::find(map_type) {
+            Ok(file) => Some(file),
+            Err(_) => {
+                // a campaign that does not load is told as a file that does not open
+                let archive = campaign_archive(&campaign_file(options), sim_world);
+                archive.ok().and_then(|archive| {
+                    add_archive(&archive);
+                    DataFile::find(map_type).ok().or_else(|| find_archived_scenario(map_type))
+                })
+            }
+        },
         _ => in_folder(b"data\\Scenarios\\"),
     };
     let opened = file.and_then(|mut file| {
         file.file().as_file_mut().open(ee_base::lle_enums::FileAccess::Read).is_ok().then_some(file)
     });
     let Some(mut file) = opened else {
-        res_string_verify(err, (string_ids::IDS_FILE_COULDNT_BE_OPENED, 765));
-        return None;
+        return Err(wstr::text(string_ids::IDS_FILE_COULDNT_BE_OPENED));
     };
-    if !super::persist_save::validate(file.file(), err, sim_world) {
-        return None;
-    }
-    let launch = super::persist_save::load_state(file.file(), sim_world, owner);
-    if launch.is_none() && !super::persist_save::tell_missing_mods(file.file(), err, sim_world) {
-        res_string_verify(err, (string_ids::IDS_SAVE_GAME_ISNT_VALID, 759));
-    }
-    let launch = launch?;
+    super::persist_save::validate(file.file(), sim_world)?;
+    let Some(launch) = super::persist_save::load_state(file.file(), sim_world, owner) else {
+        let missing = super::persist_save::tell_missing_mods(file.file(), sim_world);
+        return Err(missing.unwrap_or_else(|| wstr::text(string_ids::IDS_SAVE_GAME_ISNT_VALID)));
+    };
     if options.fields.load_type == 2 {
         if sim_world.staged_game.options.is_campaign() {
             let file = campaign_file(&sim_world.staged_game.options);
-            add_archive(&campaign_archive(&file, err, sim_world)?);
+            add_archive(&campaign_archive(&file, sim_world)?);
         }
     } else if options.fields.load_type == 4 {
         let mine = &mut sim_world.staged_game.options;
@@ -284,13 +272,7 @@ fn create_loaded(
         );
         // Not in the original: more people than the scenario has open players read a null player past them (two
         // people on an Art of Conquest scenario crashed both ends); refused with the lobby's message instead.
-        let seats = match seats {
-            Ok(seats) => seats,
-            Err(count) => {
-                wstr::assign(err, crate::lobby::game_files::too_many_players_text(count).as_bytes());
-                return None;
-            }
-        };
+        let seats = seats.map_err(|count| crate::lobby::game_files::too_many_players_text(count).into_bytes())?;
         for (&i, &player_index) in people.iter().zip(&seats) {
             let person = &options.players[i];
             if let Some(player) = player(player_index as usize, sim_world) {
@@ -301,7 +283,7 @@ fn create_loaded(
             seat.name.assign(&person.name);
         }
     }
-    Some(launch)
+    Ok(launch)
 }
 
 /// The game players (by index) of a scenario's `people` humans and observers, in slot order, as `EEGameState::Create`
@@ -600,14 +582,13 @@ pub(crate) struct Launch {
     pub(crate) pending_replants: Vec<u32>,
 }
 
-/// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
+/// EEGameState::Create: a saved game, scenario or campaign scenario loaded (or the message for the player), or
 /// the players, teams, managers and random map of a new game made. Keep the source on success.
 pub(crate) fn create(
     owner: &'static crate::sim_world::WorldCell,
     options: &mut GameOptions,
-    err: P,
     sim_world: &mut ee_sim::World,
-) -> Option<Launch> {
+) -> Result<Launch, Vec<u8>> {
     initialize(sim_world);
     if owner.try_physics().is_some() {
         ({
@@ -619,10 +600,10 @@ pub(crate) fn create(
         options.fields.load_type = 3;
     }
     if options.fields.load_type != 0 && options.fields.load_type != 3 {
-        create_loaded(owner, options, err, sim_world)
+        create_loaded(owner, options, sim_world)
     } else {
         create_new(owner, options, sim_world);
-        Some(Launch { start: Start::New, teams: Vec::new(), pending_replants: Vec::new() })
+        Ok(Launch { start: Start::New, teams: Vec::new(), pending_replants: Vec::new() })
     }
 }
 

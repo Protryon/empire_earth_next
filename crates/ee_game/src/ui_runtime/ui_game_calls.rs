@@ -213,11 +213,15 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn prepare_map_save(&mut self, world: &mut World) {
         self.c.ug_prepare_save(world, self.ui.owner);
     }
-    fn save_default_scenario(&mut self, world: &mut World) -> bool {
-        self.c.ug_save_scenario(world) as i32 == 0
+    fn save_default_scenario(&mut self, world: &mut World) -> Result<(), Vec<u8>> {
+        let mut why = Vec::new();
+        match self.c.ug_save_scenario(Out::of(&mut why), world) as i32 {
+            0 => Ok(()),
+            _ => Err(why),
+        }
     }
-    fn show_save_error(&mut self) {
-        self.c.ug_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        self.c.ug_save_error(Text::of(why));
     }
     fn select_default_scenario(&mut self, world: &mut World) {
         let mut extension = Vec::new();

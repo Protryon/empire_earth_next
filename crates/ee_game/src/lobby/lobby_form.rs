@@ -434,11 +434,20 @@ pub struct LobbyForm {
     save: Option<Header>,
     /// The random map's copy of the game options, made on first use.
     random_map: Option<Box<GameOptions>>,
+    /// What the last save or scenario checked against the lobby's options lacks, a line each.
+    pub(crate) missing: Vec<u8>,
 }
 
 impl LobbyForm {
     pub const fn new() -> Self {
-        LobbyForm { menus: [None; 16], colours: [0; 16], cancel_load_type: 0, save: None, random_map: None }
+        LobbyForm {
+            menus: [None; 16],
+            colours: [0; 16],
+            cancel_load_type: 0,
+            save: None,
+            random_map: None,
+            missing: Vec::new(),
+        }
     }
 
     /// Takes the chosen save's header, for the caller to drop the one before.

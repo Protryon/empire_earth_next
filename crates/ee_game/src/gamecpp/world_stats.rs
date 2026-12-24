@@ -66,9 +66,7 @@ pub(crate) fn record_statistics(sim_world: &mut ee_sim::World) {
     let (start_time, victory_enabled, teams_locked) = (world.start_time, world.victory_enabled, world.teams_locked);
     let tile_count =
         crate::gamecpp::map::map_tile_count(sim_world.rts_record.map.expect("installed map"), sim_world) as i32;
-    let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
-    super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
-    let default_text = super::wstr::c_string(default_name.0);
+    let default_name = super::wstr::text(ee_base::string_ids::IDS_COMPUTER);
     let count = sim_world.rts_record.num_players as usize;
     let settings = ScoreSettings {
         current: sim_world.world_record.current_player,
@@ -76,7 +74,7 @@ pub(crate) fn record_statistics(sim_world: &mut ee_sim::World) {
         starting_resources: super::database::data()
             .starting_resources(fields.resources as usize)
             .map_or([0; 5], |row| row.amounts),
-        default_name: default_text.as_ref().map(|text| text.as_bytes()),
+        default_name: Some(&default_name),
         recording: record_context(sim_world),
     };
     let players = roster(count, sim_world);

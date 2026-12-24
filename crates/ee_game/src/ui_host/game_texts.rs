@@ -185,9 +185,9 @@ pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
     if c.data_file_open(&mut file).is_err() {
         return false;
     }
-    c.shim_message_reset();
-    if !c.validate_save_game(&mut file, sim_world) {
-        c.display_shim_message();
+    let mut why = Vec::new();
+    if !c.validate_save_game(&mut file, Out::of(&mut why), sim_world) {
+        c.display_message(Text::of(&why), true);
         return false;
     }
     c.lobby_options_set_defaults(sim_world);

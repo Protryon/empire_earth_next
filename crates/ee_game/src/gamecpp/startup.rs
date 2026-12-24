@@ -257,11 +257,9 @@ pub(super) fn initialize_services(
         fp::round_to_nearest();
         if !ee_gamecpp_startup_sounds(cell, shutdown) {
             super::window_os_op(0);
-            let message = super::OwnedPtr::new(super::str_new(), super::str_free);
-            let title = super::OwnedPtr::new(super::str_new(), super::str_free);
-            super::wstr::resource(message.0, string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
-            super::wstr::resource(title.0, string_ids::IDS_ERROR_CANT_RUN_16EA);
-            super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
+            let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
+            let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
+            super::app_direct_ops::message_show_error(&title, &message);
             return false;
         }
         fp::round_to_nearest();
@@ -1150,11 +1148,11 @@ fn load_database(
     for folder in &STARTUP_FOLDERS[1..] {
         ensure_directory(folder.to_bytes());
     }
-    let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    verify(super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS), 0x4a8);
+    let user = super::wstr::resource_text(string_ids::IDS_CIVILIZATIONS.into());
+    verify(user.is_some(), 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
-        tail.extend_from_slice(&super::wstr::bytes(user.0));
+        tail.extend(user.unwrap_or_default());
         tail.push(b'\\');
         ensure_directory(&tail);
     }

@@ -53,13 +53,12 @@ pub(crate) fn ui_update_jit() {
     }
 }
 
-/// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, 1, NULL, NULL, true)` (EEUserInterface.cpp's shim).
-pub(crate) fn ui_show_load_save_error() {
+/// Shows why a game was not saved or loaded.
+pub(crate) fn ui_show_load_save_error(why: &[u8]) {
     #[cfg(not(test))]
-    {
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
-        Ffi.ug_save_error();
-    }
+    super::server_direct::display_message(why, false, true);
+    #[cfg(test)]
+    let _ = why;
 }
 
 // ---- the mouse (`gMouse`, ee/EEMouse.h; `gISMouse`, lle/ISMouse.h)

@@ -76,7 +76,6 @@ use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
 use crate::menu::dialog::Display;
 use crate::menu::main_game_options::OptionsEvent;
 use crate::menu::menu_event::MenuEvent;
-use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
     crate::menu::dialog_inputs_ffi::show(
@@ -88,13 +87,6 @@ fn question(t: &[u8], answers: [Option<Question>; 2]) {
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
 fn message(t: &[u8], action: Option<ScreenAnswer>, flag: bool) {
     crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, Request::screen(t, action));
-}
-
-/// The text of the `UWideString` scratch slot `slot`.
-fn scratch_text(slot: S) -> Vec<u8> {
-    let mut v = Vec::new();
-    crate::ui_host::str_direct::out_wide(EeScreensShimOut::of(&mut v), crate::ui_host::str_direct::scratch(slot));
-    v
 }
 
 /// Campaign messages have no associated form. Settings operates on the current options.
@@ -128,11 +120,6 @@ pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
 
 pub(crate) fn display_message(t: EeScreensShimText, flag: bool) {
     message(text(t), None, flag)
-}
-
-/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchShimMessage), true, NULL, 0, true)`.
-pub(crate) fn display_shim_message() {
-    message(&scratch_text(S::kScratchShimMessage), None, true)
 }
 
 /// Warns that the campaign holds another copy of the scenario.

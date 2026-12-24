@@ -3,9 +3,6 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use super::wstr;
-use super::P;
-use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
 use ee_net::net::Seat;
@@ -162,11 +159,6 @@ pub(crate) fn lobby_connect_status(connected: bool) {
     crate::iced_ui::lobby_connect_status(connected);
     #[cfg(test)]
     let _ = connected;
-}
-
-/// `sprintf(out, format, arguments)` (c_format's conversions).
-pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
-    wstr::assign(out, &c_format(format, args));
 }
 
 // ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)

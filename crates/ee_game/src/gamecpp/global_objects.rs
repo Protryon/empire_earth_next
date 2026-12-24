@@ -5,10 +5,7 @@
 
 use ee_sim::app::options::GameOptions;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
-use std::collections::BTreeMap;
 use std::sync::LazyLock;
-
-use ee_sim::wide_text::WideText;
 
 use crate::app::settings::{self, EeAppSettingsFields, SettingsTexts};
 
@@ -152,17 +149,6 @@ ee_refs! {
     gEEAIRegionSize = gPathManager + core::mem::offset_of!(PathManagerM, lc8), "mLC8";
 }
 
-// Keys of the loose texts. They are never converted to pointers.
-const FIRST_KEY: usize = 1 << (usize::BITS - 2);
-const STRIDE: usize = 16384;
-fn next_key() -> usize {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(FIRST_KEY);
-    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-        n.checked_add(STRIDE).filter(|&k| k <= isize::MAX as usize)
-    })
-    .expect("record keys exhausted")
-}
 #[derive(Default)]
 struct Settings {
     fields: EeAppSettingsFields,
@@ -198,22 +184,6 @@ pub(crate) fn edit_tile<R>(
     world: &mut ee_sim::World,
 ) -> R {
     edit(world.tile_by_handle_mut(tile).expect("installed tile"))
-}
-/// The texts that are known by a key.
-static TEXTS: LazyLock<Record<BTreeMap<usize, WideText>>> =
-    LazyLock::new(|| Record::new("the texts", Default::default()));
-
-pub(super) fn new_wide(text: WideText) -> usize {
-    let key = next_key();
-    TEXTS.edit(|texts| texts.insert(key, text));
-    key
-}
-pub(super) fn delete_wide(key: usize) {
-    TEXTS.edit(|texts| texts.remove(&key));
-}
-pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -> R {
-    assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
-    TEXTS.edit(|texts| f(texts.get_mut(&address).expect("live record key")))
 }
 /// Read a copy of the live settings' plain members: `f` may change them, and still sees what it was given.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {

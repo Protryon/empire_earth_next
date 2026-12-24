@@ -15,7 +15,7 @@ use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
-use super::wstr::{self, WStr};
+use super::wstr;
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
@@ -36,9 +36,7 @@ pub const SS_IDS_SECONDS: i64 = 30379;
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).
 fn display(text: i64, cancel: bool, flag: bool) {
-    let s = WStr::new();
-    wstr::resource(s.0, text);
-    sd::display_message(&wstr::bytes(s.0), cancel, flag);
+    sd::display_message(&wstr::text(text), cancel, flag);
 }
 
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
@@ -518,32 +516,19 @@ impl SessHost for session_objs::Frame {
     }
     fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &ee_sim::World) {
         // Format the lobby line using the player's name.
-        let (text, format, name) = (WStr::new(), WStr::new(), WStr::new());
-        wstr::resource(format.0, text_id);
-        sd::sprintf(
-            text.0,
-            &wstr::bytes(format.0),
-            &[Arg::Text(&super::player_name(PlayerHandle::opt_raw(player), sim_world))],
-        );
-        wstr::resource(name.0, SS_IDS_MSG_GAME);
-        wstr::add_chat_game_line(text.0, name.0);
+        let name = super::player_name(PlayerHandle::opt_raw(player), sim_world);
+        wstr::add_chat_game_line(&wstr::formatted(&wstr::text(text_id), &[Arg::Text(&name)]));
     }
     fn chat_text(&mut self, text_id: i64) {
-        let text = WStr::new();
-        wstr::resource(text.0, text_id);
-        wstr::add_chat(text.0);
+        wstr::add_chat_text(&wstr::text(text_id));
     }
     fn timeout_warning(&mut self, remaining: u32) {
-        let (text, seconds) = (WStr::new(), WStr::new());
-        wstr::resource(text.0, SS_IDS_HOST_IS_NOT_RESPONDING);
-        wstr::resource(seconds.0, SS_IDS_SECONDS);
         // text + "  (%d " + seconds + ")", formatted with the seconds left
-        let mut format = wstr::bytes(text.0);
+        let mut format = wstr::text(SS_IDS_HOST_IS_NOT_RESPONDING);
         format.extend_from_slice(b"  (%d ");
-        format.extend_from_slice(&wstr::bytes(seconds.0));
+        format.extend_from_slice(&wstr::text(SS_IDS_SECONDS));
         format.push(b')');
-        sd::sprintf(text.0, &format, &[Arg::Number((remaining / 1000) as i64)]);
-        wstr::add_chat(text.0);
+        wstr::add_chat_text(&wstr::formatted(&format, &[Arg::Number((remaining / 1000) as i64)]));
     }
     fn close_form(&mut self) {
         super::msg_direct::ui_close_form();
@@ -568,31 +553,26 @@ impl SessHost for session_objs::Frame {
     }
     fn retry(&mut self, text: i64) {
         // the connecting box with the retries ("%s Retry: %ld times")
-        let format = WStr::new();
-        wstr::resource(format.0, text);
         // (no live client: no tries made)
         let tries = n(self).client.and_then(|c| c.num_connection_trys()).unwrap_or(0);
-        let mut line = wstr::bytes(format.0);
+        let mut line = wstr::text(text);
         line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
         sd::display_message(&line, false, false);
     }
     fn leave(&mut self, text_id: i64, how: Leave, message: &NetMessage, _: &mut ee_sim::World) {
         // back to the game list, the reason shown (with the host's version and ours) or the boot posted, then
         // disconnected
-        let (text, format) = (WStr::new(), WStr::new());
         if how == Leave::Boot {
             super::post_action(super::app_direct::boot_client_action(text_id as i32));
         } else if how != Leave::Quiet {
             super::msg_direct::ui_close_form();
-            wstr::resource(format.0, text_id);
-            let versions = how == Leave::Versions;
-            if versions {
+            let mut shown = wstr::text(text_id);
+            if how == Leave::Versions {
                 let host = netrecord::string(message, 4);
                 let ours = &session_objs::build_identity(self.comms).version;
-                sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(ours)]);
+                shown = wstr::formatted(&shown, &[Arg::Text(&host), Arg::Text(ours)]);
             }
-            let shown = if versions { text.0 } else { format.0 };
-            sd::display_message(&wstr::bytes(shown), false, true);
+            sd::display_message(&shown, false, true);
         }
         if let Some(c) = n(self).client {
             c.disconnect().ok();

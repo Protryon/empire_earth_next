@@ -335,10 +335,10 @@ pub trait EditorHost {
     /// The volumes back, and the ticks owed meanwhile dropped.
     fn unmute(&mut self, volumes: Volumes);
 
-    /// Whether the save is written.
-    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool;
+    /// Writes the save, or answers what the player is told.
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> Result<(), Vec<u8>>;
     fn close_form(&mut self);
-    fn show_save_error(&mut self);
+    fn show_save_error(&mut self, why: &[u8]);
     /// The scenario `file` of the editor's folder loaded, an error shown.
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>);
     /// The game saved into a new memory file, under the name `file`.

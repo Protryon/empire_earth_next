@@ -847,22 +847,23 @@ impl EditorHost for CommandContext<'_> {
         self.action_owner().physics().worker().rts.clear_ticks_owed();
     }
 
-    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool {
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> Result<(), Vec<u8>> {
         let time = current_time() as u32;
-        persist_save::save_game(self.action_owner(), save.file, time, save.description, world).is_ok()
+        persist_save::save_game(self.action_owner(), save.file, time, save.description, world)
+            .map_err(|failure| failure.message)
     }
     fn close_form(&mut self) {
         msg_direct::ui_close_form();
     }
-    fn show_save_error(&mut self) {
-        msg_direct::ui_show_load_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        msg_direct::ui_show_load_save_error(why);
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let mut spec = scenario_file(file);
-        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()).is_err();
+        let loaded = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner());
         crate::gamecpp::gfx_resume_pause(true);
-        if failed {
-            msg_direct::ui_show_load_save_error();
+        if let Err(failure) = loaded {
+            msg_direct::ui_show_load_save_error(&failure.message);
         }
     }
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {

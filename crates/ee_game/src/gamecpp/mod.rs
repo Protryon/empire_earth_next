@@ -245,12 +245,10 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-/// Whether the campaign file loads (its error text in `err`).
-pub(crate) fn campaign_loads(file: &[u8], err: P, sim_world: &mut ee_sim::World) -> bool {
+/// Whether the campaign file loads.
+pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, file, error, false, sim_world)
-    })
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -296,31 +294,6 @@ pub(crate) fn calamity_save(
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
-}
-
-/// A record its owner names by key and frees when it goes.
-pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
-
-impl<K: Copy> OwnedPtr<K> {
-    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
-        Self(p, free_fn)
-    }
-}
-
-impl<K: Copy> Drop for OwnedPtr<K> {
-    fn drop(&mut self) {
-        (self.1)(self.0);
-    }
-}
-
-/// Registers a new empty text.
-pub(crate) fn str_new() -> P {
-    global_objects::new_wide(ee_sim::wide_text::WideText::new())
-}
-
-/// Frees a text registered by `str_new`.
-pub(crate) fn str_free(p: P) {
-    global_objects::delete_wide(p);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.

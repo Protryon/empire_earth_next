@@ -41,6 +41,16 @@ pub(crate) fn has_save() -> bool {
     with_form(|s| s.borrow().has_save())
 }
 
+/// Keeps what a checked save or scenario lacks, each problem ended by a line break, for [`missing`].
+pub(crate) fn set_missing(problems: &[Vec<u8>]) {
+    let text = problems.iter().flat_map(|problem| [problem.as_slice(), b"\n"]).collect::<Vec<_>>().concat();
+    with_form(|s| s.borrow_mut().missing = text);
+}
+
+pub(crate) fn missing(out: EeScreensShimOut) {
+    with_form(|s| out.0.extend_from_slice(&s.borrow().missing));
+}
+
 pub(crate) fn saved_players() -> u32 {
     with_form(|s| s.borrow().saved_players())
 }

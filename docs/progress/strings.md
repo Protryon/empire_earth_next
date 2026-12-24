@@ -89,7 +89,5 @@ Save bytes, network bytes and golden files are unchanged. These cases differ, no
 
 - Comments that quote the original C++ (`UString::Find`, `EEShimOut(out, UWideString(...))`), most of them in
   `ee_game/src/ui_host/str_direct.rs` and `editor/es_direct.rs`. They name the original's classes, not Rust types.
-- `gamecpp/wstr.rs` still hands `WideText`s and `ByteText`s around by address (`P`). The texts are the new types; the
-  addresses are the pointer lanes' work.
 - `codec/encryption.rs` still models the 256-byte buffer: it decides what an encrypted password looks like.
 - `ByteText` (never null) and `WideText` (may be null) could become one type once no record needs a null text.

@@ -19,7 +19,6 @@ use ee_sim::ids::PlayerHandle;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
 use crate::lle::nemsg::NetMessage;
-use crate::ui_host::scratch::WideSlot as S;
 use ee_base::fs::ResultCode as _;
 
 // ---- the helpers
@@ -977,10 +976,11 @@ pub(crate) fn header_load(
     crate::gamecpp::persist_parts::load_header_file(header, file.file(), sim_world).code()
 }
 
-/// Whether the saved game can be loaded; the shims' message says why not.
-pub(crate) fn validate_save_game(file: &mut DataFile, sim_world: &ee_sim::World) -> bool {
-    let message = str_direct::scratch(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::validate(file.file(), message as usize, sim_world)
+/// Whether the saved game can be loaded; `why` says why not.
+pub(crate) fn validate_save_game(file: &mut DataFile, why: EeScreensShimOut, sim_world: &ee_sim::World) -> bool {
+    let valid = crate::gamecpp::persist_save::validate(file.file(), sim_world);
+    why.0.extend(valid.as_ref().err().into_iter().flatten());
+    valid.is_ok()
 }
 
 /// Dump media usage for the supplied world.

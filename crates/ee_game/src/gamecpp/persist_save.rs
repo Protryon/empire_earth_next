@@ -20,7 +20,6 @@ use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
 use super::persistent::{SaveChunk, SavedObject};
-use super::P;
 
 /// The volumes from before a save or a load, which `unmute` restores. A failed load leaves the sound muted.
 struct Muted {
@@ -218,6 +217,22 @@ pub(crate) fn write_save(
     written
 }
 
+/// Why a game was not saved or loaded: the first error, and what the player is told.
+#[derive(Debug)]
+pub struct SaveFailure {
+    pub error: Error,
+    pub message: Vec<u8>,
+}
+
+pub type SaveResult = Result<(), SaveFailure>;
+
+impl SaveFailure {
+    /// The language string `message` for the player.
+    fn new(error: Error, message: u32) -> SaveFailure {
+        SaveFailure { error, message: super::wstr::text(message) }
+    }
+}
+
 /// `EELoadSavedGameFile`: a saved game opened from a directory, validated, and the world restarted from it with the
 /// sound muted; the first error. After a host's reload that is not `quiet` the main game form is opened and its picture
 /// waited for.
@@ -227,7 +242,7 @@ pub fn reload_from_directory(
     directory: &[u8],
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut file = new_spec();
     open_save_file(&mut file.0, true, name, directory)?;
     let loaded = reload_file(GameFile::of_temp(&mut file), world, owner);
@@ -245,11 +260,11 @@ pub fn reload_file(
     file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let muted = mute();
-    if !world.command(|sim_world| validate(file, error_message(), sim_world)) {
-        return Err(Error::Failed);
-    }
+    world
+        .command(|sim_world| validate(file, sim_world))
+        .map_err(|message| SaveFailure { error: Error::Failed, message })?;
     reload_into_game(file, world, owner)?;
     unmute(muted);
     Ok(())
@@ -262,7 +277,7 @@ pub fn save_game(
     time: u32,
     directory: &[u8],
     sim_world: &mut ee_sim::World,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut file = new_spec();
     // the original reads the physics CT count into a local it never uses (0x14d080)
     open_save_file(&mut file.0, false, name, directory)?;
@@ -277,18 +292,10 @@ pub fn save_game(
 const UNFINISHED: &[u8] = b".tmp";
 
 /// OpenSaveFile: a file spec pointed at the startup directory plus a subdirectory and name and opened (for a save, a new
-/// file beside the old one, which stays until [`finish_file`]); the load/save error message set on failure.
-fn open_save_file(
-    file: &mut ee_base::fs::spec::FileSpec,
-    loading: bool,
-    name: &[u8],
-    directory: &[u8],
-) -> fs::Result<()> {
+/// file beside the old one, which stays until [`finish_file`]); the error with its message on failure.
+fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &[u8], directory: &[u8]) -> SaveResult {
     file.directory.append_bytes(directory);
-    open_named(file, loading, name).map_err(|(error, message)| {
-        super::wstr::resource(error_message(), message);
-        error
-    })
+    open_named(file, loading, name).map_err(|(error, message)| SaveFailure::new(error, message))
 }
 
 /// [`open_save_file`] in the spec's directory; the error with its message. The name can come from another player's
@@ -330,26 +337,6 @@ fn finish_file(file: &mut ee_base::fs::spec::FileSpec, name: &[u8], written: fs:
         let _ = file.basic_delete();
     }
     result
-}
-
-/// `&gLoadSaveErrorMessage` (a Rust-owned `WideText`: the last save/load error message).
-#[cfg(not(test))]
-pub(crate) fn error_message() -> P {
-    static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LOAD_SAVE_ERROR_MSG.get_or_init(crate::gamecpp::str_new)
-}
-
-/// The tests have no C++ objects: a call is a bug of the test.
-#[cfg(test)]
-pub(crate) fn error_message() -> P {
-    unreachable!("gLoadSaveErrorMessage in a test")
-}
-
-/// `ESVERIFY_AT` of EESaveLoad.cpp's cases (their file and line).
-fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
-    if !ok {
-        ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp", line, expression.to_bytes());
-    }
 }
 
 use ee_audio::sound::conductorobj::ConductorId;
@@ -420,17 +407,12 @@ fn reload_into_game(
     file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let launch = world.command(|sim_world| {
         sim_world.world_record.loading_saved_game = true;
         super::state::clear(owner, sim_world);
         let launch = load_state(file, sim_world, owner);
         if launch.is_none() {
-            verify(
-                super::wstr::resource(error_message(), string_ids::IDS_SAVE_GAME_ISNT_VALID),
-                669,
-                c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
-            );
             sim_world.world_record.loading_saved_game = false;
         } else if sim_world.staged_game.fields.is_loaded_game && crate::ui_runtime::ui_objects::editor_form().is_some()
         {
@@ -438,7 +420,7 @@ fn reload_into_game(
         }
         launch
     });
-    let launch = launch.ok_or(Error::Failed)?;
+    let launch = launch.ok_or_else(|| SaveFailure::new(Error::Failed, string_ids::IDS_SAVE_GAME_ISNT_VALID))?;
     // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
     crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     world.command(|sim_world| {
@@ -461,20 +443,18 @@ fn save_to_file(
     name: &[u8],
     time: u32,
     sim_world: &mut ee_sim::World,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     let written = write_save(owner, name, time, memory.file(), sim_world);
     let written = written.and_then(|()| memory.save(GameFile::of_spec(spec)));
     let saved = finish_file(spec, name, written);
     if saved.is_ok() {
         delete_text_twin(spec);
-    } else {
-        super::wstr::resource(error_message(), string_ids::IDS_ERROR_SAVING_FILE);
     }
     let report: &std::ffi::CStr =
         if saved.is_ok() { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
     super::utilities::report_load_failure(report, false, None, sim_world);
-    saved
+    saved.map_err(|error| SaveFailure::new(error, string_ids::IDS_ERROR_SAVING_FILE))
 }
 
 pub(crate) struct Roster {
@@ -579,11 +559,11 @@ enum SaveError {
     Corrupt,
 }
 
-fn tell_other_content(message: P, ids: &[String]) {
-    super::wstr::resource(message, string_ids::IDS_FILE_NEEDS_OTHER_CONTENT);
-    let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
-    super::wstr::assign(message, text.as_bytes());
+fn tell_other_content(ids: &[String]) -> Vec<u8> {
+    let format = super::wstr::text(string_ids::IDS_FILE_NEEDS_OTHER_CONTENT);
+    let text = String::from_utf8_lossy(&format).replace("%s", &id_list(ids));
     ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+    text.into_bytes()
 }
 
 /// The mods the file was made with that do not run now.
@@ -592,8 +572,8 @@ fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World
 }
 
 /// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
-/// player that is in the game. False when it misses none.
-pub(super) fn tell_missing_mods(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
+/// player that is in the game. None when it misses none.
+pub(super) fn tell_missing_mods(file: &mut GameFile, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
     let _ = file.as_file_mut().close();
     let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
@@ -601,38 +581,26 @@ pub(super) fn tell_missing_mods(file: &mut GameFile, message: P, sim_world: &ee_
     let read = read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world));
     let _ = file.as_file_mut().close();
     let mods = if read.is_ok() { missing_mods(&header, sim_world) } else { Vec::new() };
-    if !mods.is_empty() {
-        tell_other_content(message, &mods);
-    }
-    !mods.is_empty()
+    (!mods.is_empty()).then(|| tell_other_content(&mods))
 }
 
+/// Whether a saved game can be loaded, or what the player is told.
 /// Keep localization and the fallback for missing resources at the UI boundary.
-pub(crate) fn validate(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
-    super::wstr::assign(message, b"");
-    let Err(error) = validate_file(file, sim_world) else { return true };
+pub(crate) fn validate(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), Vec<u8>> {
+    let Err(error) = validate_file(file, sim_world) else { return Ok(()) };
     let resource = match &error {
-        SaveError::OtherContent(ids) => {
-            tell_other_content(message, ids);
-            return false;
-        }
+        SaveError::OtherContent(ids) => return Err(tell_other_content(ids)),
         SaveError::Open => string_ids::IDS_FILE_COULDNT_BE_OPENED,
         SaveError::Incompatible => string_ids::IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION,
         SaveError::InvalidTag => string_ids::IDS_SAVE_GAME_CONTAINS_INVALID_DATA,
         SaveError::MissingData => string_ids::IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT,
         SaveError::Corrupt => string_ids::IDS_SAVE_GAME_ISNT_VALID,
     };
-    if error != SaveError::Corrupt {
-        super::wstr::resource(message, resource);
+    let mut message = super::wstr::text(resource);
+    if error != SaveError::Open && message.is_empty() {
+        message = super::wstr::text(string_ids::IDS_SAVE_GAME_ISNT_VALID);
     }
-    if error != SaveError::Open && super::wstr::len(message) == 0 {
-        verify(
-            super::wstr::resource(message, string_ids::IDS_SAVE_GAME_ISNT_VALID),
-            967,
-            c"::gResource->GetString((long)a[0], WSTR) == keseOK",
-        );
-    }
-    false
+    Err(message)
 }
 
 /// The rows a file names that the loaded tables lack or have at another number: its numbers would mean other things.

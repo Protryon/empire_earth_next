@@ -114,7 +114,7 @@ deadlock, only cost time.
 | `ACTIONS` | `commands/runtime.rs` | UI; all post | stays: a message queue. Later a field of the session |
 | (gone) `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | done: see "A message is a value" |
 | `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | next: the network threads get their session as an argument |
-| `SETTINGS`, `OPTIONS`, (gone) `TEXTS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings' texts are fields of the settings (`SettingsTexts`); what is left of the texts found by a number is the wide texts. The options go to the World and the session |
+| `SETTINGS`, (gone) `OPTIONS`, `TEXTS` | `gamecpp/global_objects.rs` | UI; P, N, G | a record with a check (a second use on one thread stops the game instead of hanging). The settings' texts and the last game's options are fields of it. A text is a value now: the function that makes a message returns it, and one that fails returns why. No text is found by a number any more |
 | (gone) `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | done: `World::effect_managers`, found by a typed handle. The simulation keeps them without knowing what they are |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
@@ -169,7 +169,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | Static | File | Threads | Stays or goes, and why |
 |---|---|---|---|
 | the 22 of `fixture/` | `fixture/` | UI, G, F | stay: the test driver's orders to the game's threads, 0 without `EE_TEST_UI` |
-| `NEXT` (four), `LAST` | `hud/main_form_fields.rs`, `ui_runtime/world_form.rs`, `ui_runtime/ui_objects.rs`, `gamecpp/global_objects.rs`, `preload_media.rs` | any | stay: a number never given twice, so an old key can't name a new thing. The one in `global_objects.rs` goes with the wide texts' numbers |
+| `NEXT` (three), `LAST` | `hud/main_form_fields.rs`, `ui_runtime/world_form.rs`, `ui_runtime/ui_objects.rs`, `preload_media.rs` | any | stay: a number never given twice, so an old key can't name a new thing. (gone) The one in `global_objects.rs`: it numbered the texts |
 | (gone) `NEXT` | `gamecpp/slots.rs` | P | went with `MANAGERS` |
 | `THREADS` | `ui_host/sgvw.rs` | any | stays: the same, for the trace's threads |
 | (gone) `SAVED_MAIN_FORM` | `editor/es_direct.rs` | UI | done: `ScenarioIntro::game_form`, beside the flag that is set with it |
@@ -214,8 +214,8 @@ every writer sets fields without asking for another record. So it is a matter of
   the program ends, so it belongs neither to the editor nor to a World.
 - What is left is written by the start of the program, the settings screen, the lobby and the editor. The graphics and the
   physics thread read single fields many times a frame; one copy for each frame and tick would do.
-- `OPTIONS` finds a record by a number that was an address. It goes when the options are a value of the World and of the
-  session; the last game's options are then a field of the settings.
+- Done: `OPTIONS` found a record by a number that was an address. The options are a value of the World and of the session,
+  and the last game's options are a field of the settings.
 
 ## Does the pointer still follow the mouse? Forms against the old game (23 December)
 

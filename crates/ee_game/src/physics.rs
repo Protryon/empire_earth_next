@@ -406,10 +406,7 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 
 /// A string of the resource file as a chat log line.
 fn chat(id: i64) {
-    let text = gc::str_new();
-    gc::wstr::resource(text, id as i32 as i64);
-    gc::wstr::add_chat(text);
-    gc::str_free(text);
+    gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 
 /// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or

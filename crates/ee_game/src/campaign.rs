@@ -48,16 +48,6 @@ use EeCampaignCpp as O;
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
 
-/// Run a campaign operation, then put the error text it left in the wide string `out`.
-pub(crate) fn with_error(out: usize, run: impl FnOnce(&mut ErrorText) -> bool) -> bool {
-    let mut error = None;
-    let result = run(&mut error);
-    if let Some(text) = error {
-        crate::gamecpp::wstr::assign(out, &text);
-    }
-    result
-}
-
 #[cfg(test)]
 fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
     panic!("campaign host unavailable in tests ({op:?})")
