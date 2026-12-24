@@ -354,7 +354,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_POINT};
+    use crate::gfx::mesh::MeshVertex;
 
     struct Slope;
     impl VolcanoTerrain for Slope {
@@ -386,21 +386,19 @@ mod tests {
         let pixels: Vec<u32> = (0..19 * 20).map(|i| (i as u32).wrapping_mul(0x01030507)).collect();
         let mut points = vec![Ge3DPoint::default(); 361];
         let mut heights = vec![0.0; 361];
-        let mut v = vec![EeGfxMeshVertex::default(); 361];
-        let mut t = vec![EeGfxMeshTriangle::default(); 648];
+        let mut v = vec![MeshVertex::default(); 361];
+        let mut t = vec![None; 648];
         let mut m = Mesh::new(&mut v, &mut t);
         let mut colors = vec![EeGfxColor::default(); 361];
         assert_eq!(image(4.0, s.side, &pixels, 20, &mut colors, &mut heights), 0);
         assert_eq!(colors[0].red, 0.0);
         let r = build(&a, &colors, &mut Slope, &mut points, &mut heights, &mut m);
         assert_eq!(r.dropped, 0);
-        assert!(v
-            .iter()
-            .all(|x| x.set & (EE_GFX_MESH_POINT | EE_GFX_MESH_COLOR) == EE_GFX_MESH_POINT | EE_GFX_MESH_COLOR));
-        assert!(t.iter().all(|x| x.set != 0));
+        assert!(v.iter().all(|x| x.point.is_some() && x.color.is_some()));
+        assert!(t.iter().all(Option::is_some));
         // the highest corner: x 43, y 54
         assert_eq!(r.maximum, 43.0 * 0.25 + 54.0 * 0.125);
-        assert_eq!(r.center_z, points[t[647].v[2] as usize].z);
+        assert_eq!(r.center_z, points[t[647].expect("the last triangle")[2] as usize].z);
         // the corners of the grid are the terrain's (the blend is held at 1 there)
         assert_eq!(heights[0], points[0].z);
     }

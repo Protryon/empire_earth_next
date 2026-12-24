@@ -292,7 +292,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::shadows::create_shadow_model(l);
             area
         });
-        g.renderer().game_scene_mut().area_textures = Some(area);
+        g.renderer().game_scene_mut().area_effect = area;
     });
 }
 
@@ -307,7 +307,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::ro_terrain::release_sky_models(l);
             ee_render::gfx::shadows::release_shadow_model(l);
         });
-        g.renderer().game_scene_mut().area_textures = None;
+        g.renderer().game_scene_mut().area_effect = Default::default();
     });
 }
 

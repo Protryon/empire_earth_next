@@ -170,6 +170,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
 /// 0xe84c7: up to three turned sprites back along the direction (the later after their delays), growing with age and
 /// fading by the breath's fade; 0.
 fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { time1: puff_delay, alpha: puff_distance, .. } = g;
     let s = *r.own;
     let white = EeGfxColor::WHITE;
     let mut p = s.draw_position;
@@ -178,9 +179,9 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
     let size2 = size * 0.95;
     let size3 = size * 0.85;
     let alpha = 1.0 - (age * s.fade + (1.0 - s.fade));
-    let delay = s.draw_age - g.time1 as f32;
-    let delay2 = s.draw_age - g.time1.wrapping_mul(2) as f32;
-    let offset = -g.alpha;
+    let delay = s.draw_age - puff_delay as f32;
+    let delay2 = s.draw_age - puff_delay.wrapping_mul(2) as f32;
+    let offset = -puff_distance;
     let reference = g.alpha_reference();
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {

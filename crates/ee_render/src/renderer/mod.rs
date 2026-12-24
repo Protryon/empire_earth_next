@@ -135,8 +135,8 @@ pub struct Renderer {
     model_store: model_store::ModelStore,
     /// the models built in Rust (the procedural models: R4.5b step 3), drawn through `model_store`
     built: built_models::BuiltModels,
-    /// the render objects' textures and built models (gfx ro_media.rs)
-    ro_media: crate::gfx::ro_media::RoMedia,
+    /// the scene's own textures and built models
+    scene_media: crate::gfx::ro_media::SceneMedia,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -220,7 +220,7 @@ impl Renderer {
             built: &mut self.built,
             animated: self.media.textures.animated(),
             model_store: Some(&mut self.model_store),
-            media: &mut self.ro_media,
+            media: &mut self.scene_media,
             models: &self.media.models,
         }
     }
