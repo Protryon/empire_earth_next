@@ -276,7 +276,7 @@ pub(crate) fn launcher_in(world: &crate::World, unit: UnitHandle) -> Option<Laun
         .and_then(|player| player.objects.upgrades.get(kind.index()))
         .and_then(|handle| world.upgrade(*handle))
         .map(|upgrade| upgrade.fields.launch_speed);
-    Some(Launcher { unit_type: ClassId::from(kind), pitch: class.fields.launch_pitch, speed })
+    Some(Launcher { unit_type: kind, pitch: class.fields.launch_pitch, speed })
 }
 
 #[cfg(test)]
