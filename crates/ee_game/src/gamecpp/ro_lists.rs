@@ -67,21 +67,15 @@ impl Layer {
     }
 }
 
-/// The render units' and objects' pool sizes.
-const UNIT_POOL: usize = 0x200;
-const OBJECT_POOL: usize = 0x600;
-
-/// What one fill leaves for the frame's drawing: the pools of render units and objects with their counts, the ghost
-/// records, the 3D lines, the labelled unit and its owner's name, the rectangle's picked unit ids, the maps by [`Layer`]
+/// What one fill leaves for the frame's drawing: the render units and objects, each made anew, the ghost records, the 3D lines, the labelled unit and its owner's name, the rectangle's picked unit ids, the maps by [`Layer`]
 /// (the units' `mUnits0..2`, the objects' `mShadows0..2`) and the selections.
 ///
 /// The graphics thread owns it (`FillState::lists`): it fills it with the World in hand and draws from it without. It
 /// holds handles only, and each fill empties it first.
+#[derive(Default)]
 pub struct FrameLists {
-    pub units: Vec<ListUnit>,
-    pub objects: Vec<EeGfxFillObject>,
-    pub unit_count: u32,
-    pub object_count: u32,
+    units: Vec<ListUnit>,
+    objects: Vec<EeGfxFillObject>,
     pub ghosts: Vec<ListGhost>,
     pub lines: Vec<ListLine>,
     pub label_unit: Option<UnitSlot>,
@@ -95,34 +89,39 @@ pub struct FrameLists {
     pub selected_unit: Option<UnitSlot>,
 }
 
-impl Default for FrameLists {
-    fn default() -> Self {
-        Self {
-            units: (0..UNIT_POOL).map(|_| ListUnit { health_bars: vec![0.0], ..Default::default() }).collect(),
-            objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
-            unit_count: 0,
-            object_count: 0,
-            ghosts: Vec::new(),
-            lines: Vec::new(),
-            label_unit: None,
-            label_name: Vec::new(),
-            picked: Vec::new(),
-            unit_maps: Default::default(),
-            object_maps: Default::default(),
-            selected_units: Vec::new(),
-            selected_objects: Vec::new(),
-            selected_unit: None,
-        }
-    }
-}
-
 impl FrameLists {
-    /// The six maps and the two selected lists emptied (FillRenderLists' and EEReleaseScene's).
-    pub fn clear_maps(&mut self) {
+    /// The lists of a frame without units, objects and ghosts (UnloadRenderUnits, UnloadRenderShadows,
+    /// UnloadGhostRecords, the maps and the selections).
+    pub fn clear(&mut self) {
+        self.units.clear();
+        self.objects.clear();
+        self.ghosts.clear();
+        self.selected_unit = None;
         self.unit_maps.iter_mut().for_each(Map::clear);
         self.object_maps.iter_mut().for_each(Map::clear);
         self.selected_objects.clear();
         self.selected_units.clear();
+    }
+
+    /// How many render units and objects the frame has so far.
+    pub fn counts(&self) -> (u32, u32) {
+        (self.units.len() as u32, self.objects.len() as u32)
+    }
+
+    /// A render unit of the frame.
+    pub fn add_unit(&mut self, unit: ListUnit) -> UnitSlot {
+        self.units.push(unit);
+        UnitSlot(self.units.len() as u32 - 1)
+    }
+
+    /// A map object of the frame.
+    pub fn add_object(&mut self, object: EeGfxFillObject) -> ObjectSlot {
+        self.objects.push(object);
+        ObjectSlot(self.objects.len() as u32 - 1)
+    }
+
+    pub fn unit(&self, slot: UnitSlot) -> &ListUnit {
+        &self.units[slot.0 as usize]
     }
 
     /// A render unit whose model is drawn with `drawn` (none: its graphic's textures), filed in a layer by `own`, its
@@ -166,14 +165,14 @@ impl FrameLists {
         self.label_name = name;
     }
 
-    /// The render lists as ee_gfx reads them (render_lists.rs, units_lists.rs): the pools' used entries and vectors, the maps in
-    /// their order, and `graphics` (the session's graphic objects, which the entries name).
+    /// The render lists as ee_gfx reads them (render_lists.rs, units_lists.rs): the units and objects, the maps in their
+    /// order, and `graphics` (the session's graphic objects, which the entries name).
     pub fn view<'a>(&'a mut self, graphics: Option<&'a ee_sim::geom::graphic_store::GraphicTable>) -> RenderLists<'a> {
         RenderLists {
             unit_maps: self.unit_maps.each_mut().map(Map::ordered),
             object_maps: self.object_maps.each_mut().map(Map::ordered),
-            units: &self.units[..self.unit_count as usize],
-            objects: &self.objects[..self.object_count as usize],
+            units: &self.units,
+            objects: &self.objects,
             selected_units: &self.selected_units,
             selected_objects: &self.selected_objects,
             selected_unit: self.selected_unit,
@@ -182,7 +181,6 @@ impl FrameLists {
             ghosts: &self.ghosts,
             lines: &self.lines,
             graphics,
-            selected_object: None,
         }
     }
 }
@@ -196,7 +194,7 @@ mod tests {
         let frame = RenderLists::default();
         assert!(frame.objects.is_empty());
         assert!(frame.unit_maps.iter().all(|m| m.is_empty()) && frame.object_maps.iter().all(|m| m.is_empty()));
-        assert!(frame.selected_unit.is_none() && frame.selected_object.is_none());
+        assert!(frame.selected_unit.is_none());
     }
 
     #[test]
@@ -221,10 +219,11 @@ mod tests {
         // (whichever of the mods' two textures was there first)
         for drawn in [[None, None], [id(30), id(31)], [id(31), id(30)], [id(30), None]] {
             let mut lists = FrameLists::default();
+            lists.add_unit(ListUnit::default());
+            lists.add_unit(ListUnit::default());
             for ((own, slot), drawn) in [citizen, building].into_iter().zip(drawn) {
                 lists.insert_unit_model(Layer::Solid, own, drawn, slot);
             }
-            lists.unit_count = 2;
             let frame = lists.view(None);
             let order: Vec<_> = frame.unit_maps[Layer::Solid as usize].iter().map(|p| p.slot.0).collect();
             assert_eq!(order, [0, 1], "drawn with {drawn:?}");
@@ -237,10 +236,11 @@ mod tests {
         let id = AnimatedTextureId::from_raw;
         for drawn in [[None, None], [id(30), id(31)], [id(31), id(30)], [None, id(30)], [id(30), None]] {
             let mut lists = FrameLists::default();
+            lists.add_unit(ListUnit::default());
+            lists.add_unit(ListUnit::default());
             for (slot, drawn) in [1, 0].into_iter().zip(drawn) {
                 lists.insert_unit_model(Layer::Solid, id(20), drawn, UnitSlot(slot));
             }
-            lists.unit_count = 2;
             let frame = lists.view(None);
             let order: Vec<_> = frame.unit_maps[Layer::Solid as usize].iter().map(|p| p.slot.0).collect();
             assert_eq!(order, [1, 0], "drawn with {drawn:?}");

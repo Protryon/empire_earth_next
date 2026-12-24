@@ -619,6 +619,8 @@ struct Entry {
     bars: Vec<f32>,
     turrets: Vec<f32>,
     name: String,
+    /// the unit that the slot is of, and the one it was filled from
+    unit_id: i64,
     source_unit: i64,
 }
 
@@ -627,10 +629,11 @@ fn zero_head() -> EeGfxFillUnit {
     h.transformation.m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     h.player_color = [1.0; 3];
     h.tint_color = [1.0; 3];
+    h.power = Some(0.0);
     h
 }
 
-fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
+fn parse_entry(t: &[String]) -> Entry {
     let mut h = zero_head();
     for i in 0..16 {
         h.transformation.m[i / 4][i % 4] = hex(&t[2 + i]);
@@ -645,27 +648,23 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
         i += 1 + count;
     }
     let name = t[i].trim_matches('\'').to_string();
-    let class: i64 = num(&t[i + 1], "c");
-    h.info = if class < 0 { None } else { UnitClassHandle::from_raw(classes[class as usize]) };
     let source: i64 = num(&t[i + 2], "o");
     let source2: i64 = num(&t[i + 3], "o");
     h.source = GraphicObjectHandle::from_raw((source + 1) as usize);
     h.source2 = GraphicObjectHandle::from_raw((source2 + 1) as usize);
     let f: Vec<f32> = t[i + 4..i + 14].iter().map(|s| hex(s)).collect();
-    (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
-    (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
+    (h.scale, h.selection_size, h.shadow_scale, h.ground_z) = (f[0], f[1], f[2], f[4]);
+    (h.opacity, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[7], f[8], f[9]);
+    // the original wrote -1 for none
+    h.power = (f[6] != -1.0).then_some(f[6]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
     h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
     h.unit_class_index = n[1] as u32;
-    h.l118 = n[2] as i32;
     h.command_type = n[3] as i32;
-    h.current_research = n[4] as i32;
     h.animation = n[5] as i32;
     h.grid_size = n[6] as i32;
     h.current_frame = n[7] as u32;
     h.next_frame = n[8] as u32;
-    h.l134 = n[9] as i32;
-    h.unit_id = n[10] as u32;
     h.player_id = n[11] as i32;
     h.area_effect_strength = n[12] as u32;
     let b = t[i + 27].as_bytes();
@@ -679,6 +678,7 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
         bars: vectors[0].iter().map(|s| hex(s)).collect(),
         turrets: vectors[1].iter().map(|s| hex(s)).collect(),
         name,
+        unit_id: n[10] as u32 as i64,
         source_unit: num(&t[1], "u"),
     }
 }
@@ -686,15 +686,14 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
 fn head_words(h: &EeGfxFillUnit) -> Vec<String> {
     let mut v: Vec<String> = h.transformation.m.iter().flatten().map(|f| format!("{:08x}", f.to_bits())).collect();
     v.extend(h.player_color.iter().chain(h.tint_color.iter()).map(|f| format!("{:08x}", f.to_bits())));
-    v.push(format!("info {:?} source {:?} source2 {:?}", h.info, h.source, h.source2));
+    v.push(format!("source {:?} source2 {:?}", h.source, h.source2));
     for f in [
         h.scale,
         h.selection_size,
         h.shadow_scale,
-        h.ff4,
         h.ground_z,
         h.opacity,
-        h.health,
+        h.power.unwrap_or(-1.0),
         h.fraction,
         h.sub_model_offset_scale,
         h.fog_scale,
@@ -704,15 +703,11 @@ fn head_words(h: &EeGfxFillUnit) -> Vec<String> {
     for n in [
         h.category as i64,
         h.unit_class_index as i64,
-        h.l118 as i64,
         h.command_type as i64,
-        h.current_research as i64,
         h.animation as i64,
         h.grid_size as i64,
         h.current_frame as i64,
         h.next_frame as i64,
-        h.l134 as i64,
-        h.unit_id as i64,
         h.player_id as i64,
         h.area_effect_strength as i64,
     ] {
@@ -764,33 +759,22 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
     let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let g = parse();
     assert_eq!(g.frames.len(), 40);
-    let class_handles_of = |w: &World| -> Vec<usize> { w.classes.iter().map(|&c| c as usize).collect() };
     // the pools' slots as last dumped (the C++'s pool keeps a slot's members between frames)
     let mut pool: Vec<Option<Entry>> = vec![None; 0x200];
     let mut objects: Vec<Option<Vec<String>>> = vec![None; 0x600];
     let (mut units_checked, mut objects_checked) = (0, 0);
     for (k, f) in g.frames.iter().enumerate() {
         let w = build(&g, f);
-        let classes = class_handles_of(&w);
         let frame = frame_of(f, &w);
         let sw = &w.sim_world;
         {
             for (i, line) in f.entries.iter().enumerate() {
-                let want = parse_entry(line, &classes);
-                let filled = !f.skip && want.source_unit >= 0 && want.head.unit_id as i64 == want.source_unit;
+                let want = parse_entry(line);
+                let filled = !f.skip && want.source_unit >= 0 && want.unit_id == want.source_unit;
                 if filled {
                     let ki = w.by_id[&(want.source_unit as u32)];
                     let unit = UnitView::from_world_id(sw, w.unit_ids[ki]).unwrap();
-                    let mut head = pool[i].as_ref().map_or_else(zero_head, |e| {
-                        let mut h = e.head;
-                        // the class pointer of the earlier frame's world: the same class
-                        h.info = e.head.info;
-                        h
-                    });
-                    if let Some(prev) = &pool[i] {
-                        let class = classes.iter().position(|&c| UnitClassHandle::from_raw(c) == prev.head.info);
-                        head.info = class.and_then(|c| UnitClassHandle::from_raw(classes[c]));
-                    }
+                    let mut head = pool[i].as_ref().map_or_else(zero_head, |e| e.head);
                     head.source = want.head.source;
                     head.opacity = want.head.opacity;
                     // set after the fill (FillRenderLists' robotic farm pass)
@@ -810,7 +794,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         want.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
                         "frame {k} unit {i}'s bars"
                     );
-                    assert_eq!(list_unit.name_bytes(), want.name.as_bytes(), "frame {k} unit {i}'s name");
+                    assert_eq!(list_unit.name.as_slice(), want.name.as_bytes(), "frame {k} unit {i}'s name");
                     assert_eq!(host.out.selected, f.selected_units.contains(&i), "frame {k} unit {i} selected");
                     assert_eq!(host.out.pointed, f.selected_unit == i as i64, "frame {k} unit {i} pointed at");
                     assert_eq!(host.out.label.is_some(), f.debug_unit == i as i64, "frame {k} unit {i} labelled");
@@ -836,8 +820,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         object: GraphicObjectHandle::from_raw(num::<usize>(&line[5], "o") + 1),
                         model_scale: 0.0,
                         selection_size: 0.0,
-                        scale: 0.0,
-                        f1c: 0.0,
+                        shadow_scale: 0.0,
                         health: 0.0,
                         opacity: hex(&line[11]),
                         fraction: 0.0,
@@ -845,7 +828,6 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         current_frame: 0,
                         next_frame: 0,
                         is_fogged: true,
-                        gap: [0; 3],
                     };
                     // the slot's earlier selection size (written only for a selected object)
                     out.selection_size = objects[i].as_ref().map_or(0.0, |p| hex(&p[7]));
@@ -853,15 +835,14 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                     let mut host = Host { g: &g, f, w: &w, out: Out::default() };
                     let selected = fill_object_fields(sw, unit, &mut out, &frame, &mut transformation, &mut host);
                     let got = format!(
-                        "{:08x} {:08x} {:08x} o{} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {} {} {} {}",
+                        "{:08x} {:08x} {:08x} o{} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {} {} {} {}",
                         out.location[0].to_bits(),
                         out.location[1].to_bits(),
                         out.location[2].to_bits(),
                         out.object.unwrap().raw() - 1,
                         out.model_scale.to_bits(),
                         out.selection_size.to_bits(),
-                        out.scale.to_bits(),
-                        out.f1c.to_bits(),
+                        out.shadow_scale.to_bits(),
                         out.health.to_bits(),
                         out.opacity.to_bits(),
                         out.fraction.to_bits(),
@@ -870,7 +851,9 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         out.next_frame,
                         out.is_fogged as i32
                     );
-                    assert_eq!(got, line[2..].join(" "), "frame {k} object {i}");
+                    // (the original's second shadow number, which nothing reads, is not in the port)
+                    let want = [&line[2..9], &line[10..]].concat().join(" ");
+                    assert_eq!(got, want, "frame {k} object {i}");
                     assert_eq!(selected, f.selected_objects.contains(&i), "frame {k} object {i} selected");
                     objects_checked += 1;
                 }

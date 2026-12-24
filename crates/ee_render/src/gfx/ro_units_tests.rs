@@ -45,7 +45,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         scale: 1.5,
         selection_size: 1.0,
         opacity: 1.0,
-        health: -1.0,
+        power: None,
         fraction: 0.25,
         sub_model_offset_scale: 0.0,
         fog_scale: 0.6,
@@ -100,7 +100,6 @@ impl<'a> Frame<'a> {
             objects1: &[],
             selected_objects: &[],
             selected_unit: None,
-            selected_object: None,
             ghosts: &[],
             debug_unit: None,
             debug_text: &[],
@@ -391,8 +390,8 @@ fn selection_ring_model(x: &LogRaster, size: usize) -> EeGfxModel {
 
 #[test]
 fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
-    let bars = |health: f32| -> Vec<[EeGfxColor; 4]> {
-        let units = [EeGfxRenderUnit { health, ..unit() }];
+    let bars = |power: Option<f32>| -> Vec<[EeGfxColor; 4]> {
+        let units = [EeGfxRenderUnit { power, ..unit() }];
         let mut f = Frame::new(units.to_vec());
         let s = f.scene();
         let mut list = LogRaster::default().list(true);
@@ -404,8 +403,8 @@ fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
         colors.collect()
     };
     let (part, rest) = (|color| bar_colors(color, 1), |color| bar_colors(color, 0));
-    assert_eq!(bars(1.0), [part(HEALTH_COLOR), rest(HEALTH_COLOR)]);
-    assert_eq!(bars(0.5), [rest(HEALTH_COLOR), part(HEALTH_COLOR), rest(HEALTH_BACK_COLOR), part(HEALTH_BACK_COLOR)]);
-    assert_eq!(bars(0.0), [part(HEALTH_BACK_COLOR), rest(HEALTH_BACK_COLOR)]);
-    assert!(bars(-1.0).is_empty(), "no health, no bar");
+    assert_eq!(bars(Some(1.0)), [part(POWER_COLOR), rest(POWER_COLOR)]);
+    assert_eq!(bars(Some(0.5)), [rest(POWER_COLOR), part(POWER_COLOR), rest(POWER_BACK_COLOR), part(POWER_BACK_COLOR)]);
+    assert_eq!(bars(Some(0.0)), [part(POWER_BACK_COLOR), rest(POWER_BACK_COLOR)]);
+    assert!(bars(None).is_empty(), "no power, no bar");
 }

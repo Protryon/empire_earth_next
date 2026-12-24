@@ -1,5 +1,5 @@
 //! The render lists of one filled frame: what the fill (ee_game's gamecpp render_object.rs, under the world's read
-//! lock) leaves for its drawing. The pools' entries ([`ListUnit`], [`EeGfxFillObject`], [`ListGhost`], [`ListLine`])
+//! lock) leaves for its drawing. The entries ([`ListUnit`], [`EeGfxFillObject`], [`ListGhost`], [`ListLine`])
 //! belong to ro_lists.rs's `FrameLists`; [`RenderLists`] lends them to the drawing, with the maps in their order.
 
 use ee_base::math::types::GeTransformation;
@@ -9,16 +9,16 @@ use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::GraphicTable;
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// A place in one of the frame's pools.
+/// A place among the frame's units or map objects.
 pub trait PoolSlot: Copy {
     fn index(self) -> usize;
 }
 
-/// A render unit's place in the units' pool.
+/// A render unit's place in the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitSlot(pub u32);
 
-/// A map object's place in the objects' pool.
+/// A map object's place in the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectSlot(pub u32);
 
@@ -44,9 +44,8 @@ pub struct ListEntry<S> {
 /// Keep the ordered entries alive while a reader has the frame.
 pub type ListEntries<S> = std::sync::Arc<Vec<ListEntry<S>>>;
 
-/// One render unit (`EERenderUnit`, Rust-owned since LLE/UI round 13: gamecpp ro_lists.rs holds the pool): the
-/// fill's head, the extra bars' fractions, the turning parts (yaw angles for the turrets' models, roll for the
-/// orbitals', pitch for the wheels') and the name (its bytes, then a NUL).
+/// One render unit (`EERenderUnit`): the fill's head, the bars' fractions (its own hit points and its cargo's), the
+/// turning parts (yaw angles for the turrets' models, roll for the orbitals', pitch for the wheels') and the name.
 #[derive(Clone, Debug)]
 pub struct ListUnit {
     pub head: EeGfxFillUnit,
@@ -64,7 +63,7 @@ pub struct ListUnit {
 }
 
 impl Default for ListUnit {
-    /// The C++ constructor's: the identity transformation, white player and tint colours, no name.
+    /// What every filling starts from: the identity transformation, white player and tint colours, no bars, parts or name.
     fn default() -> Self {
         let head = EeGfxFillUnit {
             transformation: GeTransformation::IDENTITY,
@@ -84,21 +83,8 @@ impl Default for ListUnit {
             orbital_models: Vec::new(),
             wheel_angles: Vec::new(),
             wheel_models: Vec::new(),
-            name: vec![0],
+            name: Vec::new(),
         }
-    }
-}
-
-impl ListUnit {
-    /// The name's bytes (no NUL).
-    pub fn name_bytes(&self) -> &[u8] {
-        &self.name[..self.name.len().saturating_sub(1)]
-    }
-    /// The name set to `bytes` (a NUL added).
-    pub fn set_name(&mut self, bytes: &[u8]) {
-        self.name.clear();
-        self.name.extend_from_slice(bytes);
-        self.name.push(0);
     }
 }
 
@@ -139,17 +125,16 @@ pub struct ListLine {
 /// entry of the maps and selections is named by its slot in its pool.
 #[derive(Clone, Default)]
 pub struct RenderLists<'a> {
-    /// the pools' used entries (`mRenderUnits` / `mRenderShadows` up to their counts)
+    /// the frame's units and map objects (`mRenderUnits`, `mRenderShadows`)
     pub units: &'a [ListUnit],
     pub objects: &'a [EeGfxFillObject],
     /// `mUnits0..2`, `mShadows0..2`
     pub unit_maps: [ListEntries<UnitSlot>; 3],
     pub object_maps: [ListEntries<ObjectSlot>; 3],
-    /// `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`, `mSelectedObject`
+    /// `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`
     pub selected_units: &'a [UnitSlot],
     pub selected_objects: &'a [ObjectSlot],
     pub selected_unit: Option<UnitSlot>,
-    pub selected_object: Option<ObjectSlot>,
     /// the labelled unit (`gU529044`) and its owner's name (`gU529030`'s text)
     pub label_unit: Option<UnitSlot>,
     pub label_name: &'a [u8],

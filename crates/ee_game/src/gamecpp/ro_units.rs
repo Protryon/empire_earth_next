@@ -126,7 +126,6 @@ pub fn render_units_draw(
         objects1: &[],
         selected_objects: &[],
         selected_unit: None,
-        selected_object: None,
         ghosts: &[],
         debug_unit: None,
         debug_text: &[],

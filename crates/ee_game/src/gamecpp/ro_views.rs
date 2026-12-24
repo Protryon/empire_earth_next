@@ -143,7 +143,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
             // the shadow's graphic object's texture (the map's key)
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(pair.texture),
             location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-            scale: s.scale,
+            scale: s.shadow_scale,
             opacity: s.opacity,
         });
     }

@@ -19,7 +19,6 @@ use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
-const EE_GFX_FILL_TECH_NONE: i32 = 100000;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
@@ -29,7 +28,7 @@ const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
-/// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
+/// A map object of the frame (`EERenderShadow`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
@@ -37,8 +36,7 @@ pub struct EeGfxFillObject {
     pub object: Option<GraphicObjectHandle>,
     pub model_scale: f32,
     pub selection_size: f32,
-    pub scale: f32,
-    pub f1c: f32,
+    pub shadow_scale: f32,
     pub health: f32,
     pub opacity: f32,
     pub fraction: f32,
@@ -46,18 +44,14 @@ pub struct EeGfxFillObject {
     pub current_frame: u32,
     pub next_frame: u32,
     pub is_fogged: bool,
-    pub gap: [u8; 3],
 }
 
-/// `EERenderUnit`'s head (ee/EERenderLists.h): every member but the vectors and the name, which follow it (the C++
-/// static_asserts every offset).
+/// A unit of the frame (`EERenderUnit`) without what has no fixed size.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillUnit {
     pub transformation: GeTransformation,
     pub player_color: [f32; 3],
     pub tint_color: [f32; 3],
-    /// the class
-    pub info: Option<UnitClassHandle>,
     /// the graphic object, set before the fill, and the scaffolding's
     pub source: Option<GraphicObjectHandle>,
     pub source2: Option<GraphicObjectHandle>,
@@ -66,24 +60,20 @@ pub struct EeGfxFillUnit {
     pub scale: f32,
     pub selection_size: f32,
     pub shadow_scale: f32,
-    pub ff4: f32,
     pub ground_z: f32,
     pub opacity: f32,
-    pub health: f32,
+    /// the share of its power that is left, for the bar (none: no such bar)
+    pub power: Option<f32>,
     pub fraction: f32,
     pub sub_model_offset_scale: f32,
     pub fog_scale: f32,
     pub category: EEUnitCategory,
     pub unit_class_index: u32,
-    pub l118: i32,
     pub command_type: i32,
-    pub current_research: i32,
     pub animation: i32,
     pub grid_size: i32,
     pub current_frame: u32,
     pub next_frame: u32,
-    pub l134: i32,
-    pub unit_id: u32,
     pub player_id: i32,
     pub area_effect_strength: u32,
     pub can_place: bool,
@@ -238,11 +228,9 @@ pub fn fill_object_fields<H: FillHost>(
     if !tile_has_tree(world, map.tile(tile_x - 1, tile_y - 1))
         || !tile_has_tree(world, map.tile(tile_x + 1, tile_y + 1))
     {
-        out.scale = class.unit_class().fields.shadow_scale;
-        out.f1c = class.unit_class().fields.l170;
+        out.shadow_scale = class.unit_class().fields.shadow_scale;
     } else {
-        out.scale = 0.0;
-        out.f1c = 0.0;
+        out.shadow_scale = 0.0;
     }
     let editor_selected = unit.rts_fields().is_editor_selected;
     if player.viewed_unit_key() == Some(unit.key()) || frame.free_camera && (editor_selected || picked(frame, id)) {
@@ -261,22 +249,20 @@ pub fn fill_object_fields<H: FillHost>(
     selected
 }
 
-/// The complex unit's cargo's bars, the unit's own bar and its power's (a selected or pointed-at complex unit).
+/// The unit's own bar, its cargo's bars and its power's (a selected or pointed-at complex unit).
 fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut ListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
-    if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
-        out.health_bars.resize(cargo + 1, 0.0);
-        for j in 0..cargo {
-            let c = complex.cargo_in(world, j).expect("a cargo unit");
-            let max = max_hit_points(c.stats().expect("a cargo unit's stats"));
-            out.health_bars[j + 1] = ratio(c.hit_points() as i32, max);
-        }
-    }
     let stats = unit.stats().expect("a unit's stats");
-    out.health_bars[0] = ratio(unit.hit_points() as i32, max_hit_points(stats));
+    out.health_bars = vec![ratio(unit.hit_points() as i32, max_hit_points(stats))];
+    if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
+        out.health_bars.extend((0..cargo).map(|j| {
+            let c = complex.cargo_in(world, j).expect("a cargo unit");
+            ratio(c.hit_points() as i32, max_hit_points(c.stats().expect("a cargo unit's stats")))
+        }));
+    }
     let power = stats_power(stats);
-    out.head.health = if power == 0 { -1.0 } else { ratio(complex.power() as i32, power) };
+    out.head.power = (power != 0).then(|| ratio(complex.power() as i32, power));
 }
 
 /// `FillUnitFields`: a unit's render entry (its class's fields, owner and fog; a complex unit's scale, tint, gate
@@ -301,24 +287,19 @@ pub fn fill_unit_fields<H: FillHost>(
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
-    out.head.info = Some(class.handle());
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
     out.head.category = category;
     out.head.unit_class_index = class.unit_type() as u32;
-    out.head.l118 = class.family() as i32;
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
     out.head.shadow_scale = if alive { class_fields.shadow_scale } else { 0.0 };
-    out.head.ff4 = if alive { class_fields.l170 } else { 0.0 };
     out.head.selection_size = class_fields.selection_size;
     out.head.player_id = owner.id() as i32;
-    out.head.current_research = EE_GFX_FILL_TECH_NONE;
-    out.head.unit_id = unit.id();
     out.head.source2 = None;
     out.head.is_tinted = false;
     out.head.has_sub_model_offset = false;
-    out.set_name(&[]);
+    out.name.clear();
     out.head.area_effect_strength = 0;
     if !frame.free_camera && fogged {
         let tile = tile.expect("a unit's tile");
@@ -373,19 +354,14 @@ pub fn fill_unit_fields<H: FillHost>(
                 host.select();
             }
         } else if frame.pointed == Some(unit.key()) {
-            out.set_name(&host.stats_name(ch));
+            out.name = host.stats_name(ch);
             bars(world, unit, c, current, out);
             host.point_at();
             if Some(owner.key()) != frame.world_player && owner.key() != current.key() {
                 host.label(owner.key());
             }
         } else if frame.collision_spheres {
-            out.set_name(&host.stats_name(ch));
-        }
-        let research = cf.current_research;
-        let production = cf.production_time;
-        if research != EE_GFX_FILL_TECH_NONE && production > 0 {
-            out.head.current_research = research;
+            out.name = host.stats_name(ch);
         }
         if !foundation {
             out.head.current_frame = host.physical_frame(ch);
@@ -434,7 +410,7 @@ pub fn fill_unit_fields<H: FillHost>(
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id())
         {
-            out.head.health = -1.0;
+            out.head.power = None;
             out.health_bars.clear();
             host.select();
         }

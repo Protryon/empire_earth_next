@@ -859,12 +859,10 @@ pub mod dop {
         pub air: bool,
         pub scale: f32,
         pub shadow: f32,
-        pub ff4: f32,
         pub collision: f32,
         pub tile_size: i32,
         pub category: EEUnitCategory,
         pub kind: u32,
-        pub family: u32,
     }
 
     /// Owned image fields and the owner's current upgrade. Re-read the
@@ -916,12 +914,10 @@ pub mod dop {
                     air: f.domains.has(ee_sim::unit_ids::Domains::AIR),
                     scale: f.scale,
                     shadow: f.shadow_scale,
-                    ff4: f.l170,
                     collision: f.inner_collision_sphere,
                     tile_size: f.tile_size,
                     category: f.category,
                     kind: f.unit_type,
-                    family: f.family,
                 }
             }),
             live_foundation,

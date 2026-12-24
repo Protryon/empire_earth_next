@@ -48,8 +48,8 @@ const SELECTION_DARK: EeGfxColor = c(1.0, 0.375, 0.0);
 const BAR_COLOR: EeGfxColor = c(0.0, 1.0, 0.0);
 const BAR_BACK_COLOR: EeGfxColor = c(1.0, 0.0, 0.0);
 const BAR_BORDER_COLOR: EeGfxColor = c(0.9, 0.9, 0.9);
-const HEALTH_COLOR: EeGfxColor = c(0.0, 0.0, 0.7);
-const HEALTH_BACK_COLOR: EeGfxColor = c(1.0, 1.0, 1.0);
+const POWER_COLOR: EeGfxColor = c(0.0, 0.0, 0.7);
+const POWER_BACK_COLOR: EeGfxColor = c(1.0, 1.0, 1.0);
 const WHITE: EeGfxColor = c(1.0, 1.0, 1.0);
 /// The unit's constants (0x441ba0..0x441bac): the tint's fog band, the least alpha reference, the opacity above which
 /// a model writes z.
@@ -100,7 +100,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub scale: f32,
     pub selection_size: f32,
     pub opacity: f32,
-    pub health: f32,
+    pub power: Option<f32>,
     pub fraction: f32,
     pub sub_model_offset_scale: f32,
     pub fog_scale: f32,
@@ -186,9 +186,8 @@ pub struct EeGfxUnitsScene<'a> {
     pub objects0: &'a [u32],
     pub objects1: &'a [u32],
     pub selected_objects: &'a [u32],
-    /// `mSelectedUnit`, `mSelectedObject` (none: no bars)
+    /// `mSelectedUnit` (none: no bars)
     pub selected_unit: Option<usize>,
-    pub selected_object: Option<usize>,
     /// `mGhostRecords`
     pub ghosts: &'a [EeGfxGhostRecord<'a>],
     /// the unit with the debug label (`gU529044`) and that label (`gU529030`, without NUL)
@@ -626,12 +625,12 @@ fn draw_bar(
     }
 }
 
-/// `DrawUnitBars` (0x515c3a): the health bar (when the unit has health) and one bar per extra fraction above it.
+/// `DrawUnitBars` (0x515c3a): the power's bar (when the unit has any) and one bar per other fraction above it.
 fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, u: &EeGfxRenderUnit) {
     let mut row = 0;
-    if u.health >= 0.0 {
+    if let Some(power) = u.power {
         row = 1;
-        draw_bar(x, s, sizes, u, HEALTH_COLOR, HEALTH_BACK_COLOR, u.health, 0);
+        draw_bar(x, s, sizes, u, POWER_COLOR, POWER_BACK_COLOR, power, 0);
     }
     for &f in u.health_bars {
         draw_bar(x, s, sizes, u, BAR_COLOR, BAR_BACK_COLOR, f, row);
@@ -666,9 +665,6 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
     }
     if let Some(i) = s.selected_unit {
         draw_unit_bars(x, s, &sizes, &l.units[i]);
-    }
-    if let Some(i) = s.selected_object {
-        draw_object_bars(x, s, &sizes, &l.objects[i]);
     }
 }
 
