@@ -741,10 +741,7 @@ impl PlayerInput {
         });
         let nodes = nodes(world, &p);
         let find = |unit_type: ClassId| {
-            nodes
-                .iter()
-                .find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type.raw() as i64))
-                .map(|(id, _)| *id)
+            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class == Some(unit_type))).map(|(id, _)| *id)
         };
         let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
         let calamities_by_tech = nodes
@@ -764,15 +761,14 @@ impl PlayerInput {
             let mut by_kind = [None; 11];
             for (id, d) in &nodes {
                 let Some(d) = d else { continue };
-                let (kind, class) = (d.kind as i64, d.unit_class as i64);
+                let kind = d.kind as i64;
                 if (0..10).contains(&kind) && by_kind[kind as usize].is_none() {
                     by_kind[kind as usize] = Some(*id);
                 }
                 if by_kind[10].is_none()
-                    && class > 0
-                    && world
-                        .unit_classes()
-                        .at(class as usize)
+                    && d.unit_class
+                        .filter(|&class| class != ClassId::default())
+                        .and_then(|class| world.class(class))
                         .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
                 {
                     by_kind[10] = Some(*id);

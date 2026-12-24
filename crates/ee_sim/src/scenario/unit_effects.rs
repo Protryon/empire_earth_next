@@ -2,9 +2,7 @@
 
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
-#[cfg(test)]
-use crate::ids::ClassId;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
@@ -165,7 +163,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
 
 pub enum RenameTarget {
     Members(u32),
-    Class { slot: i32, class: u32 },
+    Class { slot: i32, class: ClassId },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -267,7 +265,7 @@ impl<T: super::host::Host> UnitEffects for T {
                 }
             }
             RenameTarget::Class { slot, class } => {
-                self.record(Trace::RenameClass, &[i64::from(slot), i64::from(class)]);
+                self.record(Trace::RenameClass, &[i64::from(slot), class.raw().into()]);
             }
         }
         RenameResult::Complete
@@ -1174,7 +1172,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert!(cast().is_none());
     assert!(next(sim_world,).is_none());
     assert_eq!(rename(sim_world, RenameTarget::Members(0)), RenameResult::EmptySelection);
-    rename(sim_world, RenameTarget::Class { slot: 1, class: 0 });
+    rename(sim_world, RenameTarget::Class { slot: 1, class: ClassId::default() });
     assert_eq!(name(), b"Scout class");
 
     use super::create::{Creation, Step};

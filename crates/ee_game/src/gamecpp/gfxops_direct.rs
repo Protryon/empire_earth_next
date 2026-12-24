@@ -14,9 +14,6 @@ pub(crate) use stubs::*;
 mod stubs {
     use ee_base::math::types::GeRectangle;
 
-    pub(crate) fn window_size(_: bool) -> u32 {
-        0
-    }
     pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
         (0, 0)
     }
@@ -41,9 +38,6 @@ mod imp {
         camera.edit_viewport(|vp| vp.set_orthographic_rectangle(rect));
     }
 
-    pub(crate) fn window_size(height: bool) -> u32 {
-        crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
-    }
     pub(crate) fn gobj_frame_count(
         session: &ee_sim::world::game_hooks::SharedWorld,
         gobj: Option<ee_sim::ids::GraphicObjectHandle>,

@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
-            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [0xffff]);
+            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [ClassId::new(0xffff)]);
         });
     }
 

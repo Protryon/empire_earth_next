@@ -113,6 +113,4 @@ pub(crate) fn start_scenario_editor<H: EditorHost>(h: &mut H, world: &mut World)
 }
 
 #[cfg(test)]
-mod legacy;
-#[cfg(test)]
 mod tests;

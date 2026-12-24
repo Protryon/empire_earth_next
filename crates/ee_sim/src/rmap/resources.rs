@@ -1,10 +1,8 @@
 //! Resource, herd and object placement around the players (`Unit12.cpp`).
 
+use super::map::{is_cell_set, Feature, Map, Object, ResourceKind};
 use crate::rmap::grid::{are_all_masked, is_any_masked_tile_clear, is_square_open, mark_line, mark_square};
-use crate::rmap::map::{
-    is_cell_set, Feature, Map, Object, ResourceKind, CHARACTERISTIC_PLANETS, OBJECT_COUNT, OBJECT_FISH, OBJECT_GOLD,
-    OBJECT_IRON, OBJECT_STONE, OBJECT_TREE,
-};
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, sqrt_u32, um_cos, Point, HALF_PI, PI, TWO_PI};
 
 const FOOTPRINT_OFFSET: f32 = 2.0;
@@ -74,12 +72,12 @@ fn is_a_start_position(map: &Map, x: u32, y: u32) -> bool {
 }
 
 /// `CanPlaceResource`.
-pub fn can_place_resource(map: &Map, kind: i32, x: u32, y: u32) -> bool {
+pub fn can_place_resource(map: &Map, kind: MapObject, x: u32, y: u32) -> bool {
     if is_a_start_position(map, x, y) {
         return false;
     }
     let s = &map.s;
-    if kind == OBJECT_TREE {
+    if kind == MapObject::Tree {
         if map.claimed_tiles.get(x, y) == 0
             && map.heights.get(x, y) <= s.max_tree_elevation
             && map.heights.get(x, y) >= s.land_elevation_threshold
@@ -88,7 +86,7 @@ pub fn can_place_resource(map: &Map, kind: i32, x: u32, y: u32) -> bool {
             && count_steep_cells(map, x, y, 1) == 0
             && map.tiles.get(x, y) < 0x8000
         {
-            if (s.map_characteristics & CHARACTERISTIC_PLANETS) != CHARACTERISTIC_PLANETS {
+            if !s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
                 return true;
             }
             if (s.terrain_band_offset.wrapping_add(map.tiles.get(x, y)) % s.num_terrain_bands)
@@ -130,7 +128,7 @@ fn is_good_resource_site(map: &Map, kind: &ResourceKind, radius: u32, x: u32, y:
 }
 
 /// `IsWellSpaced`.
-fn is_well_spaced(map: &Map, sites: &[Vec<Point>], kind: u32, x: u32, y: u32, player: u32) -> bool {
+fn is_well_spaced(map: &Map, sites: &[Vec<Point>], kind: MapObject, x: u32, y: u32, player: u32) -> bool {
     let point = Point::new(x as f32, y as f32);
     let minimum = map.s.resource_seperation * map.s.resource_seperation;
     let near = map.s.kind_spacing[kind as usize][0] as f32;
@@ -356,7 +354,7 @@ pub fn place_player_objects(map: &mut Map) {
             {
                 continue;
             }
-            let kind = if map.random_integers.generate() >= 0.5 { OBJECT_IRON } else { OBJECT_GOLD };
+            let kind = if map.random_integers.generate() >= 0.5 { MapObject::Iron } else { MapObject::Gold };
             map.objects.push(Object { location: point, kind, object_type: 0 });
             mark_square(&mut map.claimed_tiles, x, y, 4);
             placed += 1;
@@ -365,19 +363,19 @@ pub fn place_player_objects(map: &mut Map) {
 }
 
 /// `PlaceObjectAt` (`PlaceObject` only forwards).
-fn place_object(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, position: Point, player: u32) {
+fn place_object(map: &mut Map, sites: &mut [Vec<Point>], kind: MapObject, position: Point, player: u32) {
     let x = floor_unsigned(position.x - FOOTPRINT_OFFSET);
     let y = floor_unsigned(position.y - FOOTPRINT_OFFSET);
-    let mut object = Object { location: position, kind: kind as i32, object_type: 0 };
-    if kind as i32 == OBJECT_FISH && map.s.is_space_map != 0 {
+    let mut object = Object { location: position, kind, object_type: 0 };
+    if kind == MapObject::Fish && map.s.is_space_map != 0 {
         object.kind = match map.random_integers.generate_int(0, 2) {
-            0 => OBJECT_STONE,
-            1 => OBJECT_GOLD,
-            _ => OBJECT_IRON,
+            0 => MapObject::Stone,
+            1 => MapObject::Gold,
+            _ => MapObject::Iron,
         };
     }
-    if kind as i32 == OBJECT_TREE {
-        let tree = if (map.s.map_characteristics & CHARACTERISTIC_PLANETS) == CHARACTERISTIC_PLANETS {
+    if kind == MapObject::Tree {
+        let tree = if map.s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
             map.s
                 .terrain_band_offset
                 .wrapping_add(map.tiles.get(floor_unsigned(position.x), floor_unsigned(position.y)))
@@ -390,7 +388,7 @@ fn place_object(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, position: Po
     }
     map.objects.push(object);
     mark_square(&mut map.claimed_tiles, x, y, 4);
-    if kind as i32 != OBJECT_FISH {
+    if kind != MapObject::Fish {
         claim_site(map, sites, position, player);
     }
 }
@@ -416,7 +414,7 @@ fn spacing_error(distance: f32, target: f32) -> f32 {
 }
 
 /// `PlaceObjectsForPlayer`: a player's share of one resource kind, preferring well spaced sites.
-fn place_objects_for_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, player: u32) {
+fn place_objects_for_player(map: &mut Map, sites: &mut [Vec<Point>], kind: MapObject, player: u32) {
     let p = player as usize;
     let position = map.players[p].position;
     let last = map.players[p].tile_count.wrapping_sub(1);
@@ -433,7 +431,7 @@ fn place_objects_for_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, 
         let mut t = 0;
         while t < tries && !done {
             t += 1;
-            let (candidate, x, y, usable) = if kind as i32 == OBJECT_FISH {
+            let (candidate, x, y, usable) = if kind == MapObject::Fish {
                 let last_water = map.water_points.len() as i32 - 1;
                 let candidate = map.water_points[map.random_integers.generate_int(0, last_water) as usize];
                 let (x, y) = (floor_unsigned(candidate.x), floor_unsigned(candidate.y));
@@ -441,7 +439,7 @@ fn place_objects_for_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, 
             } else {
                 let candidate = map.players[p].tiles[map.random_integers.generate_int(0, last) as usize];
                 let (x, y) = (floor_unsigned(candidate.x), floor_unsigned(candidate.y));
-                (candidate, x, y, can_place_resource(map, kind as i32, x, y))
+                (candidate, x, y, can_place_resource(map, kind, x, y))
             };
             if !usable {
                 continue;
@@ -474,7 +472,7 @@ fn place_objects_for_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, 
 }
 
 /// `PlaceObjectsNearPlayer`: one resource kind on a land mass (one for neutrals, the player share otherwise).
-fn place_objects_near_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32, player: u32) {
+fn place_objects_near_player(map: &mut Map, sites: &mut [Vec<Point>], kind: MapObject, player: u32) {
     let p = player as usize;
     let tries = map.s.max_loop_count;
     if map.players[p].is_moon {
@@ -488,7 +486,7 @@ fn place_objects_near_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32,
         let mut t = 0;
         while t < tries && !done {
             t += 1;
-            if kind as i32 == OBJECT_FISH {
+            if kind == MapObject::Fish {
                 if !map.water_points.is_empty() {
                     let last = map.water_points.len() as i32 - 1;
                     let candidate = map.water_points[map.random_integers.generate_int(0, last) as usize];
@@ -502,7 +500,7 @@ fn place_objects_near_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32,
                 let last = map.players[p].tile_count.wrapping_sub(1);
                 let candidate = map.players[p].tiles[map.random_integers.generate_int(0, last) as usize];
                 let (x, y) = (floor_unsigned(candidate.x), floor_unsigned(candidate.y));
-                if can_place_resource(map, kind as i32, x, y) {
+                if can_place_resource(map, kind, x, y) {
                     if is_well_spaced(map, sites, kind, x, y, player) {
                         place_object(map, sites, kind, candidate, player);
                         done = true;
@@ -523,8 +521,7 @@ fn place_objects_near_player(map: &mut Map, sites: &mut [Vec<Point>], kind: u32,
 }
 
 /// `PlaceObjects`: one resource kind for every player, then on the neutral land masses in placement order.
-pub fn place_objects(map: &mut Map, sites: &mut [Vec<Point>], kind: u32) {
-    debug_assert!(kind < OBJECT_COUNT);
+pub fn place_objects(map: &mut Map, sites: &mut [Vec<Point>], kind: MapObject) {
     for p in 0..map.players.len() {
         if !map.players[p].is_neutral {
             place_objects_for_player(map, sites, kind, p as u32);
@@ -569,7 +566,7 @@ pub fn place_spaced_objects(map: &mut Map, sites: &mut [Vec<Point>]) {
                 if !is_cell_set(&map.valid_tiles, x as u32, y as u32) {
                     continue;
                 }
-                let usable = if rule.kind != OBJECT_FISH {
+                let usable = if rule.kind != MapObject::Fish {
                     can_place_resource(map, rule.kind, x as u32, y as u32)
                 } else {
                     is_shore_site(map, x as u32, y as u32)
@@ -578,7 +575,7 @@ pub fn place_spaced_objects(map: &mut Map, sites: &mut [Vec<Point>]) {
                     continue;
                 }
                 let squared = position.distance_to_squared(candidate);
-                if !is_well_spaced(map, sites, rule.kind as u32, x as u32, y as u32, p as u32) {
+                if !is_well_spaced(map, sites, rule.kind, x as u32, y as u32, p as u32) {
                     let target = if rule.minimum as f32 <= squared { rule.maximum } else { rule.minimum };
                     let error = spacing_error(squared, target as f32);
                     if !found {
@@ -590,12 +587,12 @@ pub fn place_spaced_objects(map: &mut Map, sites: &mut [Vec<Point>]) {
                         best_error = error;
                     }
                 } else {
-                    place_object(map, sites, rule.kind as u32, candidate, p as u32);
+                    place_object(map, sites, rule.kind, candidate, p as u32);
                     done = true;
                 }
             }
             if found && !done {
-                place_object(map, sites, rule.kind as u32, best, p as u32);
+                place_object(map, sites, rule.kind, best, p as u32);
             }
         }
     }
@@ -696,25 +693,25 @@ mod tests {
     #[test]
     fn a_start_position_takes_no_resource() {
         let map = test_map(8);
-        assert!(!can_place_resource(&map, OBJECT_GOLD, 4, 4));
-        assert!(can_place_resource(&map, OBJECT_GOLD, 3, 3));
+        assert!(!can_place_resource(&map, MapObject::Gold, 4, 4));
+        assert!(can_place_resource(&map, MapObject::Gold, 3, 3));
     }
 
     #[test]
     fn a_claimed_tile_takes_no_resource_and_trees_stop_above_the_tree_line() {
         let mut map = test_map(8);
         map.claimed_tiles.set(3, 3, 1);
-        assert!(!can_place_resource(&map, OBJECT_GOLD, 3, 3));
+        assert!(!can_place_resource(&map, MapObject::Gold, 3, 3));
         map.s.max_tree_elevation = 0.2;
-        assert!(!can_place_resource(&map, OBJECT_TREE, 2, 2));
+        assert!(!can_place_resource(&map, MapObject::Tree, 2, 2));
     }
 
     #[test]
     fn moon_tiles_take_no_trees() {
         let mut map = test_map(8);
         map.tiles.set(2, 2, 0x8001);
-        assert!(!can_place_resource(&map, OBJECT_TREE, 2, 2));
-        assert!(can_place_resource(&map, OBJECT_GOLD, 2, 2));
+        assert!(!can_place_resource(&map, MapObject::Tree, 2, 2));
+        assert!(can_place_resource(&map, MapObject::Gold, 2, 2));
     }
 
     #[test]
@@ -723,9 +720,9 @@ mod tests {
         map.s.kind_spacing[0] = [4, 100];
         map.s.resource_seperation = 1.0;
         let sites = vec![vec![Point::new(4.0, 4.0)]];
-        assert!(is_well_spaced(&map, &sites, 0, 6, 4, 0)); // distance squared 4
-        assert!(!is_well_spaced(&map, &sites, 0, 5, 4, 0)); // too near
-        assert!(!is_well_spaced(&map, &sites, 0, 4, 4, 0)); // on the site
+        assert!(is_well_spaced(&map, &sites, MapObject::Stone, 6, 4, 0)); // distance squared 4
+        assert!(!is_well_spaced(&map, &sites, MapObject::Stone, 5, 4, 0)); // too near
+        assert!(!is_well_spaced(&map, &sites, MapObject::Stone, 4, 4, 0)); // on the site
     }
 
     #[test]
@@ -735,7 +732,7 @@ mod tests {
         map.players[0].is_neutral = true;
         map.s.resource_per_player[0] = 3;
         let mut sites = vec![vec![Point::default()]];
-        place_objects_near_player(&mut map, &mut sites, 0, 0);
+        place_objects_near_player(&mut map, &mut sites, MapObject::Stone, 0);
         assert!(map.objects.is_empty());
     }
 
@@ -772,9 +769,9 @@ mod tests {
     fn a_placed_object_claims_its_square_and_records_a_site() {
         let mut map = test_map(16);
         let mut sites = vec![vec![Point::new(4.0, 4.0)]];
-        place_object(&mut map, &mut sites, OBJECT_GOLD as u32, Point::new(10.0, 10.0), 0);
+        place_object(&mut map, &mut sites, MapObject::Gold, Point::new(10.0, 10.0), 0);
         assert_eq!(map.objects.len(), 1);
-        assert_eq!(map.objects[0].kind, OBJECT_GOLD);
+        assert_eq!(map.objects[0].kind, MapObject::Gold);
         assert_eq!(map.claimed_tiles.get(8, 8), 1);
         assert_eq!(sites[0].len(), 2);
     }
@@ -784,8 +781,8 @@ mod tests {
         let mut map = test_map(16);
         map.s.is_space_map = 1;
         let mut sites = vec![vec![Point::new(4.0, 4.0)]];
-        place_object(&mut map, &mut sites, OBJECT_FISH as u32, Point::new(10.0, 10.0), 0);
-        assert_ne!(map.objects[0].kind, OBJECT_FISH);
+        place_object(&mut map, &mut sites, MapObject::Fish, Point::new(10.0, 10.0), 0);
+        assert_ne!(map.objects[0].kind, MapObject::Fish);
         assert_eq!(sites[0].len(), 1);
     }
 
@@ -799,6 +796,6 @@ mod tests {
         place_player_objects(&mut map);
         // the one tile is claimed by the first object, so the second never fits
         assert_eq!(map.objects.len(), 1);
-        assert!(map.objects[0].kind == OBJECT_GOLD || map.objects[0].kind == OBJECT_IRON);
+        assert!(map.objects[0].kind == MapObject::Gold || map.objects[0].kind == MapObject::Iron);
     }
 }

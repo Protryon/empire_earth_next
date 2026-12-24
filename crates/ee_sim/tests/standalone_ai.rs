@@ -8,6 +8,7 @@ use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::ids::{CalamityId, ClassId};
+use ee_sim::rmap::kinds::MapCharacteristics;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
@@ -891,7 +892,7 @@ fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
         world.install_data(data.into());
         let mut map = Box::new(Map::new(1.));
         map.rts.size = 2;
-        map.fields.map_characteristics = 2; // waterless
+        map.fields.map_characteristics = MapCharacteristics::WATERLESS;
         map.set_player_count(2);
         map.reserve_tiles(4);
         map.reset_grid(4);
@@ -1817,11 +1818,11 @@ fn citizen_fixture(
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             fields.id = tech;
-            fields.unit_class = class;
+            fields.unit_class = Some(ClassId::new(class));
             if funded && class == 32 {
                 fields.makes_unit = true;
                 fields.costs[3] = 7;
-                world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(32);
+                world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(ClassId::new(32));
                 world.tech_mut().fields_mut(node).is_available = true;
             }
             world.tech_mut().index_database_node(epoch, 0, node);
@@ -2049,7 +2050,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             data.fields.kind = 0;
             data.fields.makes_unit = true;
             data.fields.costs[3] = 7;
-            data.classes.classes.push(17);
+            data.classes.classes.push(ClassId::new(17));
             let fields = world.tech_mut().fields_mut(node);
             fields.is_available = true;
             fields.is_allowed = true;
@@ -2598,7 +2599,7 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
     data.fields.id = TechnologyId::new(1700);
     // Row 1: a technology with 0 has no calamity.
     data.fields.calamity = CalamityId::from_record(1);
-    data.classes.classes.push(17);
+    data.classes.classes.push(ClassId::new(17));
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {
         // A global sight spell permits both forms of the order.
@@ -3290,7 +3291,7 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         let data = tech.node_data_mut(node).unwrap();
         data.fields.id = TechnologyId::new(120);
         data.fields.costs[3] = 10;
-        data.classes.classes.push(1);
+        data.classes.classes.push(ClassId::new(1));
         tech.fields_mut(node).is_available = true;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);
@@ -3302,7 +3303,9 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         node
     });
     let allowed = |id, check| {
-        store.update(|sim_world| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None, sim_world))
+        store.update(|sim_world| {
+            can_produce(store.as_ref(), player, (id, Some(ClassId::new(32)), 1), check, 3, None, sim_world)
+        })
     };
     // Computer players accept epochs even when the tree lacks the entry.
     assert!(allowed(Some(TechnologyId::new(14)), true));
@@ -3361,7 +3364,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let fields = &mut tech.node_data_mut(node).unwrap().fields;
             fields.id = TechnologyId::new(120);
             fields.costs[3] = 7;
-            tech.node_data_mut(node).unwrap().classes.classes.push(1);
+            tech.node_data_mut(node).unwrap().classes.classes.push(ClassId::new(1));
             tech.fields_mut(node).is_available = true;
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
@@ -3463,9 +3466,9 @@ fn a_kept_technology_list_equals_one_read_anew() {
             let data = tech.node_data_mut(node).unwrap();
             data.fields.id = TechnologyId::new(id);
             data.fields.makes_unit = makes;
-            data.fields.unit_class = 1;
+            data.fields.unit_class = Some(ClassId::new(1));
             data.fields.costs[3] = 7;
-            data.classes.classes.push(1);
+            data.classes.classes.push(ClassId::new(1));
             tech.index_database_node(epoch, 0, node);
             node
         });
@@ -3487,7 +3490,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
                 world.tech_mut().fields_mut(node).obsolete_epoch = 5;
                 world.tech_mut().node_data_mut(node).unwrap().fields.costs[3] = 9;
             }
-            3 => world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = 2,
+            3 => world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = Some(ClassId::new(2)),
             _ => {}
         });
         play(&store, turn, &mut ReplyReplay::default());
@@ -4170,8 +4173,8 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
             if id == TechnologyId::new(1701) {
                 data.fields.kind = 1;
                 data.fields.makes_unit = true;
-                data.fields.unit_class = farm.index() as i32;
-                data.classes.classes.push(52);
+                data.fields.unit_class = Some(farm);
+                data.classes.classes.push(ClassId::new(52));
                 let flags = world.tech_mut().fields_mut(node);
                 flags.is_available = true;
                 flags.is_allowed = true;

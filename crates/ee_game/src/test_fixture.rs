@@ -61,7 +61,7 @@ pub fn right_click(
     }
     assert!(given.messages.len() <= 1, "one click, one order");
     let message = given.messages.pop()?;
-    let kind = crate::lle::nemsg::message_type(&message);
+    let kind = crate::lle::nemsg::message_type(&message).game()?;
     let mut fields = gc::mrecord::fixed_fields(&message);
     let order = decode_order(&Record::new(kind, &mut fields), kind);
     Some(order.expect("a right click gives an order to units"))

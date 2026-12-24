@@ -131,7 +131,7 @@ impl crate::units::player::PlayerQuery for Producers {
         let classes = crate::tech::nodes::PlayerTechnology(technology)
             .read(world, player)
             .and_then(|node| world.tech().node_data(node))
-            .map(|d| d.unit_classes().iter().filter_map(|&class| ClassId::from_record(class as i32)).collect())
+            .map(|d| d.unit_classes().to_vec())
             .unwrap_or_default();
         Some((technology, classes))
     }
@@ -1916,7 +1916,7 @@ pub mod game {
         make_building(
             &mut Game::for_owner(owner),
             player,
-            unit_type.into(),
+            unit_type,
             x.into(),
             y.into(),
             |_, player, class, sim_world| crate::units::host_fwd::pay_class(owner, player, class, sim_world),

@@ -267,7 +267,7 @@ mod tests {
             ms * ee_base::plat_core::time::COUNTER_FREQUENCY / 1000
         }
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         );
@@ -293,7 +293,7 @@ mod tests {
         use crate::commands::game_actions::ActionKind;
         use ee_base::math::types::GeRectangle;
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         );
@@ -321,7 +321,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let session = std::sync::Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             session.clone(),
         );
@@ -387,7 +387,7 @@ mod tests {
         use crate::commands::game_actions::ActionKind;
         use ee_sim::ids::TechnologyId;
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         );

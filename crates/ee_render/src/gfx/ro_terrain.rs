@@ -64,22 +64,10 @@ pub(crate) const SKY_COLORS: [EeGfxColor; 68] = {
     ]
 };
 
-/// The textures (the sky's, the area-effect ones 0x5293f4, 0x5293f8).
-const CLOUD_TEXTURE: usize = 0;
-const STAR_TEXTURE: usize = 1;
-const AREA_EFFECT: usize = 2;
-const CIRCLE_AREA_EFFECT: usize = 3;
-fn texture(x: &DrawList, i: usize) -> EeGfxTexture {
-    x.media(|m| m.terrain_textures[i])
-}
-
-/// The renderer's sky cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
+/// The clouds' and the stars' textures (none before they are loaded and after their release).
 pub fn sky_textures(g: &mut crate::renderer::system::System) -> (EeGfxTexture, EeGfxTexture) {
     let m = g.renderer().raster_tables().media;
-    (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE])
-}
-fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
-    x.media(|m| m.terrain_textures[i] = t);
+    (m.clouds, m.stars)
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
@@ -88,13 +76,6 @@ pub struct EeGfxTerrainMedia {
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
     pub draw_clouds: bool,
-}
-
-/// The area-effect textures `CreateSkyModel` loads (`gAreaEffectTexture`, `gCircleAreaEffectTexture`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxTerrainTextures {
-    pub area_effect: EeGfxTexture,
-    pub circle_area_effect: EeGfxTexture,
 }
 
 /// A sky texture's load: 32 bits, the settings' MIP levels dropped, alpha and MIP maps,
@@ -113,22 +94,20 @@ fn sky_texture(m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
     }
 }
 
-/// `CreateStarModels` (0x5126ce)'s star texture.
 fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(m);
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
-    set_texture(x, STAR_TEXTURE, texture);
+    x.media(|m| m.stars = texture);
 }
 
-/// `CreateCloudModel` (0x512bc4)'s cloud texture.
 fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(m);
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
-    set_texture(x, CLOUD_TEXTURE, texture);
+    x.media(|m| m.clouds = texture);
 }
 
-/// An area-effect texture's load: 16 bits, no alpha, no MIP maps, wrapped, `op` for its colour and its alpha.
-fn area_texture(op: StageOp) -> EeGfxTextureLoad {
+/// The load of the area effects' texture: 16 bits, no alpha, no MIP maps, wrapped, in its own colours.
+fn area_texture() -> EeGfxTextureLoad {
     EeGfxTextureLoad {
         request: TextureRequest {
             pixel_depth: 16,
@@ -138,32 +117,27 @@ fn area_texture(op: StageOp) -> EeGfxTextureLoad {
             frame_format: 0,
             use_pack: true,
         },
-        stage: TextureStage { color_mode: op, alpha_mode: op, ..TextureStage::default() },
+        stage: TextureStage { color_mode: StageOp::Texture, alpha_mode: StageOp::Texture, ..TextureStage::default() },
     }
 }
 
-/// `CreateSkyModel` (0x512e7f)'s textures: the stars', the clouds' (when they are on) and the area effects' (the sky
-/// meshes are made per frame: [`sky_meshes`]).
-pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrainTextures {
+/// The sky's textures loaded, the clouds' only when they are on (its meshes are made for each frame: [`sky_meshes`]).
+/// Returns the texture of the area effects on the ground.
+pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTexture {
     load_star_texture(x, m);
     if m.draw_clouds {
         load_cloud_texture(x, m);
     }
-    let area = x.load_texture("textures\\AreaEffect", &area_texture(StageOp::Texture));
-    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(StageOp::Modulate));
-    set_texture(x, AREA_EFFECT, area);
-    set_texture(x, CIRCLE_AREA_EFFECT, circle);
-    EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
+    x.load_texture("textures\\AreaEffect", &area_texture())
 }
 
-/// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
-/// dereferences have nothing to drop).
+/// The sky's textures released. (The renderer keeps the textures themselves.)
 pub fn release_sky_models(x: &DrawList) {
     x.media(forget_sky_textures);
 }
 
-fn forget_sky_textures(media: &mut ro_media::RoMedia) {
-    media.terrain_textures = Default::default();
+fn forget_sky_textures(media: &mut ro_media::SceneMedia) {
+    (media.clouds, media.stars) = Default::default();
 }
 
 /// The frame's facts for the sky and clouds.
@@ -196,7 +170,7 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
     if f.space_map {
         out.fog = c(0.0, 0.0, 0.0);
     } else if f.media.draw_clouds {
-        if texture(x, CLOUD_TEXTURE).is_none() {
+        if x.media(|m| m.clouds.is_none()) {
             load_cloud_texture(x, &f.media);
         }
         let layer = cloud_layer(f.size, f.width, f.cloud_offset);
@@ -373,13 +347,12 @@ mod tests {
                 "texture textures\\stars 32 true true 0 Wrap Modulate Modulate",
                 "texture textures\\fx_cloudtexture 32 true true 0 Wrap Modulate Modulate",
                 "texture textures\\AreaEffect 16 false false 0 Wrap Texture Texture",
-                "texture textures\\CircleAreaEffect 16 false false 0 Wrap Modulate Modulate",
             ]
         );
         let media = &mut x.tables.borrow_mut().media;
-        assert!(!media.terrain_textures[AREA_EFFECT].is_none() && !media.terrain_textures[CLOUD_TEXTURE].is_none());
+        assert!(!media.stars.is_none() && !media.clouds.is_none());
         forget_sky_textures(media);
-        assert!(media.terrain_textures[AREA_EFFECT].is_none() && media.terrain_textures[CLOUD_TEXTURE].is_none());
+        assert!(media.stars.is_none() && media.clouds.is_none());
     }
 
     #[test]

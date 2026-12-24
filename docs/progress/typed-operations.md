@@ -179,7 +179,7 @@ December 22, on `rust-ops2`. The numbered hosts of the window's events, the UI m
 | `ManagerHost`, `EditorHost` (`ui_runtime/ui_manager.rs`) | a method for each operation of the UI manager |
 | `hud/mini_map.rs` | only the HUD's own events. The numbered mouse questions served the replay alone |
 
-- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs`, `ui_manager/legacy.rs` and `mini_map/tests.rs`.
+- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs` and `mini_map/tests.rs`.
 - Two window operations were never asked, and are gone: the sleep (16) and the translated key (25).
 - Four messages of the UI thread had no sender, and are gone: 0x402, 0x431, 0x440 and 0x441.
 - The debug sound panel's test had never run: its file was left out of test builds. It runs now.
@@ -738,7 +738,7 @@ December 24, on `rust-sim-area-kinds`.
 | The pass of the region fills as 1 to 4 (`PATH_*`), and a flag that each fill handed to the next | `PathRegion`. The flag is gone: each of the four passes sets it before it reads it |
 
 - The numbers stay in the saves, the captures and their dumps, and in the `category` that a Lua script reads. `a_number_is_its_kind_or_refused` pins them.
-- A save with a number that names no kind is refused where it is read. Before, the loader took any number: a few failed later, others ran with a kind that no rule knows. No program ever wrote such a number.
+- Region data with a number that names no kind is refused where it is read, and the regions are built again from the map; the save itself still loads. Before, the loader took any number: a few failed later, others ran with a kind that no rule knows. No program ever wrote such a number.
 - A path mask is indexed by the kind, with no kind in the first place (`mask_index`).
 
 ## Twenty-eighth round: the class of a unit object
@@ -752,3 +752,39 @@ December 24, on `rust-sim-object-kind`.
 
 - `the_object_kinds_keep_their_numbers_and_their_bases` pins the numbers: the dumps and the state checks write them.
 - The debug check for a byte that is no class, and its test, are gone, since the type cannot hold one.
+
+## Twenty-ninth round: the random map's kinds and its script reader
+
+December 24, on `rust-sim-rmap-kinds`.
+
+| Was | Now |
+| --- | --- |
+| What a map is like (`map_characteristics`) as a `u32`, with the bits as constants in five files and bare in three | `MapCharacteristics` (`rmap/kinds.rs`) |
+| The kind of a laid out object and of a spacing rule as `i32` and `u32`, with constants (`OBJECT_*`) and bare numbers | `MapObject` |
+| The team of a start area, with -16, -15 and -14 for neutral land and moons | `LandTeam` |
+| The script reader's tokens as `u32` constants, each with a second number for the type of its values | `Directive` and `Attribute`; `Word` says which of them a name is, and whether its values are whole |
+| The words of its expressions as `u32` constants, tested by range | `Keyword` |
+| The state of an `#if` as 0, 1 and 2 | `Branch` |
+| The unit types of the resources, bare in `place_objects` | their names in `known::unit` |
+
+- The numbers stay in the scripts, the saves, the checksums and the generator's digests. A script or a save may set bits of `MapCharacteristics` that have no name: they are kept.
+- The match over `Attribute` is exhaustive, so a new setting cannot be forgotten in it.
+- `UseMapGenerator` and `StringTableID` had a token that the reader skipped. `script_generator` reads them; the reader now passes them by like any unknown word.
+- `rmap_ids.rs` is gone: but for two of its bits, nothing used it.
+- A test laid out an object of kind 9 to see it skipped. The type cannot hold one, so that line is gone.
+
+## Thirtieth round: the types of the messages
+
+December 24, on `rust-sim-message-kinds`.
+
+| Was | Now |
+| --- | --- |
+| The type of a message as a `u8`, with four sets of constants (`EEMessageID::kMessage*`, `bodies::t`, `ee_net::msgid`, `MSG_*`/`TYPE_*`/`MESSAGE_*` in single files) and bare numbers in tests | `GameMessageKind` (`ee_sim::message_ids`), `EngineMessageKind` (`ee_base::engine_message`, which `ee_net` shares), and `MessageKind` for either |
+| Class ids (`EE_NETMSG_*`), and tables from a type to its class, its record, its flags, its label and its answer, each with `u32::MAX` for "no such type" | `records::info(kind)` and `engine::info(kind)`: one entry for each type, always there |
+| A member of a record that is not there: kind 0 | `None` from `record_member` and `engine::field` |
+| The sweep's items and the kinds of a member as numbers | `SweepItem`, `FieldKind` |
+
+- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::received_kind` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
+- `EndCinematic` is a type that no machine takes from the network (`is_received`).
+- `ee_net` does not know the game's types. Where it looked for one, it asks its host (`msg_goes_while_migrating`) or takes a condition (`pending_local_inputs`).
+- The game log, the captures, the tapes and the checksum of the decisions keep the numbers. `every_message_has_the_bytes_it_had` compares the bytes of one message of every type with those of the build before the messages were values.

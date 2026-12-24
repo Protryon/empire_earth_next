@@ -13,6 +13,7 @@ use ee_data::content::Content;
 use ee_data::spec::{self, Table, Type};
 
 use super::toolkit_text::{ControlFont, Face, FontScale};
+use super::ScreenId;
 
 /// The game's db folder below its data root (the toolkit finds its tables there: `db\dbuicontrols.dat` is served
 /// as `Data/db/dbuicontrols.csv`).
@@ -225,9 +226,9 @@ impl UiDb {
         UiDb::load_dir(&dir).unwrap_or_else(|e| panic!("data/db: {e}"))
     }
 
-    /// The form `form`'s record (its row).
-    pub fn form(&self, form: u32) -> Option<&FormRecord> {
-        self.forms.get(&form)
+    /// The record of the screen's form (its row).
+    pub fn form(&self, screen: ScreenId) -> Option<&FormRecord> {
+        self.forms.get(&screen.toolkit_form()?)
     }
 
     /// The font record `id` (`tahoma_12_bold`).
@@ -246,12 +247,10 @@ impl UiDb {
         self.control_ids.get(id).map(|&i| &self.controls[i]).ok_or_else(|| format!("dbuicontrols: no control {id}"))
     }
 
-    /// The control `index` of form `form` (`mFormIndex`).
-    pub fn control_at(&self, form: u32, index: u32) -> Result<&ControlRecord, String> {
-        self.by_form_index
-            .get(&(form, index))
-            .map(|&i| &self.controls[i])
-            .ok_or_else(|| format!("dbuicontrols: form {form} has no control {index}"))
+    /// The control `index` of the screen's form (`mFormIndex`).
+    pub fn control_at(&self, screen: ScreenId, index: u32) -> Result<&ControlRecord, String> {
+        let at = screen.toolkit_form().and_then(|form| self.by_form_index.get(&(form, index)));
+        at.map(|&i| &self.controls[i]).ok_or_else(|| format!("dbuicontrols: {} has no control {index}", screen.name()))
     }
 
     /// All database controls, including rows without a live toolkit form.
@@ -307,21 +306,21 @@ impl UiDb {
         self.record_font(self.control(id)?).ok_or_else(|| format!("dbuicontrols: control {id} has no font"))
     }
 
-    /// The font of form `form`'s control `index` (see [`UiDb::record_font`]).
-    pub fn control_font_at(&self, form: u32, index: u32) -> Result<ControlFont, String> {
-        self.record_font(self.control_at(form, index)?)
-            .ok_or_else(|| format!("dbuicontrols: form {form} control {index} has no font"))
+    /// The font of the control `index` of the screen's form (see [`UiDb::record_font`]).
+    pub fn control_font_at(&self, screen: ScreenId, index: u32) -> Result<ControlFont, String> {
+        self.record_font(self.control_at(screen, index)?)
+            .ok_or_else(|| format!("dbuicontrols: {} control {index} has no font", screen.name()))
     }
 
-    /// The fonts a screen draws with: each listed form's controls (`(form, [mFormIndex ...])`) with their fonts and
+    /// The fonts a screen draws with: each listed screen's controls (`(screen, [mFormIndex ...])`) with their fonts and
     /// the form's designed size; an error names the first control that has no record or no font.
-    pub fn screen_fonts(&self, controls: &[(u32, &[u32])]) -> Result<ScreenFonts, String> {
+    pub fn screen_fonts(&self, controls: &[(ScreenId, &[u32])]) -> Result<ScreenFonts, String> {
         let mut out = ScreenFonts::default();
-        for &(form, indexes) in controls {
-            let record = self.form(form).ok_or_else(|| format!("dbuiforms: no form {form}"))?;
-            out.designed.insert(form, *record);
+        for &(screen, indexes) in controls {
+            let record = self.form(screen).ok_or_else(|| format!("dbuiforms: no form of {}", screen.name()))?;
+            out.designed.insert(screen, *record);
             for &index in indexes {
-                out.fonts.insert((form, index), self.control_font_at(form, index)?);
+                out.fonts.insert((screen, index), self.control_font_at(screen, index)?);
             }
         }
         Ok(out)
@@ -332,25 +331,28 @@ impl UiDb {
 /// ([`UiDb::screen_fonts`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenFonts {
-    fonts: HashMap<(u32, u32), ControlFont>,
-    designed: HashMap<u32, FormRecord>,
+    fonts: HashMap<(ScreenId, u32), ControlFont>,
+    designed: HashMap<ScreenId, FormRecord>,
 }
 
 impl ScreenFonts {
-    /// Gives form `form`'s control `index` (one added past the database) the font `font`.
-    pub fn insert(&mut self, form: u32, index: u32, font: ControlFont) {
-        self.fonts.insert((form, index), font);
+    /// Gives the screen's control `index` (one added past the database) the font `font`.
+    pub fn insert(&mut self, screen: ScreenId, index: u32, font: ControlFont) {
+        self.fonts.insert((screen, index), font);
     }
 
-    /// The font of form `form`'s control `index`. The screen listed the control when its assets loaded (a control
+    /// The font of the screen's control `index`. The screen listed the control when its assets loaded (a control
     /// it did not list is a bug in the screen, caught by its tests).
-    pub fn of(&self, form: u32, index: u32) -> ControlFont {
-        *self.fonts.get(&(form, index)).unwrap_or_else(|| panic!("form {form} control {index}: font not resolved"))
+    pub fn of(&self, screen: ScreenId, index: u32) -> ControlFont {
+        *self
+            .fonts
+            .get(&(screen, index))
+            .unwrap_or_else(|| panic!("{} control {index}: font not resolved", screen.name()))
     }
 
-    /// The height form `form` was designed at (`mDesignedHeight`; its window-scaled fonts scale by it).
-    pub fn designed_height(&self, form: u32) -> f32 {
-        self.designed.get(&form).unwrap_or_else(|| panic!("form {form}: not resolved")).designed_height
+    /// The height the screen's form was designed at (`mDesignedHeight`; its window-scaled fonts scale by it).
+    pub fn designed_height(&self, screen: ScreenId) -> f32 {
+        self.designed.get(&screen).unwrap_or_else(|| panic!("{}: not resolved", screen.name())).designed_height
     }
 }
 

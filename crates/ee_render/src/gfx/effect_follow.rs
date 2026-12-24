@@ -76,12 +76,13 @@ pub(crate) fn follow<H: FollowHost>(
                     h.follow_unit(r.base);
                 }
             } else {
+                let &EeGfxGraphicFacts { param5: opacity, .. } = g;
                 {
                     r.own.aged.age = 0.0;
                     let s = &mut r.own.shield;
                     s.hit_points = g.unit_hit_points;
-                    s.draw_opacity = g.param5;
-                    s.opacity = g.param5;
+                    s.draw_opacity = opacity;
+                    s.opacity = opacity;
                     s.scrolling_down = false;
                     s.scroll = 0.0;
                     s.draw_scroll = 0.0;
@@ -119,6 +120,15 @@ pub(crate) fn follow<H: FollowHost>(
             timed_step(r.base, &mut r.own.aged, &tick).map(|_| ())
         }
         EffectOp::Step => {
+            let &EeGfxGraphicFacts {
+                param1: scroll_speed,
+                param2: scroll_low,
+                param3: scroll_high,
+                param4: fading,
+                param5: opacity,
+                param6: hit_opacity,
+                ..
+            } = g;
             if g.unit_hit_points <= 0 {
                 return Err(Stop::Ended);
             }
@@ -127,16 +137,16 @@ pub(crate) fn follow<H: FollowHost>(
                 r.own.aged.age += elapsed / g.duration as f32;
                 let s = &mut r.own.shield;
                 if s.scrolling_down {
-                    if g.param2 > s.scroll {
+                    if scroll_low > s.scroll {
                         s.scrolling_down = false;
                     }
-                } else if g.param3 < s.scroll {
+                } else if scroll_high < s.scroll {
                     s.scrolling_down = true;
                 }
                 if s.scrolling_down {
-                    s.scroll -= g.param1 * elapsed;
+                    s.scroll -= scroll_speed * elapsed;
                 } else {
-                    s.scroll += g.param1 * elapsed;
+                    s.scroll += scroll_speed * elapsed;
                 }
                 r.own.aged.age
             };
@@ -145,9 +155,9 @@ pub(crate) fn follow<H: FollowHost>(
                 {
                     let s = &mut r.own.shield;
                     s.opacity = if s.hit_points > g.unit_hit_points {
-                        g.param6
+                        hit_opacity
                     } else {
-                        win_max(g.param5, s.opacity - g.param4)
+                        win_max(opacity, s.opacity - fading)
                     };
                     s.hit_points = g.unit_hit_points;
                 }

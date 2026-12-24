@@ -2,6 +2,7 @@
 //! run additional effects, so only its generational ID crosses that boundary.
 
 use super::fields::EeScenarioObjectFields;
+use crate::ids::ClassId;
 
 /// Effects use the object's fields as they were before evaluation. A task
 /// must find its destination before it can evaluate the source.
@@ -31,7 +32,7 @@ pub trait ObjectEffects {
         sim_world: &mut crate::World,
     ) -> Option<EeScenarioObjectFields>;
     fn evaluate_object(&mut self, index: u32, sim_world: &mut crate::World) -> Option<bool>;
-    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<u32>;
+    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<ClassId>;
 }
 
 #[cfg(not(test))]
@@ -67,8 +68,8 @@ impl ObjectEffects for super::host::EeScenarioHost<'_> {
         super::entry::evaluate_indexed(self.scene, index, false, sim_world)
     }
 
-    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<u32> {
-        u32::try_from(super::entry::pick_object_type(self.scene, index, sim_world)).ok()
+    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<ClassId> {
+        super::entry::pick_object_type(self.scene, index, sim_world)
     }
 }
 
@@ -101,8 +102,8 @@ impl<T: super::host::Host> ObjectEffects for T {
         }
     }
 
-    fn pick_object_class(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<u32> {
-        self.record(Trace::ObjectPick, &[i64::from(index)]).try_into().ok()
+    fn pick_object_class(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<ClassId> {
+        ClassId::from_record(self.record(Trace::ObjectPick, &[i64::from(index)]) as i32)
     }
 }
 

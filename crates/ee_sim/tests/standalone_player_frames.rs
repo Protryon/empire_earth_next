@@ -1,6 +1,6 @@
 //! Inputs outside the fixed record apply at their original batch index.
 use ee_sim::ids::{ClassId, PlayerId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
@@ -27,8 +27,8 @@ fn session() -> WorldStore {
     store
 }
 
-fn frame(kind: EEMessageID) -> Message<'static> {
-    Message { kind: kind as u8, target: 0xff, fast: 0, slot: 5, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
+fn frame(kind: GameMessageKind) -> Message<'static> {
+    Message { kind: kind.into(), target: 0xff, fast: 0, slot: 5, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
 }
 
 fn header(inputs: u32) -> TickHeader {
@@ -40,9 +40,9 @@ fn civilization_expiry_uses_the_viewer_not_the_sender_and_respects_warning_and_o
     let store = session();
     let mut cursor = Cursor::default();
     let local = LocalInputs { player: Some(player(2)), ..Default::default() };
-    let expiry = frame(EEMessageID::kMessageCivTimerExpired);
+    let expiry = frame(GameMessageKind::CivTimerExpired);
     let mut warning = expiry;
-    warning.fields[record_member(warning.kind, 1).offset as usize] = 1;
+    warning.fields[record_member(warning.kind.game().unwrap(), 1).unwrap().offset] = 1;
     let locked = || store.inspect(|w| [0, 1, 2].map(|id| w.player(player(id)).unwrap().saved.civilization_locked));
     cursor.play_with_local(&store, RULES, header(1), &mut [warning], local).unwrap();
     assert_eq!(locked(), [false; 3]);
@@ -91,8 +91,8 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             id
         })
     });
-    let mut grow = frame(EEMessageID::kMessageChangeSelectedUnitCollisionSphere);
-    grow.fields[record_member(grow.kind, 1).offset as usize] = 1;
+    let mut grow = frame(GameMessageKind::ChangeSelectedUnitCollisionSphere);
+    grow.fields[record_member(grow.kind.game().unwrap(), 1).unwrap().offset] = 1;
     let mut skipped = grow;
     // The peer loses its selection, but its unit remains in the roster
     // and still receives the sender's radius through the shared type.
@@ -124,8 +124,8 @@ fn scenario_chat_and_cinematic_end_commit_at_their_stream_positions() {
     let victory =
         OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: Some(player(2)), wonders: 0 };
     let rules = Rules { victory: Some(victory), ..RULES };
-    let chat = frame(EEMessageID::kMessageInGameChat);
-    let end = frame(EEMessageID::kMessageEndCinematic);
+    let chat = frame(GameMessageKind::InGameChat);
+    let end = frame(GameMessageKind::EndCinematic);
     let fields = [Supplement::Chat(b"first"), Supplement::None, Supplement::Chat(b"last\0tail")];
     let local = LocalInputs { fields: &fields, ..Default::default() };
     let mut cursor = Cursor::default();
@@ -143,16 +143,16 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
     let store = session();
     store.update(|world| world.player_mut(player(2)).unwrap().civilization.available_points = 8);
     let mut cursor = Cursor::default();
-    let mut request = frame(EEMessageID::kMessageCivUpgradesRequested);
-    request.fields[record_member(request.kind, 1).offset as usize] = 2;
-    ee_sim::netmsg::bodies::Record::new(request.kind, &mut request.fields).set_i32(2, 42);
+    let mut request = frame(GameMessageKind::CivUpgradesRequested);
+    request.fields[record_member(request.kind.game().unwrap(), 1).unwrap().offset] = 2;
+    request.record().unwrap().set_i32(2, 42);
     request.list = UPGRADES;
     for name in [Supplement::None, Supplement::Text(b"Proposal")] {
         let local = LocalInputs { fields: &[name], ..Default::default() };
         cursor.play_with_local(&store, RULES, header(1), &mut [request], local).unwrap();
         store.inspect(|world| assert!(!world.player(player(2)).unwrap().saved.civ_upgrades_purchased));
     }
-    let approval = Message { kind: EEMessageID::kMessageCivUpgradesPurchased as u8, ..request };
+    let approval = Message { kind: GameMessageKind::CivUpgradesPurchased.into(), ..request };
     let grant =
         |resource, name: &'static [u8]| Supplement::Civilization { name, resource, can_buy: true, allow_custom: true };
     let local =
@@ -183,7 +183,7 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
 fn recording_a_filename_does_not_run_the_host_save_or_load() {
     use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Turn};
 
-    let message = frame(EEMessageID::kMessageLoadOrSaveGame);
+    let message = frame(GameMessageKind::LoadOrSaveGame);
     let mut commands = [message];
     let batch = Batch { header: header(1), messages: &mut commands, ticks_per_second: 2, cheats_enabled: false };
     let turn = Turn { message_fields: &[Supplement::Text(b"archive.ees")], ..Default::default() };
@@ -203,16 +203,16 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
     use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Server, Turn};
     use std::rc::Rc;
 
-    let mut grant = frame(EEMessageID::kMessageCivUpgradesPurchased);
-    grant.fields[record_member(grant.kind, 1).offset as usize] = 2;
+    let mut grant = frame(GameMessageKind::CivUpgradesPurchased);
+    grant.fields[record_member(grant.kind.game().unwrap(), 1).unwrap().offset] = 2;
     grant.fields[60..].copy_from_slice(&0x7fc0_3456u32.to_le_bytes());
     grant.list = &[2, 0, 0, 0, 1, 0, 0, 0];
     let mut messages = [
-        frame(EEMessageID::kMessageInGameChat),
+        frame(GameMessageKind::InGameChat),
         grant,
-        frame(EEMessageID::kMessageChangeSelectedUnitCollisionSphere),
-        frame(EEMessageID::kMessageToggleDayNight),
-        frame(EEMessageID::kMessageSnapToDaylight),
+        frame(GameMessageKind::ChangeSelectedUnitCollisionSphere),
+        frame(GameMessageKind::ToggleDayNight),
+        frame(GameMessageKind::SnapToDaylight),
     ];
     let batch = Batch {
         header: TickHeader { inputs: messages.len() as u32, ticks: 0, speed_divisor: 3 },
@@ -254,7 +254,7 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
 fn batch_sections_bound_counts_lengths_and_tags_before_replay() {
     use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Turn};
 
-    let mut messages = [frame(EEMessageID::kMessageInGameChat); 256];
+    let mut messages = [frame(GameMessageKind::InGameChat); 256];
     messages[0].list = &[1, 2, 3];
     messages[255].fast = 0xab;
     messages[255].target = 4;
@@ -303,8 +303,8 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     });
     let scene =
         OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: Some(player(2)), wonders: 0 };
-    let mut warning = frame(EEMessageID::kMessageCivTimerExpired);
-    warning.fields[record_member(warning.kind, 1).offset as usize] = 1;
+    let mut warning = frame(GameMessageKind::CivTimerExpired);
+    warning.fields[record_member(warning.kind.game().unwrap(), 1).unwrap().offset] = 1;
     let local = LocalInputs { player: Some(player(2)), ..Default::default() };
     let mut cursor = Cursor::default();
     for (victory, expected) in [(Some(scene), 100), (None, 93)] {

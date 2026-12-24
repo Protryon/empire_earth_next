@@ -16,15 +16,15 @@ use ee_base::math::um::{um_arctan2, um_cos};
 
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom, EffectState};
 
-/// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `int_param2`, the
-/// linked effects 1-3).
+/// What the placement reads from a graphic effect: its chance to be made at all, the chance and the width of a step
+/// aside, how many decals an impact leaves and how far they spread, and its linked effects.
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxDecalEffect {
-    pub param2: f32,
-    pub param3: f32,
-    pub param4: f32,
-    pub param5: f32,
-    pub int_param2: i32,
+    pub chance: f32,
+    pub scatter_chance: f32,
+    pub scatter_width: f32,
+    pub spread: f32,
+    pub count: i32,
     pub linked: [Option<GraphicEffectId>; 3],
 }
 
@@ -56,11 +56,11 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         let ge = self.token.graphic(effect);
         let f = ge.fields();
         EeGfxDecalEffect {
-            param2: f.param2,
-            param3: f.param3,
-            param4: f.param4,
-            param5: f.param5,
-            int_param2: f.int_param2,
+            chance: f.param2,
+            scatter_chance: f.param3,
+            scatter_width: f.param4,
+            spread: f.param5,
+            count: f.int_param2,
             linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }
@@ -106,22 +106,21 @@ fn pick_variant<H: DecalHost>(h: &mut H, effect: GraphicEffectId) -> Option<Grap
     }
 }
 
-/// `AmbientRollChance` (0xde66d): the effect's chance (parameter 2); always without a draw at 1 or more.
+/// The effect's chance; always without a draw at 1 or more.
 fn roll_chance(rng: &EffectRandom, e: &EeGfxDecalEffect) -> bool {
-    if e.param2 >= 1.0 {
+    if e.chance >= 1.0 {
         return true;
     }
-    rng.random() <= e.param2
+    rng.random() <= e.chance
 }
 
-/// `AmbientScatter` (0xde6e9): with the scatter chance (parameter 3) the point moved within parameter 4; whether it
-/// moved.
+/// With the scatter chance the point moved within the scatter width; whether it moved.
 fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool {
-    if rng.random() >= e.param3 {
+    if rng.random() >= e.scatter_chance {
         return false;
     }
-    at.x += e.param4 * (0.5 - rng.random());
-    at.y += e.param4 * (0.5 - rng.random());
+    at.x += e.scatter_width * (0.5 - rng.random());
+    at.y += e.scatter_width * (0.5 - rng.random());
     true
 }
 
@@ -147,14 +146,14 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_
 }
 
 /// `EEPlaceImpactDecal` (0xde374) after its tests (ambient effects on, the class's shell hole effect `effect`): up to
-/// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
+/// `count` decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
 /// stops); the first renews a type-0 decal on the spot (its age 0) unless its scatter roll moved it, the others spread
-/// over parameter 5 at the map's height.
+/// over `spread` at the map's height.
 pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DPoint, sim_world: &mut ee_sim::World) {
     let e = h.effect(Some(effect));
     let mut at = *location;
     at.z += 0.005;
-    for i in 0..e.int_param2 {
+    for i in 0..e.count {
         let variant = pick_variant(h, effect);
         let v = h.effect(variant);
         if !roll_chance(h.rng(), &v) {
@@ -168,8 +167,8 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
                 }
             }
         } else {
-            at.x = (0.5 - h.rng().random()) * e.param5 + location.x;
-            at.y = (0.5 - h.rng().random()) * e.param5 + location.y;
+            at.x = (0.5 - h.rng().random()) * e.spread + location.x;
+            at.y = (0.5 - h.rng().random()) * e.spread + location.y;
             at.z = h.height(&at, sim_world) + 0.005;
         }
         h.place(variant, &at, sim_world);
@@ -267,7 +266,14 @@ mod tests {
         for (i, x) in l.iter_mut().enumerate().take(linked) {
             *x = Some(id(i + 2));
         }
-        EeGfxDecalEffect { param2, param3: 0.0, param4: 0.5, param5: 2.0, int_param2, linked: l }
+        EeGfxDecalEffect {
+            chance: param2,
+            scatter_chance: 0.0,
+            scatter_width: 0.5,
+            spread: 2.0,
+            count: int_param2,
+            linked: l,
+        }
     }
 
     impl DecalHost for Log {
@@ -336,7 +342,7 @@ mod tests {
     fn scatter_and_spread_consume_only_the_placing_sessions_stream() {
         let sim_world = &mut ee_sim::World::new();
         let mut effect = fx(1.0, 2, 0);
-        effect.param3 = 1.0;
+        effect.scatter_chance = 1.0;
         let mut h = log(vec![effect]);
         let other = log(vec![effect]);
         let mut check = ee_base::random::URandom::new(1);
@@ -346,13 +352,13 @@ mod tests {
         // Its nearby decal triggers one scatter roll and two offsets.
         check.generate();
         let scattered = Ge3DPoint {
-            x: effect.param4 * (0.5 - check.generate()),
-            y: effect.param4 * (0.5 - check.generate()),
+            x: effect.scatter_width * (0.5 - check.generate()),
+            y: effect.scatter_width * (0.5 - check.generate()),
             z: 0.005,
         };
         let spread = Ge3DPoint {
-            x: (0.5 - check.generate()) * effect.param5,
-            y: (0.5 - check.generate()) * effect.param5,
+            x: (0.5 - check.generate()) * effect.spread,
+            y: (0.5 - check.generate()) * effect.spread,
             z: 7.005,
         };
         assert_eq!(h.placed, [(1, scattered), (1, spread)]);

@@ -11,43 +11,28 @@ pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
     crate::ui_host::game_calls::post_event(c, super::lobby_form::LobbyEvent::OpenForm);
 }
 
-/// Execute game operations directly. A zero result still consumes the request.
-/// Form controls, visibility and boot answers belong to the form adapter.
-pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &mut ee_sim::World) -> Option<u32> {
+pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &mut ee_sim::World) {
     use crate::ui_host::{game_calls as game, game_cpp::PlayerInformation};
-    use LobbyCall::*;
 
     match request {
-        Rule(rule) => return Some(game::le_rule(c, rule)),
-        PlayerInfo { field, slot, value } => {
-            game::le_player_info(c, PlayerInformation { field, slot, value: value as i32 })
+        LobbyCall::PlayerInfo { field, slot, value } => {
+            game::le_player_info(c, PlayerInformation { field, slot, value: value as i32 });
         }
-        FindGenerator(source) => return Some(game::le_find_generator(c, source, world)),
-        SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
-        ApplySaved => game::le_apply_saved(c, world),
-        FullPlayer(slot) => {
-            if let Some(seat) = LobbySeat::from_index(slot as usize) {
-                c.send_full_player(seat, world);
-            }
-        }
-        DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
-        SendOption { option, value } => game::le_send_option(c, option, value as i32),
-        StartServer => game::le_start_server(c),
-        SrandTime => game::srand_time(c),
-        Rand => return Some(game::random(c)),
-        StartLoading { humans, seed } => game::le_start_loading(c, humans as u8, seed as i32),
-        SaveLastOptions => game::le_save_last_options(c, world),
-        // there is no service with a room to go back to: the lobby closes
-        LobbyRejoin => return Some(1),
-        Disconnect => game::le_disconnect(c),
-        RemoveHost => game::le_remove_host(c),
-        RandomMapOptions => game::le_random_map_options(c, world),
-        _ => return None,
+        LobbyCall::SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
+        LobbyCall::SendOption { option, value } => game::le_send_option(c, option, value as i32),
+        LobbyCall::ApplySaved => game::le_apply_saved(c, world),
+        LobbyCall::FullPlayer(seat) => c.send_full_player(seat, world),
+        LobbyCall::DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
+        LobbyCall::StartServer => game::le_start_server(c),
+        LobbyCall::StartLoading { humans, seed } => game::le_start_loading(c, humans as u8, seed as i32),
+        LobbyCall::SaveLastOptions => game::le_save_last_options(c, world),
+        LobbyCall::Disconnect => game::le_disconnect(c),
+        LobbyCall::RemoveHost => game::le_remove_host(c),
+        LobbyCall::RandomMapOptions => game::le_random_map_options(c, world),
     }
-    Some(0)
 }
 
-/// `EE_SCREENS_GAME_LE_APPLY_SAVED` (`LobbyApplySavedGameOptions`): the loaded header's options into the lobby
+/// `LobbyApplySavedGameOptions`: the loaded header's options into the lobby
 /// options (all but the load type, the map type and the multiplayer flag), sent whole; nothing without a header.
 pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     if !c.lobby_has_save() {
@@ -107,7 +92,7 @@ pub(crate) fn fill<C: Cpp + ?Sized>(
 }
 
 /// A save file's header and the options check. The missing lines are kept for
-/// [`crate::lobby::lobby_form::LobbyText::MissingFiles`].
+/// [`crate::lobby::lobby_form::LobbyHost::missing_files`].
 pub(crate) fn lobby_load<C: Cpp + ?Sized>(
     c: &mut C,
     file: &[u8],
@@ -158,80 +143,54 @@ mod tests {
     use crate::ui_host::game_cpp::Fake;
     use ee_sim::app::options_fields::SlotField;
 
-    #[test]
-    fn typed_lobby_calls_match_recorded_game_operations() {
-        use crate::lobby::lobby_form::LobbyRule;
-        use LobbyCall::*;
-
-        fn recording() -> Fake {
-            let mut f = Fake::default();
-            f.answer("lobby_has_save", &[1])
-                .answer("find_generator", &[1])
-                .out("find_generator", 6)
-                .answer("rc_rand", &[123])
-                .answer("rc_le_rule", &[42]);
-            f
-        }
-
-        let world = &mut ee_sim::World::new();
-        for request in [
-            Rule(LobbyRule::SpeedName(7)),
-            PlayerInfo { field: SlotField::Citizens, slot: 12, value: u32::MAX },
-            FindGenerator(LobbySource::Header),
-            SetOption { option: LobbyOption::MapSize, value: u32::MAX },
-            ApplySaved,
-            FullPlayer(15),
-            FullPlayer(16),
-            DifficultyLevels(u32::MAX),
-            SendOption { option: LobbyOption::Victory, value: u32::MAX },
-            StartServer,
-            SrandTime,
-            Rand,
-            StartLoading { humans: 0x101, seed: 0x8000_0001 },
-            SaveLastOptions,
-            Disconnect,
-            RemoveHost,
-            RandomMapOptions,
-        ] {
-            let (mut direct, mut recorded) = (recording(), recording());
-            assert!(request.form_fields().is_none(), "{request:?}");
-            let (op, [a, b, c, d]) = request.host_fields();
-            let expected = crate::ui_host::game_calls::replay::call(
-                &mut recorded,
-                None,
-                op,
-                a,
-                b,
-                c,
-                d,
-                world,
-                crate::sim_world::cell(),
-            )
-            .expect("recorded lobby operation");
-            assert_eq!(game_call(&mut direct, request, world), Some(expected), "{request:?}");
-            assert_eq!(direct.log, recorded.log, "{request:?}");
+    /// The operation the original recording had for a request, and its words.
+    fn recorded(request: LobbyCall) -> (u32, [u32; 3]) {
+        use crate::ui_host::screen_numbers::*;
+        match request {
+            LobbyCall::PlayerInfo { field, slot, value } => {
+                (EE_SCREENS_GAME_LE_PLAYER_INFO, [field as u32, slot, value])
+            }
+            LobbyCall::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option as u32, value, 0]),
+            LobbyCall::SendOption { option, value } => (EE_SCREENS_GAME_LE_SEND_OPTION, [option as u32, value, 0]),
+            LobbyCall::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0; 3]),
+            LobbyCall::FullPlayer(seat) => (EE_SCREENS_GAME_LE_FULL_PLAYER, [seat.raw().into(), 0, 0]),
+            LobbyCall::DifficultyLevels(level) => (EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS, [level, 0, 0]),
+            LobbyCall::StartServer => (EE_SCREENS_GAME_LE_START_SERVER, [0; 3]),
+            LobbyCall::StartLoading { humans, seed } => (EE_SCREENS_GAME_LE_START_LOADING, [humans, seed, 0]),
+            LobbyCall::SaveLastOptions => (EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, [0; 3]),
+            LobbyCall::Disconnect => (EE_SCREENS_GAME_LE_DISCONNECT, [0; 3]),
+            LobbyCall::RemoveHost => (EE_SCREENS_GAME_LE_REMOVE_HOST, [0; 3]),
+            LobbyCall::RandomMapOptions => (EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, [0; 3]),
         }
     }
 
     #[test]
-    fn controls_reads_and_boot_answers_remain_with_the_form() {
-        use LobbyCall::*;
-        let mut f = Fake::default();
+    fn typed_lobby_calls_match_recorded_game_operations() {
         let world = &mut ee_sim::World::new();
         for request in [
-            BootFree,
-            BootRefuse(PlayerKind::Closed),
-            IsServer,
-            IsClient,
-            HeaderPlayers,
-            FormVisible(26),
-            ComboClear(3),
-            Pop,
+            LobbyCall::PlayerInfo { field: SlotField::Citizens, slot: 12, value: u32::MAX },
+            LobbyCall::SetOption { option: LobbyOption::MapSize, value: u32::MAX },
+            LobbyCall::ApplySaved,
+            LobbyCall::FullPlayer(LobbySeat::from_index(15).unwrap()),
+            LobbyCall::DifficultyLevels(u32::MAX),
+            LobbyCall::SendOption { option: LobbyOption::Victory, value: u32::MAX },
+            LobbyCall::StartServer,
+            LobbyCall::StartLoading { humans: 0x101, seed: 0x8000_0001 },
+            LobbyCall::SaveLastOptions,
+            LobbyCall::Disconnect,
+            LobbyCall::RemoveHost,
+            LobbyCall::RandomMapOptions,
         ] {
-            assert_eq!(game_call(&mut f, request, world), None);
+            let (mut direct, mut replayed) = (Fake::default(), Fake::default());
+            direct.answer("lobby_has_save", &[1]);
+            replayed.answer("lobby_has_save", &[1]);
+            let (op, [a, b, c]) = recorded(request);
+            let cell = crate::sim_world::cell();
+            let answer = crate::ui_host::game_calls::replay::call(&mut replayed, None, op, a, b, c, 0, world, cell);
+            assert_eq!(answer, Some(0), "{request:?}");
+            game_call(&mut direct, request, world);
+            assert_eq!(direct.log, replayed.log, "{request:?}");
         }
-        assert_eq!(game_call(&mut f, LobbyRejoin, world), Some(1), "the lobby closes");
-        assert!(f.log.is_empty());
     }
 
     #[test]

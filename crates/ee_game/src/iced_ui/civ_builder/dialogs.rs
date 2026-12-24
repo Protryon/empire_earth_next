@@ -93,7 +93,7 @@ impl CivBuilderScreen {
     ) {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         // the three dialogs are designed at the same size
-        let designed_height = self.assets.fonts.designed_height(FORM_CIV_SAVE);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::CivSave);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         // Forms 15/16/17 are designed at 800x600 (`dbuiforms.csv`); `EEUIBGenericBackground` scales edges to 800x600.
         let (psx, psy) = (size.width / 800.0, size.height / 600.0);
@@ -114,7 +114,15 @@ impl CivBuilderScreen {
                 // Title
                 let r = control_rect(RECT_NAME_LABEL, size);
                 layers.push(theme::place(
-                    placed(tk.label(title, r, self.font(FORM_CIV_NAME, 0), 0.0, Align::Center, false, Color::WHITE)),
+                    placed(tk.label(
+                        title,
+                        r,
+                        self.font(ScreenId::CivName, 0),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -143,7 +151,7 @@ impl CivBuilderScreen {
                     Length::Fixed(r.height),
                 ));
                 // Control 2 (411): OK
-                let btn_font = |control: u32| self.font(FORM_CIV_NAME, control);
+                let btn_font = |control: u32| self.font(ScreenId::CivName, control);
                 let r = control_rect(RECT_NAME_OK, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "new_civ_ok", ok_label.clone())
@@ -190,7 +198,15 @@ impl CivBuilderScreen {
                 // Control 0 (419): Title (`tahoma_24`, centered)
                 let r = control_rect(RECT_SAVE_TITLE, size);
                 layers.push(theme::place(
-                    placed(tk.label(title, r, self.font(FORM_CIV_SAVE, 0), 0.0, Align::Center, false, Color::WHITE)),
+                    placed(tk.label(
+                        title,
+                        r,
+                        self.font(ScreenId::CivSave, 0),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -202,7 +218,7 @@ impl CivBuilderScreen {
                     placed(tk.label(
                         name_label,
                         r,
-                        self.font(FORM_CIV_SAVE, 6),
+                        self.font(ScreenId::CivSave, 6),
                         0.0,
                         Align::Right,
                         false,
@@ -216,7 +232,7 @@ impl CivBuilderScreen {
                 // Control 1 (420): File list
                 let r = control_rect(RECT_SAVE_LIST, size);
                 let list = self.view_file_list::<R>(
-                    FORM_CIV_SAVE,
+                    ScreenId::CivSave,
                     ScrollList::SaveFiles,
                     files,
                     *selected,
@@ -233,7 +249,7 @@ impl CivBuilderScreen {
                     Length::Fixed(r.width),
                     Length::Fixed(r.height),
                 ));
-                let btn_font = |control: u32| self.font(FORM_CIV_SAVE, control);
+                let btn_font = |control: u32| self.font(ScreenId::CivSave, control);
                 // Control 2 (421): Delete
                 let r = control_rect(RECT_SAVE_DELETE, size);
                 layers.push(theme::place(
@@ -290,7 +306,15 @@ impl CivBuilderScreen {
                 // Control 0 (424): Title
                 let r = control_rect(RECT_LOAD_TITLE, size);
                 layers.push(theme::place(
-                    placed(tk.label(title, r, self.font(FORM_CIV_LOAD, 0), 0.0, Align::Center, false, Color::WHITE)),
+                    placed(tk.label(
+                        title,
+                        r,
+                        self.font(ScreenId::CivLoad, 0),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -299,7 +323,7 @@ impl CivBuilderScreen {
                 // Control 1 (425): File list
                 let r = control_rect(RECT_LOAD_LIST, size);
                 let list = self.view_file_list::<R>(
-                    FORM_CIV_LOAD,
+                    ScreenId::CivLoad,
                     ScrollList::LoadFiles,
                     files,
                     *selected,
@@ -316,7 +340,7 @@ impl CivBuilderScreen {
                     Length::Fixed(r.width),
                     Length::Fixed(r.height),
                 ));
-                let btn_font = |control: u32| self.font(FORM_CIV_LOAD, control);
+                let btn_font = |control: u32| self.font(ScreenId::CivLoad, control);
                 // Control 2 (426): Delete
                 let r = control_rect(RECT_LOAD_DELETE, size);
                 layers.push(theme::place(

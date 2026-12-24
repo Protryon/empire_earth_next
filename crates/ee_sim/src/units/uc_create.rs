@@ -77,7 +77,7 @@ impl ClassProfile {
             horse: k.is_horse,
             special_attack: k.has_special_attack,
             physics: record.links.physics_model.is_some(),
-            unit_type: ClassId::from(k.unit_type),
+            unit_type: k.unit_type,
             orbits_planet: k.has_role(ee_data::unit_roles::Role::OrbitsPlanet),
             domains: k.domains,
             pitch: k.pitches_with_terrain,
@@ -628,7 +628,7 @@ impl FarmPlot {
         super::player_kind::can_produce_in(
             world,
             player,
-            (self.technology, known::unit::CITIZEN.raw().into(), 1),
+            (self.technology, Some(known::unit::CITIZEN), 1),
             false,
             3,
             None,

@@ -502,7 +502,7 @@ fn research_uses_the_registered_nodes_own_class() {
     let data = world.tech_mut().new_data();
     world.tech_mut().fields_mut(node).data = Some(data);
     let fields = &mut world.tech_mut().data_mut(data).unwrap().fields;
-    fields.unit_class = 7;
+    fields.unit_class = Some(crate::ids::ClassId::new(7));
     fields.makes_unit = true;
     fields.kind = 4;
     let mut class = crate::world::UnitClass::new();
@@ -511,7 +511,7 @@ fn research_uses_the_registered_nodes_own_class() {
     let props = ResearchProperties::from_node(&world, node);
     assert!(props.hero && props.makes_unit);
     assert_eq!(props.kind, 4);
-    world.tech_mut().data_mut(data).unwrap().fields.unit_class = 0;
+    world.tech_mut().data_mut(data).unwrap().fields.unit_class = Some(crate::ids::ClassId::default());
     assert!(!ResearchProperties::from_node(&world, node).hero);
 }
 

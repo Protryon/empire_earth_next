@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::EE_SCREENS_GAME_PDCS_REQUEST;
 
 const FORM: usize = 0x100;
 
@@ -109,10 +110,9 @@ fn diplomacy_controls_do_not_reach_the_game_shims() {
 
 #[test]
 fn the_post_game() {
-    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("pgs_campaign_is_demo", &[1]);
-    run(&mut f, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, 0, 0, 0, sim_world);
+    pgs_campaign_setup(&mut f);
     assert_eq!(
         f.calls(),
         "pgs_campaign_first_from_civ()\npgs_campaign_description()\npgs_campaign_is_demo()\npgs_campaign_set_all_open(true)"

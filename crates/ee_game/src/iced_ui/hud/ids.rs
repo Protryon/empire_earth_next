@@ -187,21 +187,6 @@ pub const BG_UNIT_BEHAVIOR: u32 = 151;
 
 pub const BG_FORMATION: u32 = 152;
 
-// String IDs for hover help (`dbuicontrols.csv` `mStringTableID`).
-pub const IDS_HELP_DIPLOMACY: u32 = 11003;
-
-pub const IDS_HELP_CHAT: u32 = 30616;
-
-pub const IDS_HELP_OPTIONS: u32 = 30257;
-
-pub const IDS_HELP_CIV_BUILDER: u32 = 7196;
-
-pub const IDS_HELP_BRIEFING: u32 = 30615;
-
-pub const IDS_HELP_PREV_MESSAGES: u32 = 8621;
-
-pub const IDS_HELP_CANCEL_MODE: u32 = 19509;
-
 /// Probe keys for the 9 command card slots in control order (`78..=86`).
 pub const COMMAND_SLOT_KEYS: [&str; CTL_ACTION_COUNT] = [
     "hud_cmd_1",

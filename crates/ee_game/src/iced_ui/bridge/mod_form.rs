@@ -22,7 +22,9 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
     let (is_up, top, over_a_form, was_up, held, openings) = mailbox(|m| {
         m.nav.prune(&m.world_forms);
         let (is_up, top) = (m.nav.has(ScreenId::ModForm), m.nav.top(&m.world_forms));
-        let openings = m.nav.openings(&m.world_forms);
+        // (scripts know a form by its number)
+        let openings = m.nav.openings(&m.world_forms).into_iter();
+        let openings: Vec<_> = openings.filter_map(|(screen, at)| Some((screen.toolkit_form()?, at))).collect();
         (is_up, top, !m.world_forms.is_empty(), m.mod_form.is_up, m.mod_form.holds, openings)
     });
     // (the lobby's screens lie over all of these)

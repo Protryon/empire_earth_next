@@ -60,10 +60,11 @@ pub fn vortex<H: VortexHost>(
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: spin, .. } = g;
             let age = {
                 let s = &mut r.own.sprite;
                 s.age += g.tick_time / g.duration as f32;
-                s.angle += g.param1 * g.tick_time;
+                s.angle += spin * g.tick_time;
                 if s.angle > 1.0 {
                     s.angle -= 1.0;
                 }

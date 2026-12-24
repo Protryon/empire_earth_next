@@ -136,7 +136,7 @@ impl PlacementHost for Host<'_> {
     fn create(&mut self, placed: SepPlaced, world: &mut World) {
         let Some(owner) = self.world() else { return };
         let SepPlaced { container, mut t, player, class: id, animation } = placed;
-        let class = with_class_at_in(world, id.index(), |class| class.handle());
+        let class = with_class_at_in(world, id, |class| class.handle());
         // none once the transport is gone
         let container = container.and_then(|id| handle(id, world));
         let unit = if id == known::unit::X_CAMERA_OBJECT {

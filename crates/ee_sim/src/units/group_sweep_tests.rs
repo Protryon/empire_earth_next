@@ -187,7 +187,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         let d = &mut store.data_mut(data).unwrap().fields;
         d.id = TechnologyId::new(0);
         d.kind = 7;
-        d.unit_class = known::unit::B_GRANARY.raw().into();
+        d.unit_class = Some(known::unit::B_GRANARY);
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(0), epoch);
         let player = world.player_by_handle_mut(f.player_key).unwrap();

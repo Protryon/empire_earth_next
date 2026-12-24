@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// The world forms' stack changed: their ids, the covered ones too.
+/// The world forms' stack changed: whose they are, the covered ones too.
 #[cfg(not(test))]
-pub(crate) fn publish_world_forms(ids: Vec<u32>) {
-    mailbox(|m| m.world_forms = ids);
+pub(crate) fn publish_world_forms(screens: Vec<ScreenId>) {
+    mailbox(|m| m.world_forms = screens);
 }
 
 /// The open scenario editor's view (`None`: no editor).
@@ -24,47 +24,31 @@ pub(crate) fn is_editor_published() -> bool {
     mailbox(|m| m.editor.is_some())
 }
 
-/// The id of the world form on top of the others, whatever screens lie over it. Any thread may ask.
-pub(crate) fn top_world_form() -> Option<u32> {
+/// The world form on top of the others, whatever screens lie over it. Any thread may ask.
+pub(crate) fn top_world_form() -> Option<ScreenId> {
     mailbox(|m| m.world_forms.last().copied())
 }
 
-/// Whether world form `id` is on top of the other world forms. A form that is not there equals no form at all.
-pub(crate) fn world_form_is_current(id: u32) -> bool {
+/// Whether the screen's world form is on top of the other world forms. A form that is not there equals no form at all.
+pub(crate) fn world_form_is_current(screen: ScreenId) -> bool {
     match top_world_form() {
-        Some(top) => top == id,
-        None => world_form_by_id(id).is_none(),
+        Some(top) => top == screen,
+        None => world_form(screen).is_none(),
     }
-}
-
-/// The HUD or the editor there is now, by its database id.
-pub(crate) fn world_form_by_id(id: u32) -> Option<FormKey> {
-    match id {
-        FORM_MAIN_GAME => crate::ui_runtime::ui_objects::main_game_form(),
-        FORM_SCENARIO_EDITOR => crate::ui_runtime::ui_objects::editor_form(),
-        _ => None,
-    }
-}
-
-/// Only gameplay and the separately constructed editor shell still have
-/// native forms. Unknown database IDs have no runtime owner.
-pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    matches!(id, FORM_MAIN_GAME | FORM_SCENARIO_EDITOR)
-}
-
-#[cfg(test)]
-pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
 /// Whether the screen is the game's or the editor's, which have a form.
-pub(super) fn has_world_form(screen: ScreenId) -> bool {
-    screen.toolkit_form().is_some_and(creates_toolkit_form)
+pub(crate) fn has_world_form(screen: ScreenId) -> bool {
+    matches!(screen, ScreenId::Hud | ScreenId::ScenarioEditor | ScreenId::EditorSubscreens)
 }
 
 /// That form; `None` before it is made.
 pub(crate) fn world_form(screen: ScreenId) -> Option<FormKey> {
-    screen.toolkit_form().filter(|_| has_world_form(screen)).and_then(world_form_by_id)
+    match screen {
+        ScreenId::Hud => crate::ui_runtime::ui_objects::main_game_form(),
+        ScreenId::ScenarioEditor | ScreenId::EditorSubscreens => crate::ui_runtime::ui_objects::editor_form(),
+        _ => None,
+    }
 }
 
 /// A model-backed screen can be opened before it is on the stack. Only world
@@ -103,7 +87,7 @@ pub(crate) fn current_form_is(screen: ScreenId) -> bool {
     if let Some(top) = nav_top() {
         return screen == top;
     }
-    has_world_form(screen) && screen.toolkit_form().is_some_and(world_form_is_current)
+    has_world_form(screen) && world_form_is_current(screen)
 }
 
 /// A model-backed screen goes on the screen stack, over the world's forms -> true; false for the game's and the
@@ -169,17 +153,14 @@ pub(crate) fn nav_set_edit_text(control: u32, text: &[u8]) {
     });
 }
 
-/// The model-backed top screen of all, if it is form `form`'s.
-pub(super) fn nav_top_screen(form: u32) -> Option<ScreenId> {
-    nav_top().filter(|s| s.toolkit_form() == Some(form))
-}
-
-/// A click of control `control` of form `form` when that is the model-backed top screen of all (the fixture's
+/// A click of control `control` of `screen` when that is the model-backed top screen of all (the fixture's
 /// `click`, EE-SIM's), as the toolkit's trigger fired it: the control's event on the navigation queue, which the
-/// UI thread's update runs (with no form). `None` when `form` is not that screen; `Some(false)` when the control has
+/// UI thread's update runs (with no form). `None` when it is not that screen; `Some(false)` when the control has
 /// no event.
-pub(crate) fn nav_click(form: u32, control: u32, sim_world: &mut ee_sim::World) -> Option<bool> {
-    let screen = nav_top_screen(form)?;
+pub(crate) fn nav_click(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<bool> {
+    if nav_top() != Some(screen) {
+        return None;
+    }
     let Some(event) = nav_control_event(screen, control, sim_world) else { return Some(false) };
     queue_nav_event(event);
     Some(true)
@@ -345,9 +326,11 @@ pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(MenuEvent)) {
 }
 
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
-/// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
-pub(crate) fn nav_event_control(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
-    let screen = nav_top_screen(form)?;
+/// `clickevent`, EE-SIM's search): `None` when it is not that screen or no control has it.
+pub(crate) fn nav_event_control(screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
+    if nav_top() != Some(screen) {
+        return None;
+    }
     // the control its open hung the event on, else the first whose event it is
     let hung = mailbox(|m| m.nav.model_of(screen).and_then(|model| model.control_of_trigger(event)));
     hung.or_else(|| nav::event_control(event, |control| nav_control_event(screen, control, sim_world)))
@@ -511,11 +494,6 @@ pub(super) fn toolkit_top_call(_: Slot, _sim_world: &mut ee_sim::World) {}
 /// The top screen of all when it is a model-backed one.
 pub(crate) fn nav_top() -> Option<ScreenId> {
     mailbox(|m| m.nav.top(&m.world_forms))
-}
-
-/// Its form id (the fixture's `form` line).
-pub(crate) fn nav_top_form() -> Option<u32> {
-    nav_top().and_then(ScreenId::toolkit_form)
 }
 
 /// Whether the model-backed `screen` is drawn (`IsFormVisible`: up, or under a form that does not cover

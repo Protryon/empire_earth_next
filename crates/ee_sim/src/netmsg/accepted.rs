@@ -1,9 +1,10 @@
 //! Commands with no host callbacks. The live queue and standalone playback
 //! resolve the same wire positions against the roster at the point of execution.
-use super::{t, PlayerNotice, Record, SelectionEdit};
+use super::{PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{
@@ -70,22 +71,22 @@ enum Order {
 impl AcceptedCommand {
     /// Decode the fixed fields of one accepted record. An unsupported body
     /// returns None so the caller can report the missing input at this position.
-    pub fn decode(slot: u8, kind: u8, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
+    pub fn decode(slot: u8, kind: Kind, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
         Self::from_record(slot, &Record::new(kind, fields))
     }
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>) -> Option<Self> {
         let order = match record.message_type {
-            t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => Order::ShiftMode(record.message_type == t::ENTER_SHIFT_MODE),
-            t::MAKE_WORLD_VISIBLE => Order::Visibility,
-            t::REPORT_STATISTICS => Order::Report { first: record.i32(1), second: record.i32(2) },
-            t::ADD_REMOVE_RESOURCES => Order::Stock {
+            Kind::EnterShiftMode | Kind::ExitShiftMode => Order::ShiftMode(record.message_type == Kind::EnterShiftMode),
+            Kind::MakeWorldVisible => Order::Visibility,
+            Kind::ReportStatistics => Order::Report { first: record.i32(1), second: record.i32(2) },
+            Kind::AddRemoveResources => Order::Stock {
                 index: record.i32(2) as usize,
                 amount: record.u32(1),
                 resource: ResourceType::new(record.i32(3)),
                 add: record.u8(4),
             },
-            t::ATTACK_PLAYERS => Order::Attack { slot: record.i32(1) as usize, defend: record.bool(2) },
+            Kind::AttackPlayers => Order::Attack { slot: record.i32(1) as usize, defend: record.bool(2) },
             _ => Order::Local(LocalOrder::decode(record)?),
         };
         Some(Self { slot, order })
@@ -233,18 +234,18 @@ enum LocalOrder {
 impl LocalOrder {
     fn decode(record: &Record<'_>) -> Option<Self> {
         Some(match record.message_type {
-            t::TOGGLE_COLLISION_DETECTION => {
+            Kind::ToggleCollisionDetection => {
                 Self::Collision(CollisionCommand { unit: record.i32(1), mode: record.i32(2) })
             }
-            t::EXCHANGE_RESOURCES => Self::Exchange(Exchange {
+            Kind::ExchangeResources => Self::Exchange(Exchange {
                 sell: record.u8(1),
                 resource: ResourceType::new(record.i32(2)),
                 bulk: record.bool(3),
             }),
-            t::REMOVE_IMPROVEMENT => {
+            Kind::RemoveImprovement => {
                 Self::RemoveImprovement { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) }
             }
-            t::CHANGE_FORMATION => {
+            Kind::ChangeFormation => {
                 Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
             }
             _ => Self::Selection(SelectionEdit::decode(record)?),

@@ -12,8 +12,17 @@ impl Seat {
         (index < Self::COUNT).then_some(Self(index as u8))
     }
 
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..Self::COUNT as u8).map(Self)
+    }
+
     pub fn index(self) -> u32 {
         u32::from(self.0)
+    }
+
+    /// Its place in a list of the seats.
+    pub fn place(self) -> usize {
+        usize::from(self.0)
     }
 }
 

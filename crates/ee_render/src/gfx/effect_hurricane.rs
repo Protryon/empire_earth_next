@@ -113,10 +113,11 @@ fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphic
     };
     let mut placed = Ok(());
     if spawn <= 0.0 && g.has_linked1 {
+        let &EeGfxGraphicFacts { int_param1: interval, int_param2: interval_spread, .. } = g;
         let rng = h.effect_random();
         let point = spawn_point(h, old, &rng);
         placed = h.spawn(&point);
-        let spread = (0.5 - rng.random()) * g.int_param2 as f32 + g.int_param1 as f32;
+        let spread = (0.5 - rng.random()) * interval_spread as f32 + interval as f32;
         r.own.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;

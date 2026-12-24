@@ -95,15 +95,15 @@ fn wire_ids(ids: &[i64]) -> Vec<i32> {
 /// Sends `message` as local input by a UI action, as the UI's own buttons do (on the UI thread).
 pub fn send(message: Message<'_>) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V, Ids};
-    use ee_sim::message_ids::EEMessageID as M;
+    use ee_sim::message_ids::GameMessageKind as M;
     let message = match message {
-        Message::Select(ids) => new_record(M::kMessageSelectTheseUnits as u8, &[V::ids(Ids::Units(&wire_ids(ids)))]),
-        Message::Kill => new_record(M::kMessageKillUnit as u8, &[V::integer(0)]),
+        Message::Select(ids) => new_record(M::SelectTheseUnits, &[V::ids(Ids::Units(&wire_ids(ids)))]),
+        Message::Kill => new_record(M::KillUnit, &[V::integer(0)]),
         Message::Walk(x, y) => new_record(
-            M::kMessagePathTo as u8,
+            M::PathTo,
             &[V::float(0.0), V::float(x), V::float(y), V::integer(0), V::integer(1), V::integer(0), V::integer(0)],
         ),
-        Message::Halt => new_record(M::kMessageStopActiveGroup as u8, &[]),
+        Message::Halt => new_record(M::StopActiveGroup, &[]),
     };
     crate::sim_driver::sed_run::post_call(move || {
         crate::gamecpp::net::global().local_input(message, None).ok();

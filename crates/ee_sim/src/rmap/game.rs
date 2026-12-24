@@ -11,11 +11,14 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::rmap::generator::aoi_noise;
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
 use ee_base::util::Fractal;
+use ee_data::known;
 
 /// `kRMMinimumPlayerDistance`: the least distance between two players' starts.
 const MINIMUM_PLAYER_DISTANCE: f32 = 6.0;
@@ -25,10 +28,6 @@ const RING_SCALE: f32 = 0.35355338;
 const ELEVATION_OFFSET: f32 = -10.0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): a terrain's ambient unit chance is a percentage.
 const HEIGHT_EPSILON: f32 = 0.01;
-
-const MAP_PLANETS: u32 = 4;
-const MAP_EARTH_OR_MARS: u32 = 8 | 0x10;
-const MAP_MARS: u32 = 0x10;
 
 /// A tile cell with land on it: its low 15 bits.
 const TILE_LAND_MASK: u32 = 0x7fff;
@@ -101,7 +100,7 @@ pub struct EeRmapGameWall {
 /// `EERMNamedEntry`'s numbers: the unit class a script unit name stands for, and its tile size.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameUnitName {
-    pub unit_class: i32,
+    pub unit_class: ClassId,
     pub size: u32,
 }
 
@@ -132,7 +131,7 @@ pub struct EeRmapGameState {
     /// `mGridSize` (the grids hold one more row and column).
     pub grid_size: u32,
     pub maximum_y: u32,
-    pub map_characteristics: u32,
+    pub map_characteristics: MapCharacteristics,
     pub is_space_map: u8,
     pub half_map_size: f32,
     pub water_border: i32,
@@ -350,9 +349,9 @@ impl PaintScan<'_> {
                 let cell = game.tile_value(x, y);
                 if cell >= TILE_CLIFF {
                     value = value.wrapping_add(((cell.wrapping_add(1) & 3) + 10).wrapping_mul(100));
-                } else if game.s.map_characteristics & MAP_MARS == MAP_MARS {
+                } else if game.s.map_characteristics.has_any(MapCharacteristics::MARS) {
                     value = value.wrapping_add(100);
-                } else if game.s.map_characteristics & MAP_PLANETS == MAP_PLANETS {
+                } else if game.s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
                     let band = game.s.terrain_band_offset.wrapping_add(cell) % game.s.num_terrain_bands;
                     value = value.wrapping_add(band.wrapping_mul(100));
                 }
@@ -371,13 +370,11 @@ pub trait GameHost: Tiles {
     fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, sim_world: &mut crate::World);
     /// `EETerrainTable::Get`: `None` for no entry.
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
-    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32;
-    /// `EEUnitClassCount()`.
-    fn unit_class_count(&mut self) -> u32;
+    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> ClassId;
     /// `gUnitClassTable[class]`: `None` when NULL (or past the table).
-    fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass>;
+    fn unit_class(&mut self, class: ClassId) -> Option<EeRmapGameClass>;
     /// `terrain_types[terrain_type]` of the class.
-    fn class_allows_terrain(&mut self, class: u32, terrain_type: TerrainType) -> bool;
+    fn class_allows_terrain(&mut self, class: ClassId, terrain_type: TerrainType) -> bool;
     /// `(*mGamePlayers)[player]->mMaxStartingCitizens`.
     fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32;
     /// `CreateUnitAtPoint` for `(*mGamePlayers)[owner]`; a complex unit is built and paid for. Returns the resource
@@ -385,7 +382,7 @@ pub trait GameHost: Tiles {
     fn create_unit_at_point(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: f32,
         y: f32,
         heading: f32,
@@ -395,14 +392,14 @@ pub trait GameHost: Tiles {
     fn create_unit_at_tile(
         &mut self,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: i32,
         y: i32,
         heading: f32,
         sim_world: &mut crate::World,
     );
     /// `EERandomMap::PlaceWall` for `(*mGamePlayers)[player]`.
-    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, sim_world: &mut crate::World);
+    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: u32, sim_world: &mut crate::World);
 }
 
 /// The state for one pass: the grids, the lists and the two random streams.
@@ -569,7 +566,7 @@ impl<'a> Game<'a> {
     pub fn water_points(&mut self, host: &mut impl TileGrid, sim_world: &crate::World) {
         let size = self.s.grid_size;
         if self.is_space_map() {
-            if self.s.map_characteristics & MAP_EARTH_OR_MARS != 0 {
+            if self.s.map_characteristics.has_any(MapCharacteristics::EARTH_OR_MARS) {
                 let radius = (self.s.half_map_size - self.s.water_border as f32) * 0.75;
                 for x in 0..size {
                     for y in 0..size {
@@ -844,7 +841,7 @@ impl<'a> Game<'a> {
             return;
         }
         let index = self.random_integers.generate_int(0, info.unit_count.wrapping_sub(1) as i32);
-        let class = host.terrain_unit_class(texture, index as u32) as u32;
+        let class = host.terrain_unit_class(texture, index as u32);
         if host.unit_class(class).is_some() {
             host.create_unit_at_tile(0, class, x as i32, y as i32, 0.0, sim_world);
             self.claimed_tiles.set(x, y, 1);
@@ -1008,7 +1005,7 @@ impl<'a> Game<'a> {
         &self,
         host: &mut impl GameHost,
         owner: u32,
-        class: u32,
+        class: ClassId,
         x: f32,
         y: f32,
         angle: f32,
@@ -1025,7 +1022,6 @@ impl<'a> Game<'a> {
     /// `EERandomMap::PlaceFeatures`: each player's start units (citizens up to the player's limit, ring units on
     /// random free tiles) and walls, then the herds, owned by nature.
     pub fn place_features(&mut self, host: &mut impl GameHost, sim_world: &mut crate::World) {
-        let class_count = host.unit_class_count();
         for p in self.players {
             if p.is_neutral != 0 {
                 continue;
@@ -1036,11 +1032,10 @@ impl<'a> Game<'a> {
             let mut citizens = 0u32;
             for f in self.features {
                 let Some(entry) = self.unit_name(f.unit_type) else { continue };
-                if f.is_herd != 0 || entry.unit_class as u32 >= class_count {
+                if f.is_herd != 0 {
                     continue;
                 }
-                let class_index = entry.unit_class as u32;
-                let mut class = host.unit_class(class_index);
+                let mut class = host.unit_class(entry.unit_class);
                 if class.is_some_and(|c| c.is_land_citizen != 0) {
                     citizens += 1;
                     if citizens > citizen_limit {
@@ -1067,7 +1062,7 @@ impl<'a> Game<'a> {
                             let ty = floor(y);
                             let size = class.tile_size as u32;
                             if let Some(tile) = host.interior_tile(tx, ty, sim_world) {
-                                if host.class_allows_terrain(class_index, tile.terrain_type)
+                                if host.class_allows_terrain(entry.unit_class, tile.terrain_type)
                                     && self.is_area_free(tx as u32, ty as u32, size)
                                     && !self.is_near_edge(tx as u32, ty as u32, 1)
                                 {
@@ -1092,96 +1087,85 @@ impl<'a> Game<'a> {
                     continue;
                 }
                 let owner = if f.is_world_unit != 0 { 0 } else { player };
-                self.create_feature_unit(host, owner, class_index, x, y, f.angle, sim_world);
+                self.create_feature_unit(host, owner, entry.unit_class, x, y, f.angle, sim_world);
             }
             // the borrowed script's start walls are placed on a normal "Age of AI" map; on a space map they can
             // be space walls (buildings), so they are skipped there
             if !self.aoi || !self.is_space_map() {
                 for w in self.walls {
                     let Some(entry) = self.unit_name(w.unit_type) else { continue };
-                    if entry.unit_class as u32 >= class_count {
-                        continue;
-                    }
-                    let class_index = entry.unit_class as u32;
-                    if !host.unit_class(class_index).is_some_and(|c| c.is_wall != 0) {
+                    if !host.unit_class(entry.unit_class).is_some_and(|c| c.is_wall != 0) {
                         continue;
                     }
                     let (fx, fy) = (floor(px), floor(py));
                     let start =
                         Point::new(fx.wrapping_add(w.start_x) as f32 + 0.5, fy.wrapping_add(w.start_y) as f32 + 0.5);
                     let end = Point::new(fx.wrapping_add(w.end_x) as f32 + 0.5, fy.wrapping_add(w.end_y) as f32 + 0.5);
-                    host.place_wall(class_index, start, end, player, sim_world);
+                    host.place_wall(entry.unit_class, start, end, player, sim_world);
                 }
             }
         }
         for f in self.features {
             let Some(entry) = self.unit_name(f.unit_type) else { continue };
-            if f.is_herd != 1 || entry.unit_class as u32 >= class_count {
-                continue;
-            }
-            let class_index = entry.unit_class as u32;
-            if host.unit_class(class_index).is_none() {
+            if f.is_herd != 1 || host.unit_class(entry.unit_class).is_none() {
                 continue;
             }
             let (tx, ty) = (floor(f.position.x), floor(f.position.y));
             if host.interior_tile(tx, ty, sim_world).is_none() {
                 continue;
             }
-            self.create_feature_unit(host, 0, class_index, f.position.x, f.position.y, f.angle, sim_world);
+            self.create_feature_unit(host, 0, entry.unit_class, f.position.x, f.position.y, f.angle, sim_world);
         }
     }
 
     /// `EERandomMap::Fn288426`: the generator's resource objects (stone, gold, trees, food, animals, fish, iron) as
     /// nature's units, with their resource terrain painted under them.
     pub fn place_objects(&mut self, host: &mut impl GameHost, sim_world: &mut crate::World) {
-        let class_count = host.unit_class_count();
         for o in self.objects {
             let mut random_heading = false;
-            let class: u32;
+            let class;
             let kind_texture = || self.s.resource_terrain_texture[o.kind as usize];
             let texture = match o.kind {
-                0 => {
-                    class = 0x26;
+                MapObject::Stone => {
+                    class = known::unit::RES_STONE_MINE;
                     kind_texture()
                 }
-                1 => {
-                    class = 0x32;
+                MapObject::Gold => {
+                    class = known::unit::RES_GOLD_MINE;
                     kind_texture()
                 }
-                2 => {
+                MapObject::Tree => {
                     let forest = self.forests[o.object_type as usize];
                     let types =
                         &self.forest_tree_types[forest.tree_types_start as usize..][..forest.tree_types_len as usize];
                     let index = self.random_integers.generate_int(0, (types.len() as u32).wrapping_sub(1) as i32);
-                    class = self.unit_names[types[index as usize] as usize].unit_class as u32;
+                    class = self.unit_names[types[index as usize] as usize].unit_class;
                     forest.terrain_texture
                 }
-                3 => {
-                    class = 0x37;
+                MapObject::Berry => {
+                    class = known::unit::RES_FORAGE_BUSH;
                     kind_texture()
                 }
-                4 => {
-                    if !self.available_animals.is_empty() {
-                        let last = (self.available_animals.len() as u32).wrapping_sub(1) as i32;
-                        let index = self.random_integers.generate_int(0, last);
-                        class = self.unit_names[self.available_animals[index as usize] as usize].unit_class as u32;
-                        random_heading = true;
-                    } else {
-                        class = 0;
+                MapObject::Animal => {
+                    if self.available_animals.is_empty() {
+                        continue;
                     }
+                    let last = (self.available_animals.len() as u32).wrapping_sub(1) as i32;
+                    let index = self.random_integers.generate_int(0, last);
+                    class = self.unit_names[self.available_animals[index as usize] as usize].unit_class;
+                    random_heading = true;
                     -1
                 }
-                5 => {
-                    class = 0x13b;
+                MapObject::Fish => {
+                    class = known::unit::RES_FISH;
                     -1
                 }
-                6 => {
-                    class = 0xe0;
+                MapObject::Iron => {
+                    class = known::unit::RES_IRON;
                     kind_texture()
                 }
-                _ => continue,
             };
-            if class == 0 || class >= class_count {
+            if class == ClassId::default() {
                 continue;
             }
             let x = floor(o.location.x) as u32;

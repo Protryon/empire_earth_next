@@ -2,7 +2,7 @@
 //! in the frame.
 
 use super::*;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
@@ -61,16 +61,8 @@ fn view() -> DrawView {
 fn triangle(g: &mut System) -> EeGfxModel {
     let built = g.renderer().built_models_mut();
     let id = built.create(ModelCounts { polygons: 1, vertices: 3 }, "triangle", false);
-    let point = |x, z| EeGfxMeshVertex {
-        set: EE_GFX_MESH_POINT,
-        point: Ge3DPoint { x, y: 5.0, z },
-        ..EeGfxMeshVertex::default()
-    };
-    built.store_mesh(
-        id,
-        &[point(0.0, 0.0), point(1.0, 0.0), point(0.0, 1.0)],
-        &[EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }],
-    );
+    let point = |x, z| MeshVertex { point: Some(Ge3DPoint { x, y: 5.0, z }), ..MeshVertex::default() };
+    built.store_mesh(id, &[point(0.0, 0.0), point(1.0, 0.0), point(0.0, 1.0)], &[Some([0, 1, 2])]);
     built.material_ranges(id, 1, 3);
     built.compute_bounds(id);
     EeGfxModel::Built(id)

@@ -23,7 +23,7 @@ use crate::gfx::effect_draw::Look;
 use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::gfx::raster::{
     EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont, EE_GFX_SPRITE_BLENDED,
     EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
@@ -395,7 +395,7 @@ impl DrawList<'_> {
         self.build(BuildOp::Dereference(model));
     }
     /// A built model's mesh stored (`EEEffectMesh::Store`), at once: its bounds and readers follow.
-    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
         self.tables(|t| t.store_mesh(model, vertices, triangles));
         self.build(BuildOp::Store { model, vertices: vertices.len(), triangles: triangles.len() });
     }
@@ -510,8 +510,8 @@ impl DrawList<'_> {
         }
     }
 
-    /// `f` on the render objects' media (the tables' own: the renderer's live, the log's in the tests).
-    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::RoMedia) -> R) -> R {
+    /// `f` on the scene's media (the tables' own: the renderer's live, the log's in the tests).
+    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::SceneMedia) -> R) -> R {
         self.tables(|t| f(t.media))
     }
 

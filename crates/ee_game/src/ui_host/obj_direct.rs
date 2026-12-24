@@ -13,9 +13,14 @@ use ee_render::renderer::textures::TextureStage;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
-/// The stored client size, or zero while the game window is absent.
+/// The published client size, or zero while the game window or the interface is absent.
 pub(crate) fn window_size(height: bool) -> u32 {
-    crate::gamecpp::game_window_size(height)
+    let (width, tall) = crate::ui_runtime::ui_objects::window().and_then(|w| w.client_size()).unwrap_or_default();
+    if height {
+        tall
+    } else {
+        width
+    }
 }
 
 pub(crate) fn gb_window_width() -> f32 {
@@ -39,14 +44,13 @@ pub(crate) fn game_window_width() -> u32 {
 pub(crate) fn game_window_height() -> u32 {
     window_size(true) as u32
 }
-/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window. It is read
-/// without the window's lock.
+/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window.
 pub(crate) fn game_window() -> Option<GameWindow> {
-    crate::gamecpp::game_window().and_then(|_| GameWindow::current())
+    crate::ui_runtime::ui_objects::window()?.platform_window()
 }
 /// `gGameWindow != NULL`.
-pub(crate) fn ui_has_window() -> bool {
-    crate::gamecpp::game_window().is_some()
+pub(crate) fn ui_has_window(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.window.platform_window().is_some()
 }
 
 // ---- the main game form's (`R(rec)->mForm`)

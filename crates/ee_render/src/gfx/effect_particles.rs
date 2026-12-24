@@ -126,7 +126,8 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
         }
         // 0x4f4f56: the turn and brightness, the radius, the media
         EffectOp::SetUp => {
-            let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
+            let s =
+                EeGfxParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
             {
                 particle_set_up(&h.effect_random(), r, &s);
                 r.base.bounding_radius = g.size;
@@ -165,18 +166,19 @@ pub(crate) fn draw_particle(
     pictures: &dyn EffectPictures,
     x: &mut DrawList,
 ) {
+    let &EeGfxGraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
     let p = r.own.display();
     let model = pictures.model();
-    let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
+    let color = EeGfxColor { red, green, blue };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-    if !g.flag1 {
+    if !glows {
         x.look(Look::BLENDED, g);
-        x.model_opacity(model, (1.0 - p.draw_age) * g.param1);
+        x.model_opacity(model, (1.0 - p.draw_age) * opacity);
         x.light(p.brightness);
     } else {
         let light = x.fog_factor(&p.draw_position);
         x.look(Look::ADDED, g);
-        x.model_opacity(model, g.param1);
+        x.model_opacity(model, opacity);
         x.light((1.0 - p.draw_age) * p.brightness * light);
     }
     x.model_color(model, color);
@@ -244,12 +246,12 @@ fn emitter_step<H: ParticleEmitterHost>(
         let wind = h.particle_tick(*out).wind;
         let m = EeGfxEmitterMove {
             wind,
-            param4: g.param4,
-            param8: g.param8,
-            param9: g.param9,
-            param10: g.param10,
-            param11: g.param11,
-            flag2: g.flag2,
+            rise: g.param4,
+            gravity: g.param8,
+            wind_share: g.param9,
+            restitution: g.param10,
+            drag: g.param11,
+            bounces: g.flag2,
         };
         let table = ground(h);
         emitter_move(r, seconds, &m, &mut Ground(&table), out)
@@ -291,14 +293,14 @@ fn emitter_step<H: ParticleEmitterHost>(
             count: g.int_param3 as u32,
             position_spread: g.emit_spread,
             flat: g.emit_flat,
-            param1: g.param1,
-            param2: g.param2,
-            param3: g.param3,
-            param4: g.param4,
-            param5: g.param5,
-            param6: g.param6,
-            int_param1: g.int_param1,
-            int_param2: g.int_param2,
+            pitch: g.param1,
+            pitch_spread: g.param2,
+            yaw: g.param3,
+            yaw_spread: g.param4,
+            speed: g.param5,
+            speed_spread: g.param6,
+            interval: g.int_param1,
+            interval_spread: g.int_param2,
         };
         res = on_burst(r, delta, location, &transformation, &b, res, h);
     }
@@ -472,7 +474,7 @@ pub fn emitter_move<G: ParticleGround>(
         let height = ground.mesh_z(out.x, out.y);
         if out.z <= height {
             let normal = ground.mesh_normal(out.x, out.y);
-            particle::bounce(out, v, height, normal, m.param10);
+            particle::bounce(out, v, height, normal, m.restitution);
         }
     }
     Ok(())

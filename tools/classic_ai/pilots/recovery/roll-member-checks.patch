@@ -1,0 +1,45 @@
+--- a/tools/classic_ai/siege_tests.lua
++++ b/tools/classic_ai/siege_tests.lua
+@@ -239,4 +239,42 @@ next_step(9000)
+ S.escort(g, army, mem, {}, view)
+ assert(not next(orders))
+
++-- Closing on a target is only for units without an attack or a
++-- separate order. Both a fresh attack and a continuing one survive.
++for _, continuing in ipairs({true, false}) do
++    reset()
++    local foe = enemy(21, 12, "soldier", "cav03_horseman", 100)
++    g.can_hurt = true
++    army[3].type = "inf02_sampson"
++    G.committed[4] = true
++    if continuing then
++        g.aims[2], army[2].action = foe.id, "attack"
++    end
++    G.step(view, mem, nil, true, S)
++    assert(not orders[4] and orders[3].command == "move" and not orders[3].forced)
++    assert(orders[3].target == foe.x and orders[3].y == foe.y)
++    if continuing then
++        assert(not orders[2] and g.aims[2] == foe.id)
++    else
++        assert(orders[2].command == "attack" and orders[2].target == foe.id)
++    end
++    assert(orders[1].command == "attack" and orders[5].command == "attack")
++end
++
++-- A commitment by itself does not call for a new movement waypoint.
++reset()
++enemy(21, 12, "soldier", "cav03_horseman", 100)
++G.committed[2] = true
++G.step(view, mem, nil, true, S)
++assert(g.way_t == 0 and not orders[2] and orders[3].command == "attack")
++
++-- Only idle melee escorts should dodge a warship. The ranged
++-- unit keeps firing and outside orders keep control of their unit.
++reset()
++local ship = enemy(21, 12, "ship", "warship", 400)
++G.committed[2] = true
++G.step(view, mem, nil, true, S)
++assert(orders[1].target == ship.id and orders[1].command == "attack")
++assert(not orders[2] and orders[3].command == "move" and orders[3].forced)
++
+ print("Classic siege checks passed")

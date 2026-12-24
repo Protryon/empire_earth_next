@@ -20,6 +20,7 @@
 //! original's rule applied to the objects: of the box's ids, the local player's own units that are their own complex
 //! unit, built, not a path point and valid, in mode 1 with the group before the box (those still valid).
 
+use crate::iced_ui::ScreenId;
 use ee_data::known;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -216,21 +217,21 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
     out
 }
 
-pub(super) fn supports(screen: u32) -> bool {
-    matches!(screen, crate::iced_ui::FORM_MAIN_GAME | crate::iced_ui::FORM_SCENARIO_EDITOR)
+pub(super) fn supports(screen: ScreenId) -> bool {
+    matches!(screen, ScreenId::Hud | ScreenId::ScenarioEditor)
 }
 
 /// The box of the screen, as its thread last showed it.
-fn selection(screen: u32) -> Option<crate::editor::editor_object::selection::Selection> {
+fn selection(screen: ScreenId) -> Option<crate::editor::editor_object::selection::Selection> {
     match screen {
-        crate::iced_ui::FORM_MAIN_GAME => Some(crate::iced_ui::hud_model::world_selection()),
+        ScreenId::Hud => Some(crate::iced_ui::hud_model::world_selection()),
         #[cfg(not(test))]
-        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::iced_ui::editor_view().map(|view| view.selection),
+        ScreenId::ScenarioEditor => crate::iced_ui::editor_view().map(|view| view.selection),
         _ => None,
     }
 }
 
-fn drag_state(screen: u32) -> (bool, bool, Ge2DPoint) {
+fn drag_state(screen: ScreenId) -> (bool, bool, Ge2DPoint) {
     let state = selection(screen).unwrap_or_default();
     (state.active(), state.outline().is_some(), state.end)
 }
@@ -263,7 +264,7 @@ fn drag(
     x1: f32,
     y1: f32,
     dead: i64,
-    screen: u32,
+    screen: ScreenId,
     worker: &crate::sim_world::WorldCell,
 ) {
     const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
@@ -332,7 +333,7 @@ fn drag(
 pub fn start(
     seq: u64,
     line: &[u8],
-    screen: u32,
+    screen: ScreenId,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {
@@ -367,7 +368,7 @@ pub fn start(
     "box-started"
 }
 
-fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: &crate::sim_world::WorldCell) {
+fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, worker: &crate::sim_world::WorldCell) {
     let mut waits = String::new();
     let mut reached = wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits);
     if reached {
@@ -425,7 +426,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
 pub fn start_hold(
     seq: u64,
     line: &[u8],
-    screen: u32,
+    screen: ScreenId,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {

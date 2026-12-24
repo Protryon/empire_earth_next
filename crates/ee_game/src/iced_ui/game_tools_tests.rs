@@ -1,6 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Game Tools menu (form 9, `game_tools_menu`).
 
 use super::*;
+use crate::iced_ui::ScreenId;
 use crate::menu::menus::fake::Rec;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -164,6 +165,5 @@ fn the_menus_open_and_return_push_and_pop_the_screen_not_a_form() {
     assert_eq!(rec.calls.last().map(String::as_str), Some("push 9"), "{:?}", rec.calls);
     crate::menu::menus::execute(&mut rec, &menus, MenuCommand::LeaveTools, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("pop"));
-    assert_eq!(crate::iced_ui::nav::model_backed(9), Some(crate::iced_ui::ScreenId::GameTools));
-    assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_GAME_TOOLS));
+    assert!(ScreenId::GameTools.is_model_backed() && !crate::iced_ui::has_world_form(ScreenId::GameTools));
 }

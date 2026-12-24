@@ -93,6 +93,10 @@ to price that trade confidently.
 
 ## Full games
 
+The [two-seat Orders comparison](CLASSIC_GROUP_ORDERS.md) follows
+the same soldiers and extends all unfinished games on 16 additional
+maps. It also shows how the early and late exchanges differ.
+
 Starting from Prehistoric gives earlier orders time to change
 everything that follows. Use the [four selected games](results/classic_escort_full_games.csv)
 with heavy siege contact for diagnosis. Include both seats across
