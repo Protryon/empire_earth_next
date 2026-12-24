@@ -13,6 +13,17 @@ def loss(t, building, cls, owner, built=1):
 
 
 class Structures(unittest.TestCase):
+    def test_reconcile_both_players(self):
+        lines = [loss(8, "b_settlement", 43, 1, 0), loss(10, "b_farm", 43, 1),
+                 loss(11, "b_barracks", 34, 2).replace("p2 ", "p1 "),
+                 "EE-GAME 12 p1 sample epoch=2", "EE-GAME 12 p2 sample epoch=2"]
+        row = dict(seed=1, policy="ore", seat="1", sample_ms="12", lost_buildings="1", enemy_lost_buildings="2")
+        r = structures.breakdown(iter(lines), row, completed=True, both=True)
+        self.assertEqual((r["completed_production"], r["enemy_hit_town"], r["enemy_completed_farm"]), (1, 1, 1))
+        self.assertNotIn("enemy_hit_town", structures.breakdown(lines, row))
+        with self.assertRaises(ValueError):
+            structures.breakdown(lines, row | {"enemy_lost_buildings": "1"}, both=True)
+
     def test_foundations_and_unknown_attackers(self):
         lines = [loss(8, "b_settlement", 43, 1, 0), loss(10, "b_gate_copper", 473, -1),
                  loss(11, "b_barracks", 34, 1), loss(12, "b_gate_copper", 473, 1),

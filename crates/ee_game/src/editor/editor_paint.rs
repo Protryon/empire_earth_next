@@ -3,8 +3,8 @@
 use crate::editor::editor_elevation::ElevationTool;
 #[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
-use crate::ui_host::game_cpp::{Cpp, EditorKey, EeScreensShimLongOut as OutL};
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
+use crate::ui_host::game_cpp::{Cpp, EditorKey};
+use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
 pub(crate) fn bounds() -> [f32; 4] {
@@ -31,6 +31,20 @@ fn floor_char(v: f32) -> i8 {
 
 type Tile = [i32; 2];
 
+/// The point of the map under a point of the screen, the origin without one, and the height of its tile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PointPick {
+    pub(crate) point: [f32; 2],
+    pub(crate) height: Option<f32>,
+}
+
+/// The tile under a point of the screen, when one is hit, and the height of the tile that was found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TilePick {
+    pub(crate) tile: Option<[i32; 2]>,
+    pub(crate) height: Option<f32>,
+}
+
 fn square([x, y]: Tile, r: i32) -> [i32; 4] {
     [x.wrapping_sub(r), y.wrapping_add(r), x.wrapping_add(r), y.wrapping_sub(r)]
 }
@@ -41,20 +55,15 @@ fn tile_height(c: &mut impl Cpp, [x, y]: Tile, sim_world: &ee_sim::World) -> Opt
 }
 
 fn sample(c: &mut impl Cpp, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> (Option<Tile>, f32) {
-    c.shim_tile_clear();
-    c.shim_point_clear();
-    let (mut tx, mut ty) = (0, 0);
-    let found = c.pick_tile_xy(x, y, OutL::of(&mut tx), OutL::of(&mut ty), sim_world);
-    (found.then_some([tx, ty]), if c.shim_tile_exists() { c.shim_tile_height() } else { 0. })
+    let pick = c.pick_tile_xy(x, y, sim_world);
+    (pick.tile, pick.height.unwrap_or(0.))
 }
 
 fn pick(c: &mut impl Cpp, [x, y]: [f32; 2], centered: bool, sim_world: &ee_sim::World) -> (Tile, bool, [f32; 2]) {
-    c.shim_tile_clear();
-    c.shim_point_clear();
-    c.pick_unit_or_tile(x, y, sim_world);
-    let p = [c.shim_point_x(), c.shim_point_y()];
+    let pick = c.pick_unit_or_tile(x, y, sim_world);
+    let p = pick.point;
     let tile = p.map(|v| cvtt(if centered { v - 0.5 } else { v }));
-    let found = if centered { tile_height(c, tile, sim_world).is_some() } else { c.shim_tile_exists() };
+    let found = if centered { tile_height(c, tile, sim_world).is_some() } else { pick.height.is_some() };
     (tile, found, p)
 }
 
@@ -95,13 +104,8 @@ struct Grab {
 
 impl Grab {
     fn begin(c: &mut impl Cpp, [x, y]: [f32; 2], radius: i32, sim_world: &ee_sim::World) -> Option<Self> {
-        c.shim_tile_clear();
-        c.shim_point_clear();
-        c.pick_map_location(x, y, sim_world);
-        if !c.shim_tile_exists() {
-            return None;
-        }
-        let (x, y, z) = (c.shim_point_x(), c.shim_point_y(), c.shim_tile_height());
+        let pick = c.pick_map_location(x, y, sim_world);
+        let ([x, y], z) = (pick.point, pick.height?);
         Some(Self {
             plane: Ge3DPlane { point: Ge3DPoint::new(x, y, z), normal: GeVector::new(1., -1., 0.) },
             tile: [cvtt(x), cvtt(y)],
@@ -116,11 +120,7 @@ impl Grab {
         tool: ElevationTool,
         sim_world: &ee_sim::World,
     ) -> Option<(i8, [i32; 4])> {
-        c.sh_screen_line(x, y);
-        let line = Ge3DLine {
-            start: Ge3DPoint::new(c.sh_line_start_x(), c.sh_line_start_y(), c.sh_line_start_z()),
-            direction: GeVector::new(c.sh_line_direction_x(), c.sh_line_direction_y(), c.sh_line_direction_z()),
-        };
+        let line = c.sh_screen_line(x, y);
         let point = line.point_at(line.intersects_plane(&self.plane).unwrap_or(0.));
         let z = f32::from(self.level) * LEVEL_HEIGHT + point.z - self.plane.point.z;
         let (scale, factor) = match tool {
@@ -160,20 +160,18 @@ fn level(
 #[cfg(not(test))]
 pub(crate) mod live {
     use super::*;
+    use crate::editor::editor_actions::PaintRef;
     use crate::editor::{
         editor_actions::SePaintKind,
         editor_form_ffi as editor,
         editor_terrain::{PaintAction, TerrainTab},
     };
-    use crate::ui_host::ui14a_direct::PaintActionOwner;
-    use crate::ui_host::{game_cpp::Ffi, obj_direct, ui14a_direct::editor_paint};
+    use crate::gamecpp::game_actions_cpp_host::GameAction;
+    use crate::ui_host::{game_cpp::Ffi, obj_direct};
     use std::cell::RefCell;
 
-    fn area(action: &PaintActionOwner, [l, t, r, b]: [i32; 4], sim_world: &mut ee_sim::World) -> bool {
-        action.paint.queue_area([l, t, r, b], sim_world)
-    }
-    fn post(action: &PaintActionOwner, _sim_world: &mut ee_sim::World) {
-        crate::commands::runtime::post(action.owner.handle())
+    fn post(paint: &PaintRef) {
+        crate::commands::runtime::post(GameAction::paint(paint));
     }
     fn bound(active: bool) {
         let (l, t, r, b) = if active {
@@ -182,13 +180,13 @@ pub(crate) mod live {
             (0., 0., obj_direct::gb_window_width(), obj_direct::gb_window_height())
         };
         Ffi.mouse_set_bounds(l, t, r, b);
-        if let Some(scroll) = editor::shown_edge_scroll() {
-            crate::ui_host::ui15a_direct::ga_set_edges(&scroll, l, t, r - 1., b - 1.);
-        }
+        editor::with_shown_edge_scroll(|scroll| {
+            crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
+        });
     }
 
     enum Drag {
-        Left(Stroke, PaintActionOwner),
+        Left(Stroke, PaintRef),
         Right(Grab),
     }
     #[derive(Default)]
@@ -241,11 +239,11 @@ pub(crate) mod live {
                 let (last, found, _) = pick(&mut Ffi, at, centered, sim_world);
                 let stroke = Stroke { last, centered, radius: state.brush.size as i32 };
                 bound(true);
-                let action = editor_paint(kind);
-                if found && area(&action, square(last, stroke.radius), sim_world) {
-                    post(&action, sim_world);
+                let paint = PaintRef::new(kind);
+                if found && paint.queue_area(square(last, stroke.radius), sim_world) {
+                    post(&paint);
                 }
-                self.0.replace(Some(Drag::Left(stroke, action)));
+                self.0.replace(Some(Drag::Left(stroke, paint)));
             } else if terrain.is_none() && Ffi.mouse_right_just_pressed() && !Ffi.mouse_left_down() {
                 self.grab(at, sim_world);
             }
@@ -267,7 +265,7 @@ pub(crate) mod live {
                 return;
             }
             match &mut drag {
-                Drag::Left(stroke, action) => {
+                Drag::Left(stroke, paint) => {
                     if !Ffi.mouse_left_down() || Ffi.mouse_left_just_unpressed() {
                         bound(false);
                         if state.current_tab == EditorPage::Elevation && Ffi.mouse_right_down() {
@@ -276,8 +274,8 @@ pub(crate) mod live {
                         return;
                     }
                     let (tile, found, p) = pick(&mut Ffi, at, stroke.centered, sim_world);
-                    if stroke.extend(tile, found, |rect| area(action, rect, sim_world)) {
-                        post(action, sim_world);
+                    if stroke.extend(tile, found, |rect| paint.queue_area(rect, sim_world)) {
+                        post(paint);
                     }
                     editor::update_brush(|brush| brush.highlight(p[0], p[1], stroke.centered));
                 }
@@ -287,9 +285,9 @@ pub(crate) mod live {
                         return;
                     }
                     if let Some((level, rect)) = grab.drag(&mut Ffi, at, state.elevation.tool, sim_world) {
-                        let action = editor_paint(SePaintKind::Elevation { level });
-                        if area(&action, rect, sim_world) {
-                            post(&action, sim_world);
+                        let paint = PaintRef::new(SePaintKind::Elevation { level });
+                        if paint.queue_area(rect, sim_world) {
+                            post(&paint);
                         }
                     }
                 }

@@ -197,9 +197,6 @@ impl<R: RecordHost> MessageHost for R {
     fn show_epoch_name(&mut self, _: &mut World) {
         self.ask(Op::ShowEpochName, &[]);
     }
-    fn update_background_media(&mut self, _: &mut World) {
-        self.ask(Op::BackgroundMedia, &[]);
-    }
     fn refresh_group(&mut self) {
         self.ask(Op::RefreshGroup, &[]);
     }
@@ -413,18 +410,18 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 }
 
 /// The recorded message as the signal it is now. None: nothing posts it (the updating flag, the message of the day,
-/// the server picker, the movies, the lobby's transfer progress), or the loop takes it.
+/// the server picker, the movies, the lobby's transfer progress, the epoch's
+/// background), or the loop takes it.
 fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSignal> {
     let form = FormKey::from_word(p1 as usize);
     let key = p1 as usize;
     Some(match message {
         0x12 | 0x401 => UiSignal::Quit,
-        0x403 => UiSignal::BackgroundMedia,
         0x404 => UiSignal::ShowEpochName,
         0x407 => UiSignal::StartLoading,
         0x40a => UiSignal::LoadPercent(p1 as u32),
         0x40b => UiSignal::LoadingText(p1 as i32),
-        0x40c => UiSignal::QuickLoad(Default::default()),
+        0x40c => UiSignal::QuickLoad,
         0x40d => UiSignal::OpenForm(form),
         0x40e => UiSignal::Event(UiEvent::new(Nothing)),
         0x40f => UiSignal::SaveAndTest,
@@ -530,7 +527,9 @@ fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
 /// left the game (2026-11-17), and the lobby's transfer progress (0x439) with the engine's file transfer: nothing posts
-/// them. The window events, the `E` lines, are `window_events/tests.rs`'.
+/// them. The 60 recorded messages for the epoch's background (0x403) are passed over: the HUD draws its own, and nothing
+/// posts the message, which was never saved or sent. The window
+/// events, the `E` lines, are `window_events/tests.rs`'.
 #[test]
 fn golden_ui_thread() {
     let sim_world = &mut ee_sim::World::new();
@@ -577,9 +576,9 @@ fn golden_ui_thread() {
     }
     assert!(messages >= 1700, "{messages}");
     for m in [
-        0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
-        0x418, 0x419, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435, 0x436,
-        0x437, 0x438, 0x442, 0x443,
+        0x12, 0x401, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417, 0x418,
+        0x419, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435, 0x436, 0x437,
+        0x438, 0x442, 0x443,
     ] {
         assert!(handled.contains(&m), "message {m:#x} never in the golden");
     }

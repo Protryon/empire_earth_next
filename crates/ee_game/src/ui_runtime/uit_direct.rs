@@ -16,7 +16,7 @@ pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
     })
 }
 
-use crate::hud::main_form_fields::{action, with_fields};
+use crate::hud::main_form_fields::{edit_action, with_fields};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
@@ -409,7 +409,6 @@ world_query! {
     pub(crate) fn loading_saved_game() -> bool = false, |w| w.loading_saved_game();
     pub(crate) fn game_screen_active() -> bool = false, |w| w.game_screen_active();
     pub(crate) fn mf_user_paused() -> bool = false, |w| w.user_paused();
-    pub(crate) fn mf_using_carbon() -> bool = false, |w| w.using_carbon();
     /// `(int32_t)gWorld.mNumberOfWondersToWin` (the statistics panel).
     pub(crate) fn group_wonders_to_win() -> i32 = 0, |w| w.wonders_to_win() as i32;
 }
@@ -467,12 +466,6 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.mCalamity.is_some()
 }
-pub(crate) fn mf_has_media_old(rec: &FormCallHead) -> bool {
-    rec.o.mOldMedia.is_some()
-}
-pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
-    rec.o.mMedia.is_some()
-}
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
@@ -489,15 +482,13 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    if let Some(build) = action(call_form(rec), |o| &o.mBuild) {
-        build.fields().mIsQueued = queued as u8;
-    }
+    edit_action(call_form(rec), |o| &mut o.mBuild, |build| build.mIsQueued = queued as u8);
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let Some(first) = rec.o.mFirst else { return false };
-    let Some(calamity) = action(call_form(rec), |o| &o.mCalamity) else { return false };
-    let caster = calamity.fields().mCasterID;
+    let caster = edit_action(call_form(rec), |o| &mut o.mCalamity, |calamity| calamity.mCasterID);
+    let Some(caster) = caster else { return false };
     read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32), sim_world).unwrap_or(false)
 }
 
@@ -626,10 +617,10 @@ pub(crate) fn mf_wall_start_y(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.y)
 }
 pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
-    form_wall(call_form(rec)).set(|w| w.technology = technology)
+    form_wall(call_form(rec)).set(|w| w.technology = Some(technology))
 }
 pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
-    form_gate(call_form(rec)).set(|g| g.technology = technology)
+    form_gate(call_form(rec)).set(|g| g.technology = Some(technology))
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -731,12 +722,12 @@ mod record_tests {
         );
         let key = Some(form);
         call.o.mForm = key;
-        let build = || with_objects(key, |r| r.mBuild.handle()).unwrap_or_default();
-        assert_eq!(build(), 0);
+        let build = || with_objects(key, |r| r.mBuild.is_some()).unwrap_or_default();
+        assert!(!build());
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, true);
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
-        assert_eq!(build(), 0);
+        assert!(!build());
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);
         assert_eq!(mf_current_group(&call), crate::hud::main_form::MainPanel::Unit);

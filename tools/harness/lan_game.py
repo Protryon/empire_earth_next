@@ -18,6 +18,9 @@ The joiner has another file of that name, which the game must keep under a new o
 With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
 host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
 which the game must be joined and stay in step.
+With --leave-launch back|dissolve|close: the joiner stops answering before the launch, so the host waits for it, and
+the host leaves: its game by Dissolve Game, then also the lobby by Back, or the program by its window's close. The launch
+must be given up and must not go on past its 90 s; after Back the lobby is opened again and a random map is played.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -40,6 +43,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import socket
 import sys
 import time
@@ -919,6 +923,113 @@ def wait_launched(ends, launches):
         g.note(f'GAME launch; forms {st["stack"]}')
 
 
+LAUNCH_WAIT = 90        # lobby_launch::CONNECT_WAIT: how long a host waits for its players
+GIVEN_UP = 'the launch is given up'
+
+
+def launch_goes_on(g):
+    """What a launch that was left must never say."""
+    log = g.game_output()
+    return [v for v in log.splitlines() if 'everyone is connected' in v or 'the launch failed' in v]
+
+
+def wait_log(g, text, what, timeout=30, alive=True):
+    end = time.monotonic() + timeout
+    while text not in g.game_output():
+        if alive:
+            g.check_alive()
+        if time.monotonic() > end:
+            raise RuntimeError(f'[{g.label}] timeout waiting for {what}: no {text!r} in the log')
+        time.sleep(0.25)
+    g.note(f'LOG {what}')
+
+
+def close_window(g):
+    """The window manager's request to close the game's window, as its close button makes it (X11)."""
+    import ctypes as ct
+    x = ct.CDLL('libX11.so.6')
+    ptr, win = ct.c_void_p, ct.c_ulong
+    x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = ptr, [ct.c_char_p]
+    x.XInternAtom.restype, x.XInternAtom.argtypes = win, [ptr, ct.c_char_p, ct.c_int]
+    x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
+    x.XSendEvent.argtypes = [ptr, win, ct.c_int, ct.c_long, ptr]
+    x.XSync.argtypes, x.XCloseDisplay.argtypes = [ptr, ct.c_int], [ptr]
+
+    class ClientMessage(ct.Structure):
+        _fields_ = [('type', ct.c_int), ('serial', ct.c_ulong), ('send_event', ct.c_int), ('display', ptr),
+                    ('window', win), ('message_type', win), ('format', ct.c_int), ('data', ct.c_long * 5)]
+
+    dpy = x.XOpenDisplay(None)
+    if not dpy:
+        raise RuntimeError('no X11 display: the window cannot be closed')
+    try:
+        window = fixture_driver.xvfb_window(x, dpy, g.proc.pid)
+        event = (ct.c_char * 192)()   # an XEvent
+        message = ClientMessage.from_buffer(event)
+        message.type, message.window, message.format = 33, window, 32
+        message.message_type = x.XInternAtom(dpy, b'WM_PROTOCOLS', 0)
+        message.data[0] = x.XInternAtom(dpy, b'WM_DELETE_WINDOW', 0)
+        if not x.XSendEvent(dpy, window, 0, 0, ct.byref(event)):
+            raise RuntimeError('the close request was not sent')
+        x.XSync(dpy, 0)
+    finally:
+        x.XCloseDisplay(dpy)
+    g.note('WINDOW close requested')
+
+
+def leave_launch(a, host, joiner, summary):
+    """The host leaves while its launch waits for a joiner that does not answer."""
+    fg = fixture_game
+    os.kill(joiner.proc.pid, signal.SIGSTOP)
+    joiner.note('STOPPED before the launch')
+    try:
+        host.iclick('ws_launch', 'Start Game')
+        wait_log(host, "making the game's session as the host", 'the launch waits for the players')
+        time.sleep(3)
+        if GIVEN_UP in host.game_output() or launch_goes_on(host):
+            raise RuntimeError(f'the launch did not wait: {launch_goes_on(host)}')
+        if a.leave_launch == 'close':
+            close_window(host)
+            code = host.proc.wait(60)
+            host.note(f'EXIT code {code}')
+            summary['exit_code'] = code
+            if code:
+                raise RuntimeError(f'the game ended with exit code {code} after its window was closed')
+            return
+        # the room's tabs do nothing: its host leaves the lobby by dissolving the game first
+        host.iclick('ws_leave', 'Dissolve Game')
+        host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
+        if a.leave_launch == 'back':
+            host.iclick('lan_back', 'Back')
+            host.wait(lambda s: s['form'] == MAIN, 'the main menu', 60)
+            host.wait_lobby(lambda s: not s['open'], 'the lobby closed', 30)
+        wait_log(host, GIVEN_UP, 'the launch given up')
+        host.note(f'WAIT {LAUNCH_WAIT + 5} s, past the launch\'s time')
+        end = time.monotonic() + LAUNCH_WAIT + 5
+        while time.monotonic() < end:
+            host.check_alive()
+            time.sleep(1)
+        if a.leave_launch == 'back':
+            # the pump that would go on with the launch runs only in the lobby
+            open_lan_screen(host)
+            time.sleep(5)
+            host.iclick('lan_back', 'Back again')
+            host.wait(lambda s: s['form'] == MAIN, 'the main menu again', 60)
+            fg.press(host, None, MAIN, 'single_player', (fg.SINGLE,), 'single player')
+            fg.press(host, None, fg.SINGLE, 'random_map', (fg.LOBBY,), 'random map setup')
+            time.sleep(5)   # local-server readiness and queued lobby updates
+            fg.press(host, None, fg.LOBBY, 'start_game', (GAME,), 'the game form', timeout=150)
+            fixture_driver.wait_running(host)
+            fixture_driver.civ_preempt(host)
+            played = fixture_driver.play(host, a, False)
+            summary['single_player'] = dict(outcome=played['outcome'], final=host.state()['telemetry'])
+        if launch_goes_on(host):
+            raise RuntimeError(f'the launch went on after it was left: {launch_goes_on(host)}')
+    finally:
+        if joiner.alive():
+            os.kill(joiner.proc.pid, signal.SIGCONT)
+
+
 def share_saved_game(a, host, joiner, ends, out, summary, saves):
     """The game saved, left by both and played on from the save in a second LAN game, whose room gives the joiner the
     file. `saves`: the save's path at the host and at the joiner."""
@@ -1223,7 +1334,8 @@ def check_joiner_orders(out, summary):
 
 
 def check_refusals(out):
-    """The game's own programs send nothing that the host drops (`players_send` in ee_sim's netmsg/session.rs)."""
+    """The game's own programs send nothing that the host drops (`players_send` in ee_sim's netmsg/session.rs), and no
+    order for what another player has (`claim` in its netmsg/named.rs)."""
     dropped = [f'{path.relative_to(out).as_posix()}: {line}' for path in sorted(out.rglob('game-*.log'))
                for line in path.read_text(errors='replace').splitlines()
                if line.startswith('EE-GAME ') and ' p0 refused ' in line]
@@ -1307,6 +1419,11 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.lobby_only:
         if a.launch_holds:
             launch_holds(host, joiner, a, lambda: host.iclick('ws_launch', 'Start Game'), summary)
+        summary['result'] = 'PASS'
+        return
+    if a.leave_launch:
+        leave_launch(a, host, joiner, summary)
+        summary['leave_launch'] = a.leave_launch
         summary['result'] = 'PASS'
         return
     host.iclick('ws_launch', 'Start Game')
@@ -1500,6 +1617,8 @@ def main():
                     help='only the host has the --mods: the join must be refused')
     ap.add_argument('--return-via-summary', action='store_true',
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
+    ap.add_argument('--leave-launch', choices=('back', 'dissolve', 'close'),
+                    help='the host leaves while its launch waits for a joiner that does not answer (POSIX)')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--direct-join', action='store_true',
                     help='the joiner adds the host\'s address (127.0.0.1) on the Direct Connect tab and joins by it')
@@ -1523,6 +1642,10 @@ def main():
     a.exe = a.exe.resolve()
     if a.return_via_summary and a.lobby_only:
         ap.error('--return-via-summary requires a played LAN match')
+    if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):
+        ap.error('--leave-launch plays no LAN match')
+    if a.leave_launch and not hasattr(signal, 'SIGSTOP'):
+        ap.error('--leave-launch stops the joiner by a signal: not on Windows')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):

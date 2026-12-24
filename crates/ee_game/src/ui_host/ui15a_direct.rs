@@ -7,7 +7,6 @@
 use crate::civilization::CivSource;
 use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
-use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
@@ -23,7 +22,7 @@ use ee_sim::ids::UnitHandle;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
-use crate::commands::runtime::post_owned;
+use crate::commands::runtime::post;
 use crate::editor::es_direct;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self as gobj};
@@ -32,9 +31,7 @@ use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct,
 use crate::hud::main_form_ffi;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
-use crate::ui_host::game_cpp::{
-    EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut,
-};
+use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText};
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 use ee_base::fs::ResultCode as _;
@@ -46,8 +43,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
-
-use crate::ui_host::scratch::values as slots;
 
 /// A shim's text slice (empty for NULL/len 0).
 fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
@@ -64,14 +59,13 @@ use crate::iced_ui::with_editor_campaign;
 
 // ---- hot keys (EEScreens.cpp)
 
-/// Resolve the aircraft target under the viewport centre.
-pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
+/// The aircraft target under the viewport centre; `None` off the map.
+pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
     let map = sim_world.rts_record.mMap;
     let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
-    if let Some(point) = point {
-        geometry::HOT_KEY_TARGET.set(point);
-    }
-    tile.is_some()
+    tile?;
+    let point = point.unwrap_or_default();
+    Some(Ge2DPoint { x: point.x, y: point.y })
 }
 
 /// Closest tile to the viewport center.
@@ -106,7 +100,8 @@ pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     joined.extend_from_slice(gobj::gCampaignExtension);
-    slots::with_campaign_path(0, |path| path.find_owned(&joined)).map(|found| found.into_handle())
+    let campaigns = str_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns);
+    campaigns.find_owned(&joined).map(|found| found.into_handle())
 }
 
 /// The scenario `text` in the campaign's archive; the caller deletes it.
@@ -152,33 +147,17 @@ pub(crate) fn sound_hot_key_alarm() -> Option<SoundObjectHandle> {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
-// Only the UI thread sets it and shows its builder.
-thread_local! {
-    static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
+/// The civilization a builder opened from the main menu starts with: nothing bought, every point to spend.
+pub(crate) fn menu_civ() -> EeGameCivFields {
+    let points = es_direct::civ_builder_points() as u32;
+    EeGameCivFields {
         mName: ee_sim::wide_text::WideText::new(),
         mNoPointsAdded: true,
         mUnchanged: true,
+        mMaxPoints: points,
+        mAvailablePoints: points,
         ..Default::default()
-    });
-}
-
-pub(crate) fn read_menu_civ<R>(read: impl FnOnce(&EeGameCivFields) -> R) -> R {
-    BUILDER_CIV.with_borrow(read)
-}
-
-pub(crate) fn civ_clear_upgrades() {
-    BUILDER_CIV.with_borrow_mut(|civ| civ.mPurchasedUpgrades.clear());
-}
-
-pub(crate) fn civ_reset_points() {
-    BUILDER_CIV.with_borrow_mut(|civ| civ.mAvailablePoints = civ.mMaxPoints);
-}
-
-pub(crate) fn civ_set_points_and_max(points: i32) {
-    BUILDER_CIV.with_borrow_mut(|civ| {
-        civ.mMaxPoints = points as u32;
-        civ.mAvailablePoints = points as u32;
-    });
+    }
 }
 
 pub(crate) fn open_civ_builder() {
@@ -205,23 +184,23 @@ pub(crate) fn delete_communications() {
 }
 
 pub(crate) fn post_user_pause() {
-    post_owned(GameAction::new(ActionKind::Pause));
+    post(GameAction::new(ActionKind::Pause));
 }
 
 /// The camera goes to the player's last event.
 pub(crate) fn post_player_event() {
-    post_owned(GameAction::new(ActionKind::PlayerEvent));
+    post(GameAction::new(ActionKind::PlayerEvent));
 }
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
     const SERVER_SLOT: u8 = 0xfe;
-    post_owned(GameAction::new_with(ActionKind::RemovePlayer, |action| action.mPlayer = SERVER_SLOT));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.mPlayer = SERVER_SLOT));
 }
 
 /// This client leaves the game, with a string resource as the reason.
 pub(crate) fn post_boot_client(message: Option<u32>) {
-    post_owned(GameAction::new_with(ActionKind::Boot, |action| {
+    post(GameAction::new_with(ActionKind::Boot, |action| {
         action.mStringID = message.map_or(0, |id| id as i32);
         action.mNoPop = true;
     }));
@@ -266,14 +245,16 @@ pub(crate) fn preview_wall_rust(
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
-    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
+    let Some(technology) = wall.technology else { return };
+    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let form = rec.o.mForm;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
-    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
+    let Some(technology) = wall.technology else { return };
+    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
 }
 
 /// The header's media strings, for the introduction.
@@ -347,38 +328,29 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- lobby options scratch (`kScratchLobbyCopy`)
+// ---- the random map's copy of the lobby options
 
 fn new_options(sim_world: &ee_sim::World) -> usize {
     let key = gobj::new_options();
     options::init(sim_world.tech().epoch_count(), key);
     key
 }
-pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
-    let p = new_options(sim_world);
-    slots::keep(|k| k.lobby_copy = p);
+pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) -> usize {
+    let copy = new_options(sim_world);
+    crate::lobby::lobby_form_ffi::keep_random_map_options(copy);
+    copy
 }
 
-pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        es_direct::lobby_copy(),
-        r::lobby_options_ptr(&sim_world.shared),
-        sim_world,
-    );
+pub(crate) fn lobby_copy_from_options(copy: usize, sim_world: &ee_sim::World) {
+    options::assign(r::user_interface().owner, copy, r::lobby_options_ptr(&sim_world.shared), sim_world);
 }
 
-pub(crate) fn lobby_copy_clear_load_type() {
-    crate::gamecpp::records::edit_options(es_direct::lobby_copy(), |r| r.mLoadType = 0);
+pub(crate) fn lobby_copy_clear_load_type(copy: usize) {
+    crate::gamecpp::records::edit_options(copy, |r| r.mLoadType = 0);
 }
 
-pub(crate) fn options_from_lobby_copy(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        r::lobby_options_ptr(&sim_world.shared),
-        es_direct::lobby_copy(),
-        sim_world,
-    );
+pub(crate) fn options_from_lobby_copy(copy: usize, sim_world: &ee_sim::World) {
+    options::assign(r::user_interface().owner, r::lobby_options_ptr(&sim_world.shared), copy, sim_world);
 }
 
 /// The save game file of a lobby's check.
@@ -410,17 +382,6 @@ pub(crate) fn ll_problems(
 
 // ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
 
-/// `GXGameSize(percent, windowed, width, height)`.
-pub(crate) fn disp_game_size(
-    percent: u32,
-    windowed: bool,
-    width: EeScreensShimULongOut,
-    height: EeScreensShimULongOut,
-) {
-    use ee_render::renderer::modes;
-    (*width.0, *height.0) = modes::game_size(&modes::display_info(), percent, windowed);
-}
-
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
     ee_sim::units::player_stats::record_hotkey(sim_world);
@@ -446,34 +407,6 @@ pub(crate) fn sc_mg_entity_group(
     });
 }
 
-fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
-    let unit = slots::kept().debug_unit;
-    let model =
-        r::try_with_unit_class(r::complex_unit(unit, sim_world), |class| class.links.mModel, sim_world).flatten();
-    let sound = preload_media::graphic_sound(model, second, index, sim_world);
-    slots::keep(|k| k.debug_sound = sound);
-}
-
-pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
-    dsu_model_sound(false, 0, sim_world);
-}
-pub(crate) fn sc_dsu_sound8(sim_world: &ee_sim::World) {
-    dsu_model_sound(true, 0, sim_world);
-}
-pub(crate) fn sc_dsu_sound9(sim_world: &ee_sim::World) {
-    dsu_model_sound(false, 13, sim_world);
-}
-pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
-    dsu_model_sound(true, 13, sim_world);
-}
-
-/// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
-pub(crate) fn sc_dsu_volume(volume: f32) {
-    if let Some(sound) = slots::kept().debug_sound {
-        preload_media::sound_set_volume(sound, volume);
-    }
-}
-
 /// Loads the campaign named `campaign` as the active one.
 pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_file_name(campaign.bytes());
@@ -491,33 +424,16 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
 // ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
 use crate::editor::editor_whole::SewKind;
-fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
-    crate::gamecpp::editor_actions_host::sea_new(kind, sim_world).release(sim_world);
-}
-
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    crate::editor::editor_form_ffi::shown_edge_scroll()
-        .and_then(|scroll| {
-            crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
-                let e = r.data.edges;
-                [e.left, e.top, e.right, e.bottom]
-            })
-        })
-        .unwrap_or_default()
+    let edges = |scroll: &mut GameAction| scroll.data.edges;
+    let e = crate::editor::editor_form_ffi::with_shown_edge_scroll(edges).unwrap_or_default();
+    [e.left, e.top, e.right, e.bottom]
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
-pub(crate) fn ga_set_edges(
-    scroll: &crate::gamecpp::game_actions_cpp_host::GameAction,
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-) {
-    crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
-        r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    });
+pub(crate) fn ga_set_edges(action: &mut GameAction, left: f32, top: f32, right: f32, bottom: f32) {
+    action.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
 }
 
 pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
@@ -555,10 +471,6 @@ pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
 
 // ---- shell / bars / sf shims
 
-pub(crate) fn shim_tile_height() -> f32 {
-    geometry::PICK_HEIGHT.get().unwrap_or_default()
-}
-
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
     let map = sim_world.rts_record.mMap;
     let Some(tile) = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world) else {
@@ -580,7 +492,7 @@ pub(crate) fn move_technology(
     let selected = list.selected.map_or(-1, |i| i as i32);
     let count = list.ids.len();
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
@@ -593,7 +505,7 @@ pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
-        sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
     }
 }
 
@@ -641,9 +553,8 @@ pub(crate) fn sh_key_down(key: EditorKey) -> bool {
     sh_key(key).is_some_and(|key| key.value() > 0)
 }
 
-pub(crate) fn sh_screen_line(x: f32, y: f32) {
-    let p = Ge2DPoint { x, y };
-    geometry::SCREEN_LINE.set(crate::gamecpp::map::screen_line(p));
+pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
+    crate::gamecpp::map::screen_line(Ge2DPoint { x, y })
 }
 
 pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -688,22 +599,12 @@ pub(crate) fn begin_improvement(
     game: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let action =
-        crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::commands::game_actions::ActionKind::Upgrade);
-    crate::commands::game_actions_ffi::upgrade_begin(
-        owner,
-        &mut action.fields(),
-        unit,
-        attribute,
-        buy,
-        game,
-        sim_world,
-    );
+    crate::commands::game_actions_ffi::post_upgrade(owner, unit, attribute, buy, game, sim_world);
 }
 
 pub(crate) fn delete_unit(unit: UnitHandle, sim_world: &mut ee_sim::World) {
     let id = crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world) as i32;
-    sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
 }
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
@@ -847,15 +748,12 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
     .expect("live unit")
 }
 
-pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
+/// Whether the unit converts the target, and whether something shields the target when it was asked.
+pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> (bool, Option<bool>) {
     let target = r::complex_unit(ctx.target_unit(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
     let u = ctx.members(sim_world).get(index as usize).copied();
-    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world);
-    if let Some(value) = shielded {
-        crate::ui_host::obj_direct::cur_set_shielded(value);
-    }
-    result
+    ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world)
 }
 
 pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -1024,9 +922,11 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead) -> Option<SampleId> {
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    if let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.share()) {
-        ga_set_edges(&scroll, left, top, right, bottom);
-    }
+    crate::hud::main_form_fields::with_scroll(form, |slot| {
+        if let Some(scroll) = slot {
+            ga_set_edges(scroll, left, top, right, bottom);
+        }
+    });
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
@@ -1173,11 +1073,16 @@ pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world
     call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
-pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+/// Whether the point hits the map, and where.
+pub(crate) fn md_point(
+    call: &mut FormCallHead,
+    x: f32,
+    y: f32,
+    sim_world: &ee_sim::World,
+) -> (bool, ee_base::math::types::Ge3DPoint) {
     let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
     call.o.mTile = pick.tile.and_then(|t| t.key());
-    geometry::MOUSE_POINT.set(pick.position);
-    pick.hit
+    (pick.hit, pick.position)
 }
 
 pub(crate) fn md_point_xy(
@@ -1200,7 +1105,8 @@ pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bo
     player.mSeesAll || crate::gamecpp::map::tile_visibility(call.o.mTile, player.mPlayerID as usize, sim_world) > 1
 }
 
-pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> bool {
+/// Whether the unit converts the picked one, and whether that is in its range when it was asked.
+pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> (bool, Option<bool>) {
     let pl = r::current_player_in(sim_world);
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
     let u = crate::gamecpp::message::with_selected_members(
@@ -1209,11 +1115,7 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_
         sim_world,
     );
     let picked = r::complex_unit(sim_world.units().key_of_opt(call.o.mPicked), sim_world);
-    let (result, in_range) = ee_sim::units::ucp_people::game::conversion(owner, u, picked, sim_world);
-    if let Some(value) = in_range {
-        crate::ui_host::obj_direct::md_in_range_set(value);
-    }
-    result
+    ee_sim::units::ucp_people::game::conversion(owner, u, picked, sim_world)
 }
 
 pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
@@ -1508,7 +1410,7 @@ pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKe
                     0
                 }
                 Ok(None) => 0,
-                Err(status) => status,
+                Err(error) => error.code(),
             },
             database::Table::Hotkeys => {
                 file.with(crate::ui_runtime::game_event::shortcuts::load);
@@ -1544,10 +1446,6 @@ pub(crate) fn uh_in_game_form() -> bool {
 /// `gPathManager.Reset()`.
 pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
     crate::gamecpp::app_direct::path_manager_call(2, sim_world, world_cell);
-}
-
-pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell) {
-    crate::gamecpp::msg_direct::physics_post(owner, message as u32);
 }
 
 // The original fixed-capacity append had no space for an extension.
@@ -1632,8 +1530,8 @@ pub(crate) fn options_map_type_from_file(file: FileHandle, sim_world: &ee_sim::W
 }
 
 /// `gMusicManager->Pause()`.
-pub(crate) fn music_pause() {
-    crate::gamecpp::music_io::request_pause();
+pub(crate) fn music_pause(owner: &crate::sim_world::WorldCell) {
+    owner.music.pause();
 }
 
 /// The running scenario's media strings, for the introduction.

@@ -33,12 +33,6 @@ pub const SS_IDS_MSG_GAME: i64 = 31813;
 pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
 pub const SS_IDS_SECONDS: i64 = 30379;
 
-/// An action posted to the UI thread, then the poster's reference dropped (EESessionPost).
-fn post(action: P, sim_world: &mut ee_sim::World) {
-    super::post_action(action, sim_world);
-    super::game_actions_cpp_host::release(action, sim_world);
-}
-
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).
 fn display(text: i64, cancel: bool, flag: bool) {
     let s = WStr::new();
@@ -57,10 +51,10 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
-pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields, sim_world: &mut ee_sim::World) {
+pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
     if player.mSlot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
-        post(super::app_direct::boot_client_action(0), sim_world);
+        super::post_action(super::app_direct::boot_client_action(0));
     } else {
         super::msg_direct::ui_lobby_update_player(slot.into(), None);
     }
@@ -263,8 +257,8 @@ impl SessHost for session_objs::Frame {
         }
         n(self).local_input(info, slot).ok();
     }
-    fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields, sim_world: &mut ee_sim::World) {
-        ee_gamecpp_client_slot_update(slot, player, sim_world);
+    fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields, _: &mut ee_sim::World) {
+        ee_gamecpp_client_slot_update(slot, player);
     }
 
     fn respond(&mut self, reply: ConnectionReply) {
@@ -556,7 +550,7 @@ impl SessHost for session_objs::Frame {
     fn start_physics(&mut self, _: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
         let physics = owner.physics();
-        super::msg_direct::physics_post(owner, 0x404);
+        physics.post_timer(crate::physics::PhysicsTimer::Start);
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
@@ -566,14 +560,14 @@ impl SessHost for session_objs::Frame {
     fn lobby_player(&mut self, slot: i64) {
         super::msg_direct::ui_lobby_update_player(slot as i32, None);
     }
-    fn post_remove(&mut self, slot: u8, exiting: bool, sim_world: &mut ee_sim::World) {
-        post(super::app_direct::remove_player_action(slot, exiting), sim_world);
+    fn post_remove(&mut self, slot: u8, exiting: bool, _: &mut ee_sim::World) {
+        super::post_action(super::app_direct::remove_player_action(slot, exiting));
     }
-    fn post_boot(&mut self, text: i32, sim_world: &mut ee_sim::World) {
-        post(super::app_direct::boot_client_action(text), sim_world);
+    fn post_boot(&mut self, text: i32, _: &mut ee_sim::World) {
+        super::post_action(super::app_direct::boot_client_action(text));
     }
-    fn post_migration(&mut self, sim_world: &mut ee_sim::World) {
-        post(super::app_direct::server_migration_action(), sim_world);
+    fn post_migration(&mut self, _: &mut ee_sim::World) {
+        super::post_action(super::app_direct::server_migration_action());
     }
     fn post_pause(&mut self) {
         use crate::{hud::main_game::MainGameEvent, ui_runtime::cpp_events::ScreenEvent};
@@ -630,12 +624,12 @@ impl SessHost for session_objs::Frame {
         line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
         sd::display_message(&line, false, false);
     }
-    fn leave(&mut self, text_id: i64, how: Leave, message: u64, sim_world: &mut ee_sim::World) {
+    fn leave(&mut self, text_id: i64, how: Leave, message: u64, _: &mut ee_sim::World) {
         // back to the game list, the reason shown (with the host's version and ours) or the boot posted, then
         // disconnected
         let (text, format) = (WStr::new(), WStr::new());
         if how == Leave::Boot {
-            post(super::app_direct::boot_client_action(text_id as i32), sim_world);
+            super::post_action(super::app_direct::boot_client_action(text_id as i32));
         } else if how != Leave::Quiet {
             super::msg_direct::ui_close_form();
             wstr::resource(format.0, text_id);

@@ -2,6 +2,53 @@
 
 ## Retesting close decisions
 
+On the [third playtest map](CLASSIC_MINING_HIGH.md),
+faster mining coincided with 77 more citizen deaths.
+Most of that difference came later, among workers who
+were moving. Check repeated orders to unfinished farms.
+
+On [16 development maps](CLASSIC_MINING_FULL.md), buying
+mining upgrades when the town can afford them increased
+gold and iron delivered by 11.1% combined. The adjusted
+lead rose 5,213 per game despite a worse military exchange.
+The extra win at 150 minutes disappeared after replay.
+Confirm the named version in both seats.
+
+The [named mining pilot](CLASSIC_MINING_REPLAY.md) matched
+the original through 39,853 simulation ticks. All four
+loads replayed, including one while the town was waiting
+to pay for Hardened Chisel.
+
+The [mining budget retest](CLASSIC_MINING_BUDGET.md)
+raised deliveries on eight of eight map averages. Time
+between full loads fell from 150 to 127 seconds for
+both metals. The military exchange worsened on five maps.
+Check the same rules over four draws on 16 maps.
+
+[Emergency orders in Bronze and Dark](CLASSIC_EMERGENCY_PRICES.md)
+left threatened towns with soldiers more often. Paying
+from income saved 18 citizens in the first ten minutes
+and lost 101 more later. A second producer saved 28
+overall, concentrated on one map and draw.
+
+Letting ordinary attacks [drop covered civilian targets](CLASSIC_TOWER_COVER.md)
+saved 210 citizens and 147 completed buildings across
+64 pairs. Military losses rose by 235 units. The economic
+lead swung between sets of eight maps. Check both seats
+on new maps before adopting the rule.
+
+Directing [raids toward mine sightings](CLASSIC_RAID_MINES.md)
+changed two games on current sight and three using short
+memory. In one case 13 hits near the mine cut ten-minute
+iron deliveries by 60. Neither pilot increased the number
+of miners killed close to a patch.
+
+On [16 fresh maps](CLASSIC_NEW_GUARDS.md), the earlier
+Copper guard saved nine citizens at zero extra draws. Across
+four offsets it lost 150 more citizens and left 125 fewer
+workers. Only four maps changed. The Temple limit changed
+no orders and needs its second frequency check.
+
 The [standalone granary check](CLASSIC_FIELD_REPLAY.md)
 matched eight maps on both sides of the host fix. All 14
 players with granaries had staffed fields. Both checkpoint

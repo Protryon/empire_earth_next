@@ -401,8 +401,10 @@ pub(crate) fn shown_tab(page: EditorPage) -> Option<TabKey> {
     editors(|editors| editors.tab(Some(form), page))
 }
 
-pub(crate) fn shown_edge_scroll() -> Option<GameAction> {
-    read_editor(crate::ui_runtime::ui_objects::editor_form(), EditorForm::edge_scroll).flatten()
+/// The edge scroll of the editor on show.
+pub(crate) fn with_shown_edge_scroll<R>(f: impl FnOnce(&mut GameAction) -> R) -> Option<R> {
+    let shown = crate::ui_runtime::ui_objects::editor_form();
+    read_editor(shown, |form| form.with_edge_scroll(|scroll| scroll.map(f))).flatten()
 }
 
 pub(crate) fn shown_load_thread() -> Option<Loader> {
@@ -423,20 +425,20 @@ pub(crate) fn select_group(flag: u32, page: EditorPage, sim_world: &mut ee_sim::
 
 /// The UI bridge and the scripted editor issue the same commands without looking up a button.
 pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
-    let shell = crate::ui_runtime::ui_objects::editor_form();
-    let Some(save) = read_editor(shell, EditorForm::quick_action).flatten() else { return };
+    use crate::gamecpp::editor_actions_host;
+    if read_editor(crate::ui_runtime::ui_objects::editor_form(), |_| ()).is_none() {
+        return;
+    }
     match command {
         QuickFile::Load => {
             if let Some(form) = current_editor() {
-                form.post_suspended(&mut Host, LoadPost::LoadedObject(save));
+                form.post_suspended(&mut Host, LoadPost::QuickLoad);
             }
         }
         QuickFile::Save => {
-            let action = crate::gamecpp::editor_actions_host::sea_new(
-                crate::editor::editor_whole::SewKind::QuickSave { save },
-                sim_world,
-            );
-            crate::commands::runtime::post_owned(action);
+            let name = crate::editor::editor_more_direct::editor_quick_name();
+            let kind = crate::editor::editor_whole::SewKind::QuickSave { name };
+            editor_actions_host::post(&editor_actions_host::sea_new(kind, sim_world));
         }
     }
 }
@@ -560,8 +562,8 @@ pub(crate) fn current_tab(page: EditorPage) -> Option<TabKey> {
     editors(|editors| editors.tab(None, page))
 }
 
-pub(crate) fn current_edge_scroll() -> Option<GameAction> {
-    current_editor()?.edge_scroll()
+pub(crate) fn with_current_edge_scroll<R>(f: impl FnOnce(&mut GameAction) -> R) -> Option<R> {
+    current_editor()?.with_edge_scroll(|scroll| scroll.map(f))
 }
 
 pub(crate) fn current_load_thread() -> Option<Loader> {

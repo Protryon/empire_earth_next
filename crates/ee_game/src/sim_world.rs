@@ -231,6 +231,7 @@ pub struct WorldCell {
     physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
+    pub(crate) music: crate::gamecpp::music_io::MusicRequests,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
@@ -384,6 +385,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
+            music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
@@ -427,6 +429,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             voices: Default::default(),
+            music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
@@ -963,7 +966,6 @@ impl WorldCell {
         let edit = |world: &mut World| {
             self.camera.refresh(&mut world.camera);
             let result = f(world);
-            crate::gamecpp::game_actions_cpp_host::finish_releases(world);
             self.minimap.note(world);
             self.status.note(world);
             self.present.note(world);
@@ -1238,7 +1240,7 @@ impl WorldCell {
                     crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
                 }
                 Output::ProposeReplant { unit_id } => {
-                    if let Some(sender) = &batch.transport {
+                    if let Some(sender) = batch.transport.as_ref().filter(|t| t.asks_for_fields(unit_id, sim_world)) {
                         // Local recording calls filter_player_input synchronously, which enters the World.
                         self.store().lock().replants.borrow_mut().push((sender.clone(), unit_id));
                     }
@@ -1504,13 +1506,14 @@ mod tests {
         let cell: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
         let sent = std::sync::Arc::new(Mutex::new(Vec::new()));
         let log = sent.clone();
-        let route = std::sync::Arc::new(FarmTransport::Probe(std::sync::Arc::new(move |unit| {
+        let probe = move |unit: ee_sim::ids::SavedUnitId| {
             assert!(elsewhere(|| cell.store().try_lock().is_some()));
             log.lock().unwrap().push(unit.raw());
             if unit.raw() == 1 {
                 cell.command(|world| world.request_replant(10));
             }
-        })));
+        };
+        let route = std::sync::Arc::new(FarmTransport::Probe { slot: 0xfe, sent: std::sync::Arc::new(probe) });
         cell.farms.publish(&route);
         let caller = Location::caller();
         cell.update(caller, |world| {
@@ -1534,6 +1537,35 @@ mod tests {
         assert!(failed.is_err());
         cell.update(caller, |_| ());
         assert_eq!(*sent.lock().unwrap(), [1, 10, 2, 3]);
+    }
+
+    /// Player 1 is the host's, player 2 plays from slot 3, and player 4 is a computer's.
+    #[test]
+    fn a_machine_sends_only_the_replants_that_count_from_it() {
+        const GRANARIES: [u32; 3] = [0x0100_0001, 0x0200_0001, 0x0400_0001];
+        for (slot, wanted) in [(0xfe, &GRANARIES[..]), (3, &GRANARIES[1..2]), (5, &[])] {
+            let cell: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
+            let sent = std::sync::Arc::new(Mutex::new(Vec::new()));
+            let log = sent.clone();
+            let probe = move |unit: ee_sim::ids::SavedUnitId| log.lock().unwrap().push(unit.raw());
+            let route = std::sync::Arc::new(FarmTransport::Probe { slot, sent: std::sync::Arc::new(probe) });
+            cell.farms.publish(&route);
+            cell.update(Location::caller(), |world| {
+                for (id, seat) in GRANARIES.into_iter().zip([0xfe, 3, 0xff]) {
+                    let owner = ee_sim::ids::PlayerId::new((id >> 24) as u8).unwrap();
+                    let mut unit = Box::new(ee_sim::world::Unit::new(false));
+                    (unit.rts.mUnitID, unit.rts.mPlayer) = (id, Some(owner));
+                    let (_, handle) = world.units_mut().insert(unit, false);
+                    let mut player = Box::new(ee_sim::world::Player::new());
+                    (player.rts.mPlayerID, player.rts.mSlot) = (owner.raw().into(), seat);
+                    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+                    player.buckets[1].count = 1;
+                    world.set_player(owner, player);
+                    world.request_replant(id);
+                }
+            });
+            assert_eq!(*sent.lock().unwrap(), wanted, "slot {slot}");
+        }
     }
 
     #[test]

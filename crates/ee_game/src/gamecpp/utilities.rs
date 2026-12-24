@@ -311,9 +311,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     } else {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
-            let action = super::app_direct::remove_player_action(0xfe, true);
-            super::post_action(action, sim_world);
-            super::game_actions_cpp_host::release(action, sim_world);
+            super::post_action(super::app_direct::remove_player_action(0xfe, true));
         }
     }
 }

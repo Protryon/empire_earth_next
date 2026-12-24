@@ -13,12 +13,13 @@
 //! host).
 
 use crate::rts::mouse::PointerShape;
-use core::cell::Cell;
 
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
+use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
+use ee_base::string_ids;
 use ee_sim::World;
 use std::sync::{Arc, Mutex};
 
@@ -94,8 +95,11 @@ pub(crate) trait MouseHost: FormHost {
     fn buttons(&mut self) -> MouseButtons;
     /// The shift key's `GetValue()`.
     fn shift(&mut self) -> i32;
-    /// `gISKeyboard->GetEntity(code)`.
-    fn key(&mut self, code: u32) -> Option<KeyState>;
+    /// The form's orders given with Shift held.
+    fn shift_orders(&mut self) -> ShiftOrders;
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders));
+    /// `gISKeyboard->GetEntity(key)`.
+    fn key(&mut self, key: KeyCode) -> Option<KeyState>;
     /// The pointer to show.
     fn set_pointer(&mut self, pointer: PointerShape);
     /// `UIForm::UpdateMouse`, `UIForm::UpdateKeyboard`: their results.
@@ -181,7 +185,7 @@ pub(crate) trait MouseHost: FormHost {
     /// `EEOrderAtCursor(at, unit)`: the order's marker.
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, world: &mut World);
     /// The current player's `mEvents.AddEvent(tile, 2, player, message, false)`.
-    fn add_event(&mut self, tile: [i64; 2], message: i32, world: &mut World);
+    fn add_event(&mut self, tile: [i64; 2], message: u32, world: &mut World);
 
     // ---- the ghosts, the building and the calamity
 
@@ -250,12 +254,6 @@ pub(crate) trait MouseHost: FormHost {
     fn take_screenshot(&mut self);
 }
 
-/// The cinematic's keys (DirectInput's codes: `kKeyEscape`, `kKeyF1`, `kKeyF3`, `kKeyF9`).
-pub const EE_SCREENS_MF_KEY_ESCAPE: u32 = 0x01;
-pub const EE_SCREENS_MF_KEY_F1: u32 = 0x3b;
-pub const EE_SCREENS_MF_KEY_F3: u32 = 0x3d;
-pub const EE_SCREENS_MF_KEY_F9: u32 = 0x43;
-
 /// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
 /// count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -287,16 +285,6 @@ pub enum MouseMode {
     Convert,
 }
 
-/// `kUnitTypeFarm`, `kUnitTypeRoboticFarm` (the build mode's farms may overlap when several are placed).
-pub const EE_SCREENS_MF_TYPE_FARM: u32 = 0x2a;
-pub const EE_SCREENS_MF_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-
-/// The events the refusals add (the language's 0x7c3a "cannot garrison here", 0x7c41 "nothing to garrison in",
-/// 0x7c3b "nothing to unload").
-const EE_SCREENS_MM_EVENT_GARRISON_FULL: i32 = 0x7c3a;
-const EE_SCREENS_MM_EVENT_GARRISON_NONE: i32 = 0x7c41;
-const EE_SCREENS_MM_EVENT_UNLOAD_NONE: i32 = 0x7c3b;
-
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
@@ -306,7 +294,8 @@ pub struct EeScreensBuildWallFields {
     pub state: u32,
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
-    pub technology: i32,
+    /// None until one is started.
+    pub technology: Option<i32>,
     pub player: i32,
     pub editor: bool,
 }
@@ -320,7 +309,8 @@ pub struct EeScreensBuildGateFields {
     pub unit_class: usize,
     pub tile_x: i32,
     pub tile_y: i32,
-    pub technology: i32,
+    /// None until one is started.
+    pub technology: Option<i32>,
     pub wall_type: i32,
     pub direction: i32,
     pub player: i32,
@@ -372,14 +362,11 @@ impl UnitTools {
     }
 }
 
-/// `kTechNone`: the placements' technology until one is started.
-pub const EE_SCREENS_PLACEMENT_TECH_NONE: i32 = 100_000;
-
 impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
         let none = EeScreensPoint { x: -99.0, y: -99.0 };
-        Self { state: 0, start: none, end: none, technology: EE_SCREENS_PLACEMENT_TECH_NONE, player: 0, editor }
+        Self { state: 0, start: none, end: none, technology: None, player: 0, editor }
     }
 }
 
@@ -390,7 +377,7 @@ impl EeScreensBuildGateFields {
             unit_class: 0,
             tile_x: -99,
             tile_y: -99,
-            technology: EE_SCREENS_PLACEMENT_TECH_NONE,
+            technology: None,
             wall_type: 0,
             direction: 2,
             player: 0,
@@ -399,10 +386,12 @@ impl EeScreensBuildGateFields {
     }
 }
 
-thread_local! {
-    /// The airport commands' and the rally point's shift state (0x5652f0, 0x5652f1; the UI thread's).
-    static AIRPORT_SHIFT: Cell<bool> = const { Cell::new(false) };
-    static RALLY_SHIFT: Cell<bool> = const { Cell::new(false) };
+/// Whether the last airport command and the last rally point were given with Shift held: the mode then ends when Shift
+/// is let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShiftOrders {
+    pub airport: bool,
+    pub rally: bool,
 }
 
 /// The airport queue stores these command numbers. The attack preview
@@ -510,11 +499,11 @@ pub(crate) fn update_keyboard(h: &mut impl MouseHost, mode: MouseMode, world: &m
 fn cinematic_keys(h: &mut impl MouseHost, world: &mut World) {
     let just = |key: Option<KeyState>| key.is_some_and(|k| k.just_pressed);
     let down = |key: Option<KeyState>| key.is_some_and(|k| k.held && k.just_pressed);
-    if (down(h.key(EE_SCREENS_MF_KEY_ESCAPE)) || down(h.key(EE_SCREENS_MF_KEY_F1))) && !h.game_paused() {
+    if (down(h.key(KeyCode::Escape)) || down(h.key(KeyCode::F1))) && !h.game_paused() {
         h.end_cinematic();
-    } else if just(h.key(EE_SCREENS_MF_KEY_F3)) && !h.cinematic_ending(world) {
+    } else if just(h.key(KeyCode::F3)) && !h.cinematic_ending(world) {
         h.pause_cinematic();
-    } else if just(h.key(EE_SCREENS_MF_KEY_F9)) {
+    } else if just(h.key(KeyCode::F9)) {
         h.take_screenshot();
     }
 }
@@ -563,12 +552,12 @@ impl Modes {
         }
         let b = h.buttons();
         if !b.left.pressed && !b.right.released {
-            if shift || !AIRPORT_SHIFT.with(Cell::get) {
+            if shift || !h.shift_orders().airport {
                 return;
             }
-            AIRPORT_SHIFT.with(|s| s.set(false));
+            h.edit_shift_orders(|orders| orders.airport = false);
         } else {
-            AIRPORT_SHIFT.with(|s| s.set(shift));
+            h.edit_shift_orders(|orders| orders.airport = shift);
             h.send_airport(command, [x, y], target, shift);
             if shift {
                 return;
@@ -699,16 +688,16 @@ impl Modes {
             }
             h.release_picked(world);
         } else {
-            h.add_event(tile, EE_SCREENS_MM_EVENT_GARRISON_NONE, world);
+            h.add_event(tile, string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE, world);
         }
         self.leave_with_pointer(h, world);
     }
 
     /// The order into the picked building, or the message that says why not.
-    fn garrison_picked(&self, h: &mut impl MouseHost, world: &mut World) -> Option<i32> {
+    fn garrison_picked(&self, h: &mut impl MouseHost, world: &mut World) -> Option<u32> {
         let complex = h.picked_has_complex(world);
         if !h.hold_first(world).found {
-            return Some(EE_SCREENS_MM_EVENT_GARRISON_NONE);
+            return Some(string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE);
         }
         if h.first_has_complex(world)
             && complex
@@ -721,9 +710,9 @@ impl Modes {
             return None;
         }
         Some(if complex && h.picked_garrisons(world) {
-            EE_SCREENS_MM_EVENT_GARRISON_FULL
+            string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_THIS_BUILDING
         } else {
-            EE_SCREENS_MM_EVENT_GARRISON_NONE
+            string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE
         })
     }
 
@@ -735,7 +724,7 @@ impl Modes {
         let picked = h.pick(self.at, world);
         let first = h.hold_first(world);
         if !first.found {
-            h.add_event(tile, EE_SCREENS_MM_EVENT_UNLOAD_NONE, world);
+            h.add_event(tile, string_ids::IDS_THIS_TRANSPORT_MAY_NOT_UNLOAD_HERE, world);
         } else if first.present {
             h.send_unload(tile, world);
             h.show_order(self.at, OrderTarget::Picked, world);
@@ -925,12 +914,12 @@ impl Modes {
         let shift = h.shift() > 0;
         let b = h.buttons();
         if !b.left.pressed && !b.right.released {
-            if shift || !RALLY_SHIFT.with(Cell::get) {
+            if shift || !h.shift_orders().rally {
                 return;
             }
-            RALLY_SHIFT.with(|s| s.set(false));
+            h.edit_shift_orders(|orders| orders.rally = false);
         } else {
-            RALLY_SHIFT.with(|s| s.set(shift));
+            h.edit_shift_orders(|orders| orders.rally = shift);
             let selected = h.hold_first(world).found;
             if selected && h.first_can_rally(world) {
                 let (_, [x, y, _]) = h.point(self.at, world);

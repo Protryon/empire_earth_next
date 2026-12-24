@@ -303,5 +303,5 @@ fn scroll(x: i32, y: i32, world: &mut World) {
 
 fn place(places: Vec<UnitPlace>, world: &mut World) {
     let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::PlaceUnitsAt { places }, world);
-    crate::commands::runtime::post_owned(action);
+    crate::gamecpp::editor_actions_host::post(&action);
 }

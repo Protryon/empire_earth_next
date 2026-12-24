@@ -121,10 +121,13 @@ impl PaintRef {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
         Some(out)
     }
+}
 
-    /// Drops the inner `SePaint` explicitly.
-    pub fn clear(&self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+#[cfg(test)]
+impl PaintRef {
+    /// How many hold the record: a test sees with it whether an action that has it is gone.
+    pub(crate) fn holders(&self) -> usize {
+        std::sync::Arc::strong_count(&self.0)
     }
 }
 
@@ -772,14 +775,6 @@ mod tests {
         assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         p.run(&mut h, sim_world);
         assert_eq!(h.log, ["stop", "remove 2", "remove 3", "remove 1", "remove 4", "redraw [5, 6, 6, 5]",]);
-    }
-
-    #[test]
-    fn cleared_paint_cannot_queue_more_tiles() {
-        let paint = PaintRef::new(SePaintKind::Bulldozer);
-        let handle = paint.clone();
-        paint.clear();
-        assert!(handle.with(|_| ()).is_none());
     }
 
     #[test]

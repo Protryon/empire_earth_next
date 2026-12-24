@@ -67,55 +67,57 @@ impl CampaignView for Form {
 
 impl CampaignHost for Form {
     fn show_difficulty(&mut self) {
-        select(|m| m.set_display_mode(SC_CS_DIFFICULTY, 1));
-        select(|m| m.set_display_mode(SC_CS_DIFFICULTY_LABEL, 1));
+        select(|m| m.set_display_mode(CampaignControl::Difficulty.number(), 1));
+        select(|m| m.set_display_mode(CampaignControl::DifficultyLabel.number(), 1));
     }
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent) {
+    fn set_trigger(&mut self, control: CampaignControl, trigger: CampaignTrigger, event: CampaignEvent) {
         // (a button's press is the iced screen's)
         if trigger == CampaignTrigger::SelectionChanged {
-            select(|m| m.set_selection_event(control, event));
+            select(|m| m.set_selection_event(control.number(), event));
         }
     }
     fn clear_scenarios(&mut self) {
-        select(|m| m.list_clear(SC_CS_SCENARIOS));
+        select(|m| m.list_clear(CampaignControl::Scenarios.number()));
     }
     fn append_scenario(&mut self, text: &[u8]) {
-        select(|m| m.list_append(SC_CS_SCENARIOS, text));
+        select(|m| m.list_append(CampaignControl::Scenarios.number(), text));
     }
     fn scenario_count(&mut self) -> u32 {
-        select(|m| m.list_count(SC_CS_SCENARIOS))
+        select(|m| m.list_count(CampaignControl::Scenarios.number()))
     }
     fn scenario_line(&mut self, line: u32) -> Vec<u8> {
-        select(|m| m.list_line(SC_CS_SCENARIOS, line))
+        select(|m| m.list_line(CampaignControl::Scenarios.number(), line))
     }
     fn selected_line(&mut self) -> u32 {
-        select(|m| m.list_selection(SC_CS_SCENARIOS))
+        select(|m| m.list_selection(CampaignControl::Scenarios.number()))
     }
     fn select_line(&mut self, line: u32) {
-        pick_on_model(ScreenId::CampaignScenario, |m| m.list_select(SC_CS_SCENARIOS, line, true));
+        pick_on_model(ScreenId::CampaignScenario, |m| m.list_select(CampaignControl::Scenarios.number(), line, true));
     }
     fn selected_campaign(&mut self) -> Vec<u8> {
-        select(|m| m.list_line(SC_CS_CAMPAIGNS, m.list_selection(SC_CS_CAMPAIGNS)))
+        select(|m| {
+            m.list_line(CampaignControl::Campaigns.number(), m.list_selection(CampaignControl::Campaigns.number()))
+        })
     }
     fn clear_difficulties(&mut self) {
-        select(|m| m.combo_clear(SC_CS_DIFFICULTY));
+        select(|m| m.combo_clear(CampaignControl::Difficulty.number()));
     }
     fn append_difficulty(&mut self, text: &[u8]) {
-        select(|m| m.combo_append(SC_CS_DIFFICULTY, text));
+        select(|m| m.combo_append(CampaignControl::Difficulty.number(), text));
     }
     fn selected_difficulty(&mut self) -> u32 {
-        select(|m| m.combo_selection(SC_CS_DIFFICULTY))
+        select(|m| m.combo_selection(CampaignControl::Difficulty.number()))
     }
     fn select_difficulty(&mut self, level: u32) {
-        pick_on_model(ScreenId::CampaignScenario, |m| m.combo_select(SC_CS_DIFFICULTY, level));
+        pick_on_model(ScreenId::CampaignScenario, |m| m.combo_select(CampaignControl::Difficulty.number(), level));
     }
     fn set_description(&mut self, text: &[u8]) {
-        select(|m| m.set_label(SC_CS_DESCRIPTION, text));
+        select(|m| m.set_label(CampaignControl::Description.number(), text));
     }
     fn show_progress(&mut self, text: Option<&[u8]>) {
-        select(|m| m.set_display_mode(SC_CS_PROGRESS, text.is_some().into()));
+        select(|m| m.set_display_mode(CampaignControl::Progress.number(), text.is_some().into()));
         if let Some(text) = text {
-            select(|m| m.set_label(SC_CS_PROGRESS, text));
+            select(|m| m.set_label(CampaignControl::Progress.number(), text));
         }
     }
     fn remove_map(&mut self) {
@@ -200,33 +202,33 @@ impl IntroView for Form {
 impl IntroHost for Form {
     fn show_title(&mut self, text: Option<&[u8]>) {
         if let Some(text) = text {
-            intro(|m| m.set_label(SC_SI_TITLE, text));
+            intro(|m| m.set_label(IntroControl::Title.number(), text));
         }
-        intro(|m| m.set_display_mode(SC_SI_TITLE, text.is_some().into()));
+        intro(|m| m.set_display_mode(IntroControl::Title.number(), text.is_some().into()));
     }
-    fn show_button(&mut self, control: u32, visible: bool) {
-        intro(|m| m.set_display_mode(control, visible.into()));
+    fn show_button(&mut self, control: IntroControl, visible: bool) {
+        intro(|m| m.set_display_mode(control.number(), visible.into()));
     }
     fn enable_buttons(&mut self) {
         intro(|m| m.set_group_enabled(0, true));
     }
-    fn show_background(&mut self, id: u32, visible: bool) {
-        intro(|m| m.set_background_visible(id, visible));
+    fn show_background(&mut self, background: IntroBackground, visible: bool) {
+        intro(|m| m.set_background_visible(background as u32, visible));
     }
     fn set_tab_stop(&mut self, stop: u32) {
         intro(|m| m.set_tab_stop(stop));
     }
     fn set_text(&mut self, text: &[u8]) {
-        intro(|m| m.set_label(SC_SI_TEXT, text));
+        intro(|m| m.set_label(IntroControl::Text.number(), text));
     }
     fn clear_text(&mut self) {
-        intro(|m| m.label_clear(SC_SI_TEXT));
+        intro(|m| m.label_clear(IntroControl::Text.number()));
     }
     fn text_lines(&mut self) -> u32 {
-        intro(|m| m.label_line_count(SC_SI_TEXT))
+        intro(|m| m.label_line_count(IntroControl::Text.number()))
     }
     fn scroll_to(&mut self, line: u32) {
-        intro(|m| m.set_label_start_line(SC_SI_TEXT, line));
+        intro(|m| m.set_label_start_line(IntroControl::Text.number(), line));
     }
     fn remove_map(&mut self) {
         intro(|m| m.remove_backdrop());

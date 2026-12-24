@@ -52,6 +52,10 @@ impl FrameLimit {
 }
 
 impl VideoMode {
+    pub fn new((width, height): (u32, u32), bit_count: u32) -> VideoMode {
+        VideoMode { width, height, refresh_rate: REFRESH_RATE, bit_count }
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -60,20 +64,14 @@ impl VideoMode {
 /// The listed modes: every size in 16 bits, then in 32.
 pub fn video_modes(info: &DisplayInfo) -> Vec<VideoMode> {
     let sizes = modes::display_mode_sizes(info);
-    [16, 32]
-        .into_iter()
-        .flat_map(|bit_count| {
-            sizes.iter().map(move |&(width, height)| VideoMode { width, height, refresh_rate: REFRESH_RATE, bit_count })
-        })
-        .collect()
+    [16, 32].into_iter().flat_map(|bit_count| sizes.iter().map(move |&size| VideoMode::new(size, bit_count))).collect()
 }
 
-/// The open screen: its modes and what the game draws on it.
+/// The open screen: its mode and what the game draws on it.
 #[derive(Clone, Debug)]
 pub struct Screen {
-    pub modes: Vec<VideoMode>,
-    /// the current mode's index: the desktop's until a full screen game sets another
-    pub mode: usize,
+    /// the desktop's until a full screen game sets another
+    pub mode: VideoMode,
     pub full_screen: bool,
     /// the frame's size in the game's pixels (None before it is made)
     pub frame: Option<(u32, u32)>,
@@ -86,15 +84,9 @@ pub struct Screen {
 impl Screen {
     /// The screen at the desktop's size in 32 bits.
     pub fn new(info: &DisplayInfo) -> Screen {
-        let modes = video_modes(info);
-        let desktop = modes::desktop_size(info);
-        let mode = modes.iter().position(|m| m.size() == desktop && m.bit_count == 32).unwrap_or(0);
+        let mode = VideoMode::new(modes::desktop_size(info), 32);
         let view = ee_sim::geom::viewport::GeViewport::default().view_rectangle;
-        Screen { modes, mode, full_screen: false, frame: None, view, frames_per_second: 0.0 }
-    }
-
-    pub fn current_mode(&self) -> VideoMode {
-        self.modes.get(self.mode).copied().unwrap_or_default()
+        Screen { mode, full_screen: false, frame: None, view, frames_per_second: 0.0 }
     }
 }
 
@@ -207,11 +199,12 @@ impl DisplaySettings {
         *self.screen() = None;
     }
 
-    /// The mode at `index` made the current one, if the screen is full screen (the next frame has its size).
-    pub fn set_mode(&self, index: usize) {
+    /// `mode` made the current one, if the screen is full screen (the next frame has its size). It need not be a listed
+    /// one: the display may have changed since the game's size was chosen.
+    pub fn set_mode(&self, mode: VideoMode) {
         self.edit_screen(|s| {
-            if s.full_screen && index < s.modes.len() {
-                s.mode = index;
+            if s.full_screen {
+                s.mode = mode;
             }
         });
     }
@@ -322,26 +315,25 @@ mod tests {
     #[test]
     fn a_new_screen_is_at_the_desktops_size_in_32_bits() {
         let screen = Screen::new(&desktop());
-        assert_eq!(screen.current_mode(), VideoMode { width: 1920, height: 1080, refresh_rate: 60, bit_count: 32 });
+        assert_eq!(screen.mode, VideoMode { width: 1920, height: 1080, refresh_rate: 60, bit_count: 32 });
         assert!(!screen.full_screen && screen.frame.is_none());
-        assert_eq!(Screen::new(&DisplayInfo::default()).current_mode().size(), (1024, 768));
+        assert_eq!(Screen::new(&DisplayInfo::default()).mode.size(), (1024, 768));
     }
 
     #[test]
-    fn only_a_full_screen_game_sets_a_listed_mode() {
+    fn only_a_full_screen_game_sets_a_mode() {
         let settings = DisplaySettings::default();
         assert_eq!(settings.with_screen(|s| s.mode), None);
-        settings.set_mode(0); // closed: nothing to set
+        let unlisted = VideoMode::new((1100, 700), 32);
+        settings.set_mode(unlisted); // closed: nothing to set
         settings.open_screen(Screen::new(&desktop()));
         let current = || settings.with_screen(|s| s.mode).unwrap();
         let first = current();
-        settings.set_mode(0);
+        settings.set_mode(unlisted);
         assert_eq!(current(), first, "windowed");
         settings.edit_screen(|s| s.full_screen = true);
-        settings.set_mode(0);
-        assert_eq!(current(), 0);
-        settings.set_mode(usize::MAX);
-        assert_eq!(current(), 0, "no such mode");
+        settings.set_mode(unlisted);
+        assert_eq!(current(), unlisted);
         settings.close_screen();
         assert!(settings.with_screen(|_| ()).is_none());
     }
