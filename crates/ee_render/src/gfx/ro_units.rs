@@ -86,7 +86,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub window_width: u32,
     pub window_height: u32,
     pub lists: &'a FrameLists,
-    /// the effects of render queue 3, batched per texture (`DrawPass5`), in the held graphics system
+    /// the effects among the units, batched per texture, in the held graphics system
     pub draw_effects: &'a dyn Fn(&mut System),
     /// the models' block begins (true) or ends (false) in the held graphics system: the wgpu renderer records the
     /// models drawn in between and draws them at its end
