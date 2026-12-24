@@ -16,6 +16,7 @@ pub mod map;
 #[cfg(test)]
 mod map_tests;
 pub mod minimap;
+pub mod options;
 pub mod options_fields;
 pub mod player_capture;
 pub mod sight_capture;

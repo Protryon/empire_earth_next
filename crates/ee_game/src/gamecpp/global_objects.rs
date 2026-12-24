@@ -3,14 +3,10 @@
 //! settings fields directly instead of keeping a second set of pointers to them.
 #![allow(non_upper_case_globals)]
 
-use core::mem::offset_of;
-use ee_sim::ids::{HandleKey, LobbySeat, MapHandle, TileHandle};
-use std::collections::BTreeMap;
+use ee_sim::app::options::GameOptions;
+use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use std::sync::LazyLock;
 
-use ee_sim::wide_text::WideText;
-
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::app::settings::{self, EeAppSettingsFields, SettingsTexts};
 
 use super::record::Record;
@@ -129,135 +125,12 @@ pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
 
 // ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 
-/// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
-#[repr(C)]
-struct GameOptionsPlayerM {
-    base: EeAppOptionsPlayerFields,
-    name: WideText,
-}
-
-/// The texts are empty, not null: a null [`WideText`] would drop what is written to it.
-impl Default for GameOptionsPlayerM {
-    fn default() -> Self {
-        Self { base: Default::default(), name: WideText::new() }
-    }
-}
-
-/// `EEGameOptions`: the plain members' base, the 16 slots, the four names.
-#[repr(C)]
-pub(crate) struct GameOptionsM {
-    base: EeAppOptionsFields,
-    players: [GameOptionsPlayerM; 16],
-    campaign_name: WideText,
-    scenario_name: WideText,
-    map_type: WideText,
-    map_name: WideText,
-}
-
-/// As a player's: every text is empty, not null.
-impl Default for GameOptionsM {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            players: Default::default(),
-            campaign_name: WideText::new(),
-            scenario_name: WideText::new(),
-            map_type: WideText::new(),
-            map_name: WideText::new(),
-        }
-    }
-}
-
-impl GameOptionsM {
-    /// Entering the editor always selects its default file. The load flag
-    /// previously changed only when a simulation world was published.
-    pub(crate) fn select_default_scenario(&mut self, published: bool, name: &[u8]) {
-        if published {
-            self.base.load_type = 1;
-        }
-        self.map_type.assign_bytes(name);
-    }
-
-    /// Session registers refer to a zero-based lobby slot.
-    pub(super) fn lobby_slot_mut(&mut self, index: usize) -> (&mut EeAppOptionsPlayerFields, &mut WideText) {
-        let slot = &mut self.players[index];
-        (&mut slot.base, &mut slot.name)
-    }
-
-    /// The editor numbers players from 1. Slot zero belongs to player 1.
-    pub(crate) fn player_mut(&mut self, id: i32) -> Option<&mut EeAppOptionsPlayerFields> {
-        let index = usize::try_from(id).ok()?.checked_sub(1)?;
-        self.players.get_mut(index).map(|slot| &mut slot.base)
-    }
-
-    pub(crate) fn fields_mut(&mut self) -> &mut EeAppOptionsFields {
-        &mut self.base
-    }
-}
-
-/// Access one options record while its owner is live. The callback must
-/// finish the local edit before calling back into the world.
-pub(crate) fn with_world_options<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    apply: impl FnOnce(&mut GameOptionsM) -> R,
-) -> R {
-    edit_whole(world_key(shared) + offset_of!(WorldM, game_options), apply)
-}
-
-pub(crate) fn with_lobby_options<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    apply: impl FnOnce(&mut GameOptionsM) -> R,
-) -> R {
-    edit_whole(world_key(shared) + offset_of!(WorldM, lobby_options), apply)
-}
-
-/// `EEGameSettings` (ee/EEGamePreferences.h) as far as a key is made from it: the plain members, the options.
-#[repr(C)]
-struct GameSettingsM {
-    base: EeAppSettingsFields,
-    game_options: GameOptionsM,
-}
-
-/// `EEGamePreferences`: the settings.
-#[repr(C)]
-struct GamePreferencesM {
-    settings: GameSettingsM,
-}
-
 /// `EEPathManager`'s first members: the Rust manager, the region size (no vtable since game core round 25).
 #[cfg(test)]
 #[repr(C)]
 struct PathManagerM {
     rust: Option<Box<()>>,
     lc8: i32,
-}
-
-/// `EEGameState`'s first members: its record (`EeGameStateFields`), the options.
-#[repr(C)]
-struct GameStateM {
-    fields: ee_sim::records::EeGameStateFields,
-    game_options: GameOptionsM,
-    /// (an `ESChecksum`: its Rust set)
-    checksum: Option<Box<ee_base::error::checksum::ErrorChecksum>>,
-}
-
-/// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options and camera control.
-#[repr(C)]
-pub(crate) struct WorldM {
-    pub(crate) rts: ee_sim::records::EeRtsWorldFields,
-    pub(crate) fields: ee_sim::records::EeWorldFields,
-    // Preserve following record offsets; the chain head is now owned by Units.
-    reserved_chain_head: usize,
-    pub(crate) game_options: GameOptionsM,
-    pub(crate) lobby_options: GameOptionsM,
-    // Keep the original host layout. GameCamera owns the live camera.
-    reserved_camera: core::mem::MaybeUninit<crate::app::camera::EeAppCameraFields>,
-}
-
-/// A member of the settings: its offset in `EEGamePreferences`.
-#[cfg(test)]
-macro_rules! pref {
-    ($($f:tt)+) => { offset_of!(GamePreferencesM, settings.$($f)+) };
 }
 
 #[cfg(test)]
@@ -270,66 +143,18 @@ macro_rules! ee_refs {
     };
 }
 
-// data the original placed inside gGamePreferences, gPathManager and gGameState (it addressed
-// them as globals); the original's offsets are in the C++ headers' comments
+// data the original placed inside gPathManager (it addressed it as a global)
 #[cfg(test)]
 ee_refs! {
-    gDifficultyLevel2 = gGamePreferences + pref!(game_options.base.difficulty), "mSettings.mGameOptions.mDifficulty";
-    gZoomLock = gGamePreferences + pref!(base.zoom_lock), "mSettings.mZoomLock";
-    gDifficultyLevel = gGamePreferences + pref!(base.computer_player_difficulty_level),
-        "mSettings.mComputerPlayerDifficultyLevel";
-    gGameWindowHeight = gGamePreferences + pref!(base.game_window_height), "mSettings.mGameWindowHeight";
-    gGameWindowWidth = gGamePreferences + pref!(base.game_window_width), "mSettings.mGameWindowWidth";
-    gEffectDetail = gGamePreferences + pref!(base.effect_detail), "mSettings.mEffectDetail";
-    gScreenIndex = gGamePreferences + pref!(base.screen_id), "mSettings.mScreenID";
-    gHiddenUnitsMode = gGamePreferences + pref!(base.l5bc), "mSettings.mL5BC";
-    gZoomEnabled = gGamePreferences + pref!(base.zoom_enabled), "mSettings.mZoomEnabled";
-    gAmbientSoundEnabled = gGamePreferences + pref!(base.ambient_sounds), "mSettings.mAmbientSounds";
-    gMusicFollowsBattle = gGamePreferences + pref!(base.music_enabled), "mSettings.mMusicEnabled";
-    gUnitLighting = gGamePreferences + pref!(base.unit_lighting), "mSettings.mUnitLighting";
-    gEEAIRegionSize = gPathManager + offset_of!(PathManagerM, lc8), "mLC8";
-    gGameStateLoadType = gGameState + offset_of!(GameStateM, game_options.base.load_type), "mGameOptions.mLoadType";
-}
-
-// ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
-
-// Layout offsets survive in numeric UI messages and save callbacks. Keys
-// occupy disjoint ranges and are never converted back to pointers.
-const FIRST_KEY: usize = 1 << (usize::BITS - 2);
-const STRIDE: usize = 16384;
-const _: () = {
-    assert!(size_of::<WorldM>() <= STRIDE);
-    assert!(size_of::<GameSettingsM>() <= STRIDE);
-    assert!(size_of::<GameStateM>() <= STRIDE);
-};
-fn next_key() -> usize {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(FIRST_KEY + 3 * STRIDE);
-    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-        n.checked_add(STRIDE).filter(|&k| k <= isize::MAX as usize)
-    })
-    .expect("record keys exhausted")
-}
-pub const STATE_OPTIONS: usize = offset_of!(GameStateM, game_options);
-#[cfg(test)]
-pub const STATE_CHECKSUM: usize = offset_of!(GameStateM, checksum);
-pub fn state() -> usize {
-    FIRST_KEY
-}
-pub fn prefs() -> usize {
-    FIRST_KEY + STRIDE
-}
-pub fn settings_addr() -> usize {
-    prefs() + PREFS_SETTINGS
-}
-pub fn default_settings() -> usize {
-    FIRST_KEY + 2 * STRIDE
+    gEEAIRegionSize = gPathManager + core::mem::offset_of!(PathManagerM, lc8), "mLC8";
 }
 
 #[derive(Default)]
 struct Settings {
     fields: EeAppSettingsFields,
     texts: SettingsTexts,
+    /// The options of the last game that was started.
+    game_options: GameOptions,
 }
 static SETTINGS: LazyLock<Record<Settings>> = LazyLock::new(|| Record::new("the settings", Default::default()));
 pub(crate) fn with_map<R>(
@@ -360,34 +185,6 @@ pub(crate) fn edit_tile<R>(
 ) -> R {
     edit(world.tile_by_handle_mut(tile).expect("installed tile"))
 }
-/// The texts that are known by a key.
-static TEXTS: LazyLock<Record<BTreeMap<usize, WideText>>> =
-    LazyLock::new(|| Record::new("the texts", Default::default()));
-
-pub(super) fn new_wide(text: WideText) -> usize {
-    let key = next_key();
-    TEXTS.edit(|texts| texts.insert(key, text));
-    key
-}
-pub(super) fn delete_wide(key: usize) {
-    TEXTS.edit(|texts| texts.remove(&key));
-}
-pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -> R {
-    assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
-    if address.is_multiple_of(STRIDE) {
-        return TEXTS.edit(|texts| f(texts.get_mut(&address).expect("live record key")));
-    }
-    OPTIONS.edit(|all| {
-        let (offset, options) = containing_options(all, address);
-        f(match offset {
-            OPT_MAP_TYPE => &mut options.map_type,
-            OPT_MAP_NAME => &mut options.map_name,
-            OPT_SCENARIO_NAME => &mut options.scenario_name,
-            OPT_CAMPAIGN_NAME => &mut options.campaign_name,
-            _ => &mut options.players[player_index(offset, opt_slot_name(0, LobbySeat::HOST))].name,
-        })
-    })
-}
 /// Read a copy of the live settings' plain members: `f` may change them, and still sees what it was given.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
     f(&settings_snapshot())
@@ -411,139 +208,35 @@ pub(crate) fn set_settings_text(which: impl FnOnce(&mut SettingsTexts) -> &mut V
     SETTINGS.edit(|settings| settings::set_text(which(&mut settings.texts), value));
 }
 
-/// The settings allocation is fixed at startup. Limit this access to the
-/// options' scalar base, leaving strings and player slots untouched.
-fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_options(settings_addr() + SET_OPTIONS, f)
+/// A copy of the last game's options.
+pub(crate) fn last_options() -> GameOptions {
+    SETTINGS.read(|settings| settings.game_options.clone())
 }
 
-/// Every `EEGameOptions` record: the session's game and lobby options, the game state's, the settings' last options and
-/// the screens' copies.
-static OPTIONS: LazyLock<Record<BTreeMap<usize, GameOptionsM>>> = LazyLock::new(|| {
-    let keys = [state() + STATE_OPTIONS, settings_addr() + SET_OPTIONS, default_settings() + SET_OPTIONS];
-    Record::new("the game options records", keys.map(|key| (key, GameOptionsM::default())).into())
-});
-
-fn register_options(key: usize) {
-    let mut record = GameOptionsM::default();
-    for slot in &mut record.players {
-        slot.base = crate::app::game_options::player_default();
-    }
-    assert!(OPTIONS.edit(|all| all.insert(key, record)).is_none());
-}
-pub(crate) fn new_options() -> usize {
-    let key = next_key();
-    register_options(key);
-    key
-}
-pub(crate) fn world_key(shared: &ee_sim::world::game_hooks::SharedWorld) -> usize {
-    shared.bind_host(
-        || {
-            let key = next_key();
-            register_options(key + offset_of!(WorldM, game_options));
-            register_options(key + offset_of!(WorldM, lobby_options));
-            key
-        },
-        |key| {
-            delete_game_options(key + offset_of!(WorldM, game_options));
-            delete_game_options(key + offset_of!(WorldM, lobby_options));
-        },
-    )
-}
-/// The record that `key` is a member of, and the member's offset.
-fn containing_options(all: &mut BTreeMap<usize, GameOptionsM>, key: usize) -> (usize, &mut GameOptionsM) {
-    let (&base, record) = all
-        .range_mut(..=key)
-        .next_back()
-        .filter(|(base, _)| key - **base < size_of::<GameOptionsM>())
-        .expect("live option member");
-    (key - base, record)
-}
-fn player_index(offset: usize, start: usize) -> usize {
-    let relative = offset.checked_sub(start).expect("player slot");
-    assert!(relative.is_multiple_of(size_of::<GameOptionsPlayerM>()), "invalid player member");
-    relative / size_of::<GameOptionsPlayerM>()
-}
-fn read_whole<R>(o: usize, f: impl FnOnce(&GameOptionsM) -> R) -> R {
-    OPTIONS.read(|all| f(all.get(&o).expect("live game options")))
-}
-fn edit_whole<R>(o: usize, f: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    OPTIONS.edit(|all| f(all.get_mut(&o).expect("live game options")))
-}
-/// Read a copy of the plain members of the options at `o`.
-pub fn with_options<R>(o: usize, f: impl FnOnce(&EeAppOptionsFields) -> R) -> R {
-    f(&options(o))
-}
-pub fn edit_options<R>(o: usize, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_whole(o, |record| f(&mut record.base))
-}
-pub fn options(o: usize) -> EeAppOptionsFields {
-    read_whole(o, |record| record.base)
-}
-pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
-    OPTIONS.edit(|all| {
-        let (offset, record) = containing_options(all, slot);
-        f(&mut record.players[player_index(offset, opt_slot(0, LobbySeat::HOST))].base)
-    })
-}
-pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
-    edit_options_player(slot, |player| *player)
+pub(crate) fn with_last_options<R>(f: impl FnOnce(&mut GameOptions) -> R) -> R {
+    SETTINGS.edit(|settings| f(&mut settings.game_options))
 }
 
 /// A copy of everything config.yaml stores.
 pub(super) fn config_records() -> settings::Records {
-    let (fields, texts) = SETTINGS.read(|settings| (settings.fields, settings.texts.clone()));
-    let map_type = super::wstr::bytes(settings_addr() + SET_MAP_TYPE);
-    settings::Records { settings: fields, texts, options: with_last_options(|live| *live), map_type }
+    SETTINGS.read(|settings| settings::Records {
+        settings: settings.fields,
+        texts: settings.texts.clone(),
+        options: settings.game_options.fields,
+        map_type: settings.game_options.map_type.bytes().to_vec(),
+    })
 }
 
 /// Publish just the pass that completed, preserving changes to the other record.
 pub(super) fn commit_config(records: settings::Records, game_options: bool) {
     if game_options {
-        with_last_options(|live| *live = records.options);
-        super::wstr::assign(settings_addr() + SET_MAP_TYPE, &records.map_type);
+        with_last_options(|live| {
+            live.fields = records.options;
+            live.map_type.assign_bytes(&records.map_type);
+        });
     } else {
-        SETTINGS.edit(|live| *live = Settings { fields: records.settings, texts: records.texts });
+        SETTINGS.edit(|live| (live.fields, live.texts) = (records.settings, records.texts));
     }
-}
-
-/// `EEGamePreferences::mSettings`.
-pub const PREFS_SETTINGS: usize = offset_of!(GamePreferencesM, settings);
-// EEGameSettings' members (the plain ones are its base, at 0)
-pub const SET_OPTIONS: usize = offset_of!(GameSettingsM, game_options);
-/// the last game options' map type
-pub const SET_MAP_TYPE: usize = offset_of!(GameSettingsM, game_options) + offset_of!(GameOptionsM, map_type);
-// EEGameOptions' members (the plain ones are its base, at 0)
-pub const OPT_CAMPAIGN_NAME: usize = offset_of!(GameOptionsM, campaign_name);
-pub const OPT_SCENARIO_NAME: usize = offset_of!(GameOptionsM, scenario_name);
-pub const OPT_MAP_TYPE: usize = offset_of!(GameOptionsM, map_type);
-pub const OPT_MAP_NAME: usize = offset_of!(GameOptionsM, map_name);
-
-/// `&o->mPlayers[i]` (its plain members, the slot's base).
-pub fn opt_slot(o: usize, seat: LobbySeat) -> usize {
-    o + offset_of!(GameOptionsM, players) + seat.index() * core::mem::size_of::<GameOptionsPlayerM>()
-}
-
-/// `&o->mPlayers[i].mName`.
-pub fn opt_slot_name(o: usize, seat: LobbySeat) -> usize {
-    opt_slot(o, seat) + offset_of!(GameOptionsPlayerM, name)
-}
-
-/// `&player->mName` of an `EEGameOptionsPlayer`.
-pub fn opt_player_name(player: usize) -> usize {
-    player + offset_of!(GameOptionsPlayerM, name)
-}
-
-/// Copy the live lobby settings for the preloader. The copy owns all strings.
-pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> usize {
-    let other = super::records::lobby_options_ptr(&sim_world.shared);
-    let o = new_options();
-    crate::gamecpp::options::copy_construct(owner, o, other, sim_world);
-    o
-}
-
-pub(crate) fn delete_game_options(key: usize) {
-    let _retired = OPTIONS.edit(|all| all.remove(&key));
 }
 
 #[cfg(not(test))]
@@ -551,20 +244,17 @@ pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
 
 #[cfg(not(test))]
 pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let epochs = sim_world.tech().epoch_count();
-    for key in [default_settings(), settings_addr()] {
-        super::options::init(epochs, key + SET_OPTIONS);
-    }
+    let options = super::options::constructed(sim_world.tech().epoch_count());
     set_settings_text(|texts| &mut texts.rasterizer_name, DEFAULT_RASTERIZER_NAME.as_bytes());
-    let w = world_key(&sim_world.shared);
-    super::options::init(epochs, w + offset_of!(WorldM, game_options));
-    super::options::init(epochs, w + offset_of!(WorldM, lobby_options));
+    with_last_options(|last| *last = options.clone());
+    sim_world.game_options = options.clone();
+    sim_world.lobby_options = options.clone();
     super::camera_io::initialize(&owner.camera);
-    crate::rts::world::ffi::construct_direct(owner, w, sim_world);
+    crate::rts::world::ffi::construct_direct(owner, sim_world);
     super::world::init(sim_world);
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);
-    super::options::init(epochs, state() + STATE_OPTIONS);
+    sim_world.staged_game.options = options;
     super::state::initialize(sim_world);
 }
 
@@ -582,34 +272,6 @@ fn class_of(object: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    fn seat(index: usize) -> ee_sim::ids::LobbySeat {
-        ee_sim::ids::LobbySeat::from_index(index).unwrap()
-    }
-
-    #[test]
-    fn editor_scenario_defaults_keep_the_load_flag_until_world_publication() {
-        let mut options = GameOptionsM::default();
-        options.base.load_type = 3;
-        options.select_default_scenario(false, b"ScenDefault.scn");
-        assert_eq!(options.base.load_type, 3);
-        assert_eq!(options.map_type.bytes(), b"ScenDefault.scn");
-        options.select_default_scenario(true, b"ScenDefault.scx\0ignored");
-        assert_eq!(options.base.load_type, 1);
-        assert_eq!(options.map_type.bytes(), b"ScenDefault.scx");
-    }
-
-    #[test]
-    fn editor_options_reject_invalid_one_based_player_slots() {
-        let mut options = super::GameOptionsM::default();
-        for id in [i32::MIN, -1, 0, 17, i32::MAX] {
-            assert!(options.player_mut(id).is_none());
-        }
-        options.player_mut(1).unwrap().color = 7;
-        options.player_mut(16).unwrap().engine = 3;
-        assert_eq!(options.players[0].base.color, 7);
-        assert_eq!(options.players[15].base.engine, 3);
-    }
-
     use super::*;
 
     fn panics(f: impl FnOnce()) -> bool {
@@ -676,46 +338,17 @@ mod tests {
     #[test]
     fn a_reader_holds_nothing_while_it_uses_what_it_read() {
         with_settings(|_| std::thread::spawn(|| with_settings_mut(|_| ())).join().unwrap());
-        let o = new_options();
-        with_options(o, |_| std::thread::spawn(move || edit_options(o, |_| ())).join().unwrap());
-        delete_game_options(o);
+        let read = last_options();
+        std::thread::spawn(|| with_last_options(|_| ())).join().unwrap();
+        drop(read);
     }
 
     #[test]
-    fn options_records_are_borrowed_one_writer_at_a_time() {
-        let o = new_options();
-        let slot = opt_slot(o, seat(3));
-        edit_options(o, |r| r.unit_limit = 75);
-        edit_options_player(slot, |r| r.team = 2);
-        assert_eq!(options(o).unit_limit, 75);
-        assert_eq!(options_player(slot).team, 2);
-        assert!(with_options(o, |a| with_options(o, |b| a.unit_limit == b.unit_limit)));
-        // one lock for every options record: any access nested in a writer panics
-        assert!(std::panic::catch_unwind(|| edit_options(o, |_| options_player(slot))).is_err());
-        with_options(o, |_| edit_options_player(slot, |r| r.team = 3));
-        assert_eq!(options_player(slot).team, 3);
-        assert!(std::panic::catch_unwind(|| options(0)).is_err());
-        delete_game_options(o);
-        assert!(panics(|| {
-            options(o);
-        }));
-    }
-
-    #[test]
-    fn retiring_a_world_invalidates_only_its_own_options() {
-        let first = ee_sim::world::game_hooks::SharedWorld::default();
-        let second = ee_sim::world::game_hooks::SharedWorld::default();
-        let a = super::super::records::lobby_options_ptr(&first);
-        let b = super::super::records::lobby_options_ptr(&second);
-        edit_options(a, |r| r.unit_limit = 75);
-        edit_options(b, |r| r.unit_limit = 100);
-        let old_name = opt_slot_name(a, seat(1));
-        edit_wide(old_name, |s| s.assign_bytes(b"old"));
-        drop(first);
-        assert!(panics(|| edit_options(a, |_| ())));
-        assert!(panics(|| edit_wide(old_name, |_| ())));
-        assert_eq!(options(b).unit_limit, 100);
-        assert!(edit_wide(opt_slot_name(b, seat(1)), |s| s.bytes().is_empty()));
+    fn the_last_games_options_have_one_writer_at_a_time() {
+        // (nothing is changed here: other tests read them in parallel)
+        assert!(panics(|| with_last_options(|_| drop(last_options()))));
+        let level = with_last_options(|o| o.fields.difficulty);
+        assert_eq!(last_options().fields.difficulty, level);
     }
 
     #[test]
@@ -726,7 +359,7 @@ mod tests {
         }
         assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 14);
+        assert_eq!(REFS.len(), 1);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();
@@ -737,7 +370,6 @@ mod tests {
     #[test]
     fn references_point_into_their_objects() {
         assert!(core::mem::size_of::<PathManagerM>() <= EE_GAME_SIZE_gPathManager * EE_GAME_STORAGE_FACTOR);
-        assert_ne!(settings_addr(), default_settings());
         for (name, object, offset, _) in REFS {
             let (_, size) = OBJECTS.iter().find(|(key, _)| key == object).unwrap();
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
@@ -773,16 +405,6 @@ mod tests {
         layout
     }
 
-    // A standalone player and a slot in the options array use the same field accessors.
-    // 38 bytes of plain fields, the optional computer difficulty last, put the aligned name at byte 40.
-    #[test]
-    fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
-        let offset = opt_slot_name(0, seat(1)) - opt_slot(0, seat(1));
-        assert_eq!(offset, 40);
-        assert_eq!(offset, offset_of!(GameOptionsPlayerM, name));
-        assert_eq!(opt_slot(0, seat(2)) - opt_slot(0, seat(1)), core::mem::size_of::<GameOptionsPlayerM>());
-    }
-
     /// The Windows build's record layouts (tools/harness/layout_gen.py: build/clang/layout.json), when a build left
     /// them: every reference's offset, and every object's size within its storage.
     #[test]
@@ -815,29 +437,6 @@ mod tests {
             // (EE_CONSTRUCT_GLOBAL's static_assert checks every size; the dump sees most of the classes)
             let Some(&(real, _)) = layout.get(class) else { continue };
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
-        }
-        if layout.contains_key("EEGameOptions") {
-            assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, seat(0))) as u64));
-        }
-        if layout.contains_key("EEGameState") {
-            assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
-            assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
-        }
-        if layout.contains_key("EEWorld") {
-            // WorldM ends after the camera. Older layouts also include the
-            // vote now owned by the simulation, after all referenced fields.
-            let prefix = field("EEWorld", "mVoting").unwrap_or_else(|| size("EEWorld"));
-            assert_eq!(
-                prefix.next_multiple_of(core::mem::align_of::<WorldM>() as u64),
-                core::mem::size_of::<WorldM>() as u64
-            );
-            assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, game_options) as u64));
-            assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, lobby_options) as u64));
-            assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, reserved_camera) as u64));
-        }
-        if layout.contains_key("EEGameSettings") {
-            assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
-            assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));
         }
     }
 }

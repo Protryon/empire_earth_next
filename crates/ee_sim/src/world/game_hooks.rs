@@ -22,25 +22,11 @@ impl Shutdown {
     }
 }
 
-/// The game attaches its option records once. Retire their keys with this
-/// session, even when a newer session has already been published.
-#[derive(Debug)]
-pub(super) struct HostRegistration {
-    key: usize,
-    retire: fn(usize),
-}
-impl Drop for HostRegistration {
-    fn drop(&mut self) {
-        (self.retire)(self.key);
-    }
-}
-
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
@@ -78,14 +64,6 @@ pub struct EffectResources {
 }
 
 impl SharedWorld {
-    pub fn bind_host(&self, create: fn() -> usize, retire: fn(usize)) -> usize {
-        self.host_world.get_or_init(|| HostRegistration { key: create(), retire }).key
-    }
-
-    pub(super) fn host_world_id(&self) -> usize {
-        self.host_world.get().map_or(0, |host| host.key)
-    }
-
     /// Share one set of handles across effect creation, stepping, rendering
     /// and staged managers. No catalog data or clock state is copied.
     pub fn effect_resources(&self) -> &Arc<EffectResources> {
@@ -126,7 +104,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            host_world: Default::default(),
             shutdown: Default::default(),
             recording: environment.calamities.recording.clone(),
             clock: Arc::new(crate::units::physics_save::SessionClock::with_step_observer(

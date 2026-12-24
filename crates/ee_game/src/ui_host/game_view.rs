@@ -172,7 +172,7 @@ pub(crate) fn resign_hidden<C: Cpp + ?Sized>(c: &mut C, world: &World) -> bool {
 /// The lobby's slot, as the loading screen shows it.
 pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> SplashSlot {
     let begun = sgvw::begin();
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world).r;
+    let slot = c.read_player(LobbySource::Lobby, seat.raw().into(), world).r;
     if let Some(read) = begun {
         sgvw::record(
             read,
@@ -183,14 +183,13 @@ pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &
 }
 /// The colour of the player in a lobby slot.
 pub(crate) fn slot_colour<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> [f32; 3] {
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world);
+    let slot = c.read_player(LobbySource::Lobby, seat.raw().into(), world);
     player_colour(c, slot.r.color)
 }
 /// The name in a lobby slot.
 pub(crate) fn slot_name<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> Vec<u8> {
-    text("slot_name", seat.raw().into(), |out| {
-        out.0.extend_from_slice(&crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world).name)
-    })
+    let index = seat.raw().into();
+    text("slot_name", index, |out| out.0.extend_from_slice(&c.read_player(LobbySource::Lobby, index, world).name))
 }
 /// The chat log's lines, each its sender and its text; none without an interface.
 pub(crate) fn chat_log() -> Vec<ChatEntry> {
@@ -405,8 +404,7 @@ pub(crate) fn civilization_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: 
 }
 /// The map type of a source of lobby options.
 pub(crate) fn map_type<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, world: &World) -> Vec<u8> {
-    let options = crate::lobby::lobby_calls::options_of(c, source, world);
-    text("map_type", source as u32, |out| c.gt_map_type(options, out))
+    text("map_type", source as u32, |out| c.gt_map_type(source, out, world))
 }
 
 #[cfg(test)]

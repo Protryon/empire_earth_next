@@ -560,7 +560,7 @@ impl<T: Numbered> SessionHost for T {
     fn is_server(&mut self) -> bool {
         self.net(&[7]) != 0
     }
-    fn boot_player(&mut self, _: NetSlot, _: bool, _: bool) {
+    fn boot_player(&mut self, _: NetSlot, _: bool, _: bool, _: &mut World) {
         self.net(&[8]);
     }
     fn turns_processed(&mut self) -> bool {
@@ -677,13 +677,13 @@ impl<T: Numbered> EditorHost for T {
         self.call(EDITOR, 0, &[16], &[volumes.master, volumes.music]);
     }
 
-    fn save_game(&mut self, _: GameSave<'_>, _: &mut World) -> bool {
-        self.ask(EDITOR, 0, &[7]) == 0
+    fn save_game(&mut self, _: GameSave<'_>, _: &mut World) -> Result<(), Vec<u8>> {
+        (self.ask(EDITOR, 0, &[7]) == 0).then_some(()).ok_or_else(Vec::new)
     }
     fn close_form(&mut self) {
         self.ask(EDITOR, 0, &[8]);
     }
-    fn show_save_error(&mut self) {
+    fn show_save_error(&mut self, _: &[u8]) {
         self.ask(EDITOR, 0, &[9]);
     }
     fn quick_load(&mut self, file: &[u8], _: &mut crate::sim_world::ReleasedWorld<'_>) {
