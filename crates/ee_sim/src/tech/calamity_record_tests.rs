@@ -394,7 +394,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(start.request(&other).is_none());
         assert_eq!(other.unload(), 3);
         let (row, handle, cast) = start.request(&world.calamity_classes).unwrap();
-        assert_eq!((row, handle, cast.player), (2, Some(CalamityClassHandle::fixture(11)), 5));
+        assert_eq!((row, handle, cast.player), (CalamityId::new(2), Some(CalamityClassHandle::fixture(11)), 5));
         assert!(matches!(cast.target, Destination::Location(_)));
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let session = Session(WorldStore::new(world));

@@ -612,7 +612,7 @@ mod tests {
         for (target, caster) in
             [(CastTarget::Global, 0), (CastTarget::Unit(7), u32::MAX), (CastTarget::Location(-5, 7), u32::MAX)]
         {
-            let order = immediate_order(12, target);
+            let order = immediate_order(CalamityId::new(12), target);
             assert_eq!((order.class, order.caster, order.player), (CalamityId::new(12), caster, 0));
         }
     }

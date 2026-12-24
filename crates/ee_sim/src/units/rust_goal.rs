@@ -3234,7 +3234,7 @@ mod work_site_tests {
         let (_, target) = world.units_mut().insert(victim, false);
         let cast = |kind, target| {
             PendingCast {
-                class: 17,
+                class: CalamityId::new(17),
                 caster: 0x104,
                 payer: Some(unit),
                 target: CastAim::from_goal(kind, target, (30, -31)),

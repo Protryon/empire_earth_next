@@ -998,7 +998,7 @@ impl CalamityStart {
         };
         head.links.class = class;
         head.links.caster_unit = caster;
-        let class = self.classes[row as usize].as_ref().expect("admitted class");
+        let class = self.classes[usize::from(row.raw())].as_ref().expect("admitted class");
         Some(CastTargeting { target: TargetBinding::New(self, request.target), class, missing_caster: false, head })
     }
 }

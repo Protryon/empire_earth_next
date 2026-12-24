@@ -10,7 +10,7 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
+use crate::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 use ee_data::known;
@@ -718,7 +718,7 @@ struct PlayerInput {
     handle: PlayerHandle,
     facts: PlayerFacts,
     tiles: [Option<(i64, i64)>; 3],
-    calamities_by_tech: Vec<(TechnologyId, u32)>,
+    calamities_by_tech: Vec<(TechnologyId, CalamityId)>,
     teleport: bool,
 }
 
