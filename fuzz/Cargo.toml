@@ -214,6 +214,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "run_messages"
+path = "fuzz_targets/run_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "save_effects"
 path = "fuzz_targets/save_effects.rs"
 test = false

@@ -31,6 +31,7 @@ fn session(names: &[&str]) {
 #[test]
 fn network() {
     session(&["netmsg", "packet_factory", "unit_lists", "commands", "tcp_datagrams", "discovery"]);
+    session(&["run_messages"]);
 }
 
 #[test]

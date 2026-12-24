@@ -14,6 +14,7 @@ use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
 use ee_sim::ids::{AreaHandle, PlayerId, SavedUnitId};
+use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::classes::TYPES;
 use ee_sim::netmsg::codec::Input;
 use ee_sim::netmsg::engine::ENGINE_TYPES;
@@ -81,6 +82,50 @@ pub fn commands() -> Vec<Vec<u8>> {
     [(SELECT_UNITS, &b"\x01\x02\x05\x06\x81\x12\x34\x07"[..]), (UNLOAD, b"")]
         .map(|(kind, list)| [&[1, kind], &[1; EE_NETMSG_RECORD_BYTES][..], list].concat())
         .to_vec()
+}
+
+/// Every message of the game that a player's units are selected for, with its members filled in five ways: a small
+/// number, a unit of the sender's, one of the other player's, a class, and a place on the map.
+pub fn run_messages() -> Vec<Vec<u8>> {
+    use crate::targets::orders::{unit_id, CLASSES};
+    let me = PlayerId::new(1).expect("a player's number");
+    let other = PlayerId::new(2).expect("a player's number");
+    let mine: Vec<u8> = (1..=CLASSES.len() as u32).flat_map(|n| unit_id(me, n).to_le_bytes()).collect();
+    let select = EEMessageID::kMessageSelectTheseUnits as u8;
+    let select = filled(select, ffi::ee_netmsg_class_of_type(select), [1, 0, 0, 0], &mine);
+    let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
+    let mut seeds = Vec::new();
+    for &(kind, class) in TYPES.iter().filter(|(kind, _)| *kind >= 0x41) {
+        for filling in fillings {
+            let order = filled(kind, class, filling.to_le_bytes(), &mine);
+            seeds.push(wire(&[(1, &select), (1, &order), (2, &order)]));
+        }
+    }
+    seeds
+}
+
+/// A message with every member of four bytes the same, and `list` where it has one.
+fn filled(kind: u8, class: u32, member: [u8; 4], list: &[u8]) -> Vec<u8> {
+    let layout = classes().find(|c| c.0 == class).expect("a listed class").1;
+    let words = member.repeat(16);
+    let members = layout.fields.iter().enumerate().map(|(i, field)| match field.kind {
+        Kind::WStr => Member::Str(b"player"),
+        Kind::Records8(size) | Kind::Records32(size) => {
+            let size_of_one = size as usize;
+            Member::Records { size, bytes: &list[..list.len() / size_of_one * size_of_one] }
+        }
+        Kind::Blob => Member::Blob(&list[..5]),
+        Kind::Inputs => Member::Inputs(Vec::new()),
+        fixed => {
+            let size = fixed.fixed_size().expect("a fixed member");
+            let before_blob = matches!(layout.fields.get(i + 1), Some(next) if next.kind == Kind::Blob);
+            Member::Fixed(if before_blob { &[5] } else { &words[..size] })
+        }
+    });
+    let message = Outgoing { header: [0, kind, 0xff, 1], members: members.collect() };
+    let mut out = vec![0; ffi::export_size(class, &message) as usize];
+    ffi::export(class, &message, &mut out);
+    out
 }
 
 /// Datagrams from senders: `[sender][length][bytes]`.
