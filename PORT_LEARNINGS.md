@@ -49082,3 +49082,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   such thread.
 - **Not every late event is a stall.** The time of a line in `game.log` is the time of a disk write, too. Judge by the
   picture, and take the threads' stacks during a stall before naming a lock (`tools/harness/mouse_stalls.py`).
+
+## Two network tests that compiled and had never run since (2026-12-24)
+
+- **Seen:** the network messages became values, where a number 0 had been "no message". Every crate compiled and the number
+  of tests was the same. The first real run, a day later, failed two tests of `ee_net` and two of the editor.
+- **Why:** the conversion of the tests made real messages of the zeros. The queues' replay passed one where the original
+  passed NULL, and a test server's keep-alives (all 0) woke the joining client before each new try. The editor's tests
+  read a log by position, behind the entry of a lock that was gone.
+- **Fix:** 0 is no message in both tests again, and the log is read from its new first entry. The game's code was right.
+- **A count of tests says nothing about their result.** Run the tests of every crate a slice changes, with their results
+  in the report, before the next slice builds on it.
+- **When a type loses its "none",** look for every 0 in the tests' own hosts and records, not only in the code.
