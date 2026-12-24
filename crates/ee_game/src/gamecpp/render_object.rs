@@ -1040,7 +1040,7 @@ fn fill_ghost_records(
         lists.ghosts.push(RenderGhost {
             unit,
             heights: std::array::from_fn(|x| std::array::from_fn(|y| g.heights[x * 12 + y])),
-            cells: g.footprint.map(|row| row.map(u8::from)),
+            usable: g.footprint,
             tile_x: g.tile_x,
             tile_y: g.tile_y,
             land_building: uc.is_land_building_class,

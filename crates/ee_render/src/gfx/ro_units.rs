@@ -28,7 +28,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTexture
 use crate::gfx::ro_media::{self, SceneMedia, AREA_RING_SEGMENTS};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
-    screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
+    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarStretch, EeGfxBarSizes,
 };
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
@@ -59,10 +59,8 @@ const Z_WRITE_OPACITY: f32 = 0.6;
 const OBJECT_TURN: f32 = 0.7853982;
 /// `kUnitTypeWaypoint`.
 const UNIT_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
-/// `kMipFilterNone`; `kAddressingWrap`.
-/// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
+/// A line batch's size (`sLines`, `new GELine[0x40]`).
 const LINE_BATCH: usize = 0x40;
-const PLACEMENT_LINES: usize = 320;
 
 /// The frame's lists and settings.
 pub struct EeGfxUnitsScene<'a> {
@@ -229,7 +227,7 @@ fn draw_selection(x: &mut DrawList, lists: &FrameLists, spheres: bool) {
             continue;
         }
         let r = selection_ring(u.selection_size);
-        draw_ring(x, r.model as usize, &u.transformation, r.scale);
+        draw_ring(x, r.model, &u.transformation, r.scale);
     }
     if !spheres {
         return;
@@ -429,13 +427,11 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &RenderGhost) {
         return;
     }
     let (start, end) = (s.grid_phase, s.grid_phase + 3.0);
-    let mut lines = [EeGfxPlacementLine::default(); PLACEMENT_LINES];
     let vp = s.viewport();
-    let n = placement_lines(&vp, s.orthographic, u.grid_size, g.tile_x, g.tile_y, &g.heights, &g.cells, &mut lines);
-    let batch: Vec<_> = lines[..n]
-        .iter()
+    let batch: Vec<_> = placement_lines(&vp, s.orthographic, u.grid_size, g.tile_x, g.tile_y, &g.heights, &g.usable)
+        .into_iter()
         .map(|l| EeGfxScreenLine {
-            color: if l.back != 0 { BAR_BACK_COLOR } else { BAR_COLOR },
+            color: if l.blocked { BAR_BACK_COLOR } else { BAR_COLOR },
             start: l.start,
             end: l.end,
         })
@@ -468,23 +464,24 @@ fn draw_bar(
 ) {
     let world = unit_bar_point(&u.transformation, bar_place(&u.graphic), u.scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
-    let r: EeGfxBarRects = unit_bar(bar_origin(screen, row, sizes), fraction, sizes);
-    // the bar's own part at its left, the rest of its length behind it: each with the border colour at its inner corner
-    let (part, rest) = (|color| bar_colors(color, 1), |color| bar_colors(color, 0));
-    match r.kind {
-        0 => {
-            x.bar(r.rects[0], part(color));
-            x.bar(r.rects[1], rest(color));
+    // each has the border colour at its corner towards the other
+    let body = |x: &mut DrawList, stretch: &BarStretch, color| x.bar(stretch.body, bar_colors(color, 1));
+    let end = |x: &mut DrawList, stretch: &BarStretch, color| x.bar(stretch.end, bar_colors(color, 0));
+    match unit_bar(bar_origin(screen, row, sizes), fraction, sizes) {
+        Bar::Full(all) => {
+            body(x, &all, color);
+            end(x, &all, color);
         }
-        1 => {
-            x.bar(r.rects[1], rest(color));
-            x.bar(r.rects[0], part(color));
-            x.bar(r.rects[3], rest(back));
-            x.bar(r.rects[2], part(back));
+        // in a part that is under a pixel wide the body lies over the end
+        Bar::Partial { filled, empty } => {
+            for (stretch, color) in [(filled, color), (empty, back)] {
+                end(x, &stretch, color);
+                body(x, &stretch, color);
+            }
         }
-        _ => {
-            x.bar(r.rects[0], part(back));
-            x.bar(r.rects[1], rest(back));
+        Bar::Empty(all) => {
+            body(x, &all, back);
+            end(x, &all, back);
         }
     }
 }
@@ -506,15 +503,14 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
 fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &RenderObject) {
     let world = object_bar_point(o.place(), bar_place(&o.graphic), o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
-    let r = object_bar(screen, o.health, sizes);
     let (health, lost) = ([BAR_COLOR; 4], [BAR_BACK_COLOR; 4]);
-    match r.kind {
-        0 => x.bar(r.rects[0], health),
-        1 => {
-            x.bar(r.rects[0], health);
-            x.bar(r.rects[1], lost);
+    match object_bar(screen, o.health, sizes) {
+        Bar::Full(all) => x.bar(all, health),
+        Bar::Partial { filled, empty } => {
+            x.bar(filled, health);
+            x.bar(empty, lost);
         }
-        _ => x.bar(r.rects[0], lost),
+        Bar::Empty(all) => x.bar(all, lost),
     }
 }
 

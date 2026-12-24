@@ -344,7 +344,7 @@ fn a_placement_outlines_land_buildings_in_batches() {
     let mut g = RenderGhost {
         unit: RenderUnit { grid_size: 3, can_place: true, ..unit() },
         heights: [[0.0; 12]; 12],
-        cells: [[1; 12]; 12],
+        usable: [[true; 12]; 12],
         tile_x: 4,
         tile_y: 5,
         land_building: true,

@@ -78,13 +78,19 @@ pub fn bar_sizes(window_width: u32, window_height: u32) -> EeGfxBarSizes {
     EeGfxBarSizes { width: width as u32, height, step }
 }
 
-/// A bar's rectangles, in the C++'s order of use. `kind` 0: full (fill, back), 1: partial (fill, its back, the
-/// rest, the rest's back), 2: empty (the rest, its back); `count` rectangles are set.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxBarRects {
-    pub kind: u32,
-    pub count: u32,
-    pub rects: [GeRectangle; 4],
+/// A bar over a unit or an object, by what is left: all of it, a part, nothing. `T` is what is drawn for a stretch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bar<T> {
+    Full(T),
+    Partial { filled: T, empty: T },
+    Empty(T),
+}
+
+/// A stretch of a unit's bar: its body, and the end that is shaded towards it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarStretch {
+    pub body: GeRectangle,
+    pub end: GeRectangle,
 }
 
 fn rect(left: f32, top: f32, right: f32, bottom: f32) -> GeRectangle {
@@ -107,60 +113,40 @@ pub fn bar_origin(screen: Ge2DPoint, row: i32, sizes: &EeGfxBarSizes) -> Ge2DPoi
 }
 
 /// `DrawBar`'s rectangles from its origin and fraction.
-pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &EeGfxBarSizes) -> EeGfxBarRects {
+pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &EeGfxBarSizes) -> Bar<BarStretch> {
     let w = sizes.width as f32;
     let (x, y) = (origin.x, origin.y);
-    let mut out = EeGfxBarRects::default();
+    let whole = || {
+        let body = rect(x, y, w * BAR_FRACTION + x, y + sizes.height);
+        BarStretch { body, end: rect(body.right, body.top, w + x, body.bottom) }
+    };
     if fraction >= 1.0 {
-        let bar = rect(x, y, w * BAR_FRACTION + x, y + sizes.height);
-        let back = rect(bar.right, bar.top, w + x, bar.bottom);
-        out.kind = 0;
-        out.count = 2;
-        out.rects[0] = bar;
-        out.rects[1] = back;
+        Bar::Full(whole())
     } else if fraction != 0.0 {
         let bar = at_least_a_pixel(rect(x, y, w * BAR_FRACTION * fraction + x, y + sizes.height));
         let back = at_least_a_pixel(rect(bar.right, bar.top, w * fraction + x, bar.bottom));
         let rest =
             at_least_a_pixel(rect(back.right, back.top, (w - w * fraction) * BAR_FRACTION + back.right, back.bottom));
         let rest_back = rect(rest.right, rest.top, w + x, rest.bottom);
-        out.kind = 1;
-        out.count = 4;
-        out.rects = [bar, back, rest, rest_back];
+        Bar::Partial { filled: BarStretch { body: bar, end: back }, empty: BarStretch { body: rest, end: rest_back } }
     } else {
-        let bar = rect(x, y, w * BAR_FRACTION + x, y + sizes.height);
-        let back = rect(bar.right, bar.top, w + x, bar.bottom);
-        out.kind = 2;
-        out.count = 2;
-        out.rects[0] = bar;
-        out.rects[1] = back;
+        Bar::Empty(whole())
     }
-    out
 }
 
-/// `DrawObjectBars`' rectangles from the screen point of the object's bar tag (not floored) and its health. `kind`
-/// 0: full (the fill), 1: partial (the fill, the back), 2: empty (the back).
-pub fn object_bar(screen: Ge2DPoint, health: f32, sizes: &EeGfxBarSizes) -> EeGfxBarRects {
+/// `DrawObjectBars`' rectangles from the screen point of the object's bar tag (not floored) and its health.
+pub fn object_bar(screen: Ge2DPoint, health: f32, sizes: &EeGfxBarSizes) -> Bar<GeRectangle> {
     let w = sizes.width as f32;
     let x = screen.x - (sizes.width / 2) as f32;
     let y = screen.y - sizes.step;
-    let mut out = EeGfxBarRects::default();
     if health >= 1.0 {
-        out.kind = 0;
-        out.count = 1;
-        out.rects[0] = rect(x, y, w + x, y + sizes.height);
+        Bar::Full(rect(x, y, w + x, y + sizes.height))
     } else if health != 0.0 {
-        let bar = rect(x, y, w * health + x, y + sizes.height);
-        out.kind = 1;
-        out.count = 2;
-        out.rects[0] = bar;
-        out.rects[1] = rect(bar.right, bar.top, w + bar.left, bar.bottom);
+        let filled = rect(x, y, w * health + x, y + sizes.height);
+        Bar::Partial { filled, empty: rect(filled.right, filled.top, w + filled.left, filled.bottom) }
     } else {
-        out.kind = 2;
-        out.count = 1;
-        out.rects[0] = rect(x, y, w + x, y + sizes.height);
+        Bar::Empty(rect(x, y, w + x, y + sizes.height))
     }
-    out
 }
 
 /// `sSelectionSizes`: the largest selection size each ground ring model fits (the last takes the rest).
@@ -171,7 +157,7 @@ pub(crate) const SELECTION_GROW: f32 = 0.3;
 /// A ground unit's selection ring: which of the three models (`sSelectionModels`) and its scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxSelectionRing {
-    pub model: u32,
+    pub model: usize,
     pub scale: f32,
 }
 
@@ -187,7 +173,7 @@ pub fn selection_ring(size: f32) -> EeGfxSelectionRing {
     }
     let mut scale = SELECTION_GROW * size;
     scale += size;
-    EeGfxSelectionRing { model: model as u32, scale }
+    EeGfxSelectionRing { model, scale }
 }
 
 /// The area-effect ring's segments: `ring` in the ring colour (one per strength point), then `highlight` in the
@@ -207,20 +193,19 @@ pub fn ring_segments(strength: u32) -> EeGfxRingSegments {
 /// `EERenderUnitRecord`'s footprint grid (`heights`, `mCells`: 12 x 12 corners and cells).
 pub(crate) const PLACEMENT_GRID: usize = 12;
 
-/// One edge of a placed building's footprint, in window coordinates: the outline is `gBarColor` (`back` 0), the
-/// edges between usable and unusable cells `gBarBackColor` (`back` 1).
+/// One edge of a placed building's footprint, in window coordinates: of the outline, or (`blocked`) between a cell that
+/// can be built on and one that cannot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxPlacementLine {
-    pub back: u32,
+    pub blocked: bool,
     pub start: Ge2DPoint,
     pub end: Ge2DPoint,
 }
 
 /// `DrawPlacement`'s footprint edges for a `size` x `size` grid round tile (`tile_x`, `tile_y`), in the order the
-/// original drew them: the outline (bar colour), then every edge with an unusable cell (`cells[x][y] == 0`) on
-/// exactly one side (back colour). `heights[x][y]` are the grid's corner heights. Writes at most `out.len()` lines
-/// and returns their count. A size past 11 would index past the 12 x 12 grid (the original's stack overrun): it
-/// draws no edges.
+/// original drew them: the outline, then every edge with a cell that is not `usable[x][y]` on exactly one side.
+/// `heights[x][y]` are the grid's corner heights. A size past 11 would index past the 12 x 12 grid (the original's
+/// stack overrun): it draws no edges.
 #[allow(clippy::too_many_arguments)]
 pub fn placement_lines(
     vp: &GeViewport,
@@ -229,21 +214,17 @@ pub fn placement_lines(
     tile_x: i32,
     tile_y: i32,
     heights: &[[f32; PLACEMENT_GRID]; PLACEMENT_GRID],
-    cells: &[[u8; PLACEMENT_GRID]; PLACEMENT_GRID],
-    out: &mut [EeGfxPlacementLine],
-) -> usize {
+    usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID],
+) -> Vec<EeGfxPlacementLine> {
+    let mut lines = Vec::new();
     if size >= PLACEMENT_GRID as i32 {
-        return 0;
+        return lines;
     }
     let half = if size % 2 == 0 { size as f32 * 0.5 } else { (size - 1) as f32 * 0.5 };
     let left = tile_x as f32 - half;
     let top = tile_y as f32 - half;
-    let mut n = 0usize;
     // the edge from corner (j, x) one tile along x (`along_x`) or along y
-    let mut push = |back: u32, j: i32, x: i32, along_x: bool| {
-        if n >= out.len() {
-            return;
-        }
+    let mut push = |blocked: bool, j: i32, x: i32, along_x: bool| {
         let (ju, xu) = (j as usize, x as usize);
         let line_x = j as f32 + left;
         let line_y = x as f32 + top;
@@ -253,18 +234,17 @@ pub fn placement_lines(
         } else {
             screen_point(vp, orthographic, Ge3DPoint { x: line_x, y: line_y + 1.0, z: heights[ju][xu + 1] })
         };
-        out[n] = EeGfxPlacementLine { back, start, end };
-        n += 1;
+        lines.push(EeGfxPlacementLine { blocked, start, end });
     };
     for x in 0..=size {
         for j in 0..=size {
             if (x == 0 || x == size) && j != size {
-                push(0, j, x, true);
+                push(false, j, x, true);
             }
             if (j != 0 && j != size) || x == size {
                 continue;
             }
-            push(0, j, x, false);
+            push(false, j, x, false);
         }
     }
     let mut rows = [[false; PLACEMENT_GRID]; PLACEMENT_GRID];
@@ -272,7 +252,7 @@ pub fn placement_lines(
     let cells_side = size.max(0) as usize;
     for x in 0..cells_side {
         for j in 0..cells_side {
-            if cells[j][x] != 0 {
+            if usable[j][x] {
                 continue;
             }
             rows[j][x] ^= true;
@@ -285,15 +265,15 @@ pub fn placement_lines(
         for j in 0..=size {
             let (ju, xu) = (j as usize, x as usize);
             if rows[ju][xu] && j != size {
-                push(1, j, x, true);
+                push(true, j, x, true);
             }
             if !columns[ju][xu] || x == size {
                 continue;
             }
-            push(1, j, x, false);
+            push(true, j, x, false);
         }
     }
-    n
+    lines
 }
 
 /// `kLabelBottom`: the top of the main game form's bottom strip over the window's height (548 / 768).
@@ -340,17 +320,29 @@ pub fn label_clip(view: GeRectangle, width: u32, height: u32, free_camera: bool,
     EeGfxLabelClip { view, strip, bottom, font }
 }
 
-/// Which rectangles a label at screen height `y` is drawn clipped to: bit 0 the main form's view, bit 1 its strip
-/// (both: the text crosses the strip's top; the view first), bit 2 the scenario editor's view (the free camera).
-pub fn label_targets(y: f32, text_height: f32, bottom: f32, free_camera: bool) -> u32 {
+/// The rectangles that a label is drawn in, clipped to each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelTargets {
+    /// the view above the main form's bottom strip
+    View,
+    /// the strip's part beside the panels
+    Strip,
+    /// the text crosses the strip's top: the view first, then the strip
+    ViewAndStrip,
+    /// the scenario editor's whole view (the free camera)
+    Editor,
+}
+
+/// Where a label at screen height `y` is drawn.
+pub fn label_targets(y: f32, text_height: f32, bottom: f32, free_camera: bool) -> LabelTargets {
     if free_camera {
-        4
+        LabelTargets::Editor
     } else if y + text_height < bottom {
-        1
+        LabelTargets::View
     } else if y - text_height > bottom {
-        2
+        LabelTargets::Strip
     } else {
-        3
+        LabelTargets::ViewAndStrip
     }
 }
 
@@ -387,47 +379,47 @@ mod tests {
         let s = EeGfxBarSizes::default();
         let o = bar_origin(Ge2DPoint { x: 100.7, y: 50.2 }, 1, &s);
         assert_eq!(o, Ge2DPoint { x: 88.0, y: 45.0 });
-        let b = unit_bar(o, 0.5, &s);
-        assert_eq!((b.kind, b.count), (1, 4));
-        assert_eq!(b.rects[0].right, 88.0 + 9.0);
-        assert_eq!(b.rects[1].right, 88.0 + 12.0);
-        assert_eq!(b.rects[2].right, 100.0 + 9.0);
-        assert_eq!(b.rects[3].right, 88.0 + 24.0);
+        let Bar::Partial { filled, empty } = unit_bar(o, 0.5, &s) else { panic!("half a bar") };
+        assert_eq!(filled.body.right, 88.0 + 9.0);
+        assert_eq!(filled.end.right, 88.0 + 12.0);
+        assert_eq!(empty.body.right, 100.0 + 9.0);
+        assert_eq!(empty.end.right, 88.0 + 24.0);
         // a sliver still draws a pixel
-        let thin = unit_bar(o, 0.001, &s);
-        assert_eq!(thin.rects[0].right - thin.rects[0].left, 1.0);
-        assert_eq!(unit_bar(o, 1.0, &s).kind, 0);
-        assert_eq!(unit_bar(o, 0.0, &s).kind, 2);
+        let Bar::Partial { filled: thin, .. } = unit_bar(o, 0.001, &s) else { panic!("a sliver of a bar") };
+        assert_eq!(thin.body.right - thin.body.left, 1.0);
+        assert!(matches!(unit_bar(o, 1.0, &s), Bar::Full(_)));
+        assert!(matches!(unit_bar(o, 0.0, &s), Bar::Empty(_)));
     }
 
     #[test]
     fn object_bars_split_in_two() {
         let s = EeGfxBarSizes::default();
         let b = object_bar(Ge2DPoint { x: 20.0, y: 20.0 }, 0.25, &s);
-        assert_eq!((b.kind, b.count), (1, 2));
-        assert_eq!(b.rects[0], rect(8.0, 15.0, 14.0, 17.0));
-        assert_eq!(b.rects[1], rect(14.0, 15.0, 32.0, 17.0));
+        assert_eq!(b, Bar::Partial { filled: rect(8.0, 15.0, 14.0, 17.0), empty: rect(14.0, 15.0, 32.0, 17.0) });
     }
 
     #[test]
     fn a_footprint_draws_its_outline_and_the_blocked_cells() {
         let vp = GeViewport::default();
         let heights = [[0.0f32; PLACEMENT_GRID]; PLACEMENT_GRID];
-        let mut cells = [[1u8; PLACEMENT_GRID]; PLACEMENT_GRID];
-        let mut out = [EeGfxPlacementLine::default(); 320];
-        assert_eq!(placement_lines(&vp, false, 3, 10, 10, &heights, &cells, &mut out), 12);
-        assert!(out[..12].iter().all(|l| l.back == 0));
-        // one blocked cell inside: its four edges in the back colour
-        cells[1][1] = 0;
-        assert_eq!(placement_lines(&vp, false, 3, 10, 10, &heights, &cells, &mut out), 16);
-        assert!(out[12..16].iter().all(|l| l.back == 1));
+        let mut usable = [[true; PLACEMENT_GRID]; PLACEMENT_GRID];
+        let lines = |size, usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID]| {
+            placement_lines(&vp, false, size, 10, 10, &heights, usable)
+        };
+        let outline = lines(3, &usable);
+        assert_eq!(outline.len(), 12);
+        assert!(outline.iter().all(|l| !l.blocked));
+        // one blocked cell inside: its four edges besides
+        usable[1][1] = false;
+        let one = lines(3, &usable);
+        assert_eq!(one.len(), 16);
+        assert!(one[12..].iter().all(|l| l.blocked));
         // two blocked neighbours: the edge between them is not drawn
-        cells[2][1] = 0;
-        assert_eq!(placement_lines(&vp, false, 3, 10, 10, &heights, &cells, &mut out), 12 + 6);
-        assert_eq!(placement_lines(&vp, false, 0, 10, 10, &heights, &cells, &mut out), 0);
-        assert_eq!(placement_lines(&vp, false, 12, 10, 10, &heights, &cells, &mut out), 0);
-        let all = [[0u8; PLACEMENT_GRID]; PLACEMENT_GRID];
-        assert_eq!(placement_lines(&vp, false, 11, 10, 10, &heights, &all, &mut out), 44 + 44);
+        usable[2][1] = false;
+        assert_eq!(lines(3, &usable).len(), 12 + 6);
+        assert_eq!(lines(0, &usable).len(), 0);
+        assert_eq!(lines(12, &usable).len(), 0);
+        assert_eq!(lines(11, &[[false; PLACEMENT_GRID]; PLACEMENT_GRID]).len(), 44 + 44);
     }
 
     #[test]
@@ -442,9 +434,9 @@ mod tests {
         assert_eq!(label_clip(view, 1600, 768, false, false).font, LabelFont::Tahoma16);
         let free = label_clip(view, 1024, 768, true, true);
         assert_eq!((free.view, free.strip), (view, GeRectangle::default()));
-        assert_eq!(label_targets(100.0, 14.0, 548.0, false), 1);
-        assert_eq!(label_targets(600.0, 14.0, 548.0, false), 2);
-        assert_eq!(label_targets(540.0, 14.0, 548.0, false), 3);
-        assert_eq!(label_targets(540.0, 14.0, 548.0, true), 4);
+        assert_eq!(label_targets(100.0, 14.0, 548.0, false), LabelTargets::View);
+        assert_eq!(label_targets(600.0, 14.0, 548.0, false), LabelTargets::Strip);
+        assert_eq!(label_targets(540.0, 14.0, 548.0, false), LabelTargets::ViewAndStrip);
+        assert_eq!(label_targets(540.0, 14.0, 548.0, true), LabelTargets::Editor);
     }
 }

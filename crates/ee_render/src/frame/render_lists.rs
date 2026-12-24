@@ -133,13 +133,13 @@ impl Default for RenderUnit {
     }
 }
 
-/// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and cells (0:
-/// the cell's edges are drawn) and its tile.
+/// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and
+/// which of its cells can be built on, and its tile.
 #[derive(Clone, Debug)]
 pub struct RenderGhost {
     pub unit: RenderUnit,
     pub heights: [[f32; 12]; 12],
-    pub cells: [[u8; 12]; 12],
+    pub usable: [[bool; 12]; 12],
     pub tile_x: i32,
     pub tile_y: i32,
     pub land_building: bool,
