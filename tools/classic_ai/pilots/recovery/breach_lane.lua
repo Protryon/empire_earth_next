@@ -10,6 +10,8 @@ local guns, foot, depth, task, guards, goal, riders, split, layout, improve = PR
 local delay = improve and 120000 or 0
 -- Keep the starting formation outside the improved tower's reach.
 local offset = improve and 2 or 0
+local pursuit = layout == "pursuit"
+local cavalry_at = (pursuit and 18000 or 40000) + delay
 local cat, spear = "gun_siege04_catapult", "inf02_spearman"
 local wall, tower = "b_wall_bronze", "b_guard_tower_bronze"
 local half = 7
@@ -43,15 +45,32 @@ local function site(x, y)
             if not land(x+dx, y+dy) then return false end
         end
     end
-    return ai.reach(x, y-12, x, y+13+offset)
+    if not ai.reach(x, y-12, x, y+13+offset) then return false end
+    if not pursuit then return true end
+    -- Only the retreat destination must fit behind the starting
+    -- formation. Keep it reachable and away from either town.
+    for _, dy in ipairs({22, 21, 20, 19}) do
+        for _, dx in ipairs({0, 1, -1, 2, -2, 3, -3}) do
+            local hx, hy = x+dx, y+dy
+            local ok = land(hx, hy)
+            for player = 1, 2 do
+                local a, b = ai.test_town(player)
+                if math.abs(hx-a) < 8 and math.abs(hy-b) < 8 then ok = false end
+            end
+            if ok and ai.reach(x, y+13+offset, hx, hy) then return true, hx, hy end
+        end
+    end
+    return false
 end
 
 local function prepare(mem)
     mem.scan = (mem.scan or 0) + 1
     for x = 28 + (mem.scan-1)*6, 33 + (mem.scan-1)*6 do
         for y = 27, 78 do
-            if site(x, y) then
+            local found, hx, hy = site(x, y)
+            if found then
                 mem.x, mem.y = x, y
+                mem.hx, mem.hy = hx, hy
                 print(string.format("breach.geometry x=%d y=%d half=%d", x, y, half))
                 return
             end
@@ -119,6 +138,12 @@ local function form(mem, now)
         if split == 1 then mem.second = group(extra).id end
     end
     local g = group(ids)
+    -- Put home behind the gun on this approach. In the other
+    -- drills the random starting town can lie beyond the wall.
+    if pursuit then
+        g.home_x, g.home_y = mem.hx, mem.hy
+        print(string.format("breach.home at=%d,%d", mem.hx, mem.hy))
+    end
     if split == 2 then mem.second = group(extra).id end
     if mem.second then
         print(string.format("breach.support group=%d foot=%d", mem.second, #extra))
@@ -126,7 +151,7 @@ local function form(mem, now)
     mem.party, mem.start = g.id, now
     mem.previous, mem.crossed, mem.through = {}, {}, {}
     print(string.format("breach.formed group=%d n=%d task=%s", g.id, #g.units+#extra, task))
-    if layout == "rush" then
+    if layout == "rush" or pursuit then
         -- The infantry have already gone forward. Start giving the
         -- group orders once a soldier actually takes damage.
         assert(ai.move(soldiers, mem.x, mem.y+2, {forced=true}) == "ok")
@@ -189,7 +214,7 @@ function M.step(view, mem)
             describe_sites()
             mem.ready = true
         end
-        if riders > 0 and view.time >= 40000 + delay and not mem.sent then sortie(mem) end
+        if riders > 0 and view.time >= cavalry_at and not mem.sent then sortie(mem) end
     elseif not mem.x then
         if (mem.scan or 0) < 10 then prepare(mem) end
     elseif view.time >= 14000 and not mem.placed then
@@ -212,10 +237,10 @@ function M.step(view, mem)
             end
             if mem.rush then return {} end
         end
-        if riders > 0 and view.time >= 40000 + delay and not mem.sent then
+        if riders > 0 and view.time >= cavalry_at and not mem.sent then
             for i = 1, riders do
                 local x = mem.x + (i-1)%3 - 1
-                local y = mem.y + 5 + (i-1)//3
+                local y = mem.y + (pursuit and 7 or 5) + (i-1)//3
                 assert(land(x, y) and ai.test_spawn("cav03_horseman", x, y, 2))
             end
             mem.sent = true
@@ -236,6 +261,18 @@ function M.step(view, mem)
         end
         G.step(view, mem, nil, true, siege)
         local g = mem.groups[mem.party]
+        -- A single return to the same objective after a successful
+        -- retreat. No reinforcements and no changes to enemy orders.
+        if pursuit and g and g.task == "defend" and not mem.retried then
+            mem.ready_at = mem.ready_at or view.time+30000
+            if view.time >= mem.ready_at then
+                g.task, g.x, g.y = task, mem.x, mem.y-12
+                g.target, g.radius, g.state = 2, 0, "moving"
+                g.aims, g.way_t = {}, 0
+                mem.retried = true
+                print(string.format("breach.retry group=%d n=%d", g.id, #g.units))
+            end
+        end
         if mem.second then
             local living = {}
             for _, party in ipairs(G.all(mem)) do

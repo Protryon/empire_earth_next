@@ -443,7 +443,8 @@ fn small_unit_bodies() {
 #[test]
 fn the_parts_follow_their_links() {
     let mut h = Mock::default();
-    h.previous_parts.extend([(3, 2), (2, 1)]);
+    h.previous_parts
+        .extend([(3, 2), (2, 1)].map(|(part, previous)| (UnitHandle::fixture(part), UnitHandle::fixture(previous))));
     assert_eq!(first_part(&mut h, Some(UnitHandle::fixture(3))), Some(UnitHandle::fixture(1)));
 }
 
