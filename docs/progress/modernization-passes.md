@@ -30,7 +30,7 @@ addresses and ids passed around as plain integers.
 
 ## Wave 3 (last: renames conflict with everything)
 
-1. C-style names: about 2,100 `mFoo` fields, 299 function names, files such as `ui15a_direct.rs`.
+1. C-style names: 299 function names, files such as `ui15a_direct.rs`. The fields (`mFoo`) are done.
 2. Splitting `ee_sim::units` (about 260,000 lines in 400 files, tests included) by domain.
 3. Stale lint allowances (293 `unnecessary_cast`, 218 `too_many_arguments`) and one workspace lint policy.
 

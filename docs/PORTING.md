@@ -59,8 +59,8 @@ A lane's own figures are in its progress file (below).
 
 ## The fields' new names
 
-The records' fields had the C++ names (`mPlayerID`). They get Rust's (`player_id`), one commit for each crate that
-defines them: `ee_render`, `ee_game`, `ee_data`, `ee_sim`. Each commit changes hundreds of files, so an ordinary merge
+The records' fields had the C++ names (`mPlayerID`). They have Rust's now (`player_id`), given in one commit for each
+crate that defines them: `ee_render`, `ee_game`, `ee_data`, `ee_sim`. Each commit changes hundreds of files, so an ordinary merge
 into a branch with work of its own conflicts wherever that branch changed a line beside a renamed one. Such a branch
 takes the names over with one command, from a clean work tree:
 
