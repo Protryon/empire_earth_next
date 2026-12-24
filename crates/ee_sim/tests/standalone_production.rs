@@ -547,10 +547,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
             assert_eq!(child.unit.unit_class, Some(ClassId::new(31)));
             assert_eq!(child.unit.hit_points, 70);
             let tile = world.map().unwrap().tile_at_pos(child.rts.tile.unwrap()).unwrap();
-            assert_eq!(
-                tile.unit_snapshot().iter().filter(|&&h| h == UnitHandle::from_u64(child.as_handle()).unwrap()).count(),
-                1
-            );
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.key().unwrap()).count(), 1);
         }
     };
     live.inspect(|w| check(w, 200, 9));

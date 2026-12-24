@@ -2,7 +2,6 @@
 //! and no game-side handler for effect evaluation or unit mutations.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::CalamityClassHandle;
-use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -1269,7 +1268,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             assert_eq!(unit.rts.player, Some(slot));
             assert_eq!(unit.unit.complex_unit, None);
             assert_eq!(unit.rts.tile, Some(TilePos::new(3, 4)));
-            assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+            assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.key().unwrap()));
             assert_eq!(unit.unit.resource_type, resource as u32);
             assert_eq!(unit.unit.resource_amount, if id == 38 { 2000 } else { amount });
             assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().units.items, [saved]);
@@ -1378,7 +1377,7 @@ fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
                 let map = world.map().unwrap();
                 for x in 0..map.size() {
                     for y in 0..map.size() {
-                        assert!(!map.tile(x, y).unwrap().has_unit(UnitHandle::from_u64(u.as_handle()).unwrap()));
+                        assert!(!map.tile(x, y).unwrap().has_unit(u.key().unwrap()));
                     }
                 }
             }
@@ -1876,7 +1875,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             for x in left..left + span {
                 for y in top..top + span {
                     let tile = map.tile(i64::from(x), i64::from(y)).unwrap();
-                    assert!(tile.has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+                    assert!(tile.has_unit(unit.key().unwrap()));
                     if span > 1 {
                         assert_eq!(tile.height(), if id == 36 { -2. } else { 0. });
                     }
@@ -1925,12 +1924,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         }
         assert_eq!(unit.rts.player, Some(slot));
         assert_eq!(unit.rts.tile, Some(TilePos::new(left as u16, top as u16)));
-        assert!(world
-            .map()
-            .unwrap()
-            .tile(i64::from(left), i64::from(top))
-            .unwrap()
-            .has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+        assert!(world.map().unwrap().tile(i64::from(left), i64::from(top)).unwrap().has_unit(unit.key().unwrap()));
     });
     let lock = s.schedule(EeScenarioEffectFields { kind: 1, object_action: 7, stance: 2, ..Default::default() });
     apply(&mut s, lock).unwrap();
@@ -2142,12 +2136,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             assert!(unit.complex.is_built);
             assert!(unit.complex.build_queue.is_empty());
             for (x, y) in [(3, 4), (3, 5), (4, 4), (4, 5)] {
-                assert!(world
-                    .map()
-                    .unwrap()
-                    .tile(x, y)
-                    .unwrap()
-                    .has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+                assert!(world.map().unwrap().tile(x, y).unwrap().has_unit(unit.key().unwrap()));
             }
         }
         if ship {
@@ -2158,7 +2147,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             assert_eq!(unit.complex.cargo_room, world.class(class).unwrap().fields.transport_capacity);
         }
         assert_eq!(unit.complex.unit_variables, [3, 9, 12]);
-        assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+        assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.key().unwrap()));
     });
 }
 
@@ -2850,7 +2839,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         assert_eq!(dest.units().pooled_handles().contains(&unit.key().unwrap()), !heap);
         assert_eq!(unit.complex, expected);
         assert_eq!(unit.physical_model.location, pose);
-        assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+        assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(unit.key().unwrap()));
         assert_eq!(dest.atcs().get(spare).unwrap().used_cargo, 0);
         if let Some(key) = control {
             assert_eq!(dest.atcs().get(key).unwrap().used_cargo, 3);
@@ -3265,12 +3254,7 @@ fn walk_patrol(
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
             let tile = (unit.rts.tile_x, unit.rts.tile_y);
-            assert!(w
-                .map()
-                .unwrap()
-                .tile(tile.0.into(), tile.1.into())
-                .unwrap()
-                .has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
+            assert!(w.map().unwrap().tile(tile.0.into(), tile.1.into()).unwrap().has_unit(unit.key().unwrap()));
             Sample {
                 tile,
                 pose: unit.physical_model.location.m.map(|row| row.map(f32::to_bits)),

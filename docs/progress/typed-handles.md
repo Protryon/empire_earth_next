@@ -166,19 +166,14 @@ The tests that used the four forms are done, 51 files of `ee_sim`. Next come the
 
 #### By script: slices C, D and E
 
-`tools/port/unit_numbers` holds the scripts and their tables of edits by hand. Only tests change, no behaviour.
+Three slices took the plain numbers for units out of `ee_sim`'s tests. A script made them and the compiler pointed at the
+places. Only tests changed, no behaviour.
 
-| Slice | What | State | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
-| --- | --- | --- | --- | --- | --- |
-| C | A plain number becomes `fixture(n)` | Done | 7 | 79 | 1,556, 508 |
-| D | The helpers return a handle | Done | 40 | 4 | 508, 384 |
-| E | `from_u64(x.as_handle())` becomes `x.key()` | Tried on the names from before `ee_sim`'s rename | 0 | 10 | 384, 361 |
-
-One slice is one commit:
-
-1. `python3 -I tools/port/unit_numbers/unit_numbers_codemod.py WORKTREE E --rounds 10`. It ends with `DONE`, or lists the places it has no rule for in `build/numbers-left.txt`. It rewrites files between compiles, so leave the worktree alone meanwhile.
-2. `python3 -I tools/port/unit_numbers/hunk_check.py WORKTREE HEAD`, before the commit: read each hunk with other numbers.
-3. Clippy on the workspace and `ee_sim`'s whole tests. After E, delete `tools/port/unit_numbers`.
+| Slice | What | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
+| --- | --- | --- | --- | --- |
+| C | A plain number becomes `fixture(n)` | 7 | 79 | 1,556, 508 |
+| D | The helpers return a handle | 40 | 4 | 508, 384 |
+| E | `from_u64(x.as_handle())` becomes `x.key()` | 0 | 10 | 384, 361 |
 
 `uu_body_tests.rs` and `cls_condition_tests.rs` keep their constants as numbers, because their recorders use them so.
 

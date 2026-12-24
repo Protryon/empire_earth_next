@@ -3198,7 +3198,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     let worker = Some(worker);
     store.update(|world| {
         let site = world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32))).unwrap().1;
-        let site = UnitHandle::from_u64(site.as_handle());
+        let site = site.key();
         let goal = goal_calls::build_in(store.as_ref(), true, Some(player), site, world);
         goal_obj::invoke_in(store.as_ref(), goal, GoalAction::Work, GoalArgs::Unit(worker), world);
     });

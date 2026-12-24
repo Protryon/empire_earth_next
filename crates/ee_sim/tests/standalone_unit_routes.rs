@@ -89,7 +89,7 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     let actor = world.units().get(key).unwrap();
     assert_ne!(actor.as_handle(), source.units().get_by_saved(saved()).unwrap().as_handle());
     let queue = actor.owned_goal_queue(1).unwrap();
-    assert_eq!(queue.unit, UnitHandle::from_u64(actor.as_handle()));
+    assert_eq!(queue.unit, actor.key());
     assert_eq!(queue.time_left(7), 18);
     assert!(actor.complex.is_path_done);
     let path = actor.waypoints.as_ref().unwrap();
@@ -121,7 +121,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     unit.owned_goal_queue_mut(1).unwrap().unit = None;
     assert!(UnitArchive::capture(&world).is_err());
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.owned_goal_queue_mut(1).unwrap().unit = UnitHandle::from_u64(unit.as_handle());
+    unit.owned_goal_queue_mut(1).unwrap().unit = unit.key();
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: UnitHandle::from_u64(1), ..Default::default() }));
     assert!(UnitArchive::capture(&world).is_err());
 }
@@ -583,7 +583,7 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
     dest.player_mut(owner()).unwrap().saved.combat_state = 7;
     archive.install(&mut dest).unwrap();
     let key = dest.units().id_by_saved(victim_id()).unwrap();
-    let handle = |unit: &ee_sim::world::Unit| ee_sim::ids::UnitHandle::from_u64(unit.as_handle());
+    let handle = |unit: &ee_sim::world::Unit| unit.key();
     let attacker = handle(dest.units().get_by_saved(saved()).unwrap());
     let target = handle(dest.units().get_by_saved(victim_id()).unwrap());
     assert_ne!(target, old_target);

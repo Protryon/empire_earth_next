@@ -378,8 +378,8 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
     let unit = target.units().get(key).unwrap();
     assert_eq!(unit.physical_model.location.m[1][3], 2.25);
     let table = target.map().unwrap().unit_regions_ref().unwrap();
-    assert_eq!(table.region(1, 0).unwrap().as_slice(), &[None, ee_sim::ids::UnitHandle::from_u64(unit.as_handle())]);
-    assert_eq!(table.region(1, 1).unwrap().as_slice(), &[ee_sim::ids::UnitHandle::from_u64(unit.as_handle())]);
+    assert_eq!(table.region(1, 0).unwrap().as_slice(), &[None, unit.key()]);
+    assert_eq!(table.region(1, 1).unwrap().as_slice(), &[unit.key()]);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let mut damaged = bytes;
     let end = damaged.len();

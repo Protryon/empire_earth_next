@@ -294,7 +294,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
         panic!()
     };
     assert_eq!((remaining, u.goal_queue_count()), (1, 2));
-    assert_eq!(queue.unit, UnitHandle::from_u64(u.as_handle()));
+    assert_eq!(queue.unit, u.key());
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
     assert_eq!(u.goal_queue_count(), 1);
 }

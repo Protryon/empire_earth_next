@@ -1647,12 +1647,7 @@ mod tests {
         owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
             graphic_effect: GraphicEffectId::from_handle(7),
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(unit.as_handle()),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            },
+            place: EffectPlace::Unit { unit: unit.key(), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
         unit.complex.affecting_area_effects.items[2] = replacement;

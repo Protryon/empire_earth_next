@@ -541,10 +541,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
                 world.install_map(Session::sight_map());
             }
             let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
-            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(actor.as_handle()),
-                ..Default::default()
-            }));
+            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.key(), ..Default::default() }));
             CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
         });
         assert!(session.store.update(|sim_world| admission.finish(&session.store, sim_world)));
@@ -684,10 +681,7 @@ impl Session {
         let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
-            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(target.as_handle()),
-                ..Default::default()
-            }));
+            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.key(), ..Default::default() }));
         });
         session
     }
@@ -937,7 +931,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.cloaked = 1;
-        (UnitHandle::from_u64(caster.as_handle()).unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
+        (caster.key().unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()
@@ -1300,7 +1294,7 @@ impl Session {
                 assert_eq!(helper.fields.time_since_last_update, age);
                 assert_eq!(helper.units.len(), usize::from(infected));
                 if infected {
-                    assert_eq!(Some(helper.units[0]), UnitHandle::from_u64(target.as_handle()));
+                    assert_eq!(Some(helper.units[0]), target.key());
                 }
             }
             let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
