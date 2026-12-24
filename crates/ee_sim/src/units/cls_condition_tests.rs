@@ -2,7 +2,9 @@
 //! answers, and a log of the operations asked (the statements' order).
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
@@ -207,7 +209,7 @@ impl TriggerRecords for Mock {
                     .get(&(Trace::Position, UnitHandle::opt_u64(unit)))
                     .copied()
                     .unwrap_or(self.units[&UnitHandle::opt_u64(unit)].location);
-                state.tile = (int(Trace::Tile, 0) as i32, float(Trace::Tile, 0));
+                state.tile = (TerrainType::new(int(Trace::Tile, 0) as i32), float(Trace::Tile, 0));
             }
             Focus::Contact => {
                 state.line_of_sight = float(Trace::LineOfSight, 0);
@@ -215,7 +217,7 @@ impl TriggerRecords for Mock {
             }
             Focus::Attack => {
                 state.crusader = int(Trace::Crusader, 0) != 0;
-                if self.goal_info(unit, true).is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+                if self.goal_info(unit, true).is_some_and(|goal| goal.kind == Some(EEUnitGoalKind::kGoalAttackUnit)) {
                     self.log.push((Trace::AttackGoal, 0));
                     state.attack = Some(self.attack.unwrap_or_default());
                 }
@@ -632,7 +634,10 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsNotAttack, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsNotPlayerInitiated, sim_world), 1);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_GROUND, b1c: true, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalAttackGround), b1c: true, forced: false },
+    );
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsAttackLocation, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsNotAttack, sim_world), 0);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsPlayerInitiated, sim_world), 1);
@@ -640,9 +645,15 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerOneAndAHalfSecondsElapsed, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerTwoSecondsElapsed, sim_world), 0);
     // a forced move does not attack-move; a land unit can
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: false, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalLocation), b1c: false, forced: false },
+    );
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAttackMoveEnabled, sim_world), 1);
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: false, forced: true });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalLocation), b1c: false, forced: true },
+    );
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAttackMoveEnabled, sim_world), 0);
 }
 
@@ -733,7 +744,10 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     // a player-initiated goal keeps its course
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_LOCATION, b1c: true, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalLocation), b1c: true, forced: false },
+    );
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerShouldIRetaliate, sim_world), 0);
 }
 
@@ -771,7 +785,10 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
     let bclass = m.class(0x3000, category(ClassKinds::BUILDING, ClassKinds::NONE), 3);
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalAttackUnit), b1c: false, forced: false },
+    );
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, target as i64);
     // a unit target: only while another hits it out of reach
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerUnitIdleOrAttackingDefenselessBuilding, sim_world), 0);
@@ -804,7 +821,10 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalAttackUnit), b1c: false, forced: false },
+    );
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, attacker as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerCanIMoveFreely, sim_world), 1);
@@ -916,7 +936,10 @@ fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerResourceInRange, sim_world), 2);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerSmartTaskNotAssigned, sim_world), 0, "no current goal");
-    m.goals.insert(ACTIVE_GOAL, Goal { obj: ACTIVE_GOAL, kind: GOAL_BUILD_REPAIR, b1c: false, forced: false });
+    m.goals.insert(
+        ACTIVE_GOAL,
+        Goal { obj: ACTIVE_GOAL, kind: Some(EEUnitGoalKind::kGoalBuildRepair), b1c: false, forced: false },
+    );
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsRepairSite, sim_world), 1);
 }
 
@@ -938,7 +961,10 @@ fn the_priests_conversion_triggers() {
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsNotConversion, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsConversion, sim_world), 0);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    m.goals.insert(STATE_GOAL, Goal { obj: STATE_GOAL, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.goals.insert(
+        STATE_GOAL,
+        Goal { obj: STATE_GOAL, kind: Some(EEUnitGoalKind::kGoalAttackUnit), b1c: false, forced: false },
+    );
     m.attack = Some(AttackGoal { valid: true, ..Default::default() });
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsConversion, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerGoalIsNotConversion, sim_world), 0);
@@ -1013,33 +1039,33 @@ fn the_waypoint_and_location_statements_are_the_hosts() {
     // the bottom of space: the position at or below -6
     m.points.insert((Trace::Position, UNIT), [1.0, 1.0, -6.0]);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerReachedBottomOfSpace, sim_world), 1);
-    m.set(Trace::Tile, UNIT, 0, 0, i64::from(TERRAIN_SPACE));
+    m.set(Trace::Tile, UNIT, 0, 0, i64::from(TerrainType::SPACE.raw()));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerUnitHitSpace, sim_world), 1);
 }
 
 #[test]
 fn goal_snapshot_requires_a_live_location_for_the_forced_flag() {
     let mut world = crate::World::new();
-    let id = world.goals_mut().alloc(GOAL_LOCATION as u8, true, 0);
+    let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     let raw = id;
     let location = crate::units::location::EeUnitsLocationGoal { forced_move: true, ..Default::default() };
     world.goals_mut().set_kind_state(raw, crate::world::GoalKind::Location(location));
     let g = Goal::from_world(&world, raw);
-    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, GOAL_LOCATION, true, true));
-    world.goals_mut().get_mut(id).unwrap().kind = GOAL_ATTACK_UNIT as u8;
+    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, Some(EEUnitGoalKind::kGoalLocation), true, true));
+    world.goals_mut().get_mut(id).unwrap().kind = EEUnitGoalKind::kGoalAttackUnit;
     assert!(!Goal::from_world(&world, raw).forced);
     world.goals_mut().remove(id);
     let g = Goal::from_world(&world, raw);
-    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, 0, false, false));
+    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, None, false, false));
 }
 
 #[test]
 fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation() {
     use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
-    let active = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 1);
+    let active = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 1);
     world.goals_mut().get_mut(active).unwrap().start_time = 17;
-    let current = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 22);
+    let current = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 22);
     let waypoint = crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() };
     world.goals_mut().set_kind_state(current, crate::world::GoalKind::Location(waypoint));
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -1060,7 +1086,7 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
     assert!(!automatic(&world));
     world.goals_mut().remove(active);
-    let replacement = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 3);
+    let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 3);
     world.goals_mut().get_mut(replacement).unwrap().start_time = 35;
     assert_eq!(elapsed(&world), 0);
 }
@@ -1069,7 +1095,7 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
 fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
     use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut unit = Box::new(crate::world::Unit::new(false));
     for goals in [vec![None, Some(goal)], vec![Some(goal)]] {
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
@@ -1130,7 +1156,7 @@ fn the_attack_goal_flags() {
     let info =
         |world: &crate::World| TriggerState::read(world, world.units().get_by_handle(unit), Focus::Attack).attack;
     assert_eq!(info(&world), None);
-    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
     world.units_mut().get_mut(uid).unwrap().complex.goal_state = Some(goal);
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -1160,11 +1186,11 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit);
     assert_eq!(idle.last_attacker, Some(attacker));
     assert_eq!(idle.power, -17);
-    let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
+    let active = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.active_goal = Some(active);
     let ready =
         ActiveGoal::read(&world, world.units().get_by_handle(handle), EEUnitTriggerID::kTriggerInvalid).unwrap();
-    assert_eq!(ready.goal.kind, GOAL_ATTACK_UNIT);
+    assert_eq!(ready.goal.kind, Some(EEUnitGoalKind::kGoalAttackUnit));
     assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());
     let info = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::ActiveGoal);
     assert_eq!(info.goal.unwrap().obj, active);
@@ -1220,7 +1246,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     map.reset_grid(144);
     let (slot, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(6, 6, Some(slot));
-    map.tile_mut(6, 6).unwrap().set_terrain_type(12);
+    map.tile_mut(6, 6).unwrap().set_terrain_type(TerrainType::SPACE);
     world.install_map(map);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

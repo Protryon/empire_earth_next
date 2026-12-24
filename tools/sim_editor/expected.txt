@@ -8,16 +8,16 @@ digest blank
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=3537 f0fe4df35a730066
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=3537 ef60261735c686cd
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49330 d4986eafc64f1135
+  chunk 7 result=0 bytes=49330 490ea6f068487000
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 8 tab 2
 step 9 terrain 20 32 45 38 40             # ice
 step 10 terrain 22 42 50 47 46             # dark cracked mud
@@ -65,16 +65,16 @@ digest terrain
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=3657 01c0e20267ed6428
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=3657 31ecc7a4bdb2074f
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49393 2991bca8991e5356
+  chunk 7 result=0 bytes=49393 f05e7138764364c1
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 14 tab 1
 step 15 elevation raise 3 34 52 38 48
 step 16 elevation hills 2 48 52 52 48
@@ -121,16 +121,16 @@ digest elevation
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49432 fba21019624e6092
+  chunk 7 result=0 bytes=49432 47069935586670ab
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 19 tab 3
 step 20 place 1 32 40.5 40.5 0             # citizen
 step 21 place 1 32 41.5 40.5 1.5
@@ -184,16 +184,16 @@ digest place
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49471 51645eede2591d5b
+  chunk 7 result=0 bytes=49471 cdadb9718845390c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 26 select @40,40
 step 27 add @41,40
 step 28 rotate 0.75
@@ -244,16 +244,16 @@ digest rotate
   selection 16777216 16777217
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49471 51645eede2591d5b
+  chunk 7 result=0 bytes=49471 cdadb9718845390c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 30 toggle @41,40
 step 31 delete 1 group
 step 32 digest delete
@@ -302,16 +302,16 @@ digest delete
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49463 03483e9ad0412235
+  chunk 7 result=0 bytes=49463 4b3e52d89345634e
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 33 pickup @44,38
 step 34 putdown 39 43 2.0
 step 35 digest move
@@ -360,16 +360,16 @@ digest move
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49465 d01a9c072a6af5dd
+  chunk 7 result=0 bytes=49465 6d0d4ca93c374726
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 36 delete @46,34
 step 37 wall 1 3085 33 44 33 38            # palisade
 step 38 gate 1 3087 33 41 2                # along the wall (direction 2: y)
@@ -425,16 +425,16 @@ digest wall
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49590 5a350a69177df7ab
+  chunk 7 result=0 bytes=49590 0bbb0dddb20a70ea
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 40 tab 2
 step 41 bulldoze 30 36 33 33
 step 42 digest bulldoze
@@ -473,16 +473,16 @@ digest bulldoze
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 6191258c9f267a1f
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 43 area 35 36 41 44
 step 44 digest area
 digest area
@@ -520,30 +520,30 @@ digest area
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 6191258c9f267a1f
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 45 quicksave gate
 step 46 savefile gate
 savefile gate
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=4035 e80b63353f700daa
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 6191258c9f267a1f
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
   rest 0
 step 47 random 0 0
 step 48 digest random
@@ -876,16 +876,16 @@ digest random
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=29850 c1e85cc72ebfa384
-  chunk 3 result=0 bytes=28 7015fb311338a1b1
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=29850 2e4a77658f6ca201
+  chunk 3 result=0 bytes=28 aba03d8f326e7a80
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=70250 48099766cbc8840f
+  chunk 7 result=0 bytes=70250 2f2063ad0d0e5862
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 50 tab 0
 step 51 elevfile ridge 64 48 40 4 12 150   # width height, water cutoff and depth, land height and cutoff
   elevation file ridge listed
@@ -898,16 +898,16 @@ digest elevation-file
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=9162 417933a16fbea356
-  chunk 3 result=0 bytes=28 05d3e130680adc68
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55624 b439f37131aff9c4
+  chunk 7 result=0 bytes=55624 a2672511fe494fcd
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 54 elevfile -
 step 55 tab 3
 step 56 ghost 1 37 38 42 0                 # house: snapped to its tiles
@@ -943,16 +943,16 @@ digest ghost-place
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=9162 417933a16fbea356
-  chunk 3 result=0 bytes=28 05d3e130680adc68
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55662 30a8c752a421299f
+  chunk 7 result=0 bytes=55662 ef9c47383d63696e
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 67 pickup @36,36                      # the clubman
 step 68 ghostat 40 46
   ghosts 20@40,46+
@@ -976,16 +976,16 @@ digest drop
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=9162 417933a16fbea356
-  chunk 3 result=0 bytes=28 05d3e130680adc68
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 20a1767cc3ee6151
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 74 pickup @38,42                      # the house, then the move cancelled
 step 75 cancelmove
 step 76 digest cancel
@@ -1001,16 +1001,16 @@ digest cancel
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=9162 417933a16fbea356
-  chunk 3 result=0 bytes=28 05d3e130680adc68
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 20a1767cc3ee6151
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 78 check 0x12 0                       # unchecked: the UI hidden (the box shows the UI while checked, as the original); no views before tab 4
 step 79 view
   view 0,0,0,0 hidden=1
@@ -1021,16 +1021,16 @@ step 82 click quicksave
 step 83 editorsave
 editorsave
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 9f30aab2d8946b44
-  chunk 4 result=0 bytes=9162 417933a16fbea356
-  chunk 3 result=0 bytes=28 05d3e130680adc68
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 20a1767cc3ee6151
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
   rest 0
 step 86 tab 4
 step 87 view
@@ -8383,16 +8383,16 @@ digest mapseed
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 afea2e064f4f3c05
-  chunk 4 result=0 bytes=20242 4937f80e7edf5772
-  chunk 3 result=0 bytes=28 97de5e05410be666
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 8b6d4da956b729b0
+  chunk 4 result=0 bytes=20242 e2d5ddb8afe33a9f
+  chunk 3 result=0 bytes=28 22fb98c0d5398e67
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55399 c111318c99a80b91
+  chunk 7 result=0 bytes=55399 a34cabc5a6a90c22
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1386 radio 0x6e
 step 1387 form 0 999 1
   c12 UITextLabel id=0x66 ix=12 g=1 r=130,616,204,626 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=11 '' lines=1 'Map Width'
@@ -8481,16 +8481,16 @@ digest mapblank
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 d183eb03ca76fc31
-  chunk 4 result=0 bytes=5895 cb02a3e60670b449
-  chunk 3 result=0 bytes=28 b5c0f5d11d38e6c2
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 2ed00952bf193378
+  chunk 4 result=0 bytes=5895 96779db35c45462e
+  chunk 3 result=0 bytes=28 85ae739727fa0c4b
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49922 2fa38a3238c5e733
+  chunk 7 result=0 bytes=49922 f307ec687d856b66
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1402 radio 0x6f
 step 1403 buttonup 0x65
 step 1404 seed
@@ -8880,16 +8880,16 @@ digest maprandom
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2ca33d1ffef09e98
-  chunk 4 result=0 bytes=25504 a3ff39e0b0a6173c
-  chunk 3 result=0 bytes=28 c50ee132ce201e3d
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=25504 08c04d09fef82f5d
+  chunk 3 result=0 bytes=28 ba33ecd7766bd75c
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=53289 89f438665b6f384f
+  chunk 7 result=0 bytes=53289 532c6fc98a6b04a8
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1407 tab 3
 step 1408 tab 0
 step 1409 form 0 999 1
@@ -9203,16 +9203,16 @@ digest terrain8
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2ca33d1ffef09e98
-  chunk 4 result=0 bytes=3535 a8984e4ac6b47066
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=3535 5dba0e55c407c169
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 66bf63ca6d90c79e
+  chunk 7 result=0 bytes=49890 6982d5d4178a4467
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1512 radio 0xca                         # bulldozer: the terrain controls hidden
 step 1513 terrainstate
   terrain selected=0 terrains 62 61 60 59 63 34 31 24 22 19 25 37 42 41 40 28 76 3 21 16 56 64 17 20 84 85 80 86 87 81 82 88 89 83 90 91 92 23 33 58 65 18 66 52 39 57 30 67 69 68 27 79 32 72 53 70 38 71 54 73 26 35 36 colors 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67
@@ -9232,16 +9232,16 @@ digest bulldoze8
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2ca33d1ffef09e98
-  chunk 4 result=0 bytes=3535 a8984e4ac6b47066
-  chunk 3 result=0 bytes=28 3b715121b72c0112
-  chunk 6 result=0 bytes=42 6daa89861197a98c
-  chunk 10 result=0 bytes=28 3e82849e47b28044
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=3535 5dba0e55c407c169
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 66bf63ca6d90c79e
+  chunk 7 result=0 bytes=49890 6982d5d4178a4467
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 20af40806fe9f915
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1516 radio 0xc8
 step 1517 terrainstate
   terrain selected=0 terrains 62 61 60 59 63 34 31 24 22 19 25 37 42 41 40 28 76 3 21 16 56 64 17 20 84 85 80 86 87 81 82 88 89 83 90 91 92 23 33 58 65 18 66 52 39 57 30 67 69 68 27 79 32 72 53 70 38 71 54 73 26 35 36 colors 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67

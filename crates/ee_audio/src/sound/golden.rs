@@ -8,8 +8,9 @@
 //! `total`, `ends`, `rem`, `failset`, `scav`, `upd`, `oneshot`, `stopos`, `unload`, `maxch`, `pct`, `prio`,
 //! `dump`, `end`.
 
+use crate::sound::codes::{result_code, OK};
 use crate::sound::fake::{hex, signed, Fake};
-use crate::sound::manager::{result_code, CategoryId, Host, InstanceId, Node, Place, SampleId, SoundManager, OK};
+use crate::sound::manager::{CategoryId, Host, InstanceId, Node, Place, SampleId, SoundManager};
 
 /// The original's answer: a sound on the first channel, 0, was not playing.
 fn original_is_playing(h: &Fake, n: Node) -> bool {

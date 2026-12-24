@@ -1,0 +1,25 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4204,8 +4204,21 @@
+             end
+         end
+         local alive = #g.units
++        local elapsed = view.time - (g.raid_sent or 0)
++        -- Let a working battery finish its shot and make the crossing.
++        -- Peace, losses and a hard two minute limit still bring it home.
++        local line, hole = g.line, g.opening
++        local firing = line and line.firing and line.task == g.task and line.gx == g.x and line.gy == g.y
++            and view.time - line.firing <= 2200 and view.time - line.last <= 14000
++        local crossing = hole and hole.task == g.task and hole.gx == g.x and hole.gy == g.y
++            and view.time < (g.advance_until or 0)
+         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
+-            or view.time - (g.raid_sent or 0) >= o.out_ms
++            or (elapsed >= o.out_ms and (not (firing or crossing) or elapsed >= o.out_ms + 120000))
++        if not over and elapsed >= o.out_ms and not g.extra_fire then
++            local t = firing and line or hole
++            g.extra_fire = true
++            print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, t.id or 0, t.x, t.y))
++        end
+         if over then
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"

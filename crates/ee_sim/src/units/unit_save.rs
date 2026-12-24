@@ -178,7 +178,7 @@ pub(super) fn unit_save<H: Writer>(
         return r;
     }
     let mut w = W { host };
-    let r = w.ulong(get!(unit, resource_type) as i64);
+    let r = w.ulong(get!(unit, resource_type).saved() as i64);
     if r != 0 {
         return r;
     }

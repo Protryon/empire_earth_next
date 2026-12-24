@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -126,7 +127,7 @@ impl PlayerHost for World {
         Node {
             makes_unit: n.1,
             unit_class: n.2,
-            cost_resource: n.3,
+            cost_resource: ResourceType::new(n.3),
             required_statistic: n.4,
             required_value: n.5,
             kind: Some(EETechKind::kTechKindNone),
@@ -136,9 +137,9 @@ impl PlayerHost for World {
     fn available(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
         self.node_at(node).6
     }
-    fn cost(&mut self, node: Option<crate::ids::TechNodeId>, resource: i32, _: i32) -> i32 {
-        self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
-        self.node_at(node).8[resource as usize]
+    fn cost(&mut self, node: Option<crate::ids::TechNodeId>, resource: ResourceType, _: i32) -> i32 {
+        self.log.push(format!("cost {} {}", self.node_at(node).0, resource.raw()));
+        self.node_at(node).8[resource.index()]
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
         cost * self.scale
@@ -147,18 +148,18 @@ impl PlayerHost for World {
         assert_eq!(power, crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32);
         self.metallurgy
     }
-    fn take(&mut self, resource: i32, amount: i32) {
-        self.saved.borrow_mut().resource_caps[resource as usize] -= amount;
-        if resource == GOLD {
+    fn take(&mut self, resource: ResourceType, amount: i32) {
+        self.saved.borrow_mut().resource_caps[resource.index()] -= amount;
+        if resource == ResourceType::GOLD {
             if let Some(iron) = self.iron_after_gold_debit.take() {
-                self.saved.borrow_mut().resource_caps[IRON as usize] = iron;
+                self.saved.borrow_mut().resource_caps[ResourceType::IRON.index()] = iron;
             }
         }
-        self.log.push(format!("take {resource} {amount}"));
+        self.log.push(format!("take {} {amount}", resource.raw()));
     }
-    fn add(&mut self, resource: i32, amount: i32) {
-        self.saved.borrow_mut().resource_caps[resource as usize] += amount;
-        self.log.push(format!("add {resource} {amount}"));
+    fn add(&mut self, resource: ResourceType, amount: i32) {
+        self.saved.borrow_mut().resource_caps[resource.index()] += amount;
+        self.log.push(format!("add {} {amount}", resource.raw()));
     }
     fn lower_stat(&mut self, series: i32, value: i32) {
         self.log.push(format!("lower {series} {value}"));

@@ -7,31 +7,13 @@ use std::time::Duration;
 use ee_net_tcp::plugin::{self, ProtocolError};
 
 use crate::net::comms::Comms;
-use crate::net::ffi::{MessageIo, QueueAdapter};
 use crate::net::handles::{NetError, Slot};
+use crate::net::message_io::{MessageIo, QueueAdapter};
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
-use crate::net::server::{GameState, ManagerHost, Server, ServerArgs, ServerHost};
+use crate::net::server::{GameState, ManagerHost, MsgFlag, Server, ServerArgs, ServerHost, SvEvent};
 use ee_base::net_slot::NetSlot;
-
-/// The messages' flags the server reads
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetSvMsgFlag {
-    CanSendWhilePaused = 0,
-    IsAvailableToSend = 1,
-}
-
-/// The events the inline members set (`sv_set_event`)
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetSvEvent {
-    StartGame = 0,
-    StopGame = 1,
-    ResumeMigratedGame = 2,
-    ForceNextCt = 3,
-}
 
 /// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,
 /// and the game's `EEServer` members. The protocol, the clock, the events and the threads are
@@ -46,7 +28,7 @@ pub trait ServerServices<M>: Send + Sync {
     /// The sender is the connection `slot`, and the message's type says who runs it
     fn msg_from_client(&self, m: &mut M, slot: NetSlot);
     /// One of the message's virtual flags
-    fn msg_flag(&self, m: &M, flag: EeNetSvMsgFlag) -> bool;
+    fn msg_flag(&self, m: &M, flag: MsgFlag) -> bool;
     /// `GetOriginatingSlot()`
     fn msg_slot(&self, m: &M) -> Option<NetSlot>;
     /// An engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
@@ -90,23 +72,6 @@ pub trait ServerServices<M>: Send + Sync {
     fn process_system_message(&self, m: &M);
 }
 
-/// The constructor's arguments (NESynchronousServer's).
-pub struct EeNetSvArgs {
-    pub max_players: u8,
-    pub default_send_interval: u32,
-    pub pts_per_ct: u8,
-    pub max_pts_per_second: u32,
-    pub min_pts_per_second: u32,
-    pub cost_factor: f32,
-    pub max_send_interval: u32,
-    pub send_interval_increment: u32,
-    pub send_interval_decrement: u32,
-    pub current_communications_tick: u32,
-    pub current_physics_tick: u32,
-    /// None: a game on this machine only, which needs no socket.
-    pub network: Option<NetworkGame>,
-}
-
 /// How a game that others join is on the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkGame {
@@ -116,7 +81,7 @@ pub struct NetworkGame {
 
 /// The game's server: the game's [`ServerServices`], its session's network plug-in (with the constructor's publish
 /// arguments and the published server), the engine's clock, events and threads.
-pub struct SvFfiHost<M: Message> {
+pub struct ServerAdapter<M: Message> {
     services: Box<dyn ServerServices<M>>,
     q: QueueAdapter<M>,
     network: Option<NetworkGame>,
@@ -124,7 +89,7 @@ pub struct SvFfiHost<M: Message> {
     published: OnceLock<plugin::Server>,
 }
 
-impl<M: Message> SvFfiHost<M> {
+impl<M: Message> ServerAdapter<M> {
     fn published(&self) -> Result<&plugin::Server, ProtocolError> {
         self.published.get().ok_or(ProtocolError::Unavailable)
     }
@@ -135,7 +100,7 @@ impl<M: Message> SvFfiHost<M> {
     }
 }
 
-impl<M: Message> QHost for SvFfiHost<M> {
+impl<M: Message> QHost for ServerAdapter<M> {
     type Event = native::Event;
     type Thread = native::Thread;
     type Msg = M;
@@ -174,7 +139,7 @@ impl<M: Message> QHost for SvFfiHost<M> {
     }
 }
 
-impl<M: Message> ServerHost for SvFfiHost<M> {
+impl<M: Message> ServerHost for ServerAdapter<M> {
     fn wait_any(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any(events, timeout)
     }
@@ -238,7 +203,7 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
     fn msg_from_client(&self, m: &mut M, slot: NetSlot) {
         self.services.msg_from_client(m, slot)
     }
-    fn msg_flag(&self, m: &M, f: crate::net::server::MsgFlag) -> bool {
+    fn msg_flag(&self, m: &M, f: MsgFlag) -> bool {
         self.services.msg_flag(m, f)
     }
     fn msg_slot(&self, m: &M) -> Option<NetSlot> {
@@ -305,7 +270,7 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
 }
 
 /// The message manager's calls out: the protocol server's sends and resets here, the reference counts the queues', the rest the game's.
-impl<M: Message> ManagerHost for SvFfiHost<M> {
+impl<M: Message> ManagerHost for ServerAdapter<M> {
     type Msg = M;
 
     fn msg_type(&self, m: &M) -> u8 {
@@ -340,7 +305,7 @@ impl<M: Message> ManagerHost for SvFfiHost<M> {
 /// A handle to the lock-step server (`NESynchronousServer`): shared by its copies. A freed server's calls do
 /// nothing: its reads answer `None` and its operations [`NetError::Gone`].
 #[derive(Clone)]
-pub struct ServerHandle<M: Message>(Slot<Server<SvFfiHost<M>>>);
+pub struct ServerHandle<M: Message>(Slot<Server<ServerAdapter<M>>>);
 
 impl<M: Message> fmt::Debug for ServerHandle<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -352,68 +317,19 @@ impl<M: Message> fmt::Debug for ServerHandle<M> {
 impl<M: Message> ee_base::seam::FakeArg for ServerHandle<M> {}
 
 impl<M: Message> ServerHandle<M> {
-    /// `NESynchronousServer`'s constructor as the game calls it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_game(
-        plugin: Arc<Plugin>,
-        services: Box<dyn ServerServices<M>>,
-        io: MessageIo<M>,
-        comms: Arc<Comms>,
-        max_players: u8,
-        default_send_interval: u32,
-        pts_per_ct: u8,
-        max_pts_per_second: u32,
-        min_pts_per_second: u32,
-        cost_factor: f32,
-        max_send_interval: u32,
-        send_interval_increment: u32,
-        send_interval_decrement: u32,
-        current_communications_tick: u32,
-        current_physics_tick: u32,
-        network: Option<NetworkGame>,
-    ) -> Self {
-        let args = EeNetSvArgs {
-            max_players,
-            default_send_interval,
-            pts_per_ct,
-            max_pts_per_second,
-            min_pts_per_second,
-            cost_factor,
-            max_send_interval,
-            send_interval_increment,
-            send_interval_decrement,
-            current_communications_tick,
-            current_physics_tick,
-            network,
-        };
-        Self::new(plugin, services, io, &args, comms)
-    }
-
-    /// The constructor (published or not: `get(GameWasPublished)`), through its session's `plugin`
+    /// A server that is published when others can join (`network`; [`is_published`](Self::is_published) tells whether
+    /// it could be), through its session's `plugin`
     /// ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
         plugin: Arc<Plugin>,
         services: Box<dyn ServerServices<M>>,
         io: MessageIo<M>,
-        a: &EeNetSvArgs,
         comms: Arc<Comms>,
+        args: ServerArgs,
+        network: Option<NetworkGame>,
     ) -> Self {
-        let h = SvFfiHost { services, q: QueueAdapter { io }, network: a.network, plugin, published: OnceLock::new() };
-        let sa = ServerArgs {
-            max_players: a.max_players,
-            default_send_interval: a.default_send_interval,
-            pts_per_ct: a.pts_per_ct,
-            max_pts_per_second: a.max_pts_per_second,
-            min_pts_per_second: a.min_pts_per_second,
-            cost_factor: a.cost_factor,
-            max_send_interval: a.max_send_interval,
-            send_interval_increment: a.send_interval_increment,
-            send_interval_decrement: a.send_interval_decrement,
-            current_communications_tick: a.current_communications_tick,
-            current_physics_tick: a.current_physics_tick,
-        };
-        let server = Server::new(h, comms, sa);
-        Self(Slot::new(server))
+        let host = ServerAdapter { services, q: QueueAdapter { io }, network, plugin, published: OnceLock::new() };
+        Self(Slot::new(Server::new(host, comms, args)))
     }
 
     #[cfg(test)]
@@ -421,17 +337,17 @@ impl<M: Message> ServerHandle<M> {
         Self(Slot::closed())
     }
 
-    fn live(&self) -> Option<Arc<Server<SvFfiHost<M>>>> {
+    fn live(&self) -> Option<Arc<Server<ServerAdapter<M>>>> {
         self.0.get()
     }
 
     /// An operation on the live server: [`NetError::Gone`] (nothing done) when there is none.
-    fn op(&self, f: impl FnOnce(&Arc<Server<SvFfiHost<M>>>)) -> Result<(), NetError> {
+    fn op(&self, f: impl FnOnce(&Arc<Server<ServerAdapter<M>>>)) -> Result<(), NetError> {
         self.live().map(|srv| f(&srv)).ok_or(NetError::Gone)
     }
 
     /// Bind to this exact transport: a later server never receives local input meant for this one.
-    pub fn downgrade(&self) -> Weak<Server<SvFfiHost<M>>> {
+    pub fn downgrade(&self) -> Weak<Server<ServerAdapter<M>>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
 
@@ -487,7 +403,7 @@ impl<M: Message> ServerHandle<M> {
     pub fn client_address(&self, slot: NetSlot) -> Option<Vec<u8>> {
         self.live()?.host.client_address(slot).ok()
     }
-    pub fn set_event(&self, which: EeNetSvEvent) -> Result<(), NetError> {
+    pub fn set_event(&self, which: SvEvent) -> Result<(), NetError> {
         self.op(|srv| srv.set_event(which))
     }
     pub fn allow_new_players(&self, allow: bool) -> Result<(), NetError> {
@@ -583,13 +499,15 @@ impl<M: Message> ServerHandle<M> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
-    use crate::net::ffi::tests::io;
-    use crate::net::ffi_client::{ClientHandle, ClientServices, EeNetClMsgFlag as ClientFlag};
-    use crate::net::protocol::tests::unused_plugin;
-    use crate::net::server::{
-        MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE,
+    use crate::msgid::{
+        MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE, MSG_CLIENT_RECONNECTION_REQUEST,
+        MSG_COMMUNICATIONS_TICK_RESPONSE,
     };
+    use crate::net::client::MsgFlag as ClientFlag;
+    use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED};
+    use crate::net::client_handle::{ClientHandle, ClientServices};
+    use crate::net::message_io::tests::io;
+    use crate::net::protocol::tests::unused_plugin;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -722,9 +640,9 @@ pub(crate) mod tests {
         }
     }
 
-    fn host() -> (SvFfiHost<usize>, Arc<Log>) {
+    fn host() -> (ServerAdapter<usize>, Arc<Log>) {
         let log = Arc::new(Log::default());
-        let h = SvFfiHost {
+        let h = ServerAdapter {
             services: Box::new(log.clone()),
             q: QueueAdapter { io: io() },
             network: None,
@@ -744,7 +662,7 @@ pub(crate) mod tests {
         services: Box<dyn ServerServices<usize>>,
         messages: MessageIo<usize>,
     ) -> ServerHandle<usize> {
-        let args = EeNetSvArgs {
+        let args = ServerArgs {
             max_players: 16,
             default_send_interval: 0x15e,
             pts_per_ct: 8,
@@ -756,9 +674,8 @@ pub(crate) mod tests {
             send_interval_decrement: 25,
             current_communications_tick: 0,
             current_physics_tick: 0,
-            network,
         };
-        ServerHandle::new(plugin.clone(), services, messages, &args, Arc::new(Comms::new(0)))
+        ServerHandle::new(plugin.clone(), services, messages, Arc::new(Comms::new(0)), args, network)
     }
 
     #[test]
@@ -787,7 +704,7 @@ pub(crate) mod tests {
         let server = server_on(&unused_plugin(), None, log.clone());
         assert_eq!(server.start_threads(), Ok(()));
         log.1.store(true, SeqCst);
-        server.set_event(EeNetSvEvent::StartGame).unwrap();
+        server.set_event(SvEvent::StartGame).unwrap();
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while log.1.load(SeqCst) {
             assert!(std::time::Instant::now() < patience, "a tick of the running game asks the game");
@@ -804,7 +721,7 @@ pub(crate) mod tests {
         assert_eq!(server.start_threads(), Ok(()));
         assert_eq!(server.start_waiting_for_reconnects(1), Ok(()));
         // the main thread takes this event after the one before: once the time is 0, it waits for the players
-        server.set_event(EeNetSvEvent::ResumeMigratedGame).unwrap();
+        server.set_event(SvEvent::ResumeMigratedGame).unwrap();
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while server.live().unwrap().reconnects_awaited() != 0 {
             assert!(std::time::Instant::now() < patience, "the main thread did not begin to wait");
@@ -1030,7 +947,7 @@ pub(crate) mod tests {
         order();
         assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, FIRST); 2]);
         // the game goes on: a server that still waits for players to come back does not stop
-        assert_eq!(hosted.server.set_event(EeNetSvEvent::StartGame), Ok(()));
+        assert_eq!(hosted.server.set_event(SvEvent::StartGame), Ok(()));
         hosted.stop();
     }
 
@@ -1043,7 +960,7 @@ pub(crate) mod tests {
         let saved_by = |slot: usize| slot << 8 | usize::from(ORDER);
         server.live().unwrap().restore_local_inputs(vec![saved_by(3), saved_by(0xff)]);
         assert_eq!(server.start_threads(), Ok(()));
-        assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
+        assert_eq!(server.set_event(SvEvent::StartGame), Ok(()));
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
         let orders =
             || received.inputs.lock().unwrap().iter().filter(|input| input.0 == ORDER).copied().collect::<Vec<_>>();
@@ -1097,7 +1014,7 @@ pub(crate) mod tests {
             assert_eq!(server.process_local_user_input(order.into(), None), Ok(()));
         }
         assert_eq!(server.start_threads(), Ok(()));
-        assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
+        assert_eq!(server.set_event(SvEvent::StartGame), Ok(()));
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while received.sent.lock().unwrap().len() < 2 {
             assert!(std::time::Instant::now() < patience, "the order behind the large one never went");

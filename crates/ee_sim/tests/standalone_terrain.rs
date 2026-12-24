@@ -3,6 +3,7 @@
 mod climate;
 
 use climate::{Climate, MANAGER};
+use ee_sim::game_ids::TerrainType;
 use ee_sim::{
     app::storm::{StormRoute, StormSchedule, STORM_RAIN, STORM_SNOW},
     ids::PlayerId,
@@ -75,7 +76,7 @@ fn generated_in(mut world: World) -> WorldStore {
             let tile = map.tile_mut(x, y).unwrap();
             tile.set_height((x - y) as f32 * 0.25);
             tile.set_ai_value((x - 3 * y) as i8);
-            tile.set_terrain_type(((x + 2 * y) % 5) as i32);
+            tile.set_terrain_type(TerrainType::new(((x + 2 * y) % 5) as i32));
             tile.set_visibility_word(0, x as u32 | ((y as u32) << 16));
             tile.set_visibility_word(1, (x + y) as u32);
         }
@@ -333,7 +334,7 @@ fn diamond() -> WorldStore {
                 let (index, _) = map.take_next_tile(x as f32 - y as f32).unwrap();
                 map.set_grid_slot(x as usize, y as usize, Some(index));
                 let tile = map.tile_by_array_index_mut(index as usize).unwrap();
-                tile.set_terrain_type(index as i32);
+                tile.set_terrain_type(TerrainType::new(index as i32));
                 tile.set_ai_value((3 * x + y) as i8);
                 tile.set_visibility_word(1, index + 1);
             }

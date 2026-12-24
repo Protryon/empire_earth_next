@@ -393,7 +393,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         use crate::unit_ids::EEUnitGoalKind as K;
         let mut world = World::new();
-        let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
+        let id = world.goals_mut().alloc(K::kGoalLocation, true, 9);
         let point = [12.5, 0., -0.];
         world.goals_mut().set_kind_state(
             id,
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(movement.yaw, 0.75);
         let prepared = goal.prepare(crate::units::rust_goal::GoalAction::Location);
         world.goals_mut().remove(id);
-        let replacement = world.goals_mut().alloc(K::kGoalGather as u8, false, 11);
+        let replacement = world.goals_mut().alloc(K::kGoalGather, false, 11);
         assert_ne!(id, replacement);
         let stale = query.resolve(&world).current_goal();
         assert!(!stale.is_kind(K::kGoalGather));

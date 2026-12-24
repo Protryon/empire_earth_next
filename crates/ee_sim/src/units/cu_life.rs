@@ -9,6 +9,7 @@
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 #[cfg(test)]
@@ -209,8 +210,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
     cx.fire_effect.value = 0;
 }
 
-/// `kGoalUnloadTransport`
-const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
 const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
 const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
@@ -347,7 +346,9 @@ impl CopyPair<'_> {
         let unload = world
             .goals()
             .get(goal)
-            .filter(|r| r.kind == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(self.source)) != 0)
+            .filter(|r| {
+                r.kind == EEUnitGoalKind::kGoalUnloadTransport && self.read(Query::SamePlayer(self.source)) != 0
+            })
             .map(|r| {
                 super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::UnloadSetTransport, Some(r))
             });
@@ -616,7 +617,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
             return None;
         }
         let goal = self.host.unit_goal_at(source, (queue, index), sim_world);
-        let unload = self.host.goal_kind_of(unit, goal, sim_world) == GOAL_UNLOAD_TRANSPORT
+        let unload = self.host.goal_kind_of(unit, goal, sim_world) == Some(EEUnitGoalKind::kGoalUnloadTransport)
             && self.read(Query::SamePlayer(source), sim_world) != 0;
         Some((goal, unload))
     }
@@ -1487,7 +1488,7 @@ impl AsideRecords for super::unit_queries::Target<'_> {
     }
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather> {
         let goal = self.current_goal();
-        goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather).then(|| {
+        goal.is_kind(EEUnitGoalKind::kGoalGather).then(|| {
             super::goal_obj::GoalCall::from_record(goal.id, super::rust_goal::GoalAction::GatherFindSpot, goal.record)
         })
     }

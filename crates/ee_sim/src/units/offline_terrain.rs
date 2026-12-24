@@ -5,6 +5,7 @@ use super::{
     sections::{put_bytes, Reader},
     UnitArchive,
 };
+use crate::game_ids::TerrainType;
 use crate::ids::AreaHandle;
 use crate::{
     astar::{
@@ -560,7 +561,7 @@ impl<'a> TerrainArchive<'a> {
             for word in t.visibility_words() {
                 out.extend(word.to_le_bytes());
             }
-            out.extend(t.terrain_type().to_le_bytes());
+            out.extend(t.terrain_type().raw().to_le_bytes());
         }
         let mut mesh = MemoryBuffer::new(1024, true, 1);
         if map.terrain.tile_row_count() != 0 {
@@ -692,7 +693,7 @@ impl<'a> TerrainArchive<'a> {
             for word in tile.visibility_words_mut() {
                 *word = u32::from_le_bytes(input.read()?);
             }
-            tile.set_terrain_type(i32::from_le_bytes(input.read()?));
+            tile.set_terrain_type(TerrainType::new(i32::from_le_bytes(input.read()?)));
         }
         let mesh = input.bytes()?;
         let regions = input.bytes()?;

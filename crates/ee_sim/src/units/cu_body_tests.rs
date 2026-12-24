@@ -587,7 +587,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         assert!(!world.units().get(key).unwrap().complex.is_built);
         assert_eq!(walk.resume(&mut world), PartAction::Sight { on: true });
         assert!(world.units().get(key).unwrap().complex.is_built);
-        assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
+        assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
         assert!(world.take_outputs().is_none());
         assert_eq!(walk.resume(&mut world), PartAction::Publish);
         assert!(
@@ -621,7 +621,7 @@ fn completion_resolves_the_live_granary_id_after_notification() {
     record.complex.is_paid_for = false;
     let (key, unit) = world.units_mut().insert(record, true);
     let mut walk = Completion { part: Some(unit), phase: PartPhase::Inspect, update_sight: false };
-    assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = UNIT_TYPE_GRANARY as u32;

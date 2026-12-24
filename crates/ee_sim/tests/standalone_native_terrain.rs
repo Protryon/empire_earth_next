@@ -9,6 +9,8 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::{
@@ -459,7 +461,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     (unit.complex.last_resource, cx.refs.last_resource),
                 ] {
                     let target = ee_sim::ids::SavedUnitId::new(target);
-                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != 0);
+                    let expected =
+                        linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != ResourceType::NONE);
                     assert_eq!(live.map(saved), expected.map(|r| r.rts.unit_id));
                 }
                 assert_eq!(unit.complex.container.is_some(), cx.refs.container != u32::MAX);
@@ -809,7 +812,7 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     suffix.extend(100u32.to_le_bytes());
     suffix.extend([1, 0]);
     let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix).unwrap();
-    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), 5);
+    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), TerrainType::SNOW);
     for cut in chat_start..suffix.len() {
         assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut]).is_err());
     }
@@ -821,7 +824,7 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     assert_eq!(map.fields.map_characteristics, 6);
     assert!(map.tile_by_grid_index(0).is_none());
     let last = map.tile_by_grid_index(14).unwrap();
-    assert_eq!((last.height(), last.terrain_type()), (11., 5));
+    assert_eq!((last.height(), last.terrain_type()), (11., TerrainType::SNOW));
     assert_eq!(last.visibility_words(), &[11, 111]);
     for cutoff in [0, 12, mesh_at, grid.bytes.len() - 1] {
         assert!(NativeTerrain::decode(&grid.bytes[..cutoff], &world).is_err());

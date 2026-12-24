@@ -13,7 +13,8 @@
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
 use crate::lobby::types::{CreateGame, GameAccess};
-use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, UiRenderer};
+use ee_iced::{ButtonSkin, Element, FlatButton, KeyShortcuts, ProbeWrap, SkinnedButton, UiRenderer};
+use iced_core::keyboard::key::Named;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, text, text_input, Space, Stack};
 
@@ -1153,7 +1154,12 @@ impl LobbyDialogsScreen {
             LobbyDialog::StartupError(d) => return d.view(size),
             LobbyDialog::Error(d) => self.push_error(&mut layers, d, size, sx, sy),
         }
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
+        let dialog = Stack::with_children(layers).width(Length::Fill).height(Length::Fill);
+        match self.dialog {
+            // Escape answers a question with no
+            LobbyDialog::Confirm(_) => KeyShortcuts::new(dialog).on_key(Named::Escape, Message::ConfirmCancel).into(),
+            _ => dialog.into(),
+        }
     }
 
     // =================================================================================================================

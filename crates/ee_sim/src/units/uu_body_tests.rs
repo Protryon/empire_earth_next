@@ -1415,7 +1415,7 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     let (attacker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));

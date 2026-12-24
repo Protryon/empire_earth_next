@@ -1,5 +1,6 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
@@ -92,7 +93,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     actor.rts.tile_y = 12;
     actor.rts.is_valid = true;
     actor.unit.hit_points = 67_108_865;
-    actor.unit.resource_type = 4;
+    actor.unit.resource_type = ResourceType::STONE;
     actor.unit.resource_amount = 19;
     actor.physical_model.location.m[0][3] = 37.25;
     actor.physical_model.location.m[1][3] = 12.5;
@@ -232,7 +233,7 @@ fn active_state_and_changed_registration_reject_the_whole_restore() {
     assert!(archive.restore(&mut ordinary).is_err());
     let (mut target, [first, key]) = roster(true, true);
     target.units_mut().get_mut(first).unwrap().unit.hit_points = 3;
-    let goal = target.goals_mut().alloc(4, true, 123);
+    let goal = target.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalBuildRepair, true, 123);
     target.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
     assert!(UnitArchive::capture(&target).is_err());
     assert!(archive.restore(&mut target).is_err());

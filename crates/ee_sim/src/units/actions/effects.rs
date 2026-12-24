@@ -539,7 +539,7 @@ impl ActionReads<'_> {
 fn local_actions_record_even_when_the_unit_is_gone() {
     use crate::units::goal_obj;
     let mut world = crate::World::new();
-    let goal = goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
+    let goal = goal_obj::goal_new_in(&mut world, crate::unit_ids::EEUnitGoalKind::kGoalGather, false, 0);
     goal_obj::goal_set_start_time_in(&mut world, goal, 55);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

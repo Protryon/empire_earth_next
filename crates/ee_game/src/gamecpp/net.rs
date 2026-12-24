@@ -1,21 +1,21 @@
 //! The network engine's objects of the game's network session: the state both roles share (ee_net comms.rs), and its
-//! server or its client (ffi_server.rs, ffi_client.rs).
+//! server or its client (server_handle.rs, client_handle.rs).
 //!
 //! The members here are the game's view of its current network session, which may be absent or already closed. Both read as no network session: the getters answer 0 and the setters do nothing, the
 //! answers these members have always given without one.
 
 use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
-use ee_net::msgid::NEMessageID;
+use ee_net::msgid;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_server::EeNetSvEvent;
 use ee_net::net::server::GameState;
+use ee_net::net::server::SvEvent;
 use ee_net::net::NetError;
 use ee_sim::ids::NetSlot;
 use std::sync::Arc;
 
-pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
-pub type ClientHandle = ee_net::net::ffi_client::ClientHandle<NetMessage>;
+pub type ServerHandle = ee_net::net::server_handle::ServerHandle<NetMessage>;
+pub type ClientHandle = ee_net::net::client_handle::ClientHandle<NetMessage>;
 
 /// A session's network objects: its shared state, and its server or client (never both).
 #[derive(Clone, Default)]
@@ -74,7 +74,7 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, receiver, guaranteed) => {
-                let starts = nemsg::message_type(&message) == NEMessageID::kNetMessageStartGame as u8;
+                let starts = nemsg::message_type(&message) == msgid::MSG_START_GAME;
                 match (&net.server, &net.client) {
                     (Some(s), _) => {
                         let result = s.process_local_user_input(message, receiver);
@@ -82,7 +82,7 @@ impl Input {
                         // input made while the game starts waits for the game's own first tick, as in any game.
                         let before_play = starts || net.game_state() <= GameState::Closed;
                         if before_play && ee_base::plat_core::sim::SIM_MODE.get() {
-                            s.set_event(EeNetSvEvent::ForceNextCt).ok();
+                            s.set_event(SvEvent::ForceNextCt).ok();
                         }
                         result
                     }

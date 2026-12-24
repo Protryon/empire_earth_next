@@ -6,7 +6,8 @@ use ee_base::plat_ui::event::Event as Platform;
 use ee_iced::events;
 use iced_core::Event;
 
-use super::super::{lobby_dialogs, lobby_internet, ScreenId};
+use super::super::{lobby_dialogs, lobby_internet, lobby_staging, ScreenId};
+use super::protocol::Leaving;
 use super::{lobby_covered, LobbyState};
 use crate::lobby::shell::{self, Dialog};
 use crate::lobby::types::{LanTab, LobbyOptionFlag};
@@ -143,7 +144,7 @@ pub(in super::super) fn read_lobby_internet_snapshot() -> lobby_internet::Snapsh
 /// The service's controller takes the screen's actions; the lobby's own navigation comes back.
 pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::Action) {
     if matches!(action, lobby_internet::Action::Logout) {
-        return request_log_out();
+        return request_leave(Leaving::Lobby);
     }
     let Some(action) = super::protocol_live::with(|l| l.internet_action(action)) else { return };
     match action {
@@ -159,24 +160,46 @@ pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::A
     }
 }
 
-/// The page's Logout button, the same one under every tab. In a game it asks first whether to leave the game, unless
-/// the player turned warnings and confirmations off (`StagingLogic`'s `Logout(true)` in the original).
-pub(super) fn request_log_out() {
+/// The room's Leave Game button (the host's Dissolve Game), or the page's Logout button, the same one under every tab.
+/// In a game both ask first whether to leave it, unless the player turned warnings and confirmations off
+/// (`StagingLogic::LeaveGame(true)` in the original, WON 0x007f0c60). A game being launched is left at once.
+pub(super) fn request_leave(leaving: Leaving) {
     let confirm = crate::lobby::prefs::flag(LobbyOptionFlag::ShowConfirmations);
+    let starting = leaving == Leaving::Game && super::lobby_launch::busy();
     let asked = confirm
+        && !starting
         && if super::protocol_live::active() {
-            super::protocol_live::with(|l| l.ask_log_out())
+            super::protocol_live::with(|l| l.ask_leave(leaving))
         } else {
-            super::lan_protocol_live::ask_log_out()
+            super::lan_protocol_live::ask_leave(leaving)
         };
     if !asked {
-        log_out();
+        leave(leaving);
+    }
+}
+
+/// Leaves without a question, or after its OK.
+pub(super) fn leave(leaving: Leaving) {
+    match leaving {
+        Leaving::Game => leave_game(),
+        Leaving::Lobby => log_out(),
+    }
+}
+
+/// Leaves the game (the host's ends) and gives up its launch.
+fn leave_game() {
+    super::lobby_launch::give_up();
+    let action = lobby_staging::Action::LeaveGame;
+    if super::protocol_live::active() {
+        super::protocol_live::staging_action(action);
+    } else if super::lan_protocol_live::in_staging() {
+        super::lan_protocol_live::staging_action(action);
     }
 }
 
 /// Logs out, which leaves the game this player is in and gives up its launch: the Internet page goes to its login,
 /// the LAN page, which has none, to the main menu.
-pub(super) fn log_out() {
+fn log_out() {
     super::lobby_launch::give_up();
     if super::protocol_live::active() {
         super::protocol_live::with(|l| l.log_out());

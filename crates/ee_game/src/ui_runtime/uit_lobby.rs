@@ -8,12 +8,11 @@
 
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
+use ee_sim::ids::LobbySeat;
 
-/// The lobby numbers its slots from zero; a number past them names none.
-fn edit_slot(i: u32, edit: impl FnOnce(&mut EeAppOptionsPlayerFields), sim_world: &mut ee_sim::World) {
-    if let Some(slot) = sim_world.lobby_options.players.get_mut(i as usize) {
-        edit(&mut slot.fields);
-    }
+/// The plain members of a seat's slot in the lobby's options.
+fn slot(seat: LobbySeat, sim_world: &mut ee_sim::World) -> &mut EeAppOptionsPlayerFields {
+    &mut sim_world.lobby_options.seat_mut(seat).fields
 }
 
 pub(crate) fn lobby_set_map_size(v: u32, sim_world: &mut ee_sim::World) {
@@ -29,23 +28,23 @@ pub(crate) fn lobby_set_epoch_prehistoric(sim_world: &mut ee_sim::World) {
 pub(crate) fn lobby_set_variant(v: u32, sim_world: &mut ee_sim::World) {
     sim_world.lobby_options.fields.variant = v;
 }
-pub(crate) fn lobby_player_set_type(i: u32, kind: PlayerKind, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.set_kind(kind), sim_world);
+pub(crate) fn lobby_player_set_type(seat: LobbySeat, kind: PlayerKind, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).set_kind(kind);
 }
-pub(crate) fn lobby_player_set_slot(i: u32, v: u32, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.slot = v, sim_world);
+pub(crate) fn lobby_player_set_slot(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).slot = v;
 }
-pub(crate) fn lobby_player_set_color(i: u32, v: u32, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.color = v, sim_world);
+pub(crate) fn lobby_player_set_color(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).color = v;
 }
-pub(crate) fn lobby_player_set_citizens(i: u32, v: u32, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.starting_citizens = v, sim_world);
+pub(crate) fn lobby_player_set_citizens(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).starting_citizens = v;
 }
-pub(crate) fn lobby_player_set_local(i: u32, v: bool, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.is_local = v, sim_world);
+pub(crate) fn lobby_player_set_local(seat: LobbySeat, v: bool, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).is_local = v;
 }
-pub(crate) fn lobby_player_set_ready(i: u32, v: bool, sim_world: &mut ee_sim::World) {
-    edit_slot(i, |slot| slot.is_ready = v, sim_world);
+pub(crate) fn lobby_player_set_ready(seat: LobbySeat, v: bool, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).is_ready = v;
 }
 
 // ---- the world table (`gWorldTable.GetLongValue(constant)`)

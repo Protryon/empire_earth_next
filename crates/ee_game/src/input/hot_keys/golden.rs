@@ -31,8 +31,7 @@ struct Unit {
     tile_x: i64,
     disabled: bool,
     previous: i64,
-    goal: bool,
-    goal_kind: u32,
+    goal: Option<EEUnitGoalKind>,
     container: i64,
     at: [u32; 3],
     selected: bool,
@@ -138,7 +137,7 @@ impl HotKeyHost for World {
                 r.c_contained = c.container >= 0;
                 r.c_disabled = c.disabled;
                 r.c_has_previous_part = c.previous >= 0;
-                r.c_goal_kind = c.goal.then_some(c.goal_kind);
+                r.c_goal_kind = c.goal.map(Some);
                 r.c_family = c.family;
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;
@@ -177,8 +176,7 @@ fn read_unit(text: &str) -> Unit {
         tile_x: n(v[13], "tx"),
         disabled: n(v[14], "di") != 0,
         previous: n(v[15], "pp"),
-        goal: n(v[16], "g") != 0,
-        goal_kind: n(v[17], "gk") as u32,
+        goal: (n(v[16], "g") != 0).then(|| EEUnitGoalKind::from_id(n(v[17], "gk") as u32).unwrap()),
         container: n(v[18], "in"),
         at: [hex(v[20]), hex(v[21]), hex(v[22])],
         selected: n(v[23], "sel") != 0,

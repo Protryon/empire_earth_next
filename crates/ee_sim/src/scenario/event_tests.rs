@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
@@ -875,7 +876,7 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     h.effects = vec![EeScenarioEvEffect { value: 1.0, terrain_type: 3, unit_set: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
     trigger(&mut h, 0, 1, 0, Some(PLAYER), None, sim_world);
-    assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, 3, true));
+    assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, TerrainType::new(3), true));
     assert_eq!(h.paths, [4]);
     // Visit every member in order, skipping missing upgrades without stopping.
     h.path_members = vec![2, 12, 1];

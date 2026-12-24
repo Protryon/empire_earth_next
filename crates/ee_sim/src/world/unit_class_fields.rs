@@ -4,6 +4,7 @@
 //! `mIsMediaLoaded`, `mB329` and `mS32A` are gone. The constructor's copies from the database row are
 //! ee_sim::units::unit_class_fields' `fill`.
 
+use crate::game_ids::ResourceType;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -91,7 +92,7 @@ pub struct EeUnitsUnitClassFields {
     pub hit_points: i32,
     pub name_string_id: i32,
     pub target_search_interval: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     pub healing_points: i32,

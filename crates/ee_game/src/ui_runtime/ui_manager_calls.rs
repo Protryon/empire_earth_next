@@ -105,17 +105,17 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
         self.c.sbt_world_long(EEWorldConstant::kWorldStartingCitizensDefault as i64) as u32
     }
     fn set_player(&mut self, player: EditorPlayer, world: &mut World) {
-        let EditorPlayer { slot, human, starting_citizens } = player;
+        let EditorPlayer { seat, human, starting_citizens } = player;
         let name = if human { EditorName::Human } else { EditorName::Computer };
-        self.c.lobby_player_reset(slot, world);
+        self.c.lobby_player_reset(seat, world);
         let kind = if human { PlayerKind::Human } else { PlayerKind::Computer };
-        self.c.lobby_player_set_type(slot, kind, world);
-        self.c.lobby_player_set_name(slot, EeScreensShimText::of(&self.names[name as usize]), world);
-        self.c.lobby_player_set_slot(slot, slot, world);
-        self.c.lobby_player_set_color(slot, slot, world);
-        self.c.lobby_player_set_citizens(slot, starting_citizens, world);
-        self.c.lobby_player_set_local(slot, human, world);
-        self.c.lobby_player_set_ready(slot, true, world);
+        self.c.lobby_player_set_type(seat, kind, world);
+        self.c.lobby_player_set_name(seat, EeScreensShimText::of(&self.names[name as usize]), world);
+        self.c.lobby_player_set_slot(seat, seat.raw().into(), world);
+        self.c.lobby_player_set_color(seat, seat.raw().into(), world);
+        self.c.lobby_player_set_citizens(seat, starting_citizens, world);
+        self.c.lobby_player_set_local(seat, human, world);
+        self.c.lobby_player_set_ready(seat, true, world);
     }
     fn start_loading(&mut self) {
         self.c.server_stop_ping();
