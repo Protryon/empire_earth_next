@@ -97,6 +97,33 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 (`golden_lobby*.txt`, `golden_menus.txt`, `golden_save_load.txt`, `golden_scenario_screens.txt`, `golden_single_player.txt`,
 `golden_splash.txt`), or are passed over (`ui_game`, `ui_manager`).
 
+## The values each thread has of its own
+
+`thread_local!` stands in 45 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
+`fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `effect_reads_tests.rs`,
+`raster.rs`, `picker.rs` and `hud_views.rs`. So the simulation has none. The others:
+
+| Value | Where | Who reads it | Verdict |
+|---|---|---|---|
+| `PUMP` | `ee_base` `ts/mod.rs` | the UI thread: a wait dispatches window events | stays: an `Rc`, and which thread has it is the question that `on_pump_thread` answers |
+| `PINNED` | `ee_base` `time/mod.rs` | `current_time`, on every call | stays for now: two test drivers pin the time of one thread. It goes when the script's steps and the frame are given their time |
+| `TICKING`, `TOLD` | `ee_render` `media.rs` | the renderer's tables: a tick must not wait for one | stays: a check of what this thread is doing |
+| `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
+| `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls: three callers are left (`input_direct.rs`, `editor_selt_ffi.rs`, the session's `Lock::WriteWorld`) |
+| `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
+| `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | goes when the question carries it as an argument |
+| `TEXT_DIRECTORY`, `CONTENT` | `gamecpp/db_text.rs` | the compiler of the tables at startup | go: the content belongs to the load of the database, and the folder to its reader |
+| `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
+| `KEPT`, `CLOCK` | `sim_driver/sed_steps.rs`, `sed_run.rs` | the editor's scripted steps | stay: a test driver's, between two steps on the UI thread |
+| the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
+| `RUNTIME` | `iced_ui/runtime.rs` | the graphics thread | stays: the overlay, which must be dropped on that thread |
+| `THREAD` | `ui_host/sgvw.rs` | a trace, off by default | stays: the number of the thread |
+| `PANIC` | `ee_fuzz` `runner.rs` | the fuzzer's runs | stays: a test tool |
+| `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | the state of the screens. No other thread can reach it, so nothing waits. One owner for all of them, made with the UI, would replace them; that is the UI lanes' work |
+
+Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
+(`World::map_edit_scope`).
+
 ## Waiting for the main thread
 
 `plat_winit::on_main` sends a closure to the main thread and waits for its answer. The main thread takes only `INPUT` and
