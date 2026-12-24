@@ -3398,3 +3398,25 @@ make_arm pausehome roll-pauseforest roll-idleforest
 make_arm pausepost roll-postgoal roll-pauseforest roll-idleforest
 make_arm pausefarm roll-postgoal roll-farmguard roll-pauseforest roll-idleforest
 ```
+
+### A limited exception to the age forecast
+
+The [replacement comparisons](CLASSIC_REARM.md) use the same
+deposit history for a third policy. Keep the cumulative third
+of each resource deposited since the advance was requested.
+Allow `bridge` to spend up to one measured income window per
+resource on purchases that `pace` would postpone. Carry these
+charges forward for the entire request. Use the eight selected
+maps and eight fresh maps specified there.
+
+```bash
+make_arm bridge roll-rearm roll-pace roll-bridge
+```
+
+Compare `bridge` and the forward tower placement policy to
+the same `home` controls on 1793–1808 in both seats with zero,
+one, five and ten additional Copper draws. Keep the same
+Prehistoric starts, mining release and 150-minute limit.
+Compare the two policies separately to the unchanged opponent.
+Keep inactive games and verify the ordinary controls in both
+seats. Use the standard continuation for one-sided time caps.

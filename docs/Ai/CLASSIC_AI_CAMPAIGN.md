@@ -22,6 +22,11 @@ Yellow units near the first wall. Yellow built a siege factory
 and issued no training orders there. Track this separately from
 target choice by the units already in the field.
 
+The [replacement pilots](CLASSIC_REARM.md) count time in the field
+up to the first age payment in either game. Permitting limited use
+of the slowest resource helped rebuild the army. Much of the
+reduction in citizen losses came from one game.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town

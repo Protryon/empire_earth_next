@@ -12,6 +12,7 @@ to its own [result tables](results/).
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Trace Yellow’s last attacks](CLASSIC_GAME_4.md) and [test replacements while saving](CLASSIC_PRESSURE_PILOTS.md).
+* [Compare three ways to pay for troops while saving for an age](CLASSIC_REARM.md).
 * [Reconstruct the wall, its tower coverage and the missing siege weapons](CLASSIC_GAME_4_WALLS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
