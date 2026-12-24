@@ -12,6 +12,7 @@
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py crossings NAME [--exe EXE] [--base-exe EXE] [--maps space,sea] [--seed 2] [--data open]
+                                          [--dump-every SECONDS]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -48,11 +49,11 @@ Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads 
 plays the game twice, the second time with EE_AI_RELOAD=1 (a new script host at every turn, restored from the memory a
 save would hold), and compares the checksum lines. The two must be identical.
 
-`crossings` plays what the computer players' own games never reach, in two games of five and a half minutes, one with
+`crossings` plays what the computer players' own games never reach, in two games of six minutes, one with
 space between the towns and one with the sea (tests/ai_units/crossings.lua): troops loaded into transports of the
-space, the sea and the air, carried to the enemy's shore and unloaded there, twice; the big ships' battle; and each
-power cast. It fails when a game reached less than CROSSINGS lists. With --base-exe it plays them with that program
-too, on the same data, and every checksum line must be the same.
+space, the sea and the air, carried to the enemy's shore and unloaded there, twice; the big ships' battle; and the
+units' powers, all but the flaming arrows and the pilum. It fails when a game reached less than CROSSINGS lists. With
+--base-exe it plays them with that program too, on the same data, and every checksum line must be the same.
 
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
@@ -572,10 +573,20 @@ def reload(a):
 # The crossings' games: the map, the start epoch, and what each must reach: how often its trace has a line
 # "crossings.<start>" (tests/ai_units/crossings.lua; both players' together)
 CROSSINGS = {
-    "space": (["--map-type", "Planets Small", "--lobby", "183=#14"], {}),
-    "sea": (["--map-type", "Small Islands", "--lobby", "183=#9"], {}),
+    "space": (["--map-type", "Planets Small", "--lobby", "183=#14"], {
+        "landed sp15_space_transport trip=1": 2, "landed sp15_space_transport trip=2": 2, "fleet made=7": 2, "battle": 2,
+        **{f"cast {power}": 2 for power in (
+            "pulse_cannon", "shield_battery", "nano_virus", "time_warp", "teleport", "anti_matter_storm", "inferno",
+            "mind_control", "logic_bomb", "meteor_storm", "capital_ship_weapon")}}),
+    "sea": (["--map-type", "Small Islands", "--lobby", "183=#9"], {
+        "landed s10_atomic_age_transport trip=1": 2, "landed s10_atomic_age_transport trip=2": 2,
+        "landed a_helicopterxprt12_chinook_transport_12 trip=1": 2,
+        "landed a_helicopterxprt12_chinook_transport_12 trip=2": 1, "fleet made=6": 2, "battle": 2,
+        **{f"cast {power}": 2 for power in (
+            "zzzvolcano", "zzzfire", "zzzplague", "conscription", "sas_explosive_bomb", "call_for_paratroopers",
+            "zzzfamine", "zzzearthquake", "zzzhurricane")}}),
 }
-CROSSING_SECONDS = 330
+CROSSING_SECONDS = 360
 
 
 def crossings_reached(trace):
@@ -591,9 +602,13 @@ def crossings(a):
     def play(job):
         (name, exe), kind = job
         start = time.time()
+        # EE-SIM writes them in the order given: the earliest first
+        last = CROSSING_SECONDS - 10
+        dumps = [(t, f"dump-{a.seed}-{kind}-{t:03}.txt") for t in range(40, last, a.dump_every or last) if a.dump_every]
+        dumps.append((last, f"dump-{a.seed}-{kind}.txt"))
         _, code, _ = one(name, exe, a.seed, a.data, True, suffix=f"-{kind}", unstage=True, env=env,
                          game_seconds=CROSSING_SECONDS, settings=["--engine", "next", *CROSSINGS[kind][0]],
-                         extra=["--dump-at", f"{(CROSSING_SECONDS - 10) * 1000}={OUT / name / f'dump-{a.seed}-{kind}.txt'}"])
+                         extra=[arg for at, file in dumps for arg in ("--dump-at", f"{at * 1000}={OUT / name / file}")])
         return name, kind, code, time.time() - start
 
     bad = 0
@@ -855,6 +870,7 @@ def main():
     x.add_argument("--seed", type=int, default=2)
     x.add_argument("--jobs", type=int, default=2)
     x.add_argument("--data", default="open")
+    x.add_argument("--dump-every", type=int, help="a state dump every so many seconds, dump-<seed>-<map>-<second>.txt")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
