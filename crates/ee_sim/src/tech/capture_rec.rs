@@ -261,7 +261,7 @@ pub(super) fn calamity(owner: &capture::Recording, order: super::calamity_record
         CastTarget::Unit(id) => (2, id, 0, 0),
     };
     let mut r = Bytes::default();
-    r.i32(kind).u32(order.class).u32(order.caster).u32(id);
+    r.i32(kind).u32(order.class.raw().into()).u32(order.caster).u32(id);
     r.i32(x.into()).i32(y.into()).u32(order.player).u32(u32::from(created));
     owner.commit(tag(b"CALC"), &r.0);
 }

@@ -238,7 +238,7 @@ pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -
     node_data(node, sim_world).is_some_and(|d| d.makes_unit)
 }
 pub(crate) fn sbt_node_calamity(node: TechNodeId, sim_world: &ee_sim::World) -> Option<CalamityId> {
-    CalamityId::from_record(node_data(node, sim_world)?.calamity as i32)
+    node_data(node, sim_world)?.calamity
 }
 pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.name_id) as i64

@@ -327,7 +327,7 @@ pub trait GroupOrders {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     );
     fn group_can_gather(&mut self, target: u32, sim_world: &crate::World) -> bool;
@@ -391,7 +391,7 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         _sim_world: &mut crate::World,
     ) {
         if let Some(kind) = spell {
@@ -570,7 +570,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     ) {
         let state = self.ctx.run_state_mut().expect("effect run");

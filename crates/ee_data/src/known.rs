@@ -270,8 +270,11 @@ known! {
 known! {
     /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
     calamity: CalamityId, CalamityId::new, calamity_number;
+    VOLCANO = 9, "volcano";
     TIME_WARP = 15, "time_warp";
     TELEPORT = 16, "teleport";
+    FLAMING_ARROWS = 23, "flaming_arrows";
+    FA_FIRE = 24, "fa_fire";
     MIND_CONTROL = 26, "mind_control";
     LOGIC_BOMB = 28, "logic_bomb";
 }

@@ -237,8 +237,8 @@ pub enum TaskAction {
     Garrison,
     /// The empty first line of the calamities: the units may still gather and heal, but go nowhere.
     NoCalamity,
-    /// Cast the calamity of this index, from 1.
-    Calamity(u32),
+    /// Cast this calamity.
+    Calamity(CalamityId),
 }
 
 impl TaskAction {
@@ -253,7 +253,8 @@ impl TaskAction {
             4 => Self::Unload,
             5 => Self::Garrison,
             Self::NO_CALAMITY => Self::NoCalamity,
-            _ => Self::Calamity(code - Self::NO_CALAMITY),
+            // a number past every table names none
+            _ => CalamityId::from_record((code - Self::NO_CALAMITY) as i32).map_or(Self::NoCalamity, Self::Calamity),
         }
     }
 
@@ -266,7 +267,7 @@ impl TaskAction {
             Self::Unload => 4,
             Self::Garrison => 5,
             Self::NoCalamity => Self::NO_CALAMITY,
-            Self::Calamity(index) => Self::NO_CALAMITY + index,
+            Self::Calamity(id) => Self::NO_CALAMITY + u32::from(id.raw()),
         }
     }
 }
@@ -577,7 +578,8 @@ mod tests {
         for code in 0..9 {
             assert_eq!(TaskAction::from_code(code).code(), code);
         }
-        assert_eq!(TaskAction::from_code(9), TaskAction::Calamity(3));
+        assert_eq!(TaskAction::from_code(u32::MAX), TaskAction::NoCalamity);
+        assert_eq!(TaskAction::from_code(9), TaskAction::Calamity(CalamityId::new(3)));
         assert_eq!((Stance::from_code(4), Stance::from_code(5)), (Some(Stance::TownPatrol), Some(Stance::Behavior(0))));
         assert_eq!((Stance::from_code(10), Stance::from_code(11)), (Some(Stance::Behavior(5)), None));
     }

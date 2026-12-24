@@ -435,7 +435,7 @@ pub fn volcano(
             let x = unit.rts.tile_x + 6;
             let y = unit.rts.tile_y + 6;
             let order = CastOrder {
-                class: 9,
+                class: ee_data::known::calamity::VOLCANO,
                 caster: u32::MAX,
                 player: player.raw().into(),
                 target: CastTarget::Location(x, y),

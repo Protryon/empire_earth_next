@@ -718,7 +718,7 @@ struct PlayerInput {
     handle: PlayerHandle,
     facts: PlayerFacts,
     tiles: [Option<(i64, i64)>; 3],
-    calamity_indices: Vec<(TechnologyId, u32)>,
+    calamities_by_tech: Vec<(TechnologyId, u32)>,
     teleport: bool,
 }
 
@@ -747,11 +747,11 @@ impl PlayerInput {
                 .map(|(id, _)| *id)
         };
         let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
-        let calamity_indices = nodes
+        let calamities_by_tech = nodes
             .iter()
             .filter_map(|(id, d)| {
-                let index = d.as_ref()?.calamity;
-                (index != 0 && *id != known::tech::TELEPORT).then_some((*id, index))
+                let calamity = d.as_ref()?.calamity?;
+                (*id != known::tech::TELEPORT).then_some((*id, calamity))
             })
             .collect();
         let teleport = p
@@ -792,7 +792,7 @@ impl PlayerInput {
             },
             handle: p.key(),
             tiles,
-            calamity_indices,
+            calamities_by_tech,
             teleport,
         })
     }
@@ -800,8 +800,8 @@ impl PlayerInput {
     fn resolve(&mut self, classes: &crate::tech::calamity_record::CalamityClasses) {
         use crate::tech::calamity_class::ClassKey;
         let mut slots = [None; 3];
-        for &(tech, index) in &self.calamity_indices {
-            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle.is_some()) else { continue };
+        for &(tech, calamity) in &self.calamities_by_tech {
+            let Some(class) = classes.class(ClassKey::Index(calamity)).filter(|c| c.handle.is_some()) else { continue };
             let slot = if class.kind == Some(crate::game_ids::EECalamityEnum::kCalamitySpecialAttack) {
                 0
             } else if class.cast_by_all {

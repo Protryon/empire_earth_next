@@ -538,17 +538,16 @@ pub(super) fn repair_technology(
     true
 }
 
-/// Keep the index when the technology exists but its calamity slot is empty.
-/// A missing node leaves the caller's output untouched.
+/// The calamity that a technology casts, also one without a class. A missing node leaves the caller's output untouched.
 pub(super) struct TechnologyCalamity(pub TechnologyId);
 
 impl PlayerQuery for TechnologyCalamity {
-    type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
+    type Output = Option<(Option<CalamityId>, Option<crate::tech::calamity_class::ClassSnapshot>)>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.calamity);
-        let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
-        Some((index, class))
+        let calamity = world.tech().node_data(node).and_then(|data| data.fields.calamity);
+        let key = crate::tech::calamity_class::ClassKey::Index;
+        Some((calamity, calamity.and_then(|id| world.calamity_classes.class(key(id)))))
     }
 }
 
@@ -592,7 +591,7 @@ pub(crate) fn node_info(world: &crate::World, node: TechNodeId) -> (TechnologyId
 /// leaves the technology's index intact but requires reaching the target.
 pub(super) struct Caster {
     pub origin: [f32; 3],
-    pub index: u32,
+    pub calamity: Option<CalamityId>,
     pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
 }
 
@@ -600,8 +599,8 @@ impl Caster {
     pub(crate) fn read_in(world: &crate::World, handle: UnitHandle, technology: TechnologyId) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
         let owner = world.player_key(source.rts.player?)?;
-        let (index, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
-        Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
+        let (calamity, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
+        Some(Self { origin: super::uu_cases::unit_position_in(world, source), calamity, class })
     }
 }
 

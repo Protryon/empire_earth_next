@@ -842,7 +842,7 @@ fn the_record_fills_the_node_and_the_epoch() {
     fill_from_record(&mut n, &mut d, &r, false);
     assert_eq!(d.costs, [0, 0, 50, 30, 40, 60, 70]);
     assert!(d.makes_unit && d.obsoleted_by_default && !d.counts_toward_epoch);
-    assert_eq!(d.calamity, 0xffff_ffff);
+    assert_eq!(d.calamity, None);
     assert_eq!(n.prerequisite_flags, 2 | 8 | 0x10);
     assert!(n.scen_editor_obsoleted && n.is_allowed);
     assert_eq!((n.epoch, n.obsolete_epoch, n.required_sol), (0, 9, 0));

@@ -988,7 +988,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
 #[test]
 fn names_graphics_and_casts_resolve_only_current_members() {
     let sim_world = &mut crate::World::new();
-    use super::calamity_effects::{CalamityIndex, CastScan, CastStep, MemberTarget};
+    use super::calamity_effects::{CastScan, CastStep, MemberTarget};
     use super::lists::ScenarioElementKind::{Effects, Objects};
     use super::world_views::{ScenarioContext, TestOwner};
     use crate::world::view_tests::FakeWorld;
@@ -1109,7 +1109,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
 
     let state = super::run_state::EeScenarioRunState::default();
     let mut scan = CastScan::Object { object: 0, index: 0, mode: MemberTarget::Unit };
-    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1), None));
+    let mut cast = || owner.update(|world| scan.step(world, &state, crate::ids::CalamityId::new(1), None));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     let root = owner.update(|world| {

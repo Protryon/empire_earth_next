@@ -24,7 +24,7 @@ use ee_data::known;
 /// the unit set whose classes add their weapon range to the calamity's (0x91); the calamity that uses the weapon
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
-const CALAMITY_WEAPON_RANGE: i64 = 0x17;
+const CALAMITY_WEAPON_RANGE: CalamityId = known::calamity::FLAMING_ARROWS;
 /// a tile off the map (`tile_x` of a removed unit)
 const TILE_NONE: i64 = -10000;
 
@@ -114,8 +114,7 @@ fn put(host: &dyn CalamityHost, goal: GoalId, state: Cast, sim_world: &mut crate
 /// class record's kind are distinct in the original data.
 #[derive(Clone, Copy, Default)]
 pub struct CastClass {
-    pub index: i64,
-    pub calamity: i64,
+    pub id: CalamityId,
     pub target: Option<crate::tech::calamity_class::TargetKind>,
     pub range: i32,
     pub cost: i32,
@@ -128,7 +127,7 @@ fn cast_range(class: Option<CastClass>, adds_weapon: bool, weapon: impl FnOnce()
     match class {
         None => 1000,
         Some(c) if adds_weapon => c.range.wrapping_add(lrintf(weapon())) as u32,
-        Some(c) if c.index == CALAMITY_WEAPON_RANGE => lrintf(weapon()) as u32,
+        Some(c) if c.id == CALAMITY_WEAPON_RANGE => lrintf(weapon()) as u32,
         Some(c) => c.range as u32,
     }
 }
@@ -785,7 +784,7 @@ mod tests {
         file: Vec<i64>,
         reads: Vec<i64>,
         /// the class handle the technology resolves to (0: none), its calamity, GetCalamity()
-        class: (u64, i64, i64),
+        class: (u64, CalamityId),
         /// GetTargetKind, GetCost, range
         info: (Option<TargetKind>, i32, i32),
         volcano_unit: Option<i32>,
@@ -891,8 +890,7 @@ mod tests {
         fn calamity_class(&mut self, _u: UnitHandle, t: TechnologyId) -> Option<CastClass> {
             self.log.push(format!("class {}", t.raw()));
             (self.class.0 != 0).then_some(CastClass {
-                index: self.class.1,
-                calamity: self.class.2,
+                id: self.class.1,
                 target: self.info.0,
                 cost: self.info.1,
                 range: self.info.2,
@@ -945,7 +943,7 @@ mod tests {
                 self.log.push(format!(
                     "create {} {} {source:x} {:x} {} {} {unit:x}",
                     target as i32,
-                    class.calamity,
+                    class.id.raw(),
                     UnitHandle::opt_u64(order.target.object()),
                     order.x,
                     order.y
@@ -1025,7 +1023,7 @@ mod tests {
 
     fn world() -> World {
         let mut w = World {
-            class: (0xc1a5, 4, 40),
+            class: (0xc1a5, CalamityId::new(40)),
             info: (Some(TargetKind::Location), 75, 12),
             volcano_unit: Some(25),
             made: true,
@@ -1137,7 +1135,7 @@ mod tests {
         assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         // calamity 0x17: the weapon range alone; range 0 (lrintf 0.4): the contact test
         w.in_set = false;
-        w.class.1 = 0x17;
+        w.class.1 = known::calamity::FLAMING_ARROWS;
         w.stats_range = 0.4;
         w.log.clear();
         assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
@@ -1158,7 +1156,7 @@ mod tests {
         // no target: the point tests; the source's height raises the target location
         let tile = GoalId::fixture(0xca57_0003);
         create(tile, Some(SOURCE), None, 13, 10, TechnologyId::new(0x43d), &mut w, sim_world);
-        w.class = (0xc1a5, 4, 40);
+        w.class = (0xc1a5, CalamityId::new(40));
         w.info = (Some(TargetKind::Location), 75, 3);
         w.height = 0.0;
         // from (10, 10, 0) to the tile's (13.5, 10.5, 2): 12.25 + 0.25 + 4 = 16.5 > 9

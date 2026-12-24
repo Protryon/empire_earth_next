@@ -227,7 +227,7 @@ impl Default for EeCalamityData {
 /// Manager index for a fresh lookup or an existing class retained by a goal.
 #[derive(Clone, Copy, Debug)]
 pub enum ClassKey {
-    Index(u32),
+    Index(CalamityId),
     Handle(Option<CalamityClassHandle>),
 }
 

@@ -2604,7 +2604,7 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
     let node = world.tech_mut().prepare_node(epoch);
     let data = world.tech_mut().node_data_mut(node).unwrap();
     data.fields.id = TechnologyId::new(1700);
-    data.fields.calamity = 0;
+    data.fields.calamity = None;
     data.classes.classes.push(17);
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {

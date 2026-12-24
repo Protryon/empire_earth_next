@@ -4,8 +4,8 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
+use crate::ids::CalamityId;
 use crate::scenario::area_fields::NO_TILE;
-use crate::scenario::calamity_effects::CalamityIndex;
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
 use crate::scenario::fields::EeScenarioEffectFields;
@@ -160,9 +160,9 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
 }
 
 /// The calamity a task casts.
-fn calamity(action: TaskAction) -> Option<CalamityIndex> {
+fn calamity(action: TaskAction) -> Option<CalamityId> {
     match action {
-        TaskAction::Calamity(index) => Some(CalamityIndex(index)),
+        TaskAction::Calamity(id) => Some(id),
         _ => None,
     }
 }
@@ -359,8 +359,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                         sim_world,
                     );
                 }
-                TaskAction::Calamity(index) => {
-                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(TargetKind::Location) {
+                TaskAction::Calamity(id) => {
+                    if h.task_calamity_target(id, sim_world) == Some(TargetKind::Location) {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }
                 }

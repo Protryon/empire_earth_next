@@ -812,7 +812,7 @@ mod match_effects {
             target.can_be_hidden = true;
             target.camouflage_timer = 91;
             target.u32c = 103;
-            CastOrder { class: 3, caster: ID, player: 2, target: CastTarget::Global }.issue(world)
+            CastOrder { class: CalamityId::new(3), caster: ID, player: 2, target: CastTarget::Global }.issue(world)
         });
         assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         tick(&live, 7.);
@@ -853,7 +853,8 @@ mod match_effects {
             target.rts.is_valid = true;
             target.complex.calamity_flags = 0x80;
             target.complex.is_deletable = true;
-            CastOrder { class: 2, caster: ID, player: 2, target: CastTarget::Unit(ID + 1) }.issue(world)
+            CastOrder { class: CalamityId::new(2), caster: ID, player: 2, target: CastTarget::Unit(ID + 1) }
+                .issue(world)
         });
         assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         let server = Server::default();

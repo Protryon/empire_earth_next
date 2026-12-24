@@ -36,8 +36,8 @@ pub struct EeTechNodeDataFields {
     pub required_statistic: i32,
     /// past the end of the unit classes (`GetUnitClass`)
     pub default_unit_class: i32,
-    /// a calamity's `EECalamityEnum` (the cast-calamity goal)
-    pub calamity: u32,
+    /// the calamity that it casts (the cast-calamity goal)
+    pub calamity: Option<CalamityId>,
     /// an [`EETechKind`]'s number ([`Self::kind`])
     pub kind: i32,
     /// an epoch's: its position; a node's: from 1000
@@ -1926,7 +1926,7 @@ pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.cost_resource = r.cost_resource as i32;
     d.required_statistic = r.required_statistic as i32;
     d.required_statistic_value = r.required_statistic_value as i32;
-    d.calamity = r.calamity as u32 as u32;
+    d.calamity = CalamityId::from_record(r.calamity);
     d.hot_key = r.hot_key as i32;
     d.obsoleted_by_default = r.obsoleted_by_default != 0;
     d.show_in_editor = r.show_in_editor != 0;

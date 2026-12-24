@@ -133,7 +133,7 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
     checkpoint.helpers[0].order = 0;
     assert_eq!(checkpoint.restore(&mut world), Err(Error::InvalidHelper(12)));
     checkpoint.helpers[0].order = 1;
-    checkpoint.orders[1].class_index = 0;
+    checkpoint.orders[1].calamity = CalamityId::new(0);
     assert_eq!(checkpoint.restore(&mut world), Err(Error::MissingClass));
     assert_eq!(world.contagions.next_id, 9);
     assert_eq!(world.contagions.helpers().len(), 0);

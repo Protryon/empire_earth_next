@@ -466,7 +466,7 @@ impl Session {
     }
 
     fn cast_global(&self) {
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
+        let order = CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Global };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -537,7 +537,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
             }
             let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
             actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.key(), ..Default::default() }));
-            CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target }.issue(world)
         });
         assert!(session.store.update(|sim_world| admission.finish(&session.store, sim_world)));
         let check = |has_goal: bool| {
@@ -1023,7 +1023,8 @@ impl Session {
     }
 
     fn cast_teleport(&self) {
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -1374,7 +1375,8 @@ impl Session {
 
     fn cast_disaster(&self) {
         self.store.update(|world| world.restore_gameplay_seed(123));
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
     }
