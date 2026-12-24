@@ -35,39 +35,15 @@ fn sample_main() -> MainSnapshot {
         help_exit: "Cancel changes and exit".into(),
         purchased: vec![
             UpgradeRow::Header { category: "Economy".into(), is_special: false },
-            UpgradeRow::Upgrade {
-                line: 1,
-                upgrade_id: 0x0001_0002,
-                label: "15% Hit Points".into(),
-                points: "25".into(),
-                selected: false,
-            },
+            UpgradeRow::Upgrade { line: 1, label: "15% Hit Points".into(), points: "25".into(), selected: false },
         ],
         purchased_show_points: true,
         available: vec![
             UpgradeRow::Header { category: "Special Powers".into(), is_special: true },
-            UpgradeRow::Upgrade {
-                line: 1,
-                upgrade_id: 0x0000_000f,
-                label: "Cybernetic".into(),
-                points: "30".into(),
-                selected: false,
-            },
+            UpgradeRow::Upgrade { line: 1, label: "Cybernetic".into(), points: "30".into(), selected: false },
             UpgradeRow::Header { category: "Infantry - Ranged".into(), is_special: false },
-            UpgradeRow::Upgrade {
-                line: 3,
-                upgrade_id: 0x0002_0001,
-                label: "20% Attack".into(),
-                points: "15".into(),
-                selected: true,
-            },
-            UpgradeRow::Upgrade {
-                line: 4,
-                upgrade_id: 0x0002_0004,
-                label: "10% Armor".into(),
-                points: "10".into(),
-                selected: false,
-            },
+            UpgradeRow::Upgrade { line: 3, label: "20% Attack".into(), points: "15".into(), selected: true },
+            UpgradeRow::Upgrade { line: 4, label: "10% Armor".into(), points: "10".into(), selected: false },
         ],
         available_show_points: true,
         locked: false,
@@ -281,24 +257,12 @@ fn snapshot_reads_main_and_dialogs_from_the_model() {
     // Power level omits value prefix ("Cybernetic", not "100% Cybernetic").
     assert_eq!(
         snap.main.available[1],
-        UpgradeRow::Upgrade {
-            line: 1,
-            upgrade_id: 15,
-            label: "Cybernetic".into(),
-            points: "30".into(),
-            selected: false
-        }
+        UpgradeRow::Upgrade { line: 1, label: "Cybernetic".into(), points: "30".into(), selected: false }
     );
     assert_eq!(snap.main.available[2], UpgradeRow::Header { category: "Infantry".into(), is_special: false });
     assert_eq!(
         snap.main.available[3],
-        UpgradeRow::Upgrade {
-            line: 3,
-            upgrade_id: 131073,
-            label: "20% Attack".into(),
-            points: "15".into(),
-            selected: true,
-        }
+        UpgradeRow::Upgrade { line: 3, label: "20% Attack".into(), points: "15".into(), selected: true }
     );
     assert_eq!(snap.dialog, DialogSnapshot::None);
 
@@ -615,13 +579,7 @@ fn scrollbar_appears_only_when_upgrade_or_file_list_overflows() {
     // Overflowing Available Bonuses (and Purchased Bonuses) place a 20px scrollbar at the right edge.
     let mut snap = sample_snapshot(DialogSnapshot::None);
     snap.main.available = (0..40)
-        .map(|i| UpgradeRow::Upgrade {
-            line: i,
-            upgrade_id: i,
-            label: format!("Bonus {i}"),
-            points: "15".into(),
-            selected: false,
-        })
+        .map(|i| UpgradeRow::Upgrade { line: i, label: format!("Bonus {i}"), points: "15".into(), selected: false })
         .collect();
     snap.main.purchased = snap.main.available.clone();
     theme::load_test_fonts();
@@ -707,13 +665,7 @@ fn scroll_geometry_computes_thumb_position_and_clamping() {
 fn overflowing_civ_screen() -> CivBuilderScreen {
     let mut snap = sample_snapshot(DialogSnapshot::None);
     snap.main.available = (0..60)
-        .map(|i| UpgradeRow::Upgrade {
-            line: i,
-            upgrade_id: i,
-            label: format!("Bonus {i:02}"),
-            points: "15".into(),
-            selected: false,
-        })
+        .map(|i| UpgradeRow::Upgrade { line: i, label: format!("Bonus {i:02}"), points: "15".into(), selected: false })
         .collect();
     theme::load_test_fonts();
     CivBuilderScreen::new(Assets::synthetic(), snap)
@@ -868,7 +820,6 @@ fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
     snap.main.available = (0..25)
         .map(|i| UpgradeRow::Upgrade {
             line: i,
-            upgrade_id: i,
             label: format!("Visible Band Bonus {i:02}"),
             points: "20".into(),
             selected: i == 2 || i == 8,

@@ -16,7 +16,7 @@ pub(super) fn text(bytes: &[u8]) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpgradeRow {
     Header { category: String, is_special: bool },
-    Upgrade { line: u32, upgrade_id: u32, label: String, points: String, selected: bool },
+    Upgrade { line: u32, label: String, points: String, selected: bool },
 }
 
 /// The rows of a list as the toolkit's `EECBUIListBox::DrawTextA` drew them.
@@ -30,11 +30,10 @@ pub fn upgrade_rows(host: &mut impl CivTexts, list: &CivListBox<UpgradeLine>, sp
         }
         UpgradeLine::Upgrade(entry) => {
             let (name, value) = (text(&entry.name), text(&entry.value));
-            let is_power = host.is_power_level(entry.upgrade & 0xffff);
+            let is_power = host.is_power_level(entry.upgrade.level());
             let label = if is_power || value.is_empty() { name } else { format!("{value} {name}") };
             UpgradeRow::Upgrade {
                 line: line as u32,
-                upgrade_id: entry.upgrade,
                 label,
                 points: entry.points.to_string(),
                 selected: selected == Some(line as u32),

@@ -189,6 +189,6 @@ pub(crate) fn cbh_unpause() -> i32 {
 }
 
 /// The upgrades of `civ->GetPurchasedUpgrades()`.
-pub(crate) fn cbh_civ_purchased(source: CivSource, out: &mut Vec<u32>, sim_world: &ee_sim::World) {
+pub(crate) fn cbh_civ_purchased(source: CivSource, out: &mut Vec<ee_sim::ids::CivUpgrade>, sim_world: &ee_sim::World) {
     *out = civ(source, |v| v.purchased_upgrades.as_slice().to_vec(), sim_world);
 }

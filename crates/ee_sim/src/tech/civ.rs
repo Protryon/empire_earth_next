@@ -12,7 +12,7 @@
 //!
 //! Civilization attributes and powers come from the rules of the world applying the upgrade.
 
-use crate::ids::ClassId;
+use crate::ids::{CivUpgrade, ClassId};
 use ee_base::fs;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::generated::rules_gen::{
@@ -22,11 +22,6 @@ use ee_data::rules::Rules;
 use ee_data::traits::AddedCategory;
 use std::os::raw::c_char;
 
-/// An upgrade id: (category << 16) | level (ee/EECivUpgrade.h).
-pub type EeTechCivUpgrade = u32;
-/// `kCivUpgradeLevelBits`, `kCivUpgradeLevelMask`
-pub(crate) const LEVEL_BITS: u32 = crate::tech_consts::kCivUpgradeLevelBits;
-pub(crate) const LEVEL_MASK: u32 = crate::tech_consts::kCivUpgradeLevelMask;
 /// `kCivPowerFlamingArrows`: the first power id (the powers' records are indexed by id - 0x26)
 pub(crate) const POWER_FIRST: i32 = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
 
@@ -489,8 +484,8 @@ impl CivTables {
 
     /// `GetExtraCost`: the category's cost per pick (0 for an unknown category, where the original read past its
     /// table).
-    pub fn extra_cost(&self, upgrade: EeTechCivUpgrade) -> i32 {
-        self.category(upgrade >> LEVEL_BITS).map_or(0, |c| c.cost)
+    pub fn extra_cost(&self, upgrade: CivUpgrade) -> i32 {
+        self.category(upgrade.category()).map_or(0, |c| c.cost)
     }
 
     /// `GetLevelCount`
@@ -510,24 +505,24 @@ impl CivTables {
     }
 
     /// `LookupLevel`
-    pub fn lookup_level(&self, upgrade: EeTechCivUpgrade) -> Option<EeTechCivLevel> {
-        self.category_level(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK)
+    pub fn lookup_level(&self, upgrade: CivUpgrade) -> Option<EeTechCivLevel> {
+        self.category_level(upgrade.category(), upgrade.level())
     }
 
     /// `GetUpgrades`: every level of every category, in order.
-    pub fn upgrades(&self) -> Vec<EeTechCivUpgrade> {
+    pub fn upgrades(&self) -> Vec<CivUpgrade> {
         let mut out = Vec::new();
         for c in 0..self.category_count() {
             for i in 1..=self.level_count(c) {
-                out.push(make_upgrade(c, i));
+                out.push(CivUpgrade::new(c, i));
             }
         }
         out
     }
 
     /// `MakePowerUpgrade`
-    pub fn power_upgrade(&self, index: u32) -> EeTechCivUpgrade {
-        make_upgrade(self.powers_category, index)
+    pub fn power_upgrade(&self, index: u32) -> CivUpgrade {
+        CivUpgrade::new(self.powers_category, index)
     }
 
     /// `GetCivilizationsOfType`
@@ -536,9 +531,9 @@ impl CivTables {
     }
 
     /// `UpgradeKey`: `<category id>.<attribute id>`; None without ids.
-    pub fn upgrade_key(&self, rules: &Rules, upgrade: EeTechCivUpgrade) -> Option<Vec<u8>> {
-        let id = self.ids.get((upgrade >> LEVEL_BITS) as usize).filter(|id| !id.is_empty())?;
-        let attribute = find_attribute(rules, (upgrade & LEVEL_MASK) as i32)?;
+    pub fn upgrade_key(&self, rules: &Rules, upgrade: CivUpgrade) -> Option<Vec<u8>> {
+        let id = self.ids.get(upgrade.category() as usize).filter(|id| !id.is_empty())?;
+        let attribute = find_attribute(rules, upgrade.level() as i32)?;
         let mut key = id.clone();
         key.push(b'.');
         key.extend_from_slice(&attribute.id);
@@ -546,15 +541,15 @@ impl CivTables {
     }
 
     /// `FindUpgradeKey`: the upgrade of a `<category id>.<attribute id>` key.
-    pub fn find_upgrade_key(&self, rules: &Rules, key: &[u8]) -> Option<EeTechCivUpgrade> {
+    pub fn find_upgrade_key(&self, rules: &Rules, key: &[u8]) -> Option<CivUpgrade> {
         let dot = key.iter().position(|&b| b == b'.')?;
         let attribute = rules.civ_builder.attributes.iter().find(|a| a.id[..] == key[dot + 1..])?;
         let category = self.ids.iter().position(|id| id[..] == key[..dot])?;
-        Some(((category as u32) << LEVEL_BITS) | (attribute.level as u32 & LEVEL_MASK))
+        Some(CivUpgrade::new(category as u32, attribute.level as u32))
     }
 
     /// Match an encoded display name using the file checksum's character count.
-    pub fn match_file(&self, file: &[u8], name: &[u8], characters: u32, upgrades: &[u32]) -> (bool, i32) {
+    pub fn match_file(&self, file: &[u8], name: &[u8], characters: u32, upgrades: &[CivUpgrade]) -> (bool, i32) {
         let chars = if name.is_empty() { Vec::new() } else { character_bytes(name, characters) };
         self.matches_premade(file, &chars, upgrades)
     }
@@ -562,18 +557,13 @@ impl CivTables {
     /// `MatchesPremadeCivilization`: the premade civilization of a file (its name id, 0 when the file is none), and
     /// whether the checksum (the name's characters' first bytes, the legacy ids, their count) matches it.
     /// `name_characters`: the name's characters' first bytes as the C++ `UWideString::operator[]` reads them.
-    pub fn matches_premade(
-        &self,
-        file: &[u8],
-        name_characters: &[c_char],
-        upgrades: &[EeTechCivUpgrade],
-    ) -> (bool, i32) {
+    pub fn matches_premade(&self, file: &[u8], name_characters: &[c_char], upgrades: &[CivUpgrade]) -> (bool, i32) {
         let mut checksum = upgrades.len() as i32;
         for &c in name_characters {
             checksum = checksum.wrapping_add(c as i32);
         }
         for &u in upgrades {
-            checksum = checksum.wrapping_add(to_legacy(u).1 as i32);
+            checksum = checksum.wrapping_add(u.to_file() as i32);
         }
         for c in &self.civilizations {
             if c_bytes(&c.file_name) != file {
@@ -596,23 +586,6 @@ impl CivTables {
 /// The bytes of a NUL-terminated fixed array.
 pub fn c_bytes(field: &[c_char]) -> Vec<u8> {
     field.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect()
-}
-
-/// `MakeUpgrade`
-pub fn make_upgrade(category: u32, index: u32) -> EeTechCivUpgrade {
-    (category << LEVEL_BITS).wrapping_add(index & LEVEL_MASK)
-}
-
-/// `FromLegacy`: a (category << 6) | level id.
-pub fn from_legacy(legacy: u32) -> EeTechCivUpgrade {
-    ((legacy >> 6) << LEVEL_BITS) | (legacy & 0x3f)
-}
-
-/// `ToLegacy`: the legacy id and whether it fits.
-pub fn to_legacy(upgrade: EeTechCivUpgrade) -> (bool, u32) {
-    let category = upgrade >> LEVEL_BITS;
-    let level = upgrade & LEVEL_MASK;
-    (category < 0x400 && level < 0x40, (category << 6) | (level & 0x3f))
 }
 
 /// `LevelNameID`: the attribute's name, else the original's string of the level.
@@ -655,8 +628,8 @@ pub fn level_powers(rules: &Rules, level: u32) -> impl Iterator<Item = i32> + '_
 }
 
 /// `HasPower`: a purchased upgrade's attribute applies the power.
-pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool {
-    purchased.iter().any(|&u| level_powers(rules, u & LEVEL_MASK).any(|p| p == id))
+pub fn has_power(rules: &Rules, purchased: &[CivUpgrade], id: i32) -> bool {
+    purchased.iter().any(|&u| level_powers(rules, u.level()).any(|p| p == id))
 }
 
 // ------------------------------------------------------------------------------------------------ the public API
@@ -717,8 +690,8 @@ impl CivTables {
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
-pub fn civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
-    list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
+pub fn civ_count_in_category(upgrade: CivUpgrade, list: &[CivUpgrade]) -> i32 {
+    list.iter().filter(|&&u| u.category() == upgrade.category()).count() as i32
 }
 
 /// The fields shared by upgrade simulation and pricing. Keep these values
@@ -800,12 +773,11 @@ pub struct UpgradePlan {
 }
 
 impl UpgradePlan {
-    pub fn in_world(world: &crate::World, upgrade: EeTechCivUpgrade) -> Self {
-        let changes = find_attribute(&world.data.rules, (upgrade & LEVEL_MASK) as i32)
-            .map(|a| a.applies.clone())
-            .unwrap_or_default();
+    pub fn in_world(world: &crate::World, upgrade: CivUpgrade) -> Self {
+        let changes =
+            find_attribute(&world.data.rules, upgrade.level() as i32).map(|a| a.applies.clone()).unwrap_or_default();
         let tables = &world.tech().civ;
-        let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
+        let targets = tables.category(upgrade.category()).and_then(|category| {
             let level = tables.lookup_level(upgrade)?;
             let unit_types = crate::app::unit_sets::unit_types_in(world, category.unit_set as u32 as usize);
             Some(UpgradeTargets {
@@ -815,14 +787,14 @@ impl UpgradePlan {
             })
         });
         Self {
-            index: upgrade & LEVEL_MASK,
+            index: upgrade.level(),
             targets,
             capture: world.shared.recording.active().then(|| super::capture_rec::CivilizationFiles::from_world(world)),
         }
     }
 
     #[cfg(test)]
-    pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
+    pub fn prepare(upgrade: CivUpgrade) -> Self {
         // Rules and database tables are immutable during play. Release the
         // world borrow before calling the class, sight and research services.
         super::store::with(|_, world| Self::in_world(world, upgrade))

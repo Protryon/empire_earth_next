@@ -12,17 +12,16 @@
 //! upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the campaign's
 //! `EEApplyCivilizationFile` is the simulation's (the server's upgrade request is gamecpp message.rs').
 
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use ee_audio::sound::managerobj::SampleId;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CivUpgrade, PlayerId};
 use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints, UpgradeList};
 use crate::civilization::civ_edit::Editable;
-use crate::civilization::civ_list::{self, UpgradeLine};
+use crate::civilization::civ_list::{self, SelectedLine, UpgradeLine};
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::saved_file::SaveError;
 use crate::civilization::CivSource;
@@ -70,19 +69,19 @@ pub trait CivCatalog {
     /// The value as `IDS_FORMAT_PERCENT_6_2G` prints it.
     fn percent(&mut self, value: f32) -> Vec<u8>;
     /// `gCivilizationManager.LookupLevel`.
-    fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues>;
+    fn level(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> Option<LevelValues>;
     /// `GetExtraCost`: the category's cost for each upgrade of it already picked.
-    fn extra_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32;
+    fn extra_cost(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32;
     /// `GetBaseCost`: the upgrade's own cost.
-    fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32;
+    fn base_cost(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32;
     /// `GetCategoryNameID`.
     fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32>;
     /// `EECivilizationManager::LevelNameID`.
     fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32;
     /// Every upgrade (`gCivilizationManager.GetUpgrades()`).
-    fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32>;
+    fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<CivUpgrade>;
     /// The upgrades the civilization `civ` owns (`GetPurchasedUpgrades`).
-    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u32>;
+    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<CivUpgrade>;
 }
 
 /// The builder's two sounds.
@@ -118,7 +117,7 @@ pub trait CivGame: CivCatalog {
     /// The message that a file name is reserved, when a premade civilization's file has it (`PlatStrICmp`).
     fn reserved_name_message(&mut self, file: &[u8], sim_world: &ee_sim::World) -> Option<Vec<u8>>;
     /// `UpgradeKey`.
-    fn upgrade_key(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>>;
+    fn upgrade_key(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> Option<Vec<u8>>;
     /// The text as a quoted YAML scalar (`EEDataText::QuoteText`).
     fn quote(&mut self, text: &[u8]) -> Vec<u8>;
 
@@ -127,7 +126,13 @@ pub trait CivGame: CivCatalog {
     fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool;
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8>;
     /// `EEMCivUpgradesRequested`: to the server in a multiplayer session, else executed at once.
-    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
+    fn request_upgrades(
+        &mut self,
+        player: PlayerId,
+        name: &[u8],
+        upgrades: &[CivUpgrade],
+        sim_world: &mut ee_sim::World,
+    );
 
     fn is_multiplayer(&mut self) -> bool;
     /// The current player's `game_result`.
@@ -229,22 +234,15 @@ fn with_state<H: CbHost, R>(h: &mut H, f: impl FnOnce(&mut CbState) -> R) -> R {
 
 /// The legacy binary civilization file: the name's length and bytes, the upgrade count, each upgrade's legacy
 /// `(category << 6) | level` id, little-endian u32s (the original's `FSFile::Write`s).
-pub fn legacy_file(name: &[u8], upgrades: &[u32]) -> Vec<u8> {
+pub fn legacy_file(name: &[u8], upgrades: &[CivUpgrade]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + name.len() + 4 * upgrades.len());
     out.extend_from_slice(&(name.len() as u32).to_le_bytes());
     out.extend_from_slice(name);
     out.extend_from_slice(&(upgrades.len() as u32).to_le_bytes());
     for &u in upgrades {
-        out.extend_from_slice(&to_legacy(u).0.to_le_bytes());
+        out.extend_from_slice(&u.to_file().to_le_bytes());
     }
     out
-}
-
-/// `EECivilizationManager::ToLegacy`: the legacy id and whether it fits.
-pub fn to_legacy(upgrade: u32) -> (u32, bool) {
-    let category = upgrade >> 16;
-    let level = upgrade & 0xffff;
-    ((category << 6) | (level & 0x3f), category < 0x400 && level < 0x40)
 }
 
 /// The keyed civilization text (the port's form): the header comment, `eedata: civ`, `format: 3`, the quoted name
@@ -300,10 +298,9 @@ fn set_typed_name<H: CbHost>(h: &mut H, field: NameField, text: &[u8]) {
     h.forms(|m| *m.typed(field) = text.to_vec());
 }
 
-/// `CivBuilderGetSelectedUpgrade`: the selected line's upgrade (0 for a heading); `None` without a selection past the
-/// first line.
-fn selected_upgrade<H: CbHost>(h: &mut H, list: UpgradeList) -> Option<u32> {
-    h.forms(|m| civ_list::selected_upgrade(m.upgrades(list)))
+/// `CivBuilderGetSelectedUpgrade`.
+fn selected_line<H: CbHost>(h: &mut H, list: UpgradeList) -> SelectedLine {
+    h.forms(|m| civ_list::selected_line(m.upgrades(list)))
 }
 
 /// The points left's label and number shown, or hidden with the accept button (`CivBuilderHidePoints`).
@@ -318,7 +315,7 @@ fn show_points<H: CbHost>(h: &mut H, shown: bool) {
 
 /// `CivBuilderFillUpgradeLists`: the bought list the civilization's upgrades, the available one every other; both
 /// selectable unless the lists are read-only (the bought list first, as the original).
-fn fill_upgrade_lists<H: CbHost>(h: &mut H, upgrades: &[u32], sim_world: &ee_sim::World) {
+fn fill_upgrade_lists<H: CbHost>(h: &mut H, upgrades: &[CivUpgrade], sim_world: &ee_sim::World) {
     let selectable = !with_state(h, |s| s.locked);
     h.with_list(UpgradeList::Bought, |h, list| {
         civ_list::set_civilization_upgrades(h, list, upgrades, sim_world);
@@ -384,7 +381,7 @@ enum Move {
 
 /// `CivBuilderMoveUpgrade`: an upgrade (the source list's selected line when `None`) moved to the bought list or
 /// back; then the lines reformatted (on a buy only the source list's).
-fn move_upgrade<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, sim_world: &ee_sim::World) {
+fn move_upgrade<H: CbHost>(h: &mut H, way: Move, upgrade: Option<CivUpgrade>, sim_world: &ee_sim::World) {
     let (source, target) = match way {
         Move::Buy => (UpgradeList::Available, UpgradeList::Bought),
         Move::Return => (UpgradeList::Bought, UpgradeList::Available),
@@ -393,7 +390,7 @@ fn move_upgrade<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, si
         h.with_list(target, |h, to| {
             let index = match upgrade {
                 None => from.current(),
-                Some(u) => civ_list::find_upgrade(from, u.get()),
+                Some(u) => civ_list::find_upgrade(from, u),
             };
             if let Some((index, line)) = index.and_then(|i| Some((i, from.lines.get(i as usize)?.clone()))) {
                 civ_list::delete_line(from, index);
@@ -435,9 +432,9 @@ pub fn process_timer_expired<H: CbHost>(
 
 /// `CivBuilderReturnAllUpgrades`: every bought upgrade moved back.
 fn return_all_upgrades<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) {
-    let bought: Vec<u32> = h.forms(|m| m.bought.lines.iter().filter_map(UpgradeLine::upgrade).collect());
+    let bought: Vec<CivUpgrade> = h.forms(|m| m.bought.lines.iter().filter_map(UpgradeLine::upgrade).collect());
     for upgrade in bought {
-        move_upgrade(h, Move::Return, NonZeroU32::new(upgrade), sim_world);
+        move_upgrade(h, Move::Return, Some(upgrade), sim_world);
     }
 }
 
@@ -466,7 +463,7 @@ pub fn set_blinking<H: CivGame>(h: &mut H, blinking: bool) {
 }
 
 /// `CivBuilderMoveToBought` / `CivBuilderMoveToAvailable`: the move, then the button sound.
-fn move_to<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, sim_world: &ee_sim::World) {
+fn move_to<H: CbHost>(h: &mut H, way: Move, upgrade: Option<CivUpgrade>, sim_world: &ee_sim::World) {
     move_upgrade(h, way, upgrade, sim_world);
     if let Some(sound) = with_state(h, |s| s.buy_sound) {
         h.play_sound(sound);
@@ -583,7 +580,12 @@ fn write_edit<H: CivGame>(h: &mut H, file: &[u8], edit: Option<&Editable>, sim_w
 }
 
 /// The keyed text of a civilization, `None` when an upgrade has no key.
-fn keyed_text<H: CivGame>(h: &mut H, name: &[u8], upgrades: &[u32], sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+fn keyed_text<H: CivGame>(
+    h: &mut H,
+    name: &[u8],
+    upgrades: &[CivUpgrade],
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
     let keys: Vec<Vec<u8>> = upgrades.iter().map(|&u| h.upgrade_key(u, sim_world)).collect::<Option<_>>()?;
     Some(keyed_file(&h.quote(name), &keys))
 }
@@ -602,7 +604,7 @@ fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::Worl
     with_state(h, |s| s.premade_loaded = true);
     return_all_upgrades(h, sim_world);
     for u in civilization.upgrades {
-        buy_upgrade(h, NonZeroU32::new(u), sim_world);
+        buy_upgrade(h, Some(u).filter(|&u| u != CivUpgrade::from_record(0)), sim_world);
     }
     0
 }
@@ -714,19 +716,18 @@ pub(crate) fn create_civilization<H: CbHost>(
 
 /// `CivBuilderBuyUpgrade`: an upgrade (the selected available one when `None`) bought and the points shown; the
 /// refused sound when it is not affordable.
-fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<NonZeroU32>, sim_world: &ee_sim::World) -> i32 {
+fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<CivUpgrade>, sim_world: &ee_sim::World) -> i32 {
     if !can_change(h, sim_world) {
         return ERROR_NOT_ALLOWED;
     }
-    let chosen = match upgrade {
-        Some(u) => u.get(),
-        None => match selected_upgrade(h, UpgradeList::Available) {
-            Some(u) => u,
-            None => return ERROR_NOT_FOUND,
-        },
+    let chosen = match upgrade.map_or_else(|| selected_line(h, UpgradeList::Available), SelectedLine::Upgrade) {
+        SelectedLine::Upgrade(chosen) => Some(chosen),
+        // (refused, with the sound)
+        SelectedLine::Heading => None,
+        SelectedLine::None => return ERROR_NOT_FOUND,
     };
     let Some(e) = h.edited() else { return 0 };
-    if e.add_upgrade(h, chosen, sim_world) {
+    if chosen.is_some_and(|chosen| e.add_upgrade(h, chosen, sim_world)) {
         move_to(h, Move::Buy, upgrade, sim_world);
         show_edit_points(h, &e, sim_world);
     } else {
@@ -743,12 +744,17 @@ fn return_upgrade<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) -> i32 {
     if !can_change(h, sim_world) {
         return ERROR_NOT_FOUND;
     }
-    let Some(upgrade) = selected_upgrade(h, UpgradeList::Bought) else { return ERROR_NOT_FOUND };
-    let Some(e) = h.edited() else { return ERROR_NOT_FOUND };
-    if e.civilization_upgrades(h, sim_world).contains(&upgrade) {
+    let line = selected_line(h, UpgradeList::Bought);
+    if line == SelectedLine::None {
         return ERROR_NOT_FOUND;
     }
-    e.remove_upgrade(h, upgrade, sim_world);
+    let Some(e) = h.edited() else { return ERROR_NOT_FOUND };
+    if let SelectedLine::Upgrade(upgrade) = line {
+        if e.civilization_upgrades(h, sim_world).contains(&upgrade) {
+            return ERROR_NOT_FOUND;
+        }
+        e.remove_upgrade(h, upgrade, sim_world);
+    }
     move_to(h, Move::Return, None, sim_world);
     show_edit_points(h, &e, sim_world);
     0

@@ -678,7 +678,6 @@ fn audit_every_screen(
     cb_snap.main.show_new_civ = true;
     cb_snap.main.available = vec![civ_builder::UpgradeRow::Upgrade {
         line: 0,
-        upgrade_id: 1,
         label: "20% Attack".into(),
         points: "15".into(),
         selected: true,

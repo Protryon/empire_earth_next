@@ -1,5 +1,5 @@
 //! Inputs outside the fixed record apply at their original batch index.
-use ee_sim::ids::{ClassId, PlayerId};
+use ee_sim::ids::{CivUpgrade, ClassId, PlayerId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
@@ -175,7 +175,7 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
         let p = world.player(player(2)).unwrap();
         assert!(p.saved.civ_upgrades_purchased && p.saved.civilization_locked && p.saved.civilization_chosen);
         assert_eq!(p.civilization.name.bytes_vec(), b"Rome");
-        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1]);
+        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1].map(|level| CivUpgrade::new(0, level)));
     });
 }
 
@@ -242,7 +242,7 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
             let p = world.player(player(2)).unwrap();
             assert!(p.saved.civ_upgrades_purchased && !p.saved.civilization_locked);
             assert_eq!(p.civilization.name.bytes_vec(), b"Rome");
-            assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1]);
+            assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1].map(|level| CivUpgrade::new(0, level)));
         });
         assert_eq!(server.cursor.pending_daylight.len(), 2);
         (server.cursor, store.inspect(|world| world.saved_physics()))

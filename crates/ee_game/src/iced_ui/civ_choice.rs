@@ -70,7 +70,7 @@ pub trait CivChoiceUiHost {
     fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>);
     /// The lines of `predefined_civ_stats_list_box` (control index 4).
     fn stats_list(&mut self) -> Vec<UpgradeLine>;
-    /// Returns whether `level` (`upgrade_id & 0xffff`) is a Special Power (`EE_SCREENS_CBW_IS_POWER_LEVEL`).
+    /// Returns whether `level` is a Special Power (`EE_SCREENS_CBW_IS_POWER_LEVEL`).
     fn is_power_level(&mut self, level: u32) -> bool;
     fn is_visible(&mut self, control: u32) -> bool;
     fn label_text(&mut self, control: u32) -> String;
@@ -96,7 +96,7 @@ fn upgrade_rows(host: &mut impl CivChoiceUiHost, lines: &[UpgradeLine], special_
         UpgradeLine::Category { name, .. } => heading(name, special_powers),
         UpgradeLine::Upgrade(entry) => {
             let (name, value) = (text(&entry.name), text(&entry.value));
-            let is_power = host.is_power_level(entry.upgrade & 0xffff);
+            let is_power = host.is_power_level(entry.upgrade.level());
             let text = if is_power || value.is_empty() {
                 format!("{ROW_INDENT}{name}")
             } else {

@@ -3,7 +3,7 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::TechnologyId;
-use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -32,10 +32,6 @@ pub(super) fn influence_rect(
         right: right / size,
         bottom: bottom / size,
     })
-}
-
-fn split_upgrade(upgrade: u32) -> (u32, u32) {
-    (upgrade >> 16, upgrade & 0xffff)
 }
 
 #[derive(Debug, PartialEq)]
@@ -85,15 +81,14 @@ pub struct AdaptationSource {
 #[derive(Default, Clone)]
 pub struct Purchases {
     powers: Vec<i32>,
-    upgrades: Vec<u32>,
+    upgrades: Vec<CivUpgrade>,
     points: u32,
 }
 impl Purchases {
     fn copy_from(world: &crate::World, civ: &crate::units::player_civ::EeGameCivFields) -> Self {
-        use crate::tech::civ::{level_powers, LEVEL_MASK};
+        use crate::tech::civ::level_powers;
         let upgrades = civ.purchased_upgrades.as_slice().to_vec();
-        let powers =
-            upgrades.iter().flat_map(|upgrade| level_powers(&world.data.rules, upgrade & LEVEL_MASK)).collect();
+        let powers = upgrades.iter().flat_map(|upgrade| level_powers(&world.data.rules, upgrade.level())).collect();
         Self { upgrades, powers, points: civ.available_points }
     }
 
@@ -141,7 +136,7 @@ impl crate::units::player::PlayerQuery for Producers {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Acquisition {
     Power { power: u32, category: u32 },
-    Upgrade(u32),
+    Upgrade(CivUpgrade),
 }
 
 /// Restore the recipient's budget after a grant, using the original source
@@ -162,10 +157,10 @@ impl AdaptationGrant {
         let rules = &world.data.rules;
         let (upgrade, acquired) = match kind {
             Acquisition::Power { power, category } => {
-                (civ::make_upgrade(category, civ::power_level(rules, power)), Acquired::Power(power))
+                (CivUpgrade::new(category, civ::power_level(rules, power)), Acquired::Power(power))
             }
             Acquisition::Upgrade(upgrade) => {
-                let (category, level) = split_upgrade(upgrade);
+                let (category, level) = (upgrade.category(), upgrade.level());
                 let name = world.tech().civ_tables().upgrade_info(category, level).map_or(Acquired::Unknown, |info| {
                     Acquired::Upgrade {
                         value: info.level.value,
@@ -1053,7 +1048,7 @@ impl DamageTransfer {
 /// A civilization power takes precedence over all purchased upgrades.
 enum Adaptation {
     Power { power: u32, category: u32 },
-    Upgrades(Vec<u32>),
+    Upgrades(Vec<CivUpgrade>),
 }
 
 impl AdaptationSource {
@@ -1113,7 +1108,7 @@ impl ConversionPlan {
         player_index: i64,
         conversion: bool,
         world: &mut crate::World,
-        shuffle: impl FnOnce(&mut [u32], &mut crate::World) -> bool,
+        shuffle: impl FnOnce(&mut [CivUpgrade], &mut crate::World) -> bool,
     ) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
         let (note, source_id) = input.begin(UtilityOperation::ConvertUnit, world);

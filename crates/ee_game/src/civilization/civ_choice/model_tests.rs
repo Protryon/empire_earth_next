@@ -71,7 +71,7 @@ struct Tables;
 
 /// What the loader reads from any file.
 fn loaded() -> Civilization {
-    Civilization { name: b"Romans".to_vec(), upgrades: vec![2 << 16 | 3] }
+    Civilization { name: b"Romans".to_vec(), upgrades: vec![CivUpgrade::new(2, 3)] }
 }
 
 impl CivCatalog for Tables {
@@ -90,13 +90,13 @@ impl CivCatalog for Tables {
     fn percent(&mut self, _: f32) -> Vec<u8> {
         b"25%".to_vec()
     }
-    fn level(&mut self, _: u32, _: &ee_sim::World) -> Option<LevelValues> {
+    fn level(&mut self, _: CivUpgrade, _: &ee_sim::World) -> Option<LevelValues> {
         Some(LevelValues { value: 0.25, bonus: 0.1 })
     }
-    fn extra_cost(&mut self, _: u32, _: &ee_sim::World) -> i32 {
+    fn extra_cost(&mut self, _: CivUpgrade, _: &ee_sim::World) -> i32 {
         5
     }
-    fn base_cost(&mut self, _: u32, _: &ee_sim::World) -> i32 {
+    fn base_cost(&mut self, _: CivUpgrade, _: &ee_sim::World) -> i32 {
         unreachable!("no civilization is edited")
     }
     fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<u32> {
@@ -105,10 +105,10 @@ impl CivCatalog for Tables {
     fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> u32 {
         200 + level
     }
-    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
+    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<CivUpgrade> {
         unreachable!("the form shows only a civilization's upgrades")
     }
-    fn purchased_upgrades(&mut self, _: crate::civilization::CivSource, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: crate::civilization::CivSource, _: &ee_sim::World) -> Vec<CivUpgrade> {
         unreachable!("no civilization is edited")
     }
 }

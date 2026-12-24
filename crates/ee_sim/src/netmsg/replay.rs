@@ -414,9 +414,10 @@ impl Message<'_> {
                 if resource != record.i32(2) {
                     return Err(());
                 }
+                let numbers = self.list.as_chunks::<4>().0.iter();
                 let choice = Civilization {
                     name: ee_base::ustring::until_nul(name).to_vec(),
-                    upgrades: self.list.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect(),
+                    upgrades: numbers.map(|&n| crate::ids::CivUpgrade::from_record(u32::from_le_bytes(n))).collect(),
                 };
                 let grant = GrantRules { can_buy, allow_custom, local };
                 return Ok(Some(Work::Grant(seat, choice, grant)));

@@ -136,15 +136,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
     These hold a unit type as a number on purpose: the events of a script (the same field also holds a player or a coordinate), a random map script's index into its own list of names, the scenario's filter and effect records (their 0 means "any"), the favourite units of a computer player (a save can hold a number that names no class, and it is checked against the tables after the load), and the lists of units that share a texture layer.
 
-## Not done yet
+34. An upgrade of the civilization builder is `CivUpgrade`, a category and a level. It was a `u32` with the category above the low 16 bits, and about 40 places took it apart. `from_record` and `to_record` read and write that number for saves, messages and captures; `from_file` and `to_file` the 6-bit form of the original game's files. Neither the category nor the level need exist. `ee_mods` still reads the 6-bit numbers itself: it looks a category up by its place in the changed tables.
 
-- `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
-- The lists that the searches in `uu*` fill (`units_near_in`, `units_on_tile_in`, `unit_handles_in`) are still numbers, and so is a unit's list of contacts.
-- `Unit::as_handle` and `Units::insert` still answer with a number. Most of what calls them are tests.
-- When no caller passes a number any more, the `u64` forms of the lookup traits go too (`UnitHandleKey for u64` and the others that [typed-handles.md](typed-handles.md) lists).
+## Left
 
-## Left for others
-
-- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`).
-- A player's list of upgrades (`objects.upgrades`) is a list of numbers, so `uc_rest::create_upgrade` answers with one.
-- `geom/graphic_store.rs` names a graphic object by a `u64` or `usize`. The model lanes own that file.
+Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.

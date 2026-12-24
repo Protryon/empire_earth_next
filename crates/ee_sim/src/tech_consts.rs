@@ -1,6 +1,6 @@
 //! The civilization powers' ids (ee/EECivPowerIDs.h), the calamity captures' event ids (ee/EETechCapture.h) and the
 //! area-effect kinds (ee/EEAreaEffectKindIDs.h).
-//! The civilization upgrade ID comes from ee/EECivUpgrade.h. See tech_tree_ids.rs for tech IDs.
+//! See tech_tree_ids.rs for tech IDs.
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, non_upper_case_globals, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
@@ -130,15 +130,6 @@ pub enum EEAreaEffectKind {
     kAreaEffectCloaking = 8,
 }
 }
-
-/// A civilization builder upgrade id, a category and a level: (category << 16) | level. The original packed them in
-/// an unsigned short as (category << 6) | level (35 categories, 60 levels); the legacy .civ files and the premade
-/// civilizations' checksums keep that form (EECivilizationManager::FromLegacy / ToLegacy).
-pub type EECivUpgrade = u32;
-/// The level's bits of an [`EECivUpgrade`] (its category is above them).
-pub const kCivUpgradeLevelBits: u32 = 16;
-/// The level of an [`EECivUpgrade`].
-pub const kCivUpgradeLevelMask: u32 = 0xffff;
 
 #[cfg(test)]
 mod tests {
