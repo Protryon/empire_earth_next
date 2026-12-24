@@ -1,19 +1,16 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
-use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::{OpResult, SaveVersion};
+use crate::gfx::effect_draw::{EffectQueue, Shown};
+use crate::gfx::effect_host::{EffectHost, PlaceHost, RandomHost};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::Shown;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EffectOf};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
-
-/// `kEffect3DEnergyWall`
-pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: EffectKind = EffectKind(0x34);
 
 /// Saved simulation state alongside the renderer's queued appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +47,15 @@ impl Default for EeGfxEffectWall {
 pub trait WallHost {
     /// the height of the last living, finished wall piece or gate side part of the wall's owner on the tile
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32>;
+}
+
+/// What the energy wall asks.
+pub trait EnergyWallHost: EffectHost + RandomHost + PlaceHost + WallHost {
+    fn complex_position(&mut self) -> Ge3DPoint;
+    fn wall_gate_posts(&mut self) -> Option<(Ge3DPoint, Ge3DPoint)>;
+    fn gate_open(&mut self) -> Option<f32>;
+    fn player_color(&mut self) -> EeGfxColor;
+    fn unit_hidden(&mut self) -> bool;
 }
 
 /// `FindSegments`: the segments towards the friendly wall pieces around each post, their ends raised to the piece
@@ -117,18 +123,9 @@ pub fn save_wall<F: FileIo>(r: &EffectOf<'_, EeGfxEffectWall>, f: &mut F) -> Res
     f.write_bool(w.placed)
 }
 
-/// The segment search over the effect host's wall pieces.
-struct Pieces<'a, H: Effect3DHost>(&'a mut H);
-
-impl<H: Effect3DHost> WallHost for Pieces<'_, H> {
-    fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32> {
-        self.0.wall_piece(x, y)
-    }
-}
-
 /// `Place`: the posts (a gate's two end parts, else the unit) raised by param 6, the segment ends, the effect at the
 /// unit's place with its location's orientation, its bounding radius.
-fn place<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: EnergyWallHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
     let position = h.complex_position();
     let posts = h.wall_gate_posts();
     r.own.state.place_posts(position, posts, g.param6);
@@ -143,8 +140,8 @@ fn place<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphi
 }
 
 /// `FindSegments` (the posts' friendly wall pieces through the host).
-fn find_segments<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
-    wall_find_segments(&mut r.own.state, g.param6, &mut Pieces(h))
+fn find_segments<H: EnergyWallHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, h: &mut H) {
+    wall_find_segments(&mut r.own.state, g.param6, h)
 }
 
 /// The energy wall's virtuals (kind 0x34, `EEE3DEnergyWall`, deleted):
@@ -154,20 +151,20 @@ fn find_segments<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeG
 ///   (0 for a cloaked enemy), the owner's colour and the texture frame (a random one under a free camera, 0 once
 ///   after the wall was seen only through a doppelganger, else the game time);
 /// - the draw: a ground strip from each post to each segment end found, and across a gate.
-pub fn wall<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub fn wall<H: EnergyWallHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectWall>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             place(r, g, h);
             find_segments(r, g, h);
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::SetUp => Ok(h.load_media()?),
+        EffectOp::Queue => {
             if !r.own.state.placed {
                 return Ok(());
             }
@@ -175,7 +172,7 @@ pub fn wall<H: Effect3DHost>(
             if g.free_camera {
                 let wall = r.own.free_camera.get_or_insert_with(Box::default);
                 **wall = r.own.state;
-                wall_find_segments(wall, g.param6, &mut Pieces(h));
+                wall_find_segments(wall, g.param6, h);
             } else {
                 r.own.free_camera = None;
             }
@@ -201,10 +198,10 @@ pub fn wall<H: Effect3DHost>(
             let w = &mut *r.own;
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if !r.own.state.placed {
                 place(r, g, h);
             }
@@ -213,14 +210,14 @@ pub fn wall<H: Effect3DHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The energy wall's `Load` (after the base's, whose result is ignored: the media's result, then the wall's reads,
 /// the files before 0.250 through `load_wall_old`) and `Save` (the base's error stops it).
 #[allow(clippy::too_many_arguments)]
-pub fn wall_file<H: Effect3DHost, F: FileIo>(
+pub fn wall_file<H: EnergyWallHost, F: FileIo>(
     load: bool,
     base: Result<()>,
     r: &mut EffectOf<'_, EeGfxEffectWall>,
@@ -299,6 +296,7 @@ mod tests {
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
     use ee_base::math::types::Ge3DPoint;
+    use ee_sim::world::graphic_effects::GraphicKind;
 
     /// Wall pieces at height 2 on the tiles left of and above-left of (10, 10) and at height 5 left of (20, 10).
     struct Map(Vec<(i32, i32)>);
@@ -315,7 +313,7 @@ mod tests {
     }
 
     fn wall(gate: bool) -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         own_mut!(r, Wall).state.points[0] = Ge3DPoint { x: 10.5, y: 10.5, z: 1.0 };
         own_mut!(r, Wall).state.points[9] = Ge3DPoint { x: 20.5, y: 10.5, z: 1.0 };
         own_mut!(r, Wall).state.gate = gate;
@@ -372,7 +370,7 @@ mod tests {
         let mut m = TypedFile::default();
         assert_eq!(save_wall(seen!(r, Wall), &mut m), Ok(()));
         assert_eq!(m.items.len(), 1 + 30 + 3);
-        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut back = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         assert_eq!(load_wall(of!(back, Wall), &mut m), Ok(()));
         assert_eq!(own!(back, Wall), own!(r, Wall));
     }
@@ -391,7 +389,7 @@ mod tests {
         }
         m.items.push(('u', 0b11));
         m.items.push(('i', 250));
-        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         assert_eq!(load_wall_old(of!(r, Wall), &mut m), Ok(()));
         assert_eq!(m.at, m.items.len());
         assert_eq!(
@@ -406,7 +404,7 @@ mod tests {
         assert_eq!(own!(r, Wall).state.points, [Ge3DPoint::default(); 10]);
         // a short file before the gate flag: no gate
         let mut short = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
-        let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
+        let mut s = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
         own_mut!(s, Wall).state.gate = true;
         assert_eq!(load_wall_old(of!(s, Wall), &mut short), Err(Error::EndOfFile));
         assert!(!own!(s, Wall).state.gate);

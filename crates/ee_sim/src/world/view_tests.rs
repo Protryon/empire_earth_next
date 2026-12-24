@@ -198,7 +198,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     let tree_addr = f.tree_addr;
     crate::world::game_hooks::with_world_mut(|w| {
         let tree = w.units_mut().get_mut(tree_id).unwrap();
-        tree.rts.object_kind.value = 1;
+        tree.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         tree.rts.unit_id = 0x0100_0001;
         tree.rts.tile_x = 0;
         tree.rts.tile_y = 0;
@@ -211,7 +211,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         tree.unit.resource_type = ResourceType::FOOD;
         tree.hidden_flags.mark_moved();
         let soldier = w.units_mut().get_mut(soldier_id).unwrap();
-        soldier.rts.object_kind.value = 2;
+        soldier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         soldier.rts.unit_id = 0x0100_0002;
         soldier.rts.tile_x = 1;
         soldier.rts.tile_y = 1;
@@ -242,7 +242,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         soldier.complex.cargo = vec![Some(cargo_id), None];
         soldier.complex.is_built = crate::units::unit_load::loaded_built_flag(2, sim_world);
         let cargo = w.units_mut().get_mut(cargo_id).unwrap();
-        cargo.rts.object_kind.value = 2;
+        cargo.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         cargo.rts.unit_id = 0x0100_0003;
         cargo.unit.complex_unit = Some(cargo_id);
     });
@@ -415,22 +415,11 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
 
 #[test]
 #[cfg(debug_assertions)]
-#[should_panic(expected = "not a unit")]
-fn debug_builds_refuse_an_object_of_no_unit_kind() {
-    let mut w = crate::World::new();
-    let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = 7;
-    let (id, _) = w.units_mut().insert(u, true);
-    let _ = UnitView::from_world_id(&w, id);
-}
-
-#[test]
-#[cfg(debug_assertions)]
 #[should_panic(expected = "an EEComplexUnit member")]
 fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
     let mut w = crate::World::new();
     let mut u = Box::new(Unit::new(false));
-    u.rts.object_kind.value = 1;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     let (id, _) = w.units_mut().insert(u, true);
     let tree = UnitView::from_world_id(&w, id).unwrap();
     let _ = tree.height();
@@ -614,7 +603,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         let units = world.units_mut();
         let mut u = Box::new(Unit::new(true));
         u.rts.unit_id = saved.raw();
-        u.rts.object_kind.value = 2;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.hit_points = 120;
         u.physical_model.scale = 1.5;
         u.physical_model.frame = 7;
@@ -752,14 +741,14 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let map_handle = world.install_map(map);
 
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.player = Some(pid);
     u.rts.tile = Some(pos);
     u.unit.unit_class = Some(cid);
     let (uid, uh) = world.units_mut().insert(u, false);
 
     let mut next = Box::new(Unit::new(true));
-    next.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    next.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     next.unit.unit_class = Some(cid);
     let (next_id, next_handle) = world.units_mut().insert(next, false);
     world.units_mut().get_mut(uid).unwrap().rts.next = Some(next_id);
@@ -813,7 +802,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     let (root, _) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = owner.units_mut().get_mut(part).unwrap();
     u.rts.unit_id = id;
-    u.rts.object_kind.value = kinds::EE_OBJECT_UNIT;
+    u.rts.object_kind = kinds::ObjectKind::Unit;
     u.unit.complex_unit = Some(root);
     let mut player = Box::new(crate::world::Player::new());
     player.buckets[7].first = Some(handle);
@@ -825,7 +814,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     assert_eq!(UnitQuery::WorldId(id).resolve(&owner), Some(handle));
     assert_eq!(super::unit::UnitKey::PlayerBucket(id).resolve(&owner).unwrap().0, part);
     assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), None);
-    owner.units_mut().get_mut(part).unwrap().rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.units_mut().get_mut(part).unwrap().rts.object_kind = kinds::ObjectKind::ComplexUnit;
     assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), Some(handle));
     assert_eq!(UnitQuery::WorldComplex(id + 128).resolve(&owner), None);
 }
@@ -1169,7 +1158,7 @@ fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
     use crate::unit_ids::EEUnitGoalKind;
     let mut world = crate::World::new();
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (id, _) = world.units_mut().insert(unit, true);
     let read = |world: &crate::World| {
         let unit = UnitView::from_world_id(world, id).unwrap();

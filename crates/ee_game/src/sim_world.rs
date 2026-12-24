@@ -232,6 +232,10 @@ pub struct WorldCell {
     // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
     physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
+    /// The thread that draws, for whoever pauses it or asks something of it.
+    pub(crate) graphics_thread: crate::rts::graphics::GraphicsLink,
+    /// The game's pointer in the window.
+    pub(crate) mouse: crate::rts::mouse::GameMouse,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     pub(crate) music: crate::gamecpp::music_io::MusicRequests,
     #[cfg(not(test))]
@@ -386,6 +390,8 @@ impl WorldCell {
             llm: Default::default(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
+            graphics_thread: Default::default(),
+            mouse: Default::default(),
             voices: Default::default(),
             music: Default::default(),
             physics: Default::default(),
@@ -449,6 +455,8 @@ impl WorldCell {
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
+            graphics_thread: Default::default(),
+            mouse: Default::default(),
             has_teams: AtomicBool::new(false),
             world: Some(Locked::new(access)),
             shared: Some(shared),
@@ -1139,10 +1147,10 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
-                    use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
+                    use ee_sim::world::graphic_effects::GraphicKind;
                     if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         match effects.kind(handle.0) {
-                            Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
+                            Some(GraphicKind::DAMAGED) => effects.finish_damaged(handle.0),
                             Some(_) => effects.destroy(handle.0),
                             None => {}
                         }
@@ -1192,7 +1200,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice, sim_world),
                 #[cfg(not(test))]
-                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(self, cue),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
                 #[cfg(not(test))]
@@ -1210,9 +1218,9 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
-                    use crate::rts::graphics::{post, Request};
-                    use ee_render::frame::game_scene::SceneChange;
-                    post(Request::Scene(SceneChange::LightFade { down: !visible, frames: duration_ms }));
+                    let fade =
+                        ee_render::frame::game_scene::SceneChange::LightFade { down: !visible, frames: duration_ms };
+                    self.graphics_thread.post(crate::rts::graphics::Request::Scene(fade));
                 }
                 Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
                 Output::ScenarioChatLog { text, duration_ms } => {

@@ -1168,8 +1168,8 @@ fn ui_round_trip() -> bool {
 }
 
 /// The index of the game form's control under the pointer (-1: none, the game view).
-fn pointer_over_view() -> Option<i64> {
-    crate::iced_ui::fixture_mouseover()
+fn pointer_over_view(owner: &crate::sim_world::WorldCell) -> Option<i64> {
+    crate::iced_ui::fixture_mouseover(owner)
 }
 
 fn picked(fixture_owner: &crate::sim_world::WorldCell, at: Point, prefer: i64, sim_world: &mut ee_sim::World) -> i64 {
@@ -1197,7 +1197,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_wor
             tried += 1;
             worker.command(|sim_world| pointer(worker, at.0, at.1, sim_world));
             let trip = ui_round_trip() && ui_round_trip();
-            let over = pointer_over_view();
+            let over = pointer_over_view(worker);
             let (good, pick) = worker.command(|sim_world| {
                 let pick = picked(worker, at, i64::from(targeted), sim_world);
                 let good =

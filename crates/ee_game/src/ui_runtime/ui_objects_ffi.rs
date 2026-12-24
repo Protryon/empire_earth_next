@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use crate::civilization::CivSource;
 use crate::ui_runtime::ui_game::BuilderRequest;
 
-use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal, UI};
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal};
 
 pub fn ui_construct(
     owner: &'static crate::sim_world::WorldCell,
@@ -14,24 +14,13 @@ pub fn ui_construct(
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) {
     let rec = ui_objects::construct(owner, ee_base::time::current_time(), generators, session.clone());
-    let posts = rec.posts.clone();
-    UI.register(rec);
-    owner.ui.register(&posts);
+    owner.ui.register(&ui_objects::register_ui(rec).posts);
 }
 
 pub fn ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
     crate::commands::runtime::clear(sim_world);
-    if let Some(owner) = UI.matching(rec) {
-        owner.owner.ui.unregister(&owner.posts);
-    }
-    UI.forget(rec);
-}
-
-/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for until it is not
-/// paused.
-pub fn resume_ui_graphics() {
-    crate::ui_host::gfx_direct::post_resume();
-    crate::rts::graphics::wait_paused(false);
+    rec.owner.ui.unregister(&rec.posts);
+    ui_objects::forget_ui(rec);
 }
 
 /// Editor tools post the form's key. Its civilization is resolved only at
@@ -58,7 +47,7 @@ pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
 pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
     if let Some(m) = ui_objects::manager() {
         let main_game = super::world_form::by_id(crate::iced_ui::FORM_MAIN_GAME).map(|form| form.key());
-        ui_objects::set_forms(&m, main_game, sim_world);
+        ui_objects::set_forms(m, main_game, sim_world);
     }
 }
 

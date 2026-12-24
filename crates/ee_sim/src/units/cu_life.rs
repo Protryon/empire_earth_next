@@ -240,15 +240,12 @@ impl super::step::UnitStep<'_> {
     /// Check the live object kinds and copy the first field before the animation
     /// callbacks. A simple source still reaches the base copy via its RTS handle.
     pub(super) fn begin_copy(&mut self, source: Option<UnitHandle>) -> Option<Option<UnitHandle>> {
-        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
-        if dst.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT {
+        if !dst.rts.object_kind.is_complex() {
             super::eu_more::copy_from(self.world, self.handle?, source);
             return None;
         }
-        if !super::rec::unit_in(self.world, source)
-            .is_some_and(|src| src.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
-        {
+        if !super::rec::unit_in(self.world, source).is_some_and(|src| src.rts.object_kind.is_complex()) {
             return Some(None);
         }
         if source != self.handle {
@@ -958,7 +955,7 @@ impl UnitReset {
         // edit. A destructor may change the kind during a later callback.
         if matches!(self, Self::Clear) && matches!(stage, ResetStage::Start { .. }) {
             let record = super::rec::unit_mut_in(world, unit).expect("live unit");
-            if record.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            if !record.rts.object_kind.is_complex() {
                 super::eu_more::clear(record);
                 return None;
             }
@@ -1725,7 +1722,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
 /// fields. Goal and area callbacks are outside this flag set.
 pub fn tile_physics_checksum(world: &crate::World, unit: Option<UnitHandle>) -> u32 {
     let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
-    if source.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if !source.rts.object_kind.is_complex() {
         return 0;
     }
     let [tile, physics] = tile_physics_parts(world, unit);
@@ -1765,7 +1762,7 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
 /// The store has already supplied tile and physics sums. Base units add
 /// zero. Visit each complex unit's queues in slot order, then its effects.
 pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::Unit, flags: u32) -> u32 {
-    if source.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if !source.rts.object_kind.is_complex() {
         return 0;
     }
     let mut sum = 0u32;

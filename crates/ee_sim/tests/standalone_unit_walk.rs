@@ -29,7 +29,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             let mut u = Box::new(Unit::new(true));
             u.rts.player = Some(owner);
             u.rts.unit_id = 0x0100_0000 + n;
-            u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.rts.is_valid = true;
             u.unit.unit_class = Some(id);
             u.unit.hit_points = 50;

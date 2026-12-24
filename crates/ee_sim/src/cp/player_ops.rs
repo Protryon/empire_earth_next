@@ -484,7 +484,7 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
         }
         let Some(id) = super::unit_id_in(world, self.unit) else { return };
         let Some(unit) = world.units_mut().get_mut(id) else { return };
-        if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if unit.rts.object_kind.is_complex() {
             detach_unit(&mut unit.complex);
         }
     }
@@ -517,7 +517,7 @@ pub(super) fn empty_load_goal(world: &crate::World, unit: UnitHandle, original: 
 /// after the borrow ends. The generation here predates transport callbacks.
 pub(super) fn finish_idle(world: &mut crate::World, id: crate::ids::UnitId, held: bool) -> Option<crate::ids::GroupId> {
     let unit = world.units_mut().get_mut(id)?;
-    if !held && unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if !held && unit.rts.object_kind.is_complex() {
         unit.complex.is_detached_from_ai = false;
     }
     crate::world::UnitView::from_world_id(world, id)?.active_group_id()
@@ -965,7 +965,7 @@ mod tests {
         let insert = |world: &mut crate::World| {
             let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let u = world.units_mut().get_mut(id).unwrap();
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.complex_unit = Some(id);
             u.unit.unit_class = Some(class);
             (id, handle)
@@ -990,10 +990,10 @@ mod tests {
         site.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
         w.unit_classes_mut().insert(class, site);
         let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        w.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         w.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class);
         let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        w.units_mut().get_mut(other).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        w.units_mut().get_mut(other).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         let gone = UnitHandle::fixture(usize::MAX);
         let pairs = [(gone, gone), (gone, a), (gone, a), (gone, b), (gone, b)];
         let mut cp = Box::new(crate::world::Player::new_computer());
@@ -1020,7 +1020,7 @@ mod tests {
         let mut world = crate::World::new();
         let insert_complex = |w: &mut crate::World| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (id, handle) = w.units_mut().insert(u, false);
             w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             (id, handle)
@@ -1089,7 +1089,7 @@ mod tests {
         use crate::units::player::PlayerMutation;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, handle) = world.units_mut().insert(unit, false);
         ReturnToBase { unit: handle, queued: false }.apply_in(&mut world);
         assert!(!empty_load_goal(&world, handle, Some(id)));
@@ -1238,7 +1238,7 @@ mod tests {
         let mut owner = crate::world::Player::new();
         let mut insert = |x, ty| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.unit_class = ty;
             u.rts.tile_x = x;
             u.rts.tile_y = 4;

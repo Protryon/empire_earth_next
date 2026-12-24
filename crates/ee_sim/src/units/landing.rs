@@ -327,7 +327,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, handle) = world.units_mut().insert(unit, false);
         let seed = world.gameplay_seed();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

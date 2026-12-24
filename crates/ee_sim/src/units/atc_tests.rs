@@ -617,11 +617,11 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
         }
         let id = world.atcs_mut().insert(EeUnitsAtc::default());
         let mut airport = Box::new(crate::world::Unit::new(true));
-        airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         airport.complex.cargo_room = 5;
         let (airport, _) = world.units_mut().insert(airport, false);
         let mut plane = Box::new(crate::world::Unit::new(true));
-        plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         plane.unit.hit_points = 100;
         plane.complex.home_base = Some(airport);
         let (plane, _) = world.units_mut().insert(plane, false);
@@ -662,7 +662,7 @@ fn borrowed_departures_resume_in_their_own_world_after_release() {
         let control = AtcRef(world.atcs_mut().insert(EeUnitsAtc::default()));
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = 100;
             world.units_mut().insert(unit, false).0
         };
@@ -788,7 +788,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let slot = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(slot, class);
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     plane.unit.unit_class = Some(slot);
     plane.rts.player = Some(id);
     let (key, unit) = world.units_mut().insert(plane, true);
@@ -833,7 +833,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     class.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
     world.unit_classes_mut().insert(slot, class);
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     plane.rts.player = Some(id);
     plane.unit.unit_class = Some(slot);
     plane.complex.collision_resolution_count = 5.;
@@ -860,7 +860,7 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     let control = world.player(owner).unwrap().objects.air_traffic[3].unwrap();
     let mut insert = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         let (key, _) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);

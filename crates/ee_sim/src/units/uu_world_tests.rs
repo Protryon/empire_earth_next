@@ -705,7 +705,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.unit_classes_mut().insert(class, tree);
     let plant = |world: &mut crate::World, x: i64, y: i64| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         u.unit.unit_class = Some(class);
         u.unit.resource_amount = 25;
         let (id, handle) = world.units_mut().insert(u, true);
@@ -720,7 +720,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.unit_classes_mut().insert(building, c);
     let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(id).unwrap();
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile_x = 0;
     unit.rts.tile_y = 0;
     unit.rts.tile_node = Some(id);
@@ -751,12 +751,12 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     world.set_player(player, owner);
 
     let mut old = Box::new(crate::world::Unit::new(true));
-    old.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    old.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     old.rts.tile_x = 2;
     old.rts.tile_y = 3;
     let (_, source) = world.units_mut().insert(old, false);
     let mut new = Box::new(crate::world::Unit::new(true));
-    new.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    new.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     new.rts.tile_x = 6;
     new.rts.tile_y = 9;
     new.rts.player = Some(player);

@@ -106,9 +106,8 @@ impl AcceptedSelection {
                 }
             }
             Edit::Patrol(id) => {
-                use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
                 let unit = world.units().get_by_handle(accepted::linked_unit(world, id)?)?;
-                if object_kinds_of(unit.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT == 0 {
+                if !unit.rts.object_kind.is_complex() {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
@@ -351,7 +350,7 @@ mod tests {
         let [_, whole] = [(ids[0], false), (ids[1], true)].map(|(number, complex)| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.unit_id = number;
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = 10;
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = complex.then_some(id);
@@ -375,7 +374,7 @@ mod tests {
         let mut world = World::new();
         let mut add = || {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = 10;
             let id = world.units_mut().insert(unit, false).0;
             world.units().key_of(id).unwrap()

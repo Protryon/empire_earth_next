@@ -1,0 +1,20 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -640,7 +640,7 @@
+     end
+     local moves = {}
+     for _, u in ipairs(recs) do
+-        if g.aims[u.id] == nil then
++        if not M.committed[u.id] and g.aims[u.id] == nil then
+             local best, bd = nil, nil
+             for _, sh in ipairs(ships) do
+                 local d = d2(u.x, u.y, sh.x, sh.y)
+@@ -995,7 +995,7 @@
+         set_state(g, "fighting")
+         local others = false
+         for _, u in ipairs(recs) do
+-            if g.aims[u.id] == nil then
++            if not M.committed[u.id] and g.aims[u.id] == nil then
+                 others = true
+             end
+         end

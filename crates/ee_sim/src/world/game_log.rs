@@ -420,7 +420,7 @@ mod tests {
         class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.unit_classes_mut().insert(ClassId::new(0), class);
         let mut victim = Box::new(Unit::new(true));
-        victim.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        victim.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         victim.unit.unit_class = Some(ClassId::new(0));
         victim.complex.last_attacker = Some(attacker);
         let (id, unit) = w.units_mut().insert(victim, false);

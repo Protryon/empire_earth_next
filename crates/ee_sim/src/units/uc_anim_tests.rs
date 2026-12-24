@@ -442,7 +442,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     fallow.links.model = Some(GraphicObjectHandle::fixture(81));
     w.unit_classes_mut().insert(ClassId::new(0x33b), fallow);
     let mut u = Unit::new(true);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.unit.unit_class = Some(ClassId::new(6));
     u.complex.is_foundation = true;
     u.complex.animation = 3;

@@ -328,14 +328,14 @@ fn telemetry(
             camera.i(1)
         ));
         #[cfg(not(test))]
-        out.push_str(&mouse_line(sim_world));
+        out.push_str(&mouse_line(fixture_owner, sim_world));
     }
 }
 
 /// Where the game's own pointer is in the window, and the map's tile under it.
 #[cfg(not(test))]
-fn mouse_line(sim_world: &ee_sim::World) -> String {
-    let at = crate::rts::mouse::position();
+fn mouse_line(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> String {
+    let at = owner.mouse.position();
     let ground =
         crate::gamecpp::utilities::point_unit_or_tile(&crate::ui_host::obj_direct::game_camera(), at, true, sim_world)
             .position;
@@ -396,7 +396,7 @@ fn poll(
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
     let form_id = top.unwrap_or_default();
-    let mouseover = mouseover(form_id, crate::iced_ui::fixture_mouseover);
+    let mouseover = mouseover(form_id, || crate::iced_ui::fixture_mouseover(worker));
     let mut out = format!("form {form_id}\ncommand {}\npid {}\nstack", done.last, std::process::id());
     for id in stack {
         out.push_str(&format!(" {id}"));

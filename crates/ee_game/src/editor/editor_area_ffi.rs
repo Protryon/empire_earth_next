@@ -20,9 +20,8 @@ use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 struct Host(&'static crate::sim_world::WorldCell);
 
 /// The mouse kept within `bounds`, the edge scrolling started at their last lines.
-fn set_bounds(bounds: [f32; 4]) {
-    let [left, top, right, bottom] = bounds;
-    Ffi.mouse_set_bounds(left, top, right, bottom);
+fn set_bounds(owner: &crate::sim_world::WorldCell, bounds: [f32; 4]) {
+    owner.mouse.set_bounds(bounds);
     let [left, top, right, bottom] = scroll_edges(bounds);
     crate::editor::editor_form_ffi::with_current_edge_scroll(|scroll| {
         crate::ui_host::ui15a_direct::ga_set_edges(scroll, left, top, right, bottom);
@@ -69,7 +68,8 @@ impl AreaHost for Host {
     }
 
     fn mouse(&self) -> [f32; 2] {
-        [Ffi.mouse_x(), Ffi.mouse_y()]
+        let at = self.0.mouse.position();
+        [at.x, at.y]
     }
     fn left_button(&self) -> LeftButton {
         LeftButton {
@@ -96,11 +96,11 @@ impl AreaHost for Host {
         [at.x as i32, at.y as i32]
     }
     fn begin_paint(&mut self) {
-        set_bounds([Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
+        set_bounds(self.0, [Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
     }
     fn end_paint(&mut self) {
         use crate::ui_host::obj_direct::{gb_window_height, gb_window_width};
-        set_bounds([0.0, 0.0, gb_window_width(), gb_window_height()]);
+        set_bounds(self.0, [0.0, 0.0, gb_window_width(), gb_window_height()]);
     }
 }
 

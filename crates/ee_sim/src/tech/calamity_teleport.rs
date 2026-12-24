@@ -296,7 +296,7 @@ mod tests {
         world.unit_classes_mut().insert(id, airport);
         let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.complex_unit = Some(key);
         unit.unit.unit_class = Some(id);
         unit.unit.hit_points = 40;
@@ -330,7 +330,7 @@ mod tests {
         world.unit_classes_mut().insert(class, airport);
         let (key, original) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         unit.unit.complex_unit = Some(key);
         let mut part = Box::new(Unit::new(false));

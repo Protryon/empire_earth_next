@@ -842,11 +842,6 @@ pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     send_guaranteed(M::GameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
 }
 
-/// `(UIManager*)gUIManager`.
-pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
-    crate::ui_runtime::ui_objects::manager().map(|manager| manager.key())
-}
-
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(global: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()

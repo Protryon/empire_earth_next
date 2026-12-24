@@ -262,7 +262,7 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.goal_state = Some(first);
     unit.unit.hit_points = 10;
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile = Some(crate::ids::TilePos::new(0, 0));
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(first)], ..Default::default() }));
     let (key, handle) = world.units_mut().insert(unit, false);
@@ -301,7 +301,7 @@ fn a_location_order_snaps_during_delivery_and_only_notifies_for_a_taken_route() 
         crate::world::GoalKind::Location(EeUnitsLocationGoal { location: at, ..Default::default() }),
     );
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.goal_state = Some(goal);
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
@@ -346,7 +346,7 @@ fn snapping_rechecks_the_current_goal_after_the_location_callback() {
 fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile_x = 3;
     unit.rts.tile_y = 2;
     unit.waypoints = Some(Box::default());
@@ -394,7 +394,7 @@ fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
 fn advancing_flight_clears_collision_state_before_the_next_probe() {
     let mut world = crate::World::new();
     let mut aircraft = Box::new(crate::world::Unit::new(true));
-    aircraft.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    aircraft.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     aircraft.complex.collision_resolution_count = 4.;
     let mut path = Box::<EeUnitsWaypoints>::default();
     path.add([1., 2., 3.], [0.; 3]);
@@ -417,7 +417,7 @@ fn empty_paratrooper_bomber_skips_the_flight_target_until_loaded() {
     class.fields.is_paratrooper_bomber = true;
     world.unit_classes_mut().insert(id, class);
     let mut aircraft = Box::new(crate::world::Unit::new(true));
-    aircraft.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    aircraft.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     aircraft.unit.unit_class = Some(id);
     let at = [2.5, 3.5, 1.];
     let mut path = Box::<EeUnitsWaypoints>::default();
@@ -455,7 +455,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     let id = crate::ids::ClassId::new(27);
     world.unit_classes_mut().insert(id, class);
     let mut dolphin = Box::new(crate::world::Unit::new(true));
-    dolphin.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    dolphin.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     dolphin.unit.unit_class = Some(id);
     dolphin.waypoints = Some(Box::default());
     dolphin.complex.is_path_done = false;
@@ -514,7 +514,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
         let id = crate::ids::ClassId::new(4);
         world.unit_classes_mut().insert(id, class);
         let mut ship = Box::new(crate::world::Unit::new(true));
-        ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         ship.rts.tile_x = 3;
         ship.rts.tile_y = 2;
         ship.unit.unit_class = Some(id);
@@ -628,7 +628,7 @@ fn found_path_finishes_before_the_location_callback_and_detours_wait_for_reset()
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     actor.complex.goal_state = Some(goal);
     actor.complex.is_path_done = false;
     actor.waypoints = Some(Box::default());
@@ -774,7 +774,7 @@ fn fleet_berth_fixture(domain: Domains, terrain: TerrainType) -> (crate::World, 
         crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { location, ..Default::default() }),
     );
     let mut ship = Box::new(crate::world::Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.unit.unit_class = Some(class_id);
     ship.rts.tile_x = 3;
     ship.rts.tile_y = 4;
@@ -986,7 +986,7 @@ fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
         assert_eq!(tail, vec![[4.5, 6.5, 0.], location]);
         world.map_mut().unwrap().tile_mut(5, 5).unwrap().set_terrain_type(terrain);
         let mut peer = Box::new(crate::world::Unit::new(true));
-        peer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        peer.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         peer.unit.unit_class = world.units().get_by_handle(handle).unwrap().unit.unit_class;
         peer.unit.hit_points = 10;
         peer.complex.is_collidable = 1;

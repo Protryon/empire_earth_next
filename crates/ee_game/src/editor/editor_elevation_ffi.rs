@@ -12,7 +12,7 @@ impl BrushHost for CanvasHost {
         if crate::ui_runtime::world_stack::current_key() != Some(form) {
             return None;
         }
-        let p = crate::gamecpp::msg_direct::mouse_position();
+        let p = crate::ui_runtime::ui_objects::mouse()?.position();
         Some([p.x, p.y])
     }
 

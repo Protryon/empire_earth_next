@@ -741,7 +741,19 @@ December 24, on `rust-sim-area-kinds`.
 - A save with a number that names no kind is refused where it is read. Before, the loader took any number: a few failed later, others ran with a kind that no rule knows. No program ever wrote such a number.
 - A path mask is indexed by the kind, with no kind in the first place (`mask_index`).
 
-## Round: the types of the messages
+## Twenty-eighth round: the class of a unit object
+
+December 24, on `rust-sim-object-kind`.
+
+| Was | Now |
+| --- | --- |
+| `mObjectKind`, a byte in a struct of its own (`EeUnitsObjectKind`), compared with `EE_OBJECT_UNIT` and `EE_OBJECT_COMPLEX_UNIT` in about 250 files, or by bare numbers | `ObjectKind` (`units/kinds.rs`), which answers `is_unit` and `is_complex` |
+| A table of 256 bit masks, `EE_UNIT_OBJECT_KINDS`, to ask whether an object is a complex unit | the same two answers |
+
+- `the_object_kinds_keep_their_numbers_and_their_bases` pins the numbers: the dumps and the state checks write them.
+- The debug check for a byte that is no class, and its test, are gone, since the type cannot hold one.
+
+## Thirtieth round: the types of the messages
 
 December 24, on `rust-sim-message-kinds`.
 

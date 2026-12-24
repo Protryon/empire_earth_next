@@ -492,8 +492,8 @@ impl TickDriver for Ffi {
         let _tick = (!ee_base::plat_core::sim::SIM_MODE.get()).then(ee_render::media::Ticking::start);
         physics.tick(scope)
     }
-    fn signal_render_now(&mut self, _: &EePhysicsObject) {
-        crate::rts::graphics::signal_render_now();
+    fn signal_render_now(&mut self, physics: &EePhysicsObject) {
+        physics.owner.graphics_thread.signal_render_now();
     }
     fn draw_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
         let owner = physics.owner;

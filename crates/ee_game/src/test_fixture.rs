@@ -110,11 +110,11 @@ pub fn fixture_direct(
             }
         }
         Op::FxMouseX => {
-            c.f[0] = crate::rts::mouse::position().x;
+            c.f[0] = owner.mouse.position().x;
             0
         }
         Op::FxMouseY => {
-            c.f[0] = crate::rts::mouse::position().y;
+            c.f[0] = owner.mouse.position().y;
             0
         }
         Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
@@ -365,9 +365,7 @@ pub fn sed_direct(
     let r = match op {
         O::TriggerStoring => i64::from(!owner.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire)),
         O::MouseSetPosition => {
-            if crate::rts::mouse::present() {
-                crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
-            }
+            owner.mouse.with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             0
         }
         O::MapGetTile => TileHandle::opt_u64(gc::map::map_tile(

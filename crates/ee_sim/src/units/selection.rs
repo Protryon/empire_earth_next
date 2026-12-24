@@ -906,7 +906,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let stats = Some(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = super::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         unit.rts.player = Some(slot);
         unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
