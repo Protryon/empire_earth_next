@@ -464,7 +464,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(
     let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
         (1, 0, ClassId::default())
     } else if class == known::unit::B_TEMPLE {
-        (3, 4, known::unit::B_HOSPITAL)
+        (3, 4, known::unit::B_UNIVERSITY)
     } else {
         (4, 3, known::unit::B_TEMPLE)
     };
