@@ -205,6 +205,12 @@ release build ends at any panic, so a poisoned lock is only ever seen by a test.
 Found on the way: an order too large for a tick stopped every order after it, and a click on a unit card with more than
 about 130 units selected, or a long text pasted into the chat, made one. All three are fixed.
 
+Seen in two games (Linux, 24 December, the build of dc642496b3): 140 citizens and 10 clubmen, a box over all, the
+citizens by Ctrl+click on an icon, control group 1, a right click with all 140, an order to six others, a right click with
+all 140 again. In the first game none of the 140 was left in the old view after the first order. In the second, with a
+nearer target, the old block was gone and they stood in the long rows of a formation, after both orders. No order was
+refused. (No single view holds the formation, so nobody counted 140 at the target.)
+
 Open, found while the large selections were fixed:
 
 - **A part of a selection can go missing on a joining player's machine.** A selection of more than 63 units in a box, or
@@ -240,7 +246,9 @@ What a player can notice:
 
 - **`hostgame` no longer refuses a name that another uses.** Every hosted game asked the LAN for games of its name before
   it opened, and only a game started with the command line's `hostgame` answered. Two such games may now have one name;
-  players join by address. The message "game name already exists on subnet" still comes when the game's port is taken.
+  players join by address. No screen shows this: such a game is not in the LAN list, whose rooms come from the lobby
+  protocol, show their address and could always share a name. The message "game name already exists on subnet" still
+  comes when the game's port is taken.
 - A hosted game opens a second sooner, which is how long that question waited.
 
 A search from an older version of the game gets no answer now. (The kinds 0x15 and 0x16 name no message of the engine, so
@@ -425,3 +433,16 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - Native faults (a bad access, a stack overflow, an illegal instruction, an abort) are left out by the owner's decision,
   2026-12-23: catching them takes new unsafe code, and the count must not rise. The version that caught them on Linux
   stays unmerged on the branch `rust-base1-crash`.
+
+## Orders with a place outside the map
+
+- The map is a diamond in a square grid. `kMessageHackANewUnit` (0x6b, the cheat window's unit) with a place off the
+  diamond ended the process for submarines and sea animals, which are put at the water's height there. It is refused
+  where the messages are read (`netmsg::named::claim`), with the one line that a refused order has in the game log.
+- The host takes this message from its own machine alone (`netmsg::session::players_send`), and the cheat window tests the
+  tile before it sends. So no game was seen to get there.
+- The other orders with a place take one outside without harm. They look for the tile themselves, and a move ends at the
+  edge of the map. `crates/ee_sim/tests/standalone_places.rs` plays all of them, for each kind of unit, on a map of the
+  game's shape.
+- The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
+  (`refused: the map has no tile at ...`).
