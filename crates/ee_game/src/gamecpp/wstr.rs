@@ -76,8 +76,8 @@ pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
 }
 
 /// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string, or `s` left as it was and a native error.
-pub(crate) fn resource(s: P, id: i64) -> i64 {
-    match resource_text(id) {
+pub(crate) fn resource(s: P, id: impl Into<i64>) -> i64 {
+    match resource_text(id.into()) {
         Some(text) => {
             assign(s, &text);
             ee_base::lle_enums::ErrorCode::Ok as i64

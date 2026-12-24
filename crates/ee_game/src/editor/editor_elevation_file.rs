@@ -86,7 +86,7 @@ mod live {
     pub(crate) fn read(input: MapElevation) -> Option<SewElevation> {
         read_pair(input, |name| {
             let mut file = TempSpec::startup_file(b"data\\Scenarios\\Elevation Maps\\", name);
-            file.0.open(ee_base::lle_enums::FileAccess::Read as u32).ok()?;
+            file.0.open(ee_base::lle_enums::FileAccess::Read).ok()?;
             // the closure owns the file, which closes with it
             Some(move |buf: &mut [u8]| file.0.read_bytes(buf).unwrap_or_default())
         })

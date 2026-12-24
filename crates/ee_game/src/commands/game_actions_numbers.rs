@@ -354,8 +354,8 @@ impl<T: Numbered> OrderHost for T {
     fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, 2)
     }
-    fn animal_id(&mut self, unit: UnitHandle, _: &World) -> i32 {
-        self.of_class(unit, 3) as i32
+    fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 4) != 0
@@ -564,8 +564,8 @@ impl<T: Numbered> SessionHost for T {
     fn start_client(&mut self) {
         self.net(&[N_NEW_CLIENT]);
     }
-    fn start_server(&mut self, _: &[u8], publish: bool) {
-        self.net(&[17, publish.into()]);
+    fn start_server(&mut self, _: &[u8]) {
+        self.net(&[17, 1]);
     }
     fn is_published(&mut self) -> bool {
         self.net(&[18]) != 0
@@ -573,8 +573,8 @@ impl<T: Numbered> SessionHost for T {
     fn remember_host(&mut self, _: &[u8], _: &[u8]) {
         self.net(&[19]);
     }
-    fn remember_player(&mut self, _: &[u8], as_sierra_id: bool) {
-        self.net(&[24, as_sierra_id.into()]);
+    fn remember_player(&mut self, _: &[u8]) {
+        self.net(&[24, 0]);
     }
     fn reset_options(&mut self, _: &mut World) {
         self.net(&[20]);
@@ -584,21 +584,6 @@ impl<T: Numbered> SessionHost for T {
     }
     fn request_connection(&mut self, _: &[u8], start: bool) {
         self.net(&[N_REQUEST, 0, start.into()]);
-    }
-    fn detected_count(&mut self) -> u32 {
-        self.net(&[25]) as u32
-    }
-    /// The original compared the game in the host: the one that matches has the service and the address looked for
-    /// (an action of the log has an empty one).
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        if self.net(&[26, index.into()]) != 0 {
-            return None;
-        }
-        let service = if self.net(&[27]) != 0 { b"EEService".to_vec() } else { b"another".to_vec() };
-        Some(DetectedGame { service, ..Default::default() })
-    }
-    fn connect_detected(&mut self, _: &DetectedGame) -> bool {
-        self.net(&[28]) == 0
     }
 
     fn begin_migration(&mut self) {
@@ -612,7 +597,12 @@ impl<T: Numbered> SessionHost for T {
     }
     fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
         let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
-        MigrationPlayer { slot: i[0] as u8, behind_firewall: i[1] != 0, human: i[2] != 0, current: i[3] != 0 }
+        MigrationPlayer {
+            slot: MigrationSlot::of(i[0] as u8),
+            behind_firewall: i[1] != 0,
+            human: i[2] != 0,
+            current: i[3] != 0,
+        }
     }
     fn loading_saved_game(&mut self, _: &World) -> bool {
         self.net(&[33]) != 0

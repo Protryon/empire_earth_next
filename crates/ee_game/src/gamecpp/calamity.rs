@@ -3,35 +3,7 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::um_cos;
 
-/// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
-pub(super) mod cap {
-    pub(crate) const CAL_W_HELPER_UPDATE: i64 = 1;
-    pub(crate) const CAL_W_UNITS_NEAR: i64 = 2;
-    pub(crate) const CAL_W_TAKE_HIT: i64 = 3;
-    pub(crate) const CAL_W_IMMUNE: i64 = 4;
-    pub(crate) const CAL_W_STRIKE: i64 = 5;
-    pub(crate) const CAL_W_CRACKS: i64 = 6;
-    pub(crate) const CAL_W_RANDOM: i64 = 7;
-    pub(crate) const CAL_W_SHAKE: i64 = 8;
-    pub(crate) const CAL_W_CREATE_STORM: i64 = 9;
-    pub(crate) const CAL_W_LAUNCH_METEOR: i64 = 10;
-    pub(crate) const CAL_W_CREATE_VOLCANO: i64 = 11;
-    pub(crate) const CAL_W_WARP_TINT: i64 = 12;
-    pub(crate) const CAL_W_WARP_DEPART: i64 = 13;
-    pub(crate) const CAL_W_WARP_RETURN: i64 = 14;
-    pub(crate) const CAL_W_WARP_BLINK: i64 = 15;
-    pub(crate) const CAL_W_HOLD: i64 = 16;
-    pub(crate) const CAL_W_TELEPORT: i64 = 17;
-    pub(crate) const CAL_W_LOGIC_BOMB_MARK: i64 = 18;
-    pub(crate) const CAL_W_LOGIC_BOMB_DISABLE: i64 = 19;
-    pub(crate) const CAL_W_CREATE_HELPER: i64 = 20;
-    pub(crate) const CAL_W_APPLY_EFFECT: i64 = 21;
-    pub(crate) const CAL_W_PLACED_EFFECT: i64 = 22;
-    pub(crate) const CAL_W_MORALE: i64 = 23;
-    pub(crate) const CAL_W_SPECIAL_ATTACK: i64 = 24;
-    pub(crate) const CAL_W_SPECIAL_LOCATION: i64 = 25;
-    pub(crate) const CAL_W_DESTROY_EFFECT: i64 = 26;
-}
+use super::calamity_capture::UpdateEvent;
 
 /// The sampled angle and shake timing are determined before presentation.
 /// Projection changes only the legacy camera fields used in saves and capture.
@@ -58,7 +30,7 @@ pub(super) fn quake_camera(
         return;
     }
     let amplitude = base * factor;
-    owner.order_capture.update_event(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
+    owner.order_capture.update_event(UpdateEvent::Shake, 0, 0, angle, amplitude);
     let mut at = super::camera_io::location(owner);
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;

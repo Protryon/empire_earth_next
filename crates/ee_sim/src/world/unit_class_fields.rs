@@ -117,6 +117,7 @@ pub struct EeUnitsUnitClassFields {
     pub mMinConversionTime: i32,
     /// the area-effect template ids
     pub mAreaEffectTemplates: [i32; 4],
+    /// the row of the animals' table, or [`NO_ANIMAL`]
     pub mAnimalID: i32,
     /// the movement domains (land 2, air 1, sea 4, space 8)
     pub mDomains: u8,
@@ -201,7 +202,13 @@ pub struct EeUnitsUnitClassFields {
     pub mSetRoles: Option<Roles>,
 }
 
+/// The `mAnimalID` of a class that is no animal.
+pub const NO_ANIMAL: i32 = 1000;
+
 impl EeUnitsUnitClassFields {
+    pub fn is_animal(&self) -> bool {
+        self.mAnimalID != NO_ANIMAL
+    }
     pub fn has_role(&self, role: Role) -> bool {
         role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory)
     }

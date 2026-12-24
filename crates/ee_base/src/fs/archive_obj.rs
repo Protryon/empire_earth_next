@@ -13,6 +13,7 @@ use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::spec::*;
+use crate::lle_enums::FileAccess;
 use crate::plat_core::utf8;
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
@@ -98,7 +99,7 @@ fn compressed_length(file: &FileSpec, level: u32) -> u32 {
     let mut copy = TempSpec::clone_from(file);
     let mut memory = MemoryBuffer::new(1000, true, 1);
     let mut length: u32 = 0;
-    if memory.open().is_err() || copy.0.open(FS_ACCESS_READ).is_err() {
+    if memory.open().is_err() || copy.0.open(FileAccess::Read).is_err() {
         let _ = memory.close();
         return 0;
     }
@@ -212,7 +213,7 @@ impl ArchiveFile {
         if self.archive_file.0.is_open {
             return Err(Error::AlreadyExists);
         }
-        self.archive_file.0.open(FS_ACCESS_READ)?;
+        self.archive_file.0.open(FileAccess::Read)?;
         let (table, archive_file) = (&mut self.table, &mut self.archive_file.0);
         let result = table
             .read_header(&mut SpecFile(archive_file))
@@ -324,7 +325,7 @@ impl ArchiveFile {
             file.0.file.assign_bytes(name);
             let mut memory = MemoryBuffer::new(1000, true, 1);
             let result = memory.open().and_then(|()| {
-                file.0.open(FS_ACCESS_READ)?;
+                file.0.open(FileAccess::Read)?;
                 let result = read_into(&mut file.0, &mut memory).and_then(|()| {
                     let size = compress(&mut memory, level)?;
                     verify(size as i32 == entry.length, 1459, c"(int32)theCompressedSize == theEntry.mLength");
@@ -387,7 +388,7 @@ impl ArchiveFile {
         t.set_file_offsets(t.tags_size().wrapping_add(t.fat_size()).wrapping_add(12));
         let _ = self.archive_file.0.basic_delete();
         let _ = self.archive_file.0.create();
-        self.archive_file.0.open(FS_ACCESS_WRITE)?;
+        self.archive_file.0.open(FileAccess::Write)?;
         let (table, archive_file) = (&mut self.table, &mut self.archive_file.0);
         let header = table
             .write_header(&mut SpecFile(archive_file))
@@ -478,7 +479,7 @@ impl ArchiveFile {
                 let _ = writeln!(out, "extraction failed: unable to create file");
                 return Err(e);
             }
-            if let Err(e) = output.0.open(FS_ACCESS_WRITE) {
+            if let Err(e) = output.0.open(FileAccess::Write) {
                 let _ = writeln!(out, "extraction failed: unable to open file");
                 return Err(e);
             }
@@ -575,7 +576,7 @@ mod tests {
         assert!(matches!(path.find_owned(b"absent"), Err(Error::NotFound)));
         drop(path);
         assert_eq!(owned.as_file().file_name_bytes(), b"a.txt");
-        assert_eq!(owned.as_file_mut().open(1), Ok(()));
+        assert_eq!(owned.as_file_mut().open(FileAccess::Read), Ok(()));
         let mut prefix = [0; 5];
         assert_eq!(owned.as_file_mut().read(&mut prefix), Ok(5));
         assert_eq!(&prefix, b"hello");
