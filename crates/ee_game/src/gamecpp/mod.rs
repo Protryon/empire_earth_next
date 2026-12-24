@@ -232,12 +232,6 @@ pub(crate) fn unit_dereference(
 pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, _: &mut ee_sim::World) {
     ee_base::plat_core::message::show_message(title, text, flags);
 }
-pub(crate) fn gfx_resume_pause(resume: bool) {
-    #[cfg(not(test))]
-    crate::rts::graphics::request_pause(!resume);
-    #[cfg(test)]
-    let _ = resume;
-}
 /// Whether the campaign file loads.
 pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
@@ -287,11 +281,6 @@ pub(crate) fn calamity_save(
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
-}
-
-/// Sets `gMouse`'s position and clamps to its bounds.
-pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
 }
 
 /// Quits the data preloading thread.
@@ -514,12 +503,6 @@ pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     None
 }
 
-/// Constructs `gMouse` (`ge_direct::mouse_new`).
-pub(crate) fn mouse_new() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_new();
-}
-
 /// Creates the UI manager. It is ready once its constructor has run.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
@@ -539,7 +522,7 @@ pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
-            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+            crate::ui_runtime::ui_make::ui_manager_delete(manager, sim_world);
         }
     }
 }

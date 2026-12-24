@@ -242,6 +242,8 @@ pub struct EeClientFields {
     pub was_booted: bool,
     /// how far the host has let this machine's physics go
     pub current_physics_tick: u32,
+    /// Whether the host of a multiplayer game accepted this client. None: it has not answered yet.
+    pub accepted: Option<bool>,
 }
 
 /// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the

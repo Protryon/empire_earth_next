@@ -45,4 +45,6 @@ pub struct EditorInput {
     pub selected: Vec<crate::ids::SavedUnitId>,
     /// The angle the Units tab places units at, 0 without that tab.
     pub placement_yaw: f32,
+    /// The database tree's technologies as the Players tab lists them: units, buildings, heroes, and the plain ones.
+    pub technologies: [Vec<crate::ids::TechnologyId>; 4],
 }

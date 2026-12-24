@@ -139,8 +139,8 @@ pub struct Pointer {
 
 /// The mouse's pointer (None with no mouse or no pointer file).
 #[cfg(not(test))]
-pub fn pointer() -> Option<Pointer> {
-    let (position, ptr_idx, ov_idx, shift_mode) = crate::rts::mouse::with(|m| m.pointer_state())?;
+pub(crate) fn pointer(mouse: &super::mouse::GameMouse) -> Option<Pointer> {
+    let (position, ptr_idx, ov_idx, shift_mode) = mouse.with(|m| m.pointer_state())?;
     let file = super::mouse::pointer_file(ptr_idx)?;
     let overlay = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
     Some(Pointer { position, file, overlay })

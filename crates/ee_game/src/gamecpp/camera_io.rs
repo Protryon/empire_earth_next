@@ -190,9 +190,7 @@ pub fn set_offset_turn(
 /// `GetHandleID` of the unit, or the camera's id for none.
 #[cfg(not(test))]
 fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-        super::records::with_unit(unit, |unit| crate::rts::units::unit_handle_id(&unit.rts), sim_world)
-    })
+    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| super::records::with_unit(unit, |unit| unit.rts.unit_id, sim_world))
 }
 
 /// The offset turn that looks at this unit, or the no-unit target.
