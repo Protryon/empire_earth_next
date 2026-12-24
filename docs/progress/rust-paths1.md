@@ -93,6 +93,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 19. The ground that the editor levels for an airport has tests: every piece of the runway takes its own height, and a unit in the hand levels the tile it is asked for.
 
+20. The numbered constants of `ee_game`'s `commands/` and `gamecpp/` are enums or the originals they copied: [typed-operations.md](typed-operations.md), twenty-first round.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

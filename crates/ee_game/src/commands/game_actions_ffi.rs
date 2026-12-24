@@ -225,8 +225,8 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
-        const FOREST: usize = 4;
-        selected_group(world).is_some_and(|group| group_obj::flags(world, group)[FOREST] != 0)
+        selected_group(world)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -285,10 +285,7 @@ impl OrderHost for CommandContext<'_> {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
     }
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool {
-        complex_view(unit, world).is_some_and(|unit| {
-            let fields = unit.complex_fields();
-            fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c)
-        })
+        complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_in_a_spell())
     }
     fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.is_built())
@@ -350,8 +347,8 @@ impl OrderHost for CommandContext<'_> {
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
     }
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        of_class(unit, world, |class| class.fields.mAnimalID)
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
+        of_class(unit, world, |class| class.fields.is_animal())
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.mAirTrafficType != 0)
@@ -686,9 +683,9 @@ impl SessionHost for CommandContext<'_> {
             client.start_threads().ok();
         }
     }
-    fn start_server(&mut self, name: &[u8], publish: bool) {
+    fn start_server(&mut self, name: &[u8]) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: publish, adapter });
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: true, adapter });
         session_objs::server_new(name, network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -701,8 +698,8 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(NetworkName::Player, player);
         global_objects::set_network_name(NetworkName::Host, game);
     }
-    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool) {
-        global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
+    fn remember_player(&mut self, name: &[u8]) {
+        global_objects::set_network_name(NetworkName::Player, name);
     }
     fn reset_options(&mut self, world: &mut World) {
         self.action_owner().lobby_lock.write_lock();
@@ -725,17 +722,6 @@ impl SessionHost for CommandContext<'_> {
             client.send_start_connect_message(request).ok();
         }
         net::global().local_input(request, NESlot::kSlotNone as u8).ok();
-    }
-    fn detected_count(&mut self) -> u32 {
-        // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
-    }
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        let game = net::global().client?.detected_game(index).ok()?;
-        Some(DetectedGame { name: game.name, service: game.host, address: game.address })
-    }
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool {
-        net::global().client.is_some_and(|client| client.connect_text(&game.name, &game.service, &game.address).is_ok())
     }
 
     fn begin_migration(&mut self) {

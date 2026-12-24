@@ -1078,7 +1078,7 @@ fn create_scenario_list(
 ) -> bool {
     let mut spec = new_spec(campaign.field(Field::Directory), file);
     let _ = spec.delete();
-    let mut result = spec.create().and_then(|()| spec.open(2));
+    let mut result = spec.create().and_then(|()| spec.open(ee_base::lle_enums::FileAccess::Write));
     if result.is_ok() {
         let extension = text(O::ScenarioExtension, sim_world);
         for scenario in campaign.scenarios() {

@@ -52,7 +52,7 @@ pub(crate) fn spec_set_directory_startup(s: FileHandle, t: EeScreensShimText) {
 
 /// `spec->Open(kFileAccessRead)`.
 pub(crate) fn spec_open_read(s: FileHandle) -> fs::Result<()> {
-    s.open(1)
+    s.open(ee_base::lle_enums::FileAccess::Read)
 }
 
 /// `spec->Close()`.
@@ -156,7 +156,7 @@ pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
 // ---- the campaign editor's scenario file, in the campaign's archive
 
 pub(crate) fn cem_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
+    file.open(ee_base::lle_enums::FileAccess::Read)
 }
 
 pub(crate) fn cem_file_length(file: FileHandle) -> fs::Result<u32> {

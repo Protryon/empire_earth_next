@@ -25,14 +25,13 @@ use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
 use ee_render::renderer::system::System;
+use ee_sim::unit_ids::EEUnitCategory;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
 const GU_UNIT_PANEL_RIGHT: f32 = 0.17;
 const GU_PANEL_TOP: f32 = 0.716_666_64;
 const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
-/// `kUnitCategorySubmergedNaval`: no ground shadow.
-const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 // ---- EEROUserInterface
 
@@ -176,7 +175,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
     for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
         let Some(list_u) = frame.unit(pair.slot) else { continue };
         let u = &list_u.head;
-        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval as i32 || !(u.shadow_scale > 0.0) {
             continue;
         }
         let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
