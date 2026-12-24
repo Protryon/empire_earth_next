@@ -702,7 +702,7 @@ impl FillHost for GameFill<'_> {
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
                 ru.turret_angles[i] = cx.mTurretAngles[i];
-                ru.turret_models[i] = part.mModel;
+                ru.turret_models[i] = part.model;
             }
         });
     }

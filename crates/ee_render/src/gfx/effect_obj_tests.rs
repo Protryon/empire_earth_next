@@ -443,7 +443,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
@@ -502,7 +502,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
