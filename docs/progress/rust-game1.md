@@ -9,7 +9,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 21 | 40 | 32 | 31 |
+| All of ee_game | 21 | 40 | 32 | 30 |
 | `gamecpp` | 9 | 3 | 7 | 4 |
 | The first seven directories below | 3 | 8 | 10 | 25 |
 
@@ -62,7 +62,8 @@ unit test and no headless game fills a render unit, so all of them passed. It ne
 - A lock that lends its data to a closure belongs in a `Record` (`gamecpp/record.rs`): a thread that comes back to it
   panics with the record's name instead of waiting.
 - Better still, lock once and hand the value down. The frame's lists did so first, and need no lock since
-  (`FillState::lists`): the compiler refuses the second access.
+  (`FillState::lists`): the compiler refuses the second access. Their pictures are
+  the same as with the lock: 45 of 45 (`render_compare.py`: effects, the revealed map, the editor; no pixel differs).
 - A slice that touches drawing needs a windowed game (`posix_game.py --exercise random-game`) before it is sent.
 
 ### A wait that did not wait
@@ -139,16 +140,21 @@ The three locks of a session (`session_objs.rs` `SessionLock`), every caller fol
   the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
   the old or the new number, as now, and the UI thread no longer waits for the order that is running.
 - `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
-  World as soon as `base-globals-lobby` is in. While a game loads they still do not, so there the lock is needed until the
-  removal starts by taking the player's seat: whoever gets the seat does the rest.
+  World. While a game loads they do not, so there the lock is needed until the removal starts by taking the player's seat:
+  whoever gets the seat does the rest.
 
-So all three can go, after `base-globals-lobby`. An order in the open lobby runs unframed and does not take `Fast`; if it did,
+So all three can go. The branch `rust-game1-session-locks` does it, one commit for each; it is not on the trunk yet and still
+has the old field names of `ee_render` and `ee_game`. Its test removes the same player from two threads, 1000 times. The leave
+message goes out once each time; with the seat looked up and emptied in two steps, it went out twice in the ninth round. An order in the open lobby runs unframed and does not take `Fast`; if it did,
 it and a boot would take `Fast` and the lobby's lock in opposite orders today.
 
 Two places are worth knowing:
 
-- The message box is held while a UI sound loads and plays, so the graphics thread can wait for a file. The sound work
-  moves outside it (branch `rust-game1-uisound`).
+- The mailbox was held while a UI sound was read from disk and played, so the graphics thread could wait for a file. It is
+  held now only to look the sample up and to store it. Timed in three live sessions on the Linux machine, which has a fast
+  disk and no sound card: the first click, with the file not in memory, took 1.2 to 1.3 ms, and the mailbox is held for
+  2.5 to 3.8 us of that; later clicks took 9 to 12 us, now 1.1 to 1.9 us with the mailbox. "Took" is the whole step in the
+  new code, which the old code did with the mailbox held; the old code itself was not timed.
 - The server sends a tick under its tick lock and can wait for the World in it. The host's own connection request wants
   both too. The order is tick lock, then World, in the engine (`process_pending_player_inputs2`) and in the game
   (`filter_player_input`). It holds only because the UI delivers its messages after its edit has given the World back:
@@ -197,6 +203,19 @@ Two places are worth knowing:
 3. The actions as values, then the messages as values, then the sessions.
 4. The settings' records; after them the screens' thread locals.
 
+The settings' records, read on 24 December, nothing changed yet. `SETTINGS` cannot be part of a hang: a reader gets a copy, and
+every writer sets fields without asking for another record. So it is a matter of tidiness, in this order:
+
+- Two of its fields are no settings. `b5d6` says that a frame is drawn with the flat view: `render_to` sets it for a picture of
+  the whole map and puts it back, under the World's gate, which its other readers need too. Its readers take it with
+  the game's viewport, so it belongs in `GAME_VIEWPORT`, which has a lock: first look for a reader of the flag inside
+  `update_game_viewport`, since it would wait for itself.
+- `l5bc` is the editor's mode for hidden units; the picker and the drawing read it. It belongs to the editor's state, handed
+  to those two.
+- What is left is written by the start of the program, the settings screen, the lobby and the editor. The graphics and the
+  physics thread read single fields many times a frame; one copy for each frame and tick would do.
+- `TEXTS` finds a text by a number that was an address. It goes when each text has a name in a struct. `OPTIONS` is the same.
+
 ## Does the pointer still follow the mouse? Forms against the old game (23 December)
 
 With the open forms on the UI thread, that thread does more itself. So the time from a motion of the mouse to the picture
@@ -237,7 +256,7 @@ the rule. Bursts 2 / 0.
 
 Three of the four overloaded halves were halves of forms, so the void pairs compare different conditions and cannot say
 which game copes better with an overloaded machine. The counted pairs say only that the two are equal on a machine that is
-not overloaded. A series with the same artificial load beside both is still to come.
+not overloaded. A series with the same artificial load beside both was planned and not run (dropped on 24 December).
 
 **The harness tool for it** is `tools/harness/mouse_stalls.py`: 25 motions in each of the four situations, and more than two
 bursts of late pictures fail the run. Two runs of forms beside other programs (load 20 to 33) passed without a burst; the
