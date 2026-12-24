@@ -14,8 +14,15 @@ local outside = {id=3, player=1, category="soldier", x=43, y=41, type="inf", hp=
 local inside = {id=4, player=1, category="soldier", x=40, y=41, type="inf", hp=40, attack=9}
 local view = {time=15000, town_x=30, town_y=41, claim_range=12}
 local seen, target, stopped, move
+local worker
 ai = {
     me=function() return 2 end,
+    units=function(q)
+        assert(arg[3] == "nearhand" and q.category == "citizen" and q.limit == 1)
+        local x, y, r = table.unpack(q.near)
+        assert(x == outside.x and y == outside.y)
+        return worker and (worker.x-x)^2+(worker.y-y)^2 <= r^2 and {worker.id} or {}
+    end,
     time=function() return view.time end,
     seen=function() return seen end,
     memory=function() return {} end,
@@ -74,6 +81,24 @@ own.target = 4
 check(g, true, nil)
 assert(not stopped)
 own.action, own.target = nil, nil
+if arg[3] == "nearhand" then
+    worker = {id=7, x=46, y=41}
+    check(group(), true, 3)
+    worker.x = 47
+    check(group(), true, nil)
+    outside.range = 400
+    check(group(), true, 3)
+    g = group()
+    g.aims[2] = 3
+    own.action, own.target = "attack", 3
+    target, stopped = nil, nil
+    step(g, view, {}, true)
+    assert(not stopped and g.aims[2] == 3)
+    own.action, own.target = nil, nil
+    outside.attack = 0
+    check(group(), true, nil)
+    outside.range, outside.attack, worker = nil, 10, nil
+end
 
 local raid = dofile(assert(arg[2]))
 local leave = get(raid.step, "group_step")

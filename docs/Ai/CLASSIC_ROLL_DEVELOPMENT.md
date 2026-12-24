@@ -2078,3 +2078,82 @@ leave-one-map-out ranges, raw deaths, production and
 military margins. A change of sign under one hypothetical
 price is grounds for further testing only. Time without a
 worker, travel, training queues and survival still matter.
+
+## Keep a threat to a worker in the guard's target list
+
+The [pursuit limit](CLASSIC_GUARD_AND_RETREAT.md) improved
+the value of the military exchange but lost workers and
+soldiers. Near the boundary it can also prevent a guard
+from fighting someone within shooting distance of a worker.
+For `nearhand` keep the same limit, except when there is
+a land citizen within the visible armed target's weapon
+range rounded down plus three tiles. Keep the ordinary
+selection order for those enemies, whether a fight is
+already under way or just starting. No change to outposts
+or the first two epochs.
+
+First run 1633–1636 at zero and five draws in the
+original setup. If at least one command changes relative
+to the original pursuit limit, finish all four draws on
+1633–1640. Keep all draws, including those with no change.
+Compare against that limit and ordinary Classic. Check
+worker deaths in the ten minutes from the first change
+and through the common sample, losses by food and town
+distance, army left, military trade, metals and balance
+at full and reduced food values. Require a workforce or
+survival gain over the strict limit while retaining a
+military benefit over ordinary play before trying fresh
+maps. Keep raw outcomes and leave-one-map-out results.
+
+## Repeat Hand Axe with mining on fresh maps
+
+On 1641–1648, ordinary play lost to the combination in
+average and median resource lead on the common clock.
+The same was true for mining alone. The median draw
+against mining alone tied. At minute 150 outright
+defeats and victories had both increased. Gross spending
+on soldiers was lower with both upgrades than with just
+mining, while spending on ages was higher. A shorter
+game can mask wider differences at the end.
+
+Take a fresh eight-map comparison on 1657–1664, one
+rotating seat, Low Continental from Prehistoric on
+`7284b8dc55` with the guided build. Keep `home`, `mining`
+and `dual` as tested on 1641–1648. Leave the other side
+on the ordinary policy. Do not include the single-axe
+trial. Use draws 0, 1, 5 and 10 across all three arms
+on each map. Extend all unilateral time caps and retain
+positions at the original cutoff. Check the same
+military and worker measures, delivery lead, income
+by resource, upgrade funding, spending and age timing.
+Compare the first full gathering windows and how often
+low wood persists in towns with at least sixteen cutters.
+
+The main comparison is both upgrades against mining
+alone. Keep the development maps separate. For a further
+mirrored test require a positive average and typical
+map advantage over mining and an actual rise in wood
+receipts. Check whether the result relies on one map,
+whether gold and iron income suffers, and whether
+military collapse or extra defeats recur. The original
+mirrored mining check proceeds independently.
+
+## Retest guards who can still protect a nearby worker
+
+On 1633–1640 the worker exception to the pursuit limit
+left 234 more workers than the strict limit. The military
+exchange improved by 22,695 across 32 draws against ordinary
+play. Check whether both still hold up on fresh maps. Use
+the 1649–1656 controls from the repair repeat. Add just
+`nearhand` with ordinary repair and raid rules. Compare
+it to `home` at all four draws, same Low Continental setup
+and same rotating seat. Use the common clock for these
+two policies. Extend any cap facing a decided game.
+
+Keep the original requirements for military and worker
+survival against ordinary play. Report income and deaths
+in the first ten minutes from intervention and later,
+losses by distance and food, army remaining, military
+exchange, lead, median map and paired draw, sensitivity
+to one map and outcome. Require evidence on fresh maps
+before a larger comparison with seats swapped.

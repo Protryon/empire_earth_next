@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Letting guards cross the boundary to protect a worker](CLASSIC_GUARD_WORKERS.md)
+saved 358 citizens compared with the strict limit.
+Against ordinary play the exception cost 36 citizens,
+gained 5,671 in average lead and left 101 more workers
+and 214 more soldiers across 32 pairs. These are the
+maps that motivated the change.
+
 [Comparing all exposed repair rules](CLASSIC_REPAIR_TIMING.md)
 at the same cutoff shows the well-fed check ahead of
 skipping every uncovered job by 2,297 on average but
