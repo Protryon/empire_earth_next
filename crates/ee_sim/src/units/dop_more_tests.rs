@@ -15,7 +15,7 @@ impl GameWorld for LocalOwner {
 }
 
 fn image(owner: &dyn GameWorld, dop: DoppelgangerId) -> crate::units::obj_fields::DoppelgangerObj {
-    owner.inspect(|w| *w.doppelganger(dop).unwrap())
+    owner.inspect(|w| w.doppelganger(dop).unwrap().clone())
 }
 fn configure(
     owner: &dyn GameWorld,
@@ -101,8 +101,8 @@ fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
         let r = image(&owner, dop).complex;
         let expected = match frames {
             None => (24, None),
-            Some(0) => (24, GraphicObjectHandle::from_raw(40)),
-            _ => (11, GraphicObjectHandle::from_raw(40)),
+            Some(0) => (24, Some(GraphicObjectHandle::fixture(40))),
+            _ => (11, Some(GraphicObjectHandle::fixture(40))),
         };
         assert_eq!((r.frame, r.model.live()), expected);
     }
@@ -283,8 +283,8 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     session.update(|world| {
         assert!(world.doppelganger(dop).is_none());
         world.restorables.unregister(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
-        world.restorables.push(Restorable::Effects(5));
-        assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));
+        world.restorables.push(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(5)));
+        assert!(matches!(repairs.advance(world), Some(Restorable::Effects(m)) if m == crate::ids::EffectManagerHandle::fixture(5)));
         assert!(repairs.advance(world).is_none());
     });
 }

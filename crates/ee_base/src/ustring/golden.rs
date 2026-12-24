@@ -1,4 +1,4 @@
-//! Replays the original UString's trace (`tests/string/us_golden.cpp`, format in its header): every search and
+//! Replays the original UString's trace (`tests/string/us_golden.cpp`, deleted; format in its header): every search and
 //! split again with the Rust functions, each line regenerated (a token's text is its bytes from first to last).
 //! `golden_us.txt` holds the first 3,000 cases; `EE_USTRING_GOLDEN=<file>` replays a longer run.
 

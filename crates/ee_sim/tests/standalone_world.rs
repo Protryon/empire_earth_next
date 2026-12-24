@@ -1,5 +1,6 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
@@ -336,7 +337,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert!(first.inspect(|sim_world| ee_sim::units::rec::with_unit_in(
         &first,
         unit_a,
-        |u| u.as_handle() == unit_a.raw_u64(),
+        |u| u.key() == Some(unit_a),
         sim_world
     )
     .unwrap_or(false)));
@@ -422,7 +423,7 @@ mod goals {
     use super::*;
     use ee_sim::units::goal_calls::*;
     use ee_sim::units::goal_obj::{capture_location_in, clone_goal_in, goal_base_in, goal_delete_in, invoke_in};
-    use ee_sim::units::location::{EeUnitsLocationGoal, ACTION_PREPARE_TO_MOVE, GOAL_LOCATION};
+    use ee_sim::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
     use ee_sim::units::rust_goal::GoalAction;
 
     #[test]
@@ -451,7 +452,7 @@ mod goals {
                 ee_sim::units::rust_goal::GoalArgs::None,
                 sim_world
             )),
-            ACTION_PREPARE_TO_MOVE
+            EEUnitActionID::kActionPrepareToMove as i64
         );
 
         // Clone while another session is borrowed. The copy has its own identity and movement state.

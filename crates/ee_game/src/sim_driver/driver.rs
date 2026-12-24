@@ -32,8 +32,7 @@ pub const FORM_CAMPAIGN_SELECT: u32 = 33;
 pub const FORM_SCENARIO_INTRO: u32 = 19;
 pub const FORM_EDITORS: u32 = 9;
 
-/// The screen events the driver clicks (EE_SCREENS_*, rust/game/screens.h), passed in by the C++ (the codes are
-/// ee_screens' own).
+/// The screen events the driver clicks (EE_SCREENS_*; the codes are ee_screens' own).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeSimDriverEvents {
     /// the post-game summary's form id
@@ -545,7 +544,7 @@ impl Driver {
     /// The end of a game in the tick hook (the physics thread): the capture's end sweeps first, once.
     fn finish_game(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         outcome: &str,
@@ -566,7 +565,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arena, arg, token, shared, sim_world);
+        self.game.end_sweep(owner, arg, token, shared, sim_world);
         self.finish(outcome);
     }
 
@@ -1496,9 +1495,10 @@ impl Driver {
         };
         let start_ms = if loaded {
             if !options.load_save.is_empty() {
-                if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
-                    scope.view_in(world).and_then(|v| v.current_player_handle())
-                }) {
+                let local = session_cell.inspect(std::panic::Location::caller(), |world| {
+                    scope.view_in(world).and_then(|v| v.current_player_key())
+                });
+                if local.is_some() {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }

@@ -7,6 +7,7 @@
 use super::cu_transition::{Pause, UnitTransition};
 use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
 use crate::ids::{TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -195,7 +196,7 @@ pub struct Game<'a> {
 }
 
 impl UnitTransition for BlockerChange {
-    type Output = Option<i32>;
+    type Output = Option<EEUnitActionID>;
     type Call = BlockerCall;
     fn advance(
         &mut self,
@@ -448,7 +449,7 @@ impl PmHost for Game<'_> {
     fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<super::pm::RouteLeg> {
         read_unit(self.owner, self.row(obj), super::pm::RouteLeg::read, sim_world).flatten()
     }
-    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32 {
+    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EEUnitActionID {
         with_unit(self.owner, self.row(obj), |u| u.command_type(), sim_world)
     }
     fn fall_tile(
@@ -510,7 +511,7 @@ impl PmHost for Game<'_> {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
                 Some(obj),
-                i64::from(action),
+                action,
                 sim_world,
             );
             let class = class_of(self.owner, obj, sim_world);
@@ -555,7 +556,7 @@ impl PmHost for Game<'_> {
         with_unit(
             self.owner,
             self.row(obj),
-            |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().animation == 0xd,
+            |u| u.command_type() == EEUnitActionID::kActionIdle && u.complex_fields().animation == 0xd,
             sim_world,
         )
     }

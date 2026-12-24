@@ -1,7 +1,6 @@
-//! A unit's records by its handle (units round 15, the data records pass): the hosts' field-only C++ cases
-//! (`return theUnit->mHitPoints;` and the like) are answered here, before the C++ host is asked, from the records the
-//! C++ classes derive from (world unit_fields.rs, unit_class_fields.rs, stats_fields.rs). A handle is the unit's
-//! `RTSUnit*` (the first base of every unit object); each answer keeps the C++ statement's conversion.
+//! A unit's records by its handle (units round 15, the data records pass): the hosts' field-only cases (`return
+//! theUnit->mHitPoints;` and the like) are answered here from the records (world unit_fields.rs, unit_class_fields.rs,
+//! stats_fields.rs). Each answer keeps the C++ statement's conversion.
 
 // the game hosts use it; the unit tests' hosts answer from their own tables
 #![cfg_attr(test, allow(dead_code))]

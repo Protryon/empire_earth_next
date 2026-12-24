@@ -37,7 +37,6 @@ pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(
 }
 
 /// "No tile" (`mTownCenterTile`'s none, a unit off the map).
-/// cbindgen:ignore
 pub(crate) const CP_NO_TILE: i32 = -10000;
 
 /// Unit and class data needed by pure placement scans.

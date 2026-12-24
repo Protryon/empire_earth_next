@@ -143,7 +143,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
     type Output = Option<GraphicObjectHandle>;
     fn apply(self, world: &mut World, id: DoppelgangerId) -> Self::Output {
         let Self { unit, model, appearance } = self;
-        let mut view = world.doppelganger(id)?.complex;
+        let mut view = world.doppelganger(id)?.complex.clone();
         view.model = ImageLink::to(model);
         match appearance {
             Appearance::Complex(source) => {
@@ -155,6 +155,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
                 }
                 view.transformation = u.map(|u| u.physical_model.location).unwrap_or_default();
                 view.scale = u.map_or(0., |u| u.physical_model.scale);
+                view.parts = u.map(crate::units::obj_fields::PartAngles::of).unwrap_or_default();
                 view.is_foundation = u.is_some_and(|u| {
                     u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
                 });
@@ -310,7 +311,7 @@ impl RecordUpdate<DoppelgangerId> for super::dm_dop::Links {
         if let Some(tile) = tile {
             d.base.tile = tile;
         }
-        d.base.is_complex.then_some(d.complex)
+        d.base.is_complex.then(|| d.complex.clone())
     }
 }
 
@@ -395,10 +396,10 @@ mod tests {
         let (index, tile) = map.take_next_tile(0.).unwrap();
         w.install_map(map);
         let id = NewImage::Saved(true).apply(&mut w, None).id;
-        w.restorables.push(Restorable::Effects(3));
+        w.restorables.push(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(3)));
         queue_loaded_image(&mut w, id, tile.unwrap());
         assert_eq!(w.doppelganger(id).unwrap().base.tile, Some(index));
-        assert_eq!(w.restorables.at(0), Some(Restorable::Effects(3)));
+        assert_eq!(w.restorables.at(0), Some(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(3))));
         assert_eq!(w.restorables.at(1), Some(Restorable::Doppelganger(id)));
         assert_eq!(w.restorables.at(2), None);
         assert_eq!(World::new().restorables.at(0), None);
@@ -560,11 +561,11 @@ mod tests {
         let image = world.register_doppelganger(Default::default());
         let mut tail = EeUnitsComplexDopFields { frame: 9, tile_x: 42, ..Default::default() };
         tail.transformation.m[0][3] = 4.5;
-        ImageEdit::Model(tail).apply(&mut world, image);
+        ImageEdit::Model(tail.clone()).apply(&mut world, image);
         assert_eq!(world.doppelganger(image).unwrap().complex, tail);
         world.remove_doppelganger(image).unwrap();
         let replacement = world.register_doppelganger(Default::default());
-        let original = world.doppelganger(replacement).unwrap().complex;
+        let original = world.doppelganger(replacement).unwrap().complex.clone();
         ImageEdit::Model(tail).apply(&mut world, image);
         assert_eq!(world.doppelganger(replacement).unwrap().complex, original);
     }
@@ -580,6 +581,8 @@ mod tests {
         u.physical_model.frame = 11;
         u.physical_model.scale = 1.25;
         u.complex.animation = 48;
+        u.complex.turret_angles = vec![0.75];
+        u.complex.orbitals = vec![crate::world::unit_fields::EeUnitsOrbital { model: None, speed: 2.0, angle: -1.5 }];
         let (_, source) = w.units_mut().insert(u, false);
         let id = w.register_doppelganger(Default::default());
         let cid = crate::ids::ClassId::new(3);
@@ -588,15 +591,22 @@ mod tests {
         w.unit_classes_mut().insert(cid, cls);
         rec::unit_mut_in(&mut w, source).unwrap().unit.unit_class = Some(cid);
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
-        let model = GraphicObjectHandle::from_raw(37);
+        let model = Some(GraphicObjectHandle::fixture(37));
         assert_eq!(
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
             model
         );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.is_foundation);
-        assert_eq!(d.model.live(), GraphicObjectHandle::from_raw(37));
+        assert_eq!(d.model.live(), Some(GraphicObjectHandle::fixture(37)));
         assert_eq!((d.packed_hit_points, d.frame, d.animation, d.scale), (i32::MIN | 55, 11, 48, 1.25));
+        assert_eq!(
+            (&d.parts.orbitals[..], &d.parts.wheels[..], &d.parts.turrets[..]),
+            (&[-1.5][..], &[][..], &[0.75][..])
+        );
+        // the unit turns on, its image does not
+        rec::unit_mut_in(&mut w, source).unwrap().complex.turret_angles[0] = 3.0;
+        assert_eq!(w.doppelganger(id).unwrap().complex.parts.turrets, [0.75]);
         rec::unit_mut_in(&mut w, source).unwrap().unit.unit_class = None;
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
@@ -605,6 +615,7 @@ mod tests {
         assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), model);
         let d = &w.doppelganger(id).unwrap().complex;
         assert_eq!((d.tile_x, d.tile_y, d.scale, d.packed_hit_points), (-10000, 8, 0.0, i32::MIN | 9));
+        assert!(d.parts.lists().into_iter().all(Vec::is_empty));
         let m = &d.transformation.m;
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1.0, 2.0, 3.0]);
         w.remove_doppelganger(id).unwrap();

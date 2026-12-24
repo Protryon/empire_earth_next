@@ -306,7 +306,7 @@ pub(super) struct StatsWorld {
     pub players: Vec<StatsPlayer>,
     /// `current_player`
     pub current: i32,
-    /// `mStatistics.mIsScenario` (already set by the C++)
+    /// `mStatistics.mIsScenario` (already set by the caller)
     pub is_scenario: bool,
     /// `mStatistics.end_time` (the game ms)
     pub end_time: i32,

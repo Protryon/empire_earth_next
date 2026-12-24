@@ -3,6 +3,7 @@
 
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
@@ -34,7 +35,7 @@ impl Effect2DHost for Host {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.random.clone()
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
@@ -47,7 +48,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -78,8 +79,8 @@ impl Effect2DHost for Host {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.unit
     }
-    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
-        self.calls.push(format!("area {area_type} {} {} {player}", at.x, at.y));
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
+        self.calls.push(format!("area {area_type} {} {} {}", at.x, at.y, player.raw()));
         self.covered.iter().any(|&(a, b)| (a - at.x).abs() < 1e-4 && (b - at.y).abs() < 1e-4)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {

@@ -54,13 +54,14 @@ impl PlacementHost for UnitSweepHost<'_> {
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
 /// activates it, and the active list holds ids), the queued placements flushed, built when it has a tile node, put
-/// on the ground -> its id (0: none).
+/// on the ground -> its id (0: none). `finished`: else it stays the foundation it is placed as.
 fn create(
     h: &mut impl PlacementHost,
     owner: &dyn GameWorld,
     class: UnitClassHandle,
     player: PlayerHandle,
     (x, y): (i64, i64),
+    finished: bool,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let player_id = {
@@ -76,13 +77,45 @@ fn create(
         let world = &*sim_world;
         UnitView::from_world_handle(world, unit).filter(UnitView::has_tile_node).map(|u| u.complex_key_in(world))
     };
-    if let Some(producer) = placed {
+    if let Some(producer) = placed.filter(|_| finished) {
         h.finish(producer, sim_world);
     }
     owner.update_in(sim_world, |world| {
         h.place_on_ground(world, unit);
         world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.unit_id))
     })
+}
+
+/// A finished unit of `class` for `player` on a tile, as the sweep makes its producers -> its id (0: none).
+pub(crate) fn create_finished(
+    owner: &dyn GameWorld,
+    class: UnitClassHandle,
+    player: PlayerHandle,
+    tile: (i64, i64),
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    create(&mut UnitSweepHost(owner), owner, class, player, tile, true, sim_world)
+}
+
+/// A building of `class` for `player` on a tile, `percent` of it built (0: its foundation) -> its id (0: none).
+pub(crate) fn create_partly_built(
+    owner: &dyn GameWorld,
+    class: UnitClassHandle,
+    player: PlayerHandle,
+    tile: (i64, i64),
+    percent: i32,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    let id = create(&mut UnitSweepHost(owner), owner, class, player, tile, false, sim_world);
+    let key = u32::try_from(id).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
+    let Some(key) = key.filter(|_| percent > 0) else { return id };
+    let stats = sim_world.units().get(key).and_then(|unit| unit.unit.stats);
+    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points);
+    if let Some(unit) = sim_world.units_mut().get_mut(key) {
+        unit.unit.hit_points = whole * percent / 100;
+        unit.complex.is_foundation = false;
+    }
+    id
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.
@@ -145,7 +178,7 @@ fn make_producers(
         let plan = pending.next(sim_world, view, producers);
         let Some((i, ty, class, origin)) = plan else { break };
         let Some((x, y)) = find_spot(owner, world.of(sim_world), player, ty, origin, sim_world) else { continue };
-        let id = create(h, owner, class, player, (x, y), sim_world);
+        let id = create(h, owner, class, player, (x, y), true, sim_world);
         if id != 0 {
             producers[i] = id as u32;
         }
@@ -295,7 +328,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };
     let class = UnitClassHandle::from_raw(1).unwrap();
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 7);
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), true, sim_world)), 7);
     host.placed = true;
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 8);
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), true, sim_world)), 8);
 }

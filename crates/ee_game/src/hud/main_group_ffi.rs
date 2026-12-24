@@ -159,10 +159,16 @@ impl GroupHost for Panel {
             BuildQueue::Citizen => Ffi.mg_queue_size(unit.0, world) as u32,
         }
     }
-    fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, world: &World) -> i32 {
+    fn queued_technology(
+        &mut self,
+        unit: PanelUnit,
+        queue: BuildQueue,
+        index: u32,
+        world: &World,
+    ) -> Option<ee_sim::ids::TechnologyId> {
         match queue {
             BuildQueue::Production => unit.production_technology(index as usize, world),
-            BuildQueue::Citizen => Ffi.mg_queue_key(unit.0, index, world) as i32,
+            BuildQueue::Citizen => Ffi.mg_queue_key(unit.0, index, world),
         }
     }
     fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World) {
@@ -251,11 +257,11 @@ impl GroupHost for Panel {
         let Some(record) = world.units().get_by_handle(unit.0) else { return };
         for control in main_group::RESEARCH_BUTTONS {
             let Some(technology) = hud_model::research_technology(control) else { continue };
-            let making = ee_sim::units::uu_reads::is_same_research(record.complex.current_research, technology);
+            let making = ee_sim::units::uu_reads::is_same_research(record.complex.current_research, technology.raw());
             let queued = hud_model::queued(control);
             let args = [
                 world.script_unit(unit.0),
-                ScriptValue::Whole(technology.into()),
+                ScriptValue::Whole(technology.raw().into()),
                 ScriptValue::Whole(queued.into()),
                 ScriptValue::YesNo(making),
             ];
@@ -264,7 +270,7 @@ impl GroupHost for Panel {
             hud_model::number_command(control, number);
         }
     }
-    fn research_technology(&mut self, control: u32) -> Option<i32> {
+    fn research_technology(&mut self, control: u32) -> Option<ee_sim::ids::TechnologyId> {
         hud_model::research_technology(control)
     }
 }

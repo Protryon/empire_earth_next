@@ -1,12 +1,13 @@
-//! More of `EEComplexUnit`'s bodies over its C++ members (the units' lane, round 6; were EEComplexUnit.cpp):
-//! `TakeOffMap`, `UpdateWaterState`, `LoadMedia`, `SetDisabled`, `UpdateCamouflage`, `SetGatheredResource`,
-//! `PlayEffect`, `ReleaseFireEffect`, `Halt`, `FleeAfterCalamity`, `LinkPart`, `ClearGoalQueue`.
+//! More of `EEComplexUnit`'s bodies over its members (the units' lane, round 6; were EEComplexUnit.cpp): `TakeOffMap`,
+//! `UpdateWaterState`, `LoadMedia`, `SetDisabled`, `UpdateCamouflage`, `SetGatheredResource`, `PlayEffect`,
+//! `ReleaseFireEffect`, `Halt`, `FleeAfterCalamity`, `LinkPart`, `ClearGoalQueue`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
@@ -14,11 +15,6 @@ use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
 
-const ACTION_IDLE: i64 = 5000;
-const ACTION_CIRCLE: i64 = 1008;
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-pub(super) const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
 const TERRAIN_SPACE: i32 = 12;
@@ -370,7 +366,7 @@ impl UnitTransition for CleanupOperation {
                 super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true, sim_world)
             }
             CleanupCall::Idle => {
-                h.start_action(unit, ACTION_IDLE, sim_world);
+                h.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
                 h.action_changed(unit, sim_world);
             }
             CleanupCall::Commit => {}
@@ -513,7 +509,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim
         part = h.read_peer(unit, part, LinkedUnit::NextPart, sim_world);
     }
     if h.read_record(unit, Query::IdleOffMap, sim_world) != 0 {
-        h.start_action(unit, ACTION_IDLE, sim_world);
+        h.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
         h.action_changed(unit, sim_world);
     }
     h.write_record(unit, Change::Stop, sim_world);
@@ -664,7 +660,7 @@ pub(crate) fn finish_disabled<H: CuHost + ?Sized>(
 /// after a copy cannot cross the idle boundary.
 #[derive(Clone, Copy)]
 pub(super) enum CamouflageCommand {
-    Requested(u32),
+    Requested(EEUnitActionID),
     Script(Option<crate::ids::ActionHandle>),
     Current,
 }
@@ -677,13 +673,17 @@ pub(super) enum CamouflageClock {
 }
 
 impl CamouflageCommand {
-    fn transition(self, current: u32, kind: impl FnOnce(Option<crate::ids::ActionHandle>) -> u32) -> CamouflageClock {
+    fn transition(
+        self,
+        current: EEUnitActionID,
+        kind: impl FnOnce(Option<crate::ids::ActionHandle>) -> EEUnitActionID,
+    ) -> CamouflageClock {
         let next = match self {
             Self::Requested(id) => id,
             Self::Script(handle) => kind(handle),
             Self::Current => current,
         };
-        match (current == ACTION_IDLE as u32, next == ACTION_IDLE as u32) {
+        match (current == EEUnitActionID::kActionIdle, next == EEUnitActionID::kActionIdle) {
             (false, true) => CamouflageClock::EnterIdle,
             (true, false) => CamouflageClock::LeaveIdle,
             _ => CamouflageClock::Keep,
@@ -694,9 +694,11 @@ impl CamouflageCommand {
 impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     type Value = (CamouflageClock, u32);
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        let current = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-        let transition = self
-            .transition(current, |action| crate::units::script::action_kind_in(&world.scripts, action).unwrap_or(0));
+        let current = crate::world::UnitView::from_world_handle(world, unit)
+            .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
+        let transition = self.transition(current, |action| {
+            crate::units::script::action_kind_in(&world.scripts, action).unwrap_or_default()
+        });
         use ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming;
         let timing = || world.data.entry(kWorldCamouflageTiming as u32);
         let duration = match transition {
@@ -714,8 +716,10 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
         assert!(peer.is_none());
-        let transition = self.transition(read(Trace::CommandType, 0, 0) as u32, |action| {
-            read(Trace::ScriptAction, crate::ids::ActionHandle::opt_u64(action), 0) as u32
+        let action = |number: i64| EEUnitActionID::from_id(number as u32).expect("a recorded action");
+        let current = action(read(Trace::CommandType, 0, 0));
+        let transition = self.transition(current, |handle| {
+            action(read(Trace::ScriptAction, crate::ids::ActionHandle::opt_u64(handle), 0))
         });
         let duration = match transition {
             CamouflageClock::Keep => 0,
@@ -846,7 +850,7 @@ impl super::step::UnitStep<'_> {
         let valid = self.world.units().get(resource_id)?.rts.is_valid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
-            if worker.command_key().is_some() && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
+            if worker.command_key().is_some() && worker.command_type() != EEUnitActionID::kActionWaitForOpenPosition {
                 return Some(resource);
             }
         }
@@ -1112,7 +1116,7 @@ fn wake_worker<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     if waiting.is_some() {
-        h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE, sim_world);
+        h.unit_start_action(waiting, EEUnitActionID::kActionMoveToResource, sim_world);
         h.unit_action_changed(unit, waiting, sim_world);
     }
 }
@@ -1248,9 +1252,9 @@ pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle
         h.atc_clear_airport_queue(unit, 0, sim_world);
     }
     let action = if h.read_record(unit, Query::Class(ClassField::Circles), sim_world) != 0 {
-        ACTION_CIRCLE
+        EEUnitActionID::kActionCircle
     } else {
-        ACTION_IDLE
+        EEUnitActionID::kActionIdle
     };
     h.start_action(unit, action, sim_world);
     h.action_changed(unit, sim_world);
@@ -1265,7 +1269,7 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     if h.read_record(unit, Query::HasComputer, sim_world) != 0 {
-        h.start_action(unit, ACTION_IDLE, sim_world);
+        h.start_action(unit, EEUnitActionID::kActionIdle, sim_world);
     } else {
         if stay as u8 != 0 {
             return;
@@ -1275,7 +1279,7 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(
             return;
         }
         h.flee_goal(unit, &mut point, sim_world);
-        h.start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+        h.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     }
     h.action_changed(unit, sim_world);
 }

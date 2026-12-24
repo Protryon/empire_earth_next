@@ -9,7 +9,8 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::ids::{PathRequestId, UnitHandle};
+use ee_sim::ids::PathRequestId;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::{
     ai::manifest,
     app::storm::StormSchedule,
@@ -67,14 +68,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     use world_save::Pending;
     let map = setup.map().unwrap();
     let table = map.unit_regions_ref().unwrap();
-    let handle = |&id: &u32| {
-        UnitHandle::from_u64(if id == u32::MAX {
-            0
-        } else {
-            setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
-        })
-        .unwrap()
-    };
+    let handle = |&id: &u32| setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().key().unwrap();
     let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
         panic!("unexpected native placement sections");
     };
@@ -214,8 +208,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(record.scale.is_finite());
                     assert_eq!(record.fields.formation_slot, 1);
                     if record.action != 0 && record.action != u32::MAX {
+                        let action = EEUnitActionID::from_id(record.action);
                         assert!(
-                            script::class_action(source, class, record.action as i32).is_some(),
+                            action.is_some_and(|action| script::class_action(source, class, action).is_some()),
                             "unresolved action {} on {}",
                             record.action,
                             class.name_str()
@@ -350,11 +345,11 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert_eq!(unit.physical_model.frame, cx.frame);
                     let class = source.class(base.class).unwrap();
                     let expected = match cx.action {
-                        0 if script::class_action(source, class, 0).is_some() => {
-                            Some(script::action_id(b"Idle") as u32)
+                        0 if script::class_action(source, class, EEUnitActionID::kActionInvalid).is_some() => {
+                            Some(EEUnitActionID::kActionIdle)
                         }
                         0 | u32::MAX => None,
-                        action => Some(action),
+                        action => Some(EEUnitActionID::from_id(action).unwrap()),
                     };
                     assert_eq!(setup.action(base.id), expected);
                     assert_eq!(unit.complex.camouflage_timer, cx.fields.camouflage_timer);
@@ -364,7 +359,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                         let queue = unit.owned_goal_queue(index).unwrap();
                         assert_eq!(queue.timer, saved.timer);
                         assert_eq!(queue.goals.len(), saved.goals.len());
-                        assert_eq!(queue.unit, UnitHandle::from_u64(unit.as_handle()));
+                        assert_eq!(queue.unit, unit.key());
                     }
                 }
             }

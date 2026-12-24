@@ -174,9 +174,9 @@ mod tests {
             let part = world.units_mut().get_mut(key).unwrap();
             part.rts.unit_id = id;
             part.unit.complex_unit = Some(complex);
-            let handle = part.as_handle();
+            let handle = part.key().unwrap();
             let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-            bucket.first = crate::ids::UnitHandle::from_u64(handle);
+            bucket.first = Some(handle);
             bucket.count = 1;
         }
         let slot = &mut world.units_mut().get_mut(carrier).unwrap().complex;

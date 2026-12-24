@@ -9,7 +9,6 @@ use super::fx_world::EffectSite;
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
     unit_a: Option<ee_sim::ids::UnitHandle>,
@@ -203,8 +202,7 @@ pub(crate) fn show_dialog(
 }
 
 fn dialog_paused() -> bool {
-    !crate::gamecpp::net::present()
-        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
+    !crate::gamecpp::net::present() || crate::gamecpp::net::global().is_paused()
 }
 
 fn present_dialog(
@@ -281,7 +279,7 @@ pub(crate) fn update_manager(
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
     let header = sim_world.published().expect("active scenario");
-    let prefix = sound_prefix(header.of(sim_world), shared);
+    let prefix = sound_prefix(&sim_world.game_options);
     let mut round = entry::begin_round(
         manager,
         difficulty,
@@ -319,7 +317,7 @@ pub(crate) fn apply_pending(
     sim_world: &mut ee_sim::World,
 ) {
     let header = sim_world.published().expect("live scenario world");
-    let prefix = sound_prefix(header.of(sim_world), shared);
+    let prefix = sound_prefix(&sim_world.game_options);
     let mut startup = ee_sim::scenario::entry::Startup::new(header, owner, shared)
         .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
@@ -331,17 +329,20 @@ pub(crate) fn apply_pending(
     }
 }
 
-/// Select the campaign prefix from the same publication as this round.
-fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game_hooks::SharedWorld) -> Vec<u8> {
-    let opts = super::records::world_options_ptr(super::records::world_handle(shared));
-    if view.game_options().get().campaign_checksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
+/// A campaign's sounds have a prefix.
+fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
+    if options.is_campaign() {
         gobj::gU52A280.to_vec()
     } else {
         Vec::new()
     }
 }
 
-pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, sim_world: &mut ee_sim::World) {
+pub(crate) fn present_graphic(
+    owner: &crate::sim_world::WorldCell,
+    action: ee_sim::world::outputs::ScenarioGraphic,
+    sim_world: &mut ee_sim::World,
+) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
@@ -349,5 +350,5 @@ pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, s
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from: Some(from), to: Some(to) }),
         Unit(id, unit) => (id, EffectSite::Unit { unit: Some(unit), keeps_unit: false, goal_index: 0 }),
     };
-    super::fx_world::create(Some(graphic), site, sim_world);
+    super::fx_world::create(owner, Some(graphic), site, sim_world);
 }

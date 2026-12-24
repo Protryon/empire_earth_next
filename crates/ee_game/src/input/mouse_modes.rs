@@ -20,8 +20,10 @@ use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
 use ee_base::string_ids;
+use ee_sim::ids::PlayerId;
 use ee_sim::World;
-use std::sync::{Arc, Mutex};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A mouse button this frame. A complete tap between two frames sets both edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -288,22 +290,20 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[state, start, end, technology, player, editor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
     /// None until one is started.
-    pub technology: Option<i32>,
-    pub player: i32,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[unit_class, tile_x, tile_y, technology, mWallType, mDirection, player, editor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
     /// None until the gate to build is chosen.
@@ -311,25 +311,25 @@ pub struct EeScreensBuildGateFields {
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
-    pub technology: Option<i32>,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
     pub wall_type: i32,
     pub direction: i32,
-    pub player: i32,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
 /// A tool may remain in use while a nested UI callback closes its tab.
-/// Read a snapshot before calling a host. Only local edits take the lock.
+/// Read a snapshot before calling a host. Only the UI thread has one.
 #[derive(Clone, Debug)]
-pub struct Placement<T>(Arc<Mutex<T>>);
+pub struct Placement<T: Copy>(Rc<Cell<T>>);
 
 impl<T: Copy> Placement<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self(Arc::new(Mutex::new(value)))
+        Self(Rc::new(Cell::new(value)))
     }
 
     pub(crate) fn snapshot(&self) -> T {
-        *self.0.lock().unwrap()
+        self.0.get()
     }
 
     pub(crate) fn get<R>(&self, read: impl FnOnce(&T) -> R) -> R {
@@ -337,12 +337,14 @@ impl<T: Copy> Placement<T> {
     }
 
     pub(crate) fn set(&self, edit: impl FnOnce(&mut T)) {
-        edit(&mut self.0.lock().unwrap());
+        let mut value = self.0.get();
+        edit(&mut value);
+        self.0.set(value);
     }
 
     /// Whether both are the same tool.
     pub(crate) fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -367,7 +369,7 @@ impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
         let none = EeScreensPoint { x: -99.0, y: -99.0 };
-        Self { state: 0, start: none, end: none, technology: None, player: 0, editor }
+        Self { state: 0, start: none, end: none, technology: None, player: None, editor }
     }
 }
 
@@ -381,7 +383,7 @@ impl EeScreensBuildGateFields {
             technology: None,
             wall_type: 0,
             direction: 2,
-            player: 0,
+            player: None,
             editor,
         }
     }

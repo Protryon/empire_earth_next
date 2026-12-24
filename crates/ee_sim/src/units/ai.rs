@@ -21,7 +21,7 @@ pub(super) const IDLE_TRIGGER_DELAY: u32 = 350;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct EeUnitsAIState {
     /// `mCommand ? mCommand->mType : 0`
-    command: i64,
+    command: EEUnitActionID,
     /// `next_trigger_time`
     next_trigger_time: i64,
     /// `mGoalState ? mGoalState->mKind : -1`
@@ -48,7 +48,7 @@ impl AIUnit {
             command: unit.command_key(),
             goal: unit.goal_id(),
             state: EeUnitsAIState {
-                command: i64::from(unit.command_type()),
+                command: unit.command_type(),
                 next_trigger_time: i64::from(cx.next_trigger_time),
                 goal_kind: unit.goal_in(world).map_or(-1, |(kind, _)| i32::from(kind)),
             },
@@ -72,7 +72,7 @@ impl UnitStep<'_> {
     }
 
     /// The idle action of a citizen whose gather goal is no longer active.
-    fn gather_action(&self, unit: &AIUnit) -> Option<u32> {
+    fn gather_action(&self, unit: &AIUnit) -> Option<EEUnitActionID> {
         let gather = unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER);
         if gather {
             inactive_action(self.world, unit.goal)
@@ -84,7 +84,7 @@ impl UnitStep<'_> {
 
 impl EeUnitsAIState {
     fn waiting(self, time: i64) -> bool {
-        self.command as u32 == EEUnitActionID::kActionIdle as u32 && (self.next_trigger_time as u32) < (time as u32)
+        self.command == EEUnitActionID::kActionIdle && (self.next_trigger_time as u32) < (time as u32)
     }
 }
 
@@ -109,10 +109,19 @@ impl UnitStep<'_> {
                 let [final_command, final_next] = self
                     .key
                     .and_then(|key| crate::world::UnitView::from_world_id(self.world, key))
-                    .map(|unit| [unit.command_type(), unit.complex_fields().next_trigger_time])
+                    .map(|unit| [unit.command_type() as u32, unit.complex_fields().next_trigger_time])
                     .unwrap_or_default();
-                let words =
-                    [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
+                let words = [
+                    command,
+                    next,
+                    time,
+                    out.path,
+                    out.action as u32,
+                    out.first,
+                    out.second,
+                    final_command,
+                    final_next,
+                ];
                 self.world.unit_notes().state(STATE_AI_STEP, id, &words);
             }
         }
@@ -121,12 +130,12 @@ impl UnitStep<'_> {
 
 /// A missing goal state skips this path. A stale key retains the original
 /// zero action, while a live inactive gather goal supplies its idle action.
-fn inactive_action(world: &crate::World, goal: Option<crate::ids::GoalId>) -> Option<u32> {
+fn inactive_action(world: &crate::World, goal: Option<crate::ids::GoalId>) -> Option<EEUnitActionID> {
     let id = goal?;
-    let mut action = 0;
-    let active = crate::units::goal_obj::goal_base_in(world, id)
-        .is_some_and(|g| crate::units::goal_calls::is_active(&g, &mut action));
-    (!active).then_some(action)
+    match crate::units::goal_obj::goal_base_in(world, id) {
+        Some(goal) => crate::units::goal_calls::idle_action(&goal),
+        None => Some(EEUnitActionID::kActionInvalid),
+    }
 }
 
 /// `kUnitStateAIStep`, `kUnitStateCondition` (ee/EEUnitStore.h: the USST kinds)
@@ -138,7 +147,7 @@ const STATE_CONDITION: u32 = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct EeUnitsAIStepOut {
     path: u32,
-    action: u32,
+    action: EEUnitActionID,
     first: u32,
     second: u32,
 }
@@ -192,7 +201,7 @@ impl Evaluation {
 impl Trigger {
     fn pick(&self, passed: bool, finished: bool) -> Evaluation {
         let (id, action) = if passed { (self.true_id, self.true_action) } else { (self.false_id, self.false_action) };
-        if id == 0 {
+        if id == EEUnitActionID::kActionInvalid {
             Evaluation::NoAction
         } else if finished {
             Evaluation::GoalFinished
@@ -265,7 +274,7 @@ impl ScriptCursor {
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
     Check(Asked),
-    Start(u32),
+    Start(EEUnitActionID),
     /// Boxed: it is large and rare, and the sweep moves every effect.
     Changed(Box<ActionChange>),
     DropGoals,
@@ -302,7 +311,12 @@ impl AiStep {
             id: 0,
             before: [0; 3],
             capture: false,
-            out: EeUnitsAIStepOut { path: 0, action: 0, first: u32::MAX, second: u32::MAX },
+            out: EeUnitsAIStepOut {
+                path: 0,
+                action: EEUnitActionID::kActionInvalid,
+                first: u32::MAX,
+                second: u32::MAX,
+            },
         }
     }
 
@@ -384,7 +398,7 @@ impl AiStep {
                     let unit = step.read_ai();
                     if unit.state.goal_kind < 0 {
                         self.phase = Phase::AfterStart { check_idle: true };
-                        return Some(Effect::Start(EEUnitActionID::kActionIdle as u32));
+                        return Some(Effect::Start(EEUnitActionID::kActionIdle));
                     }
                     self.phase =
                         Phase::Evaluate { script: ScriptCursor::new(step.world, unit.command), after_drop: true };
@@ -400,12 +414,12 @@ impl AiStep {
                     #[cfg(not(test))]
                     if let Some(kind) = crate::units::script::action_kind_in(&step.world.scripts, action) {
                         let handle = step.handle;
-                        crate::units::cu_body::announce_action(step.world, handle, kind as i32);
+                        crate::units::cu_body::announce_action(step.world, handle, kind);
                     }
                     return Some(Effect::Changed(Box::new(step.change_command(action))));
                 }
                 Phase::CheckIdle => {
-                    if step.read_ai().state.command as u32 == EEUnitActionID::kActionIdle as u32 {
+                    if step.read_ai().state.command == EEUnitActionID::kActionIdle {
                         UnitEdit::NextTriggerTime(self.before[2].wrapping_add(IDLE_TRIGGER_DELAY))
                             .apply_in(step.world, step.unit());
                     }
@@ -437,7 +451,7 @@ impl Effect {
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
+                crate::units::uai_fwd_view::start_action(owner, unit, action, sim_world);
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
@@ -479,11 +493,21 @@ mod tests {
         let first = read(&world);
         assert_eq!(first.id, 55);
         assert!(first.is_citizen);
-        assert_eq!(first.state, EeUnitsAIState { command: 0, next_trigger_time: i64::from(u32::MAX), goal_kind: 6 });
+        assert_eq!(
+            first.state,
+            EeUnitsAIState {
+                command: EEUnitActionID::kActionInvalid,
+                next_trigger_time: i64::from(u32::MAX),
+                goal_kind: 6
+            }
+        );
         let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         cx.goal_state = None;
         cx.next_trigger_time = 9;
-        assert_eq!(read(&world).state, EeUnitsAIState { command: 0, next_trigger_time: 9, goal_kind: -1 });
+        assert_eq!(
+            read(&world).state,
+            EeUnitsAIState { command: EEUnitActionID::kActionInvalid, next_trigger_time: 9, goal_kind: -1 }
+        );
     }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
@@ -497,7 +521,7 @@ mod tests {
         world.goals_mut().get_mut(goal).unwrap().is_active = false;
         assert_eq!(
             inactive_action(&world, world.units().get(id).unwrap().complex.goal_state),
-            Some(EEUnitActionID::kActionIdle as u32)
+            Some(EEUnitActionID::kActionIdle)
         );
         let action = |world: &mut crate::World| {
             let step = UnitStep::new(world, object, false);
@@ -505,9 +529,12 @@ mod tests {
         };
         assert_eq!(action(&mut world), None);
         world.units_mut().get_mut(id).unwrap().complex.is_citizen = true;
-        assert_eq!(action(&mut world), Some(EEUnitActionID::kActionIdle as u32));
+        assert_eq!(action(&mut world), Some(EEUnitActionID::kActionIdle));
         crate::units::goal_obj::dealloc_in(&mut world, goal);
-        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), Some(0));
+        assert_eq!(
+            inactive_action(&world, world.units().get(id).unwrap().complex.goal_state),
+            Some(EEUnitActionID::kActionInvalid)
+        );
         world.units_mut().get_mut(id).unwrap().complex.goal_state = None;
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
     }
@@ -525,7 +552,7 @@ mod tests {
         let step = AiNote::Step {
             id: 17,
             before: [42, 100, 101],
-            out: EeUnitsAIStepOut { path: 4, action: 0, first: 1, second: u32::MAX },
+            out: EeUnitsAIStepOut { path: 4, action: EEUnitActionID::kActionInvalid, first: 1, second: u32::MAX },
         };
         UnitStep::new(&mut world, handle, false).note_ai(condition);
         UnitStep::new(&mut world, handle, true).note_ai(condition);
@@ -540,11 +567,10 @@ mod tests {
         assert_eq!(world.unit_notes().commit(77), expected.commit(77));
     }
 
-    fn action(w: &mut crate::World, id: EEUnitActionID, triggers: Vec<Trigger>) -> Option<crate::ids::ActionHandle> {
-        let kind = id as u32;
+    fn action(w: &mut crate::World, kind: EEUnitActionID, triggers: Vec<Trigger>) -> Option<crate::ids::ActionHandle> {
         let mut script = script::Script::default();
-        script.actions.insert(kind as i32, Box::new(script::Action::new(kind)));
-        w.scripts.publish_action(&kind.to_le_bytes(), script, triggers)
+        script.actions.insert(kind, Box::new(script::Action::new(kind)));
+        w.scripts.publish_action(&(kind as u32).to_le_bytes(), script, triggers)
     }
 
     fn add_unit(
@@ -568,13 +594,19 @@ mod tests {
     }
 
     fn triggered(ids: &[EEUnitTriggerID], target: Option<crate::ids::ActionHandle>) -> Trigger {
-        Trigger { conditions: ids.to_vec(), all_of: true, true_id: 1, true_action: target, ..Default::default() }
+        Trigger {
+            conditions: ids.to_vec(),
+            all_of: true,
+            true_id: EEUnitActionID::kActionIdle,
+            true_action: target,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn all_of_stops_at_the_first_false_and_any_of_at_the_first_true() {
         let t = Trigger {
-            false_id: 2,
+            false_id: EEUnitActionID::kActionIdle,
             false_action: Some(command(22)),
             ..triggered(&[OBSTACLE, WAYPOINTS, THIRD], Some(command(21)))
         };
@@ -590,12 +622,16 @@ mod tests {
 
     #[test]
     fn handled_goal_survives_a_later_failed_condition_only_when_the_branch_picks() {
-        for false_id in [0, 2] {
+        for false_id in [EEUnitActionID::kActionInvalid, EEUnitActionID::kActionIdle] {
             let t = Trigger { false_id, any_of: true, ..triggered(&[OBSTACLE, WAYPOINTS], Some(command(21))) };
             let mut all = ScriptCursor::over(Arc::new(vec![t]));
             assert_eq!(all.advance(None), Continue(OBSTACLE));
             assert_eq!(all.advance(Some(2)), Continue(WAYPOINTS));
-            let expected = if false_id == 0 { Evaluation::NoAction } else { Evaluation::GoalFinished };
+            let expected = if false_id == EEUnitActionID::kActionInvalid {
+                Evaluation::NoAction
+            } else {
+                Evaluation::GoalFinished
+            };
             assert_eq!(all.advance(Some(0)), Break(expected));
         }
     }
@@ -604,8 +640,13 @@ mod tests {
     fn script_skips_disabled_and_unlinked_branches_and_stops_at_the_first_pick() {
         let mut w = crate::World::new();
         let disabled = Trigger { all_of: false, ..triggered(&[OBSTACLE], Some(command(42))) };
-        let missing = Trigger { true_id: 0, ..triggered(&[WAYPOINTS], Some(command(42))) };
-        let any = Trigger { any_of: true, false_id: 3, false_action: Some(command(19)), ..Default::default() };
+        let missing = Trigger { true_id: EEUnitActionID::kActionInvalid, ..triggered(&[WAYPOINTS], Some(command(42))) };
+        let any = Trigger {
+            any_of: true,
+            false_id: EEUnitActionID::kActionIdle,
+            false_action: Some(command(19)),
+            ..Default::default()
+        };
         let script = action(
             &mut w,
             EEUnitActionID::kActionTakeoff,
@@ -745,7 +786,10 @@ mod tests {
         );
         let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Start(EEUnitActionID::kActionIdle))
+        );
         UnitEdit::Command(idle).apply_in(&mut w, handle);
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
@@ -782,12 +826,15 @@ mod tests {
         cx.goal_state = Some(goal);
         cx.is_citizen = true;
         let mut ai = AiStep::new();
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Start(EEUnitActionID::kActionIdle))
+        );
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
             Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
-        assert_eq!((ai.out.path, ai.out.action), (1, 5000));
+        assert_eq!((ai.out.path, ai.out.action), (1, EEUnitActionID::kActionIdle));
     }
 }

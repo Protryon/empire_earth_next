@@ -4,7 +4,6 @@
 //! point, and scroll edges. Only the plain state is cloned across host
 //! operations, so the next operation sees changes to the original record.
 
-use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use ee_base::math::hull::trunc_long;
@@ -13,10 +12,9 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
-use ee_net::msgid::NESlot;
 use ee_sim::app::minimap::OFF_MAP;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
@@ -59,20 +57,20 @@ pub enum ActionKind {
     EditorWhole = 26,
 }
 
-/// An action's plain members (the C++ class's second base; the names are the original members').
+/// An action's plain members.
 #[derive(Debug, Clone)]
 pub struct GaState {
     pub kind: ActionKind,
     /// The message built and not sent yet (the click, lasso, build and calamity).
     pub message: Option<NetMessage>,
-    /// The calamity's class (`EECalamityClass*`).
-    pub calamity_class: Option<NonZeroUsize>,
+    /// The calamity's class.
+    pub calamity_class: Option<CalamityClassHandle>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
     pub paint: Option<crate::editor::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
     pub action: Option<crate::editor::editor_whole::SewActionRef>,
     /// The build's and the calamity's technology.
-    pub technology: i32,
+    pub technology: Option<TechnologyId>,
     pub target_id: i32,
     pub caster_id: i32,
     /// The calamity's target tile.
@@ -91,7 +89,7 @@ pub struct GaState {
     /// The cancelled game's message string (0: none).
     pub string_id: i32,
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
-    pub improvement: i32,
+    pub improvement: Option<EEImprovementKind>,
     pub unit: u32,
     pub join: Join,
     /// The build's queue flag (`EEMBuildUnit`'s).
@@ -102,7 +100,8 @@ pub struct GaState {
     pub scroll_down: bool,
     pub accelerate: bool,
     /// The booted player's slot and its flags.
-    pub player: u8,
+    /// The machine whose player leaves (`RemovePlayer`).
+    pub slot: Option<NetSlot>,
     pub b0d: bool,
     pub is_exiting: bool,
     /// The cancelled game keeps the current form.
@@ -160,12 +159,7 @@ impl GaState {
     /// The kind's members that do not start at zero.
     pub fn set_defaults(&mut self) {
         match self.kind {
-            ActionKind::Calamity => {
-                self.technology = EETechTreeTechID::kTechNone as i32;
-                self.valid = 1;
-            }
-            // no technology chosen
-            ActionKind::Build => self.technology = EETechTreeTechID::kTechNone as i32,
+            ActionKind::Calamity => self.valid = 1,
             ActionKind::Scroll => self.accelerate = true,
             _ => {}
         }
@@ -178,7 +172,7 @@ impl GaState {
             calamity_class: None,
             paint: None,
             action: None,
-            technology: 0,
+            technology: None,
             target_id: 0,
             caster_id: 0,
             x: 0,
@@ -190,7 +184,7 @@ impl GaState {
             modifiers: 0,
             elapsed: 0,
             string_id: 0,
-            improvement: 0,
+            improvement: None,
             unit: 0,
             join: Join::Host,
             is_queued: 0,
@@ -199,7 +193,7 @@ impl GaState {
             scroll_up: false,
             scroll_down: false,
             accelerate: false,
-            player: 0,
+            slot: None,
             b0d: false,
             is_exiting: false,
             no_pop: false,
@@ -404,17 +398,18 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::PlayerEvent => self.player_event(world),
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
-                    self.h.boot_player(self.r.player, self.r.b0d, self.r.is_exiting);
+                    if let Some(slot) = self.r.slot {
+                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting, world);
+                    }
                 }
             }
             ActionKind::ResetPlayers => self.reset_players(world),
             ActionKind::SaveGame => {
                 let r = &*self.r;
                 let save = GameSave { file: &r.data.file_name, description: &r.data.description };
-                if self.h.save_game(save, world) {
-                    self.h.close_form();
-                } else {
-                    self.h.show_save_error();
+                match self.h.save_game(save, world) {
+                    Ok(()) => self.h.close_form(),
+                    Err(why) => self.h.show_save_error(&why),
                 }
             }
             ActionKind::Scroll => self.scroll_run(world),
@@ -619,7 +614,7 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Option<UnitHandle> {
         let target = target?;
-        let hidden_animal = self.h.unit_player_id(target, world) == 0
+        let hidden_animal = self.h.unit_player_id(target, world) == PlayerId::GAIA
             && self.h.complex_unit(target, world).is_some()
             && self.h.is_animal_on_map(target, world);
         if hidden_animal || self.h.is_seen(target, world) {
@@ -757,8 +752,9 @@ impl<H: OrderHost> Ga<'_, H> {
         if z < 0.0 {
             z = 0.0;
         }
-        let player_id = self.h.player_id(world);
-        self.h.click_effect(target, [x, y, z], effect, player_id, world);
+        if let Some(player) = self.h.player_id(world) {
+            self.h.click_effect(target, [x, y, z], effect, player, world);
+        }
         if let Some(target) = target {
             self.h.release(target, world);
         }
@@ -969,7 +965,7 @@ impl<H: OrderHost> Ga<'_, H> {
     fn order_on_enemy(
         &mut self,
         target: UnitHandle,
-        owner_id: u32,
+        owner_id: PlayerId,
         target_id: ActionValue,
         click: &Click,
         citizens: bool,
@@ -979,7 +975,7 @@ impl<H: OrderHost> Ga<'_, H> {
         let shift = ActionValue::from(click.shift());
         let animal = self.h.is_animal(target, world);
         if self.h.has_resource(target, world)
-            && owner_id == 0
+            && owner_id == PlayerId::GAIA
             && self.h.resource_amount(target, world) > 0
             && (!can_drop || !self.h.is_animal(target, world))
         {
@@ -1012,7 +1008,7 @@ impl<H: OrderHost> Ga<'_, H> {
 impl<H: CalamityHost> Ga<'_, H> {
     /// `Build`: the selected building placed at a point (centred for its tile size) and the action posted.
     pub fn build(&mut self, x: f32, y: f32, world: &mut World) {
-        let tech = self.r.technology;
+        let Some(tech) = self.r.technology else { return };
         if !self.h.can_produce(tech, world) {
             return;
         }
@@ -1022,17 +1018,17 @@ impl<H: CalamityHost> Ga<'_, H> {
             offset = if size & 1 != 0 { size as f32 * 0.5 - 0.5 } else { size as f32 * 0.5 };
         }
         let queued = ActionValue::Int(self.r.is_queued.into());
-        let values = [[x - offset, y - offset].into(), tech.into(), queued];
+        let values = [[x - offset, y - offset].into(), tech.raw().into(), queued];
         let message = self.h.record(EEMessageID::kMessageBuildUnit, &values);
         self.post_message(message);
     }
 
     /// `BuildGate`: a gate at a point and wall side, if the player can build it.
     pub fn build_gate(&mut self, x: f32, y: f32, side: i32, world: &mut World) {
-        let tech = self.r.technology;
+        let Some(tech) = self.r.technology else { return };
         if self.h.can_produce(tech, world) {
-            let player = self.h.player_id(world);
-            let values = [[x, y].into(), tech.into(), side.into(), player.into()];
+            let Some(player) = self.h.player_id(world) else { return };
+            let values = [[x, y].into(), tech.raw().into(), side.into(), u32::from(player.raw()).into()];
             let message = self.h.record(EEMessageID::kMessageBuildGate, &values);
             self.post_message(message);
         }
@@ -1040,10 +1036,10 @@ impl<H: CalamityHost> Ga<'_, H> {
 
     /// `BuildWall`: a wall between two points, if the player can build it.
     pub fn build_wall(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, world: &mut World) {
-        let tech = self.r.technology;
+        let Some(tech) = self.r.technology else { return };
         if self.h.can_produce(tech, world) {
-            let player = self.h.player_id(world);
-            let values = [[x0, y0].into(), [x1, y1].into(), tech.into(), player.into()];
+            let Some(player) = self.h.player_id(world) else { return };
+            let values = [[x0, y0].into(), [x1, y1].into(), tech.raw().into(), u32::from(player.raw()).into()];
             let message = self.h.record(EEMessageID::kMessageBuildWall, &values);
             self.post_message(message);
         }
@@ -1066,8 +1062,8 @@ impl<H: CalamityHost> Ga<'_, H> {
     /// `Cast`: the cast message at a screen point (the Conquistador spell at its caster), the order at the cursor
     /// shown, the action posted.
     pub fn cast(&mut self, at: [f32; 2], world: &mut World) {
-        let tech = self.r.technology;
-        let at_caster = tech == EETechTreeTechID::kTechConquistadorsSpell as i32;
+        let Some(tech) = self.r.technology else { return };
+        let at_caster = tech.raw() == EETechTreeTechID::kTechConquistadorsSpell as i32;
         let id = if at_caster {
             self.r.caster_id
         } else {
@@ -1077,7 +1073,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         };
         let unit = self.h.world_unit(id, world);
         let [x, y] = self.tile_or_record(unit, world);
-        let values = [self.r.caster_id.into(), self.r.target_id.into(), x.into(), y.into(), tech.into()];
+        let values = [self.r.caster_id.into(), self.r.target_id.into(), x.into(), y.into(), tech.raw().into()];
         let message = self.h.record(EEMessageID::kMessageCastCalamity, &values);
         if !at_caster {
             self.h.show_order(at, unit, world);
@@ -1102,13 +1098,14 @@ impl<H: CalamityHost> Ga<'_, H> {
             }
         }
         let tile = self.tile_or_record(target, world);
+        let technology = self.r.technology;
         for k in 0..self.h.active_group_size(world) {
             if self.r.valid == 0 {
                 break;
             }
             let Some(caster) = self.h.active_group_unit(k, world) else { continue };
             let unit_type = self.h.unit_type(caster, world);
-            if self.h.technology_has_type(self.r.technology, unit_type, world) {
+            if technology.is_some_and(|technology| self.h.technology_has_type(technology, unit_type, world)) {
                 let cast = CastAt { caster, tile, on_unit, target, point };
                 self.r.valid = self.h.can_cast(self.r.calamity_class, &cast, world);
             }
@@ -1373,21 +1370,22 @@ impl<H: GaHost> Ga<'_, H> {
     /// to lower, with the buttons' sounds) and its unit tab refreshed.
     fn upgrade(&mut self, world: &mut World) {
         let r = self.get();
+        let Some(improvement) = r.improvement else { return };
         let unit = self.h.held_unit(r.unit, world);
         if r.is_in_game {
             let id = unit.map_or(0, |unit| self.h.unit_id(unit, world));
             let kind = if r.raise { EEMessageID::kMessageImproveUnit } else { EEMessageID::kMessageRemoveImprovement };
-            let message = self.h.record(kind, &[id.into(), r.improvement.into()]);
+            let message = self.h.record(kind, &[id.into(), (improvement as i32).into()]);
             self.h.send(message);
         } else if r.raise {
             // (the unit can be deleted while the action waits in the queue)
             if let Some(unit) = unit {
-                self.h.improve(unit, r.improvement, false, world);
+                self.h.improve(unit, improvement, false, world);
             }
         } else {
-            match unit.filter(|&unit| self.h.improvement_level(unit, r.improvement, world) > 1) {
+            match unit.filter(|&unit| self.h.improvement_level(unit, improvement, world) > 1) {
                 Some(unit) => {
-                    self.h.improve(unit, r.improvement, true, world);
+                    self.h.improve(unit, improvement, true, world);
                     self.h.button_sound(EESoundID::kSoundButton1);
                 }
                 None => self.h.button_sound(EESoundID::kSoundButton2),
@@ -1547,13 +1545,13 @@ impl<H: SessionHost> Ga<'_, H> {
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
                 if p.slot == MigrationSlot::Server {
-                    self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                    self.h.set_player_slot(k, None, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
                     if hosts {
                         is_host = true;
                         found = true;
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_slot(k, Some(NetSlot::Host), world);
                     }
                     count += 1;
                 } else if p.slot == MigrationSlot::Client {
@@ -1561,9 +1559,9 @@ impl<H: SessionHost> Ga<'_, H> {
                         is_host = false;
                         found = true;
                         new_host = self.h.new_host(k, world);
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_slot(k, Some(NetSlot::Host), world);
                     } else {
-                        self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                        self.h.set_player_slot(k, None, world);
                     }
                     count += 1;
                 }

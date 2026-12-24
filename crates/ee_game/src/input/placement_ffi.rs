@@ -1,11 +1,11 @@
 //! The wall and gate placements' start and end (`EEUIBuildWall::Initialize` 0x256456, `Terminate` 0x2564a2;
 //! `EEUIBuildGate::ClearGhostUnits` 0x2561c9, `Initialize` 0x2561ff, `Terminate` 0x256245) over their records
-//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the
-//! world's one-statement shims (EEUIBuildWall.cpp, EEUIBuildGate.cpp).
+//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the world.
 
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement, UnitTools};
+use ee_sim::ids::PlayerId;
 
 /// The open editor's Units tab gets `event` for the tool `own` picks from its tools. A nested callback may have
 /// replaced the editor: a retained placement can still finish its own update but cannot dispatch to a different tab.
@@ -67,7 +67,7 @@ pub fn gate_build(
 /// No point yet (-99, -99).
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
-pub fn wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: i32) {
+pub fn wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: Option<PlayerId>) {
     wall.set(|w| {
         w.start = NO_POINT;
         w.end = NO_POINT;
@@ -93,7 +93,7 @@ pub fn gate_clear_ghosts(
 pub fn gate_initialize(
     owner: &crate::sim_world::WorldCell,
     gate: &Placement<EeScreensBuildGateFields>,
-    player: i32,
+    player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
     crate::ui_host::ui14a_direct::pl_gate_highlight(owner, player, gate.get(|g| g.wall_type), sim_world);

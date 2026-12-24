@@ -1,8 +1,7 @@
-//! The game's helpers (game core lane, round 10, lane D; was EEGameUtilities.cpp's bodies): the local player's
-//! sound, the load or sync failure's report (with the game state's checksum), the display devices' list, a graphic
-//! object's frame sound, the camera-space point, the click confirmation effect, the ground or tile under a screen
-//! point, the first selected unit and leaving the game. Each C++ call or member is a one-statement case of
-//! EEGameUtilities.cpp's `EECore10OpD`.
+//! The game's helpers (game core lane, round 10, lane D; was EEGameUtilities.cpp's bodies): the local player's sound,
+//! the load or sync failure's report (with the game state's checksum), the display devices' list, a graphic object's
+//! frame sound, the camera-space point, the click confirmation effect, the ground or tile under a screen point, the
+//! first selected unit and leaving the game.
 //!
 //! None of it is simulation code: the sounds, the report, the devices, the camera point and the effects run on the
 //! UI and graphics threads (only a live game reaches them: the tour).
@@ -13,10 +12,12 @@ use std::ffi::CStr;
 use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_render::camera::GameCamera;
 
-use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
+use ee_net::net::server::GameState;
 use ee_sim::game_ids::EEGraphicEffectID;
-use ee_sim::ids::UnitHandleKey;
+use ee_sim::ids::{NetSlot, PlayerId, UnitHandleKey};
+use ee_sim::netmsg::session::Leaver;
 
 /// The renderer's name and the display's in the settings' lists: there is one of each.
 pub const RENDERER_NAME: &str = "Direct3D Hardware TnL";
@@ -183,13 +184,13 @@ pub fn order_at_cursor(
     unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
-    let point = point_unit_or_tile(*screen, true, sim_world).position;
+    let point = point_unit_or_tile(&owner.camera, *screen, true, sim_world).position;
     make_click_effect(owner, session, &point, unit, sim_world);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn make_click_effect(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
     unit: impl UnitHandleKey,
@@ -214,14 +215,15 @@ pub fn make_click_effect(
         graphic
     };
     let made = super::fx_world::create(
+        owner,
         graphic,
         super::fx_world::EffectSite::UnitToPoint { unit, at, goal_index: 0 },
         sim_world,
     );
     let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).player_id;
-    if let Some(handle) = made {
-        super::fx_world::set_local(handle, id as i32, sim_world);
+    if let Some((handle, player)) = made.zip(PlayerId::from_index(id as usize)) {
+        super::fx_world::set_local(owner, handle, player, sim_world);
     }
 }
 
@@ -254,36 +256,48 @@ fn resolve_ground_pick<T>(
     GroundPick { hit: false, position, tile: world.tile_by_handle(key) }
 }
 
-pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
-    point_tile_xy_on(super::map::map_in(world), screen, water, world)
+pub(crate) fn point_tile_xy<'a>(
+    camera: &GameCamera,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, [i32; 2]> {
+    point_tile_xy_on(camera, super::map::map_in(world), screen, water, world)
 }
 
-pub(super) fn point_tile_xy_on(
+pub(super) fn point_tile_xy_on<'a>(
+    camera: &GameCamera,
     map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
-    world: &ee_sim::World,
-) -> GroundPick<'_, [i32; 2]> {
-    let (key, position) = super::map_more::pick_tile(map, screen, water, world);
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, [i32; 2]> {
+    let (key, position) = super::map_more::pick_tile(camera, map, screen, water, world);
     resolve_ground_pick(world, (key, position.map(|(x, y)| [x, y])), || {
-        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        let (tile, x, y) = super::map::closest_tile(camera, map, screen, world);
         (tile, [x, y])
     })
 }
 
 /// On a miss use the centre of the closest tile at terrain height.
-pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, Ge3DPoint> {
-    point_unit_or_tile_on(super::map::map_in(world), screen, water, world)
+pub(crate) fn point_unit_or_tile<'a>(
+    camera: &GameCamera,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, Ge3DPoint> {
+    point_unit_or_tile_on(camera, super::map::map_in(world), screen, water, world)
 }
 
-pub(super) fn point_unit_or_tile_on(
+pub(super) fn point_unit_or_tile_on<'a>(
+    camera: &GameCamera,
     map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
-    world: &ee_sim::World,
-) -> GroundPick<'_, Ge3DPoint> {
-    resolve_ground_pick(world, super::map_more::location_at(map, screen, water, world), || {
-        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, Ge3DPoint> {
+    resolve_ground_pick(world, super::map_more::location_at(camera, map, screen, water, world), || {
+        let (tile, x, y) = super::map::closest_tile(camera, map, screen, world);
         let px = x as f32 + 0.5;
         let py = y as f32 + 0.5;
         let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), world);
@@ -297,18 +311,19 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
             if super::session_objs::with_current_client(|t| t.is_server_lost) {
-                let me = sim_world.world_record.current_player;
-                super::session_objs::remove_player(me as u8, false, false, true, sim_world);
+                if let Some(me) = PlayerId::from_index(sim_world.world_record.current_player as usize) {
+                    super::session_objs::remove_player(Leaver::Player(me), false, false, true, sim_world);
+                }
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
-                super::net::global().local_input(msg, 0xff).ok();
+                super::net::global().local_input(msg, None).ok();
             }
         }
     } else {
-        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
-        if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
-            super::post_action(super::app_direct::remove_player_action(0xfe, true));
+        let state = super::net::global().game_state();
+        if matches!(state, GameState::Open | GameState::Running | GameState::Paused) {
+            super::post_action(super::app_direct::remove_player_action(NetSlot::Host, true));
         }
     }
 }

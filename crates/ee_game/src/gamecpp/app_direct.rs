@@ -5,10 +5,9 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use ee_sim::astar::cm_passes::{self, RegionJob};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{NetSlot, PlayerHandle};
 
 use super::game_actions_cpp_host::GameAction;
-use super::P;
 use crate::commands::game_actions::ActionKind;
 
 /// Apply a stance between two live player records.
@@ -34,8 +33,8 @@ pub(crate) fn set_stance(
 }
 
 /// `manager->mRust`'s `ClearEffects` (`rust` is EEEffectManager's only member).
-pub(crate) fn clear_effects(manager: P, sim_world: &mut ee_sim::World) {
-    if let Some(m) = super::fx_world::manager_in(manager) {
+pub(crate) fn clear_effects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if let Some(m) = super::fx_world::current(owner, sim_world) {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.clear(scope.token(), sim_world));
     }
 }
@@ -165,10 +164,10 @@ pub(crate) fn sound_sample(sound: ee_sim::ids::SoundObjectHandle) -> Option<ee_a
     crate::preload_media::sound_sample_id(sound)
 }
 
-/// `new EEARemovePlayer(player, exiting)`.
-pub(crate) fn remove_player_action(player: u8, exiting: bool) -> GameAction {
+/// The player of one machine leaves (`new EEARemovePlayer(slot, exiting)`).
+pub(crate) fn remove_player_action(slot: NetSlot, exiting: bool) -> GameAction {
     GameAction::new_with(ActionKind::RemovePlayer, |f| {
-        f.player = player;
+        f.slot = Some(slot);
         f.is_exiting = exiting;
     })
 }

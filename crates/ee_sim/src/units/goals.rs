@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
@@ -745,7 +746,7 @@ pub(super) enum Callback {
 enum AfterQueue {
     Done,
     Enable,
-    Flight(u32),
+    Flight(EEUnitActionID),
     Passenger { building: UnitHandle, refresh: bool, rally: Option<super::ucb_release::Rally> },
 }
 
@@ -769,10 +770,13 @@ impl QueuePass {
     }
 
     pub(super) fn flight(goal: GoalId) -> Self {
-        Self { after: AfterQueue::Flight(0), ..Self::new(0, Phase::Set { goal: Some(goal), keep: false }) }
+        Self {
+            after: AfterQueue::Flight(EEUnitActionID::kActionInvalid),
+            ..Self::new(0, Phase::Set { goal: Some(goal), keep: false })
+        }
     }
 
-    pub(super) fn command(&self) -> u32 {
+    pub(super) fn command(&self) -> EEUnitActionID {
         let AfterQueue::Flight(command) = self.after else { unreachable!("flight order") };
         command
     }
@@ -1016,7 +1020,7 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
 }
 
 impl WorkerOrder<'_> {
-    pub(super) const HUNT_ACTION: i32 = 0x7e0;
+    pub(super) const HUNT_ACTION: EEUnitActionID = EEUnitActionID::kActionInitialAttackState;
     pub(super) fn assign(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> bool {
         use super::goal_obj::GoalMutation;
         let Some((worker, pass, pending)) = self.commit_for(owner, sim_world) else { return false };
@@ -1152,7 +1156,8 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
                 AfterQueue::Done => {}
                 AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(0),
                 AfterQueue::Flight(command) => {
-                    *command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                    *command = crate::world::UnitView::from_world_handle(world, unit)
+                        .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                 }
                 AfterQueue::Passenger { building, refresh, rally } => {
                     if std::mem::take(refresh) {
@@ -1284,8 +1289,8 @@ impl QueuePass {
                     queue?;
                     if let Some(old) = front {
                         if keep {
-                            let action =
-                                crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                            let action = crate::world::UnitView::from_world_handle(world, unit)
+                                .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                             goal_obj::update_attempts(world.goals_mut(), old, 0, Some(action), false);
                             Phase::Insert { goal, end: End::Front, refresh_missing: true }
                         } else {
@@ -1740,11 +1745,11 @@ mod tests {
         let mut pass = QueuePass::flight(goal);
         // Mark the output to distinguish an untouched slot from a sampled
         // command of zero (the unit has no script command installed).
-        pass.after = AfterQueue::Flight(u32::MAX);
+        pass.after = AfterQueue::Flight(EEUnitActionID::kActionDead);
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Bind { .. })));
-        assert_eq!(pass.command(), u32::MAX);
+        assert_eq!(pass.command(), EEUnitActionID::kActionDead);
         assert!(pass.apply(&mut world, unit).is_none());
-        assert_eq!(pass.command(), 0);
+        assert_eq!(pass.command(), EEUnitActionID::kActionInvalid);
     }
 
     #[test]

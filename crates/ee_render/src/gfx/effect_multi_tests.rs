@@ -4,6 +4,8 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
@@ -23,11 +25,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.calls.push("base".into());
         Ok(())
     }
@@ -44,7 +46,7 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+    fn follow_unit(&mut self, _r: &mut EffectBase) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -74,7 +76,11 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 
 #[test]
 fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
-    for op in [EeGfxEffect3DOp::Create, EeGfxEffect3DOp::CreateAt, EeGfxEffect3DOp::CreateLine] {
+    for op in [
+        EeGfxEffect3DOp::Create(None),
+        EeGfxEffect3DOp::CreateAt(Ge3DPoint::default()),
+        EeGfxEffect3DOp::CreateLine(Default::default()),
+    ] {
         for third in [false, true] {
             let mut h = Host::default();
             let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);

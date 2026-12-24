@@ -249,7 +249,7 @@ mod tests {
         cls.fields.unit_type = 1;
         let class = world.unit_classes_mut().insert(id, cls);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
-        upgrade.links.model = GraphicObjectHandle::from_raw(47);
+        upgrade.links.model = Some(GraphicObjectHandle::fixture(47));
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
         owner.rts.player_id = 12;
@@ -261,7 +261,7 @@ mod tests {
         assert!(Placement::read(&world, id).unwrap().model.is_none());
         world.ghost_mut(id).unwrap().fields.player = Some(handle);
         let p = Placement::read(&world, id).unwrap();
-        assert_eq!(p.model, GraphicObjectHandle::from_raw(47));
+        assert_eq!(p.model, Some(GraphicObjectHandle::fixture(47)));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);

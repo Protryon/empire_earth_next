@@ -1015,9 +1015,9 @@ fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
         let mut kind = ee_sim::world::UnitClass::new();
         (turn.class)(&mut kind);
         let mut commands = Box::<script::Script>::default();
-        commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
+        commands.actions.insert(action, Box::new(script::Action::new(action)));
         kind.links.ai_script = Some(commands.install(world, b"turn"));
-        let command = script::class_action(world, &kind, action as i32);
+        let command = script::class_action(world, &kind, action);
         world.unit_classes_mut().insert(class, kind);
         active_set_list_in(world, StepList::Update, &AMBIENT);
         for id in AMBIENT {

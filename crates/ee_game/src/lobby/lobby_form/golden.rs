@@ -632,7 +632,7 @@ impl LobbyHost for World {
             _ => self.players[index as usize].clone(),
         }
     }
-    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, _sim_world: &ee_sim::World) {
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
         match source {
             LobbySource::Boot => self.boot = Some(player.clone()),
             _ => self.players[index as usize] = player.clone(),

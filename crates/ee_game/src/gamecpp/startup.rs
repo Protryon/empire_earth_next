@@ -1,8 +1,7 @@
 //! The game's start-up and shutdown wiring (was Empire Earth.cpp): the engine's initialisations in order (the display,
 //! the graphics and their fonts, the sound, the network and its checksum, the database tables, the game objects, the
-//! threads), the screen changes (the video mode, the menus' screen, a new screen size), the game's end and the
-//! shutdown routines. Each C++ call or member is a case of Empire Earth.cpp's `EEStartupOp`;
-//! the C++ functions forward here.
+//! threads), the screen changes (the video mode, the menus' screen, a new screen size), the game's end and the shutdown
+//! routines.
 //!
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
 
@@ -189,30 +188,13 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
 
 use super::gameops_direct::verify;
 
-/// The start-up's and a screen change's draw state of the 3D scene (EEInitializeGraphics, EEChangeGameScreen): fog off
-/// and black, white ambient light at 0, colour keying, clockwise culling, lighting, no specular, no z-buffer,
-/// less-equal z, alpha testing above 0, the water ripple; and the preferences' vertical sync.
+/// The start-up's and a screen change's settings of the drawing (EEInitializeGraphics, EEChangeGameScreen): the water's
+/// ripple and the preferences' vertical sync.
 fn render_states(graphics: &ee_render::renderer::system::Graphics) {
-    use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.wait_for_vsync));
-    super::rast::scene(graphics, |s| {
-        s.fog_on = false;
-        s.set_fog_color([0.0; 3]);
-        s.fog.kind = 0;
-        s.set_ambient_color([1.0; 3]);
-        s.set_ambient_intensity(0.0);
-        s.color_keying = true;
-        s.culling = CullMode::Cw;
-        s.lighting = true;
-        s.specular = false;
-        s.z_buffer = ZBufferMode::Disabled;
-        s.z_compare = CompareFunction::LessEqual;
-        s.alpha_testing = true;
-        s.alpha_compare = CompareFunction::Greater;
-        s.alpha_ref = 0.0;
-        let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
-        s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
-    });
+    let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
+    let ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
+    graphics.access(|g| g.renderer().scene_view_mut().ripple = ripple);
 }
 
 /// Waits for the graphics thread to pause after asking it to.
@@ -257,11 +239,9 @@ pub(super) fn initialize_services(
         fp::round_to_nearest();
         if !startup_sounds(cell, shutdown) {
             super::window_os_op(0);
-            let message = super::OwnedPtr::new(super::str_new(), super::str_free);
-            let title = super::OwnedPtr::new(super::str_new(), super::str_free);
-            super::wstr::resource(message.0, string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
-            super::wstr::resource(title.0, string_ids::IDS_ERROR_CANT_RUN_16EA);
-            super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
+            let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
+            let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
+            super::app_direct_ops::message_show_error(&title, &message);
             return false;
         }
         fp::round_to_nearest();
@@ -299,18 +279,17 @@ fn initialize_graphics(
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
-    super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts)
-    });
+    let counts = &graphics.media().built_counts;
+    graphics.access(|g| g.drawn(|l| ee_render::gfx::effect_batch::create_planes(l, counts)));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
 /// shadows' media.
 pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
-    crate::iced_ui::minimap_flare::load();
+    crate::iced_ui::minimap_flare::load(&graphics.media().textures);
     graphics.access(|g| {
-        let area = super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        let area = g.drawn(|l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
             super::ro_units::render_units_load_media(l);
             let area = super::ro_views::create_sky_model(l);
@@ -326,7 +305,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     graphics.access(|g| {
-        super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        g.drawn(|l| {
             ee_render::gfx::effect_batch::release_planes(l, &graphics.media().built_counts);
             ee_render::gfx::ro_units::release_media(l);
             ee_render::gfx::ro_terrain::release_sky_models(l);
@@ -462,7 +441,7 @@ pub fn start_workers(
     let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
-    physics.rts.start_thread_main_loop.get().expect("physics start event").set();
+    physics.rts.start_thread_main_loop.set();
     let preload = owner.preload.clone();
     shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -595,13 +574,12 @@ pub(crate) fn shut_down_workers(
     stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
-    let thread = physics.rts.thread.get().expect("live physics thread");
-    let done = physics.rts.thread_done.get().expect("physics completion event");
+    let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
-            done.wait();
+            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),
         move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
@@ -924,7 +902,7 @@ fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: &mut GameFile, sim_worl
     let mut records = Vec::new();
     let res = super::db_media::read_records(
         f,
-        unit_sets::ee_unit_sets_record_size(),
+        unit_sets::unit_sets_record_size(),
         &mut |_| true,
         &mut |_, _| {},
         &mut |_, rec| records.push(unit_sets::DbUnitSet::from_le_bytes(rec)),
@@ -1150,11 +1128,11 @@ fn load_database(
     for folder in &STARTUP_FOLDERS[1..] {
         ensure_directory(folder.to_bytes());
     }
-    let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    verify(super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS), 0x4a8);
+    let user = super::wstr::resource_text(string_ids::IDS_CIVILIZATIONS.into());
+    verify(user.is_some(), 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
-        tail.extend_from_slice(&super::wstr::bytes(user.0));
+        tail.extend(user.unwrap_or_default());
         tail.push(b'\\');
         ensure_directory(&tail);
     }
@@ -1186,9 +1164,9 @@ pub fn create_game_objects(
     sim_world: &mut ee_sim::World,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr(&sim_world.shared), &generators, sim_world);
-    let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
-    super::options::set_defaults(cell, world, &generators, sim_world);
+    let epochs = sim_world.tech().epoch_count();
+    super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
+    super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
     super::mouse_new();
     verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);

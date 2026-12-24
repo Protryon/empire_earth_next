@@ -4,6 +4,7 @@
 //! It is decisions over host calls ([`MessageHost`]): the forms, the graphics thread, the locks and the thread object
 //! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
+use crate::gamecpp::session_objs::{ClientNotice, SessionId};
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
@@ -32,6 +33,8 @@ pub(crate) enum LobbyUpdate {
     },
     Options,
     Form,
+    /// What a network client learned of its connection.
+    Client(SessionId, ClientNotice),
 }
 
 /// What the message switch asks of the UI thread's object, its forms and the game.

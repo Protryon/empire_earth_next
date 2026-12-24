@@ -6,7 +6,7 @@
 //! players' inputs). The C++ capture builds each payload with the messages' factory and records what it built; the
 //! payloads and their order are the ones the capture's C++ made (one xorshift stream through all of them).
 
-use crate::netmsg::records::{ee_netmsg_engine_sweep_shape, ee_netmsg_sweep_shape};
+use crate::netmsg::records::{engine_sweep_shape, sweep_shape};
 
 /// A game message's payload: the capture builds it (`EEMessage::BuildEEMessage`, an NMIM record)
 pub const EE_NETMSG_SWEEP_ITEM_GAME: u8 = 1;
@@ -180,7 +180,7 @@ impl Sweep {
     /// a fixed game message of the sweep's rows with pattern p appended
     fn put_game_message(&mut self, data: &mut Vec<u8>, message_type: u8, p: u32) {
         let mut message = self.header(message_type, p);
-        let prefix = ee_netmsg_sweep_shape(message_type).prefix;
+        let prefix = sweep_shape(message_type).prefix;
         self.pattern(&mut message, prefix - 4, p);
         data.extend_from_slice(&message);
     }
@@ -244,10 +244,10 @@ impl Sweep {
     /// 4-byte member follows two strings)
     fn engine_sweep(&mut self) {
         for message_type in 0x20u8..=0x3a {
-            if crate::netmsg::ffi::ee_netmsg_class_of_type(message_type) == 0xffffffff {
+            if crate::netmsg::ffi::class_of_type(message_type) == 0xffffffff {
                 continue;
             }
-            let row = ee_netmsg_engine_sweep_shape(message_type);
+            let row = engine_sweep_shape(message_type);
             for p in 0..9u32 {
                 let variants = if row.inputs != 0 {
                     7
@@ -285,7 +285,7 @@ impl Sweep {
                 self.pattern(&mut Vec::new(), 4 * length, 5);
                 continue;
             }
-            let row = ee_netmsg_sweep_shape(message_type);
+            let row = sweep_shape(message_type);
             for p in 0..9u32 {
                 match row.kind {
                     EE_NETMSG_SWEEP_FIXED => {
@@ -350,7 +350,7 @@ pub const EE_NETMSG_SWEEP_NMCU: u32 = 0x55434d4e;
 
 /// The sweep for the capture: each payload handed to `sink` in order (kind, bytes); no Rust state is borrowed
 /// across the calls (the payloads are made first).
-pub fn ee_netmsg_capture_sweep(mut sink: impl FnMut(u8, &[u8])) {
+pub fn capture_sweep(mut sink: impl FnMut(u8, &[u8])) {
     let mut sweep = Sweep::default();
     sweep.run();
     for (kind, data) in std::mem::take(&mut sweep.items) {
@@ -388,7 +388,7 @@ mod tests {
         let mut sweep = Sweep::default();
         sweep.run();
         for (ty, original_suffix) in [(0xa9, 0), (0x5b, 23)] {
-            let prefix = ee_netmsg_sweep_shape(ty).prefix as usize;
+            let prefix = sweep_shape(ty).prefix as usize;
             let extension = lobby_extension(ty);
             let mut count = 0;
             for (kind, bytes) in &sweep.items {

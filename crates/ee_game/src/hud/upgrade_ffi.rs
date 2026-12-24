@@ -5,6 +5,7 @@ use crate::iced_ui::hud_model::Improvement;
 use crate::ui_host::{ui14a_direct, ui15a_direct};
 use crate::ui_runtime::uit_direct;
 use ee_base::ustring::ByteText;
+use ee_sim::game_ids::EEImprovementKind;
 
 struct Call<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
@@ -29,8 +30,8 @@ impl<'a> Call<'a> {
 }
 
 impl UpgradeHost for Call<'_> {
-    fn attribute(&mut self) -> i32 {
-        self.improvement.attribute
+    fn attribute(&mut self) -> Option<EEImprovementKind> {
+        Some(self.improvement.attribute)
     }
     fn selection(&mut self) -> Option<Unit> {
         self.selected()

@@ -1,10 +1,6 @@
 //! A player's civilization and the wonder victory (game core lane, round 10, lane D; was EECivilization.cpp's and
-//! EEVCWonder.cpp's bodies): the civilization's defaults, its
-//! purchases and the order a loaded civilization's upgrades apply in (ee_sim tech civilization.rs's), and the team's
-//! wonder count and countdown. Each C++ call or member is a one-statement case of EECivilization.cpp's
-//! `EECore10OpD5` or EEVCWonder.cpp's `EECore10OpD6`. Its own
-//! module since the player/tech lane's round 1: ee/EECivilization.h, which every includer of ee/EEPlayer.h reads,
-//! includes its small header (rust/game/civilization.h), not gamecpp.h.
+//! EEVCWonder.cpp's bodies): the civilization's defaults, its purchases and the order a loaded civilization's upgrades
+//! apply in (ee_sim tech civilization.rs's), and the team's wonder count and countdown.
 //!
 //! Simulation and save code (RUST_PLAN 2.1): the reads and writes are the C++'s overloads in its order; the points
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
@@ -62,9 +58,7 @@ pub fn civ_add_points(player: impl ee_sim::ids::PlayerKey, amount: i32, sim_worl
 
 /// `gGameOptions.allow_custom_civs` (the lobby's options: off, every upgrade is affordable).
 pub(crate) fn allow_custom(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::global_objects::with_lobby_options(&sim_world.shared, |options| {
-        options.fields_mut().allow_custom_civs
-    })
+    sim_world.lobby_options.fields.allow_custom_civs
 }
 
 #[cfg(not(test))]

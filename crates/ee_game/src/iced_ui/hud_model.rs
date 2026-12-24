@@ -14,6 +14,8 @@ pub(crate) mod dialog;
 
 use crate::hud::main_form::{ControlGroup, UnitMenu};
 use crate::hud::status_box::{BoxBar, BoxControl};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::TechnologyId;
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
@@ -32,7 +34,7 @@ pub(crate) struct BoxVisuals {
     /// The cost label bound to an improvement button for this selection.
     cost_labels: BTreeMap<u32, u32>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
-    improvements: [Option<i32>; IMPROVEMENT_COUNT],
+    improvements: [Option<EEImprovementKind>; IMPROVEMENT_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
@@ -163,7 +165,7 @@ pub(crate) fn record_saved_group(group: u32, value: crate::menu::shells_saved::S
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Improvement {
-    pub(crate) attribute: i32,
+    pub(crate) attribute: EEImprovementKind,
     pub(crate) last_message: u32,
 }
 
@@ -179,7 +181,7 @@ pub(crate) enum BarWrite {
 /// can affect the HUD, including resets and icon changes that target no individual control.
 pub(crate) enum BoxWrite {
     Reset,
-    Improvement(i32),
+    Improvement(EEImprovementKind),
     /// The label that shows the icon's cost.
     CostLabel(Option<u32>),
     Cost(String),
@@ -386,7 +388,7 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
 }
 
 /// The technology a slot researches, `None` for a command.
-pub(crate) fn research_technology(slot: u32) -> Option<i32> {
+pub(crate) fn research_technology(slot: u32) -> Option<TechnologyId> {
     super::mailbox::mailbox(|m| m.hud.research_technology(slot))
 }
 
@@ -647,7 +649,7 @@ impl HudModel {
         }
     }
 
-    fn research_technology(&self, slot: u32) -> Option<i32> {
+    fn research_technology(&self, slot: u32) -> Option<TechnologyId> {
         match self.targets.get(&slot) {
             Some(CommandTarget::Research(research)) => Some(research.technology),
             _ => None,
@@ -713,8 +715,8 @@ impl HudModel {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn box_attribute(&self, index: u32) -> i64 {
-        improvement_slot(index).and_then(|slot| self.box_visuals.improvements[slot]).unwrap_or(-1) as i64
+    pub(crate) fn box_attribute(&self, index: u32) -> Option<EEImprovementKind> {
+        improvement_slot(index).and_then(|slot| self.box_visuals.improvements[slot])
     }
 
     pub(crate) fn box_shown(&self, index: u32) -> bool {
@@ -796,7 +798,7 @@ impl HudModel {
         held.as_bytes() != text
     }
 
-    fn improvement_slot_mut(&mut self, form: u32, control: BoxControl) -> Option<&mut Option<i32>> {
+    fn improvement_slot_mut(&mut self, form: u32, control: BoxControl) -> Option<&mut Option<EEImprovementKind>> {
         if form != super::hud::FORM_MAIN_GAME {
             return None;
         }

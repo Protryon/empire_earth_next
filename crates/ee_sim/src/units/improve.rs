@@ -1,10 +1,10 @@
 //! A unit class's improvement levels in Rust (RUST_PLAN R5b.4, the twentieth round): `EEUnitClassImprovement`'s
 //! arithmetic (0x23a5bf..0x23b61a): whether an improvement applies, the class's base value and one level's step, the
-//! integer and float step sums, a level change on the upgrade's stats, the reapplication of the levels, and the
-//! upgrade button's gain. The levels (16 saved words and the points spent) stay the C++ object's members; the class's
-//! fields and the upgrade's stats come and go as plain records ([`EeUnitsImproveClass`], [`EeUnitsImproveStats`]),
-//! made in Rust from the class's and the upgrade's own records (round 28: [`improve_class`], [`improve_stats`]); a
-//! level change writes back only the stat it moved (range with line of sight through [`set_range`], speed through
+//! integer and float step sums, a level change on the upgrade's stats, the reapplication of the levels, and the upgrade
+//! button's gain. The levels (16 saved words and the points spent) are the caller's; the class's fields and the
+//! upgrade's stats come and go as plain records ([`EeUnitsImproveClass`], [`EeUnitsImproveStats`]), made in Rust from
+//! the class's and the upgrade's own records (round 28: [`improve_class`], [`improve_stats`]); a level change writes
+//! back only the stat it moved (range with line of sight through [`set_range`], speed through
 //! `stats::set_max_velocity`), as the C++'s switch did.
 //!
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the
@@ -390,12 +390,12 @@ pub fn change_level_records(
 }
 
 /// `CanUpgrade` over the class's record.
-pub fn ee_units_improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
+pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
     can_upgrade(&improve_class(class, None), improvement)
 }
 
 /// `SetRange` ([`set_range`]).
-pub fn ee_units_upgrade_set_range(
+pub fn upgrade_set_range(
     upgrade: &mut EeUnitsUnitClassUpgradeFields,
     own: &EeUnitsUnitClassFields,
     projectile: Option<&EeUnitsUnitClassFields>,
@@ -407,7 +407,7 @@ pub fn ee_units_upgrade_set_range(
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
 /// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time; an empty
 /// NUL-terminated buffer for unknown kinds; `None` if the resource string is missing).
-pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
+pub fn class_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
     use ee_base::string_ids::*;
     const NAMES: [u32; 16] = [
         IDS_AREA_EFFECT,
@@ -446,7 +446,7 @@ pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i3
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (`None`: none; its
 /// factors' offsets are the 16 step factors).
 #[allow(clippy::too_many_arguments)]
-pub fn ee_units_improve_change_level_records(
+pub fn improve_change_level_records(
     class: &EeUnitsUnitClassFields,
     table: Option<&ee_data::tables::EeDataUpgradeFields>,
     upgrade: &mut EeUnitsUnitClassUpgradeFields,
@@ -462,7 +462,7 @@ pub fn ee_units_improve_change_level_records(
 }
 
 /// `GetGainText`'s number over the records (the class is the upgrade's own).
-pub fn ee_units_improve_gain_records(
+pub fn improve_gain_records(
     class: &EeUnitsUnitClassFields,
     table: Option<&ee_data::tables::EeDataUpgradeFields>,
     upgrade: &EeUnitsUnitClassUpgradeFields,

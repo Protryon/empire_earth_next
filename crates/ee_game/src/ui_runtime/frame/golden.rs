@@ -4,7 +4,7 @@
 //! coordinates drawn from it, each reorder and location printed), a fake rhombus and rasterizer (each draw printed, its
 //! result drawn) and the real `GERectangle` (ee_ge's `And`), on 2,000 cases of rectangles (some inverted or
 //! fractional), scales, flags (all five bits) and redraw rectangles (the screen, the background, a part or none of it).
-//! The driver relinked over the new unit (this module over `ee_screenscpp_frame_fill` and `_piece`) printed the same
+//! The driver over this module printed the same
 //! on seeds 1-4 (2,000 cases; 20,000 on seeds 2-4). Its host log is `golden_frame.txt`: per case the background's
 //! rectangle, scales, the redraw rectangle (float bits) and the flags, then the host calls of the relinked run
 //! (`fill` with the panel's rectangle and its result, `piece` with every field). The replay draws each case over a

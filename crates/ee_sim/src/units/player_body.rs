@@ -1,17 +1,16 @@
-//! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
-//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
-//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
-//! the other player actions exposed by [`PlayerBodyHost`].
+//! `EEPlayer`'s bodies over its members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
+//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`, `UnselectAllUnits`,
+//! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
+//! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
 use ee_data::known;
 
-/// `kActionMoveToNextPatrolPoint`
-const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
@@ -454,7 +453,13 @@ impl PatrolRestore {
                     }
                 }
                 PatrolPhase::Install { group, goal } => {
-                    go::install_goal::<H>(world, group, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
+                    go::install_goal::<H>(
+                        world,
+                        group,
+                        goal,
+                        false,
+                        Some(EEUnitActionID::kActionMoveToNextPatrolPoint),
+                    );
                     return Some(PatrolAction::Plan(group));
                 }
             }
@@ -991,9 +996,6 @@ const SPACE_TECHS: [i64; 4] = [
 ];
 /// `kUnitTypeCitizen`
 pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
-/// `kActionIdle`
-#[cfg(not(test))]
-const ACTION_IDLE: i64 = 5000;
 /// `kWorldCamouflageTiming`
 pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
@@ -2024,7 +2026,9 @@ pub mod game {
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;
             }
-            if self.on && crate::world::UnitView::from_world_handle(w, complex)?.command_type() as i64 != ACTION_IDLE {
+            if self.on
+                && crate::world::UnitView::from_world_handle(w, complex)?.command_type() != EEUnitActionID::kActionIdle
+            {
                 return None;
             }
             Some(complex)
@@ -2162,7 +2166,7 @@ pub mod game {
     impl_player_body_host!(OwnedGroups<'_>);
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(
+    pub(crate) fn player_units_swapped(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
         swaps: &[(UnitHandle, UnitHandle)],
@@ -2219,7 +2223,7 @@ mod selection_transaction_tests {
         let clear = InstallPlayer { slot: Some(slot), handle: None, binding: TreeBinding::Keep };
         let (removed, _) = clear.install(&mut world);
         assert_eq!(removed.unwrap().handle(), handle);
-        assert_eq!(world.player_handle(slot), 0);
+        assert_eq!(world.player_key(slot), None);
     }
 
     #[test]
@@ -2583,7 +2587,7 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     assert_ne!(goal, Some(old));
     assert_eq!(super::patrol::group_in(&world, goal), Some(route));
     let fields = go::active_group_fields(&world, group);
-    assert_eq!(fields.action, ACTION_MOVE_TO_NEXT_PATROL_POINT);
+    assert_eq!(fields.action, EEUnitActionID::kActionMoveToNextPatrolPoint);
     assert!(!fields.is_queued);
     assert!(restore.advance::<GameGroups>(&mut world, player).is_none());
 }
@@ -2608,21 +2612,18 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     owner.lists.as_mut().unwrap().towns.push(Some(town));
     world.set_player(pid, owner);
-    let player = world.player_handle(pid);
+    let player = world.player_key(pid).unwrap();
     world.units_mut().get_mut(id).unwrap().rts.player = Some(pid);
     assert_eq!(nearest_patrol(&world, member_key), Some((route, Some(point))));
-    assert_eq!(
-        repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0),
-        Some(PatrolTarget { unit: member_key, point, patrol: point_route })
-    );
+    assert_eq!(repatrol_target(&world, player, 0), Some(PatrolTarget { unit: member_key, point, patrol: point_route }));
     world.units_mut().get_mut(id).unwrap().complex.is_disabled = true;
-    assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
+    assert_eq!(repatrol_target(&world, player, 0), None);
     world.units_mut().get_mut(id).unwrap().complex.is_disabled = false;
     world.patrol_groups_mut().remove(route).unwrap();
     let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     assert_ne!(route, replacement);
     assert_eq!(nearest_patrol(&world, member_key), None);
-    assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
+    assert_eq!(repatrol_target(&world, player, 0), None);
 }
 
 #[test]

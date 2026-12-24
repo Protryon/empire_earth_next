@@ -2,7 +2,6 @@
 //! settings change outside them (the renderer, the mixer, the texture packs), and keeping the last game's options.
 
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app::settings::{self, EeAppSettingsFields, Records, SettingsTexts};
 use crate::app::settings_ffi::PlatConfig;
@@ -109,24 +108,6 @@ pub(crate) fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
     sys::output_device(&settings::audio_device_name(&s));
 }
 
-/// Focus callbacks may run while the settings form is being edited. Only
-/// apply the persisted value or the value committed by the settings host.
-static MUTE_IN_BACKGROUND: AtomicBool = AtomicBool::new(true);
-
-pub(crate) fn publish_settings(
-    settings: &EeAppSettingsFields,
-    effects: Option<&ee_sim::world::graphic_effects::GraphicEffects>,
-) {
-    if let Some(effects) = effects {
-        effects.set_detail(settings.effect_detail as u32);
-    }
-    MUTE_IN_BACKGROUND.store(settings.mute_in_background, Ordering::Relaxed);
-}
-
-pub(crate) fn mute_in_background() -> bool {
-    MUTE_IN_BACKGROUND.load(Ordering::Relaxed)
-}
-
 /// `EEGamePreferences::Load` but its full-screen line: every setting read from config.yaml (the default written
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
 /// game options -> their result.
@@ -143,7 +124,7 @@ pub fn load_g_prefs(
         let rewrite = settings::after_load(loaded, &d, korean);
         (*loaded, rewrite)
     });
-    publish_settings(&loaded, Some(effects));
+    effects.set_detail(loaded.effect_detail as u32);
     let changed = rewrite.then_some(loaded.texture_resolution);
     if let Some(resolution) = changed {
         ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
@@ -167,20 +148,16 @@ pub fn save_g_prefs() -> i32 {
 
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.
 pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
-    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().load_type) == 0 {
-        let last = gobj::settings_addr() + gobj::SET_OPTIONS;
-        super::options::assign(
-            super::records::user_interface().owner,
-            last,
-            super::records::lobby_options_ptr(&sim_world.shared),
-            sim_world,
-        );
+    if sim_world.lobby_options.fields.load_type == 0 {
+        let epochs = sim_world.tech().epoch_count();
+        let mut last = gobj::last_options();
+        super::options::assign(&mut last, &sim_world.lobby_options, epochs);
+        gobj::with_last_options(|live| *live = last);
     }
     save_g_prefs();
 }
 
 // The renderer's and the mixer's settings.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
 

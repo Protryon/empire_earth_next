@@ -4,7 +4,7 @@
 //! [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
 use crate::gamecpp::records;
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
 
 /// `gWorld.GetCurrentPlayer()`.
 pub(crate) fn mg_current_player(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
@@ -30,8 +30,8 @@ pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHa
     crate::gamecpp::map::unit_by_id(id, sim_world)
 }
 /// `gWorld.players[player] == NULL || gWorld.players[player] == gWorld.GetCurrentPlayer()`.
-pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {
-    let player = records::player_in(sim_world, player as usize);
+pub(crate) fn uh_player_skipped(player: PlayerId, sim_world: &ee_sim::World) -> bool {
+    let player = records::player_in(sim_world, player.index());
     player.is_none() || player == records::current_player_in(sim_world)
 }
 /// `gWorld.unit_improvements_allowed == true`.
@@ -42,16 +42,12 @@ pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
     sim_world.world_record.lag_status as i64
 }
 /// `set_lobby_defaults(&gWorld.lobby_options)`.
-pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
-    crate::gamecpp::options::set_lobby_defaults(
-        records::user_interface().owner,
-        records::lobby_options_ptr(&sim_world.shared),
-        sim_world,
-    )
+pub(crate) fn ug_options_defaults(sim_world: &mut ee_sim::World) {
+    crate::editor::es_direct::options_set_defaults(sim_world)
 }
 /// `can_buy_civilization(&gWorld.game_options)`.
 pub(crate) fn ug_can_buy_civ(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::options::can_buy_civilization(records::world_options_ptr(records::world_handle(&sim_world.shared)))
+    crate::gamecpp::options::can_buy_civilization(&sim_world.game_options.fields)
 }
 /// The first unit of the current player's saved group `index` (none without the group or with an empty one).
 pub(crate) fn saved_group_first_unit(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {

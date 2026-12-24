@@ -1,7 +1,7 @@
-//! The numbers of the rows that everything else names: a unit type and a technology.
+//! The numbers of the rows that everything else names: a unit type, a technology and a calamity.
 //!
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
-//! and the saves write them as they are. Neither type converts by itself from or to a plain number.
+//! and the saves write them as they are. None converts by itself from or to a plain number.
 
 /// A unit type: the row of dbobjects, and the place of its class in the simulation's class table.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -62,6 +62,27 @@ impl TechnologyId {
     }
 }
 
+/// A calamity or spell: its row in dbcalamity, and the place of its class among the loaded calamity classes.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct CalamityId(u16);
+
+impl CalamityId {
+    /// The calamity of this row.
+    pub const fn new(row: u16) -> Self {
+        Self(row)
+    }
+
+    /// Its row as the data writes it.
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
+    /// Reads a technology's number, where 0 and those below it name no calamity. No table has a row past `u16`.
+    pub fn of_technology(number: i32) -> Option<Self> {
+        u16::try_from(number).ok().filter(|&row| row > 0).map(Self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +93,14 @@ mod tests {
         assert_eq!(c.raw(), 42);
         assert_eq!(c.index(), 42);
         assert!(ClassId::new(1) < ClassId::new(2));
+    }
+
+    #[test]
+    fn a_technology_without_a_calamity_names_none() {
+        for number in [i32::MIN, -1, 0, 65_536, i32::MAX] {
+            assert_eq!(CalamityId::of_technology(number), None, "{number}");
+        }
+        assert_eq!(CalamityId::of_technology(28).map(CalamityId::raw), Some(28));
     }
 
     #[test]

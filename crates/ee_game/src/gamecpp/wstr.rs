@@ -1,112 +1,29 @@
-//! The texts the messages' bodies build and read ([`WideText`]s behind game record keys): what were EEMessage.cpp's string cases (StrNew1K, StrLength, the formats and appends, the chat
-//! texts) and the chat log's lines (`gUserInterface->AddChatLogEntry`, ee/EEUserInterface.h: a 0x418 post of a Rust
-//! chat entry). Game core round 24.
+//! The language strings and the formats of the lines that the game adds to the chat log.
 
-use ee_base::fs::ResultCode as _;
-
-use std::ffi::CString;
-
+use ee_base::string_ids;
+use ee_base::ustring::until_nul;
 use ee_sim::ids::PlayerHandle;
-use ee_sim::wide_text::WideText;
 
-use super::P;
-
-/// Only the legacy string operations below resolve game record addresses.
-/// Their results are copies. Never lend a reference past a string operation.
-pub(crate) fn with_handle<R>(s: P, edit: impl FnOnce(&mut WideText) -> R) -> R {
-    super::global_objects::edit_wide(s, edit)
-}
-
-/// `s.GetLength()` (characters).
-pub(crate) fn len(s: P) -> i64 {
-    with_handle(s, |value| i64::from(value.length()))
-}
-
-/// `(const char*)s`'s bytes up to the terminator.
-pub(crate) fn bytes(s: P) -> Vec<u8> {
-    with_handle(s, |value| value.bytes().to_vec())
-}
-
-/// File operations borrow only the string being serialized. A missing
-/// string cannot supply a writable record for a saved game.
-pub(super) fn load(s: P, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-    with_handle(s, |value| match value.is_null() {
-        true => ee_base::fs::Error::Failed.code(),
-        false => value.load(file).code(),
-    })
-}
-
-pub(super) fn save(s: P, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-    with_handle(s, |value| match value.is_null() {
-        true => ee_base::fs::Error::Failed.code(),
-        false => value.save(file).code(),
-    })
-}
-
-/// Preserve the null/empty distinction and retain the text over game callbacks.
-pub(crate) fn c_string(s: P) -> Option<CString> {
-    if s == 0 {
-        return None;
-    }
-    with_handle(s, |value| (!value.is_null()).then(|| CString::new(value.bytes()).unwrap_or_default()))
-}
-
-/// `s = text` (the text cut at its first NUL).
-pub(crate) fn assign(s: P, text: &[u8]) {
-    with_handle(s, |value| value.assign_bytes(text))
-}
-
-/// `s = other` (two live strings).
-pub(crate) fn assign_from(s: P, other: P) {
-    if s != other {
-        let source = with_handle(other, |value| value.clone());
-        with_handle(s, |value| value.assign(&source));
-    }
-}
-
-/// `s += text`.
-pub(crate) fn append(s: P, text: &[u8]) {
-    with_handle(s, |value| value.append_bytes(text))
-}
+use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+use crate::menu::chat_log_ffi::ChatDuration;
 
 /// `gResource->GetString(id, ..)`'s text, or none and a native error.
 pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
     let text = ee_base::util::strings::resource_string_for_get(id as u16);
-    text.map(|text| ee_base::ustring::until_nul(&text).to_vec())
+    text.map(|text| until_nul(&text).to_vec())
 }
 
-/// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string; false, `s` left as it was and a native error when
-/// there is none.
-pub(crate) fn resource(s: P, id: impl Into<i64>) -> bool {
-    let text = resource_text(id.into());
-    if let Some(text) = &text {
-        assign(s, text);
-    }
-    text.is_some()
+/// The language string `id`; empty, and a native error, when there is none.
+pub(crate) fn text(id: impl Into<i64>) -> Vec<u8> {
+    resource_text(id.into()).unwrap_or_default()
 }
 
-/// Temporary wide text. Only the non-reused key crosses UI callbacks.
-pub(crate) struct WStr(pub P);
-impl Drop for WStr {
-    fn drop(&mut self) {
-        super::str_free(self.0);
-    }
+/// `sprintf`'s text of `format` and `args`, up to its first NUL.
+pub(crate) fn formatted(format: &[u8], args: &[Arg]) -> Vec<u8> {
+    let mut text = c_format(format, args);
+    text.truncate(until_nul(&text).len());
+    text
 }
-impl WStr {
-    fn of(obj: WideText) -> WStr {
-        WStr(super::global_objects::new_wide(obj))
-    }
-    /// An empty text.
-    pub(crate) fn new() -> WStr {
-        WStr::of(WideText::new())
-    }
-    /// `text` up to its first NUL.
-    pub(crate) fn from_text(text: &[u8]) -> WStr {
-        WStr::of(WideText::from_bytes(text))
-    }
-}
-
-use crate::menu::chat_log_ffi::ChatDuration;
 
 /// `gUserInterface->AddChatLogEntry(colour, name, text, time, kind)` (a 0x418 post of a new chat entry; nothing
 /// without the UI object).
@@ -119,18 +36,14 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: Ch
 
 /// `gUserInterface->AddChatLogEntry(text, kind)`: a white " > " line shown three times the usual time (the kind is
 /// not used: always 2).
-pub(crate) fn add_chat(text: P) {
-    add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), ChatDuration::DisplayTimes(3), 2);
-}
-
-/// [`add_chat`] of a text without a key.
 pub(crate) fn add_chat_text(text: &[u8]) {
     add_chat_line([1.0, 1.0, 1.0], b" > ", text, ChatDuration::DisplayTimes(3), 2);
 }
 
-/// `AddChatLogEntry(GEColor(1, 1, 1), name, text, the display time * 2, 0)`: a game line in white.
-pub(crate) fn add_chat_game_line(text: P, name: P) {
-    add_chat_line([1.0, 1.0, 1.0], &bytes(name), &bytes(text), ChatDuration::DisplayTimes(2), 0);
+/// `AddChatLogEntry(GEColor(1, 1, 1), "Game", text, the display time * 2, 0)`: a game line in white.
+pub(crate) fn add_chat_game_line(text: &[u8]) {
+    let name = self::text(string_ids::IDS_MSG_GAME);
+    add_chat_line([1.0, 1.0, 1.0], &name, text, ChatDuration::DisplayTimes(2), 0);
 }
 
 /// `AddChatLogEntry(pl->mColor, pl->mName, text, the display time, 0)`: a player's line.
@@ -149,40 +62,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn null_texts_fail_before_file_access() {
-        assert_eq!(c_string(0), None);
-        let empty = WStr::of(WideText::null());
-        let address = empty.0;
-        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::MemoryBuffer::new(16, true, 1)).into_spec();
-        let file = ee_base::fs::GameFile::of_temp(&mut spec);
-        assert_eq!(load(address, file), ee_base::fs::Error::Failed.code());
-        assert_eq!(save(address, file), ee_base::fs::Error::Failed.code());
-    }
-
-    #[test]
-    fn self_assignment_preserves_handles_and_snapshots_outlive_the_owner() {
-        let copy = {
-            let s = WStr::from_text(b"Wide");
-            let address = s.0;
-            let moved = s;
-            assert_eq!(moved.0, address);
-            assign_from(moved.0, moved.0);
-            let saved = c_string(moved.0).unwrap();
-            assign(moved.0, b"new");
-            saved
-        };
-        assert_eq!(copy.as_bytes(), b"Wide");
-    }
-
-    #[test]
-    fn a_rust_made_string_is_a_cpp_handle() {
-        let s = WStr::new();
-        assign(s.0, b"Loading");
-        append(s.0, b" x");
-        assert_eq!(bytes(s.0), b"Loading x");
-        assert_eq!(len(s.0), 9);
-        let t = WStr::new();
-        assign_from(t.0, s.0);
-        assert_eq!(bytes(t.0), b"Loading x");
+    fn a_formatted_text_ends_at_its_first_nul() {
+        assert_eq!(formatted(b"%s: %d", &[Arg::Text(b"Name"), Arg::Number(3)]), b"Name: 3");
+        assert_eq!(formatted(b"%s has resigned", &[Arg::Text(b"Name\0x")]), b"Name");
     }
 }
