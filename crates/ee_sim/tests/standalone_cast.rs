@@ -245,10 +245,10 @@ impl Session {
     }
 
     fn issue(&self, target: u32, expected: bool) {
-        self.issue_class(0, target, expected);
+        self.issue_class(CalamityId::new(0), target, expected);
     }
 
-    fn issue_class(&self, class: u32, target: u32, expected: bool) {
+    fn issue_class(&self, class: CalamityId, target: u32, expected: bool) {
         let order = CastOrder { class, caster: CASTER, player: 1, target: CastTarget::Unit(target) };
         let admission = self.store.update(|world| order.issue(world));
         assert_eq!(admission.accepted(), expected);
@@ -316,7 +316,7 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
+fn restore_cast(session: &Session, class: CalamityId, age: f32, flags: [bool; 2]) {
     use ee_sim::tech::calamity_class::{target_kind, ClassKey, TargetKind};
     use ee_sim::world::heads::CalamityHead;
 
@@ -406,7 +406,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
 fn restored_conscription_releases_repaired_links_without_repeating_start() {
     let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    restore_cast(&session, 0, 0., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 0., [false; 2]);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
@@ -555,7 +555,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
     }
 }
 
-const POSITIVE: u32 = 0;
+const POSITIVE: CalamityId = CalamityId::new(0);
 const NEGATIVE: u32 = 1;
 const EXPIRES_BEFORE_DELAY: u32 = 2;
 
@@ -765,7 +765,7 @@ fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
         // An intervening action has cleared the original disable. Only a
         // pending bomb should apply it on crossing the five-second threshold.
         let age = if fired { 6. } else { 4. };
-        restore_cast(&session, 0, age, [true, fired]);
+        restore_cast(&session, CalamityId::new(0), age, [true, fired]);
         session.advance_casts(1.);
         session.check_bomb(Some(PART), (!fired).then_some(known::calamity::LOGIC_BOMB));
         session.advance_casts(8. - age);
@@ -931,7 +931,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()
     });
-    restore_cast(&session, 0, 7., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 7., [false; 2]);
     session.check_cloaking(true);
     session.advance_casts(2.);
     session.check_cloaking(true);
@@ -997,7 +997,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
 fn restored_drop_object_resumes_its_age_without_relaunching() {
     let session = Session::with_class(0, true, DROP_OBJECT);
     session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.hit_points = 0);
-    restore_cast(&session, 0, 7., [false; 2]);
+    restore_cast(&session, CalamityId::new(0), 7., [false; 2]);
     session.check_drop(true);
     session.advance_casts(2.);
     session.check_drop(true);
@@ -1112,7 +1112,7 @@ fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
 fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
     let session = Session::with_teleport();
     session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.hit_points = 49);
-    restore_cast(&session, 0, 7., [true, true]);
+    restore_cast(&session, CalamityId::new(0), 7., [true, true]);
     session.advance_casts(2.);
     session.check_teleport(true, false, 49);
     session.advance_casts(1.);
@@ -1234,7 +1234,7 @@ fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
         target.disabled_reason = Some(known::calamity::TIME_WARP);
         target.is_tinted = true;
     });
-    restore_cast(&session, 0, 10., [true, true]);
+    restore_cast(&session, CalamityId::new(0), 10., [true, true]);
     session.advance_casts(3.);
     session.check_warp(true, Some(known::calamity::TIME_WARP), true);
     session.advance_casts(1.);

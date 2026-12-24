@@ -5,7 +5,6 @@ use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::RecordText;
 use crate::editor::editor_scenario_lists::{edit_scenario_list, scenario_element};
 use crate::editor::editor_tsubs::PageEvent;
-use ee_sim::ids::CalamityId;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
 use crate::editor::editor_subscreens::{ConditionScreen, EffectScreen};

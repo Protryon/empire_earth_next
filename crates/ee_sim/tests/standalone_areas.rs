@@ -2,7 +2,7 @@
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::CalamityClassHandle;
+use ee_sim::ids::{CalamityClassHandle, CalamityId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -909,7 +909,8 @@ mod match_effects {
         // The source also generates healing. The negative cast retains its
         // own target twice, once as caster and once as recipient.
         for (class, caster) in [(0, ID), (1, ID + 1)] {
-            let order = CastOrder { class, caster, player: 2, target: CastTarget::Unit(ID + 1) };
+            let order =
+                CastOrder { class: CalamityId::new(class), caster, player: 2, target: CastTarget::Unit(ID + 1) };
             let admission = live.store.update(|world| order.issue(world));
             assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         }
