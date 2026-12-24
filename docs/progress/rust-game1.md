@@ -140,10 +140,12 @@ The three locks of a session (`session_objs.rs` `SessionLock`), every caller fol
   the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
   the old or the new number, as now, and the UI thread no longer waits for the order that is running.
 - `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
-  World as soon as `base-globals-lobby` is in. While a game loads they still do not, so there the lock is needed until the
-  removal starts by taking the player's seat: whoever gets the seat does the rest.
+  World. While a game loads they do not, so there the lock is needed until the removal starts by taking the player's seat:
+  whoever gets the seat does the rest.
 
-So all three can go, after `base-globals-lobby`. An order in the open lobby runs unframed and does not take `Fast`; if it did,
+So all three can go. The branch `rust-game1-session-locks` does it, one commit for each; it is not on the trunk yet and still
+has the old field names of `ee_render` and `ee_game`. Its test removes the same player from two threads, 1000 times. The leave
+message goes out once each time; with the seat looked up and emptied in two steps, it went out twice in the ninth round. An order in the open lobby runs unframed and does not take `Fast`; if it did,
 it and a boot would take `Fast` and the lobby's lock in opposite orders today.
 
 Two places are worth knowing:
@@ -207,8 +209,9 @@ every writer sets fields without asking for another record. So it is a matter of
 - Two of its fields are no settings. `b5d6` says that a frame is drawn with the flat view: `render_to` sets it for a picture of
   the whole map and puts it back, under the World's gate, which its other readers need too. Its readers take it with
   the game's viewport, so it belongs in `GAME_VIEWPORT`, which has a lock: first look for a reader of the flag inside
-  `update_game_viewport`, since it would wait for itself. `l5bc` is the editor's mode for hidden units; the picker and the drawing read it. It belongs to the
-  editor's state, handed to those two.
+  `update_game_viewport`, since it would wait for itself.
+- `l5bc` is the editor's mode for hidden units; the picker and the drawing read it. It belongs to the editor's state, handed
+  to those two.
 - What is left is written by the start of the program, the settings screen, the lobby and the editor. The graphics and the
   physics thread read single fields many times a frame; one copy for each frame and tick would do.
 - `TEXTS` finds a text by a number that was an address. It goes when each text has a name in a struct. `OPTIONS` is the same.
