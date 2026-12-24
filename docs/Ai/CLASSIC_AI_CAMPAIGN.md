@@ -31,7 +31,11 @@ of the slowest resource helped rebuild the army. Much of the
 reduction in citizen losses came from one game.
 
 The [gate experiments](CLASSIC_FORWARD_TOWERS.md) check which side of
-the wall a tower covers. The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
+the wall a tower covers. [Classic now covers the approach](CLASSIC_GATE_RELEASE.md).
+The 128 pairs cost 95 fewer citizens in combat. Two wins took
+longer. Spending more to replace soldiers while saving for an age
+remains experimental after a weaker military exchange.
+The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
 reverse those starts to find where an army loses its escort, when it
 buys a gun and what the gun hits.
 The [escort drills and saved assault](CLASSIC_ESCORT.md) separate
