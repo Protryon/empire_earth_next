@@ -405,7 +405,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 302);
+        assert_eq!(kSaveGameMinorVersion, 303);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

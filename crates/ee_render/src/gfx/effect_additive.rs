@@ -15,7 +15,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -50,34 +50,26 @@ impl Default for EeGfxEffectPass {
 }
 
 /// Follows the unit: its stats' scale, its location (`SetTransformation`) and the radius of the unit's model at it.
-///
-/// # Safety
-/// As `additive`.
-fn follow_unit<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
+fn follow_unit<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H) {
     let scale = h.unit_scale();
     let location = h.unit_location();
-    // SAFETY (every access below): the function's contract
     {
-        r.pass.scale = scale;
-        r.transformation = location;
+        r.own.scale = scale;
+        r.base.transformation = location;
     }
-    h.move_to_transformation(r);
+    h.move_to_transformation(r.base);
     let radius = h.unit_model_radius();
-    r.bounding_radius = radius * r.pass.scale;
+    r.base.bounding_radius = radius * r.own.scale;
 }
 
 /// The additive pass's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn additive<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectPass>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
     match op {
         // the graphic's media (its result ignored), then the unit's model's
         EeGfxEffect3DOp::SetUp => {
@@ -87,13 +79,13 @@ pub(crate) fn additive<H: Effect3DHost>(
             Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             let frame = h.unit_frame();
             {
-                r.pass.draw_transformation = r.transformation;
-                r.pass.frame = frame.frame;
-                r.pass.model_index = frame.animation;
-                r.pass.draw_scale = r.pass.scale;
+                r.own.draw_transformation = r.base.transformation;
+                r.own.frame = frame.frame;
+                r.own.model_index = frame.animation;
+                r.own.draw_scale = r.own.scale;
             }
             h.queue(3);
             Ok(())
@@ -103,7 +95,7 @@ pub(crate) fn additive<H: Effect3DHost>(
         EeGfxEffect3DOp::Repair => {
             let media = h.unit_model_media();
             let scale = h.unit_scale();
-            r.pass.scale = scale;
+            r.own.scale = scale;
             Ok(media?)
         }
         EeGfxEffect3DOp::Step => {
@@ -119,12 +111,13 @@ pub(crate) fn additive<H: Effect3DHost>(
 }
 
 /// Pass 5: the unit's model of its animation, additively.
-///
-/// # Safety
-/// As `additive`.
-fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
-    // SAFETY (every access below): the function's contract
-    let p = r.pass;
+fn draw<H: Effect3DHost>(
+    r: &mut EffectOf<'_, EeGfxEffectPass>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
+    let p = *r.own;
     let model = h.unit_model_at(p.model_index);
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
@@ -136,6 +129,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
     let light = x.fog_factor(&position, fog);
     x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
+    x.model_as_drawn(model);
     let texture = h.texture();
     x.model_texture(model, texture);
     x.model_frame(model, p.frame);

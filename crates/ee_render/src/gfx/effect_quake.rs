@@ -17,7 +17,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
@@ -78,14 +78,12 @@ fn ceil(value: f32) -> i32 {
 
 /// `BuildModel` (0x4ec8bc): five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) {
-    // SAFETY: the caller's contract; no reference to the record is kept across a host call
-    let (t, segments) = (r.transformation, r.quake.segment_count);
+fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
+    let (t, segments) = (r.base.transformation, r.own.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
     let model = x.create_model(ModelCounts { polygons, vertices }, "earthquake model", 1);
-    // SAFETY: as above
-    r.quake.model = model;
+    r.own.model = model;
     x.model_reference(model);
     x.material_ranges(model, polygons, vertices);
     let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
@@ -123,6 +121,7 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     x.model_transform(model, &t);
     let texture = h.texture_at(0);
     x.model_texture(model, texture);
+    x.keep_look(model);
 }
 
 /// Sample the middle vertex of each distinct row. Ground projection only
@@ -141,23 +140,18 @@ fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect
 }
 
 /// The crack's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub fn quake<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectQuake>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4ec727: from the start towards the end, one segment per unit of length, at the duration's speed
-        EeGfxEffect3DOp::Create => {
-            let (from, to) = (r.shot.path.start, r.shot.location);
+        EeGfxEffect3DOp::CreateBetween { from, to } => {
             let mut direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: 0.0 };
-            let q = &mut r.quake;
+            let q = &mut *r.own;
             q.distance = 0.0;
             q.length = direction.magnitude();
             q.speed = q.length / g.duration as f32;
@@ -174,30 +168,30 @@ pub fn quake<H: Effect3DHost>(
             t.m[3] = [0.0, 0.0, 0.0, 1.0];
             let length = q.length;
             {
-                r.transformation = t;
+                r.base.transformation = t;
             }
-            h.move_to_transformation(r);
-            r.bounding_radius = length;
+            h.move_to_transformation(r.base);
+            r.base.bounding_radius = length;
             Ok(())
         }
         // 0x4ed365: the graphic
         EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
         EeGfxEffect3DOp::Repair => {
-            let q = &mut r.quake;
+            let q = &mut *r.own;
             q.speed = q.length / g.duration as f32;
             Ok(())
         }
         // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            if r.quake.model.is_null() {
+            h.base_queue(r.base)?;
+            if r.own.model.is_null() {
                 if !h.media_loaded() {
                     return Err(Stop::Unseen);
                 }
                 build(r, h, x);
             }
-            let (t, q) = (r.transformation, r.quake);
+            let (t, q) = (r.base.transformation, *r.own);
             let mut coords = vec![EeGfxMeshVertex::default(); q.segment_count.wrapping_add(1).wrapping_mul(5) as usize];
             let mut point = Ge3DPoint::default();
             for (s, row) in rows(q.distance, q.segment_count as usize).enumerate() {
@@ -229,18 +223,18 @@ pub fn quake<H: Effect3DHost>(
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Terrain);
-            x.model_draw(r.quake.model, 1.0);
+            x.model_draw(r.own.model, 1.0);
             Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed
         EeGfxEffect3DOp::Step => {
-            let q = &mut r.quake;
+            let q = &mut *r.own;
             if q.growing {
                 q.distance += g.tick_time * q.speed;
                 if q.distance > q.length {
                     q.growing = false;
                     q.hold_time = 15000.0;
-                } else if reaches_space(q, &r.transformation, h) {
+                } else if reaches_space(q, &r.base.transformation, h) {
                     q.growing = false;
                     q.hold_time = hold_time(q.length, q.distance, q.speed);
                 }
@@ -268,11 +262,11 @@ pub fn quake<H: Effect3DHost>(
 /// after the base's, whose result both ignore.
 pub fn quake_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectQuake>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
-    let q = &mut r.quake;
+    let q = &mut *r.own;
     if load {
         let _ = h.load_media();
         q.distance = f.read_f32()?;

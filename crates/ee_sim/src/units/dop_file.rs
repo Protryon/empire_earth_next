@@ -37,7 +37,12 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
             ..Default::default()
         };
         let (major, minor) = crate::save_versions::CURRENT;
-        read_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
+        read_fixed_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
+        for angles in part_lists(&mut state) {
+            for _ in 0..file.number()? {
+                angles.push(f32::from_bits(file.number()?));
+            }
+        }
         let model = std::mem::take(&mut state.model).saved();
         Some((model, state))
     } else {
@@ -57,7 +62,7 @@ impl NativeImage {
             self.tile,
             self.unit,
             self.viewer,
-            self.appearance.map(|(_, fields)| fields),
+            self.appearance.take().map(|(_, fields)| fields),
         )?;
         Ok(())
     }
@@ -85,9 +90,32 @@ pub(super) fn load(
     ImageEdit::Model(fields).apply(world, image);
 }
 
+/// The parts' angles in file order.
+fn part_lists(r: &mut EeUnitsComplexDopFields) -> [&mut Vec<f32>; 3] {
+    let parts = &mut r.parts;
+    [&mut parts.orbitals, &mut parts.wheels, &mut parts.turrets]
+}
+
+fn read_tail(
+    file: &mut impl FieldIo,
+    r: &mut EeUnitsComplexDopFields,
+    major: u32,
+    minor: u32,
+) -> ee_base::fs::Result<()> {
+    read_fixed_tail(file, r, major, minor)?;
+    if crate::save_versions::EESaveHasRememberedParts(major, minor) {
+        for angles in part_lists(r) {
+            for _ in 0..file.read_u32()? {
+                angles.push(file.read_f32()?);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Read in file order, keeping every partial read. Even a failed model read
 /// replaces the saved media index, as the original initialized its local to zero.
-fn read_tail(
+fn read_fixed_tail(
     file: &mut impl FieldIo,
     r: &mut EeUnitsComplexDopFields,
     major: u32,
@@ -121,7 +149,14 @@ pub(super) fn write_tail(
     file.write_f32(r.scale)?;
     file.write_i32(r.tile_x)?;
     file.write_i32(r.tile_y)?;
-    file.write_u8(u8::from(r.is_foundation))
+    file.write_u8(u8::from(r.is_foundation))?;
+    for angles in r.parts.lists() {
+        file.write_u32(angles.len() as u32)?;
+        for &angle in angles {
+            file.write_f32(angle)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn place_simple(r: &mut EeUnitsComplexDopFields, scale: f32) {
@@ -130,6 +165,7 @@ pub(super) fn place_simple(r: &mut EeUnitsComplexDopFields, scale: f32) {
     r.scale = scale;
     r.packed_hit_points |= i32::MIN;
     r.is_foundation = false;
+    r.parts = Default::default();
     r.transformation = ee_base::math::types::GeTransformation::IDENTITY;
 }
 
