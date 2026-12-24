@@ -253,7 +253,7 @@ fn each_wheel_updates() {
     update_wheels(&mut h, Some(handle), sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
-    edit.apply_in(&mut w, target).unwrap();
+    edit.apply_in(&mut w, UnitHandle::from_u64(target)).unwrap();
     let angles: Vec<_> = w.units().get(id).unwrap().complex.mWheels.iter().map(|x| x.angle).collect();
     assert_eq!(angles, [0.5, 0.75, 1.0, 1.0]);
 }

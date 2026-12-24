@@ -4,15 +4,9 @@ use std::sync::atomic::Ordering;
 
 use crate::menu::menus_ffi::Form;
 use crate::menu::splash::*;
-use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, texts_calls};
+use crate::ui_host::{game_cpp::Ffi, game_view, texts_calls};
 
 impl SplashHost for Form {
-    fn lock_options(&mut self, world: &mut ee_sim::World) {
-        game_calls::ss_lock(&mut Ffi, true, world);
-    }
-    fn unlock_options(&mut self, world: &mut ee_sim::World) {
-        game_calls::ss_lock(&mut Ffi, false, world);
-    }
     fn human_count(&mut self, _: &mut ee_sim::World) -> u32 {
         game_view::human_count(&mut Ffi)
     }

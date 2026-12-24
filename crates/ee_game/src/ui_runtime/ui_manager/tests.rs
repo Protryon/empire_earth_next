@@ -108,16 +108,9 @@ fn golden_ui_manager() {
             assert_eq!(parts.next(), Some("1 0 0 0"));
             assert_eq!(parts.next_back(), Some("8 0 0 0"));
         }
-        let mut parts: Vec<_> = parts.collect();
-        if kind == "S" {
-            // The original locked the options first. The old server ends before that now.
-            let lock = format!("{EE_SCREENS_UM_OP_LOBBY_LOCK} 1 0 0");
-            assert_eq!(parts[0], lock);
-            let server = parts.iter().position(|p| p.starts_with(&format!("{EE_SCREENS_UM_OP_NEW_SERVER} "))).unwrap();
-            parts[..=server].rotate_left(1);
-        }
+        // The original held the lock of the lobby's options throughout, which the World guards now.
+        let parts = parts.filter(|part| !(kind == "S" && part.starts_with("10 ")));
         let ops = parts
-            .into_iter()
             .map(|p| {
                 let mut w = p.split(' ');
                 let mut num = || w.next().unwrap().parse::<i64>().unwrap();
@@ -144,39 +137,4 @@ fn golden_ui_manager() {
         count += 1;
     }
     assert_eq!(count, 600);
-}
-
-/// An old session whose server reports a player's ping just as the editor starts.
-struct OldServer {
-    options: std::sync::Arc<ee_base::ts::ReadWriteLock>,
-    reported: bool,
-}
-
-impl RecordHost for OldServer {
-    fn record(&mut self, op: u32, lock: i64, _: i64, _: Vec<u32>) -> i64 {
-        match op {
-            EE_SCREENS_UM_OP_LOBBY_LOCK if lock == 1 => self.options.write_lock(),
-            EE_SCREENS_UM_OP_LOBBY_LOCK => self.options.write_unlock(),
-            EE_SCREENS_UM_OP_NEW_SERVER => {
-                let options = self.options.clone();
-                let (done, ended) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    options.read_lock();
-                    options.read_unlock();
-                    done.send(())
-                });
-                // (the game waits here without a limit)
-                self.reported = ended.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
-            }
-            _ => {}
-        }
-        0
-    }
-}
-
-#[test]
-fn the_old_server_ends_before_the_editor_locks_the_options() {
-    let mut h = OldServer { options: Default::default(), reported: false };
-    start_scenario_editor(&mut h, &mut World::new());
-    assert!(h.reported, "the old server's thread waits for the options, and the editor's start for the thread");
 }

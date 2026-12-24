@@ -240,7 +240,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     assert!(!store.inspect(|sim_world| find_placement_of_in(&store, &request, &mut matrix, sim_world)));
 }
 
-fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
+fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     use ee_sim::units::player::{refs_of, with_ref};
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
@@ -271,7 +271,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
-    (store, handle.raw_u64())
+    (store, handle)
 }
 
 fn production_step(session: &std::rc::Rc<WorldStore>) {
@@ -289,13 +289,9 @@ fn production_step(session: &std::rc::Rc<WorldStore>) {
 fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1131, false, sim_world)
-    });
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
     production_step(&store);
     store.inspect(|world| {
         let slot = PlayerId::new(1).unwrap();
@@ -334,13 +330,9 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
     let (source, handle) = training_session();
     source.update(configure);
     let mut host = Game::for_owner(source.as_ref());
-    source.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1132, false, sim_world)
-    });
-    source.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
-    source.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1131, false, sim_world)
-    });
+    source.update(|sim_world| queue_research(&mut host, Some(handle), 1132, false, sim_world));
+    source.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
+    source.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
     production_step(&source);
     let (seats, units, clock) = source.inspect(|world| {
         let cx = &world.units().get_by_saved(id).unwrap().complex;
@@ -399,10 +391,8 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     let trained = SavedUnitId::from_parts(slot, 8);
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let (stock, bytes) = store.inspect(|world| {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
         assert_eq!(cx.mCurrentResearch, 1130);
@@ -442,10 +432,8 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     store.update(|world| world.set_standalone_rate(1, 1.));
     let slot = PlayerId::new(1).unwrap();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let block_exits = |world: &mut World| {
         let map = world.map_mut().unwrap();
         for y in 5..=8 {
@@ -533,13 +521,9 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
     let (live, handle) = training_session();
     live.update(configure);
     let mut host = Game::for_owner(live.as_ref());
-    live.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
-    live.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
-    live.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
+    live.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    live.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
+    live.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
     production_step(&live);
     production_step(&live);
     let snapshot = |world: &World| {
@@ -612,8 +596,8 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
     let (store, handle) = training_session();
     store.update(configure);
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1, false, sim_world));
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let (roster, bytes) = store.inspect(|world| {
         assert_eq!(world.units().get_by_saved(id).unwrap().complex.mCurrentResearch, 1);
         (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
@@ -636,10 +620,8 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
 fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let citizen = |world: &mut World| {
         let class = world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
@@ -654,8 +636,6 @@ fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     citizen(&mut dest);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1131, false, sim_world)
-    });
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
     store.inspect(|world| assert!(UnitArchive::capture(world).is_err()));
 }

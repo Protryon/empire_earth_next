@@ -58,7 +58,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         let id = script::action_id(from);
         let action = script.actions.entry(id).or_insert_with(|| Box::new(script::Action::new(id as u32)));
         action.push_trigger(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(event))],
+            conditions: vec![script::trigger_id(event)],
             any_of: true,
             true_id: script::action_id(yes),
             false_id: script::action_id(no),

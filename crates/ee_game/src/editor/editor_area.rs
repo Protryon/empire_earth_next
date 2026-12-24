@@ -1,6 +1,8 @@
 //! The trigger tab's area editor. The shared model owns both geometry and selection mode.
 //! Iced renders the controls. The host supplies scenario data, map picking and pointer capture.
 
+use ee_sim::ids::ScenarioElementId;
+
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_tsubs::PageEvent;
@@ -23,18 +25,19 @@ pub struct LeftButton {
     pub just_released: bool,
 }
 
-/// The scenario's areas, the map under a point of the screen and the mouse. An area is named by its place in the
-/// scenario's list; nothing happens for one that is not there.
+/// The scenario's areas, the map under a point of the screen and the mouse.
 pub trait AreaHost {
     /// The trigger tab's text box hidden and its alphabetical sort shown.
     fn activate(&mut self, sim_world: &mut ee_sim::World);
     fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World);
+    /// The area at a place of the scenario's list. Nothing happens for one that is not there.
+    fn area_at(&mut self, place: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId>;
     /// The area, its name and text shown on the trigger tab.
-    fn load(&mut self, area: u32, sim_world: &mut ee_sim::World) -> Option<StoredArea>;
+    fn load(&mut self, area: ScenarioElementId, sim_world: &mut ee_sim::World) -> StoredArea;
     /// The area's name and text from the trigger tab, and its mode.
-    fn store(&mut self, area: u32, mode: AreaMode, sim_world: &mut ee_sim::World);
-    fn set_rectangle(&mut self, area: u32, rectangle: [f32; 4], sim_world: &mut ee_sim::World);
-    fn set_anchor(&mut self, area: u32, anchor: [i32; 2], sim_world: &mut ee_sim::World);
+    fn store(&mut self, area: ScenarioElementId, mode: AreaMode, sim_world: &mut ee_sim::World);
+    fn set_rectangle(&mut self, area: ScenarioElementId, rectangle: [f32; 4], sim_world: &mut ee_sim::World);
+    fn set_anchor(&mut self, area: ScenarioElementId, anchor: [i32; 2], sim_world: &mut ee_sim::World);
 
     fn mouse(&self) -> [f32; 2];
     fn left_button(&self) -> LeftButton;
@@ -165,19 +168,19 @@ impl AreaScreen {
     /// What the trigger tab asks of the page with its selection `sel`.
     pub fn event<H: AreaHost + ?Sized>(&self, h: &mut H, event: PageEvent, sel: u32, sim_world: &mut ee_sim::World) {
         // the list starts with two built-in areas
-        let area = sel.wrapping_add(2);
+        let place = sel.wrapping_add(2);
         if matches!(event, PageEvent::Deactivate | PageEvent::Load | PageEvent::Delete | PageEvent::New) {
             self.end_paint(h, false);
         }
-        if let Some(edit) = event.list_edit(area) {
+        if let Some(edit) = event.list_edit(place) {
             h.edit_list(edit, sim_world);
         }
         match event {
             PageEvent::Delete => self.model.edit().brush.shown = false,
             PageEvent::Deactivate => self.model.edit().brush.shown = false,
             PageEvent::Activate => h.activate(sim_world),
-            PageEvent::Store => self.store(h, area, sim_world),
-            PageEvent::Load => self.load(h, area, sim_world),
+            PageEvent::Store => self.store(h, place, sim_world),
+            PageEvent::Load => self.load(h, place, sim_world),
             PageEvent::Hide => self.model.edit().trigger_area.no_selection_visible = false,
             PageEvent::Show => {
                 let mut model = self.model.edit();
@@ -192,7 +195,8 @@ impl AreaScreen {
 
     /// `Store` (0x57d272): the area's name, text and select mode, then its rectangle and anchor if the screen
     /// has them.
-    fn store<H: AreaHost + ?Sized>(&self, h: &mut H, area: u32, sim_world: &mut ee_sim::World) {
+    fn store<H: AreaHost + ?Sized>(&self, h: &mut H, place: u32, sim_world: &mut ee_sim::World) {
+        let Some(area) = h.area_at(place, sim_world) else { return };
         let state = self.state();
         h.store(area, state.mode, sim_world);
         if state.has_rectangle {
@@ -204,8 +208,9 @@ impl AreaScreen {
     }
 
     /// `Load` (0x57d41b): the area's texts and mode, its rectangle or anchor highlighted (or the label shown).
-    fn load<H: AreaHost + ?Sized>(&self, h: &mut H, area: u32, sim_world: &mut ee_sim::World) {
-        let Some(stored) = h.load(area, sim_world) else { return };
+    fn load<H: AreaHost + ?Sized>(&self, h: &mut H, place: u32, sim_world: &mut ee_sim::World) {
+        let Some(area) = h.area_at(place, sim_world) else { return };
+        let stored = h.load(area, sim_world);
         let state = {
             let mut model = self.model.edit();
             let state = &mut model.trigger_area;
@@ -323,13 +328,19 @@ mod tests {
 
     #[derive(Debug, PartialEq)]
     enum Did {
-        Load(u32),
-        Store(u32, AreaMode),
-        Rectangle(u32, [f32; 4]),
-        Anchor(u32, [i32; 2]),
+        NotThere(u32),
+        Load(ScenarioElementId),
+        Store(ScenarioElementId, AreaMode),
+        Rectangle(ScenarioElementId, [f32; 4]),
+        Anchor(ScenarioElementId, [i32; 2]),
         List(ListEdit),
         BeginPaint,
         EndPaint,
+    }
+
+    /// The area at a place of the test's list.
+    fn area(place: u32) -> ScenarioElementId {
+        ScenarioElementId::from_parts(place, 1)
     }
 
     const RELEASED: LeftButton = LeftButton { held: false, just_pressed: false, just_released: false };
@@ -353,23 +364,29 @@ mod tests {
         fn edit_list(&mut self, edit: ListEdit, _: &mut ee_sim::World) {
             self.did.push(Did::List(edit));
         }
-        fn load(&mut self, area: u32, _: &mut ee_sim::World) -> Option<StoredArea> {
+        fn area_at(&mut self, place: u32, _: &ee_sim::World) -> Option<ScenarioElementId> {
+            if self.missing {
+                self.did.push(Did::NotThere(place));
+            }
+            (!self.missing).then(|| area(place))
+        }
+        fn load(&mut self, area: ScenarioElementId, _: &mut ee_sim::World) -> StoredArea {
             self.did.push(Did::Load(area));
-            (!self.missing).then_some(StoredArea {
+            StoredArea {
                 rectangle: [10.0, 12.0, 20.0, 30.0],
                 anchor: [5, 6],
                 has_rectangle: false,
                 has_anchor: true,
                 mode: self.select_mode,
-            })
+            }
         }
-        fn store(&mut self, area: u32, mode: AreaMode, _: &mut ee_sim::World) {
+        fn store(&mut self, area: ScenarioElementId, mode: AreaMode, _: &mut ee_sim::World) {
             self.did.push(Did::Store(area, mode));
         }
-        fn set_rectangle(&mut self, area: u32, rectangle: [f32; 4], _: &mut ee_sim::World) {
+        fn set_rectangle(&mut self, area: ScenarioElementId, rectangle: [f32; 4], _: &mut ee_sim::World) {
             self.did.push(Did::Rectangle(area, rectangle));
         }
-        fn set_anchor(&mut self, area: u32, anchor: [i32; 2], _: &mut ee_sim::World) {
+        fn set_anchor(&mut self, area: ScenarioElementId, anchor: [i32; 2], _: &mut ee_sim::World) {
             self.did.push(Did::Anchor(area, anchor));
         }
         fn mouse(&self) -> [f32; 2] {
@@ -426,7 +443,7 @@ mod tests {
         let (mut h, s) = screen();
         s.event(&mut h, PageEvent::Load, 1, sim_world);
         // the area's index is the selection + 2
-        assert_eq!(h.did, [Did::Load(3)]);
+        assert_eq!(h.did, [Did::Load(area(3))]);
         assert_eq!(s.state().flags(), 1 | 4);
         assert_eq!(s.model.edit().brush.rect, [5., 6., 5., 6.]);
         assert!(!s.model.edit().brush.shown);
@@ -444,7 +461,7 @@ mod tests {
         s.set_area_mode(&mut h, AreaMode::TownTile);
         h.did.clear();
         s.event(&mut h, PageEvent::Store, 0, sim_world);
-        assert_eq!(h.did, [Did::Store(2, AreaMode::TownTile)]);
+        assert_eq!(h.did, [Did::Store(area(2), AreaMode::TownTile)]);
         s.set_area_mode(&mut h, AreaMode::Rectangle);
         h.select_mode = AreaMode::TownTile;
         s.event(&mut h, PageEvent::Load, 0, sim_world);
@@ -460,7 +477,7 @@ mod tests {
         s.event(&mut h, PageEvent::Load, 0, sim_world);
         assert_eq!(s.state(), before);
         s.event(&mut h, PageEvent::MoveUp, 3, sim_world);
-        assert_eq!(h.did, [Did::Load(2), Did::List(ListEdit::MoveUp(5))]);
+        assert_eq!(h.did, [Did::NotThere(2), Did::List(ListEdit::MoveUp(5))]);
     }
 
     #[test]
@@ -501,7 +518,7 @@ mod tests {
         // store: the rectangle set on the selected area, no anchor
         h.did.clear();
         s.event(&mut h, PageEvent::Store, 0, sim_world);
-        assert_eq!(h.did, [Did::Store(2, AreaMode::Rectangle), Did::Rectangle(2, [7., 9., 70., 90.])]);
+        assert_eq!(h.did, [Did::Store(area(2), AreaMode::Rectangle), Did::Rectangle(area(2), [7., 9., 70., 90.])]);
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
 //! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
 //! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
+//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now. So was the clock's
+//! reading at the start, the seed of the artificial loss, which is gone.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -142,17 +144,14 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -174,9 +173,6 @@ impl QHost for Replay {
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
     }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
-    }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
@@ -184,8 +180,9 @@ impl QHost for Replay {
             h.join().unwrap();
         }
     }
+    /// The original did not ask: its answers took every input.
     fn msg_export_size(&self, _m: &Held) -> u32 {
-        self.fail("the client exports through its own op".into())
+        0
     }
     fn msg_from_bytes(&self, data: &[u8]) -> Option<Held> {
         let answer = self.op(format!("16 {}", hex(&data[..4])));
@@ -227,9 +224,9 @@ impl Replay {
 
 impl ClientHost for Replay {
     type Connection = usize;
-    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&usize], timeout: Option<Duration>) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        recorded::wait_any(self.num(format!("c0 {} {timeout}", list.join(","))))
+        recorded::wait_any(self.num(format!("c0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
@@ -313,6 +310,9 @@ impl ClientHost for Replay {
     }
     fn handle_user_input(&self, m: &mut Held) {
         self.num(format!("c36 {m}"));
+    }
+    fn refuse_user_input(&self, m: &Held) {
+        self.fail(format!("{m} was refused"));
     }
     fn handle_connection_lost(&self) {
         self.num("c37".into());

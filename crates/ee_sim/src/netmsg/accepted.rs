@@ -59,7 +59,6 @@ pub struct AcceptedCommand {
 
 enum Order {
     Local(LocalOrder),
-    ProposeEdict(u16),
     ShiftMode(bool),
     Visibility,
     Report { first: i32, second: i32 },
@@ -79,7 +78,6 @@ impl AcceptedCommand {
             t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => Order::ShiftMode(record.message_type == t::ENTER_SHIFT_MODE),
             t::MAKE_WORLD_VISIBLE => Order::Visibility,
             t::REPORT_STATISTICS => Order::Report { first: record.i32(1), second: record.i32(2) },
-            t::EDICT_PROPOSAL => Order::ProposeEdict(record.u16(1)),
             t::ADD_REMOVE_RESOURCES => Order::Stock {
                 index: record.i32(2) as usize,
                 amount: record.u32(1),
@@ -118,7 +116,6 @@ impl AcceptedCommand {
                 let sender = sender(world, self.slot)?.handle();
                 crate::units::player_stats::report(world, Some(sender), first, second);
             }
-            Order::ProposeEdict(edict) => world.propose_edict(edict),
             Order::Local(order) => {
                 let source = if matches!(order, LocalOrder::Collision(_)) { None } else { sender(world, self.slot) };
                 let sender = Sender::snapshot(source);

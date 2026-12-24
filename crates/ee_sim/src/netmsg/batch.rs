@@ -29,11 +29,10 @@ pub struct TickAdvance {
     current_tick: u32,
     ticks_to_process: u32,
     pub average_update_ms: u32,
-    pub average_gap_ms: u32,
 }
 
 impl TickAdvance {
-    /// Replace debt and sample the preceding timing averages from one
+    /// Replace debt and sample the preceding average from one
     /// record. No retained read can overwrite a newer tick on admission.
     pub fn admit(saved: &mut EeUnitsPhysicsSaved, ticks: u8) -> Self {
         saved.mTicksToProcess = u32::from(ticks);
@@ -42,7 +41,6 @@ impl TickAdvance {
             current_tick: saved.mCurrentTick,
             ticks_to_process: saved.mTicksToProcess,
             average_update_ms: saved.mAveragePhysicsUpdateTime as u32,
-            average_gap_ms: saved.mAverageTimeBetweenPhysicsTicks as u32,
         }
     }
 
@@ -177,12 +175,11 @@ mod tests {
             mCurrentTick: u32::MAX,
             mTicksToProcess: 3,
             mAveragePhysicsUpdateTime: -1,
-            mAverageTimeBetweenPhysicsTicks: 250,
             ..Default::default()
         };
         let advance = TickAdvance::admit(&mut saved, 2);
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (1, 2));
-        assert_eq!((advance.average_update_ms, advance.average_gap_ms), (u32::MAX, 250));
+        assert_eq!(advance.average_update_ms, u32::MAX);
         // A timer callback can admit new work before the input count is read.
         let nested = TickHeader { inputs: 0, ticks: 4, speed_divisor: 10 }.admit(&mut saved);
         let outer = advance.batch(5, 7);

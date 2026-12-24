@@ -1,6 +1,7 @@
 //! Gameplay shortcuts: typed actions over a snapshot of the units.
 //! HUD idle buttons preserve Shift from the click.
 
+use ee_data::known;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,12 +136,6 @@ pub struct EeScreensHotKeyUnit {
 }
 
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
-const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-const TYPE_SPACE_FIGHTER: i32 = ee_data::known::unit::SP15_SPACE_FIGHTER;
-const TYPE_PLANETARY_FIGHTER: i32 = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER;
 
 /// The game's calls of the hot keys.
 pub trait HotKeyHost {
@@ -166,9 +161,8 @@ pub enum IdleUnit {
 
 impl IdleUnit {
     fn selection(self) -> UnitSelection {
-        const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
         UnitSelection {
-            unit_type: if self == Self::Citizen { TYPE_CITIZEN } else { 0 },
+            unit_type: if self == Self::Citizen { known::unit::CITIZEN } else { 0 },
             idle_workers: self == Self::Citizen,
             idle_military: self == Self::Military,
             select_all: false,
@@ -197,7 +191,7 @@ fn select_units<H: HotKeyHost + ?Sized>(
 ) {
     let UnitSelection { unit_type, idle_workers, idle_military, select_all } = selection;
     h.update_selection(sim_world);
-    let special = unit_type == TYPE_TOWN_CENTER;
+    let special = unit_type == known::unit::B_TOWN_CENTER;
     // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
     let mut units: Vec<(usize, u32, bool)> = Vec::new();
     let all = h.units(false, sim_world);
@@ -212,10 +206,10 @@ fn select_units<H: HotKeyHost + ?Sized>(
         if idle_military && !citizen && idle && u.max_velocity > 0.0 {
             units.push(entry);
         }
-        if special && (u.unit_type == TYPE_CAPITOL || u.unit_type == TYPE_TOWN_CENTER) {
+        if special && (u.unit_type == known::unit::B_CAPITOL || u.unit_type == known::unit::B_TOWN_CENTER) {
             units.push(entry);
         }
-        if unit_type == TYPE_GRANARY && u.unit_type == TYPE_GRANARY_IMPROVED {
+        if unit_type == known::unit::B_GRANARY && u.unit_type == known::unit::B_GRANARY_IMPROVED {
             units.push(entry);
         }
         if !idle_workers && !idle_military && !special && unit_type == u.unit_type {
@@ -294,8 +288,8 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         Aircraft::OtherFighter => {
             is(EEUnitFamily::kUnitFamilyAircraft) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29)
         }
-        Aircraft::Space => u.c_type == TYPE_SPACE_FIGHTER,
-        Aircraft::Planetary => u.c_type == TYPE_PLANETARY_FIGHTER,
+        Aircraft::Space => u.c_type == known::unit::SP15_SPACE_FIGHTER,
+        Aircraft::Planetary => u.c_type == known::unit::A_FIGHTER15_PLANETARY_FIGHTER,
     };
     kind_matches && (!u.c_contained || u.c_hit_points == u.c_max_hit_points)
 }

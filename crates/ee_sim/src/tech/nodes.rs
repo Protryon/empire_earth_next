@@ -1687,7 +1687,7 @@ pub struct EeTechTreeRecord {
     pub mID: i32,
     /// +0x6c -> the epoch's mL14
     pub mEpoch: i32,
-    /// +0x70 -> mL18
+    /// +0x70 -> the node's +0x18
     pub mObsoleteEpoch: i32,
     /// +0x74 -> mU08->mResearchedEvent
     pub mResearchedEvent: i32,
@@ -1719,7 +1719,7 @@ pub struct EeTechTreeRecord {
     pub mPrerequisite4: i32,
     /// +0xac -> mU08->mUnitClass
     pub mUnitClass: i32,
-    /// +0xb0 `EEButtonObject::Get` -> the node's `mButton`
+    /// +0xb0 `EEButtonObject::Get` -> the node's button
     pub mButton: i32,
     /// +0xb4 -> mU08->mB7C
     pub mMakesUnit: u8,
@@ -1773,7 +1773,7 @@ pub struct EeTechTreeRecord {
     pub mNextEpoch: i32,
     /// +0x100 -> the epoch's mU40
     pub mRequiredSOL: i32,
-    /// +0x104 -> the epoch's mFirstNodeID
+    /// +0x104 -> the epoch's first node
     pub mFirstNodeID: i32,
     /// +0x108 -> mU08->mU40
     pub mDefaultUnitClass: i32,
@@ -2055,7 +2055,6 @@ fn class_effects(
 
 /// Run after class links have settled, under the same borrow. No media or
 /// scenario callbacks run while the class index is being populated.
-#[cfg(not(test))]
 pub(crate) fn build_class_info(world: &mut crate::World) {
     let tree = world.tech_mut().global_tree();
     let changes = class_effects(world.tech(), tree, world.unit_classes(), &world.tech().events);

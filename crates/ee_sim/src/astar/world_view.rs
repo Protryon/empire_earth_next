@@ -115,7 +115,6 @@ pub(crate) fn search_terrain(world: &crate::World) -> Option<&EeAStarCmRecord> {
 }
 
 /// Rebind restored player areas on the same grid used by path queries.
-#[cfg(not(test))]
 pub(crate) fn search_terrain_mut(world: &mut crate::World) -> Option<&mut EeAStarCmRecord> {
     world
         .path_manager

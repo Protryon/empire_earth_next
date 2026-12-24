@@ -17,9 +17,9 @@
 use super::{
     checkpoint, civilizations, research,
     sections::{put_bytes, Reader},
-    towns, upgrades, AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
+    towns, upgrades, AiCheckpoint, MatchUnits, Roster, Server, TerrainArchive, UnitArchive,
 };
-use crate::{ids::PlayerId, scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
+use crate::{scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
 
 #[path = "offline_rules.rs"]
 mod rules;
@@ -29,18 +29,6 @@ const MAGIC: &[u8] = b"EEMA\x01";
 const WITH_TERRAIN: &[u8] = b"EEMA\x02";
 const WITH_PROGRESS: &[u8] = b"EEMA\x04";
 const WITH_RULES: &[u8] = b"EEMA\x03";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchUnits {
-    /// Require every unit to be supported by the ordinary unit archive.
-    All,
-    /// Save all player lists. The caller supplies detached objects separately.
-    Roster,
-    /// Save one complete seat. The caller supplies all other unit state.
-    Player(PlayerId),
-    /// All units are supplied separately.
-    External,
-}
 
 pub struct MatchSections<'a> {
     pub units: MatchUnits,
@@ -150,7 +138,13 @@ impl<'a> MatchArchive<'a> {
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             let images = if sections.terrain { TerrainArchive::image_holders(world)? } else { Vec::new() };
             let external = controllers.iter().flat_map(|ai| ai.holders()).chain(images);
-            let units = UnitArchive::capture_for_match(world, sections.units, &effects, external)?;
+            let units = UnitArchive::capture_for_match(
+                world,
+                sections.units,
+                world.projectile_holders(),
+                effects.holders(),
+                external,
+            )?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
@@ -238,7 +232,7 @@ impl<'a> MatchArchive<'a> {
             None
         } else {
             let archive = UnitArchive::decode(units)?;
-            archive.check_roster(&roster)?;
+            archive.check_roster(roster.seats.iter().map(|seat| seat.id))?;
             Some(archive)
         };
         if has_progress && units.as_ref().is_none_or(|u| !u.covers_all_units()) {

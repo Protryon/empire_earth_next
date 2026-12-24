@@ -19,6 +19,7 @@ use crate::ids::{ActionHandle, KeyIssuer};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::unit_ids::EEUnitTriggerID;
 use crate::world::handle_map::HandleMap;
 
 include!("script_names.rs");
@@ -28,16 +29,16 @@ const ACTION_IDLE: i32 = 5000;
 
 /// The action id of a name (0 unknown): the first registration.
 pub fn action_id(name: &[u8]) -> i32 {
-    lookup_id(&ACTION_NAMES, name)
+    lookup_id(&ACTION_NAMES, name).map_or(0, |id| id as i32)
 }
 
-/// The trigger id of a name (0 unknown).
-pub fn trigger_id(name: &[u8]) -> i32 {
-    lookup_id(&TRIGGER_NAMES, name)
+/// The trigger of a name (`kTriggerInvalid` for an unknown one, which nothing answers).
+pub fn trigger_id(name: &[u8]) -> EEUnitTriggerID {
+    lookup_id(&TRIGGER_NAMES, name).unwrap_or_default()
 }
 
-fn lookup_id(table: &[(&[u8], u32)], name: &[u8]) -> i32 {
-    table.iter().find(|(n, _)| &n[..n.len() - 1] == name).map_or(0, |(_, v)| *v as i32)
+fn lookup_id<T: Copy>(table: &[(&[u8], T)], name: &[u8]) -> Option<T> {
+    table.iter().find(|(n, _)| &n[..n.len() - 1] == name).map(|&(_, id)| id)
 }
 
 /// The NUL-terminated name of an action id ("" unknown).
@@ -48,7 +49,7 @@ pub fn action_name(id: u32) -> &'static [u8] {
 /// One trigger: its events (all of or any of them), the actions it names (resolved by the link).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Trigger {
-    pub conditions: Vec<i64>,
+    pub conditions: Vec<EEUnitTriggerID>,
     pub any_of: bool,
     pub all_of: bool,
     pub true_id: i32,
@@ -288,7 +289,7 @@ fn parse<E>(
                 trigger.all_of = find(&t, b"allof(") < t.len();
                 if !trigger.any_of && !trigger.all_of {
                     trigger.any_of = true;
-                    trigger.conditions.push(i64::from(trigger_id(&t)));
+                    trigger.conditions.push(trigger_id(&t));
                     state = 4;
                 } else {
                     delimiters = b", ";
@@ -301,7 +302,7 @@ fn parse<E>(
                     delimiters = b" ";
                     state = 4;
                 } else {
-                    trigger.conditions.push(i64::from(trigger_id(&t)));
+                    trigger.conditions.push(trigger_id(&t));
                 }
             }
             _ => {
@@ -512,7 +513,6 @@ fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: i32) -> Option<
 /// Bind a unit to the destination's linked script. Include the
 /// instruction order and branch targets in the definition fingerprint.
 /// Action keys are checked locally but never written to the archive.
-#[cfg(not(test))]
 pub(super) fn command_signature(
     world: &crate::World,
     class: &crate::world::UnitClass,
@@ -537,8 +537,8 @@ pub(super) fn command_signature(
             hash.u8(trigger.any_of.into());
             hash.u8(trigger.all_of.into());
             hash.u32(u32::try_from(trigger.conditions.len()).ok()?);
-            for condition in &trigger.conditions {
-                hash.bytes(&condition.to_le_bytes());
+            for &condition in &trigger.conditions {
+                hash.bytes(&(condition as i64).to_le_bytes());
             }
             for (target, link) in [(trigger.true_id, trigger.true_action), (trigger.false_id, trigger.false_action)] {
                 let expected = if target == 0 { None } else { script.actions.get(&target)?.handle() };
@@ -555,7 +555,6 @@ pub(super) fn command_signature(
 /// Match a simple command against its class script. The archive can bind a
 /// leaf action by script name and kind. Actions with linked triggers or a
 /// departure instruction require a wider definition than this pair.
-#[cfg(not(test))]
 pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
     class: &crate::world::UnitClass,
@@ -676,13 +675,14 @@ mod tests {
         assert_eq!(action_id(b"Idle"), 5000);
         assert_eq!(action_id(b"MoveToRepairSite"), 8017);
         assert_eq!(action_id(b"NoSuchAction"), 0);
-        assert_eq!(trigger_id(b"BuildingDestroyed"), 2001);
+        assert_eq!(trigger_id(b"BuildingDestroyed"), EEUnitTriggerID::kTriggerBuildingDestroyed);
+        assert_eq!(trigger_id(b"NoSuchTrigger"), EEUnitTriggerID::kTriggerInvalid);
         assert_eq!(action_name(5000), b"Idle\0");
         assert_eq!(action_name(123_456), b"\0");
         // two triggers share 12007: the first registered keeps the id's name
-        assert_eq!(trigger_id(b"GarrisonUpgrade"), 12007);
-        assert_eq!(trigger_id(b"LoadableUnitLoaded"), 12007);
-        let first = TRIGGER_NAMES.iter().find(|(_, v)| *v == 12007).unwrap().0;
+        assert_eq!(trigger_id(b"GarrisonUpgrade") as u32, 12007);
+        assert_eq!(trigger_id(b"LoadableUnitLoaded") as u32, 12007);
+        let first = TRIGGER_NAMES.iter().find(|(_, v)| *v == EEUnitTriggerID::kTriggerGarrisonUpgrade).unwrap().0;
         assert_eq!(first, b"GarrisonUpgrade\0");
     }
 
@@ -690,7 +690,8 @@ mod tests {
     fn every_name_is_a_header_enumerator_comment() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let text = String::from_utf8_lossy(&std::fs::read(root.join("unit_ids.rs")).expect("unit_ids.rs")).into_owned();
-        for (name, id) in ACTION_NAMES.iter().chain(TRIGGER_NAMES.iter()) {
+        let triggers = TRIGGER_NAMES.iter().map(|&(name, id)| (name, id as u32));
+        for (name, id) in ACTION_NAMES.into_iter().chain(triggers) {
             let n = std::str::from_utf8(&name[..name.len() - 1]).unwrap();
             assert!(text.contains(&format!("Register(\"{n}\", {id})")), "{n} {id}");
         }
@@ -728,7 +729,10 @@ mod tests {
         let idle = triggers(&s, 5000);
         assert_eq!(idle.len(), 2);
         assert!(idle[0].all_of && !idle[0].any_of);
-        assert_eq!(idle[0].conditions, [2001, i64::from(trigger_id(b"AlwaysTrue"))]);
+        assert_eq!(
+            idle[0].conditions,
+            [EEUnitTriggerID::kTriggerBuildingDestroyed, EEUnitTriggerID::kTriggerAlwaysTrue]
+        );
         assert_eq!((idle[0].true_id, script_action_kind(&s, idle[0].true_action)), (8017, 8017));
         assert_eq!((idle[1].false_id, script_action_kind(&s, idle[1].false_action)), (4002, 4002));
         // the include's BuildingDestroyed trigger: "remove()" is skipped, so the next trigger closes it with no
@@ -742,14 +746,20 @@ mod tests {
 
     #[test]
     fn a_single_event_trigger_replaces_the_one_before() {
-        let one = |c: i64, t: i32| Trigger { conditions: vec![c], any_of: true, true_id: t, ..Default::default() };
+        use EEUnitTriggerID::{kTriggerAlwaysTrue as A, kTriggerBuildingDestroyed as B, kTriggerBuildingRepaired as C};
+        let one = |c: EEUnitTriggerID, t: i32| Trigger {
+            conditions: vec![c],
+            any_of: true,
+            true_id: t,
+            ..Default::default()
+        };
         let mut v =
-            vec![one(1, 10), Trigger { conditions: vec![1, 2], any_of: true, ..Default::default() }, one(1, 11)];
-        add_trigger(&mut v, one(1, 12));
+            vec![one(A, 10), Trigger { conditions: vec![A, B], any_of: true, ..Default::default() }, one(A, 11)];
+        add_trigger(&mut v, one(A, 12));
         assert_eq!(v.iter().map(|t| t.true_id).collect::<Vec<_>>(), [12, 0, 12]);
-        add_trigger(&mut v, one(1, 0));
+        add_trigger(&mut v, one(A, 0));
         assert_eq!(v.len(), 1);
-        add_trigger(&mut v, one(3, 0));
+        add_trigger(&mut v, one(C, 0));
         assert_eq!(v.len(), 2);
     }
 

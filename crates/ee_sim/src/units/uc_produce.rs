@@ -927,7 +927,8 @@ pub(crate) mod game {
                 |world| {
                     let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
                     // Production records any computer cap recount before population.
-                    // The original grants one extra slot for every product.
+                    // One extra slot for every product, as the original's EEPlayer. Its computer player had 50 for
+                    // citizens while it filled a garrison or a fortress was due (docs/progress/base-class-calls.md).
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
                     let population = crate::units::player_econ::game::population_in(
                         world,

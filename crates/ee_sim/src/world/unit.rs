@@ -21,7 +21,6 @@ use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-#[cfg(not(test))]
 #[path = "unit_pool.rs"]
 pub(crate) mod pool_checkpoint;
 
@@ -88,12 +87,6 @@ pub enum UnitKey {
     SavedOrLegacy(SavedUnitId),
 }
 
-impl From<u64> for UnitKey {
-    fn from(handle: u64) -> Self {
-        Self::Handle(UnitHandle::from_u64(handle))
-    }
-}
-
 impl From<UnitHandle> for UnitKey {
     fn from(handle: UnitHandle) -> Self {
         Self::Handle(Some(handle))
@@ -119,12 +112,6 @@ impl From<UnitId> for UnitKey {
 pub struct UnitRef {
     pub handle: Option<UnitHandle>,
     pub id: Option<UnitId>,
-}
-
-impl From<u64> for UnitRef {
-    fn from(handle: u64) -> Self {
-        UnitHandle::from_u64(handle).into()
-    }
 }
 
 impl From<UnitHandle> for UnitRef {

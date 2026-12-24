@@ -2028,10 +2028,10 @@ mod tests {
         class.fields.mUnitType = u32::MAX;
         class.fields.mWeight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
-        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle.raw_u64());
-        assert_eq!(Query::LookupClass(-1).get(&world, 0), 0);
-        assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, 0), -7);
-        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, 0), 0);
+        assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
+        assert_eq!(Query::LookupClass(-1).get(&world, None::<UnitHandle>), 0);
+        assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, None::<UnitHandle>), -7);
+        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, None::<UnitHandle>), 0);
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
@@ -2077,7 +2077,7 @@ mod tests {
         world.take_player(second);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 0);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, 0), 1);
+        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, None::<UnitHandle>), 1);
     }
 
     #[test]
@@ -2095,7 +2095,7 @@ mod tests {
         world.units_mut().remove(id);
         assert_eq!(FloatField::ComplexScale.resolve(&world, Some(unit)), 0.0);
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
-        assert_eq!(Query::BuildQueueIndex(Some(unit)).get(&world, 0), -1);
+        assert_eq!(Query::BuildQueueIndex(Some(unit)).get(&world, None::<UnitHandle>), -1);
         assert_eq!(SlotPlayer(u16::MAX).resolve(&world, None), None);
     }
 

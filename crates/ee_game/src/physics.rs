@@ -1295,7 +1295,6 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
         };
         let net = gc::net::global();
         net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
-        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(&message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor), sim_world);
         let inputs = ne_get(&message, 0, 4) as u32;

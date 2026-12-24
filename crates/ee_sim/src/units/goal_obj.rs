@@ -7,6 +7,7 @@
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 use crate::units::gather::GOAL_GATHER;
@@ -287,7 +288,7 @@ impl<'a> GoalRecord<'a> {
             }
             #[cfg(not(test))]
             (GOAL_BUILD_REPAIR, GoalAction::Evaluate, Some(GoalArgs::Event(Some(worker), event)))
-                if event == super::build::TRIGGER_BUILDING_REPAIRED =>
+                if event == EEUnitTriggerID::kTriggerBuildingRepaired =>
             {
                 Dispatch::Completion(super::build::BuildingCheck::read(self, worker))
             }
@@ -820,21 +821,23 @@ impl GoalOrder {
 
 /// A goal's answer to a trigger when its record and the units it names hold it: no search, no recorded query and no
 /// change to the world. `None` leaves the trigger to [`GoalAction::Evaluate`], which gives the same answers.
-fn known_answer(world: &World, goal: &crate::world::Goal, unit: &crate::world::Unit, event: u32) -> Option<bool> {
+fn known_answer(
+    world: &World,
+    goal: &crate::world::Goal,
+    unit: &crate::world::Unit,
+    event: EEUnitTriggerID,
+) -> Option<bool> {
     use super::rust_goal::{base_condition, GOAL_PATROL};
     use crate::world::GoalKind;
     #[cfg(test)]
     if !world.goals().executes_orders() {
         return None;
     }
-    let trigger = i64::from(event);
     match (goal.kind, &goal.state) {
-        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, trigger),
-        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(trigger),
-        (GOAL_PATROL, _) => Some(base_condition(trigger)),
-        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(trigger) => {
-            Some(base_condition(trigger))
-        }
+        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, event),
+        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(event),
+        (GOAL_PATROL, _) => Some(base_condition(event)),
+        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(event) => Some(base_condition(event)),
         // The combat conditions are recorded.
         (kind, _) if !world.shared.recording.active() => crate::combat::goals::known_answer(kind, event),
         _ => None,
@@ -882,12 +885,16 @@ impl<'w> GoalLink<'w> {
     }
 
     /// The goal's answer to a trigger of `unit`, or the call that finds it.
-    pub(super) fn evaluate(&self, unit: &crate::world::Unit, event: u32) -> super::cls_condition::GoalTrigger {
+    pub(super) fn evaluate(
+        &self,
+        unit: &crate::world::Unit,
+        event: EEUnitTriggerID,
+    ) -> super::cls_condition::GoalTrigger {
         use super::cls_condition::GoalTrigger;
         if let Some(answer) = self.record.and_then(|goal| known_answer(self.world, goal, unit, event)) {
             return GoalTrigger::Answered(answer);
         }
-        let args = GoalArgs::Event(unit.key(), i64::from(event));
+        let args = GoalArgs::Event(unit.key(), event);
         let record = GoalRecord::from_base(self.world, self.id, self.record);
         GoalTrigger::Call(record.prepare_targeted(self.id, GoalAction::Evaluate, Some(args)).2)
     }

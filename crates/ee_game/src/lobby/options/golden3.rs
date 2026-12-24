@@ -1,7 +1,7 @@
 //! The lobby's game type and map type events against the real C++ (`golden_lobby3.txt`): a scratch driver
 //! (`build/sc3/lobby3_driver.cpp`, round 2's fakes) ran the unmodified `EEUIELobbyEvents.cpp`'s
 //! `EEUIELEGameType::ProcessEvent` and `EEUIELEGameMapType::ProcessEvent` over random options and box lines (none
-//! included): 2,000 cases. The replay rebuilds each case's lines over this module: the lock, the load screen's
+//! included): 2,000 cases. The replay rebuilds each case's lines over this module: the load screen's
 //! push and its cancel event's load type, the messages and the options after; the redraw a random map's line runs
 //! (`LobbyShowGameOptions` and the rows, round 2's goldens) is taken from the golden as it is. The driver relinked
 //! over the forwarders prints the same file, and the same on seeds 2-4 at ten times the size.
@@ -30,7 +30,6 @@ fn replays_the_cpp_golden() {
         let mut after = options.replacen("  options ", "  after ", 1);
         let (mut cancel, mut forms) = (77, 1);
         if selection != u32::MAX {
-            out.push("  writelock".into());
             if game_type {
                 let action = game_type_action(selection, load_type);
                 actions[action.map_or(3, |source| source as usize)] += 1;
@@ -46,9 +45,9 @@ fn replays_the_cpp_golden() {
                     Some(GameSource::RandomMap) => {
                         out.push("  message 0 0 ".into());
                         out.push("  send 255".into());
-                        // the redraw: as the golden has it, up to the unlock
-                        let unlock = case.iter().rposition(|l| *l == "  writeunlock").unwrap();
-                        out.extend(case[out.len()..unlock].iter().map(|l| l.to_string()));
+                        // the redraw: as the golden has it
+                        let end = case.iter().rposition(|l| l.starts_with("  cancel ")).unwrap();
+                        out.extend(case[out.len()..end].iter().map(|l| l.to_string()));
                         after = after.replacen(&format!(" load {load_type} "), " load 0 ", 1);
                     }
                     None => {}
@@ -62,7 +61,6 @@ fn replays_the_cpp_golden() {
                     after = format!("{} {name}", &after[..after.len() - map.len() - 1]);
                 }
             }
-            out.push("  writeunlock".into());
         }
         out.push(format!("  cancel {cancel} forms {forms}"));
         out.push(after);

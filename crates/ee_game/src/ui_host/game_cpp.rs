@@ -943,7 +943,6 @@ shims! {
     fn window_client_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::window_client_size;
     fn window_set_size(window: GameWindow, size: [i32;2]) = es_direct::window_set_size;
     fn open_civ_builder() = ui15a_direct::open_civ_builder;
-    @sim_world: &ee_sim::World; fn lobby_options_write_lock() = es_direct::lobby_options_write_lock;
     @sim_world: &ee_sim::World; fn options_from_last_game() = ui15a_direct::options_from_last_game;
     fn screen_event_new(event: ScreenEvent) -> UiEvent = UiEvent::new;
     fn post_event(event: UiEvent) = es_direct::post_event;
@@ -958,10 +957,6 @@ shims! {
     fn intro_open_map() -> bool = crate::menu::scenario_intro::live::has_map;
     fn intro_open_sound() -> bool = crate::menu::scenario_intro::live::has_sound;
     fn intro_forget_scenario() = crate::menu::scenario_intro::live::forget_scenario;
-    @sim_world: &ee_sim::World; fn options_write_lock() = es_direct::options_write_lock;
-    @sim_world: &ee_sim::World; fn options_write_unlock() = es_direct::options_write_unlock;
-    @sim_world: &ee_sim::World; fn options_read_lock() = es_direct::options_read_lock;
-    @sim_world: &ee_sim::World; fn options_read_unlock() = es_direct::options_read_unlock;
     @sim_world: &ee_sim::World; fn options_set_defaults() = es_direct::options_set_defaults;
     @sim_world: &ee_sim::World; fn options_set_load_type(load_type: i32) = scr_rec::options_set_load_type;
     @sim_world: &ee_sim::World; fn options_campaign_difficulty() = es_direct::options_campaign_difficulty;
@@ -1035,7 +1030,6 @@ shims! {
     fn shim_message_reset() = str_direct::shim_message_reset;
     @sim_world: &ee_sim::World; fn validate_save_game(file: &mut DataFile) -> bool = es_direct::validate_save_game;
     fn display_shim_message() = scr_direct::display_shim_message;
-    @sim_world: &ee_sim::World; fn lobby_options_write_unlock() = es_direct::lobby_options_write_unlock;
     @sim_world: &ee_sim::World; fn lobby_options_set_defaults() = es_direct::lobby_options_set_defaults;
     @sim_world: &ee_sim::World; fn lobby_options_set_load_type(load_type: i32) = es_direct::lobby_options_set_load_type;
     @sim_world: &ee_sim::World; fn lobby_options_set_map_type(file: EeScreensShimText) = es_direct::tp_le_map_type;
@@ -1077,8 +1071,6 @@ shims! {
     fn pgs_campaign_set_name(name: EeScreensShimText) = es_direct::pgs_campaign_set_name;
     fn pgs_campaign_set_first(name: EeScreensShimText) = es_direct::pgs_campaign_set_first;
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
-    @sim_world: &ee_sim::World; fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
-    @sim_world: &ee_sim::World; fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
     fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;

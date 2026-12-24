@@ -885,7 +885,7 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     UnitStep::for_tick(&mut world, handle).install_view(player);
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, Some(handle));
     assert_eq!(world.units().holders(id), Some(count + 1));
-    UnitStep::for_tick(&mut world, 0).install_view(player);
+    UnitStep::for_tick(&mut world, None::<UnitHandle>).install_view(player);
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, None);
     assert_eq!(world.units().holders(id), Some(count + 1));
 }

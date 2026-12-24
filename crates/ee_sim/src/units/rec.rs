@@ -530,7 +530,8 @@ mod terrain_tests {
         for key in [ClassRef::Handle(Some(handle)), ClassRef::Slot(source)] {
             assert_eq!(key.resolve(&world).map(|c| project(c, world.unit_classes())), Some(Some(projectile)));
         }
-        let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: 0 };
+        let query =
+            crate::units::unit_queries::UnitQueries { class: Some(handle), unit: None::<crate::ids::UnitHandle> };
         assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
         world.unit_classes_mut().set_slot(target, None);
         assert_eq!(ClassRef::Slot(source).resolve(&world).map(|c| project(c, world.unit_classes())), Some(None),);

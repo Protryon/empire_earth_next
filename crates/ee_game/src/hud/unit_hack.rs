@@ -7,13 +7,8 @@
 //! The placement needs a mode above 0, and nothing sets the mode (the constructor's 0): the original's placement
 //! returns after its tile and key reads, kept as it was.
 
+use ee_data::known;
 use ee_sim::unit_ids::EEUnitCategory;
-const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
-const TYPE_WAYPOINT: i32 = ee_data::known::unit::WAYPOINT;
-const TYPE_FOUNDATION_2X2: i32 = ee_data::known::unit::FOUNDATION_2X2;
-const TYPE_FOUNDATION_3X3: i32 = ee_data::known::unit::FOUNDATION_3X3;
-const TYPE_FOUNDATION_1X1: i32 = ee_data::known::unit::FOUNDATION_1X1;
-const TYPE_FOUNDATION_6X6: i32 = ee_data::known::unit::FOUNDATION_6X6;
 
 /// The form's two list boxes the hack reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,12 +85,12 @@ impl UnitHack {
             let unit_type = fields.mUnitType as i32;
             if matches!(
                 unit_type,
-                TYPE_WAYPOINT
-                    | TYPE_PATH_POINT
-                    | TYPE_FOUNDATION_1X1
-                    | TYPE_FOUNDATION_2X2
-                    | TYPE_FOUNDATION_3X3
-                    | TYPE_FOUNDATION_6X6
+                known::unit::WAYPOINT
+                    | known::unit::PATHPOINT
+                    | known::unit::FOUNDATION_1X1
+                    | known::unit::FOUNDATION_2X2
+                    | known::unit::FOUNDATION_3X3
+                    | known::unit::FOUNDATION_6X6
             ) {
                 continue;
             }

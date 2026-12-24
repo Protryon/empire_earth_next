@@ -12,9 +12,10 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::ids::{GoalId, UnitHandle};
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 
 use super::world_save::SavedTarget;
 use crate::units::build::BuildHost;
@@ -40,31 +41,7 @@ const ACTION_IDLE: i64 = 5000;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_STORAGE: i64 = 8009;
 
-const TRIGGER_BLOCKED_BY_WALL: i64 = 2042;
-const TRIGGER_RESOURCE_CAPACITY_FILLED: i64 = 4003;
-const TRIGGER_RESOURCE_CAPACITY_EMPTY: i64 = 4005;
-const TRIGGER_NEW_RESOURCE_FOUND: i64 = 4006;
-const TRIGGER_RESOURCE_DEPLETED: i64 = 4008;
-const TRIGGER_RESOURCE_IN_RANGE: i64 = 4009;
-const TRIGGER_STORAGE_IN_RANGE: i64 = 4010;
-const TRIGGER_STORAGE_FOUND: i64 = 4011;
-const TRIGGER_STORAGE_DESTROYED: i64 = 4020;
-const TRIGGER_RESOURCE_ACCESSIBLE: i64 = 4026;
-const TRIGGER_WAITING_AREA_IN_RANGE: i64 = 4027;
-const TRIGGER_RESOURCE_TARGET_IS_TREE: i64 = 4028;
-const TRIGGER_OPEN_POSITION_AVAILABLE: i64 = 4029;
-const TRIGGER_IM_A_FARMER: i64 = 4034;
-const TRIGGER_FARM_NOT_FOUND: i64 = 4035;
-const TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA: i64 = 4038;
-const TRIGGER_GOAL_IS_RESOURCE: i64 = 5007;
-const TRIGGER_GOAL_IS_STORAGE: i64 = 5008;
-const TRIGGER_GOAL_IS_WAITING_AREA: i64 = 5019;
-const TRIGGER_CANNOT_PATH_TO_TARGET: i64 = 8011;
-
 const RESOURCE_WOOD: i32 = 3;
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
@@ -635,11 +612,13 @@ fn destination(
     if g.waiting {
         *out = g.waiting_area;
     } else if g.gathering && g.resource != Held::None {
-        let farm = g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == UNIT_TYPE_FARM);
+        let farm =
+            g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == known::unit::B_FARM);
         if let Some(r) = farm {
             let s = g.storage.object();
             let st = host.build_unit(s, sim_world).unit_type;
-            let near = s.filter(|_| st == UNIT_TYPE_GRANARY_IMPROVED || st == UNIT_TYPE_GRANARY).unwrap_or(unit);
+            let near =
+                s.filter(|_| st == known::unit::B_GRANARY_IMPROVED || st == known::unit::B_GRANARY).unwrap_or(unit);
             let (x, y) = host.farm_tile(r, near, sim_world);
             out[0] = x as f32 + 0.5;
             out[1] = y as f32 + 0.5;
@@ -852,7 +831,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
         ACTION_MOVE_TO_STORAGE => {
             // BuildFarms
             let r = Stop::ReadResource.apply(goal, unit, host, sim_world);
-            if host.build_unit(r, sim_world).unit_type != UNIT_TYPE_FARM {
+            if host.build_unit(r, sim_world).unit_type != known::unit::B_FARM {
                 host.build_farms(unit, goal, sim_world);
             }
             Edit::ReturnToStorage.apply_for(host, goal, sim_world);
@@ -927,7 +906,7 @@ impl Gather {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn GatherHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -939,46 +918,51 @@ impl Gather {
     fn read_answer(
         &self,
         unit: UnitHandle,
-        event: i64,
+        event: EEUnitTriggerID,
         mut read: impl FnMut(UnitHandle) -> GatherUnit,
     ) -> Option<bool> {
         let (r, s) = (self.resource.object(), self.storage.object());
         Some(match event {
-            TRIGGER_RESOURCE_CAPACITY_FILLED => {
+            EEUnitTriggerID::kTriggerResourceCapacityFilled => {
                 let u = read(unit);
                 u.resource_amount >= u.carry_amount
             }
-            TRIGGER_RESOURCE_CAPACITY_EMPTY => read(unit).resource_amount == 0,
-            TRIGGER_NEW_RESOURCE_FOUND => r.is_some(),
-            TRIGGER_RESOURCE_DEPLETED => r.is_none_or(|r| {
+            EEUnitTriggerID::kTriggerResourceCapacityEmpty => read(unit).resource_amount == 0,
+            EEUnitTriggerID::kTriggerNewResourceFound => r.is_some(),
+            EEUnitTriggerID::kTriggerResourceDepleted => r.is_none_or(|r| {
                 let u = read(r);
                 !u.valid || u.resource_amount == 0
             }),
-            TRIGGER_STORAGE_FOUND => s.is_some(),
-            TRIGGER_STORAGE_DESTROYED => s.is_none_or(|s| {
+            EEUnitTriggerID::kTriggerStorageFound => s.is_some(),
+            EEUnitTriggerID::kTriggerStorageDestroyed => s.is_none_or(|s| {
                 let u = read(s);
                 !u.valid || u.hit_points == 0 || u.disabled
             }),
-            TRIGGER_RESOURCE_TARGET_IS_TREE => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
-            TRIGGER_IM_A_FARMER => r.is_some_and(|r| read(r).unit_type == UNIT_TYPE_FARM),
-            TRIGGER_FARM_NOT_FOUND => true,
-            TRIGGER_GOAL_IS_RESOURCE => self.gathering,
-            TRIGGER_GOAL_IS_STORAGE => !self.gathering && !self.waiting,
-            TRIGGER_GOAL_IS_WAITING_AREA => self.waiting,
-            TRIGGER_BLOCKED_BY_WALL
-            | TRIGGER_RESOURCE_IN_RANGE
-            | TRIGGER_STORAGE_IN_RANGE
-            | TRIGGER_RESOURCE_ACCESSIBLE
-            | TRIGGER_WAITING_AREA_IN_RANGE
-            | TRIGGER_OPEN_POSITION_AVAILABLE
-            | TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA
-            | TRIGGER_CANNOT_PATH_TO_TARGET => return None,
+            EEUnitTriggerID::kTriggerResourceTargetIsTree => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
+            EEUnitTriggerID::kTriggerImAFarmer => r.is_some_and(|r| read(r).unit_type == known::unit::B_FARM),
+            EEUnitTriggerID::kTriggerFarmNotFound => true,
+            EEUnitTriggerID::kTriggerGoalIsResource => self.gathering,
+            EEUnitTriggerID::kTriggerGoalIsStorage => !self.gathering && !self.waiting,
+            EEUnitTriggerID::kTriggerGoalIsWaitingArea => self.waiting,
+            EEUnitTriggerID::kTriggerBlockedByWall
+            | EEUnitTriggerID::kTriggerResourceInRange
+            | EEUnitTriggerID::kTriggerStorageInRange
+            | EEUnitTriggerID::kTriggerResourceAccessible
+            | EEUnitTriggerID::kTriggerWaitingAreaInRange
+            | EEUnitTriggerID::kTriggerOpenPositionAvailable
+            | EEUnitTriggerID::kTriggerCanUseThisTileAsWaitingArea
+            | EEUnitTriggerID::kTriggerCannotPathToTarget => return None,
             _ => base_condition(event),
         })
     }
 
-    pub(super) fn known_answer(&self, world: &crate::World, unit: &crate::world::Unit, event: i64) -> Option<bool> {
-        if event == TRIGGER_RESOURCE_IN_RANGE {
+    pub(super) fn known_answer(
+        &self,
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        event: EEUnitTriggerID,
+    ) -> Option<bool> {
+        if event == EEUnitTriggerID::kTriggerResourceInRange {
             return self.known_reach(world, unit);
         }
         self.read_answer(unit.key().expect("a live unit"), event, |handle| {
@@ -1009,7 +993,7 @@ impl Gather {
 fn evaluate_state(
     g: Gather,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn GatherHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -1018,24 +1002,24 @@ fn evaluate_state(
     }
     let (r, s) = (g.resource.object(), g.storage.object());
     match event {
-        TRIGGER_BLOCKED_BY_WALL => {
+        EEUnitTriggerID::kTriggerBlockedByWall => {
             let target = if g.gathering { r } else { s };
             target.is_some_and(|target| host.line_to_unit_blocked(unit, target, sim_world))
         }
-        TRIGGER_RESOURCE_IN_RANGE => {
+        EEUnitTriggerID::kTriggerResourceInRange => {
             r.is_some_and(|r| host.gather_unit(Some(r), sim_world).valid && host.at_resource(unit, r, sim_world))
         }
-        TRIGGER_STORAGE_IN_RANGE => {
+        EEUnitTriggerID::kTriggerStorageInRange => {
             s.is_some_and(|s| host.gather_unit(Some(s), sim_world).valid && host.at_storage(unit, s, sim_world))
         }
-        TRIGGER_RESOURCE_ACCESSIBLE => host.accessible(unit, r, sim_world),
-        TRIGGER_WAITING_AREA_IN_RANGE => {
+        EEUnitTriggerID::kTriggerResourceAccessible => host.accessible(unit, r, sim_world),
+        EEUnitTriggerID::kTriggerWaitingAreaInRange => {
             let (x, y) = host.unit_tile(unit, sim_world);
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
-        TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None, sim_world),
-        TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r, sim_world),
-        TRIGGER_CANNOT_PATH_TO_TARGET => {
+        EEUnitTriggerID::kTriggerOpenPositionAvailable => host.gather_room(unit, r, None, sim_world),
+        EEUnitTriggerID::kTriggerCanUseThisTileAsWaitingArea => host.at_resource_spot(unit, r, sim_world),
+        EEUnitTriggerID::kTriggerCannotPathToTarget => {
             let tile = if g.gathering && r.is_some() {
                 let u = host.gather_unit(r, sim_world);
                 (u.tile_x, u.tile_y)
@@ -1890,7 +1874,14 @@ mod tests {
         assert_eq!(before.handles(), (Some(R), Some(B)));
         assert_eq!((before.gathering, before.waiting), (false, false));
         assert_eq!(
-            body(GoalAction::Evaluate, g, GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND), &mut io, &mut w, sim_world),
+            body(
+                GoalAction::Evaluate,
+                g,
+                GoalArgs::Event(Some(W), EEUnitTriggerID::kTriggerStorageFound),
+                &mut io,
+                &mut w,
+                sim_world
+            ),
             1
         );
         for action in [GoalAction::Step, GoalAction::PathTaken, GoalAction::Load, GoalAction::Save] {
@@ -1946,7 +1937,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = UNIT_TYPE_FARM as u32;
+        fields.fields.mUnitType = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
         farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
@@ -2025,7 +2016,7 @@ mod tests {
         assert_eq!(out, [1.0, 2.0, 3.0]);
         assert_eq!(get(g, sim_world).resource, Held::Object(R2));
         // a farm: the tile nearest the gatherer
-        w.unit(R2).unit_type = UNIT_TYPE_FARM;
+        w.unit(R2).unit_type = known::unit::B_FARM;
         destination(g, W, &mut out, &mut w, sim_world);
         assert_eq!(out, [7.5, 8.5, 3.0]);
         assert!(w.log.contains(&"farm tile 400 200".to_string()));
@@ -2049,18 +2040,18 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = gather_world();
         let g = goal(&mut w, sim_world);
-        assert!(evaluate(g, W, TRIGGER_BLOCKED_BY_WALL, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_CAPACITY_EMPTY, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_CAPACITY_FILLED, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_RESOURCE_DEPLETED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_IN_RANGE, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_STORAGE_FOUND, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_STORAGE_DESTROYED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_GOAL_IS_STORAGE, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_CANNOT_PATH_TO_TARGET, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBlockedByWall, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceCapacityEmpty, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceCapacityFilled, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerResourceDepleted, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceInRange, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerStorageFound, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerStorageDestroyed, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerGoalIsStorage, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerCannotPathToTarget, &mut w, sim_world));
         change(g, |s| s.gathering = true, sim_world);
-        assert!(evaluate(g, W, TRIGGER_CANNOT_PATH_TO_TARGET, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerCannotPathToTarget, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         w.path_taken(g, W, sim_world);
         change(
             g,
@@ -2128,7 +2119,7 @@ mod tests {
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.mUnitType = UNIT_TYPE_FARM as _;
+        farm_class.fields.mUnitType = known::unit::B_FARM as _;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));
@@ -2146,7 +2137,7 @@ mod tests {
         world.set_standalone_rate(1, 1.);
         let gather = Gather { resource: Held::Object(resource), ..Gather::empty() };
         let known = |world: &crate::World, gather: Gather| {
-            gather.known_answer(world, world.units().get(worker).unwrap(), TRIGGER_RESOURCE_IN_RANGE)
+            gather.known_answer(world, world.units().get(worker).unwrap(), EEUnitTriggerID::kTriggerResourceInRange)
         };
         assert_eq!(known(&world, gather), None, "it has yet to turn");
         world.units_mut().get_mut(worker).unwrap().turn([0.25, -0.25]);

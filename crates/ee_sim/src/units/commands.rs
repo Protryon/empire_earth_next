@@ -7,23 +7,17 @@ use crate::game_ids::EECalamityEnum;
 use crate::ids::PlayerHandle;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
+use ee_data::known;
 
-/// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
-pub const EE_UNIT_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-pub const EE_UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-pub const EE_UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
 pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 /// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
 pub const EE_ACTION_IDLE: i32 = 5000;
 pub const EE_ACTION_MOVE_TO_STORAGE: i32 = 8009;
 pub const EE_ACTION_CALAMITY_PRE_CAST: i32 = 2030;
-/// `kTechTeleport`, `kTechConquistadorsSpell` (ee/EETechTreeTechID.h)
-pub const EE_TECH_TELEPORT: i32 = ee_data::known::tech::TELEPORT;
-pub const EE_TECH_CONQUISTADORS_SPELL: i32 = ee_data::known::tech::CONQUISTADORS_SPELL;
 
 fn is_granary(unit_type: i32) -> bool {
-    unit_type == EE_UNIT_TYPE_GRANARY || unit_type == EE_UNIT_TYPE_GRANARY_IMPROVED
+    unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
 }
 
 /// A unit's tile from the store ((0, 0) for a unit in no list: the bodies read only units of groups just filled).
@@ -487,7 +481,7 @@ pub fn cast_calamity(
     }
     let caster_player = host.unit_player(caster, sim_world);
     let group = host.active_group_new(caster_player, sim_world);
-    if technology != EE_TECH_TELEPORT && !cast_by_all {
+    if technology != known::tech::TELEPORT && !cast_by_all {
         host.group_ids(selection, &mut ids, sim_world);
         let count = ids.len();
         let mut i = 0usize;
@@ -501,8 +495,8 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                let action = if unit_type(host, unit, sim_world) == i64::from(EE_UNIT_TYPE_CAPITOL)
-                    || technology == EE_TECH_CONQUISTADORS_SPELL
+                let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
+                    || technology == known::tech::CONQUISTADORS_SPELL
                 {
                     EE_ACTION_CALAMITY_PRE_CAST
                 } else {
@@ -542,7 +536,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
     row.fields.mID = 0;
-    row.fields.mUnitClass = EE_UNIT_TYPE_CAPITOL;
+    row.fields.mUnitClass = known::unit::B_CAPITOL;
     row.classes.classes.push(3);
     tech.fields_mut(epoch).mData = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
@@ -552,7 +546,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     player.saved.mNumCapitols = 1;
     let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
-    assert_eq!(BuildingTechnology(0).read(&world, Some(owner)), Some((EE_UNIT_TYPE_CAPITOL, 1)));
+    assert_eq!(BuildingTechnology(0).read(&world, Some(owner)), Some((known::unit::B_CAPITOL, 1)));
     assert!(super::uh_body::ResearchOptions(0).read(&world, Some(owner)).unwrap().epoch);
 
     let class = crate::ids::ClassId::new(1);
@@ -638,7 +632,7 @@ mod tests {
         let mut host = host_with(&[a, b, c]);
         host.fills.insert(0, vec![a, b, c]);
         host.citizens = vec![a, b, c];
-        host.tech_classes.insert(77, EE_UNIT_TYPE_GRANARY);
+        host.tech_classes.insert(77, known::unit::B_GRANARY);
         host.produce = true;
         host.place = true;
         host.building = 0x0100_0050;
@@ -657,8 +651,8 @@ mod tests {
                 Call::KeepCitizens(r(G)),
                 Call::TechClass(77),
                 Call::CanProduce(77),
-                Call::CanPlace(EE_UNIT_TYPE_GRANARY, 30, 40),
-                Call::MakeBuilding(EE_UNIT_TYPE_GRANARY, 30, 40),
+                Call::CanPlace(known::unit::B_GRANARY, 30, 40),
+                Call::MakeBuilding(known::unit::B_GRANARY, 30, 40),
                 Call::ComplexOf(0x0100_0050),
                 Call::FreeFarms(0x0100_0050),
                 Call::SortFarms(vec![0x0100_0062, 0x0100_0061], 1, 7, false),
@@ -736,12 +730,12 @@ mod tests {
         for (capitols, produce, place, last) in [
             (1, true, true, Call::Capitols),
             (0, false, true, Call::CanProduce(5)),
-            (0, true, false, Call::CanPlace(EE_UNIT_TYPE_CAPITOL, 1, 2)),
+            (0, true, false, Call::CanPlace(known::unit::B_CAPITOL, 1, 2)),
         ] {
             let mut host = host_with(&[a]);
             host.fills.insert(0, vec![a]);
             host.citizens = vec![a];
-            host.tech_classes.insert(5, EE_UNIT_TYPE_CAPITOL);
+            host.tech_classes.insert(5, known::unit::B_CAPITOL);
             host.capitols = capitols;
             host.produce = produce;
             host.place = place;
@@ -895,11 +889,11 @@ mod tests {
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
-        host.units.get_mut(&b).unwrap().unit_type = EE_UNIT_TYPE_CAPITOL.into();
+        host.units.get_mut(&b).unwrap().unit_type = known::unit::B_CAPITOL.into();
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
-        host.contains = vec![EE_UNIT_TYPE_CAPITOL.into()];
+        host.contains = vec![known::unit::B_CAPITOL.into()];
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
@@ -913,7 +907,7 @@ mod tests {
                 Call::NewGroup(r(0x9000), r(G)),
                 Call::CanCast(a, 5, 6, none),
                 Call::CanCast(b, 5, 6, none),
-                Call::Contains(EE_UNIT_TYPE_CAPITOL.into()),
+                Call::Contains(known::unit::B_CAPITOL.into()),
                 Call::Power(b),
                 Call::Cost,
                 Call::GoalNew(12, 1),

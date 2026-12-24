@@ -5,6 +5,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -993,15 +994,15 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
 fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let town = w.add(1, 1, UU_TYPE_TOWN_CENTER as u32, 1, |c| {
+    let town = w.add(1, 1, known::unit::B_TOWN_CENTER as u32, 1, |c| {
         c.mGarrisonCapacity = 5;
         c.mGarrisonBonus = 0.1;
     });
-    w.add(7, 7, UU_TYPE_SETTLEMENT as u32, 1, |c| {
+    w.add(7, 7, known::unit::B_SETTLEMENT as u32, 1, |c| {
         c.mGarrisonCapacity = 2;
         c.mGarrisonBonus = 0.05;
     });
-    w.add(7, 6, UU_TYPE_CAPITOL as u32, 1, |c| c.mGarrisonBonus = 0.2);
+    w.add(7, 6, known::unit::B_CAPITOL as u32, 1, |c| c.mGarrisonBonus = 0.2);
     w.units[h_of(town)].cx.mGarrisonCount = 4;
     let miner = w.add(2, 2, 1, 1, |_| {});
     w.units[h_of(miner)].unit.mResourceType = UU_RESOURCE_GOLD as _;

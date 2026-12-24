@@ -81,7 +81,7 @@ fn check(store: &WorldStore, lists: [Vec<u32>; 3], holders: [u32; 2]) {
 
 fn queue(store: &WorldStore, id: u32, on: bool) {
     store.update(|world| {
-        let handle = world.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle();
+        let handle = world.units().get_by_saved(SavedUnitId::new(id)).unwrap().key().unwrap();
         queue_unit_in(world, handle, on);
     });
 }
@@ -698,7 +698,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
     let source = registered_pair(configured(), CLASS);
     source.update(|sim_world| update_active_units(&source, sim_world));
     let (owner, actor) = source.update(|w| {
-        let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap().as_handle();
+        let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap().key().unwrap();
         grow_unit_goal_queues(w.units_mut().get_by_handle_mut(actor).unwrap(), 1);
         (w.player_handle(slot()), actor)
     });
@@ -714,9 +714,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
             sim_world,
         )
     });
-    source.update(|sim_world| {
-        group_obj::add_member(&mut host, group, ee_sim::ids::UnitHandle::from_u64(actor).unwrap(), false, sim_world)
-    });
+    source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
     let plan = source.update(|sim_world| goal_calls::explore_in(&source, true, sim_world));
     source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(plan), false, sim_world));
     let member = source.update(|sim_world| goal_obj::clone_goal_in(&source, plan, sim_world));

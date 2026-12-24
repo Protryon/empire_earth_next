@@ -279,3 +279,17 @@ fn pinned_window_size_respects_fullscreen_and_explicit_dimensions() {
     assert_eq!(window_client_size(&s.settings, Some((1920, 1080))), Some((1536, 864)));
     assert_eq!(window_client_size(&s.settings, None), None);
 }
+
+/// The settings' OK once gave the game 80% of the display instead of its pinned window's size.
+#[test]
+fn a_pinned_window_is_the_game_s_size_after_the_settings_too() {
+    let display = ee_render::renderer::modes::DisplayInfo { logical: Some((1920, 1080)), pixels: Some((1920, 1080)) };
+    let mut s = EeAppSettingsFields::default();
+    let mut size = |width, height| {
+        (s.window_width, s.window_height) = (width, height);
+        game_size(&s, 100, true, &display)
+    };
+    // no mode has the second one: the game is 800 by 600 in it, as at the start
+    assert_eq!([size(1152, 864), size(1100, 700)], [(1152, 864), (800, 600)]);
+    assert_eq!(size(0, 0), (1536, 864));
+}

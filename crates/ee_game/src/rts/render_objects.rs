@@ -67,7 +67,7 @@ pub(crate) fn pass(
         #[cfg(not(test))]
         {
             ro_views::te_place_sky(g);
-            ro_views::te_place_terrain(g, owner);
+            ro_views::te_place_terrain(g, &fill.lists);
             g.run_pass(ee_render::renderer::Pass::Sky);
         }
     }
@@ -85,13 +85,13 @@ pub(crate) fn pass(
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world));
         }
         (GroundShadows, RenderScene) => {
-            ro_views::ground_shadows_render_scene(g, owner, frame, session.graphics.active());
+            ro_views::ground_shadows_render_scene(g, &mut fill.lists, frame, session.graphics.active());
         }
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, owner, frame, session, false),
-        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, owner, frame, session),
+        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, &mut fill.lists, frame, session, false),
+        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, &mut fill.lists, frame, session),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock.

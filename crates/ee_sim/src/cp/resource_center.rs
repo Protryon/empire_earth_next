@@ -7,6 +7,7 @@
 
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
+use ee_data::known;
 
 use super::file::{SaveFile, OK};
 use super::place_host::{
@@ -14,9 +15,6 @@ use super::place_host::{
 };
 use super::placement::{
     can_build_at, has_tower_near, tower_class, CP_RESOURCE_FOOD, CP_RESOURCE_GOLD, CP_RESOURCE_IRON,
-    CP_TYPE_ARCHERY_RANGE, CP_TYPE_BARRACKS, CP_TYPE_CP_MISSILE_BASE, CP_TYPE_CYBER_FACTORY, CP_TYPE_CYBER_LABORATORY,
-    CP_TYPE_GRANARY, CP_TYPE_HOSPITAL, CP_TYPE_HOUSE, CP_TYPE_MISSILE_BASE, CP_TYPE_PRIEST_TOWER, CP_TYPE_SETTLEMENT,
-    CP_TYPE_SIEGE_FACTORY, CP_TYPE_STABLE, CP_TYPE_TANK_FACTORY, CP_TYPE_TEMPLE, CP_TYPE_UNIVERSITY,
 };
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
@@ -54,7 +52,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
     if main_unit(h, c).is_some()
         || i.player != Some(h.player_handle())
         || i.drop_site == 0
-        || i.unit_type == CP_TYPE_GRANARY
+        || i.unit_type == known::unit::B_GRANARY
     {
         return false;
     }
@@ -269,15 +267,15 @@ fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[Option<UnitHandle>],
 fn is_production(class: i32) -> bool {
     matches!(
         class,
-        CP_TYPE_BARRACKS
-            | CP_TYPE_ARCHERY_RANGE
-            | CP_TYPE_SIEGE_FACTORY
-            | CP_TYPE_STABLE
-            | CP_TYPE_MISSILE_BASE
-            | CP_TYPE_TANK_FACTORY
-            | CP_TYPE_CYBER_FACTORY
-            | CP_TYPE_CYBER_LABORATORY
-            | CP_TYPE_CP_MISSILE_BASE
+        known::unit::B_BARRACKS
+            | known::unit::B_ARCHERY_RANGE
+            | known::unit::B_SIEGE_FACTORY
+            | known::unit::B_STABLE
+            | known::unit::X_MISSILE_BASE
+            | known::unit::B_TANK_FACTORY
+            | known::unit::B_CYBER_FACTORY
+            | known::unit::B_CYBER_LABORATORY
+            | known::unit::CP_MISSILE_BASE
     )
 }
 
@@ -293,7 +291,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
     let mut center: Tile = [0, 0];
     let era = layout.era;
     let main = main_unit(h, c);
-    if let Some(main) = main.filter(|_| class == tower_class(era) || class == CP_TYPE_PRIEST_TOWER) {
+    if let Some(main) = main.filter(|_| class == tower_class(era) || class == known::unit::B_PRIEST_TOWER) {
         let radius = layout.tower_spacing * building.range;
         let squared = radius * radius;
         let main_info = h.unit(main);
@@ -333,7 +331,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
         return found;
     }
     match class {
-        CP_TYPE_SETTLEMENT => {
+        known::unit::B_SETTLEMENT => {
             get_center(h, c, &mut center);
             let continent = h.tile_continent(center);
             let mut ring = 2;
@@ -343,7 +341,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
                     if found {
                         break;
                     }
-                    found = can_build_at(h, continent, CP_TYPE_SETTLEMENT, t, size, true, true, center);
+                    found = can_build_at(h, continent, known::unit::B_SETTLEMENT, t, size, true, true, center);
                     if found {
                         *out = t;
                     }
@@ -352,7 +350,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
             }
         }
         // Without a main building there is no area to search.
-        CP_TYPE_HOUSE => found = main.is_some_and(|main| find_house_site(h, c, main, size, out)),
+        known::unit::B_HOUSE => found = main.is_some_and(|main| find_house_site(h, c, main, size, out)),
         _ if is_production(class) => {
             if main.is_some() {
                 if h.center_units(c).is_empty() {
@@ -379,7 +377,9 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
                 }
             }
         }
-        CP_TYPE_TEMPLE | CP_TYPE_UNIVERSITY | CP_TYPE_HOSPITAL => found = find_effect_site(h, c, class, size, out),
+        known::unit::B_TEMPLE | known::unit::B_UNIVERSITY | known::unit::B_HOSPITAL => {
+            found = find_effect_site(h, c, class, size, out)
+        }
         _ => {}
     }
     found
@@ -402,7 +402,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
     let mut tiles: Vec<Tile> = Vec::new();
     for bt in houses {
         for site in [[bt[0] - size, bt[1]], [bt[0] + size, bt[1]], [bt[0], bt[1] - size], [bt[0], bt[1] + size]] {
-            if is_in_area_effect(h, site, CP_TYPE_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
+            if is_in_area_effect(h, site, known::unit::B_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
                 tiles.push(site);
             }
         }
@@ -414,7 +414,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
         if found {
             break;
         }
-        found = can_build_at(h, continent, CP_TYPE_HOUSE, t, size, false, true, [-1, -1]);
+        found = can_build_at(h, continent, known::unit::B_HOUSE, t, size, false, true, [-1, -1]);
         if !found {
             continue;
         }
@@ -431,7 +431,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
                 if found {
                     break;
                 }
-                found = can_build_at(h, continent, CP_TYPE_HOUSE, t, size, false, true, unit_tile);
+                found = can_build_at(h, continent, known::unit::B_HOUSE, t, size, false, true, unit_tile);
                 if !found {
                     continue;
                 }
@@ -454,9 +454,9 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i3
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
     let continent = h.tile_continent(center);
-    let (kind, kind2, other_class) = if class == CP_TYPE_HOSPITAL {
+    let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
         (1, 0, 0)
-    } else if class == CP_TYPE_TEMPLE {
+    } else if class == known::unit::B_TEMPLE {
         (3, 4, 0x3c)
     } else {
         (4, 3, 0x27)
@@ -474,7 +474,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i3
         kept.push(i.tile);
     }
     let mut radius = min_effect_radius(h, class);
-    if class == CP_TYPE_HOSPITAL {
+    if class == known::unit::B_HOSPITAL {
         radius *= 3;
     }
     let mut tiles: Vec<Tile> = Vec::new();

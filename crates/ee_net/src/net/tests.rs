@@ -7,9 +7,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::{Host, MsgMgr, NONE32, SLOT_NONE};
+use crate::net::msgmgr::{Host, MsgMgr};
 use crate::net::tests_held::{Held, Record};
 use ee_net_tcp::plugin::ProtocolError;
+
+/// The record's -1 for no message's number, and 0xff for no slot.
+const NONE32: u32 = u32::MAX;
+fn slot(slot: Option<u8>) -> u8 {
+    slot.unwrap_or(0xff)
+}
 
 const GOLDEN: &str = include_str!("golden_msgmgr.txt");
 
@@ -76,8 +82,8 @@ impl Host for Replay {
     fn force_ct(&self) {
         self.num(13, 0, 0, 0, 0);
     }
-    fn last_ct_message_id(&self) -> u32 {
-        self.num(14, 0, 0, 0, 0) as u32
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(self.num(14, 0, 0, 0, 0) as u32).filter(|&number| number != NONE32)
     }
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
         self.num(15, number as usize, kind as usize, timeout as usize, retries as usize);
@@ -148,16 +154,16 @@ fn replay(sequence: &[&str]) {
                     0xffff_ffff
                 }
             }
-            "who" => m.who_has_not_responded(n(1)) as u64,
-            "next" => m.who_has_not_responded_next(n(1) as u8, n(2)) as u64,
+            "who" => slot(m.who_has_not_responded(n(1))) as u64,
+            "next" => slot(m.who_has_not_responded_next(n(1) as u8, n(2))) as u64,
             "query" => {
                 let q = format!(
                     "q {} {} {} {} {} {} {}",
                     m.lowest_ct(),
                     m.highest_cpu(),
                     m.highest_response_time(),
-                    m.slowest_responder(),
-                    m.slowest_client_cpu(),
+                    slot(m.slowest_responder()),
+                    slot(m.slowest_client_cpu()),
                     m.num_clients(),
                     m.current_number()
                 );
@@ -255,8 +261,8 @@ impl Host for Log {
     fn force_ct(&self) {
         self.calls.borrow_mut().push("force ct".to_owned());
     }
-    fn last_ct_message_id(&self) -> u32 {
-        0
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(0)
     }
     fn start_send_to_all_and_wait(&self, _: u32, _: u8, _: u32, _: u32) {}
     fn time(&self) -> u32 {
@@ -286,9 +292,9 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_them() {
     // response is not one of these messages), so two slots owe each
     assert_eq!(m.outstanding(9), 0);
     assert_eq!(m.outstanding(10), 2);
-    assert_eq!(m.who_has_not_responded(59), 3);
-    assert_eq!(m.who_has_not_responded_next(3, 59), 0xfe);
-    assert_eq!(m.who_has_not_responded_next(7, 59), 0xff);
+    assert_eq!(m.who_has_not_responded(59), Some(3));
+    assert_eq!(m.who_has_not_responded_next(3, 59), Some(0xfe));
+    assert_eq!(m.who_has_not_responded_next(7, 59), None);
     assert_eq!(kept(), (1010..1060).collect::<Vec<_>>());
     m.release();
     assert!(kept().is_empty());
@@ -329,7 +335,7 @@ fn a_message_owed_only_by_a_leaving_slot_is_answered() {
     let m = MsgMgr::new(Log::default());
     m.register_slot(3);
     let number = m.send(&Arc::new(1000), true).expect("a number");
-    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, 3));
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, Some(3)));
     m.unregister_slot(3);
-    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, SLOT_NONE));
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, None));
 }

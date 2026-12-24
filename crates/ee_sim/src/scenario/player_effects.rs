@@ -9,7 +9,8 @@ pub trait PlayerEffects {
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
     fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
     fn set_stance(&mut self, players: [i32; 2], stance: u32, sim_world: &mut crate::World);
-    // EEPlayer::NoticeTargetPlayer is empty and never overridden.
+    // The original's computer player overrode EEPlayer::NoticeTargetPlayer: its attack groups against `other` left the
+    // fight. Nothing does that here yet (docs/progress/base-class-calls.md).
     fn notice_target(&mut self, _player: i32, _other: i32) {}
     fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World);
     fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World);

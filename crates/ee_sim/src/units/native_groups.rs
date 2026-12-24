@@ -186,7 +186,7 @@ mod tests {
         world.set_player(seat, Box::new(Player::new()));
         world.initialize_player_groups(seat);
         let [a, b] = [1, 2].map(|number| register(&mut world, seat, number, 1.));
-        let [first, second] = [a, b].map(|id| world.units().get_by_saved(id).unwrap().as_handle());
+        let [first, second] = [a, b].map(|id| world.units().get_by_saved(id).unwrap().key().unwrap());
         let mut path = go::SavedRequest { key: 17, ..Default::default() };
         path.request.r.id = 42;
         path.request.r.done = false;
@@ -201,8 +201,8 @@ mod tests {
         let player = world.player_key(seat).unwrap();
         let running = world.player_groups(player, go::GroupList::Running)[0];
         let pending = world.player_groups(player, go::GroupList::Pending)[0];
-        assert_eq!(world.groups().get(running).unwrap().units, crate::ids::UnitHandle::known([second, first]));
-        assert_eq!(world.groups().get(pending).unwrap().units, crate::ids::UnitHandle::known([first]));
+        assert_eq!(world.groups().get(running).unwrap().units, [second, first]);
+        assert_eq!(world.groups().get(pending).unwrap().units, [first]);
         assert_eq!(world.snapshot(first).active_group, Some(pending));
         assert_eq!(world.snapshot(second).active_group, Some(running));
         use crate::astar::request;

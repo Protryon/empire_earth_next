@@ -14,90 +14,61 @@
 //! Full archives retain pooled slot ownership and the free lists used by later creations.
 //! Aircraft and airports require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
-#[path = "offline_units/airports.rs"]
 mod airports;
 use crate::unit_ids::EEUnitCategory;
 use airports::Airports;
-#[path = "offline_units/flight.rs"]
 mod flight;
-#[path = "offline_units/group_lists.rs"]
 mod group_lists;
-#[path = "offline_units/group_order.rs"]
 mod group_order;
 
-#[path = "offline_units/attacks.rs"]
 mod attacks;
-#[path = "offline_units/selections.rs"]
 mod selections;
 use selections::Selections;
-#[path = "offline_units/cargo.rs"]
 mod cargo;
 use cargo::Cargo;
-#[path = "offline_units/patrol_goal.rs"]
 mod patrol_goal;
-#[path = "offline_units/patrols.rs"]
 mod patrols;
 use patrol_goal::PatrolGoal;
 use patrols::Patrols;
-#[path = "offline_units/construction.rs"]
 mod construction;
-#[path = "offline_units/gather.rs"]
 mod gather;
-#[path = "offline_units/manifest.rs"]
 mod manifest;
-#[path = "offline_units/queued.rs"]
 mod queued;
 use queued::QueuedGoals;
-#[path = "offline_units/resources.rs"]
 mod resources;
 use resources::Resources;
 
-#[path = "offline_units/active.rs"]
 mod active;
-#[path = "offline_units/launches.rs"]
 mod launches;
 use launches::Launches;
-#[path = "offline_units/citizens.rs"]
 mod citizens;
 use citizens::Citizens;
-#[path = "offline_units/held.rs"]
 mod held;
 use held::Held;
-#[path = "offline_units/parts.rs"]
 mod parts;
 use parts::Parts;
-#[path = "offline_units/herds.rs"]
 mod herds;
 use herds::Herds;
-#[path = "offline_units/contacts.rs"]
 mod contacts;
-#[path = "offline_units/models.rs"]
 mod models;
 use active::Activity;
 use contacts::Contacts;
 
-#[path = "offline_units/install.rs"]
 mod install;
-#[path = "offline_units/roster.rs"]
 mod roster;
 
-#[path = "offline_units/ambient.rs"]
 mod ambient;
 
-#[path = "offline_units/worker.rs"]
 mod worker;
 
-#[path = "offline_units/orders.rs"]
 mod orders;
 
-#[path = "offline_units/production.rs"]
 mod production;
 
 #[path = "offline_idle.rs"]
 mod idle;
 use idle::Idle;
 
-#[path = "offline_units/placement.rs"]
 mod placement;
 use placement::Placement;
 
@@ -209,6 +180,19 @@ struct Row {
     frame: u32,
 }
 
+/// Which units a match's archive holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchUnits {
+    /// Require every unit to be supported by the ordinary unit archive.
+    All,
+    /// Save all player lists. The caller supplies detached objects separately.
+    Roster,
+    /// Save one complete seat. The caller supplies all other unit state.
+    Player(PlayerId),
+    /// All units are supplied separately.
+    External,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
     airports: Airports,
@@ -286,10 +270,10 @@ impl UnitArchive {
         self.player
     }
 
-    pub(super) fn check_roster(&self, roster: &super::Roster) -> Result<(), &'static str> {
+    pub(super) fn check_roster(&self, roster: impl IntoIterator<Item = PlayerId>) -> Result<(), &'static str> {
         let mut seats = [false; PlayerId::MAX_SLOTS];
-        for seat in &roster.seats {
-            seats[seat.id.index()] = true;
+        for id in roster {
+            seats[id.index()] = true;
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
@@ -319,11 +303,11 @@ impl UnitArchive {
     /// ownership in the unit payload.
     pub(super) fn capture_for_match(
         world: &World,
-        scope: super::MatchUnits,
-        effects: &super::checkpoint::TurnEffects,
+        scope: MatchUnits,
+        projectiles: impl IntoIterator<Item = UnitId>,
+        effects: impl IntoIterator<Item = SavedUnitId>,
         external: impl IntoIterator<Item = SavedUnitId>,
     ) -> Result<Option<Self>, &'static str> {
-        use super::MatchUnits;
         let (player, roster_only) = match scope {
             MatchUnits::All => (None, false),
             MatchUnits::Roster => (None, true),
@@ -332,12 +316,12 @@ impl UnitArchive {
         };
         let ids = UnitsById::read(world);
         let mut turn_holds = Self::external_holders(&ids, external)?;
-        for key in world.projectile_holders() {
+        for key in projectiles {
             let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
         if player.is_none() {
-            for source in effects.holders() {
+            for source in effects {
                 let key = ids.resolve(source).map_err(|_| "invalid effect owner")?;
                 let count = turn_holds.entry(key).or_default();
                 *count = count.checked_add(1).ok_or("too many effect holders")?;

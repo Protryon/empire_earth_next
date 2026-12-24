@@ -2,7 +2,6 @@
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::GraphicObjectHandle;
-use ee_sim::ids::UnitHandle;
 use ee_sim::units::uu_ffi::compute_sound_in;
 use ee_sim::world::UnitView;
 
@@ -51,7 +50,7 @@ fn play(
 
 /// The frame's sound at the unit (EEE3DDisease::Step and SetSound, 0xec6bd). `changed`: a new frame.
 pub(super) fn animation(ask: &EeGfxEffectAsk, frame: u32, changed: bool, world: &ee_sim::World) {
-    let at = UnitView::from_world_handle(world, UnitHandle::opt_u64(ask.head().unit.handle()))
+    let at = UnitView::from_world_handle(world, ask.head().unit.handle())
         .and_then(|unit| unit.complex_unit_in(world))
         .map(|unit| physical(&unit).location)
         .expect("live disease effect unit");

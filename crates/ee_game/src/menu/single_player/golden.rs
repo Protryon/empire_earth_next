@@ -43,7 +43,7 @@ fn replays_the_single_player_golden() {
         let rest: Vec<&str> = head[head.rfind('\'').unwrap() + 2..].split(' ').collect();
         let valid = rest[1] == "1";
         let adapter = rest[5];
-        let mut out = vec![head.to_string(), "  writelock".to_string(), "  lastoptions".to_string()];
+        let mut out = vec![head.to_string(), "  lastoptions".to_string()];
         let typed = !name.is_empty();
         let shown = if typed { name.to_string() } else { HUMAN.to_string() };
         if typed {
@@ -51,13 +51,11 @@ fn replays_the_single_player_golden() {
         }
         out.push(format!("  checkname {shown}"));
         if valid {
-            out.push("  writeunlock".to_string());
             out.push("  formopen".to_string());
             out.push(format!("  server EEName {adapter}"));
             out.push(format!("  localinput 255 {shown} v1 7 0"));
         } else {
             out.push("  display S10004".to_string());
-            out.push("  writeunlock".to_string());
         }
         // the slots after: the table's when the name passed, else as the last game left them (taken in place)
         let player_line = a + out.len();

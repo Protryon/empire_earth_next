@@ -7,13 +7,9 @@ use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 use crate::ids::UnitHandle;
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 #[cfg(test)]
 use tests::Shot;
-
-const TYPE_PARACHUTE_BOMB: i32 = ee_data::known::unit::PARACHUTE_BOMB;
-pub(super) const TYPE_FLAMING_ARROW: i32 = ee_data::known::unit::FLAMING_ARROW;
-const TYPE_ICBM: i32 = ee_data::known::unit::CP_ICBM;
-pub(super) const TYPE_BOMB_FOR_SAS: i32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
 
 /// The draw is made once, before looking up the power's current chance.
 pub(super) struct IgnitionRoll(f32);
@@ -42,7 +38,8 @@ pub(super) struct Flight {
 }
 impl Flight {
     pub(super) fn untints_target(self) -> bool {
-        self.unit_type == TYPE_BOMB_FOR_SAS && self.goal == Some(EEUnitGoalKind::kGoalAttackUnit)
+        self.unit_type == known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT
+            && self.goal == Some(EEUnitGoalKind::kGoalAttackUnit)
     }
 
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
@@ -134,7 +131,7 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crat
         }
         Some(EEUnitActionID::kActionHitTarget) => {
             let current = hit(shot, initial, start.impact, sim_world);
-            if current.unit_type == TYPE_PARACHUTE_BOMB {
+            if current.unit_type == known::unit::PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
                 shot.unload(x as i32, y as i32, sim_world);
                 // CargoLoss reads the live tail after unloading and stops on an empty hold.
@@ -181,7 +178,8 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crate::
                 current = shot.flight(sim_world);
             }
             if current.goal == Some(EEUnitGoalKind::kGoalAttackUnit)
-                || (current.unit_type == TYPE_ICBM && current.goal == Some(EEUnitGoalKind::kGoalAttackGround))
+                || (current.unit_type == known::unit::CP_ICBM
+                    && current.goal == Some(EEUnitGoalKind::kGoalAttackGround))
             {
                 shot.start_action(EEUnitActionID::kActionDead, sim_world);
                 shot.action_changed(sim_world);

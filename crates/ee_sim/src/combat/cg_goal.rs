@@ -1,17 +1,18 @@
 //! Live combat goal triggers and actions. Target resolution is lazy because a
 //! reach test, animation, or impact can run another goal before returning.
+use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::GeTransformation;
 
 pub(crate) const TAG_CBGS: u32 = u32::from_le_bytes(*b"CBGS");
 
 fn heal_location_condition(
-    event: u32,
+    event: EEUnitTriggerID,
     location: impl FnOnce() -> GeTransformation,
     set: impl FnOnce(&GeTransformation),
 ) -> bool {
     match event {
-        9014 => true, // facing not required
-        9015 => crate::units::location::face_yaw_with(0., location(), set),
+        EEUnitTriggerID::kTriggerUnitFacingNotRequired => true,
+        EEUnitTriggerID::kTriggerCompletedUnitFacing => crate::units::location::face_yaw_with(0., location(), set),
         _ => false,
     }
 }
@@ -42,7 +43,7 @@ pub(crate) mod game {
     pub(crate) struct GoalConditionCall {
         pub kind: CombatGoal,
         pub unit: Option<UnitHandle>,
-        pub event: u32,
+        pub event: EEUnitTriggerID,
         pub goal: Option<GoalId>,
         pub class: Option<crate::ids::UnitClassHandle>,
     }
@@ -59,7 +60,7 @@ pub(crate) mod game {
         kind: CombatGoal,
         unit: Option<UnitHandle>,
         class: Option<crate::ids::UnitClassHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         target: Option<UnitHandle>,
         ground: Option<[f32; 2]>,
         location: Option<GeTransformation>,
@@ -325,9 +326,10 @@ pub(crate) mod game {
                         let p = state.ground().point();
                         [p.x, p.y]
                     });
-                    let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
-                        m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
-                    });
+                    let location = (kind == CombatGoal::Heal && event == EEUnitTriggerID::kTriggerCompletedUnitFacing)
+                        .then(|| GeTransformation {
+                            m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
+                        });
                     let pending =
                         goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
                     (recording, (target, ground, location), pending)

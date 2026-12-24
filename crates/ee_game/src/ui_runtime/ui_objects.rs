@@ -112,6 +112,7 @@ impl EeScreensUserInterfaceFields {
     }
 }
 
+/// The interface's manager. The lock in it stays: any thread may ask, and it is held while one `Arc` is copied.
 static MANAGER: ManagerRegistry = ManagerRegistry::new();
 
 /// The live game UI manager, and the keys of all there have been.
@@ -124,6 +125,7 @@ struct ManagerRegistry {
 /// Neither callbacks nor the event destructor run under the registry lock.
 pub(crate) struct UiRegistry<T = EeScreensUserInterfaceFields>(RwLock<Option<Arc<T>>>);
 
+/// The running interface, for the threads that post to it. Its lock stays: it is held while one `Arc` is copied.
 pub(crate) static UI: UiRegistry = UiRegistry(RwLock::new(None));
 
 impl<T> UiRegistry<T> {

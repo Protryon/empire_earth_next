@@ -14,6 +14,7 @@
 use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -21,14 +22,12 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON};
 use super::player_ops::Domain;
 
 /// cbindgen:ignore
 pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
-    pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
@@ -180,12 +179,12 @@ pub(super) fn resources_near_town(
             continue;
         }
         if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
-            || i.unit_type == CP_TYPE_FORAGE
+            || i.unit_type == known::unit::RES_FORAGE_BUSH
         {
             if any || reachable(town, u, i.tile) {
                 out.push(u);
             }
-        } else if i.unit_type == CP_TYPE_FISH {
+        } else if i.unit_type == known::unit::RES_FISH {
             count += 1;
         }
     }
@@ -222,7 +221,8 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     }
     h.centers_sort(town);
     let mut placements = h.owned_placements().into_iter();
-    let capitol = placements.find_map(|i| i.complex.filter(|_| i.unit_type == CP_TYPE_CAPITOL && i.hit_points > 0));
+    let capitol =
+        placements.find_map(|i| i.complex.filter(|_| i.unit_type == known::unit::B_CAPITOL && i.hit_points > 0));
     if let Some(capitol) = capitol {
         let centers = h.centers();
         let mut new = centers.is_empty();

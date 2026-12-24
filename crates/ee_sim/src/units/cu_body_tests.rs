@@ -17,7 +17,7 @@ fn order_action_follows_the_registration_after_camouflage() {
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = key;
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));
     let saved = ActionRecipient::Saved(7);
-    assert_eq!(saved.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, 0)));
+    assert_eq!(saved.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, None::<UnitHandle>)));
     let waypoint = ActionRecipient::Actor(Some(actor));
     assert_eq!(waypoint.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
     let linked = ActionRecipient::Order { id: 7, linked: true };
@@ -797,7 +797,7 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     assert!(world.units().get(id).unwrap().complex.mIsAnimationPaused);
     assert!(UnitStep::new(&mut world, handle, false).advance_animation(-1));
     assert_eq!(world.units().get(id).unwrap().complex.mNextFrame, -1);
-    assert_eq!(UnitStep::new(&mut world, 0, false).switch_part(2, false), Some(false));
+    assert_eq!(UnitStep::new(&mut world, None::<UnitHandle>, false).switch_part(2, false), Some(false));
 }
 
 #[test]
@@ -842,14 +842,14 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let mut unit = crate::world::Unit::new(true);
     unit.unit.mUnitClass = Some(id);
     let handle = world.units_mut().insert(Box::new(unit), true).1;
-    let citizen = |unit, slot| {
+    let citizen = |unit: Option<UnitHandle>, slot| {
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(&world);
         let class = Query::LookupClass(slot).get(&world, unit) as u64;
         Product::admit_class(target, UnitClassHandle::from_u64(class), 1.).unwrap().citizen
     };
-    assert!(!citizen(0, 4));
-    assert!(citizen(handle.raw_u64(), 3));
-    assert!(citizen(handle.raw_u64(), 4));
+    assert!(!citizen(None, 4));
+    assert!(citizen(Some(handle), 3));
+    assert!(citizen(Some(handle), 4));
     let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let ordinary = Product::admit(query.resolve(&world), crate::ids::TechNodeId::fixture(9)).unwrap();
     assert_eq!(ordinary.scale, 1.);

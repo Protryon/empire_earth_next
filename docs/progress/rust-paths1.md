@@ -97,6 +97,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 21. The save path of `ee_game` answers with `ee_base::fs::Result`, not a number: `PF_OK`, `PF_FAILED`, `PF_BEYOND_END`, `PS_NOT_LOADED`, `PP_NOT_LOADED` and the wrapper `Pf` are gone, and a save function takes the open `GameFile`. Where `ee_sim` still speaks in numbers, `Error::check` and `Error::code` translate, unknown numbers included.
 
+22. A unit's triggers are `EEUnitTriggerID` from the script's names to the goal's answer: `script::Trigger::conditions`, `Condition::event`, `GoalArgs::Event` and `EeCombatConditionIn::event`. The 168 constants `TRIGGER_*` that repeated the enum's numbers are gone (456 uses). The set is closed, because the numbers come only from `TRIGGER_NAMES`: a name that is not there reads as `kTriggerInvalid`, the 0 it was. The number itself is written only in the unit notes, the script's hash and the combat capture. A scenario's triggers are another thing and still numbers.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

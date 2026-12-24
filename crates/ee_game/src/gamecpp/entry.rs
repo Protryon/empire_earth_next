@@ -349,14 +349,12 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     // the found file's name (the file itself is not kept)
     let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
     if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
-        owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
             + core::mem::offset_of!(gobj::WorldM, lobby_options)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        owner.lobby_lock.write_unlock();
         crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {

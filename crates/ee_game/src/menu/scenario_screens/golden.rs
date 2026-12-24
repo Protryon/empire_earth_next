@@ -349,9 +349,7 @@ impl CampaignHost for Driver {
         self.manager_difficulty = level;
         self.difficulty = level;
         self.difficulty2 = level;
-        self.line("writelock");
         self.options.1 = level;
-        self.line("writeunlock");
     }
     fn scenario_loads(&mut self, name: &[u8], _: &mut World) -> bool {
         let Some((_, loads)) = self.scenario_header(name) else { return false };
@@ -514,7 +512,6 @@ impl IntroHost for Driver {
         self.bytes(&[b"postload '", &spec, b"'"]);
     }
     fn start_game(&mut self, campaign: bool, _: &mut World) {
-        self.line("writelock");
         self.line("setdefaults");
         if campaign {
             self.options.0 = 4;
@@ -527,7 +524,6 @@ impl IntroHost for Driver {
             self.last = self.spec[..self.spec.len() - 4].to_vec();
         }
         self.options.5 = self.spec.clone();
-        self.line("writeunlock");
         self.line("server EEName 0");
         self.line("startthreads");
         self.line("localinput 255 startloading 1 0");

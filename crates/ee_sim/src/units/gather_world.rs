@@ -8,13 +8,12 @@
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::world::WorldHost;
+use ee_data::known;
 
 /// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
 const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-/// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 /// the animal id of a class that is no animal (a mine's)
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
@@ -409,7 +408,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn has_gather_room(self, worker: UnitHandle) -> bool {
         use super::goal_obj::GoalMutation;
         let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
-        if r.unit_type == UNIT_TYPE_FARM {
+        if r.unit_type == known::unit::B_FARM {
             return users < 1;
         }
         let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
@@ -525,8 +524,9 @@ mod tests {
     fn a_ready_farm_is_gathered_and_another_repaired() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
-        *w.unit(0xf1_u64) = EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
-        *w.unit(0xf2_u64) = EeUnitsBuildUnit {
+        *w.unit(UnitHandle::fixture(0xf1)) =
+            EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xf2)) = EeUnitsBuildUnit {
             built: true,
             hit_points: 4,
             max_hit_points: 5,
@@ -555,17 +555,13 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         w.radius_units = UnitHandle::known([0x10]).to_vec();
-        *w.unit(0x10_u64) = EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
+        *w.unit(UnitHandle::fixture(0x10)) =
+            EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
         w.blocking.insert((0x10, 0), UnitHandle::known([0x21, 0x22, 0x23]).to_vec());
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
-        for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)] {
-            *w.unit(f) = EeUnitsBuildUnit {
-                complex: UnitHandle::from_u64(f),
-                tile_x: x,
-                tile_y: 10,
-                built: true,
-                ..Default::default()
-            };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
+        for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)].map(|(f, x)| (UnitHandle::fixture(f), x)) {
+            *w.unit(f) =
+                EeUnitsBuildUnit { complex: Some(f), tile_x: x, tile_y: 10, built: true, ..Default::default() };
         }
         tend_next_farm(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0xf0)), sim_world);
         assert!(w.log.contains(&"new gather 22 0 false".to_string()), "{:?}", w.log);
@@ -574,10 +570,10 @@ mod tests {
     #[test]
     fn farm_search_continues_the_ring_across_sites_and_stops_at_first_match() {
         let mut w = World::default();
-        w.unit(0x40_u64).complex = Some(UnitHandle::fixture(0x41));
+        w.unit(UnitHandle::fixture(0x40)).complex = Some(UnitHandle::fixture(0x41));
         w.radius_units = UnitHandle::known([0x10, 0x11, 0x12]).to_vec();
-        w.unit(0x10_u64).complex = Some(UnitHandle::fixture(0x20));
-        w.unit(0x11_u64).complex = Some(UnitHandle::fixture(0x21));
+        w.unit(UnitHandle::fixture(0x10)).complex = Some(UnitHandle::fixture(0x20));
+        w.unit(UnitHandle::fixture(0x11)).complex = Some(UnitHandle::fixture(0x21));
         w.blocking.insert((0x21, 0), UnitHandle::known([0x33, 0x34]).to_vec());
         assert_eq!(
             FarmChoice::First { resource: Some(UnitHandle::fixture(0x40)) }.select(&mut w),
@@ -593,7 +589,7 @@ mod tests {
         let mut w = World::default();
         w.footprint_units = UnitHandle::known([0x31, 0x32]).to_vec();
         w.users = 3;
-        for m in [0x31_u64, 0x32] {
+        for m in UnitHandle::known([0x31, 0x32]) {
             *w.unit(m) = EeUnitsBuildUnit { unit_class: Some(UnitClassHandle::fixture(0x900)), ..Default::default() };
         }
         gather_near_building(&mut w, UnitHandle::fixture(0xa), UnitHandle::fixture(0xb), sim_world);
@@ -635,10 +631,10 @@ mod tests {
     fn a_spot_needs_the_unit_on_one_of_the_resources_tiles() {
         let mut w = World::default();
         w.surrounding = vec![(3, 4)];
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
         assert!(at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), None));
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
     }
     #[test]
@@ -705,7 +701,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.mIsTree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
-        world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_FARM as _;
+        world.class_mut(id).unwrap().fields.mUnitType = known::unit::B_FARM as _;
         assert!(!UnitStep::new(&mut world, r, false).has_gather_room(worker));
         world.units_mut().set_gathering(h, false);
         assert!(UnitStep::new(&mut world, r, false).has_gather_room(worker));

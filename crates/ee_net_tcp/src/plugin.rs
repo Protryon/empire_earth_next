@@ -5,7 +5,7 @@
 //! LAN is gone (the lobby's discovery finds them).
 
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::random::URandom;
 use parking_lot::Mutex;
@@ -110,55 +110,61 @@ pub struct Connection {
 pub struct Server {
     /// The socket of the clients' datagrams, when the game was published with one.
     pub datagram: Option<Sock>,
-    allow_new_connections: AtomicBool,
-    /// The clients' addresses, by the number the engine knows a client by; a reset one has port 0. Never held across a
-    /// socket call.
-    clients: Mutex<Vec<SocketAddrV4>>,
+    /// Never held across a socket call.
+    clients: Mutex<Clients>,
+}
+
+/// A server's clients.
+struct Clients {
+    /// Whether it takes new ones.
+    open: bool,
+    /// By the number the engine knows a client by; a reset one has port 0.
+    addresses: Vec<SocketAddrV4>,
 }
 
 impl Default for Server {
     /// A server with no socket yet that takes new clients.
     fn default() -> Self {
-        Server { datagram: None, allow_new_connections: AtomicBool::new(true), clients: Mutex::default() }
+        Server { datagram: None, clients: Mutex::new(Clients { open: true, addresses: Vec::new() }) }
     }
 }
 
 impl Server {
     pub fn allow_new_connections(&self, allow: bool) {
-        self.allow_new_connections.store(allow, Ordering::Relaxed);
+        self.clients.lock().open = allow;
     }
 
     pub fn allows_new_connections(&self) -> bool {
-        self.allow_new_connections.load(Ordering::Relaxed)
+        self.clients.lock().open
     }
 
     /// The address of the client with a number, as it is now.
     pub fn client(&self, index: u32) -> Option<SocketAddrV4> {
-        self.clients.lock().get(index as usize).copied()
+        self.clients.lock().addresses.get(index as usize).copied()
     }
 
     pub fn client_count(&self) -> usize {
-        self.clients.lock().len()
+        self.clients.lock().addresses.len()
     }
 
     /// The number of the client at `from`.
     fn client_at(&self, from: SocketAddrV4) -> Option<u32> {
-        self.clients.lock().iter().position(|&client| client == from).map(|i| i as u32)
+        self.clients.lock().addresses.iter().position(|&client| client == from).map(|i| i as u32)
     }
 
     /// A new client's number; None when the server takes no more.
     pub(crate) fn add_client(&self, address: SocketAddrV4) -> Option<u32> {
         let mut clients = self.clients.lock();
-        if !self.allows_new_connections() || address.port() == 0 || clients.len() >= MAX_CLIENTS {
+        if !clients.open || address.port() == 0 || clients.addresses.len() >= MAX_CLIENTS {
             return None;
         }
-        clients.push(address);
-        Some(clients.len() as u32 - 1)
+        clients.addresses.push(address);
+        Some(clients.addresses.len() as u32 - 1)
     }
 
     /// A client's address is no longer its own: what comes from there is a new client's.
     pub fn reset_client_connection(&self, index: u32) {
-        if let Some(client) = self.clients.lock().get_mut(index as usize) {
+        if let Some(client) = self.clients.lock().addresses.get_mut(index as usize) {
             client.set_port(0);
         }
     }
@@ -168,8 +174,8 @@ impl Server {
 pub struct Tcp<H: Host> {
     pub host: H,
     cipher: Mutex<Cipher>,
+    /// The keys' series, while the plug-in is active.
     random: Mutex<Option<URandom>>,
-    valid: AtomicBool,
     adapter_index: AtomicU32,
 }
 
@@ -182,17 +188,11 @@ fn c_field(field: &[u8]) -> &[u8] {
 
 impl<H: Host> Tcp<H> {
     pub fn new(host: H) -> Self {
-        Tcp {
-            host,
-            cipher: Mutex::new(Cipher::new()),
-            random: Mutex::new(None),
-            valid: AtomicBool::new(false),
-            adapter_index: AtomicU32::new(0),
-        }
+        Tcp { host, cipher: Mutex::new(Cipher::new()), random: Mutex::new(None), adapter_index: AtomicU32::new(0) }
     }
 
     pub fn is_valid(&self) -> bool {
-        self.valid.load(Ordering::Relaxed)
+        self.random.lock().is_some()
     }
 
     fn game_port(&self) -> u16 {
@@ -229,7 +229,6 @@ impl<H: Host> Tcp<H> {
         self.host.startup().map_err(ProtocolError::Socket)?;
         let probe = self.host.open().map_err(|_| ProtocolError::Unavailable)?;
         self.close_unused(probe);
-        self.valid.store(true, Ordering::Relaxed);
         *self.random.lock() = Some(URandom::new(self.host.time_ms()));
         self.get_status();
         Ok(())
@@ -240,7 +239,6 @@ impl<H: Host> Tcp<H> {
         self.host.cleanup().map_err(ProtocolError::Socket)?;
         self.cipher.lock().clear();
         *self.random.lock() = None;
-        self.valid.store(false, Ordering::Relaxed);
         Ok(())
     }
 

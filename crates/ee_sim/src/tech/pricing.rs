@@ -186,7 +186,6 @@ impl PreparedCost {
     }
 
     /// Snapshot a paid order's refund basis without generating extra TCST rows.
-    #[cfg(not(test))]
     pub(crate) fn reservation_costs(&self, world: &crate::World) -> [i32; 5] {
         std::array::from_fn(|i| {
             let resource = i as i32 + 2;

@@ -655,20 +655,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     }
 }
 
-/// The lobby has its own lock. Finish the world edit before acquiring it.
-/// Dropping only the writer here used to let a UI command take the gate
-/// while the loader still held the store, blocking both on reacquisition.
-pub(crate) fn set_default_scenario(owner: &crate::sim_world::WorldCell) {
-    let shared = &owner.shared();
-    owner.lobby_lock.write_lock();
-    // SAFETY: the lobby's options
-    super::records::edit_lobby_options(shared, |lobby| lobby.mLoadType = 1);
-    let mut full = b"ScenDefault".to_vec();
-    full.extend_from_slice(gobj::gScenarioExtension);
-    let map_type =
-        super::records::world_handle(shared) + core::mem::offset_of!(gobj::WorldM, lobby_options) + gobj::OPT_MAP_TYPE;
-    wstr::assign(map_type, &full);
-    owner.lobby_lock.write_unlock();
+/// The lobby's options name the map editor's default scenario, in one edit of the World.
+pub(crate) fn set_default_scenario(sim_world: &ee_sim::World) {
+    let name = [&b"ScenDefault"[..], gobj::gScenarioExtension].concat();
+    gobj::with_lobby_options(&sim_world.shared, |options| options.select_default_scenario(true, &name));
 }
 
 /// Create's C++ locals (made before the first call, as the C++'s were).

@@ -247,8 +247,7 @@ impl MenuHost for Form {
             }
             MenuEffect::NewCivilization => game_calls::new_civilization(&mut game),
             MenuEffect::ForgetMainForm => game.rc_forget_main_form(),
-            MenuEffect::BeginOptions => game_calls::begin_random_map(&mut game, sim_world),
-            MenuEffect::ReleaseOptions => game.lobby_options_write_unlock(sim_world),
+            MenuEffect::LastOptions => game.options_from_last_game(sim_world),
             MenuEffect::ShowSinglePlayer => game.rc_show_single_player(sim_world),
             MenuEffect::UnlockScenarios(all) => game.rc_campaign_all_open(all),
         }
@@ -318,7 +317,3 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     }
     0
 }
-
-#[cfg(test)]
-#[path = "menus_ffi_tests.rs"]
-mod tests;

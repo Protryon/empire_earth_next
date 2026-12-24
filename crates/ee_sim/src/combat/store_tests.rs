@@ -81,13 +81,13 @@ fn the_condition_record_takes_the_stores_fields() {
         &mut i,
         2,
         UnitHandle::from_raw(0x100),
-        7,
+        EEUnitTriggerID::kTriggerNoMoreWaypoints,
         UnitHandle::from_raw(0x200),
         UnitHandle::from_raw(0x300),
     );
     let want = EeCombatConditionIn {
         kind: 2,
-        event: 7,
+        event: EEUnitTriggerID::kTriggerNoMoreWaypoints,
         unit_id: 41,
         goal_kind: 2,
         reload_timer: 1500,
@@ -129,9 +129,26 @@ fn the_condition_record_without_target_complex_class_or_players() {
     t.family = 9;
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), 3, None, None);
-    assert_eq!(i, EeCombatConditionIn { kind: 1, event: 3, unit_id: 51, goal_kind: -1, ..Default::default() });
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), 3, UnitHandle::from_raw(0x210), None);
+    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), EEUnitTriggerID::kTriggerObstacleDetected, None, None);
+    assert_eq!(
+        i,
+        EeCombatConditionIn {
+            kind: 1,
+            event: EEUnitTriggerID::kTriggerObstacleDetected,
+            unit_id: 51,
+            goal_kind: -1,
+            ..Default::default()
+        }
+    );
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x110),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x210),
+        None,
+    );
     assert_eq!(i.has_target, 1);
     assert_eq!(i.target_id, 52);
     assert_eq!(i.target_complex, 0);
@@ -225,7 +242,15 @@ fn the_records_take_the_stats_tables_fields() {
     t.stats = StatsHandle::from_raw(0x7100);
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x140), 3, UnitHandle::from_raw(0x240), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x140),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x240),
+        None,
+    );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (7.25, 2400, 1, 900));
     // the `long`'s low 32 bits, as the C++'s cast
     assert_eq!((i.target_attack, i.target_max_hp), (3.0, 250));
@@ -238,7 +263,15 @@ fn the_records_take_the_stats_tables_fields() {
     // the target's own stats are the unit's here: max hit points 0x50
     t.stats = StatsHandle::from_raw(0x7000);
     w.combat_records.put_unit(t);
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x140), 3, UnitHandle::from_raw(0x240), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x140),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x240),
+        None,
+    );
     assert_eq!(i.target_max_hp, 0x50);
 }
 
@@ -251,7 +284,15 @@ fn no_stats_object_leaves_the_stats_fields_zero() {
     w.combat_records.put_unit(u);
     w.combat_records.put_unit(complex(UnitHandle::from_raw(0x250), 92, None));
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x150), 3, UnitHandle::from_raw(0x250), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x150),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x250),
+        None,
+    );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (0.0, 0, 0, 0));
     assert_eq!((i.target_attack, i.target_max_hp), (0.0, 0));
     let mut h = EeCombatHealWorkIn::default();
@@ -348,7 +389,15 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 300);
 
     let mut cond = EeCombatConditionIn::default();
-    fill_condition(&w, &mut cond, 2, Some(u1_handle), 4, Some(u2_handle), Some(u2_handle));
+    fill_condition(
+        &w,
+        &mut cond,
+        2,
+        Some(u1_handle),
+        EEUnitTriggerID::kTriggerNoMoreWaypoints,
+        Some(u2_handle),
+        Some(u2_handle),
+    );
     assert_eq!((cond.unit_id, cond.target_id, cond.target_enemy, cond.target_enemy_of), (101, 202, 1, 0));
     assert_eq!((cond.range, cond.target_max_hp, cond.crusader), (8.5, 300, 1));
 

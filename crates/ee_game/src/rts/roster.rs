@@ -2,7 +2,7 @@
 //! World.
 //!
 //! The network asks while it holds its communications tick lock, and another thread can wait for that lock with the
-//! World in hand. It also asks on the thread that has the World, when the host leaves or an edict vote ends. So the
+//! World in hand. It also asks on the thread that has the World, when the host leaves. So the
 //! answers are atomics: reading them never waits and never enters the World. Every change of the world's roster goes
 //! through [`Present::edit`], which writes the mask before the World's lock is released. The send slots follow at the end of
 //! each edit ([`Present::note`]): during one they are what the last edit left, or none for a player who has just come.

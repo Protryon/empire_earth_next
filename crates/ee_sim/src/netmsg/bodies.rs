@@ -144,9 +144,8 @@ pub enum WorldCommand {
         player: i64,
         percent: i64,
     },
-    OptionsLock {
-        lock: bool,
-    },
+    /// The lobby's options changed: its form shows them again.
+    OptionsChanged,
     PlayerInfo {
         slot_index: i64,
         field: SlotField,
@@ -213,7 +212,6 @@ const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
 pub mod t {
-    pub const EDICT_PROPOSAL: u8 = 0x41;
     pub const PAY_TRIBUTE: u8 = 0x44;
     pub const SELECT_UNIT: u8 = 0x48;
     pub const ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x49;
@@ -671,7 +669,7 @@ pub use membership::{AcceptedSelection, SavedRecall};
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
-pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
     Some(match message_type {
         t::ADD_PATROL_POINT => {
             let (x, y) = m.point(1);
@@ -1630,15 +1628,13 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // port's Lock Difficulty after them);
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
         t::GAME_OPTIONS => {
-            b.h.world_command(WorldCommand::OptionsLock { lock: true }, sim_world);
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             if let Some(option) = LobbyOption::from_number(k) {
                 b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v });
             }
-            b.h.world_command(WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::FULL_GAME_OPTIONS => {
-            b.h.world_command(WorldCommand::OptionsLock { lock: true }, sim_world);
             // (option, member): the original's order
             const FULL: [(LobbyOption, u32); 18] = [
                 (LobbyOption::LoadType, 7),
@@ -1670,7 +1666,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
             // port: Lock Difficulty (member 20: after the original's)
             b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64);
-            b.h.world_command(WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::PLAYER_INFORMATION => {
             // a field no slot has changes nothing
@@ -2299,37 +2295,6 @@ mod tests {
                 notice.deliver(h, sim_world);
             }
         }
-    }
-
-    #[test]
-    fn a_busy_edict_keeps_the_first_vote_but_still_resets_the_timer() {
-        let sim_world = &mut crate::World::new();
-        let mut live = Script::default();
-        let mut replay = crate::World::new();
-        let kind = t::EDICT_PROPOSAL;
-        for edict in [0x8003u16, 42] {
-            live.simulation_owner().update(|world| {
-                let mut saved = world.physics_snapshot(None);
-                saved.mF84 = 3.5;
-                world.install_legacy_physics(saved);
-            });
-            let mut saved = replay.physics_snapshot(None);
-            saved.mF84 = 5.0;
-            replay.install_legacy_physics(saved);
-            let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
-            run(&mut live, kind, &mut bytes, &[], sim_world);
-            AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
-            live.simulation_owner().inspect(|world| {
-                assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.saved_physics().mF84, 0.0);
-                assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.saved_physics().mF84, 0.0);
-            });
-        }
-        assert!(live.world.is_empty());
-        replay.clear();
-        assert_eq!(replay.voting, Default::default());
-        assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
     }
 
     #[test]
@@ -3573,7 +3538,7 @@ mod tests {
         assert_eq!(o[9], (LobbyOption::Difficulty, -1));
         assert_eq!(o[17], (LobbyOption::Victory, 1));
         assert_eq!(o[18], (LobbyOption::LockDifficulty, 1));
-        assert_eq!(h.world, [WorldCommand::OptionsLock { lock: true }, WorldCommand::OptionsLock { lock: false }]);
+        assert_eq!(h.world, [WorldCommand::OptionsChanged]);
     }
 
     #[test]

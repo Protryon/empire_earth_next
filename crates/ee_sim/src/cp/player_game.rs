@@ -17,9 +17,10 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
+use ee_data::known;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -308,7 +309,7 @@ pub use crate::app::options_fields::is_deathmatch;
 pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::next_game::trace::ee_ai_trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), index, amount);
     }
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
@@ -1016,7 +1017,7 @@ impl Spending {
         let buyer = self.owner.select_in(world).expect("payment owner");
         let after = buyer.saved.mResourceCaps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
-        crate::ai::next_game::trace::trace_spend(world, buyer.raw_id(), kind, &cost);
+        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), kind, &cost);
     }
 }
 
@@ -1167,7 +1168,10 @@ impl GoalCallback {
                         owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
-                        crate::units::rust_goal::GoalArgs::Event(Some(unit), ops::TRIGGER_AT_RENDEZVOUS as u32 as i64),
+                        crate::units::rust_goal::GoalArgs::Event(
+                            Some(unit),
+                            EEUnitTriggerID::kTriggerHaveReachedRendezvousPoint,
+                        ),
                         sim_world,
                     ) != 0
                     {
@@ -1217,9 +1221,9 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     }
     let class = u.class_in(world)?;
     let base = match class.category() {
-        EEUnitCategory::kUnitCategoryNavalTransport => ops::TYPE_DOCK,
-        EEUnitCategory::kUnitCategoryHelicopterTransport => ops::TYPE_AIRPORT,
-        EEUnitCategory::kUnitCategorySpaceTransport => ops::TYPE_SPACE_DOCK,
+        EEUnitCategory::kUnitCategoryNavalTransport => known::unit::B_DOCK,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => known::unit::B_AIRPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => known::unit::B_SPACE_DOCK,
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);

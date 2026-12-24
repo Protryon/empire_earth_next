@@ -264,7 +264,7 @@ pub(crate) fn confirm_goal(
     if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation as u8) {
         let seen = || {
             tile(world, tx, ty).is_some_and(|tile| {
-                UnitView::from_world_handle(world, unit.as_handle())
+                UnitView::from_world_handle(world, unit.key())
                     .and_then(|u| u.player_in(world))
                     .is_some_and(|owner| owner.sees_all() || tile.visibility(owner.id() as usize) > 0)
             })

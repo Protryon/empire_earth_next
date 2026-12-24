@@ -498,9 +498,6 @@ pub fn msg_start_loading(
 ) {
     // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
     let seed = sim_world.start_seed.unwrap_or(super::mrecord::word(m, 2));
-    // wait for a change of the options that is under way
-    owner.lobby_lock.read_lock();
-    owner.lobby_lock.read_unlock();
     if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), seed, sim_world) {
         return;
     }
@@ -583,12 +580,7 @@ pub(crate) fn execute_save_request(
 /// the lobby's, the loading's, the chat's and the world's one calls (a the sender, b the
 /// local player where the act names them).
 ///
-pub fn msg_world_act(
-    m: &NetMessage,
-    command: WorldCommand,
-    owner: &crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_sim::World) {
     match command {
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
@@ -606,19 +598,11 @@ pub fn msg_world_act(
         WorldCommand::LoadPercent { player, percent } => {
             md::ui_set_load_percent(player as i32, percent as u32);
         }
-        WorldCommand::OptionsLock { lock } => {
-            if lock {
-                owner.lobby_lock.write_lock();
-            } else {
-                owner.lobby_lock.write_unlock();
-                md::ui_lobby_update_options();
-            }
-        }
+        WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
         WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
             // lobby slot i1's field i2 set to i3, the ping f0
             let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
-            owner.lobby_lock.write_lock();
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
                 SlotField::Engine => {
@@ -637,7 +621,6 @@ pub fn msg_world_act(
                 SlotField::Kind => s.mType = value,
             });
             super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
-            owner.lobby_lock.write_unlock();
             md::ui_lobby_update_player(slot_index as i32, Some(field));
         }
         WorldCommand::TimerExpired => {
