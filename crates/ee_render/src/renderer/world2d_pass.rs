@@ -7,6 +7,7 @@ use ee_base::plat_ui::font::{draw_into, Font};
 use wgpu::util::DeviceExt;
 
 use super::frame::{Rect, Rgba};
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::textures::TextureLibrary;
@@ -59,7 +60,7 @@ type PipelineKey = (wgpu::TextureFormat, wgpu::PrimitiveTopology, BlendKind, Dep
 /// GPU pass for in-world 2D primitives (R3.7).
 #[derive(Default)]
 pub struct World2dPass {
-    pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    pipelines: Pipelines<PipelineKey>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     white: Option<wgpu::TextureView>,
     sampler_repeat: Option<wgpu::Sampler>,
@@ -144,11 +145,31 @@ impl World2dPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> wgpu::RenderPipeline {
-        let (format, topology, blend, depth) = key;
-        if let Some(p) = self.pipelines.get(&key) {
-            return p.clone();
-        }
         let (_, pl, module) = self.layout.as_ref().expect("resources initialized");
+        self.pipelines.for_draw("world2d", key, |key| Self::make_pipeline(device, pl, module, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many.
+    pub(super) fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> usize {
+        use wgpu::PrimitiveTopology::{LineList, TriangleList};
+        self.ensure_resources(device, queue);
+        let (_, pl, module) = self.layout.as_ref().expect("resources initialized");
+        let keys = [
+            (format, TriangleList, BlendKind::Opaque, DepthKind::TestZeroLess), // bars
+            (format, TriangleList, BlendKind::Alpha, DepthKind::None),          // labels
+            (format, LineList, BlendKind::Opaque, DepthKind::None),             // the selection box
+            (format, LineList, BlendKind::Opaque, DepthKind::TestZeroLess),     // placement lines
+            (format, LineList, BlendKind::Alpha, DepthKind::TestZeroLess),      // the effects' fading lines
+        ];
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, pl, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        pl: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, topology, blend, depth): PipelineKey,
+    ) -> wgpu::RenderPipeline {
         let blend_state = match blend {
             BlendKind::Opaque => wgpu::BlendState::REPLACE,
             BlendKind::Alpha => wgpu::BlendState::ALPHA_BLENDING,
@@ -163,7 +184,7 @@ impl World2dPass {
                 bias: wgpu::DepthBiasState::default(),
             }),
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("world2d pipeline"),
             layout: Some(pl),
             vertex: wgpu::VertexState {
@@ -195,9 +216,7 @@ impl World2dPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert(key, pipeline.clone());
-        pipeline
+        })
     }
 
     fn bind_group(&self, device: &wgpu::Device, view: &wgpu::TextureView, repeat: bool) -> wgpu::BindGroup {

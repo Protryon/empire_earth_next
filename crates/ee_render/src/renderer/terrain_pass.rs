@@ -18,6 +18,7 @@ use std::ops::Range;
 
 use wgpu::util::DeviceExt;
 
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::{uniforms, PointRect, TerrainCorner, TerrainDraw, TerrainSampler};
@@ -203,7 +204,7 @@ struct Grid {
 #[derive(Default)]
 pub struct TerrainPass {
     /// by target format and kind
-    pipelines: HashMap<(wgpu::TextureFormat, Kind), wgpu::RenderPipeline>,
+    pipelines: Pipelines<(wgpu::TextureFormat, Kind)>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16), wgpu::Sampler>,
     point_sampler: Option<wgpu::Sampler>,
@@ -324,17 +325,32 @@ impl TerrainPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, kind: Kind) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(format, kind)) {
-            return p.clone();
-        }
-        let (_, _, layout, module) = self.layout(device);
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("terrain", (format, kind), |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many. The grid's is made when it is first shown.
+    pub(super) fn prepare(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = [Kind::Terrain, Kind::Opaque, Kind::Highlight, Kind::Water].map(|kind| (format, kind));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, kind): (wgpu::TextureFormat, Kind),
+    ) -> wgpu::RenderPipeline {
         // Direct3D 7 blends alpha with the colour's factors
         let blend = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::SrcAlpha,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer terrain"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -374,9 +390,7 @@ impl TerrainPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert((format, kind), pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler) -> wgpu::Sampler {

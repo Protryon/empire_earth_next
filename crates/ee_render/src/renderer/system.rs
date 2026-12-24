@@ -1,5 +1,6 @@
 //! The game run owns the renderer, the display and the presenter.
 use std::sync::Arc;
+use std::time::Instant;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
@@ -129,9 +130,19 @@ impl System {
     }
 
     /// A black frame for a window of `window_size` (full screen: of the mode's size), with or without the depth buffer
-    /// the 3D world needs; false when the display is closed.
+    /// the 3D world needs; false when the display is closed. The first one with it also makes the 3D world's pipelines,
+    /// while the match loads.
     pub fn make_frame(&mut self, window_size: (u32, u32), depth: bool) -> bool {
-        self.display.make_frame(window_size, depth)
+        let made = self.display.make_frame(window_size, depth);
+        if let Some((gpu, targets)) = self.display.targets().filter(|(_, targets)| targets.depth.is_some()) {
+            let started = Instant::now();
+            let pipelines = self.renderer.prepare_pipelines(&gpu.device, &gpu.queue, targets.color_format);
+            if pipelines > 0 {
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                log_line(&format!("GX: {pipelines} pipelines for the 3D world made in {ms:.0} ms"));
+            }
+        }
+        made
     }
 
     /// The frame and the window's swap chain released (before the window goes).

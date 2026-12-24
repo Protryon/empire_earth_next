@@ -22,6 +22,7 @@ use super::models::{
     frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, MeshId, MeshTable, ModelDraws, ModelPiece,
     OpaqueMedia, VERTEX_BYTES,
 };
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
@@ -200,6 +201,22 @@ struct GpuMesh {
 /// the depth test and write, the culling.
 type PipelineKey = (wgpu::TextureFormat, Option<Blend>, Option<CompareFunction>, bool, CullMode);
 
+/// The states a match is known to draw models with: blending (none: opaque), depth test, depth write, culling. From the
+/// pictures of tools/render_compare.py and two late games.
+const KNOWN_STATES: [(Option<Blend>, CompareFunction, bool, CullMode); 8] = [
+    // units, buildings and objects
+    (None, CompareFunction::LessEqual, true, CullMode::Cw),
+    (Some(Blend::Alpha), CompareFunction::LessEqual, true, CullMode::Cw),
+    (Some(Blend::Alpha), CompareFunction::LessEqual, true, CullMode::None),
+    // see-through ones, shadows and effects
+    (Some(Blend::Alpha), CompareFunction::LessEqual, false, CullMode::Cw),
+    (Some(Blend::Alpha), CompareFunction::LessEqual, false, CullMode::None),
+    (Some(Blend::Add), CompareFunction::LessEqual, false, CullMode::None),
+    (None, CompareFunction::LessEqual, false, CullMode::None),
+    // selection rings and placement ghosts
+    (Some(Blend::Alpha), CompareFunction::Less, false, CullMode::None),
+];
+
 /// The factor as wgpu's.
 fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     use wgpu::BlendFactor as F;
@@ -330,7 +347,7 @@ pub struct ModelPass {
     // The queue copies these bytes before returning from write_buffer.
     piece_bytes: Vec<u8>,
     state_bytes: Vec<u8>,
-    pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    pipelines: Pipelines<PipelineKey>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
     meshes: HashMap<MeshId, GpuMesh>,
@@ -407,11 +424,25 @@ impl ModelPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&key) {
-            return p.clone();
-        }
-        let (format, blend, test, write, culling) = key;
-        let (_, _, layout, module) = self.layout(device);
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("models", key, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many.
+    pub(super) fn prepare(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = KNOWN_STATES.map(|(blend, test, write, cull)| (format, blend, Some(test), write, cull));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, blend, test, write, culling): PipelineKey,
+    ) -> wgpu::RenderPipeline {
         let blending = blend.map(|blend| {
             let (src_factor, dst_factor) = blend_factors(blend);
             // Direct3D 7 blends alpha with the colour's factors
@@ -428,7 +459,7 @@ impl ModelPass {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 4 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 5 },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer models"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -473,9 +504,7 @@ impl ModelPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert(key, pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler, mode: AddressMode) -> wgpu::Sampler {

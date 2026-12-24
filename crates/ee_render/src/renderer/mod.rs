@@ -34,6 +34,7 @@ pub mod model_pass;
 pub mod model_store;
 pub mod models;
 pub mod modes;
+mod pipelines;
 pub mod plan;
 pub mod pointer;
 pub mod present;
@@ -354,6 +355,21 @@ impl Renderer {
     /// What the last terrain drawn was made of (the opt-in frame profiler).
     pub fn terrain_draw_stats(&self) -> terrain_pass::DrawStats {
         self.terrain.draw_stats()
+    }
+
+    /// Makes the pipelines a match is known to use, for frames of `format`; how many were not made yet.
+    pub(crate) fn prepare_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> usize {
+        self.sky.prepare(device, format)
+            + self.terrain.prepare(device, format)
+            + self.models.prepare(device, format)
+            + self.effects.prepare(device, format)
+            + self.world2d.prepare(device, queue, format)
+            + self.minimap.prepare(device)
     }
 
     /// A frame begins: its description, empty, at `size` game pixels.

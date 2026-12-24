@@ -334,6 +334,9 @@ impl Display {
             1.0
         };
         self.frame = Some(Frame::new(&gpu.device, size, scale, depth));
+        if depth {
+            self.clears.get_or_insert_with(|| ClearPass::new(&gpu.device));
+        }
         settings.edit_screen(|s| s.frame = Some(size));
         true
     }

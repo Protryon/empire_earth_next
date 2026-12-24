@@ -14,6 +14,7 @@ use wgpu::util::DeviceExt;
 use super::effects::{batch_uniform_words, quad_indices, EffectDraws, EFFECT_VERTEX_BYTES};
 use super::model_pass::{blend_factors, compare_function, cull_face};
 use super::models::{AddressMode, Blend};
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
@@ -112,7 +113,7 @@ type PipelineKey = (wgpu::TextureFormat, Blend, Option<CompareFunction>, bool, C
 /// The effects quad-batch pass: pipelines, layouts, samplers, and a shared quad index buffer.
 #[derive(Default)]
 pub struct EffectPass {
-    pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    pipelines: Pipelines<PipelineKey>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
     index_buffer: Option<(u32, wgpu::Buffer)>,
@@ -170,12 +171,26 @@ impl EffectPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&key) {
-            return p.clone();
-        }
-        let (format, blend, depth_test, depth_write, culling) = key;
         self.layout(device);
         let (_, _, layout, shader) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("effects", key, |key| Self::make_pipeline(device, layout, shader, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many.
+    pub(super) fn prepare(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, shader) = self.layout.as_ref().expect("the layout");
+        let keys = [Blend::Alpha, Blend::Add]
+            .map(|blend| (format, blend, Some(CompareFunction::LessEqual), false, CullMode::None));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, shader, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        shader: &wgpu::ShaderModule,
+        (format, blend, depth_test, depth_write, culling): PipelineKey,
+    ) -> wgpu::RenderPipeline {
         let (src_factor, dst_factor) = blend_factors(blend);
         let blending = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
         let attrs = [
@@ -183,7 +198,7 @@ impl EffectPass {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 12, shader_location: 1 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 16, shader_location: 2 },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer effects"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -222,9 +237,7 @@ impl EffectPass {
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert(key, pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler, mode: AddressMode) -> wgpu::Sampler {
