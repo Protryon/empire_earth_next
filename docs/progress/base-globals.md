@@ -99,7 +99,7 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 ## The values each thread has of its own
 
-`thread_local!` stands in 41 places (24 December). Eleven are of tests alone: the three in `ee_sim`, the one in
+`thread_local!` stands in 39 places (24 December). Eleven are of tests alone: the three in `ee_sim`, the one in
 `fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `picker.rs` and `hud_views.rs`.
 So the simulation has none. The others:
 
@@ -112,12 +112,14 @@ So the simulation has none. The others:
 | `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
 | `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | stays until the question carries it as an argument, through every price and limit. A field of the World would be wrong: a tick releases the World between its parts, and the interface may ask then |
 | `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
-| `KEPT`, `CLOCK` | `sim_driver/sed_steps.rs`, `sed_run.rs` | the editor's scripted steps | stay: a test driver's, between two steps on the UI thread |
 | the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
 | `RUNTIME` | `iced_ui/runtime.rs` | the graphics thread | stays: the overlay, which must be dropped on that thread |
 | `THREAD` | `ui_host/sgvw.rs` | a trace, off by default | stays: the number of the thread |
 | `PANIC` | `ee_fuzz` `runner.rs` | the fuzzer's runs | stays: a test tool |
 | `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | the state of the screens. No other thread can reach it, so nothing waits. One owner for all of them, made with the UI, would replace them; that is the UI lanes' work |
+
+Gone too: the time of the editor's scripted steps and the actions they keep (`CLOCK`, `KEPT`). They are the script's
+(`sed_run.rs` `EditorScript`), which its thread owns: a step takes them to the UI thread, and its answer brings them back.
 
 Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
 (`World::map_edit_scope`).
