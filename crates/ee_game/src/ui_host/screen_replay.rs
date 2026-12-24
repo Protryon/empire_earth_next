@@ -1,7 +1,6 @@
 //! Decode historical operation numbers only for the recording host.
 use super::*;
 use crate::hud::main_game::*;
-use crate::lobby::lobby_form::*;
 use crate::menu::post_game::*;
 use crate::ui_host::game_cpp::Fake;
 use crate::ui_host::screen_numbers::*;
@@ -116,7 +115,6 @@ pub(crate) fn call(
             }
             0
         }
-        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, LobbySource::from_number(a), sim_world),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -343,7 +341,6 @@ pub(crate) fn call(
             le_save_last_options(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_RULE => le_rule(c, LobbyRule::from_host(a, b).expect("a recorded rule")),
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
             go_request_pause(c);
             0
@@ -478,7 +475,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
-            EE_SCREENS_GAME_LE_RULE,
             EE_SCREENS_GAME_GO_REQUEST_PAUSE,
             EE_SCREENS_GAME_GO_BRIEFING,
             EE_SCREENS_GAME_GO_EXIT,

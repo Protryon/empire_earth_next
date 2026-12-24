@@ -1568,7 +1568,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = crate::lobby::lobby_form_ffi::set_missing;
-    @sim_world: &ee_sim::World; fn le_map_display(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_display;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;

@@ -923,14 +923,6 @@ pub fn find_generator(map_type: &[u8], line: crate::ui_host::game_cpp::EeScreens
     }
 }
 
-/// The name shown for the map type `map_type`: its generator's, else its own.
-pub fn le_map_display(map_type: &[u8], o: EeScreensShimOut) {
-    match crate::ui_runtime::ui_objects::map_generators().display_by_name(map_type) {
-        Some(display) => o.0.extend_from_slice(display.as_bytes()),
-        None => o.0.extend_from_slice(map_type),
-    }
-}
-
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
 pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
     let text = crate::ui_runtime::ui_objects::map_generators().text(index, true);

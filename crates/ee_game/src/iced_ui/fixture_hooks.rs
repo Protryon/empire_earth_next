@@ -100,6 +100,7 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
                 FixtureAct::Click => LobbyAct::Click,
                 FixtureAct::Range(_) | FixtureAct::Number(_) => return false,
             };
+            let Some(control) = crate::lobby::lobby_form::Control::from_number(control) else { return false };
             actions::SetupAction::LobbyAct { control, act }.into()
         }
         FORM_SETTINGS => {

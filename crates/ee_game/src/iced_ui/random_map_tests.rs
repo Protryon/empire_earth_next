@@ -1,10 +1,11 @@
-//! The iced Random Map Setup screen: its logic, snapshot reading over a fake `LobbyHost`, layout scaling,
+//! The iced Random Map Setup screen: its logic, snapshot reading over fake values, layout scaling,
 //! interaction through iced's headless simulator on the CPU renderer, fixture probe ordering, and pixel
 //! snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use ee_sim::ids::LobbySeat;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -160,16 +161,15 @@ fn simulator(s: &RandomMap) -> Simulator<'_, Message, Theme, Cpu> {
     Simulator::with_size(Settings::default(), SIZE, s.view::<Cpu>(SIZE))
 }
 
-// ---- fake LobbyHost for Snapshot::read
+// ---- fake values for Snapshot::read
 
 #[derive(Default)]
-struct FakeLobbyHost {
-    mutations: usize,
+struct FakeValues {
     random_start: bool,
     engine: u32,
 }
 
-impl LobbyHost for FakeLobbyHost {
+impl SetupValues for FakeValues {
     fn engine_choices(&self) -> &'static [u32] {
         &[0, 1, 3]
     }
@@ -178,18 +178,8 @@ impl LobbyHost for FakeLobbyHost {
         ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
 
-    fn call(
-        &mut self,
-        _form: u32,
-        request: crate::lobby::lobby_form::LobbyCall,
-        _sim_world: &mut ee_sim::World,
-    ) -> u32 {
+    fn rule(&mut self, rule: LobbyRule) -> u32 {
         use LobbyRule::*;
-        let rule = match request {
-            LobbyCall::FindGenerator(_) => return 1,
-            LobbyCall::Rule(rule) => rule,
-            _ => return 0,
-        };
         match rule {
             MapSizes | WondersMaximum | Variants | Difficulties => 3,
             MapSizeName(i) => 100 + i,
@@ -205,49 +195,22 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn close_form(&mut self) {
-        panic!("unexpected lobby close while reading snapshot")
+    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
+        format!("Eng{choice}").into_bytes()
     }
-    fn text_checked(
-        &mut self,
-        _form: u32,
-        field: crate::lobby::lobby_form::LobbyText,
-        _sim_world: &mut ee_sim::World,
-    ) -> Option<Vec<u8>> {
-        Some(match field {
-            LobbyText::Engine(arg) => format!("Eng{arg}").into_bytes(),
-            LobbyText::GeneratorDisplay(arg) => format!("Map{arg}").into_bytes(),
-            _ => Vec::new(),
-        })
+    fn generator_display(&mut self, line: u32) -> Vec<u8> {
+        format!("Map{line}").into_bytes()
     }
-    fn put_text(
-        &mut self,
-        _form: u32,
-        _target: crate::lobby::lobby_form::TextTarget,
-        _text: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) {
-        self.mutations += 1;
-    }
-    fn check_file(
-        &mut self,
-        _load: crate::lobby::lobby_form::LobbyLoad,
-        _file: &[u8],
-        _directory: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) -> crate::lobby::lobby_form::LoadOutcome {
-        panic!("unexpected file check while reading snapshot")
+    fn find_generator(&mut self, _source: LobbySource, _sim_world: &ee_sim::World) -> Option<u32> {
+        Some(1)
     }
 
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
-    fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
-        (false, 0)
-    }
-
-    fn player(&mut self, _source: LobbySource, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
+    fn player(&mut self, _source: LobbySource, seat: LobbySeat, _sim_world: &ee_sim::World) -> LobbyPlayer {
+        let index = u32::from(seat.raw());
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
@@ -285,10 +248,6 @@ impl LobbyHost for FakeLobbyHost {
                 name: Vec::new(),
             }
         }
-    }
-
-    fn put_player(&mut self, _source: LobbySource, _index: u32, _player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
-        self.mutations += 1;
     }
 
     fn options(&mut self, _source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
@@ -382,11 +341,10 @@ fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
 }
 
 #[test]
-fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
+fn snapshot_reads_strings_options_and_slots() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost { engine: 1, ..Default::default() };
+    let mut host = FakeValues { engine: 1, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
-    assert_eq!(host.mutations, 0, "reading snapshot must not mutate host");
     assert_eq!(snap.title, "S30239");
     assert_eq!(snap.start_game_label, "S30238");
     assert_eq!(snap.cancel_label, "S7004");
@@ -418,7 +376,7 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 #[test]
 fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
+    let mut host = FakeValues { engine: 2, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.engine_options, ["Eng0", "Eng1", "Eng3"]);
     assert_eq!(snap.slots[1].engine, 0);
@@ -431,7 +389,7 @@ fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
 #[test]
 fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost::default();
+    let mut host = FakeValues::default();
     let mut s = screen();
     s.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[3].options, ["S300", "S301", "S302", "S303"]);

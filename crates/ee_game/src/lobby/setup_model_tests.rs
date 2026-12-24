@@ -1,81 +1,77 @@
-//! The lobby's form's model: its controls answer the lobby's ops, decoded from the host's calls, as the toolkit's
-//! did.
+//! The setup's model: its controls answer the lobby's changes as the toolkit's did.
 
 use super::*;
+use crate::lobby::setup::{Choice, Flag, Seat};
 
-/// The host's call `op` on the model: its answer, `None` for an op that is not a control's.
-fn op(m: &mut LobbyControls, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
-    ControlOp::try_from((op, [a, b, c, d])).ok().map(|o| m.apply(o))
+fn seat(index: usize) -> LobbySeat {
+    LobbySeat::from_index(index).unwrap()
 }
-
-const TYPE: u32 = 30;
-const TEAM: u32 = 62;
 
 #[test]
 fn combo_boxes_keep_lines_and_selection_as_the_toolkit() {
+    let team = Control::Team(seat(0));
     let mut m = LobbyControls::default();
     for line in [&b"-"[..], b"1", b"2"] {
-        m.control(TEAM).append(line);
+        m.change(ControlChange::Append(team, line));
     }
-    assert_eq!(m.control(TEAM).current(), (false, 0));
-    // a line out of range: nothing; in range: selected, the trigger fired (changed or not)
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, TEAM, Fire::Selection.trigger(), 0x1a0d, 0);
-    op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 7, 0, 0);
+    assert_eq!(m.control(team).current(), None);
+    // a line out of range: nothing; in range: selected, the event fired (changed or not)
+    m.change(ControlChange::SetTrigger(team, Fire::Selection, Some(LobbyEvent::Team)));
+    m.change(ControlChange::Pick(team, 7));
     assert!(m.fired.is_empty());
-    op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 2, 0, 0);
-    op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 2, 0, 0);
-    assert_eq!(m.control(TEAM).current(), (true, 2));
-    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::Team, TEAM), (LobbyEvent::Team, TEAM)]);
-    // the type select: no event
-    op(&mut m, EE_SCREENS_OP_LE_TYPE_SELECT, TEAM, 1, 1, 0);
-    assert_eq!((m.control(TEAM).current(), m.fired.len()), ((true, 1), 0));
-    // an insert before the selection keeps it on its line; a delete too; clearing loses it
-    m.control(TEAM).insert(0, b"x");
-    assert_eq!(m.control(TEAM).current(), (true, 2));
-    op(&mut m, EE_SCREENS_OP_LE_COMBO_DELETE_LINE, TEAM, 0, 0, 0);
-    assert_eq!(m.control(TEAM).current(), (true, 1));
-    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_COMBO_LINES, TEAM, 0, 0, 0), Some(3));
-    op(&mut m, EE_SCREENS_OP_COMBO_CLEAR, TEAM, 0, 0, 0);
-    assert_eq!((m.control(TEAM).current(), m.control(TEAM).lines.len()), ((false, 0), 0));
+    m.change(ControlChange::Pick(team, 2));
+    m.change(ControlChange::Pick(team, 2));
+    assert_eq!(m.control(team).current(), Some(2));
+    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::Team, Some(seat(0))); 2]);
+    // the select: no event
+    m.change(ControlChange::Select(team, 1));
+    assert_eq!((m.control(team).current(), m.fired.len()), (Some(1), 0));
+    // an insert before the selection keeps it on its line; a removal too; clearing loses it
+    m.change(ControlChange::InsertFirst(team, b"x"));
+    assert_eq!(m.control(team).current(), Some(2));
+    m.change(ControlChange::RemoveFirst(team));
+    assert_eq!((m.control(team).current(), m.control(team).lines.len()), (Some(1), 3));
+    m.change(ControlChange::Clear(team));
+    assert_eq!((m.control(team).current(), m.control(team).lines.len()), (None, 0));
 }
 
 #[test]
-fn checks_triggers_labels_and_the_drawing() {
+fn checks_and_clicks_fire_their_events() {
     let mut m = LobbyControls::default();
-    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, Fire::Checked.trigger(), 0x1a1e);
-    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, Fire::Unchecked.trigger(), 0x1a1e);
-    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, Fire::Checked.trigger(), 0, 0), Some(1));
-    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, Fire::ButtonUp.trigger(), 0, 0), Some(0));
-    op(&mut m, EE_SCREENS_OP_SET_CHECKBOX, 216, 1, 0, 0);
-    assert_eq!((op(&mut m, EE_SCREENS_OP_CHECKBOX, 216, 0, 0, 0), m.fired.len()), (Some(1), 0));
+    m.change(ControlChange::SetTrigger(Control::CustomCivs, Fire::Checked, Some(LobbyEvent::CustomCivs)));
+    m.change(ControlChange::SetTrigger(Control::CustomCivs, Fire::Unchecked, Some(LobbyEvent::CustomCivs)));
+    assert!(m.has_trigger(Control::CustomCivs, Fire::Checked));
+    assert!(!m.has_trigger(Control::CustomCivs, Fire::ButtonUp));
+    m.change(ControlChange::SetChecked(Control::CustomCivs, true));
+    assert!(m.control(Control::CustomCivs).checked && m.fired.is_empty());
     // a person's click: changed, fired; the same value again: nothing
-    m.check(216, false);
-    m.check(216, false);
-    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::CustomCivs, 216)]);
-    m.control(195).text = b"Large".to_vec();
-    op(&mut m, EE_SCREENS_OP_SHOW, 195, 0, 0, 0);
-    let label = m.control(195).clone();
-    assert_eq!((label.text.as_slice(), label.shown), (&b"Large"[..], Some(false)));
-    // not a control's op, not a control's text
-    assert_eq!(op(&mut m, EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0), None);
-    assert_eq!(op(&mut m, EE_SCREENS_OP_ENTITY_INDEX, 0, 0, 0, 0), None);
-    // a click fires the button's trigger
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 10, Fire::ButtonUp.trigger(), 0x1a0a, 0);
-    m.click(10);
-    assert_eq!(m.fired.pop_front(), Some((LobbyEvent::Start, 10)));
+    m.check(Control::CustomCivs, false);
+    m.check(Control::CustomCivs, false);
+    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::CustomCivs, None)]);
+    // a click fires the button's event
+    m.change(ControlChange::SetTrigger(Control::Start, Fire::ButtonUp, Some(LobbyEvent::Start)));
+    m.click(Control::Start);
+    assert_eq!(m.fired.pop_front(), Some((LobbyEvent::Start, None)));
+    // an event taken away: none
+    m.change(ControlChange::SetTrigger(Control::Start, Fire::ButtonUp, None));
+    m.click(Control::Start);
+    assert!(m.fired.is_empty() && !m.has_trigger(Control::Start, Fire::ButtonUp));
 }
 
 #[test]
-fn the_fixture_sees_combo_boxes_and_the_option_checks() {
+fn the_fixture_sees_combo_boxes_and_the_option_checks_by_their_numbers() {
     let mut m = LobbyControls::default();
-    m.control(TYPE).append(b"Open");
-    m.pick(TYPE, 0);
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 177, Fire::Selection.trigger(), 0x1a12, 0);
-    op(&mut m, EE_SCREENS_OP_SET_CHECKBOX, 215, 1, 0, 0);
+    m.change(ControlChange::Append(Control::Engine(seat(1)), b"Classic"));
+    m.change(ControlChange::SetTrigger(Control::MapSize, Fire::Selection, Some(LobbyEvent::MapSize)));
+    m.change(ControlChange::Append(Control::PlayerType(seat(0)), b"Open"));
+    m.pick(Control::PlayerType(seat(0)), 0);
+    m.change(ControlChange::SetChecked(Control::RevealMap, true));
     let (combos, checks) = m.fixture_view();
-    assert_eq!(combos, [(TYPE, Some(0), vec![b"Open".to_vec()]), (177, None, vec![])]);
-    assert_eq!(checks.len(), 7);
-    assert!(checks.contains(&(215, true)) && checks.contains(&(216, false)));
+    assert_eq!(
+        combos,
+        [(30, Some(0), vec![b"Open".to_vec()]), (177, None, vec![]), (276, None, vec![b"Classic".to_vec()])]
+    );
+    assert_eq!(checks, [214, 215, 216, 217, 218, 219, 220].map(|number| (number, number == 215)));
     // a new opening starts from the table, the open event kept
     m.open_event = Some(LobbyEvent::ActivateSingle);
     m.reset();
@@ -83,64 +79,18 @@ fn the_fixture_sees_combo_boxes_and_the_option_checks() {
 }
 
 #[test]
-fn the_lobbys_form_and_its_events_are_the_models() {
-    for event in [
-        LobbyEvent::CancelLoad,
-        LobbyEvent::LoadSavedGame,
-        LobbyEvent::OpenLoadSavedGame,
-        LobbyEvent::LoadScenario,
-        LobbyEvent::OpenLoadScenario,
-    ] {
-        let page = LobbyPage::for_event(event);
-        assert!(!page.on_lobby(LE_FORM_EVENT));
-        assert!(page.on_lobby(LE_FORM_LOBBY));
-    }
-    let setup = LobbyPage::for_event(LobbyEvent::ActivateSingle);
-    assert!(setup.on_lobby(LE_FORM_EVENT));
-    assert!(!setup.on_lobby(LE_FORM_LOAD) && !setup.on_lobby(12));
-    assert_eq!((check_label(217), check_label(30)), (Some(30282), None));
-}
-
-#[test]
 fn setup_commands_update_the_model_once_and_reject_stale_lines() {
-    use crate::lobby::setup::{Choice, Flag, Seat};
     let mut model = LobbyControls::default();
     let choice = Choice::Team(Seat::new(1).unwrap());
-    let control = TEAM + 1;
+    let control = Control::Team(seat(1));
     model.control(control).append(b"-");
     model.control(control).append(b"1");
     model.control(control).triggers.insert(Fire::Selection, Some(LobbyEvent::Team));
-    model.control(215).triggers.insert(Fire::Checked, Some(LobbyEvent::RevealMap));
+    model.control(Control::RevealMap).triggers.insert(Fire::Checked, Some(LobbyEvent::RevealMap));
     assert!(model.accept(Command::Select { choice, line: 1 }));
     assert!(!model.accept(Command::Select { choice, line: 2 }));
-    assert_eq!(model.control(control).current(), (true, 1));
+    assert_eq!(model.control(control).current(), Some(1));
     assert!(model.accept(Command::Set { flag: Flag::RevealMap, checked: true }));
-    assert!(model.control(215).checked);
+    assert!(model.control(Control::RevealMap).checked);
     assert!(model.fired.is_empty());
-}
-
-#[test]
-fn typed_model_operations_match_the_original_host_words() {
-    let requests = [
-        LobbyCall::Show { control: TEAM, shown: true },
-        LobbyCall::TriggerHere { control: TEAM, trigger: Fire::Selection, event: Some(LobbyEvent::Team) },
-        LobbyCall::Trigger {
-            form: LE_FORM_LOBBY,
-            control: TEAM,
-            trigger: Fire::ButtonUp,
-            event: Some(LobbyEvent::Team),
-        },
-        LobbyCall::HasTrigger { control: TEAM, trigger: Fire::RightUp },
-        LobbyCall::Checkbox(215),
-        LobbyCall::SetCheckbox { control: 215, checked: true },
-        LobbyCall::ComboClear(TEAM),
-        LobbyCall::ComboSelect { control: TEAM, line: 3 },
-        LobbyCall::TypeSelect { control: TYPE, line: 2 },
-        LobbyCall::ComboLines(TEAM),
-        LobbyCall::RemoveFirstLine(TEAM),
-        LobbyCall::IsServer,
-    ];
-    for request in requests {
-        assert_eq!(ControlOp::try_from(request), ControlOp::try_from(request.host_fields()), "{request:?}");
-    }
 }

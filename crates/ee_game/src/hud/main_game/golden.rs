@@ -9,7 +9,6 @@
 
 use super::*;
 use crate::hud::main_group::Behavior;
-use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
 use crate::ui_host::screen_numbers::*;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_main_game.txt");

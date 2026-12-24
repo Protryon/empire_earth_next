@@ -12,6 +12,7 @@ use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
@@ -63,7 +64,8 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
     if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::act(index, crate::lobby::setup_model::LobbyAct::Click, sim_world);
+        let Some(control) = LobbyControl::from_number(index) else { return 1 };
+        crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Click, sim_world);
         return 0;
     }
     match crate::iced_ui::nav_click(form, index, sim_world) {
@@ -79,12 +81,11 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return None;
     }
-    let control = u32::try_from(index).ok()?;
+    let control = LobbyControl::from_number(u32::try_from(index).ok()?)?;
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        let (ok, selection) = c.current();
-        Some((lines, if ok { selection as i32 } else { -1 }))
+        Some((lines, c.current().map_or(-1, |line| line as i32)))
     })
 }
 
@@ -115,7 +116,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Ok(control) = u32::try_from(index) else { return false };
+    let Some(control) = u32::try_from(index).ok().and_then(LobbyControl::from_number) else { return false };
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return false;
     }

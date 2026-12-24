@@ -139,14 +139,12 @@ fn the_campaign_backdrop() {
 
 #[test]
 fn the_lobby() {
-    let sim_world = &mut ee_sim::World::new();
-    // the generator's line, bit 31 for none
+    let sim_world = &ee_sim::World::new();
     let mut f = Fake::default();
-    f.out("find_generator", 0x8000_0005u32 as i64);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(5));
-    let mut f = Fake::default();
+    f.out("find_generator", 5);
+    assert_eq!(le_find_generator(&mut f, LobbySource::Header, sim_world), Some(5));
     f.answer("find_generator", &[3]).out("find_generator", 6);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(0x8000_0006));
+    assert_eq!(le_find_generator(&mut f, LobbySource::Header, sim_world), None);
 }
 
 #[test]

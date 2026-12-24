@@ -1,6 +1,5 @@
 //! The typed calls as the numbers of the archived event recorder. The main game, camera and lag replays share it.
 use super::*;
-use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
 use crate::ui_host::screen_numbers::*;
 
 pub const EE_SCREENS_GAME_MG_UI_STATE: u32 = 0x210;

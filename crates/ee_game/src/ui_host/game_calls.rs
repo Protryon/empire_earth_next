@@ -201,10 +201,15 @@ pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
     c.server_allow_new_players(false);
 }
 
-pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
+/// The line of the options' map type in the map type box.
+pub(crate) fn le_find_generator<C: Cpp + ?Sized>(
+    c: &mut C,
+    source: LobbySource,
+    sim_world: &ee_sim::World,
+) -> Option<u32> {
     let mut line: u32 = 0;
     let found = c.find_generator(source, OutUL::of(&mut line), sim_world) == 0;
-    (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
+    found.then_some(line)
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {

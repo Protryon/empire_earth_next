@@ -1285,69 +1285,37 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::lobby::lobby_form::LobbyHost for RealStringHost {
+    impl crate::lobby::lobby_form::SetupValues for RealStringHost {
         fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
             ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![], 30145)
         }
 
-        fn call(
-            &mut self,
-            _form: u32,
-            _request: crate::lobby::lobby_form::LobbyCall,
-            _sim_world: &mut ee_sim::World,
-        ) -> u32 {
+        fn rule(&mut self, _rule: crate::lobby::lobby_form::LobbyRule) -> u32 {
             0
         }
-        fn close_form(&mut self) {
-            panic!("unexpected lobby close while reading snapshot")
+        fn engine_name(&mut self, _choice: u32) -> Vec<u8> {
+            Vec::new()
         }
-        fn text_checked(
-            &mut self,
-            _form: u32,
-            field: crate::lobby::lobby_form::LobbyText,
-            _sim_world: &mut ee_sim::World,
-        ) -> Option<Vec<u8>> {
-            let _ = field;
-            None
+        fn generator_display(&mut self, _line: u32) -> Vec<u8> {
+            Vec::new()
         }
-        fn put_text(
+        fn find_generator(
             &mut self,
-            _form: u32,
-            _target: crate::lobby::lobby_form::TextTarget,
-            _text: &[u8],
-            _sim_world: &mut ee_sim::World,
-        ) {
-        }
-        fn check_file(
-            &mut self,
-            _load: crate::lobby::lobby_form::LobbyLoad,
-            _file: &[u8],
-            _directory: &[u8],
-            _sim_world: &mut ee_sim::World,
-        ) -> crate::lobby::lobby_form::LoadOutcome {
-            panic!("unexpected file check while reading snapshot")
+            _source: crate::lobby::lobby_form::LobbySource,
+            _sim_world: &ee_sim::World,
+        ) -> Option<u32> {
+            Some(0)
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
-            (false, 0)
-        }
         fn player(
             &mut self,
             _source: crate::lobby::lobby_form::LobbySource,
-            _index: u32,
+            _seat: ee_sim::ids::LobbySeat,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::LobbyPlayer {
             crate::lobby::lobby_form::LobbyPlayer::default()
-        }
-        fn put_player(
-            &mut self,
-            _source: crate::lobby::lobby_form::LobbySource,
-            _index: u32,
-            _player: &crate::lobby::lobby_form::LobbyPlayer,
-            _sim_world: &mut ee_sim::World,
-        ) {
         }
         fn options(
             &mut self,

@@ -13,8 +13,7 @@ use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
-    let host = &mut crate::lobby::lobby_form_ffi::LobbyFormHost::new(0);
-    random_map::Snapshot::read(host, sim_world)
+    random_map::Snapshot::read(&mut crate::lobby::lobby_form_ffi::LobbyFormHost, sim_world)
 }
 
 struct GameTexts;

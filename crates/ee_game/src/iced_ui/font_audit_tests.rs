@@ -117,7 +117,7 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
     fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
 }
 
-impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
+impl crate::lobby::lobby_form::SetupValues for RealAuditHost {
     fn engine_choices(&self) -> &'static [u32] {
         &[0, 1]
     }
@@ -126,14 +126,8 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
     }
 
-    fn call(
-        &mut self,
-        _form: u32,
-        request: crate::lobby::lobby_form::LobbyCall,
-        _sim_world: &mut ee_sim::World,
-    ) -> u32 {
-        use crate::lobby::lobby_form::{LobbyCall, LobbyRule::*};
-        let LobbyCall::Rule(rule) = request else { return 0 };
+    fn rule(&mut self, rule: crate::lobby::lobby_form::LobbyRule) -> u32 {
+        use crate::lobby::lobby_form::LobbyRule::*;
         match rule {
             MapSizes | Generators | ResourceLevels | Difficulties | Speeds => 2,
             MapSizeName(_) => 20501,
@@ -146,68 +140,35 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
             DefaultColour(_) | StartingCitizens => 0,
         }
     }
-    fn close_form(&mut self) {
-        panic!("unexpected lobby close while reading snapshot")
+    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
+        format!("Option {}", choice + 1).into_bytes()
     }
-    fn text_checked(
-        &mut self,
-        _form: u32,
-        field: crate::lobby::lobby_form::LobbyText,
-        _sim_world: &mut ee_sim::World,
-    ) -> Option<Vec<u8>> {
-        Some(format!("Option {}", field.host_fields().1 + 1).into_bytes())
+    fn generator_display(&mut self, line: u32) -> Vec<u8> {
+        format!("Continental {}", line + 1).into_bytes()
     }
-    fn text(
+    fn find_generator(
         &mut self,
-        _form: u32,
-        field: crate::lobby::lobby_form::LobbyText,
-        _sim_world: &mut ee_sim::World,
-    ) -> Vec<u8> {
-        format!("Continental {}", field.host_fields().1 + 1).into_bytes()
-    }
-    fn put_text(
-        &mut self,
-        _form: u32,
-        _target: crate::lobby::lobby_form::TextTarget,
-        _text: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) {
-    }
-    fn check_file(
-        &mut self,
-        _load: crate::lobby::lobby_form::LobbyLoad,
-        _file: &[u8],
-        _directory: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) -> crate::lobby::lobby_form::LoadOutcome {
-        panic!("unexpected file check while reading snapshot")
+        _source: crate::lobby::lobby_form::LobbySource,
+        _sim_world: &ee_sim::World,
+    ) -> Option<u32> {
+        Some(0)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
-    fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
-        (true, 0)
-    }
     fn player(
         &mut self,
         _source: crate::lobby::lobby_form::LobbySource,
-        index: u32,
+        seat: ee_sim::ids::LobbySeat,
         _sim_world: &ee_sim::World,
     ) -> crate::lobby::lobby_form::LobbyPlayer {
+        let index = seat.raw();
         let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
         p.r.kind = if index == 0 { PlayerKind::Human } else { PlayerKind::Computer };
         p.r.is_local = index == 0;
         p.r.citizens = 5;
         p.name = if index == 0 { b"Augustus".to_vec() } else { format!("CPU {}", index + 1).into_bytes() };
         p
-    }
-    fn put_player(
-        &mut self,
-        _source: crate::lobby::lobby_form::LobbySource,
-        _index: u32,
-        _player: &crate::lobby::lobby_form::LobbyPlayer,
-        _sim_world: &mut ee_sim::World,
-    ) {
     }
     fn options(
         &mut self,

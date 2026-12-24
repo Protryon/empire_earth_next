@@ -1,12 +1,15 @@
 //! Replay the original lobby recording with the game and model effects preserved.
 //! The 98 retired multiplayer activations exercise the shared LobbyOpen. Their button
 //! bindings are seeded once. The trace omits drawing, keyboard capture and ping timers.
-//! Slot ping values remain part of the game data checked after a player change.
+//! Slot ping values remain part of the game data checked after a player change. The texts and the visibility of the
+//! setup's own controls ([`crate::lobby::recorded`]) are the iced screen's now.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::lobby::recorded::is_shown_only;
+use crate::lobby::setup::Flag;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_lobby_form.txt");
 
@@ -16,12 +19,26 @@ thread_local! {
 
 const NAMES: [&[u8]; 6] = [b"Max", "Zo\u{eb}".as_bytes(), b"Computer", b"", b"Bob", b"Long player name"];
 
-fn event_name(event: u32) -> &'static str {
-    if event == 0 {
-        return "null";
-    }
-    name_of(LobbyEvent::from_number(event).unwrap_or_else(|| panic!("event {event:#x}")))
+fn event_name(event: Option<LobbyEvent>) -> &'static str {
+    event.map_or("null", name_of)
 }
+
+/// The toolkit's number of what fires an event (lle/UIControl.h).
+fn trigger_number(fire: Fire) -> u32 {
+    match fire {
+        Fire::Checked => 1001,
+        Fire::Unchecked => 1002,
+        Fire::Selection => 1003,
+        Fire::ButtonUp => 1008,
+        Fire::RightUp => 1014,
+    }
+}
+
+/// The load screen's list double-clicked.
+const DOUBLE_CLICK: u32 = 1004;
+
+/// The load screen's controls are recorded as this and their number.
+const LOAD_SCREEN: u32 = 400;
 
 /// An event's class name.
 fn name_of(event: LobbyEvent) -> &'static str {
@@ -230,15 +247,14 @@ struct World {
     visible: bool,
     stack: Vec<u32>,
     checks: BTreeMap<u32, bool>,
-    check_labels: BTreeMap<u32, Option<Vec<u8>>>,
     selections: BTreeMap<u32, u32>,
     lines: BTreeMap<u32, usize>,
     list: (u32, bool, Vec<Vec<u8>>),
     names: (Vec<u8>, Vec<u8>),
-    triggers: BTreeMap<(u32, u32), u32>,
-    open_event: u32,
+    /// By the numbers of the control and of what fires it.
+    triggers: BTreeMap<(u32, u32), LobbyEvent>,
+    open_event: Option<LobbyEvent>,
     question: Option<LobbyPlayer>,
-    boot: Option<LobbyPlayer>,
     levels: (i32, i32),
     /// the server's game state, load responses and load state
     server_state: (u32, u32, u32),
@@ -246,34 +262,18 @@ struct World {
     last_file: Vec<u8>,
     missing: Vec<u8>,
     rand: u32,
-    /// the forms of the events running (the innermost last), the fired control
-    forms: Vec<u32>,
-    entity: u32,
 }
 
 impl World {
     fn line(&mut self, text: String) {
         self.out.push(text);
     }
-    fn event_form(&self) -> u32 {
-        *self.forms.last().unwrap()
-    }
-    /// A control as the fakes print it (the load screen's 400 + its index).
-    fn ctl(&self, form: u32, control: u32) -> u32 {
-        let f = if form == LE_FORM_EVENT { self.event_form() } else { form };
-        if f == LE_FORM_LOAD {
-            400 + control
-        } else {
-            control
-        }
-    }
-    fn set_trigger(&mut self, c: u32, kind: u32, event: u32) {
+    fn set_trigger(&mut self, c: u32, kind: u32, event: Option<LobbyEvent>) {
         self.line(format!("  trigger {c} {kind} {}", event_name(event)));
-        if event == 0 {
-            self.triggers.remove(&(c, kind));
-        } else {
-            self.triggers.insert((c, kind), event);
-        }
+        match event {
+            Some(event) => self.triggers.insert((c, kind), event),
+            None => self.triggers.remove(&(c, kind)),
+        };
     }
     fn send(&mut self) {
         self.line("  send 255 255".into());
@@ -282,7 +282,7 @@ impl World {
         match source {
             LobbySource::Header => &self.header.as_ref().unwrap().options,
             LobbySource::Copy => &self.copy,
-            _ => &self.options,
+            LobbySource::Lobby => &self.options,
         }
     }
     /// EEOpenSaveGameFile, the header, the options check (the start's or the load screen's)
@@ -324,7 +324,39 @@ impl World {
             LoadOutcome::Mismatch
         }
     }
-    fn rule(&self, rule: LobbyRule) -> u32 {
+}
+
+fn set_option(o: &mut EeScreensLobbyOptionsRecord, option: LobbyOption, v: u32) {
+    match option {
+        LobbyOption::LoadType => o.load_type = v,
+        LobbyOption::MapSize => o.map_size = v,
+        LobbyOption::Resources => o.resources = v,
+        LobbyOption::EpochStart => o.epoch_start = v as i32,
+        LobbyOption::EpochEnd => o.epoch_end = v as i32,
+        LobbyOption::UnitLimit => o.unit_limit = v,
+        LobbyOption::Wonders => o.wonders = v,
+        LobbyOption::Variant => o.variant = v,
+        LobbyOption::Difficulty => o.difficulty = v,
+        LobbyOption::Speed => o.speed = v,
+        LobbyOption::RecordGames => o.record_games = v != 0,
+        LobbyOption::CustomCivs => o.custom_civs = v != 0,
+        LobbyOption::RevealMap => o.reveal_map = v != 0,
+        LobbyOption::LockTeams => o.lock_teams = v != 0,
+        LobbyOption::LockSpeed => o.lock_speed = v != 0,
+        LobbyOption::CheatCodes => o.cheat_codes = v != 0,
+        LobbyOption::Victory => o.victory = v != 0,
+        other => panic!("{other:?}"),
+    }
+}
+
+impl SetupValues for World {
+    fn engine_choices(&self) -> &'static [u32] {
+        self.engine_choices.unwrap_or(&[0, 1, 2, 3])
+    }
+    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
+    }
+    fn rule(&mut self, rule: LobbyRule) -> u32 {
         use LobbyRule::*;
         match rule {
             UnitLimits | ResourceLevels => 6,
@@ -342,161 +374,195 @@ impl World {
             DefaultColour(slot) => [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][slot as usize],
         }
     }
-}
-
-fn set_option(o: &mut EeScreensLobbyOptionsRecord, option: u32, v: u32) {
-    match LobbyOption::from_number(option.into()) {
-        Some(LobbyOption::LoadType) => o.load_type = v,
-        Some(LobbyOption::MapSize) => o.map_size = v,
-        Some(LobbyOption::Resources) => o.resources = v,
-        Some(LobbyOption::EpochStart) => o.epoch_start = v as i32,
-        Some(LobbyOption::EpochEnd) => o.epoch_end = v as i32,
-        Some(LobbyOption::UnitLimit) => o.unit_limit = v,
-        Some(LobbyOption::Wonders) => o.wonders = v,
-        Some(LobbyOption::Variant) => o.variant = v,
-        Some(LobbyOption::Difficulty) => o.difficulty = v,
-        Some(LobbyOption::Speed) => o.speed = v,
-        Some(LobbyOption::RecordGames) => o.record_games = v != 0,
-        Some(LobbyOption::CustomCivs) => o.custom_civs = v != 0,
-        Some(LobbyOption::RevealMap) => o.reveal_map = v != 0,
-        Some(LobbyOption::LockTeams) => o.lock_teams = v != 0,
-        Some(LobbyOption::LockSpeed) => o.lock_speed = v != 0,
-        Some(LobbyOption::CheatCodes) => o.cheat_codes = v != 0,
-        Some(LobbyOption::Victory) => o.victory = v != 0,
-        other => panic!("option {option}: {other:?}"),
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        format!("S{id}").into_bytes()
+    }
+    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
+        match choice {
+            2 => b"AI one".to_vec(),
+            3 => "Zo\u{eb} AI".as_bytes().to_vec(),
+            1 => b"S33171".to_vec(),
+            _ => b"S33170".to_vec(),
+        }
+    }
+    fn generator_display(&mut self, line: u32) -> Vec<u8> {
+        format!("DM{line}").into_bytes()
+    }
+    fn find_generator(&mut self, source: LobbySource, _sim_world: &ee_sim::World) -> Option<u32> {
+        match self.options_of(source).map.as_slice() {
+            [b'M', d @ b'0'..=b'3'] => Some((d - b'0').into()),
+            _ => None,
+        }
+    }
+    fn player(&mut self, source: LobbySource, seat: LobbySeat, _sim_world: &ee_sim::World) -> LobbyPlayer {
+        match source {
+            LobbySource::Header => self.header.as_ref().unwrap().slots[seat.index()].clone(),
+            _ => self.players[seat.index()].clone(),
+        }
+    }
+    fn options(&mut self, source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+        self.options_of(source).r
     }
 }
 
 impl LobbyHost for World {
-    fn engine_choices(&self) -> &'static [u32] {
-        self.engine_choices.unwrap_or(&[0, 1, 2, 3])
-    }
-
-    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
-        ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
-    }
-
-    fn call(&mut self, form: u32, request: crate::lobby::lobby_form::LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
-        let (op, [a, b, c, d]) = request.host_fields();
-
-        match op {
-            EE_SCREENS_OP_SHOW => {
-                let x = self.ctl(form, a);
-                self.line(format!("  mode {x} {b}"));
+    fn change(&mut self, change: ControlChange<'_>) {
+        match change {
+            ControlChange::SetTrigger(control, fire, event) => {
+                self.set_trigger(control.number(), trigger_number(fire), event);
             }
-            EE_SCREENS_OP_COMBO_SELECT => {
-                self.line(format!("  sel {a} {}", b as i32));
-                self.selections.insert(a, b);
+            ControlChange::SetChecked(control, checked) => {
+                let c = control.number();
+                self.line(format!("  set {c} {}", checked as i32));
+                self.checks.insert(c, checked);
             }
-            EE_SCREENS_OP_SET_CHECKBOX => {
-                self.line(format!("  set {a} {}", (b != 0) as i32));
-                self.checks.insert(a, b != 0);
+            ControlChange::Clear(control) => {
+                let c = control.number();
+                self.line(format!("  deleteall {c}"));
+                self.lines.insert(c, 0);
             }
-            EE_SCREENS_OP_CHECKBOX => return self.checks.get(&a).copied().unwrap_or(false) as u32,
-            EE_SCREENS_OP_COMBO_CLEAR => {
-                self.line(format!("  deleteall {a}"));
-                self.lines.insert(a, 0);
+            ControlChange::Append(control, text) => {
+                let c = control.number();
+                self.line(format!("  append {c} '{}'", s(text)));
+                *self.lines.entry(c).or_default() += 1;
             }
-            EE_SCREENS_OP_LE_COMBO_DELETE_LINE => {
-                self.line(format!("  deleteline {a} {b}"));
-                let n = self.lines.entry(a).or_default();
-                if (b as usize) < *n {
-                    *n -= 1;
-                }
+            ControlChange::InsertFirst(control, text) => {
+                let c = control.number();
+                self.line(format!("  insertline {c} '{}' 0", s(text)));
+                *self.lines.entry(c).or_default() += 1;
             }
-            EE_SCREENS_OP_LE_COMBO_LINES => return self.lines.get(&a).copied().unwrap_or(0) as u32,
-            EE_SCREENS_OP_TRIGGER => {
-                assert_eq!((form, a), (LE_FORM_LOBBY, LE_FORM_LOBBY));
-                self.set_trigger(b, c, d);
+            ControlChange::RemoveFirst(control) => {
+                let c = control.number();
+                self.line(format!("  deleteline {c} 0"));
+                let n = self.lines.entry(c).or_default();
+                *n = n.saturating_sub(1);
             }
-            EE_SCREENS_OP_TRIGGER_HERE => {
-                let x = self.ctl(form, a);
-                self.set_trigger(x, b, c);
+            ControlChange::Pick(control, line) => {
+                let c = control.number();
+                self.line(format!("  sel {c} {}", line as i32));
+                self.selections.insert(c, line);
             }
-            EE_SCREENS_OP_LE_TYPE_SELECT => {
-                let event = self.triggers.get(&(a, 0x3eb)).copied();
+            // the box's event was taken away for it
+            ControlChange::Select(control, line) => {
+                let (c, selection) = (control.number(), trigger_number(Fire::Selection));
+                let event = self.triggers.get(&(c, selection)).copied();
                 if event.is_some() {
-                    self.set_trigger(a, 0x3eb, 0);
+                    self.set_trigger(c, selection, None);
                 }
-                if b != 0 {
-                    self.line(format!("  sel {a} {}", c as i32));
-                    self.selections.insert(a, c);
-                }
-                if let Some(e) = event {
-                    self.set_trigger(a, 0x3eb, e);
+                self.line(format!("  sel {c} {}", line as i32));
+                self.selections.insert(c, line);
+                if event.is_some() {
+                    self.set_trigger(c, selection, event);
                 }
             }
-            EE_SCREENS_OP_LE_HAS_TRIGGER => return self.triggers.contains_key(&(a, b)) as u32,
-            EE_SCREENS_OP_LE_FORM_VISIBLE => {
-                assert_eq!(a, LE_FORM_LOBBY);
-                return self.visible as u32;
-            }
-            EE_SCREENS_OP_CURRENT_FORM_IS => return (self.stack.last() == Some(&a)) as u32,
-            EE_SCREENS_OP_OPEN_EVENT => {
-                assert_eq!(a, LE_FORM_LOAD);
-                self.line(format!("  openevent 4 {}", event_name(b)));
-                self.open_event = b;
-            }
-            EE_SCREENS_OP_PUSH => {
-                self.line(format!("  push {a}"));
-                self.stack.push(a);
-                if a == LE_FORM_LOAD && self.open_event != 0 {
-                    self.forms.push(LE_FORM_LOAD);
-                    let event = LobbyEvent::from_number(self.open_event).unwrap();
-                    STATE.with(|s| dispatch(self, s, event, sim_world));
-                    self.forms.pop();
-                }
-            }
-            EE_SCREENS_OP_POP => {
-                self.line("  pop".into());
-                self.stack.pop();
-            }
-            EE_SCREENS_OP_ENTITY_INDEX => return self.entity,
-            EE_SCREENS_GAME_IS_SERVER => return self.server as u32,
-            EE_SCREENS_GAME_LE_IS_CLIENT => return self.client as u32,
-            EE_SCREENS_GAME_LE_PLAYER_INFO => {
-                self.line(format!("  playerinfo {a} {b} {} 0", c as i32));
+        }
+    }
+    fn checked(&mut self, control: Control) -> bool {
+        self.checks.get(&control.number()).copied().unwrap_or(false)
+    }
+    fn lines(&mut self, control: Control) -> usize {
+        self.lines.get(&control.number()).copied().unwrap_or(0)
+    }
+    fn selection(&mut self, control: Control) -> Option<u32> {
+        self.selections.get(&control.number()).copied().filter(|&line| line != u32::MAX)
+    }
+    fn has_trigger(&mut self, control: Control, fire: Fire) -> bool {
+        self.triggers.contains_key(&(control.number(), trigger_number(fire)))
+    }
+
+    fn visible(&mut self) -> bool {
+        self.visible
+    }
+    fn on_top(&mut self) -> bool {
+        self.stack.last() == Some(&26)
+    }
+    fn close_form(&mut self) {
+        self.line("  closeform 999".into());
+    }
+    fn message(&mut self, text: &[u8]) {
+        let t = s(text).replace('\n', "|");
+        self.line(format!("  display '{t}' 1 999 0 1"));
+    }
+    fn ask_to_boot(&mut self, question: &[u8], p: LobbyPlayer) {
+        let line = format!(
+            "  question '{}' 1 slot {} type {} name '{}' 1 1",
+            s(question),
+            p.r.slot,
+            p.r.kind as u32,
+            s(&p.name)
+        );
+        self.line(line);
+        self.question = Some(p);
+    }
+
+    fn open_load_screen(&mut self, event: LobbyEvent, sim_world: &mut ee_sim::World) {
+        self.line(format!("  openevent 4 {}", name_of(event)));
+        self.open_event = Some(event);
+        self.line("  push 4".into());
+        self.stack.push(4);
+        STATE.with(|s| dispatch(self, s, event, None, sim_world));
+    }
+    fn fill_load_screen(&mut self, files: LoadScreen<'_>) {
+        self.line("  volume 'C:'".into());
+        self.line(format!("  directory '\\Game\\{}'", s(files.directory)));
+        self.line("  adddirectory 1".into());
+        self.line("  searchpaths 404 1".into());
+        self.line("  createentries 404 1".into());
+        if let Some(i) = self.list.2.iter().position(|l| l == files.name) {
+            self.line(format!("  listselect 404 {i} 1 0"));
+        }
+        let button_up = trigger_number(Fire::ButtonUp);
+        self.set_trigger(LOAD_SCREEN + 2, button_up, Some(LobbyEvent::CancelLoad));
+        self.set_trigger(LOAD_SCREEN + 1, button_up, Some(files.load));
+        self.set_trigger(LOAD_SCREEN + 4, DOUBLE_CLICK, Some(files.load));
+        if let Some(title) = files.title {
+            self.line(format!("  text 406 '{}' 1", s(title)));
+        }
+    }
+    fn picked_file(&mut self) -> Option<Vec<u8>> {
+        let (selection, has, lines) = &self.list;
+        has.then(|| lines.get(*selection as usize).cloned()).flatten()
+    }
+    fn close_load_screen(&mut self, _: &mut ee_sim::World) {
+        self.line("  openevent 4 null".into());
+        self.open_event = None;
+        self.line("  pop".into());
+        self.stack.pop();
+    }
+
+    fn call(&mut self, request: LobbyCall, _: &mut ee_sim::World) {
+        match request {
+            LobbyCall::PlayerInfo { field, slot, value } => {
+                self.line(format!("  playerinfo {} {slot} {} 0", field as u32, value as i32));
                 self.send();
             }
-            EE_SCREENS_GAME_LE_SEND_OPTION => {
-                self.line(format!("  gameoption {} {} ''", a as i32, b as i32));
+            LobbyCall::SendOption { option, value } => {
+                self.line(format!("  gameoption {} {} ''", option as i32, value as i32));
                 self.send();
             }
-            EE_SCREENS_GAME_LE_SET_OPTION => set_option(&mut self.options.r, a, b),
-            EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => self.levels = (a as i32, a as i32),
-            EE_SCREENS_GAME_LE_DISCONNECT => self.line("  send 36 255 disconnect 0".into()),
-            EE_SCREENS_GAME_LE_REMOVE_HOST => self.line("  postaction remove 254".into()),
-            EE_SCREENS_GAME_LE_LOBBY_REJOIN => return 1,
-            EE_SCREENS_GAME_LE_START_SERVER => {
+            LobbyCall::SetOption { option, value } => set_option(&mut self.options.r, option, value),
+            LobbyCall::DifficultyLevels(level) => self.levels = (level as i32, level as i32),
+            LobbyCall::Disconnect => self.line("  send 36 255 disconnect 0".into()),
+            LobbyCall::RemoveHost => self.line("  postaction remove 254".into()),
+            LobbyCall::StartServer => {
                 self.line("  allownew 0".into());
                 self.line("  allownew 0".into());
                 self.server_state = (1, 0, 1);
             }
-            EE_SCREENS_GAME_LE_START_LOADING => self.line(format!("  send 93 255 startloading {a} {}", b as i32)),
-            EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS => {
+            LobbyCall::StartLoading { humans, seed } => {
+                self.line(format!("  send 93 255 startloading {humans} {}", seed as i32));
+            }
+            LobbyCall::SaveLastOptions => {
                 let o = &self.options;
                 let text = format!("  lastoptions {} {} {}", o.r.load_type, o.r.map_size, s(&o.map));
                 self.line(text);
             }
-            EE_SCREENS_GAME_LE_FULL_PLAYER => {
-                let text = print_player("fullplayer", &self.players[a as usize]);
+            LobbyCall::FullPlayer(seat) => {
+                let text = print_player("fullplayer", &self.players[seat.index()]);
                 self.line(text);
                 self.send();
             }
-            EE_SCREENS_GAME_LE_RULE => return self.rule(LobbyRule::from_host(a, b).unwrap()),
-            EE_SCREENS_GAME_LE_FIND_GENERATOR => {
-                return match self.options_of(LobbySource::from_number(a)).map.as_slice() {
-                    [b'M', d @ b'0'..=b'3'] => (d - b'0') as u32,
-                    _ => 77 | 0x8000_0000,
-                };
-            }
-            EE_SCREENS_GAME_LE_BOOT_FREE => self.boot = None,
-            EE_SCREENS_GAME_LE_BOOT_REFUSE => {
-                let text = print_player("refuse", self.boot.as_ref().unwrap());
-                self.line(text);
-            }
-            EE_SCREENS_GAME_LE_HEADER_PLAYERS => return self.header.as_ref().unwrap().players,
-            EE_SCREENS_GAME_LE_APPLY_SAVED => {
+            LobbyCall::ApplySaved => {
                 let h = self.header.as_ref().unwrap().options.r;
                 let o = &mut self.options.r;
                 (o.map_size, o.resources, o.epoch_start, o.epoch_end) =
@@ -510,135 +576,70 @@ impl LobbyHost for World {
                 self.line(text);
                 self.send();
             }
-            EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS => {
+            LobbyCall::RandomMapOptions => {
                 self.copy = self.options.clone();
                 self.copy.r.load_type = 0;
                 self.options = self.copy.clone();
             }
-            EE_SCREENS_OP_SRAND_TIME => self.rand = 1234,
-            EE_SCREENS_OP_RAND => {
-                // the MSVC CRT's rand
-                self.rand = self.rand.wrapping_mul(214013).wrapping_add(2531011);
-                return (self.rand >> 16) & 0x7fff;
-            }
-            EE_SCREENS_OP_FORM_LIST_SELECTED => {
-                assert_eq!((a, b), (LE_FORM_LOAD + 1, LE_LOAD_LIST));
-                let (selection, has, lines) = &self.list;
-                return if !lines.is_empty() && *has { *selection } else { u32::MAX };
-            }
-            _ => panic!("op {op:#x}"),
         }
-        0
     }
-    fn close_form(&mut self) {
-        self.line("  closeform 999".into());
+    fn is_server(&mut self) -> bool {
+        self.server
     }
-    fn text_checked(&mut self, _form: u32, field: LobbyText, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        let (which, arg) = field.host_fields();
-        Some(match which {
-            EE_SCREENS_TEXT_STRING => format!("S{arg}").into_bytes(),
-            EE_SCREENS_TEXT_SAVED_EXTENSION => b".ees".to_vec(),
-            EE_SCREENS_TEXT_SCENARIO_EXTENSION => b".scn".to_vec(),
-            EE_SCREENS_TEXT_LOAD_SAVED_NAME => self.names.0.clone(),
-            EE_SCREENS_TEXT_LOAD_SCENARIO_NAME => self.names.1.clone(),
-            EE_SCREENS_TEXT_LIST_DATA => {
-                assert_eq!(arg >> 16, LE_LOAD_LIST);
-                self.list.2[(arg & 0xffff) as usize].clone()
-            }
-            EE_SCREENS_TEXT_LE_MAP_TYPE => self.options_of(LobbySource::from_number(arg)).map.clone(),
-            EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => format!("DM{arg}").into_bytes(),
-            EE_SCREENS_TEXT_LE_MAP_DISPLAY => [b"D", &self.options_of(LobbySource::from_number(arg)).map[..]].concat(),
-            EE_SCREENS_TEXT_LE_GENERATOR_NAME => format!("M{}", arg % 4).into_bytes(),
-            EE_SCREENS_TEXT_LE_ENGINE => match arg {
-                2 => b"AI one".to_vec(),
-                3 => "Zo\u{eb} AI".as_bytes().to_vec(),
-                1 => b"S33171".to_vec(),
-                _ => b"S33170".to_vec(),
-            },
-            EE_SCREENS_TEXT_LE_MISSING => self.missing.clone(),
-            EE_SCREENS_TEXT_LE_CHECK_LABEL => return self.check_labels.get(&arg).cloned().flatten(),
-            _ => panic!("text {which:#x}"),
-        })
+    fn is_client(&mut self) -> bool {
+        self.client
     }
-    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], _sim_world: &mut ee_sim::World) {
-        let (which, arg) = target.host_fields();
-        match which {
-            EE_SCREENS_TEXT_LABEL => {
-                let x = self.ctl(form, arg);
-                self.line(format!("  text {x} '{}' 1", s(text)));
-            }
-            EE_SCREENS_TEXT_COMBO_APPEND => {
-                self.line(format!("  append {arg} '{}'", s(text)));
-                *self.lines.entry(arg).or_default() += 1;
-            }
-            EE_SCREENS_TEXT_COMBO_INSERT => {
-                self.line(format!("  insertline {} '{}' {}", arg >> 16, s(text), arg & 0xffff));
-                *self.lines.entry(arg >> 16).or_default() += 1;
-            }
-            EE_SCREENS_TEXT_MESSAGE => {
-                let t = s(text).replace('\n', "|");
-                self.line(format!("  display '{t}' 1 999 0 1"));
-            }
-            EE_SCREENS_TEXT_LE_MAP_TYPE => self.options.map = text.to_vec(),
-            EE_SCREENS_TEXT_LE_SEND_MAP_TYPE => {
-                self.line(format!("  gameoption 2 {arg} '{}'", s(text)));
-                self.send();
-            }
-            EE_SCREENS_TEXT_LE_BOOT_QUESTION => {
-                let p = self.boot.clone().unwrap();
-                let line = format!(
-                    "  question '{}' 1 slot {} type {} name '{}' 1 1",
-                    s(text),
-                    p.r.slot,
-                    p.r.kind as u32,
-                    s(&p.name)
-                );
-                self.line(line);
-                self.question = Some(p);
-            }
-            EE_SCREENS_TEXT_LOAD_SAVED_NAME => self.names.0 = text.to_vec(),
-            EE_SCREENS_TEXT_LOAD_SCENARIO_NAME => self.names.1 = text.to_vec(),
-            EE_SCREENS_TEXT_FILE_LIST => {
-                assert_eq!(arg, LE_FORM_LOAD << 16 | LE_LOAD_LIST);
-                let parts: Vec<&[u8]> = text.split(|&b| b == 0).collect();
-                self.line("  volume 'C:'".into());
-                self.line(format!("  directory '\\Game\\{}'", s(parts[1])));
-                self.line("  adddirectory 1".into());
-                self.line("  searchpaths 404 1".into());
-                self.line("  createentries 404 1".into());
-                if let Some(i) = self.list.2.iter().position(|l| l == parts[2]) {
-                    self.line(format!("  listselect 404 {i} 1 0"));
-                }
-            }
-            _ => panic!("put {which:#x}"),
-        }
+    fn random_seed(&mut self) -> u32 {
+        // the MSVC CRT's first rand after srand(1234)
+        let rand = 1234u32.wrapping_mul(214013).wrapping_add(2531011);
+        (rand >> 16) & 0x7fff
+    }
+    fn refuse(&mut self, player: &LobbyPlayer) {
+        let text = print_player("refuse", player);
+        self.line(text);
+    }
+    fn put_player(&mut self, player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
+        self.players[player.r.slot as usize] = player.clone();
+    }
+    fn map_type(&mut self, _sim_world: &ee_sim::World) -> Vec<u8> {
+        self.options.map.clone()
+    }
+    fn set_map_type(&mut self, name: &[u8], _sim_world: &mut ee_sim::World) {
+        self.options.map = name.to_vec();
+    }
+    fn send_map_type(&mut self, line: u32, name: &[u8]) {
+        self.line(format!("  gameoption 2 {line} '{}'", s(name)));
+        self.send();
+    }
+    fn generator_name(&mut self, line: u32) -> Vec<u8> {
+        format!("M{}", line % 4).into_bytes()
+    }
+    fn header_players(&mut self) -> u32 {
+        self.header.as_ref().unwrap().players
     }
     fn check_file(&mut self, load: LobbyLoad, file: &[u8], directory: &[u8], _: &mut ee_sim::World) -> LoadOutcome {
         self.load(file, directory, load)
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        format!("S{id}").into_bytes()
+    fn missing_files(&mut self) -> Vec<u8> {
+        self.missing.clone()
     }
-    fn selection(&mut self, form: u32, control: u32) -> (bool, u32) {
-        assert_ne!(form, LE_FORM_LOAD);
-        let v = self.selections.get(&control).copied().unwrap_or(u32::MAX);
-        (v != u32::MAX, v)
-    }
-    fn player(&mut self, source: LobbySource, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
-        match source {
-            LobbySource::Boot => self.boot.clone().unwrap(),
-            LobbySource::Header => self.header.as_ref().unwrap().slots[index as usize].clone(),
-            _ => self.players[index as usize].clone(),
+    fn extension(&mut self, kind: FileKind) -> Vec<u8> {
+        match kind {
+            FileKind::Scenario => b".scn".to_vec(),
+            FileKind::SavedGame => b".ees".to_vec(),
         }
     }
-    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
-        match source {
-            LobbySource::Boot => self.boot = Some(player.clone()),
-            _ => self.players[index as usize] = player.clone(),
+    fn last_name(&mut self, kind: FileKind) -> Vec<u8> {
+        match kind {
+            FileKind::Scenario => self.names.1.clone(),
+            FileKind::SavedGame => self.names.0.clone(),
         }
     }
-    fn options(&mut self, source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
-        self.options_of(source).r
+    fn set_last_name(&mut self, kind: FileKind, name: &[u8]) {
+        match kind {
+            FileKind::Scenario => self.names.1 = name.to_vec(),
+            FileKind::SavedGame => self.names.0 = name.to_vec(),
+        }
     }
 }
 
@@ -712,9 +713,6 @@ fn perturb(w: &mut World, n: usize, line: &str) {
         "check" => {
             let c: u32 = v[1].parse().unwrap();
             w.checks.insert(c, v[2] == "1");
-            if v.len() > 3 {
-                w.check_labels.insert(c, (v[3] != "-").then(|| v[3].as_bytes().to_vec()));
-            }
         }
         "combo" => {
             let c: u32 = v[1].parse().unwrap();
@@ -730,23 +728,16 @@ fn perturb(w: &mut World, n: usize, line: &str) {
 
 /// The case's action.
 fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World) {
-    w.forms = vec![LE_FORM_LOBBY];
     match action[0].as_str() {
         "fire" => {
             let (c, t): (u32, u32) = (action[1].parse().unwrap(), action[2].parse().unwrap());
             let event = w.triggers[&(c, t)];
-            assert_eq!(event_name(event), action[3..].join(" "), "case {n}");
-            if c >= 400 {
-                w.forms = vec![LE_FORM_LOAD];
-                w.entity = 0;
-            } else {
-                w.entity = c;
-            }
-            let event = LobbyEvent::from_number(event).unwrap();
-            STATE.with(|s| dispatch(w, s, event, sim_world));
+            assert_eq!(name_of(event), action[3..].join(" "), "case {n}");
+            let seat = Control::from_number(c).and_then(Control::seat);
+            STATE.with(|s| dispatch(w, s, event, seat, sim_world));
         }
         "open" => STATE.with(|s| lobby_open(w, s, sim_world)),
-        "activate" => STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world)),
+        "activate" => STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), None, sim_world)),
         "updateplayer" => {
             let part = match action[2].parse().unwrap() {
                 // the whole row
@@ -755,13 +746,14 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
                 7 => Some(SlotField::Ping),
                 part => Some(SlotField::from_number(part).expect("a slot's value")),
             };
-            STATE.with(|s| update_player(w, s, action[1].parse().unwrap(), part, sim_world))
+            let seat = LobbySeat::from_index(action[1].parse().unwrap()).unwrap();
+            STATE.with(|s| update_player(w, s, seat, part, sim_world))
         }
-        "updateoptions" => update_game_options(w, sim_world),
+        "updateoptions" => show_game_options(w, LobbySource::Lobby, sim_world),
         "updateform" => STATE.with(|s| update_form(w, s, sim_world)),
         "answer" => {
-            w.boot = w.question.take();
-            boot_answer(w, action[1] == "yes", sim_world);
+            let player = w.question.take().unwrap();
+            boot_answer(w, player, action[1] == "yes", sim_world);
         }
         other => panic!("case {n}: action {other}"),
     }
@@ -784,8 +776,8 @@ fn golden_lobby_form() {
     let mut w = World { players: vec![LobbyPlayer::default(); 16], ..Default::default() };
     // The first recorded case installed both buttons. Their bindings persist across
     // later cases, including those before the first full single-player activation.
-    w.triggers.insert((LE_CANCEL, Fire::ButtonUp.trigger()), LobbyEvent::Cancel.number());
-    w.triggers.insert((LE_START, Fire::ButtonUp.trigger()), LobbyEvent::Start.number());
+    w.triggers.insert((Control::Cancel.number(), trigger_number(Fire::ButtonUp)), LobbyEvent::Cancel);
+    w.triggers.insert((Control::Start.number(), trigger_number(Fire::ButtonUp)), LobbyEvent::Start);
     w.names = (b"Game 1".to_vec(), b"My Scenario".to_vec());
     let mut kinds = BTreeMap::<String, usize>::new();
     for (n, case) in cases.iter().enumerate() {
@@ -824,7 +816,7 @@ fn golden_lobby_form() {
             s(&w.names.1)
         );
         w.line(line);
-        let expected = &case[k + 1..];
+        let expected: Vec<&str> = case[k + 1..].iter().copied().filter(|line| !is_shown_only(line)).collect();
         for (i, e) in expected.iter().enumerate() {
             assert!(i < w.out.len(), "case {n} ({}): missing line {i}: {e}", case[k]);
             assert_eq!(w.out[i], *e, "case {n} ({}) line {i}", case[k]);
@@ -846,7 +838,6 @@ fn a_filtered_engine_line_sets_the_stored_choice() {
     let mut host = World {
         engine_choices: Some(&[0, 1, 3]),
         server: true,
-        forms: vec![LE_FORM_LOBBY],
         players: vec![LobbyPlayer::default(); 16],
         ..Default::default()
     };
@@ -855,7 +846,7 @@ fn a_filtered_engine_line_sets_the_stored_choice() {
     host.players[1].r.kind = PlayerKind::Computer;
     let choice = Choice::Engine(crate::lobby::setup::Seat::new(1).unwrap());
     for (line, saved) in [(2, 3), (0, 0), (3, 0), (1, 1)] {
-        host.selections.insert(choice.control(), line);
+        host.selections.insert(Control::from(choice).number(), line);
         apply_setup(&mut host, &state, Command::Select { choice, line }, &mut world);
         assert_eq!(host.players[1].r.engine, saved);
     }
@@ -866,36 +857,29 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
     use crate::lobby::setup::Seat;
     let seat = Seat::new(1).unwrap();
     let mut sim_world = ee_sim::World::new();
-    let mut compare = |command, event, control| {
+    let mut compare = |command, event, control: Control| {
         let run = |typed: bool, world: &mut ee_sim::World| {
             let state = RefCell::new(LobbyForm::new());
-            let mut host = World {
-                server: true,
-                entity: control,
-                forms: vec![LE_FORM_LOBBY],
-                players: vec![LobbyPlayer::default(); 16],
-                ..Default::default()
-            };
+            let mut host = World { server: true, players: vec![LobbyPlayer::default(); 16], ..Default::default() };
             host.players[0].r.kind = PlayerKind::Human;
             host.players[1].r.slot = 1;
             host.players[1].r.kind = PlayerKind::Computer;
             host.players[1].r.color = 1;
-            host.selections.insert(control, 1);
-            host.checks.insert(control, true);
+            host.selections.insert(control.number(), 1);
+            host.checks.insert(control.number(), true);
             if typed {
-                host.entity = u32::MAX;
                 apply_setup(&mut host, &state, command, world);
             } else {
-                dispatch(&mut host, &state, event, world);
+                dispatch(&mut host, &state, event, control.seat(), world);
             }
             (host.out, options_text(&host.options), player_text(&host.players[1]), host.server_state, host.levels)
         };
         assert_eq!(run(true, &mut sim_world), run(false, &mut sim_world), "{command:?}");
     };
-    compare(Command::Start, LobbyEvent::Start, LE_START);
-    compare(Command::Cancel, LobbyEvent::Cancel, LE_CANCEL);
-    compare(Command::CycleColor { seat, back: false }, LobbyEvent::ColourUp, LE_COLOUR + 1);
-    compare(Command::CycleColor { seat, back: true }, LobbyEvent::ColourDown, LE_COLOUR + 1);
+    compare(Command::Start, LobbyEvent::Start, Control::Start);
+    compare(Command::Cancel, LobbyEvent::Cancel, Control::Cancel);
+    compare(Command::CycleColor { seat, back: false }, LobbyEvent::ColourUp, Control::Colour(seat.into()));
+    compare(Command::CycleColor { seat, back: true }, LobbyEvent::ColourDown, Control::Colour(seat.into()));
     for (choice, event) in [
         (Choice::Team(seat), LobbyEvent::Team),
         (Choice::PlayerType(seat), LobbyEvent::PlayerType),
@@ -912,7 +896,7 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
         (Choice::Difficulty, LobbyEvent::Difficulty),
         (Choice::Speed, LobbyEvent::Speed),
     ] {
-        compare(Command::Select { choice, line: 1 }, event, choice.control());
+        compare(Command::Select { choice, line: 1 }, event, choice.into());
     }
     for (flag, event) in [
         (Flag::RevealMap, LobbyEvent::RevealMap),
@@ -921,6 +905,6 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
         (Flag::LockSpeed, LobbyEvent::LockSpeed),
         (Flag::CheatCodes, LobbyEvent::CheatCodes),
     ] {
-        compare(Command::Set { flag, checked: true }, event, flag.control());
+        compare(Command::Set { flag, checked: true }, event, flag.into());
     }
 }

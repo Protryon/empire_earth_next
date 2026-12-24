@@ -14,7 +14,7 @@ use iced_widget::{button, image, mouse_area, row, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::lobby::lobby_form::{LobbyCall, LobbyHost, LobbyRule, LobbySource, LobbyText, LE_FORM_LOBBY};
+use crate::lobby::lobby_form::{self, LobbyRule, LobbySource, SetupValues};
 use crate::lobby::options::unit_limit_line;
 use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
@@ -249,7 +249,7 @@ pub struct OptionCheck {
     pub checked: bool,
 }
 
-/// Complete state snapshot read on the UI thread from [`LobbyHost`].
+/// Complete state snapshot read on the UI thread from [`SetupValues`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub title: String,
@@ -273,10 +273,6 @@ pub struct Snapshot {
 
 fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
-}
-
-fn rule(host: &mut impl LobbyHost, rule: LobbyRule, sim_world: &mut ee_sim::World) -> u32 {
-    host.call(LE_FORM_LOBBY, LobbyCall::Rule(rule), sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
@@ -335,7 +331,7 @@ impl Snapshot {
     }
 
     /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
-    pub fn read(host: &mut impl LobbyHost, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
         let title = utf8(host.string(string_ids::IDS_GAME_SETUP));
         let header_players = utf8(host.string(string_ids::IDS_MENU_PLAYERS));
         let header_team = utf8(host.string(string_ids::IDS_SE_TEAM));
@@ -355,14 +351,11 @@ impl Snapshot {
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
         let engines = host.engine_choices();
-        let engine_options: Vec<String> = engines
-            .iter()
-            .map(|&choice| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(choice), sim_world)))
-            .collect();
+        let engine_options: Vec<String> = engines.iter().map(|&choice| utf8(host.engine_name(choice))).collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for seat in Seat::all() {
-            let p = host.player(LobbySource::Lobby, seat.index(), sim_world);
+            let p = host.player(LobbySource::Lobby, seat.into(), sim_world);
             let kind = p.r.kind;
             let type_selected = TypeMenu::Free.line_of(kind) as usize;
             let plays = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
@@ -395,22 +388,20 @@ impl Snapshot {
 
         let o = host.options(LobbySource::Lobby, sim_world);
 
-        let map_sizes: Vec<String> = (0..rule(host, LobbyRule::MapSizes, sim_world))
+        let map_sizes: Vec<String> = (0..host.rule(LobbyRule::MapSizes))
             .map(|i| {
-                let id = rule(host, LobbyRule::MapSizeName(i), sim_world);
+                let id = host.rule(LobbyRule::MapSizeName(i));
                 utf8(host.string(id))
             })
             .collect();
 
-        let map_types: Vec<String> = (0..rule(host, LobbyRule::Generators, sim_world))
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::GeneratorDisplay(i), sim_world)))
-            .collect();
-        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(LobbySource::Lobby), sim_world);
-        let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
+        let map_types: Vec<String> =
+            (0..host.rule(LobbyRule::Generators)).map(|i| utf8(host.generator_display(i))).collect();
+        let map_type_sel = host.find_generator(LobbySource::Lobby, sim_world).unwrap_or(0) as usize;
 
-        let resources: Vec<String> = (0..rule(host, LobbyRule::ResourceLevels, sim_world))
+        let resources: Vec<String> = (0..host.rule(LobbyRule::ResourceLevels))
             .map(|i| {
-                let id = rule(host, LobbyRule::ResourceLevelName(i), sim_world);
+                let id = host.rule(LobbyRule::ResourceLevelName(i));
                 utf8(host.string(id))
             })
             .collect();
@@ -426,42 +417,42 @@ impl Snapshot {
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
-        let limits = crate::lobby::lobby_form::unit_limits(host, sim_world);
+        let limits = crate::lobby::lobby_form::unit_limits(host);
         let unit_limits: Vec<String> = limits.iter().map(u32::to_string).collect();
         let unit_sel = match unit_limit_line(o.unit_limit, &limits) as usize {
             line if line < limits.len() => line,
             _ => 0,
         };
 
-        let wonders_max = rule(host, LobbyRule::WondersMaximum, sim_world);
+        let wonders_max = host.rule(LobbyRule::WondersMaximum);
         let mut wonders = vec![utf8(host.string(string_ids::IDS_LOBBY_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }
 
-        let variant_count = rule(host, LobbyRule::Variants, sim_world);
+        let variant_count = host.rule(LobbyRule::Variants);
         let mut variants = Vec::new();
         let mut variant_sel = 0usize;
         for i in 0..variant_count {
-            if rule(host, LobbyRule::VariantSelectable(i), sim_world) != 0 {
+            if host.rule(LobbyRule::VariantSelectable(i)) != 0 {
                 if i == o.variant {
                     variant_sel = variants.len();
                 }
-                let id = rule(host, LobbyRule::VariantName(i), sim_world);
+                let id = host.rule(LobbyRule::VariantName(i));
                 variants.push(utf8(host.string(id)));
             }
         }
 
-        let difficulties: Vec<String> = (0..rule(host, LobbyRule::Difficulties, sim_world))
+        let difficulties: Vec<String> = (0..host.rule(LobbyRule::Difficulties))
             .map(|i| {
-                let id = rule(host, LobbyRule::DifficultyName(i), sim_world);
+                let id = host.rule(LobbyRule::DifficultyName(i));
                 utf8(host.string(id))
             })
             .collect();
 
-        let speeds: Vec<String> = (0..rule(host, LobbyRule::Speeds, sim_world))
+        let speeds: Vec<String> = (0..host.rule(LobbyRule::Speeds))
             .map(|i| {
-                let id = rule(host, LobbyRule::SpeedName(i), sim_world);
+                let id = host.rule(LobbyRule::SpeedName(i));
                 utf8(host.string(id))
             })
             .collect();
@@ -629,11 +620,11 @@ impl Control {
             Self::GameTypeLabel => 174,
             Self::GameType => 194,
             // the port's menu of AIs is a copy of the menu of citizens, and not in the database
-            Self::Choice(Choice::Engine(seat)) => Choice::Citizens(seat).control(),
-            Self::Choice(choice) => choice.control(),
+            Self::Choice(Choice::Engine(seat)) => lobby_form::Control::Citizens(seat.into()).number(),
+            Self::Choice(choice) => lobby_form::Control::from(choice).number(),
             // the control before its combo box
-            Self::Label(option) => option.control() - 1,
-            Self::Flag(flag) => flag.control(),
+            Self::Label(option) => lobby_form::Control::from(option).number() - 1,
+            Self::Flag(flag) => lobby_form::Control::from(flag).number(),
         }
     }
 }

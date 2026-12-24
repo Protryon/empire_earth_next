@@ -112,7 +112,7 @@ pub(crate) fn ui_lobby_form() {
 pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its own posted event opens it
     #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
+    if id == i64::from(crate::iced_ui::FORM_RANDOM_MAP) {
         crate::lobby::lobby_form_ffi::post_open();
         return;
     }
@@ -157,7 +157,7 @@ pub(crate) fn form_is_current(id: i64) -> bool {
 pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its screen is pushed at once
     #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
+    if id == i64::from(crate::iced_ui::FORM_RANDOM_MAP) {
         crate::lobby::lobby_form_ffi::push(sim_world);
         return;
     }
