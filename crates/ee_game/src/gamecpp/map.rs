@@ -13,7 +13,7 @@ use ee_base::math::um;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::game_ids::TerrainType;
-use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerKey, TileHandle, UnitHandle};
+use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileHandle, UnitHandle};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -109,9 +109,9 @@ pub(crate) fn tile_set_terrain_type(t: TileHandle, kind: TerrainType, sim_world:
 }
 
 /// The tile `t`'s `GetVisibility(player)`.
-pub(crate) fn tile_visibility(t: impl HandleKey<TileHandle>, player: usize, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn tile_visibility(t: impl HandleKey<TileHandle>, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
     let Some(t) = t.key() else { return 0 };
-    with_tile(t, |tile| tile.visibility(player), sim_world)
+    with_tile(t, |tile| tile.visibility(player.index()), sim_world)
 }
 
 /// Snapshot before processing a unit, which can itself update the tile list.
@@ -132,21 +132,26 @@ pub(crate) fn tile_terrain_type(t: impl HandleKey<TileHandle>, sim_world: &ee_si
 /// Copy only the viewer facts needed throughout a terrain pass.
 #[derive(Clone, Copy)]
 pub(crate) struct Sight {
-    id: usize,
+    /// None names nobody's sight.
+    id: Option<PlayerId>,
     all: bool,
 }
 impl Sight {
     pub(crate) fn capture(player: impl PlayerKey, world: &ee_sim::World) -> Self {
-        super::records::with_player(player, |p| Self { id: p.rts.player_id as usize, all: p.rts.sees_all }, world)
+        super::records::with_player(
+            player,
+            |p| Self { id: PlayerId::from_index(p.rts.player_id as usize), all: p.rts.sees_all },
+            world,
+        )
     }
     pub(crate) fn word(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> (u32, bool) {
-        (tile_visibility(tile, self.id, sim_world), self.all)
+        (self.id.map_or(0, |id| tile_visibility(tile, id, sim_world)), self.all)
     }
     pub(crate) fn seen(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> bool {
-        self.all || tile_visibility(tile, self.id, sim_world) > 1
+        self.all || self.word(tile, sim_world).0 > 1
     }
     pub(crate) fn visible(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> bool {
-        self.all || tile_visibility(tile, self.id, sim_world) > 0
+        self.all || self.word(tile, sim_world).0 > 0
     }
 }
 

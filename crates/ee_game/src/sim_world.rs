@@ -255,6 +255,8 @@ pub struct WorldCell {
     tick_hook: OnceLock<Box<TickHook>>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
+    // Likewise.
+    network: OnceLock<std::sync::Arc<ee_net::net::protocol::Protocol>>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
@@ -325,6 +327,15 @@ impl WorldCell {
         }
     }
 
+    /// The network protocol. None before the network's start, and when this machine has no usable sockets.
+    pub(crate) fn network(&self) -> Option<&std::sync::Arc<ee_net::net::protocol::Protocol>> {
+        self.network.get()
+    }
+
+    pub(crate) fn set_network(&self, protocol: ee_net::net::protocol::Protocol) {
+        assert!(self.network.set(std::sync::Arc::new(protocol)).is_ok(), "the network starts once a session");
+    }
+
     pub(crate) fn set_build_identity(&self, build: crate::gamecpp::entry::BuildIdentity) {
         assert!(self.build.set(build).is_ok(), "the network starts once a session");
     }
@@ -373,6 +384,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
+            network: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
             #[cfg(not(test))]
@@ -413,6 +425,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
+            network: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
             terrain_views: Default::default(),
@@ -1078,7 +1091,7 @@ impl WorldCell {
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
-                Output::Llm(request) => self.llm.dispatch(request),
+                Output::Llm(request) => self.llm.dispatch(self.network().map(|network| &**network), request),
                 #[cfg(test)]
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
@@ -1137,8 +1150,8 @@ impl WorldCell {
                 | Output::FinishFire(_)
                 | Output::DestroyEffect(_)
                 | Output::PlayerAlert(_) => {}
-                Output::PlayerDeparture { slot, player } => {
-                    crate::gamecpp::world::publish_departure(self, slot, player, sim_world);
+                Output::PlayerDeparture { id, player } => {
+                    crate::gamecpp::world::publish_departure(self, id, player, sim_world);
                 }
                 Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
                 Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),

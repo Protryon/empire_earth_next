@@ -247,19 +247,19 @@ fn save_game_message(m: &NetMessage, owner: &crate::sim_world::WorldCell) {
 
 /// The sender's cheat unit class changed.
 fn load_unit_data(m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let class = get_i32(m, 1) as u32;
+    let class = ee_sim::ids::ClassId::from_record(get_i32(m, 1));
     super::records::with_player_mut(sender(m, sim_world), |p| p.fields.hack_unit_class = class, sim_world);
 }
 
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
 /// observing) removed as defeated; the local client told a new host is set.
 fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let index = get_byte(m, 1) as i64;
-    let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
+    let Some(seat) = PlayerId::new(get_byte(m, 1)) else { return };
+    let migration = ee_sim::units::game_over::Migration { seat, slot: get_byte(m, 2) };
     if NetSlot::from_wire(migration.slot).is_none() {
-        let slot = super::records::player_rts(world_player(index, sim_world), sim_world).slot;
+        let slot = super::records::player_rts(super::records::player_in(sim_world, seat.index()), sim_world).slot;
         if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::Host) {
-            let name = crate::gamecpp::player_name(world_player(index, sim_world), sim_world);
+            let name = crate::gamecpp::player_name(super::records::player_in(sim_world, seat.index()), sim_world);
             wstr::add_chat_text(&format_texts(&wstr::text(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME), &[&name]));
         }
     }
@@ -267,10 +267,10 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::world_remove_player(owner, false, index as u32, sim_world);
+        super::world::world_remove_player(owner, false, seat, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
-    if index as u32 == super::records::player_rts(current(sim_world), sim_world).player_id
+    if u32::from(seat.raw()) == super::records::player_rts(current(sim_world), sim_world).player_id
         && super::net::global().is_client()
     {
         wstr::add_chat_text(&wstr::text(IDS_NEW_HOST_ESTABLISHED));
@@ -588,7 +588,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            crate::game_log::log_chat(sim_world, super::records::player_rts(sender, sim_world).player_id as u32, text);
+            let player = PlayerId::from_index(super::records::player_rts(sender, sim_world).player_id as usize);
+            crate::game_log::log_chat(sim_world, player.unwrap_or(PlayerId::GAIA), text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line

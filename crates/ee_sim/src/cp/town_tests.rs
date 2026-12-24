@@ -1,5 +1,6 @@
 //! The town over a fake world: buildings by address, the tile set and hull as a list.
 
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
 use std::collections::BTreeMap;
 
@@ -17,7 +18,7 @@ struct World {
     patrol_points: usize,
     created: usize,
     /// the connected continents: (id, category, the closest points' separation)
-    continents: Vec<(u16, i64, i32)>,
+    continents: Vec<(u16, ContinentCategory, i32)>,
     closest_asked: usize,
 }
 
@@ -81,8 +82,8 @@ impl TownHost for World {
     fn connected(&self, _: u16) -> Vec<u16> {
         self.continents.iter().map(|c| c.0).collect()
     }
-    fn category(&self, id: u16) -> i64 {
-        self.continents.iter().find(|c| c.0 == id).map_or(-1, |c| c.1)
+    fn category(&self, id: u16) -> Option<ContinentCategory> {
+        self.continents.iter().find(|c| c.0 == id).map(|c| c.1)
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
         let d = self.continents.iter().find(|c| c.0 == id)?.2;
@@ -168,7 +169,15 @@ fn a_merge_adds_the_counters_and_tiles() {
 #[test]
 fn near_water_asks_the_water_and_space_continents_only() {
     // from the last: a cliff (3: not asked), a space continent 9 tiles off, a water continent 11 tiles off
-    let mut w = World { tiles: vec![(1, 1)], continents: vec![(2, 2, 11), (3, 4, 9), (4, 3, 1)], ..Default::default() };
+    let mut w = World {
+        tiles: vec![(1, 1)],
+        continents: vec![
+            (2, ContinentCategory::Water, 11),
+            (3, ContinentCategory::Space, 9),
+            (4, ContinentCategory::Cliff, 1),
+        ],
+        ..Default::default()
+    };
     let mut f = EeTownFields { continent: 1, ..Default::default() };
     assert!(!Town::new(&mut w, &mut f).update_near_water());
     assert_eq!((f.near_water, f.near_map_edge, w.closest_asked), (false, true, 2));

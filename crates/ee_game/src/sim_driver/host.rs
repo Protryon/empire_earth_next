@@ -2,6 +2,8 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
+use ee_sim::ids::PlayerId;
+
 /// The session's physics clock and worker state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -99,13 +101,13 @@ pub trait Game: Send + Sync {
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot;
     fn volcano(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot;
     fn volcano_boulders(&self, sim_world: &mut ee_sim::World) -> Vec<u32>;
@@ -280,7 +282,7 @@ impl Game for CppGame {
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot {
         super::sim_host::flare(owner, player, sim_world)
@@ -288,7 +290,7 @@ impl Game for CppGame {
     fn volcano(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot {
         super::sim_host::volcano(player, sim_world, owner)

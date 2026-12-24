@@ -243,9 +243,7 @@ pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
     if !scene_initialised(owner) {
         return;
     }
-    super::world_read_lock(true);
     owner.graphics().media().effects.clear_queues(None, sim_world);
-    super::world_read_lock(false);
     super::picker::reset(owner);
     owner.graphics().media().scene_started.store(false, Ordering::Relaxed);
 }

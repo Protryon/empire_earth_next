@@ -1,7 +1,9 @@
 //! The path area and path sector fills' tests: a small world behind `AreaView`, logging every query.
 
 use crate::astar::area_goals::*;
+use crate::astar::cm_query::PathRegion;
 use crate::astar::goals::View;
+use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
@@ -122,13 +124,13 @@ impl AreaView for World {
     fn continent_at(&mut self, x: i32, y: i32) -> EeAStarContinentInfo {
         self.q.push(format!("continent {x} {y}"));
         if self.edge(x, y) {
-            return EeAStarContinentInfo { id: 4, category: 5 };
+            return EeAStarContinentInfo { id: 4, category: Some(ContinentCategory::MapEdge) };
         }
         match self.at(x, y) {
-            b'~' => EeAStarContinentInfo { id: 2, category: 2 },
-            b'*' => EeAStarContinentInfo { id: 3, category: 4 },
-            b'#' => EeAStarContinentInfo { id: 5, category: 3 },
-            _ => EeAStarContinentInfo { id: 1, category: 1 },
+            b'~' => EeAStarContinentInfo { id: 2, category: Some(ContinentCategory::Water) },
+            b'*' => EeAStarContinentInfo { id: 3, category: Some(ContinentCategory::Space) },
+            b'#' => EeAStarContinentInfo { id: 5, category: Some(ContinentCategory::Cliff) },
+            _ => EeAStarContinentInfo { id: 1, category: Some(ContinentCategory::Land) },
         }
     }
     fn tile_value(&mut self, x: i32, y: i32) -> i32 {
@@ -141,7 +143,12 @@ impl AreaView for World {
     }
     fn path_area(&mut self, id: u16) -> EeAStarPathAreaInfo {
         self.q.push(format!("area# {id}"));
-        EeAStarPathAreaInfo { found: true, id, continent_id: 1, kind: if id == 3 { KIND_CLIFF } else { KIND_LAND } }
+        EeAStarPathAreaInfo {
+            found: true,
+            id,
+            continent_id: 1,
+            kind: if id == 3 { Some(TileKind::Cliff) } else { Some(TileKind::Land) },
+        }
     }
     fn stored_path_area_id(&mut self, storage: Option<&crate::astar::flood::EeAStarFlood>, x: i32, y: i32) -> u16 {
         assert!(storage.is_none());
@@ -202,7 +209,7 @@ impl AreaView for World {
 
 const MAP: [&[u8]; 7] = [b".......", b".ff.~~.", b".gU.~~.", b"..GW.s.", b".#..sd.", b".**.##.", b"......."];
 
-fn area_fill(mode: i32) -> EeAStarPathAreaFill {
+fn area_fill(mode: Option<PathRegion>) -> EeAStarPathAreaFill {
     EeAStarPathAreaFill { mode, owner_id: -1, next_forest_id: 5, ..Default::default() }
 }
 
@@ -213,9 +220,12 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> AStarRect {
 #[test]
 fn area_first_land_tile_picks_land_then_matches_it() {
     let mut v = World::new(MAP.to_vec());
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 3, 1));
-    assert_eq!((f.continent_id, f.continent_kind, f.kind, f.check_corners, f.tile_count), (1, 1, KIND_LAND, 1, 1));
+    assert_eq!(
+        (f.continent_id, f.continent_kind, f.kind, f.check_corners, f.tile_count),
+        (1, Some(ContinentCategory::Land), Some(TileKind::Land), 1, 1)
+    );
     assert_eq!(f.tile_bounds, rect(3, 1, 3, 1));
     assert_eq!(v.q, ["has 3 1", "continent 3 1", "terrain 3 1", "resource 3 1", "edge 3 1"]);
     v.q.clear();
@@ -235,74 +245,77 @@ fn area_first_land_tile_picks_land_then_matches_it() {
 fn area_first_tiles_of_the_other_kinds() {
     let mut v = World::new(MAP.to_vec());
     // a forest: its kind, the next forest id, its resources, no corners
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 1, 1));
-    assert_eq!((f.kind, f.forest_id, f.resources, f.check_corners), (KIND_FOREST, 5, [1, 0, 0], 0));
+    assert_eq!((f.kind, f.forest_id, f.resources, f.check_corners), (Some(TileKind::Forest), 5, [1, 0, 0], 0));
     assert!(path_area_accept(&mut f, &mut v, 2, 1));
     assert!(path_area_accept(&mut f, &mut v, 1, 2));
     assert_eq!(f.resources, [2, 0, 1]);
     assert!(!path_area_accept(&mut f, &mut v, 3, 1));
     // unit obstacles, gates and walls take their unit and player
-    for (x, y, kind, owner) in [(2, 2, KIND_UNIT_OBSTACLE, 7), (2, 3, KIND_GATE, 8), (3, 3, KIND_WALL, 9)] {
-        let mut f = area_fill(0);
+    for (x, y, kind, owner) in
+        [(2, 2, Some(TileKind::UnitObstacle), 7), (2, 3, Some(TileKind::Gate), 8), (3, 3, Some(TileKind::Wall), 9)]
+    {
+        let mut f = area_fill(None);
         assert!(path_area_accept(&mut f, &mut v, x, y));
         assert_eq!((f.kind, f.owner_id, f.player_id, f.check_corners), (kind, owner, 2, 0));
         assert!(path_area_accept(&mut f, &mut v, x, y)); // the same unit again
     }
     // water by its tile value; shallows on land by theirs
     v.values[1][4] = -1;
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 4, 1));
-    assert_eq!((f.kind, f.check_corners), (KIND_SHORE, 1));
+    assert_eq!((f.kind, f.check_corners), (Some(TileKind::Shore), 1));
     assert!(!path_area_accept(&mut f, &mut v, 5, 1)); // value 0
     v.values[3][5] = 2;
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 5, 3));
-    assert_eq!(f.kind, KIND_SHALLOWS_NEAR_SHORE);
+    assert_eq!(f.kind, Some(TileKind::ShallowsNearShore));
     // cliffs and the map edge: no corners; the edge continent takes only edge tiles
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 4, 5));
-    assert_eq!((f.kind, f.check_corners), (KIND_CLIFF, 0));
-    let mut f = area_fill(0);
+    assert_eq!((f.kind, f.check_corners), (Some(TileKind::Cliff), 0));
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 0, 0));
-    assert_eq!((f.kind, f.check_corners), (KIND_MAP_EDGE, 0));
+    assert_eq!((f.kind, f.check_corners), (Some(TileKind::MapEdge), 0));
     assert!(path_area_accept(&mut f, &mut v, 6, 0));
-    let mut f = area_fill(0);
+    let mut f = area_fill(None);
     assert!(path_area_accept(&mut f, &mut v, 1, 5));
-    assert_eq!(f.kind, KIND_SPACE);
+    assert_eq!(f.kind, Some(TileKind::Space));
 }
 
 #[test]
 fn area_kind_pass_classifies() {
     let mut v = World::new(MAP.to_vec());
     // land mass: the first tile's class, then land tiles without resources
-    let mut f = area_fill(2);
+    let mut f = area_fill(Some(PathRegion::LandMass));
     assert!(path_area_accept(&mut f, &mut v, 3, 1));
-    assert_eq!((f.continent_kind, f.tile_count), (1, 1));
+    assert_eq!((f.continent_kind, f.tile_count), (Some(ContinentCategory::Land), 1));
     assert_eq!(f.check_corners, -1);
     assert!(path_area_accept(&mut f, &mut v, 3, 2));
     assert!(!path_area_accept(&mut f, &mut v, 1, 1)); // a forest
     assert!(!path_area_accept(&mut f, &mut v, 4, 1)); // water
                                                       // water body: shallows count as water; under units only a working dock
-    let mut f = area_fill(1);
+    let mut f = area_fill(Some(PathRegion::WaterBody));
     assert!(path_area_accept(&mut f, &mut v, 5, 3));
-    assert_eq!(f.continent_kind, 2);
-    v.areas[4][5] = Some(EeAStarPathAreaInfo { found: true, id: 9, continent_id: 1, kind: KIND_UNIT_OBSTACLE });
+    assert_eq!(f.continent_kind, Some(ContinentCategory::Water));
+    v.areas[4][5] =
+        Some(EeAStarPathAreaInfo { found: true, id: 9, continent_id: 1, kind: Some(TileKind::UnitObstacle) });
     v.q.clear();
     assert!(path_area_accept(&mut f, &mut v, 5, 4));
     assert_eq!(v.q, ["has 5 4", "terrain 5 4", "edge 5 4", "units 5 4", "area 5 4", "dock 5 4"]);
-    v.areas[4][5] = Some(EeAStarPathAreaInfo { found: true, id: 9, continent_id: 1, kind: KIND_LAND });
+    v.areas[4][5] = Some(EeAStarPathAreaInfo { found: true, id: 9, continent_id: 1, kind: Some(TileKind::Land) });
     assert!(!path_area_accept(&mut f, &mut v, 5, 4));
     // the non-space pass: shallows and water are land
-    let mut f = area_fill(4);
+    let mut f = area_fill(Some(PathRegion::Surface));
     assert!(path_area_accept(&mut f, &mut v, 4, 1));
-    assert_eq!(f.continent_kind, 1);
+    assert_eq!(f.continent_kind, Some(ContinentCategory::Land));
     assert!(path_area_accept(&mut f, &mut v, 1, 1));
     assert!(!path_area_accept(&mut f, &mut v, 1, 5)); // space
                                                       // an edge first tile
-    let mut f = area_fill(3);
+    let mut f = area_fill(Some(PathRegion::Space));
     assert!(path_area_accept(&mut f, &mut v, 0, 3));
-    assert_eq!(f.continent_kind, 5);
+    assert_eq!(f.continent_kind, Some(ContinentCategory::MapEdge));
     assert!(!path_area_accept(&mut f, &mut v, 3, 3));
 }
 
@@ -314,10 +327,10 @@ fn sector_fill(classify: bool) -> EeAStarPathSectorFill {
         tile_bounds: AStarRect::default(),
         sector_bounds: rect(1, 1, 4, 4),
         path_area_id: 0,
-        path_area_kind: 0,
+        path_area_kind: None,
         continent_id: 0,
-        category: 0,
-        kind: 0,
+        category: None,
+        kind: None,
         unit_id: -1,
         player_id: 0,
         wa0: 0,
@@ -336,7 +349,7 @@ fn sector_follows_its_first_path_area_inside_the_bounds() {
     v.stored[1][1] = 3;
     let mut f = sector_fill(false);
     assert!(path_sector_accept(&mut f, &mut v, 3, 1));
-    assert_eq!((f.path_area_id, f.continent_id, f.path_area_kind, f.check_corners), (2, 1, KIND_LAND, 1));
+    assert_eq!((f.path_area_id, f.continent_id, f.path_area_kind, f.check_corners), (2, 1, Some(TileKind::Land), 1));
     assert_eq!(v.q, ["has 3 1", "stored 3 1", "area# 2"]);
     assert!(path_sector_accept(&mut f, &mut v, 3, 2));
     assert!(!path_sector_accept(&mut f, &mut v, 4, 2)); // another area
@@ -351,12 +364,12 @@ fn sector_follows_its_first_path_area_inside_the_bounds() {
 #[test]
 fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     let mut v = World::new(MAP.to_vec());
-    v.areas[1][3] = Some(EeAStarPathAreaInfo { found: true, id: 4, continent_id: 1, kind: KIND_LAND });
+    v.areas[1][3] = Some(EeAStarPathAreaInfo { found: true, id: 4, continent_id: 1, kind: Some(TileKind::Land) });
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 3, 1));
     assert_eq!(
         (f.continent_id, f.category, f.kind, f.path_area_id, f.check_corners, f.stale),
-        (1, 1, KIND_LAND, 4, 1, false)
+        (1, Some(ContinentCategory::Land), Some(TileKind::Land), 4, 1, false)
     );
     assert_eq!(v.q, ["has 3 1", "terrain 3 1", "continent 3 1", "area 3 1", "resource 3 1", "edge 3 1", "area 3 1"]);
     v.q.clear();
@@ -370,10 +383,10 @@ fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     // a forest keeps mWA2 in mWA0; a gate its unit and player, without corners
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 1, 1));
-    assert_eq!((f.kind, f.wa0), (KIND_FOREST, 6));
+    assert_eq!((f.kind, f.wa0), (Some(TileKind::Forest), 6));
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
-    assert_eq!((f.kind, f.unit_id, f.player_id, f.check_corners), (KIND_GATE, 8, 2, 0));
+    assert_eq!((f.kind, f.unit_id, f.player_id, f.check_corners), (Some(TileKind::Gate), 8, 2, 0));
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
     // shallows by the tile flag; a wall of the fill's player
     v.values[3][5] = -3;
@@ -381,17 +394,17 @@ fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     let mut f = sector_fill(true);
     f.sector_bounds = rect(0, 0, 6, 6);
     assert!(path_sector_accept(&mut f, &mut v, 5, 3));
-    assert_eq!(f.kind, KIND_SHALLOWS_SHORE);
+    assert_eq!(f.kind, Some(TileKind::ShallowsShore));
     assert!(path_sector_accept(&mut f, &mut v, 4, 4));
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 3, 3));
-    assert_eq!(f.kind, KIND_WALL);
+    assert_eq!(f.kind, Some(TileKind::Wall));
     v.q.clear();
     assert!(path_sector_accept(&mut f, &mut v, 3, 3));
     assert!(v.q.contains(&"wall 3 3 2".to_string()));
     // the map edge
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 0, 2));
-    assert_eq!((f.kind, f.check_corners), (KIND_MAP_EDGE, 0));
+    assert_eq!((f.kind, f.check_corners), (Some(TileKind::MapEdge), 0));
     assert!(!path_sector_accept(&mut f, &mut v, 6, 2)); // outside the sector bounds
 }

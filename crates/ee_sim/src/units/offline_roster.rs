@@ -14,7 +14,8 @@ use super::sections::Reader;
 use crate::{
     app::teams_ffi,
     cp::placement::EeCpPlacementObj,
-    ids::{NetSlot, PlayerId},
+    game_ids::EEImprovementKind,
+    ids::{ClassId, NetSlot, PlayerId},
     units::player_kind::EeUnitsPlayerKindTag as Kind,
     world::{
         player_fields::{EeUnitsPlayerSaved, EeUnitsQueued},
@@ -457,11 +458,11 @@ impl Roster {
             if improvements {
                 out.extend((seat.improvements.map.len() as u32).to_le_bytes());
                 for (&class, (timer, orders)) in &seat.improvements.map {
-                    out.extend((class as u16).to_le_bytes());
+                    out.extend(class.raw().to_le_bytes());
                     out.extend(timer.to_le_bytes());
                     let count = u32::try_from(orders.len()).map_err(|_| "oversized improvement queue")?;
                     out.extend(count.to_le_bytes());
-                    out.extend(orders.iter().map(|&index| index as u8));
+                    out.extend(orders.iter().map(|&kind| kind as u8));
                 }
             }
             if identity {
@@ -598,13 +599,13 @@ fn read_improvements(input: &mut Reader<'_>) -> Result<EeUnitsQueued, &'static s
     }
     let mut queued = EeUnitsQueued::default();
     for _ in 0..count {
-        let class = u32::from(u16::from_le_bytes(input.read()?));
+        let class = ClassId::new(u16::from_le_bytes(input.read()?));
         if queued.map.last_key_value().is_some_and(|(&last, _)| class <= last) {
             return Err("unordered improvement classes");
         }
         let timer = f32::from_le_bytes(input.read()?);
-        let orders = input.bytes()?.iter().copied().map(u32::from).collect();
-        queued.map.insert(class, (timer, orders));
+        let orders: Option<_> = input.bytes()?.iter().map(|&kind| EEImprovementKind::from_id(kind.into())).collect();
+        queued.map.insert(class, (timer, orders.ok_or("invalid improvement queue")?));
     }
     Ok(queued)
 }

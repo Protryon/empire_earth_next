@@ -1,5 +1,6 @@
 //! Unlike weather-only routing, one path sector can own multiple sub-sectors.
 //! Exercise both the sparse geometry and the direct lookup grids on restore.
+use ee_sim::astar::kinds::AreaType;
 use ee_sim::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
@@ -473,7 +474,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     let loaded = grid.restore_loaded_in(&mut source, &regions(COLUMNS, false)).unwrap();
     grid.finish_region_restore(loaded);
     let stale = UnitArchive::capture(&source).unwrap();
-    let (_, h) = source.areas_mut().alloc_herd(9);
+    let (_, h) = source.areas_mut().alloc_herd(AreaType::Herd);
     cm_host::area_create_in(&mut source, h, &column(0));
     let mut area = cm_io::area_bytes(&source, h);
     area[..4].copy_from_slice(&41_u32.to_le_bytes());

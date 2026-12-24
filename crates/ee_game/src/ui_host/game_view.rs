@@ -7,7 +7,7 @@
 use ee_audio::sound::conductorobj::ConductorId;
 use ee_audio::sound::managerobj::{InstanceId, SoundManagerId};
 use ee_base::ustring::until_nul;
-use ee_sim::ids::LobbySeat;
+use ee_sim::ids::{LobbySeat, PlayerId};
 use ee_sim::World;
 
 use crate::hud::hud_views::{airport_selected, of_current_player, world_state};
@@ -383,8 +383,8 @@ pub(crate) fn intro_text<C: Cpp + ?Sized>(c: &mut C, page: IntroPage) -> Vec<u8>
     text(name, 0, |out| read(c, out))
 }
 /// A player's name, empty for a missing player.
-pub(crate) fn player_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: &World) -> Vec<u8> {
-    text("player_name", player, |out| {
+pub(crate) fn player_name<C: Cpp + ?Sized>(c: &mut C, player: PlayerId, world: &World) -> Vec<u8> {
+    text("player_name", player.raw().into(), |out| {
         if let Some(player) = c.gt_player(player, world) {
             c.gt_player_name_of(player, out, world);
         }
@@ -398,8 +398,8 @@ pub(crate) fn current_player_name<C: Cpp + ?Sized>(c: &mut C, world: &World) -> 
     })
 }
 /// A player's civilization, empty for a missing player.
-pub(crate) fn civilization_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: &World) -> Vec<u8> {
-    text("civilization_name", player, |out| {
+pub(crate) fn civilization_name<C: Cpp + ?Sized>(c: &mut C, player: PlayerId, world: &World) -> Vec<u8> {
+    text("civilization_name", player.raw().into(), |out| {
         if let Some(player) = c.gt_player(player, world) {
             c.gt_player_civilization(player, out, world);
         }

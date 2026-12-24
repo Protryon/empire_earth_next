@@ -262,7 +262,7 @@ mod tests {
     fn the_machine_that_took_the_game_over_plants_for_every_player() {
         let mut world = table();
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
-        assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
+        assert!(Migration { seat: PlayerId::new(2).unwrap(), slot: SLOT_SERVER }.begin(&mut world).is_none());
         for granary in [OWN, FRIENDS, ENEMYS] {
             assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
             assert!(!plants(&world, SLOT, granary), "{granary:#x}: nobody has that slot now");

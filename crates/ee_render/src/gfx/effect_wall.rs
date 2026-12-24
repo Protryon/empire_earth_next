@@ -248,7 +248,7 @@ pub fn wall_file<H: EnergyWallHost, F: FileIo>(
 
 /// A ground strip from each post to each end found of its segments, and one across a gate.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let w = &*r.own;
+    let w = r.own;
     let state = w.free_camera.as_deref().unwrap_or(&w.state);
     let size = (g.param4, g.param5);
     let offset = (w.offset_u, w.offset_v);

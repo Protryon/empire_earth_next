@@ -4,13 +4,12 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::{AreaType, TileKind};
 use crate::astar::objects::{self, AreaKey};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::AreaRef;
 use crate::world::{MapView, TileView};
-
-const AREA_FOREST: i32 = 3;
 
 fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
     MapView::from_world(world)?.tile(i64::from(x), i64::from(y))
@@ -29,7 +28,7 @@ pub(crate) fn remove_tile_in(world: &mut crate::World, h: impl AreaKey, p: EeHul
     let Some(area_type) = objects::remove_tile_in(world, area, p) else {
         return false;
     };
-    if area_type == AREA_FOREST {
+    if area_type == Some(AreaType::Forest) {
         let wood = crate::astar::world_view::tile_resource_kind_in(world, tile(world, p.x, p.y));
         if let Some(forest) = world.areas_mut().forest_mut(area.and_then(AreaRef::pathing)) {
             forest.rec.remove_resource(wood);
@@ -39,12 +38,14 @@ pub(crate) fn remove_tile_in(world: &mut crate::World, h: impl AreaKey, p: EeHul
 }
 
 /// `EEAIGetTileKind(tile)` in `world` against `r`.
-pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCmRecord, p: TilePoint) -> i32 {
-    let Some(tl) = tile(world, p.x, p.y) else {
-        return 0;
-    };
+pub(crate) fn tile_kind_in(
+    world: &crate::World,
+    r: &crate::astar::cm::EeAStarCmRecord,
+    p: TilePoint,
+) -> Option<TileKind> {
+    let tl = tile(world, p.x, p.y)?;
     let c = r.continent_at_in(world, p);
-    let category = world.areas().continent(c).map_or(0, |o| o.rec.category);
+    let category = world.areas().continent(c).and_then(|o| o.rec.category);
     crate::astar::tile_kind::tile_kind(
         category,
         tl.terrain_type(),

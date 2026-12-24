@@ -232,7 +232,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
     pub(super) fn player_result(
         self,
-        slot: usize,
+        id: crate::ids::PlayerId,
         state: i32,
         posted: Option<crate::units::player_rest::ResultChange>,
     ) -> std::ops::ControlFlow<Option<PlayerHandle>, crate::units::player_rest::GameResult> {
@@ -241,7 +241,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         let change = match posted {
             Some(change) => change,
             None => {
-                let Some(player) = header.of(self.world).player_key(slot) else { return Break(None) };
+                let Some(player) = header.of(self.world).player_key(id.index()) else { return Break(None) };
                 crate::units::player_rest::ResultChange::Request { player, state }
             }
         };
@@ -251,18 +251,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         // Announcement delivery may change the roster and clock. Re-read both
         // when committing the departure, before ending the cinematic.
         let view = header.of(self.world);
-        let Some(handle) = view.player_key(slot) else { return Break(None) };
+        let Some(handle) = view.player_key(id.index()) else { return Break(None) };
         let departure = crate::units::player_diplomacy::Departure::Finished {
             won: state == 1,
-            local: view.current_player_index() == slot as i64,
+            local: view.current_player_id() == Some(id),
             scenario: view.game_options().get().is_scenario_game,
             time: view.game_time() as u32,
         };
-        if !departure.record(self.world, handle, slot as u32) {
+        if !departure.record(self.world, handle, id) {
             return Break(None);
         }
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
-        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(slot as u32)).queue(self.world);
+        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(id)).queue(self.world);
         Break(Some(handle))
     }
 

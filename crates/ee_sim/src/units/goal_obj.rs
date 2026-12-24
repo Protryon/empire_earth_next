@@ -2196,7 +2196,7 @@ mod tests {
                 let goal = GoalSeed::Explore.insert_in(w, true).unwrap();
                 let mut cont = Box::<crate::astar::objects::EeAStarContinentObj>::default();
                 cont.rec.id = 1;
-                cont.rec.category = 1;
+                cont.rec.category = Some(crate::astar::kinds::ContinentCategory::Land);
                 cont.base.tiles.set.create(&[target]);
                 w.areas_mut().insert_continent_for_test(CONTINENT, cont);
                 {
