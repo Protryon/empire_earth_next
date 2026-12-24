@@ -62,6 +62,54 @@ in normal games. A fresh panel uses 1729–1744 in both seats with
 0, 1, 5 and 10 extra Copper draws. Keep the targeting check and
 the consequences for the larger force visible separately.
 
+## Fresh maps and both sides
+
+Keep the candidate in the lab. Fixing the impossible orders was a
+real improvement to target selection. Changing the movement of a
+whole party to protect one idle member was a separate choice. This
+trial included both, so it cannot isolate the cause of the losses.
+
+We ran 128 pairs on the 16 fresh maps above, both seats, four Copper
+draws, Low resources from Prehistoric. The 150-minute cut uses the
+last common sample. Continue a lone timeout on the same seed and
+check the prefix. Five continuations left each policy at seven wins,
+seven losses and 114 pairs still capped. Only 58 pairs changed orders.
+Keep the other 70 in the estimate. Average seats and draws on each
+map before taking the median or removing one map.
+
+| Per game, change less control | Mean | Median map | Mean dropping any map |
+| --- | ---: | ---: | ---: |
+| Delivery lead after losses | −1,094 | −93 | −1,517 to −422 |
+| Military exchange | −423 | −108 | −568 to −248 |
+| Own citizens killed | −2.28 | +0.13 | −3.74 to −0.48 |
+| Enemy citizens killed | −0.80 | −0.06 | −1.67 to −0.11 |
+| Own military losses | +3.25 | +3.88 | +1.95 to +5.39 |
+| Enemy military losses | −2.13 | −0.62 | −3.49 to −1.27 |
+| Completed buildings lost to the enemy, excluding barriers | −1.77 | −1.88 | −2.57 to −1.23 |
+| Army at the cut | −1.20 | −0.12 | −1.98 to +0.07 |
+
+The delivery result changed sign across draws on 12 of 32 map and seat
+combinations. The ordinary
+draw alone gave −3,606, over three times the full mean loss. A single
+bad game cannot explain the negative military exchange. The bootstrap
+interval for the delivery lead still includes zero. In a follow-up,
+change the target of the affected soldier alone and keep the escort's
+orders intact.
+
+The [control purchase audit](results/classic_weapon_confirm_orders.csv)
+counts accepted single-factory training orders for Catapult (4028),
+Trebuchet (6029) and Basilisk (7000), on the selected seat. Just 13 of
+128 controls ordered any of these weapons. Eight first ordered one
+after 140 minutes. In all, they ordered eight Catapults, one Trebuchet
+and 30 Basilisks. An order need not finish training or reach the fight.
+Use a separate [factory test](CLASSIC_SIEGE_PRODUCTION.md) and
+[assault drills](CLASSIC_ESCORT.md) to measure those steps.
+
+[Games and continuations](results/classic_weapon_confirm_games.csv) ·
+[Map results](results/classic_weapon_confirm_maps.csv) ·
+[Outlier checks](results/classic_weapon_confirm_extremes.csv) ·
+[Mirrored controls](results/classic_weapon_confirm_control.csv)
+
 ## Should siege go straight for a settlement?
 
 [Leaving siege at home](results/classic_weapon_reserve.csv) changed

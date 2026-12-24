@@ -1,5 +1,6 @@
 //! Technology database loading, presentation and media requests from the simulation.
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::pricing::PreparedCost;
 
@@ -88,7 +89,7 @@ pub(crate) fn write_tech_cost(
         let carbon = ee_sim::world::WorldView::from_world(sim_world).is_some_and(|v| v.using_carbon());
         (carbon, PreparedCost::in_world(sim_world, node, unit_class))
     };
-    let mut cost = |r: i32, s: f32| price.resource(sim_world, r, s);
+    let mut cost = |r: ResourceType, s: f32| price.resource(sim_world, r, s);
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
     text.push(0);

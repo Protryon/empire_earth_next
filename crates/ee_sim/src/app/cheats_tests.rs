@@ -1,6 +1,7 @@
 //! cheats.rs over a mock host: the table, the parse, the list and the dispatch.
 
 use crate::app::cheats::{CheatAction, CheatHost, CheatPlan, EeAppCheats};
+use crate::game_ids::ResourceType;
 
 #[derive(Default)]
 struct Mock {
@@ -100,7 +101,7 @@ fn the_list_has_six_lines_of_five_slots() {
 fn the_dispatch_checks_the_player_and_runs_each_cheat() {
     use CheatAction::*;
     let plan = |code, player, parameter| CheatPlan::decode(code, player, parameter, true, 3).map(CheatPlan::into_parts);
-    assert_eq!(plan(5, 1, 0), Some((1, vec![AddResource(5, 1000)], false)));
+    assert_eq!(plan(5, 1, 0), Some((1, vec![AddResource(ResourceType::GOLD, 1000)], false)));
     assert_eq!(plan(5, 3, 0), None);
     assert_eq!(plan(0xc, 2, 4), Some((2, vec![AdvanceEpoch(3)], false)));
     assert_eq!(plan(1, 0, 12), Some((2, vec![Kill { all: false }], false)));
@@ -109,11 +110,11 @@ fn the_dispatch_checks_the_player_and_runs_each_cheat() {
     assert_eq!(
         plan(0x15, 1, 0).unwrap().1,
         vec![
-            AddResource(4, 100000),
-            AddResource(5, 100000),
-            AddResource(3, 100000),
-            AddResource(2, 100000),
-            AddResource(6, 100000),
+            AddResource(ResourceType::STONE, 100000),
+            AddResource(ResourceType::GOLD, 100000),
+            AddResource(ResourceType::WOOD, 100000),
+            AddResource(ResourceType::FOOD, 100000),
+            AddResource(ResourceType::IRON, 100000),
             Explore,
             MakeVisible,
             ToggleInstantBuild,

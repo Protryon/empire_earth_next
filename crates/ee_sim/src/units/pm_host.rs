@@ -6,6 +6,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
+use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_queries::UnitQueries;
@@ -138,19 +139,18 @@ impl SurfaceImpact {
 pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<bool> {
     let c = w.class(u.unit.unit_class?)?;
     let stats = w.upgrade(u.unit.stats);
-    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
+    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), TerrainType::DEEP_WATER) {
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
     if model.graphics.fields(model.handle)?.frame_counts[2] <= 1 {
         return None;
     }
-    const TERRAIN_DEEP_WATER: i64 = 1;
     let deep = u
         .rts
         .tile
         .and_then(|pos| w.map()?.tile_at_pos(pos))
-        .is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER);
+        .is_some_and(|t| t.terrain_type() == TerrainType::DEEP_WATER);
     if !deep {
         return Some(false);
     }

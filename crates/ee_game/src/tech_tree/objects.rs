@@ -4,6 +4,7 @@
 //! GetIsObsolete, GetCost, GetBuildTime, LoadMedia and UnloadMedia, its destructor) dispatch here on whether the node
 //! has an epoch's lists.
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, TechTreeId, UnitClassHandle};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -89,7 +90,13 @@ pub(crate) fn is_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool 
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-pub fn tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32, sim_world: &ee_sim::World) -> i32 {
+pub fn tech_obj_cost(
+    node: TechNodeId,
+    resource: ResourceType,
+    unit_class: i32,
+    scale: f32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(sim_world, resource, scale)
 }
 

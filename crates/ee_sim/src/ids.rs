@@ -126,9 +126,27 @@ impl LobbySeat {
         self.0
     }
 
+    /// The seat of a player of the game: player 1 has the first. Gaia has none.
+    pub const fn of_player(player: PlayerId) -> Option<Self> {
+        match player.raw() {
+            0 => None,
+            number => Some(Self(number - 1)),
+        }
+    }
+
+    /// The player who sits here in a game whose players are the seats' in their order.
+    pub const fn player(self) -> PlayerId {
+        PlayerId(self.0 + 1)
+    }
+
     /// Every seat, the host's first.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..Self::COUNT as u8).map(Self)
+    }
+
+    /// A list with a value for each seat.
+    pub fn by_seat<T>(mut of: impl FnMut(Self) -> T) -> [T; Self::COUNT] {
+        core::array::from_fn(|index| of(Self(index as u8)))
     }
 }
 
@@ -166,6 +184,16 @@ impl SavedUnitId {
     /// Builds a `SavedUnitId` from its owning player slot and 24-bit per-player sequence number.
     pub const fn from_parts(player: PlayerId, sequence: u32) -> Self {
         Self(((player.raw() as u32) << 24) | (sequence & 0x00FF_FFFF))
+    }
+
+    /// Reads a record's number, where all ones (-1) names no unit. A unit with any other number need not exist: it may
+    /// have died before the record is read.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == -1 {
+            None
+        } else {
+            Some(Self(number as u32))
+        }
     }
 
     /// Returns the raw `u32` value.

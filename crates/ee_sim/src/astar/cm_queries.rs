@@ -13,6 +13,7 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
+use crate::game_ids::ResourceType;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
 /// A unit's id (-1 for none) and tile (`tile_x`, `tile_y`) read from `w`.
@@ -191,7 +192,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     let remaining = tile.is_some_and(|tl| {
         crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
             && tl.units_in(world).flatten().any(|u| {
-                u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.resource_type) == RESOURCE_WOOD)
+                u.class_in(world).is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD)
                     && u.resource_amount() > 0
             })
     });
@@ -203,8 +204,6 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     cm_query::remove_forest_tile(world, r, x, y, !remaining);
     q.state_in(world, r);
 }
-
-const RESOURCE_WOOD: i64 = 3;
 
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped using the owning `areas` table.
 pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecord, sector: Option<AreaHandle>) {

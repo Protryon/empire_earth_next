@@ -8,7 +8,7 @@ use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn};
-use crate::game_ids::{EEDamageForm, EEResourceType};
+use crate::game_ids::{EEDamageForm, ResourceType};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::um::lrintf;
@@ -550,7 +550,7 @@ impl Hunt {
         before: i32,
         hp: i32,
         category: Option<EEUnitCategory>,
-        resource: u32,
+        resource: ResourceType,
         amount: i32,
     ) -> Option<i32> {
         if self.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
@@ -558,7 +558,7 @@ impl Hunt {
             || before == 0
             || hp != 0
             || category != Some(EEUnitCategory::kUnitCategoryLand)
-            || resource != EEResourceType::kResourceFood as u32
+            || resource != ResourceType::FOOD
         {
             return None;
         }
@@ -604,8 +604,8 @@ impl Hit {
         }
         let Some(hunt) = hunt else { return };
         let Some(victim) = unit_of_in(world, hunt.victim) else { return };
-        let resource = super::query_views::class_value(world, hunt.victim, false, |u, _| u.resource_type() as u32)
-            .unwrap_or_default();
+        let resource =
+            super::query_views::class_value(world, hunt.victim, false, |u, _| u.resource_type()).unwrap_or_default();
         if let Some(food) =
             hunt.remaining(self.before, victim.hit_points, victim.category, resource, victim.resource_amount)
         {

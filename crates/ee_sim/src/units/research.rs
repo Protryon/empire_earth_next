@@ -2,7 +2,7 @@
 //! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, SavedUnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
@@ -71,7 +71,7 @@ pub(super) struct Research {
     player: Option<PlayerHandle>,
     technology: i32,
     five: bool,
-    start: Option<(Selection, u32)>,
+    start: Option<(Selection, SavedUnitId)>,
     building: i64,
     ids: std::vec::IntoIter<u32>,
     single: bool,
@@ -99,7 +99,7 @@ impl Research {
     pub(super) fn new(
         player: Option<PlayerHandle>,
         selection: Selection,
-        building: u32,
+        building: SavedUnitId,
         technology: i32,
         five: bool,
     ) -> Self {
@@ -121,7 +121,7 @@ impl Research {
     /// every examined candidate, including rejections, in selection order.
     pub(super) fn next(&mut self, view: &mut impl ResearchRead, mut examined: impl FnMut(u32, u32)) -> Option<Queue> {
         if let Some((selection, id)) = self.start.take() {
-            self.building = view.building(id)?;
+            self.building = view.building(id.raw())?;
             let node = view.research_node(self.player, self.technology)?;
             self.single = matches!(node.kind, 0 | 2 | 7 | 8) || (node.hero && !node.scenario);
             self.power = !node.hero && node.kind == 3 && node.bundeswehr;
@@ -186,7 +186,7 @@ fn research_technology(
     five: bool,
     sim_world: &mut crate::World,
 ) {
-    let mut order = Research::new(player, Selection::Group(selection), building, technology, five);
+    let mut order = Research::new(player, Selection::Group(selection), SavedUnitId::new(building), technology, five);
     while let Some(queue) = order.next(host, |_, _| {}) {
         queue.issue(host, technology, sim_world);
     }
@@ -249,7 +249,7 @@ mod tests {
     fn dry_research_records_rejected_candidates_and_the_first_shortest_queue() {
         let mut records = host(2);
         let mut dry = crate::units::dry::DryHost::new(MockHost::default(), &[B, C, A], &());
-        dry.research(&mut records, r(P), A, 77, true, &mut crate::World::new());
+        dry.research(&mut records, r(P), SavedUnitId::new(A), 77, true, &mut crate::World::new());
         assert_eq!(dry.finish(), (vec![35, B, B, 35, C, C, 35, A, A, 94, B, 77, 0], 0));
         assert!(queued(&records).is_empty());
     }
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn membership_is_frozen_but_the_next_building_is_rechecked_after_a_queue_edit() {
         let mut records = host(1);
-        let mut order = Research::new(r(P), Selection::Group(r(S)), A, 77, false);
+        let mut order = Research::new(r(P), Selection::Group(r(S)), SavedUnitId::new(A), 77, false);
         assert_eq!(order.next(&mut records, |_, _| {}).unwrap().unit, A);
         records.groups.get_mut(&S).unwrap().clear();
         records.units.get_mut(&B).unwrap().hit_points = 0;

@@ -1,6 +1,7 @@
 //! The hidden walk over a mock map: the original's tiles, order, phases and writes.
 
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
 use std::collections::BTreeMap;
@@ -151,7 +152,7 @@ fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
         HiddenFacts {
             complex: Some(part(41)),
             can_be_hidden: true,
-            resource_type: 2,
+            resource_type: ResourceType::FOOD,
             resource_amount: 3,
             ..Default::default()
         },

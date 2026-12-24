@@ -9,6 +9,8 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
@@ -635,8 +637,8 @@ impl<'t> UnitView<'t> {
     pub fn resource_amount(&self) -> i64 {
         self.unit_fields().resource_amount as i64
     }
-    pub fn resource_type(&self) -> u64 {
-        self.unit_fields().resource_type as u64
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
@@ -1676,8 +1678,8 @@ impl<'t> TileView<'t> {
         self.tile.key()
     }
     /// `terrain_type`
-    pub fn terrain_type(&self) -> i64 {
-        i64::from(self.tile.terrain_type())
+    pub fn terrain_type(&self) -> TerrainType {
+        self.tile.terrain_type()
     }
     /// `height`
     pub fn height(&self) -> f32 {

@@ -136,12 +136,12 @@ impl CheatAction {
                 Some(Pending::Output(CheatOutput::EndGame { victory: win == (local == Some(pl)) }))
             }
             Self::AddResource(resource, amount) => {
-                world.player_by_handle(pl)?.saved.resource_caps.get(resource as usize)?;
+                world.player_by_handle(pl)?.saved.resource_caps.get(resource.index())?;
                 crate::units::player_kind::add_resource_in(world, pl, resource, amount);
                 None
             }
             Self::ClearResource(resource) => {
-                *world.player_by_handle_mut(pl)?.saved.resource_caps.get_mut(resource as usize)? = 0;
+                *world.player_by_handle_mut(pl)?.saved.resource_caps.get_mut(resource.index())? = 0;
                 None
             }
         }

@@ -456,6 +456,9 @@ fn simulator_status_confirm_and_error_and_probes() {
     ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmAccept, Message::ConfirmCancel]);
+    let mut ui = sim(&okc);
+    ui.tap_key(iced_core::keyboard::key::Named::Escape);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmCancel], "Escape is no");
 
     // Confirm (Yes/No)
     let yn = screen(LobbyDialog::Confirm(ConfirmDialog::yes_no("Overwrite Save", "Replace existing saved game?")));

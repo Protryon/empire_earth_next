@@ -21,6 +21,14 @@ use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
+use crate::msgid::{
+    MSG_ADD_PLAYER_RESPONSE, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_DISCONNECTION_NOTIFICATION,
+    MSG_CLIENT_RECONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, MSG_COMMUNICATIONS_TICK,
+    MSG_COMMUNICATIONS_TICK_RESPONSE, MSG_PAUSE_GAME, MSG_PAUSE_GAME_RESPONSE, MSG_PLAYER_CONNECTION_CHECK,
+    MSG_PLAYER_CONNECTION_CHECK_RESPONSE, MSG_REMOVE_PLAYER, MSG_SERVER_IS_ALIVE, MSG_START_GAME_RESPONSE,
+    MSG_STOP_GAME, MSG_STOP_GAME_RESPONSE, MSG_UNPAUSE_GAME, MSG_UNPAUSE_GAME_RESPONSE,
+    MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
+};
 use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr};
 use crate::net::qhost::*;
@@ -32,7 +40,22 @@ use parking_lot::ReentrantMutex;
 pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, Ticking>;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_server::{EeNetSvEvent as SvEvent, EeNetSvMsgFlag as MsgFlag};
+
+/// What a message's type says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgFlag {
+    CanSendWhilePaused,
+    IsAvailableToSend,
+}
+
+/// What the game tells the server's threads ([`Server::set_event`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvEvent {
+    StartGame,
+    StopGame,
+    ResumeMigratedGame,
+    ForceNextCt,
+}
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 4;
@@ -80,28 +103,6 @@ const CHECKSUM_INTERVAL: u32 = 1;
 const FIRST_CHECKSUM: u32 = 40;
 /// The send interval of a server that sends no ticks
 const NO_TICKS: u32 = u32::MAX;
-
-// message types (msgid.rs)
-pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
-pub const MSG_CLIENT_CONNECTION_REQUEST: u8 = 0x22;
-pub const MSG_CLIENT_DISCONNECTION_NOTIFICATION: u8 = 0x24;
-pub const MSG_COMMUNICATIONS_TICK_RESPONSE: u8 = 0x27;
-pub const MSG_PLAYER_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
-pub const MSG_START_GAME_RESPONSE: u8 = 0x2e;
-pub const MSG_STOP_GAME_RESPONSE: u8 = 0x30;
-pub const MSG_WORLD_DATABASE_CHECKSUM_RESPONSE: u8 = 0x32;
-pub const MSG_PAUSE_GAME: u8 = 0x33;
-pub const MSG_PAUSE_GAME_RESPONSE: u8 = 0x34;
-pub const MSG_UNPAUSE_GAME: u8 = 0x35;
-pub const MSG_UNPAUSE_GAME_RESPONSE: u8 = 0x36;
-pub const MSG_CLIENT_RECONNECTION_REQUEST: u8 = 0x37;
-// the messages the server makes
-pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
-pub const MSG_PLAYER_CONNECTION_CHECK: u8 = 0x29;
-pub const MSG_REMOVE_PLAYER: u8 = 0x2b;
-pub const MSG_STOP_GAME: u8 = 0x2f;
-pub const MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE: u8 = 0x38;
-pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
 
 // the members the server reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick response's last tick processed, its average physics tick time and its players' inputs (their count)
@@ -437,7 +438,7 @@ impl<E> Events<E> {
     }
 }
 
-/// The constructor's arguments
+/// What a new server begins with.
 #[derive(Clone, Copy, Debug)]
 pub struct ServerArgs {
     pub max_players: u8,

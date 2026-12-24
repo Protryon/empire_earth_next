@@ -12,6 +12,7 @@ use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
@@ -197,8 +198,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 // The game's reads
 
 const NO_TILE: i32 = -10000;
-const RESOURCE_FOOD: i32 = 2;
-const RESOURCE_WOOD: i32 = 3;
 const FAMILY_ANIMAL: u64 = 0x11;
 const FAMILY_FISH: u64 = 0x12;
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
@@ -247,9 +246,12 @@ fn is_land_building(c: &ClassView<'_>) -> bool {
 /// `EEUnitClass::IsDropSite`
 fn is_drop_site(c: &ClassView<'_>) -> bool {
     let t = c.unit_type();
-    let r: i32 = c.unit_class().fields.resource_type;
     t == TYPE_MECH_ZEUS
-        || (is_land_building(c) && t != TYPE_FARM && t != TYPE_DOCK && t != TYPE_NAVY_YARD && r > 0 && r < 7)
+        || (is_land_building(c)
+            && t != TYPE_FARM
+            && t != TYPE_DOCK
+            && t != TYPE_NAVY_YARD
+            && (ResourceType::ANY..=ResourceType::IRON).contains(&class_resource(c)))
 }
 
 fn is_tower(c: &ClassView<'_>) -> bool {
@@ -264,7 +266,7 @@ fn tile_size(c: &ClassView<'_>) -> i32 {
     c.tile_size() as i32
 }
 
-fn class_resource(c: &ClassView<'_>) -> i32 {
+fn class_resource(c: &ClassView<'_>) -> ResourceType {
     c.unit_class().fields.resource_type
 }
 
@@ -684,7 +686,7 @@ fn update_home(world: &crate::World, me: CpHandle, town: Option<(i32, i32)>, s: 
     for center in me.centers(world) {
         for h in center.units {
             let Some(u) = UnitView::from_world_handle(world, h) else { continue };
-            let r = u.resource_type() as i32 - RESOURCE_FOOD;
+            let r = u.resource_type().stock_index();
             if !(0..5).contains(&r)
                 || !WANTED[r as usize]
                 || u.resource_amount() <= 0
@@ -743,7 +745,7 @@ fn tree_at<'w>(
 ) -> Option<UnitView<'w>> {
     let tile = map.tile(x as i64, y as i64)?;
     tile.units_in(world).flatten().find(|u| {
-        u.class_in(world).is_some_and(|c| class_resource(&c) == RESOURCE_WOOD)
+        u.class_in(world).is_some_and(|c| class_resource(&c) == ResourceType::WOOD)
             && (!with_wood || u.resource_amount() > 0)
     })
 }
@@ -991,7 +993,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
                 assignments.add(target.key());
             }
             let r = match &resource {
-                Some(r) => r.resource_type() as i32 - RESOURCE_FOOD,
+                Some(r) => r.resource_type().stock_index(),
                 None if hunting => 0,
                 None => -1,
             };
@@ -1185,7 +1187,7 @@ impl ViewInputs {
             };
             let mut counts = [0 as i32; 5];
             for u in &units {
-                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                let r = u.resource_type().stock_index();
                 if resource_left(world, u) && (0..5).contains(&r) {
                     counts[r as usize] += 1;
                     if s.is_home(u.id() as i32) {
@@ -1202,7 +1204,7 @@ impl ViewInputs {
             site.claimed = i32::from(center.active);
             if site.resource >= 0 {
                 for u in &units {
-                    if !resource_left(world, u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
+                    if !resource_left(world, u) || u.resource_type().stock_index() != site.resource {
                         continue;
                     }
                     if site.units == 0 {
@@ -1230,7 +1232,7 @@ impl ViewInputs {
                 }
             }
             for u in &units {
-                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                let r = u.resource_type().stock_index();
                 if !resource_left(world, u) || !(0..5).contains(&r) {
                     continue;
                 }
@@ -1353,7 +1355,7 @@ impl ViewInputs {
             let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
                 // the unit's own fields first, then its class and tile
                 let (x, y) = xy(a);
-                a.resource_type() as i32 == RESOURCE_FOOD
+                a.resource_type() == ResourceType::FOOD
                     && a.resource_amount() > 0
                     && hp(a) > 0
                     && a.player_in(world).is_some_and(|p| p.key() == gaia.key())
@@ -1458,7 +1460,7 @@ impl<'t> Strategy<'t> {
             crate::cp::player_game::record_pending_epoch(world, session, me, facts.pending);
             v.advancing = i32::from(i64::from(facts.pending) != TECH_NONE);
             let caps: [i32; 7] = world.player_by_handle(me.0).expect("registered player").saved.resource_caps;
-            v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
+            v.stock.copy_from_slice(&ResourceType::STOCKED.map(|r| caps[r.index()]));
             (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);
             self.limit = Some(G::for_seat(self.token, me, world).expect("registered player").mining_limit());
         }
@@ -1650,8 +1652,8 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
     match kind {
         GOAL_GATHER => {
             let Some(r) = super::next_scan::citizen_target(world, c) else { return 13 };
-            match r.resource_type() as i32 {
-                2 => {
+            match r.resource_type() {
+                ResourceType::FOOD => {
                     let k = r.class_in(world);
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
                     let f = k.as_ref().map_or(u64::MAX, |k| k.family());
@@ -1667,10 +1669,10 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                         5
                     }
                 }
-                3 => 6,
-                4 => 7,
-                5 => 8,
-                6 => 9,
+                ResourceType::WOOD => 6,
+                ResourceType::STONE => 7,
+                ResourceType::GOLD => 8,
+                ResourceType::IRON => 9,
                 _ => 13,
             }
         }

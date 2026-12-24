@@ -576,7 +576,6 @@ pub(crate) fn apply_engines(
         let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl) else {
             continue;
         };
-        // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
         let id = super::records::player_rts(pl, sim_world).player_id as u64;
         let Some(slot) = sim_world.game_options.player(id as usize) else { continue };
         let choice = u64::from(slot.fields.engine);

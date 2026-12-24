@@ -4,13 +4,14 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::effect::*;
 
 use crate::scenario::unit_change::*;
@@ -570,8 +571,8 @@ pub(super) fn graphic_kind(
     GraphicKind::from_id(kind)
 }
 
-pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
-    let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
+pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: TerrainType) -> ee_base::math::types::Ge3DPoint {
+    let water = terrain.is_water();
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
 }
 
@@ -718,7 +719,7 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
         carry: s.map_or(0, |v| v.carry_amount as i32),
         amount: u.resource_amount() as i32,
         gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource),
-        resource_type: c.map_or(0, |u| u.resource_type() as u32),
+        resource_type: c.map_or(ResourceType::NONE, |u| u.resource_type()),
         max_flight: s.map_or(0, |v| v.flight_time as i32),
         flight: c.map_or(0, |u| u.complex_fields().flight_time as i32),
         capacity: k.map_or(0, |k| k.garrison_capacity as i32),
@@ -742,7 +743,7 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
 pub(super) enum UnitEdit {
     Scale(f32),
     ResourceAmount(i32),
-    ResourceType(u32),
+    ResourceType(ResourceType),
     FlightTime(i32),
     Variable(usize, i32),
     Ammunition(u32),
@@ -1681,7 +1682,7 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     match op {
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
-        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b, 7)?] as i64),
+        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b.raw(), 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
             Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
         }
@@ -2221,7 +2222,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
         x: x as i32,
         y: y as i32,
         amount: u.resource_amount() as i32,
-        resource: u.resource_type() as i32,
+        resource: u.resource_type().raw(),
         tile: u.has_tile_node(),
         complex,
     }

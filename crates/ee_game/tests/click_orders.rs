@@ -4,7 +4,8 @@
 use ee_base::math::types::Ge2DPoint;
 use ee_game::sim_world::WorldCell;
 use ee_game::test_fixture::{right_click, seat_players, OrderAt};
-use ee_sim::ids::{ClassId, PlayerId, TilePos, UnitHandle, UnitId};
+use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TilePos, UnitHandle, UnitId};
 use ee_sim::netmsg::bodies::Order;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::obj_fields::{DoppelgangerObj, ImageLink};
@@ -34,9 +35,9 @@ struct Thing {
     category: EEUnitCategory,
     hit_points: i32,
     /// The resource's kind and what is left of it.
-    resource: (u32, i32),
+    resource: (ResourceType, i32),
     /// The kind of resource the class takes, 0 for none.
-    stores: i32,
+    stores: ResourceType,
     /// Only a plain resource is not a complex unit.
     complex: bool,
 }
@@ -45,20 +46,20 @@ const SOLDIER: Thing = Thing {
     player: ME,
     category: EEUnitCategory::kUnitCategoryLand,
     hit_points: 50,
-    resource: (0, 0),
-    stores: 0,
+    resource: (ResourceType::NONE, 0),
+    stores: ResourceType::NONE,
     complex: true,
 };
 const CITIZEN: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandCitizen, ..SOLDIER };
 const BARRACKS: Thing = Thing { category: EEUnitCategory::kUnitCategoryBuilding, ..SOLDIER };
-const TOWN_CENTER: Thing = Thing { stores: 1, ..BARRACKS };
+const TOWN_CENTER: Thing = Thing { stores: ResourceType::ANY, ..BARRACKS };
 const TRANSPORT: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandTransport, ..SOLDIER };
 const TREE: Thing = Thing {
     player: NATURE,
     category: EEUnitCategory::kUnitCategoryResource,
     hit_points: 0,
-    resource: (3, 500),
-    stores: 0,
+    resource: (ResourceType::WOOD, 500),
+    stores: ResourceType::NONE,
     complex: false,
 };
 
@@ -114,7 +115,7 @@ fn remember(w: &mut World, player: u8, unit: UnitHandle) {
 }
 
 /// The unit under the pointer, and its id.
-fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
+fn put(w: &mut World, thing: &Thing) -> (UnitHandle, SavedUnitId) {
     let number = 1 + w.units().iter().count() as u16;
     let class = ClassId::new(number);
     let mut record = UnitClass::new();
@@ -145,7 +146,7 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     if thing.complex {
         w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     }
-    (handle, 100 + u32::from(number))
+    (handle, SavedUnitId::new(100 + u32::from(number)))
 }
 
 /// Four of them in the local player's hand.
@@ -182,7 +183,7 @@ fn a_right_click_gives_the_order_for_what_it_points_at() {
                 (damaged, Order::Repair { target: damaged_id, queued }),
                 (building, Order::DropoffResource { target: building_id }),
                 (enemy, Order::AttackUnit { target: enemy_id, queued, convert: false }),
-                (transport, Order::LoadTransport { transport: transport_id, passenger: -1 }),
+                (transport, Order::LoadTransport { transport: transport_id, passenger: None }),
             ] {
                 assert_eq!(click(owner, w, Some(unit), modifiers), order);
             }
@@ -210,6 +211,6 @@ fn a_right_click_gives_the_order_for_what_it_points_at() {
         // a building in hand gets a rally point
         select(w, &BARRACKS, UnitKinds::BUILDING);
         let rally = click(owner, w, None, 0);
-        assert!(matches!(rally, Order::SetRallyGoal { x: 5.5, y: 5.25, target: -1, .. }), "{rally:?}");
+        assert!(matches!(rally, Order::SetRallyGoal { x: 5.5, y: 5.25, target: None, .. }), "{rally:?}");
     });
 }

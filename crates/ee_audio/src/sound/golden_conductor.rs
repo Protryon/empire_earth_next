@@ -6,9 +6,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::sound::conductor::{
-    embellishment, result_code, Conductor, ConductorFields, Embellishment, Host, ScoreId, Timing, OK,
-};
+use crate::sound::codes::{result_code, OK};
+use crate::sound::conductor::{embellishment, Conductor, ConductorFields, Embellishment, Host, ScoreId, Timing};
 
 /// The score of the segment `S<n>`.
 #[derive(Clone, Copy, PartialEq)]
