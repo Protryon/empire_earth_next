@@ -157,10 +157,10 @@ mod tests {
         head.physical_model.location.m[0][3] = 4.;
         head.physical_model.location.m[1][3] = 5.;
         head.physical_model.location.m[2][3] = 6.;
-        let (id, _) = world.units_mut().insert_unit(head, false);
+        let (id, _) = world.units_mut().insert(head, false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, caster) = world.units_mut().insert_unit(part, false);
+        let (_, caster) = world.units_mut().insert(part, false);
         let store = WorldStore::new(world);
         let class = ClassSnapshot {
             effects: [11, 12, 0, 0].map(GraphicEffectId::from_handle),
@@ -216,7 +216,7 @@ mod tests {
             }
         }
         let mut world = World::new();
-        let (key, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.unit.mComplexUnit = Some(key);
         crate::units::pm::set_position(&mut unit.physical_model.location, Ge3DPoint::default());

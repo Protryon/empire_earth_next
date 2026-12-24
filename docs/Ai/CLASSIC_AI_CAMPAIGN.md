@@ -2,6 +2,64 @@
 
 ## Retesting close decisions
 
+The [historical review](CLASSIC_HISTORICAL_REVIEW.md)
+identified three trials with a negative average lead
+and a positive median map. Retest the limit on pursuits
+with the improved guard post.
+
+The [food and casualty comparison](CLASSIC_FOOD_LOSSES.md)
+found 70 episodes where the workforce shrank over ten
+minutes despite enough stored food to replace the losses.
+In all 70, Classic ordered no new citizens and met its job
+target at the last report. Keep these checks alongside
+worker deaths, metal income, military trade and army left.
+The repeat of the Horseman preference was worse on all
+but one of the 14 draws replacing a Simple Bowman.
+
+On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
+rule left 6.6 more troops on average, four on the median
+map. The early reduction in citizen deaths did not repeat.
+The narrower tower filter cost more in soldiers lost to
+towers. Keep testing the wider filter.
+
+The [influence audit](CLASSIC_ROLL_INFLUENCE.md) compares typical
+gains with averages for 25 policies. It identifies five
+[retests](CLASSIC_ROLL_DEVELOPMENT.md#reopen-decisions-sensitive-to-a-single-match)
+where one game or one map can change the sign of a result
+or leave only a small gain.
+
+The [two training rules](CLASSIC_TOWN_RETESTS.md) saved 72
+and 90 citizens in 64 comparisons each. Both had worse
+military trades. Training at a second building changed
+three games, with a better balance and fewer citizens
+killed each time. Keep checking age timing and the army.
+
+The [farm assignment pause](CLASSIC_FARM_PAUSE.md) reduced
+37 citizen deaths to five in ten minutes on a High-resource
+opening. The later toll rose on that draw. Repeat the local
+check on other towns before drawing conclusions.
+
+The [older logs](CLASSIC_PLOT_RISK.md) linked 12 worker
+deaths to farms later destroyed unfinished in 128 Low
+games. The check missed 29 of 135 recent assignments in
+four detailed High replays. Check the actual behavior
+on the four Low maps with a match.
+
+The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
+four games in 128 independent-screen pairs. It saved
+2,150 gold over the first ten minutes in those cases.
+The first two Bronze gains did not repeat consistently.
+
+On the [Hand Axe pilot](CLASSIC_HAND_AXE.md), full wood
+trips on 1559 fell from 121 to 106 seconds. The six games
+on the other three maps matched their controls. Expand
+to 64 pairs to find out when the budget permits a purchase.
+
+[Four exact replays](CLASSIC_FIELD_DISPATCH.md) linked
+151 citizen deaths to jobs building farms. In 120 cases
+someone had already died after an earlier order to that
+plot. Test a local pause while leaving healthy farms open.
+
 On the [third playtest map](CLASSIC_MINING_HIGH.md),
 faster mining coincided with 77 more citizen deaths.
 Most of that difference came later, among workers who

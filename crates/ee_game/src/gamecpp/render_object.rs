@@ -1464,7 +1464,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let units = world.units_mut();
         let (carrier, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (part, p) = units.insert_unit(Box::new(Unit::new(true)), false);
+        let (part, p) = units.insert(Box::new(Unit::new(true)), false);
         let cx = units.get_mut(carrier).unwrap();
         cx.unit.mComplexUnit = Some(carrier);
         cx.complex.mNextPart = Some(part);
@@ -1480,7 +1480,7 @@ mod tests {
         assert_ne!(replacement, part);
         assert_eq!(resolve(&world, Part::After(carrier)), None);
         assert_eq!(resolve(&world, Part::After(part)), None);
-        let (simple, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         assert_eq!(resolve(&world, Part::Outer(handle)), Some(simple));
         assert_eq!(resolve(&world, Part::After(simple)), None);
     }

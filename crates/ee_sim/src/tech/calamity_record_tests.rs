@@ -433,7 +433,7 @@ fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
-        let (key, handle) = w.units_mut().insert_unit(unit, false);
+        let (key, handle) = w.units_mut().insert(unit, false);
         player.buckets[n].first = Some(handle);
         player.buckets[n].count = 1;
         key
@@ -516,7 +516,7 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
     }
     for hp in [0, 12] {
         let mut world = crate::World::new();
-        let (key, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let row = world.units_mut().get_mut(key).unwrap();
         row.unit.mHitPoints = hp;
         row.unit.mComplexUnit = Some(key);
@@ -607,7 +607,7 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         player.buckets[n].first = Some(handle);
         player.buckets[n].count = 1;
         id
@@ -981,7 +981,7 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
         Unit,
     };
     let mut world = crate::World::new();
-    let (_, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (_, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
     let at = Ge3DPoint::new(4., 7., 0.);
     let mut links = CalamityHead::empty().links;
@@ -1076,7 +1076,7 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         Calamity::kCalamityCloaking,
     ] {
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1169,7 +1169,7 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
         }
     }
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
@@ -1235,7 +1235,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
         }
     }
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mComplexUnit = Some(key);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1337,11 +1337,11 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mHitPoints = 3;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        world.units_mut().insert_unit(unit, false).0
+        world.units_mut().insert(unit, false).0
     });
     let mut unit = Box::new(Unit::new(false));
     unit.unit.mComplexUnit = Some(first);
-    let (part, target) = world.units_mut().insert_unit(unit, false);
+    let (part, target) = world.units_mut().insert(unit, false);
     let graphic = Some(
         world
             .shared
@@ -1390,7 +1390,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
 #[test]
 fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let target = world.units_mut().get_mut(id).unwrap();
     target.unit.mHitPoints = 10;
     target.unit.mComplexUnit = Some(id);
@@ -1547,7 +1547,7 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
 fn cloak_release_keeps_the_flag_through_sound_and_clears_it_before_stopped() {
     use crate::tech::calamity_cloak::Callback;
     let mut world = crate::World::new();
-    let (key, caster) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (key, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let cloak = activate_fixture(&mut world.active_casts, Calamity::kCalamityCloaking, 1);
     world.active_casts.edit_order(0, cloak, |head| head.links.mCasterUnit = Some(caster));
     let other = activate_fixture(&mut world.active_casts, Calamity::kCalamityTeleport, 2);
@@ -1588,7 +1588,7 @@ fn stopping_resamples_live_spells_once_and_skips_unobserved_special_orders() {
 #[test]
 fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
     let mut world = crate::World::new();
-    let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mHitPoints = 1;
     unit.unit.mComplexUnit = Some(key);
@@ -1670,7 +1670,7 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
         }
     }
     let mut world = crate::World::new();
-    let (_, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 1;
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot {
@@ -1737,7 +1737,7 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
 fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() {
     use crate::tech::calamity_orders::EffectEnd;
     let mut world = crate::World::new();
-    let (id, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.unit.mComplexUnit = Some(id);
     unit.complex.mPositiveMorale = 1;
@@ -1788,7 +1788,7 @@ fn captured_quiet_cast_registers_only_after_started() {
     }
     for kind in [Calamity::kCalamityMorale, Calamity::kCalamityDropObject] {
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let db = world.shared.environment.calamities.clone();
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             kind: Some(kind),
@@ -1821,7 +1821,7 @@ fn captured_quiet_cast_registers_only_after_started() {
 #[test]
 fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mComplexUnit = Some(key);
     unit.complex.mIsDisabled = true;
@@ -1894,12 +1894,12 @@ fn warp_stop_uses_post_observation_complex_and_commits_dead_target_immediately()
         ..Default::default()
     };
     let handle = activate_fixture(&mut world.active_casts, Calamity::kCalamityTimeWarp, 1);
-    let (part, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     let [(old, _), (new, live)] = [0, 1].map(|_| {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mHitPoints = 10;
         unit.complex.mIsTinted = true;
-        world.units_mut().insert_unit(unit, false)
+        world.units_mut().insert(unit, false)
     });
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
     world.active_casts.edit_order(0, handle, |head| head.links.mTargetUnit = Some(target));
@@ -1930,7 +1930,7 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0001;
-        let (key, handle) = w.units_mut().insert_unit(unit, false);
+        let (key, handle) = w.units_mut().insert(unit, false);
         let mut player = Box::new(Player::new());
         player.buckets[1].first = Some(handle);
         player.buckets[1].count = 1;

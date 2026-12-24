@@ -212,7 +212,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
         unit.rts.mObjectKind.mValue = if complex { super::kinds::EE_OBJECT_COMPLEX_UNIT } else { 0 };
         unit.complex.mAIState = 45;
         let (id, handle) = w.units_mut().insert(unit, false);
-        detach_in(&mut w, Some(player), UnitHandle::from_u64(handle));
+        detach_in(&mut w, Some(player), Some(handle));
         let c = &w.units().get(id).unwrap().complex;
         assert_eq!((c.mIsDetachedFromAI, c.mAIState), (detached, expected));
     }
@@ -395,7 +395,7 @@ fn recipients_follow_unit_transfers_but_keep_pinned_and_staged_players() {
     let handle = world.register_unplaced_player(ai);
     let mut member = Box::new(crate::world::Unit::new(false));
     member.rts.mPlayer = Some(slot);
-    let (id, unit) = world.units_mut().insert_unit(member, false);
+    let (id, unit) = world.units_mut().insert(member, false);
     let lookup = |world: &crate::World, source: Recipient| {
         source.read_in(world, |_, (player, cp)| (player, cp.map(crate::world::Player::handle)))
     };
@@ -421,7 +421,7 @@ fn stranded_notice_retains_the_same_generation_it_queues() {
     let mut member = Box::new(crate::world::Unit::new(false));
     member.rts.mUnitID = 0x62;
     let (id, unit) = world.units_mut().insert(member, false);
-    Stranded { player, unit: UnitHandle::from_u64(unit) }.apply_in(&mut world);
+    Stranded { player, unit: Some(unit) }.apply_in(&mut world);
     Stranded { player, unit: None }.apply_in(&mut world);
     assert_eq!(world.units().holders(id), Some(2));
     let cp = world.player_by_handle(player).unwrap().computer().unwrap();

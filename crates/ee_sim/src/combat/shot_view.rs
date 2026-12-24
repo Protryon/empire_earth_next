@@ -628,11 +628,11 @@ mod tests {
             w.set_player(PlayerId::new(1).unwrap(), player);
 
             let (shot_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let shot_handle = UnitHandle::from_u64(handle);
+            let shot_handle = Some(handle);
             let (target_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let target_handle = UnitHandle::from_u64(handle);
+            let target_handle = Some(handle);
             let (container_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let container_handle = UnitHandle::from_u64(handle);
+            let container_handle = Some(handle);
             let (cargo_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
 
             let goal_id = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);

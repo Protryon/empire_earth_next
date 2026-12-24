@@ -27,6 +27,19 @@ def payment(ms, *, kind=6, worker=7, store=9, load=15, extra=1):
 
 
 class Mining(unittest.TestCase):
+    def test_hand_axe_tracks_cutters_and_separates_other_technology(self):
+        accepted = request(10, 3061).replace(study.TRIAL, study.AXE).replace("workers=12", "workers=16")
+        lines = [sample(0).replace("1/0/0", "1/16/0"), accepted, order(11, tech=3061), order(12),
+                 payment(20, kind=3), payment(25, kind=5), sample(100)]
+        h = study.history(lines, 1, 100, wood=True)
+        self.assertEqual([t for _, t, _ in h.payments], [3061])
+        self.assertEqual(next(study.ledger(h))["material"], "wood")
+        self.assertEqual(study.rate(h, 3, 0, 100)["worker_ms"], 1600)
+        self.assertEqual(study.rate(h, 3, 0, 100)["carried"], 15)
+        self.assertEqual([t for _, t, _ in study.history(lines, 1, 100).payments], [4091])
+        with self.assertRaisesRegex(ValueError, "Hand Axe"):
+            study.history([accepted.replace("workers=16", "workers=15")], 1, 100, wood=True)
+
     def test_replay_allows_only_the_expected_renaming(self):
         old = [request(4), order(6)]
         new = [old[0].replace(study.TRIAL, study.REQUEST), old[1]]

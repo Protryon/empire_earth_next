@@ -1,5 +1,4 @@
 //! Placement and displacement on an installed map without a published game.
-use ee_sim::ids::UnitHandle;
 use ee_sim::{
     ids::ClassId,
     units::uu_reads::VolcanoSite,
@@ -35,7 +34,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(x, 3, Some(slot));
     }
-    map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(actor).unwrap());
+    map.tile_mut(3, 3).unwrap().add_unit_raw(actor);
     map.tile_mut(2, 3).unwrap().set_terrain_type(1);
     for x in 4..=5 {
         for y in 3..=4 {
@@ -45,18 +44,17 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     world.install_map(map);
     let site = VolcanoSite::new([3, 3], 1);
     let mut ring = Vec::new();
-    assert!(site.displacement(&mut world, ee_sim::ids::UnitHandle::from_u64(actor), &mut ring).is_none());
+    assert!(site.displacement(&mut world, Some(actor), &mut ring).is_none());
 
     world.set_standalone_rate(2, 1.);
     let mut parts = Vec::new();
     site.collect_units(&world, &mut parts);
-    assert_eq!(parts, [ee_sim::ids::UnitHandle::from_u64(actor).unwrap()]);
+    assert_eq!(parts, [actor]);
     let escape = site.displacement(&mut world, Some(parts[0]), &mut ring).unwrap();
-    assert_eq!(escape.unit, ee_sim::ids::UnitHandle::from_u64(actor));
+    assert_eq!(escape.unit, Some(actor));
     assert!(escape.reset_path);
     assert_eq!(escape.point, [4.5, 3.5, 4.]);
 
-    let actor = UnitHandle::from_u64(actor);
-    world.map_mut().unwrap().tile_mut(4, 3).unwrap().add_unit_raw(actor.unwrap());
-    assert!(site.displacement(&mut world, actor, &mut ring).is_none());
+    world.map_mut().unwrap().tile_mut(4, 3).unwrap().add_unit_raw(actor);
+    assert!(site.displacement(&mut world, Some(actor), &mut ring).is_none());
 }

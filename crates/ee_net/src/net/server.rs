@@ -159,7 +159,7 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn handle_reconnect_wait_timed_out(&self);
     fn player_send_to_slot(&self, player: u8) -> u8;
     fn filter_player_input(&self, m: Msg) -> bool;
-    /// Releases a client's message that is not taken, and notes it in the game log.
+    /// Releases a player's message that is not taken, and notes it in the game log.
     fn refuse_player_input(&self, m: Msg);
     fn prepare_local_input(&self, m: Msg);
     fn is_player_present(&self, player: u8) -> bool;
@@ -1213,7 +1213,8 @@ impl<H: ServerHost> Server<H> {
         if tick == 0 {
             return;
         }
-        let mut size = self.host.msg_export_size(tick);
+        let empty = self.host.msg_export_size(tick);
+        let mut size = empty;
         if !self.processing_s2aw.load(SeqCst) {
             let _i = self.inputs_lock.lock();
             let restored = self.with_inputs(|q| q.resume(pts));
@@ -1224,7 +1225,14 @@ impl<H: ServerHost> Server<H> {
             }
             while let Some(input) = self.with_inputs(|q| q.queued.front().copied()) {
                 let input_size = self.host.msg_export_size(input);
-                if input_size.wrapping_add(size).wrapping_add(0x1c) >= TICK_PACKET {
+                let fits = |size: u32| input_size.wrapping_add(size).wrapping_add(0x1c) < TICK_PACKET;
+                if !fits(empty) {
+                    // too large for any tick: it would keep back every order after it for good
+                    self.with_inputs(|q| q.queued.pop_front());
+                    self.host.refuse_player_input(input);
+                    continue;
+                }
+                if !fits(size) {
                     break;
                 }
                 self.with_inputs(|q| q.queued.pop_front());

@@ -133,7 +133,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     let unit = owner.update(|w| {
         let mut u = Box::new(Unit::new(true));
         u.complex.mTurretAngles = vec![3., 4.];
-        w.units_mut().insert_unit(u, false).1
+        w.units_mut().insert(u, false).1
     });
     let mut s = EeUnitsLiveState {
         contacts: None,
@@ -241,12 +241,12 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
 fn model_lookup_can_replace_the_unit_before_angle_restoration() {
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let (old, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (old, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let state = EeUnitsLiveState { turret_angles: vec![4.], ..Default::default() };
     let post = live_apply(&mut world, unit, Some(unit), state).unwrap();
     let mut old_record = world.units_mut().remove(old).unwrap();
     old_record.unit.complex.mTurretAngles = vec![8.];
-    let (new, handle) = world.units_mut().insert_unit(old_record.unit, false);
+    let (new, handle) = world.units_mut().insert(old_record.unit, false);
     assert_eq!(handle, unit);
     assert_ne!(new, old);
     let owner: &dyn crate::world::game_hooks::GameWorld =

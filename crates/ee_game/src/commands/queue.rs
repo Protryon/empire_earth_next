@@ -55,6 +55,12 @@ pub struct Actions<A> {
     queue: Mutex<VecDeque<Pending<A>>>,
 }
 
+impl<A> Default for Actions<A> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<A> Actions<A> {
     pub const fn new() -> Self {
         Actions { queue: Mutex::new(VecDeque::new()) }

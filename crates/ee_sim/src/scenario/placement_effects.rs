@@ -998,7 +998,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn airport(world: &mut crate::World) -> (u64, crate::ids::AtcId) {
+    fn airport(world: &mut crate::World) -> (UnitHandle, crate::ids::AtcId) {
         use crate::world::{Player, Unit, UnitClass};
         let class = crate::ids::ClassId::new(0);
         let mut fields = UnitClass::new();
@@ -1033,7 +1033,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let (handle, control) = airport(world);
-            let old = Airport::resolve(world, UnitHandle::from_u64(handle).unwrap()).unwrap();
+            let old = Airport::resolve(world, handle).unwrap();
             world.units_mut().remove_by_handle(handle).unwrap();
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             old.register(world);
@@ -1050,28 +1050,22 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let mut stage = Departure::Begin;
         let mut removed = Vec::new();
-        while let Some(step) = owner.update(|world| {
-            PlacementPhase::Depart(stage).advance(world, None, UnitHandle::from_u64(handle), &mut state)
-        }) {
+        while let Some(step) =
+            owner.update(|world| PlacementPhase::Depart(stage).advance(world, None, Some(handle), &mut state))
+        {
             let PlacementAction::Depart(action) = step else { panic!("expected airport departure") };
             let Some(next) = owner.update(|world| {
                 action.resume(
                     world,
                     |airport, _| removed.push(airport.control),
                     |unit, world| {
-                        assert_eq!(unit, UnitHandle::from_u64(handle));
+                        assert_eq!(unit, Some(handle));
                         {
                             let u = world.units().get_by_handle(unit).unwrap();
                             assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
                             p.objects.mAirTraffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(
-                                &mut Vec::new(),
-                                UnitHandle::from_u64(handle).unwrap(),
-                                8,
-                                9,
-                                0,
-                            );
+                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
                         }
                     },
                 )
@@ -1085,7 +1079,7 @@ mod tests {
             let p = world.player(slot).unwrap();
             assert_eq!(p.lists.as_ref().unwrap().off_map[0].mReason, 2);
             world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.mIsLandBuildingClass = true;
-            let action = Departure::Begin.advance(world, UnitHandle::from_u64(handle), &mut state).unwrap();
+            let action = Departure::Begin.advance(world, Some(handle), &mut state).unwrap();
             assert!(matches!(action, DepartureAction::Remove(_, false)));
             let u = world.units().get_by_handle(handle).unwrap();
             assert_eq!((u.complex.mLastMapPosition.x, u.complex.mLastMapPosition.y), (8., 9.));
@@ -1119,14 +1113,11 @@ mod tests {
         });
         let mut state = EeScenarioRunState::default();
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
-            owner.update(|world| phase.advance(world, Some(manager), UnitHandle::from_u64(handle), state))
+            owner.update(|world| phase.advance(world, Some(manager), Some(handle), state))
         };
         let assign =
             PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, header: None };
-        assert!(matches!(
-            owner.scene().edit_unit(UnitHandle::from_u64(handle), assign, sim_world),
-            Some(PlacementAction::JoinGroup)
-        ));
+        assert!(matches!(owner.scene().edit_unit(Some(handle), assign, sim_world), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
@@ -1144,7 +1135,7 @@ mod tests {
             result = step(PlacementPhase::Found(area), &mut state);
         });
         let Some(PlacementAction::Move(area, target)) = result else { panic!("move") };
-        assert_eq!(target, Destination::SetTransform(UnitHandle::from_u64(handle)));
+        assert_eq!(target, Destination::SetTransform(Some(handle)));
         let slope_record = |axis: u32, result: f32| {
             let data: Vec<_> = std::iter::once(axis)
                 .chain(state.mGround.m.into_iter().flatten().map(f32::to_bits))
@@ -1157,7 +1148,7 @@ mod tests {
         let Some(PlacementAction::Start(area, unit, command)) = step(PlacementPhase::Moved(area), &mut state) else {
             panic!("start")
         };
-        assert_eq!((unit, command), (UnitHandle::from_u64(handle), 5000));
+        assert_eq!((unit, command), (Some(handle), 5000));
         owner.update(|world| {
             let atc = world.atcs().get(control).unwrap();
             assert_eq!((atc.slot_count(), atc.max_cargo), (1, 11));

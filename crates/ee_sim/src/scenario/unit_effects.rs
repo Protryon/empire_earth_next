@@ -89,9 +89,9 @@ impl UnitMutation for TaskPermissions {
 fn task_permissions_resolve_the_root_again_after_enabling() {
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let (old, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (old, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, source) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (part, source) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
     world.units_mut().get_mut(old).unwrap().complex.mIsCommandable = false;
     assert_eq!(DetachTask.apply(&mut world, Some(source)), Some(handle));
@@ -329,7 +329,7 @@ fn stance_checks_the_selected_part_and_edits_its_live_root() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let (root, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, h) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+    let (part, h) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     let data = &mut world.units_mut().get_mut(part).unwrap().unit;
     data.mComplexUnit = Some(root);
     data.mHitPoints = 0;
@@ -895,7 +895,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
+        owner.buckets[7].first = Some(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(world.name_player(&mut owner));
@@ -942,11 +942,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [
-            MemberAction::Clear(saved),
-            MemberAction::Start(saved, 5000),
-            MemberAction::Airport(saved, (UnitHandle::from_u64(held), 1))
-        ]
+        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (Some(held), 1))]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
@@ -965,7 +961,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
             scene,
             0,
             |action, _sim_world| {
-                assert_eq!(action, MemberAction::Kill(UnitHandle::from_u64(held).unwrap(), true));
+                assert_eq!(action, MemberAction::Kill(held, true));
                 calls += 1;
                 {
                     let world = &mut *_sim_world;
@@ -983,7 +979,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [UnitHandle::from_u64(held).unwrap()]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [held]);
         world.take_player(slot);
     });
 }
@@ -1013,7 +1009,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades.push(Some(upgrade));
-        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(world.name_player(&mut player));

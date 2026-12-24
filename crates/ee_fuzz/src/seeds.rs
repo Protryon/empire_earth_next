@@ -487,7 +487,7 @@ pub fn match_archive() -> Vec<Vec<u8>> {
     unit.rts.mUnitID = SavedUnitId::from_parts(me, 1).raw();
     unit.rts.mPlayer = Some(me);
     unit.unit.mHitPoints = 50;
-    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    let (_, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(me).expect("the seat's player");
     player.rts.mUnitCount = 1;
     player.objects.mFirstUnit = Some(handle);

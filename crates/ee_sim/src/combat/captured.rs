@@ -634,7 +634,7 @@ mod tests {
         });
         let factor = |w: &crate::World, ammo| {
             let row = w.units().get_by_handle(target).unwrap();
-            attack_factor(&attack_factor_in(w, UnitHandle::from_u64(source), row, ammo).unwrap().0)
+            attack_factor(&attack_factor_in(w, Some(source), row, ammo).unwrap().0)
         };
         assert_eq!(factor(&world, Some(0)), 0.);
         world.set_standalone_rate(1, 1.);
@@ -663,12 +663,12 @@ mod tests {
         unit.rts.mPlayer = Some(slot);
         let (_, handle) = world.units_mut().insert(unit, true);
         let row = world.units().get_by_handle(handle).unwrap();
-        let (kind, class, players) = attack_pair(&world, UnitHandle::from_u64(handle), row, None).unwrap();
+        let (kind, class, players) = attack_pair(&world, Some(handle), row, None).unwrap();
         assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
         let (kind, _, players) = attack_pair(&world, None, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
         assert_eq!(attack_pair(&world, None, row, None).unwrap().0, 0);
-        assert!(attack_pair(&world, UnitHandle::from_u64(handle), &Unit::new(true), None).is_none());
+        assert!(attack_pair(&world, Some(handle), &Unit::new(true), None).is_none());
     }
 
     #[test]

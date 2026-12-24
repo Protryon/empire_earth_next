@@ -256,7 +256,7 @@ impl Session {
                 let (key, handle) = world.units_mut().insert(gate, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+                bucket.first = Some(handle);
                 bucket.count = 1;
                 key
             })
@@ -777,7 +777,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsCommandable = true;
-        let (key, worker) = world.units_mut().insert_unit(unit, false);
+        let (key, worker) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });

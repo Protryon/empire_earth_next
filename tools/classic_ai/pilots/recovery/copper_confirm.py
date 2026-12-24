@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_battle_losses as battles
+import copper_influence as influence
 import copper_openings as opening
 import copper_panel as panel
 import copper_seats as seats
@@ -130,6 +131,23 @@ def controls(roots, seeds):
         yield dict(seed=seed, mirrored_ticks=ticks, events_p1=events)
 
 
+def sensitivity(groups, change, fields):
+    """Apply the same pair and map omissions to the verified mirrored games, including derived metrics."""
+    metrics = [*influence.METRICS, "win", "loss"]
+    metrics += [k for k in ("metal", "enemy_metal", "completed_non_barriers", "completed_farm",
+                            "enemy_completed_non_barriers", "military_to_tower", "dog_lost_45") if k in fields]
+    pairs = {}
+    # verify() checks both sets of Copper rolls. An earlier scout order
+    # can change those rolls, so pair by draw count within each seat.
+    for group in groups:
+        for seat in group:
+            for a, b in seat:
+                key = tuple(int(a[k]) for k in ("seed", "seat", "offset"))
+                left, right = ({k: seats.value(row, k) for k in metrics} for row in (a, b))
+                pairs[key] = influence.Pair(left, right, influence.intervention("", a, b))
+    return [influence.totals(change, pairs, k) for k in metrics]
+
+
 def join(parts, out, expected, change, roots):
     rows = list(panel.stats.read(parts))
     rows.sort(key=lambda r: (int(r["seed"]), int(r["seat"]), int(r["offset"]), r["policy"] != "home"))
@@ -153,6 +171,7 @@ def join(parts, out, expected, change, roots):
     panel.write(out/"controls.csv", checks)
     panel.write(out/"games.csv", rows)
     panel.write(out/"spread.csv", [seats.summarize(groups, k) for k in fields])
+    panel.write(out/"influence.csv", sensitivity(groups, change, fields))
 
 
 if __name__ == "__main__":

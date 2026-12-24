@@ -958,7 +958,7 @@ mod tests {
         });
         let mut helper = EeContagionHelper::default();
         helper.fields.mHelperID = 4;
-        helper.units = UnitHandle::list(vec![held, plain]);
+        helper.units = vec![held, plain];
         let before = ContagionSnapshot::from(&helper);
         helper.units.pop();
         let mut record = Record::default();

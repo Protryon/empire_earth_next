@@ -234,8 +234,8 @@ mod access_tests {
     #[test]
     fn unit_edits_reject_reused_ids_and_resolve_links_before_release() {
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-        let (holder, link) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (holder, link) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().complex.mHolder = Some(holder);
         assert_eq!(UnitKey::from(handle).edit_in(&mut world, |u| u.complex.mHolder.take()), Some(link));
         assert_eq!(world.units().get(id).unwrap().complex.mHolder, None);
