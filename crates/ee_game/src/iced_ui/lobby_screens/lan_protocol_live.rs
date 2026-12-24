@@ -20,6 +20,7 @@ use super::super::{lan_lobby, lobby_dialogs, lobby_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
 use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
+use super::protocol::DialogCommand;
 use super::protocol_live::FileWork;
 
 /// How long after a failed bind the discovery browser is tried again.
@@ -215,16 +216,11 @@ pub(in super::super) fn read_snapshot() -> lan_lobby::Snapshot {
     lan_lobby::Snapshot::read(&mut LobbyLanHost)
 }
 
-/// A LAN screen action: the browser's here, the page's (tabs, Options, Help, the name, Exit) the shell's.
+/// A LAN screen action: the browser's here, the page's (tabs, Options, Help, the name) the shell's.
 pub(in super::super) fn dispatch(action: lan_lobby::Action) {
     let name = prefs::lan_name();
     let command = with(|l| {
         let command = l.lobby.action(action, &name);
-        if matches!(command, LanCommand::Forward(lan_lobby::Action::ExitLobby)) {
-            // leaving the lobby leaves the LAN game
-            use super::backend::{LobbyAction, LobbyBackend as _};
-            l.lobby.lobby().backend_mut().send(LobbyAction::SignOut);
-        }
         if command == LanCommand::Refresh {
             l.lobby.set_found(Vec::new());
             if let Some(browser) = &l.browser {
@@ -236,6 +232,16 @@ pub(in super::super) fn dispatch(action: lan_lobby::Action) {
     if let Some(LanCommand::Forward(action)) = command {
         super::lan::dispatch_page_action(action);
     }
+}
+
+/// Asks whether to leave the LAN game before logging out (false: not in one).
+pub(super) fn ask_log_out() -> bool {
+    with(|l| l.lobby.lobby().ask_log_out()).unwrap_or(false)
+}
+
+/// Leaves the LAN game, if this player is in one.
+pub(super) fn log_out() {
+    with(|l| l.lobby.lobby().log_out());
 }
 
 /// The staging screen's model for the LAN game (`None`: not in one).
@@ -264,6 +270,9 @@ pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
 
 pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world: &ee_sim::World) {
     let command = with(|l| l.lobby.dialogs_action(action));
+    if command == Some(DialogCommand::LogOut) {
+        return super::live::log_out();
+    }
     if let Some(work) = command.and_then(|command| FileWork::of_dialog(command, sim_world)) {
         with(|l| work.hand_to(l.lobby.lobby()));
     }

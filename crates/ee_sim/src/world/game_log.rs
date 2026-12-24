@@ -3,6 +3,7 @@
 //! sample, so neither a counter nor a line can wait for the file.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
@@ -271,16 +272,18 @@ impl GameLog {
 }
 
 // ee/EEUnitClassIDs.h
-const EE_GAME_LOG_CATEGORY_AMBIENT: u64 = 0;
-pub const EE_GAME_LOG_CATEGORY_RESOURCE: u64 = 1;
-const EE_GAME_LOG_CATEGORY_PROJECTILE: u64 = 9;
-pub const EE_GAME_LOG_CATEGORY_LAND_CITIZEN: u64 = 6;
-pub const EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const EE_GAME_LOG_BUILDINGS: [u64; 6] = [0x15, 0x18, 0x19, 0x1d, 0x1e, 0x20];
+const EE_GAME_LOG_BUILDINGS: [EEUnitCategory; 6] = [
+    EEUnitCategory::kUnitCategoryNavalBuilding,
+    EEUnitCategory::kUnitCategoryMiningBuilding,
+    EEUnitCategory::kUnitCategoryGate,
+    EEUnitCategory::kUnitCategoryFortress,
+    EEUnitCategory::kUnitCategoryBuildingPriest,
+    EEUnitCategory::kUnitCategorySpaceBuilding,
+];
 /// The unit kinds the samples count.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Kind {
-    pub category: u64,
+    pub category: EEUnitCategory,
     pub land_building: bool,
 }
 
@@ -292,13 +295,15 @@ impl Kind {
         self.land_building || EE_GAME_LOG_BUILDINGS.contains(&self.category)
     }
     pub fn citizen(self) -> bool {
-        matches!(self.category, EE_GAME_LOG_CATEGORY_LAND_CITIZEN | EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN)
+        matches!(self.category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
     }
     /// a unit of the player's (not an AI path point, a resource or a shot)
     pub fn counted(self) -> bool {
         !matches!(
             self.category,
-            EE_GAME_LOG_CATEGORY_AMBIENT | EE_GAME_LOG_CATEGORY_RESOURCE | EE_GAME_LOG_CATEGORY_PROJECTILE
+            EEUnitCategory::kUnitCategoryAmbient
+                | EEUnitCategory::kUnitCategoryResource
+                | EEUnitCategory::kUnitCategoryProjectile
         )
     }
 }
@@ -407,7 +412,7 @@ mod tests {
         enemy.rts.mPlayer = Some(k);
         let (attacker, _) = w.units_mut().insert(enemy, false);
         let mut class = UnitClass::new();
-        class.fields.mCategory = 6;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         w.unit_classes_mut().insert(ClassId::new(0), class);
         let mut victim = Box::new(Unit::new(true));
         victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

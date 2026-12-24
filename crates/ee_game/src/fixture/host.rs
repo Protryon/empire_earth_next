@@ -64,16 +64,12 @@ pub enum EeFixtureOp {
     LastQueued,
     /// unit h's citizen build queue's units (handles) into the sink
     BuildQueue,
-    /// message h's value i0 as i32 (i1 0), bool (i1 1) -> the value; as float (i1 2) -> f0
-    MessageValue,
     /// the lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
     LobbyPost = 44,
     /// the lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
     LobbySnapshot,
     // ---- the compound operations' finer ones (compound.rs; one C++ statement each: EETestFixture.cpp names each
     // one's call)
-    FxMessageType,
-    FxMessageLocal,
     FxMousePresent = 58,
     FxMouseX = 61,
     FxMouseY,

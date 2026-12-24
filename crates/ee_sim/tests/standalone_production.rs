@@ -1,6 +1,7 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, TechNodeId},
     unit_ids::EEUnitCategory,
@@ -24,7 +25,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
     data.fields.mTechnology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
-    data.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+    data.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     data.fields.mIsComplex = 1;
     data.fields.mIsLandBuildingClass = true;
     world.unit_classes_mut().insert(class, data);
@@ -177,11 +178,11 @@ fn training_ground(world: &mut World) {
     let mut class = UnitClass::new();
     let f = &mut class.fields;
     f.mUnitType = 31;
-    f.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+    f.mCategory = EEUnitCategory::kUnitCategoryLand;
     f.mTileSize = 1;
     f.mIsComplex = 1;
     f.mHitPoints = 70;
-    f.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+    f.mDomains = Domains::LAND;
     f.mTerrainTypes[0] = true;
     f.mInnerCollisionSphere = 0.25;
     f.mIsDeletable = true;
@@ -641,7 +642,7 @@ fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
     let citizen = |world: &mut World| {
         let class = world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.mIsLandBuildingClass = false;
     };
     let (roster, bytes) = store.update(|world| {

@@ -1,4 +1,4 @@
-use super::golden::{mode_state, state_mode, Field, Io, Op, Trace};
+use super::golden::{mode_state, state_mode, Field, Io, Op, Trace, GHOST_LOCK};
 use super::*;
 use crate::iced_ui::hud::CTL_CHAT_LINE_FIRST;
 
@@ -33,6 +33,11 @@ fn parse(field: &str) -> Call {
     let v: Vec<i64> = nums.split(' ').map(|x| x.parse().unwrap()).collect();
     let io = if v.len() == 16 { Some((io_of(&v[4..10]), io_of(&v[10..16]))) } else { None };
     Call { head: [v[0], v[1], v[2], v[3]], io, payload }
+}
+
+/// Not the ghosts' lock, which is gone: the World is borrowed for all of it.
+fn still_made(call: &Call) -> bool {
+    call.head[0] != GHOST_LOCK
 }
 
 /// The recorded calls of one golden line: each must come in order, answered with its result.
@@ -129,7 +134,7 @@ fn golden_main_form() {
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
-        let calls = rest.split('|').skip(1).map(parse).collect();
+        let calls = rest.split('|').skip(1).map(parse).filter(still_made).collect();
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "C" => {
@@ -252,7 +257,7 @@ fn golden_main_form_modes() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let (kind, a, b) = (head[0], head[1].parse::<i64>().unwrap(), head[2].parse::<i64>().unwrap());
-        let calls = fields.map(parse).collect();
+        let calls = fields.map(parse).filter(still_made).collect();
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "K" => construct(&mut h, world),
@@ -396,7 +401,8 @@ fn golden_main_form_members() {
         let (kind, a) = (head[0], head[1].parse::<i64>().unwrap());
         // The old media loader mirrored each epoch texture onto 23 toolkit bitmaps.
         // Check the retired writes against the original recording separately.
-        let (retired, mut calls): (Vec<_>, Vec<_>) = fields.map(parse).partition(|op| matches!(op.head[0], 130 | 141));
+        let (retired, mut calls): (Vec<_>, Vec<_>) =
+            fields.map(parse).filter(still_made).partition(|op| matches!(op.head[0], 130 | 141));
         // Opening the panel used to cache a toolkit background pointer.
         let retired: Vec<_> = retired.into_iter().filter(|op| op.head != [130, 0, 0, 0]).collect();
         if !retired.is_empty() {

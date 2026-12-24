@@ -4,6 +4,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -1003,7 +1004,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
 fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     use crate::units::uu_place::naval_path;
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = Domains::SEA);
     let path: Vec<[f32; 3]> = (0..10).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     // on one row: from the fifth point the start's row matches, so each is dropped until three are
     let kept = naval_path(&mut m, Some(ship), &path);
@@ -1361,7 +1362,7 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(12, 12);
     let resource = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
-    m.add(2, 2, 81, 1, |c| c.mCategory = UU_CATEGORY_LAND_CITIZEN as _);
+    m.add(2, 2, 81, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryLandCitizen);
     m.add(2, 7, 82, 1, |_| {});
     m.units[2].passable = true;
     m.units[2].foundation = true;
@@ -1382,8 +1383,8 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
 fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
-    let first = m.add(3, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
-    let second = m.add(4, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
+    let first = m.add(3, 3, 80, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryGate);
+    let second = m.add(4, 3, 80, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryGate);
     m.parts = vec![first, second];
     let mut out = vec![[0, 0]];
     footprint_tiles(&mut m, Some(second), &mut out, sim_world);
@@ -1422,7 +1423,7 @@ fn firing_ring_joins_the_rings_and_sorts_by_distance() {
 #[test]
 fn routing_ship_keeps_the_last_bend_before_its_start_tile() {
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = Domains::SEA);
     // Routes are stored destination first. Dropping point five cuts the corner.
     let mut path: Vec<_> = (0..6).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     path.push([7.5, 3.5, 0.]);

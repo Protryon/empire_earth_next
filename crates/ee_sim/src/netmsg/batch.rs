@@ -16,8 +16,6 @@ pub struct TickHeader {
 }
 
 impl TickHeader {
-    pub const MESSAGE_TYPE: u8 = 0x28;
-
     /// Standalone packets have no timer callback between admission and framing.
     pub fn admit(self, saved: &mut EeUnitsPhysicsSaved) -> Batch {
         TickAdvance::admit(saved, self.ticks).batch(self.speed_divisor, self.inputs)

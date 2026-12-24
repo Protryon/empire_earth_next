@@ -68,7 +68,9 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_OP_POST_EVENT => {
-            post_event(c, a);
+            if a != 0 {
+                post_event(c, a);
+            }
             0
         }
         EE_SCREENS_GAME_PAUSE_SERVER => {

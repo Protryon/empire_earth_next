@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::statistics::*;
+use crate::units::player_stats::Recording;
 
 #[derive(Default)]
 struct Fake {
@@ -171,7 +172,8 @@ fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     w.players.truncate(3);
     let mut arena = crate::World::new();
     arena.restore_gameplay_seed(27);
-    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, world: &mut arena };
+    let mut scoring =
+        Scoring { slots: vec![ScoreData::default(); 3], time: 57, recording: Recording::On, world: &mut arena };
     scoring.set(1, 7, 1000);
     scoring.set_cap(1, 2, 300);
     scoring.set(2, 7, 100);
@@ -180,7 +182,7 @@ fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     assert_eq!(scoring.max(2, 7), 557);
     assert_eq!(scoring.cap(2, 2), 284);
     assert_eq!(scoring.points(2, 7).last(), Some(&(108, 557)));
-    scoring.flags = crate::units::player_stats::EE_UNITS_STATS_LOADING;
+    scoring.recording = Recording::Loading;
     scoring.set(2, 7, 2500);
     assert_eq!(scoring.last(2, 7), 557);
     assert_eq!(scoring.world.gameplay_seed(), 1_565_832_209);
@@ -204,13 +206,13 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
         player.saved.mGameResult = 0;
         player.kind.mKind = if id == 1 { Human } else { Computer };
         if id == 1 {
-            player.stats_store.set(7, 1000, 57, 0);
-            player.stats_store.set(0x18, 1000, 58, 0);
+            player.stats_store.set(7, 1000, 57, Recording::On);
+            player.stats_store.set(0x18, 1000, 58, Recording::On);
             player.saved.mResourceCaps[2] = 300;
             player.statistics.mEndTime = 9_000;
         } else if id == 2 {
             player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
-            player.stats_store.set(7, 100, 57, 0);
+            player.stats_store.set(7, 100, 57, Recording::On);
         }
         Some(arena.register_unplaced_player(player))
     });

@@ -12,6 +12,7 @@
 // the driver's arithmetic as written
 #![allow(clippy::manual_is_multiple_of, clippy::manual_clamp, clippy::field_reassign_with_default)]
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeSet;
 
 use crate::gfx::walk::{music_intensity, owned_food, unit_drawn, waypoint_tint, DrawnHost, EeGfxUnitFacts};
@@ -78,7 +79,7 @@ impl DrawnHost for Host<'_> {
 
 #[derive(Clone, Copy, Default)]
 struct Class {
-    category: i32,
+    category: EEUnitCategory,
     tree: bool,
     flare: bool,
     kind: i32,
@@ -90,12 +91,12 @@ fn the_world_walk_matches_the_cpp() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = Lcg(1);
     let mut lines = GOLDEN.lines();
-    const CATEGORIES: [i32; 5] = [1, 6, 0x16, 0x19, 3];
+    let categories = [1, 6, 0x16, 0x19, 3].map(|n| EEUnitCategory::from_id(n).unwrap());
     const KINDS: [i32; 4] = [0xdf, 5, 0x104, 77];
     const SCALES: [f32; 4] = [1.0, 0.0, 1.5, 0.75];
     let mut classes = [Class::default(); 24];
     for c in classes.iter_mut() {
-        c.category = CATEGORIES[(r.next() % 5) as usize];
+        c.category = categories[(r.next() % 5) as usize];
         c.tree = r.next() % 4 == 0;
         c.flare = r.next() % 5 == 0;
         c.kind = KINDS[(r.next() % 4) as usize];
@@ -149,7 +150,7 @@ fn the_world_walk_matches_the_cpp() {
         };
         if has_complex {
             f.dead = command == Some(0);
-            f.complex_gate = class.category == 0x19;
+            f.complex_gate = class.category == EEUnitCategory::kUnitCategoryGate;
             f.complex_path_point = class.kind == 0xdf;
             f.complex_flare = class.flare;
             f.foundation = foundation;

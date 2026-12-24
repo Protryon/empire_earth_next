@@ -8,6 +8,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
+use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
 use crate::units::msvc_sort;
@@ -92,8 +93,8 @@ pub fn selected_formation_type(world: &World) -> i32 {
 }
 
 /// Returns `mKindFlags` of group `g` (`None` for a missing group).
-pub fn kind_flags_of(world: &World, g: GroupId) -> i32 {
-    world.groups().get(g).map_or(0, |gr| gr.kind_flags)
+pub fn kind_flags_of(world: &World, g: GroupId) -> UnitKinds {
+    world.groups().get(g).map_or(UnitKinds::NONE, |gr| gr.kind_flags)
 }
 
 /// Returns the active group's owned goal handle (`None` for a missing group).
@@ -204,10 +205,10 @@ pub struct GroupUnit {
     pub active_group: Option<GroupId>,
     pub class: Option<UnitClassHandle>,
     pub unit_type: i64,
-    pub kind_flags: i64,
-    pub category: i64,
+    pub kind_flags: UnitKinds,
+    pub category: Option<EEUnitCategory>,
     pub land_building: bool,
-    pub domains: u8,
+    pub domains: Domains,
     pub melee: bool,
     pub set_roles: Option<Roles>,
     pub stats: Option<crate::ids::StatsHandle>,
@@ -623,7 +624,7 @@ impl super::step::UnitStep<'_> {
         self.world.groups_mut().get_mut(group).expect("live group handle").units.extend(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_mut(group).expect("live group handle");
-        gr.kind_flags |= unit.kind_flags as i32;
+        gr.kind_flags |= unit.kind_flags;
         *gr.type_counts.entry(unit.unit_type).or_insert(0) += 1;
         gr.needs_sort |= matches!(mode, Append::Selection { sort: true });
         if matches!(mode, Append::Active) {
@@ -827,10 +828,6 @@ const ACTION_IDLE: i32 = 5000;
 const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
 const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-/// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
-const CATEGORY_BUILDING: i64 = 2;
-/// `kMovementAir`
-const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
@@ -1221,7 +1218,7 @@ impl PlayerMutation for ClearMembers {
         if let Some(&next) = gr.units.first() {
             return Some(next);
         }
-        gr.kind_flags = 0;
+        gr.kind_flags = UnitKinds::NONE;
         gr.type_counts.clear();
         if self.selection {
             gr.needs_sort = false;
@@ -1360,11 +1357,11 @@ impl RemoveMember {
         true
     }
 
-    pub(super) fn remaining_flags(&self, world: &World, records: &impl GroupRecords) -> i32 {
+    pub(super) fn remaining_flags(&self, world: &World, records: &impl GroupRecords) -> UnitKinds {
         group_in(world, self.group)
             .units
             .iter()
-            .fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
+            .fold(UnitKinds::NONE, |flags, &unit| flags | records.snapshot(unit).kind_flags)
     }
 
     pub(super) fn previous(&self, records: &impl GroupRecords) -> Option<GroupId> {
@@ -1374,7 +1371,7 @@ impl RemoveMember {
             None
         }
     }
-    pub(super) fn publish_flags(&self, world: &mut World, flags: i32) {
+    pub(super) fn publish_flags(&self, world: &mut World, flags: UnitKinds) {
         live_group(world, self.group).kind_flags = flags;
     }
 
@@ -1929,7 +1926,7 @@ impl PlayerMutation for GroupSetup<'_> {
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_mut(group).unwrap();
                 gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
-                gr.kind_flags = s.kind_flags as i32;
+                gr.kind_flags = s.kind_flags;
                 gr.fields.mAction = s.action;
                 for &(id, p) in &s.destinations {
                     gr.destinations.insert(id, p);
@@ -1992,33 +1989,28 @@ pub fn flags(world: &World, g: GroupId) -> [u8; 17] {
     result
 }
 
-/// Preserve the zero category of a missing row and the signed cast used by
-/// GroupUnit. Category scans need no stats, player or terrain snapshot.
-fn member_category(world: &World, unit: UnitHandle) -> i64 {
-    world
-        .units()
-        .get_by_handle(unit)
-        .and_then(|u| world.class(u.unit.mUnitClass?))
-        .map_or(0, |class| i64::from(class.fields.mCategory as i32))
+/// The category of a member, None for one that is gone. Category scans need no stats, player or terrain snapshot.
+fn member_category(world: &World, unit: UnitHandle) -> Option<EEUnitCategory> {
+    world.units().get_by_handle(unit).and_then(|u| world.class(u.unit.mUnitClass?)).map(|class| class.fields.mCategory)
 }
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
-pub fn find_unit_of_category(world: &World, g: GroupId, category: i64) -> Option<UnitHandle> {
-    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == category)
+pub fn find_unit_of_category(world: &World, g: GroupId, category: EEUnitCategory) -> Option<UnitHandle> {
+    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == Some(category))
 }
 
-/// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
-pub fn find_unit_with_flags(world: &World, g: GroupId, flags: u32) -> Option<UnitHandle> {
+/// The first unit whose class is one of `kinds` (none unless the group's own kinds have one).
+pub fn first_of_kinds(world: &World, g: GroupId, kinds: UnitKinds) -> Option<UnitHandle> {
     let group = group_in(world, g);
-    if group.kind_flags as u32 & flags == 0 {
+    if !group.kind_flags.has_any(kinds) {
         return None;
     }
-    group.units.iter().copied().find(|&u| (world.snapshot(u).kind_flags as i32 as u32 & flags) != 0)
+    group.units.iter().copied().find(|&u| world.snapshot(u).kind_flags.has_any(kinds))
 }
 
 /// `CountUnitsOfKind(category)`.
-pub fn count_units_of_kind(world: &World, g: GroupId, category: i64) -> i32 {
-    members(world, g).iter().filter(|&&unit| member_category(world, unit) == category).count() as i32
+pub fn count_units_of_kind(world: &World, g: GroupId, category: EEUnitCategory) -> i32 {
+    members(world, g).iter().filter(|&&unit| member_category(world, unit) == Some(category)).count() as i32
 }
 
 #[test]
@@ -2026,7 +2018,7 @@ fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
     let mut world = World::new();
     let cid = crate::ids::ClassId::new(2);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = u32::MAX;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
     world.unit_classes_mut().insert(cid, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -2036,12 +2028,13 @@ fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
     let g =
         world.groups_mut().alloc(Group { units: vec![UnitHandle::fixture(999), handle, handle], ..Default::default() });
     let group = g;
-    assert_eq!(find_unit_of_category(&world, group, -1), Some(handle));
-    assert_eq!(count_units_of_kind(&world, group, -1), 2);
-    assert_eq!(count_units_of_kind(&world, group, 0), 1);
+    assert_eq!(find_unit_of_category(&world, group, EEUnitCategory::kUnitCategoryNaval), Some(handle));
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryNaval), 2);
+    // the member that is gone has no category
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryAmbient), 0);
     world.groups_mut().remove(g);
-    assert_eq!(find_unit_of_category(&world, group, -1), None);
-    assert_eq!(count_units_of_kind(&world, group, -1), 0);
+    assert_eq!(find_unit_of_category(&world, group, EEUnitCategory::kUnitCategoryNaval), None);
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryNaval), 0);
     assert_eq!(flags(&world, group), [1; 17]);
 }
 
@@ -2420,7 +2413,7 @@ pub(super) fn clusters_in(
         let u = records.snapshot(unit);
         if u.land_building {
             continents.entry(continent).or_default().push(unit);
-        } else if u.domains & MOVEMENT_AIR != 0 {
+        } else if u.domains.has(Domains::AIR) {
             flyers.entry(continent).or_default().push(unit);
         } else {
             let flags = records.terrain_flags(unit);
@@ -2570,7 +2563,8 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
         GroupKind::Selected => {
             u.valid
                 || u.has_tile
-                || (Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category as u32) && u.container.is_some())
+                || (u.category.is_some_and(|c| Role::Airplane.is_of(u.set_roles, u.unit_type as i32, c as u32))
+                    && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,
     }
@@ -2620,8 +2614,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
             GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
-                facts.category =
-                    unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory as i32 as i64);
+                facts.category = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.fields.mCategory);
                 if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     facts.container = world.units().key_of_opt(unit.complex.mContainer);
                 }
@@ -2957,7 +2950,7 @@ pub(super) fn selection_outlines(
     g: GroupId,
     changed: Option<UnitHandle>,
 ) -> Outlines {
-    if changed.is_some_and(|unit| records.snapshot(unit).category != CATEGORY_BUILDING) {
+    if changed.is_some_and(|unit| records.snapshot(unit).category != Some(EEUnitCategory::kUnitCategoryBuilding)) {
         return Outlines::Keep;
     }
     let Some((player, selected)) = records.current_selection() else { return Outlines::Keep };
@@ -2967,7 +2960,7 @@ pub(super) fn selection_outlines(
     let building = world.groups().get(selected).and_then(|group| {
         group.units.iter().find_map(|&unit| {
             let u = records.snapshot(unit);
-            if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
+            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding) || !u.built || u.unit_type == TYPE_AIRPORT {
                 return None;
             }
             let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
@@ -3657,7 +3650,7 @@ pub struct SavedGroup {
     pub formation_kind: u32,
     pub formation: FormationState,
     pub type_counts: Vec<(i32, i32)>,
-    pub kind_flags: i32,
+    pub kind_flags: UnitKinds,
     pub action: i32,
     pub destinations: Vec<(u32, [f32; 3])>,
     pub u48: Vec<[f32; 3]>,
@@ -3674,7 +3667,7 @@ impl Default for SavedGroup {
             formation_kind: KEEP_FORMATION,
             formation: FormationState { b5c: true, ..Default::default() },
             type_counts: Vec::new(),
-            kind_flags: 0,
+            kind_flags: UnitKinds::NONE,
             action: 0,
             destinations: Vec::new(),
             u48: Vec::new(),
@@ -3717,7 +3710,7 @@ struct ActiveSave {
     formation_kind: u32,
     formation: Option<FormationState>,
     counts: Vec<(i64, i64)>,
-    kind_flags: i32,
+    kind_flags: UnitKinds,
     fields: EeUnitsActiveGroupFields,
     u48: Vec<[f32; 3]>,
     u58: Vec<[f32; 3]>,
@@ -3786,7 +3779,7 @@ impl ActiveSave {
             file.write_long(v as i32);
         }
         let f = self.fields;
-        file.write_long(self.kind_flags);
+        file.write_long(self.kind_flags.bits() as i32);
         file.write_long(f.mAction);
         let destinations = self.destinations;
         file.write_ulong(destinations.len() as u32);
@@ -3872,7 +3865,9 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         i += 1;
     }
     if result == OK {
-        result = file.read_long(&mut g.kind_flags);
+        let mut kinds = 0;
+        result = file.read_long(&mut kinds);
+        g.kind_flags = UnitKinds::from_bits(kinds as u32);
     }
     if result == OK {
         result = file.read_long(&mut g.action);

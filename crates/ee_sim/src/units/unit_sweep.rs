@@ -21,6 +21,7 @@
 //! passes stable unit IDs across those boundaries and resolves them again.
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{PlayerView, UnitView};
 
 #[derive(Clone, Copy, Default)]
@@ -54,14 +55,6 @@ const TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 const TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const TYPE_CARRIER: i64 = ee_data::known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER as i64;
 const TYPE_SPACE_CARRIER: i64 = ee_data::known::unit::SP15_SPACE_CARRIER as i64;
-const CATEGORY_PROJECTILE: u64 = 9;
-const CATEGORY_BOMB: u64 = 0xb;
-const CATEGORY_MISSILE: u64 = 0xc;
-const CATEGORY_TORPEDO: u64 = 0x14;
-const CATEGORY_NAVAL_BUILDING: u64 = 0x15;
-const CATEGORY_SPACE_BUILDING: u64 = 0x20;
-const MOVEMENT_SEA: u8 = 4;
-const MOVEMENT_SPACE: u8 = 8;
 
 /// The producers, by their index in a player's row; an aircraft's air traffic type t is produced by `TRAFFIC[t]`.
 const AIRPORT: usize = 0;
@@ -88,7 +81,7 @@ pub fn ring_tiles(cx: i64, cy: i64, rings: i64) -> Vec<(i64, i64)> {
 }
 
 /// Whether a class (its host info, category) is one of the swept models'.
-pub fn swept(info: ClassInfo, category: u64) -> bool {
+pub fn swept(info: ClassInfo, category: EEUnitCategory) -> bool {
     if info.building || info.land_building {
         return false;
     }
@@ -97,24 +90,24 @@ pub fn swept(info: ClassInfo, category: u64) -> bool {
     }
     !matches!(
         category,
-        CATEGORY_PROJECTILE
-            | CATEGORY_BOMB
-            | CATEGORY_MISSILE
-            | CATEGORY_TORPEDO
-            | CATEGORY_NAVAL_BUILDING
-            | CATEGORY_SPACE_BUILDING
+        EEUnitCategory::kUnitCategoryProjectile
+            | EEUnitCategory::kUnitCategoryBomb
+            | EEUnitCategory::kUnitCategoryMissile
+            | EEUnitCategory::kUnitCategoryTorpedo
+            | EEUnitCategory::kUnitCategoryNavalBuilding
+            | EEUnitCategory::kUnitCategorySpaceBuilding
     )
 }
 
 /// The producer row a class comes from (None: the anchor; Some(None): none).
-pub fn producer_for(aircraft: bool, traffic: i64, domains: u8) -> Option<Option<usize>> {
+pub fn producer_for(aircraft: bool, traffic: i64, domains: Domains) -> Option<Option<usize>> {
     if aircraft {
         return Some(if (1..=4).contains(&traffic) { TRAFFIC[traffic as usize] } else { None });
     }
-    if domains & MOVEMENT_SPACE != 0 {
+    if domains.has(Domains::SPACE) {
         return Some(Some(SPACE_CARRIER));
     }
-    if domains & MOVEMENT_SEA != 0 {
+    if domains.has(Domains::SEA) {
         return Some(Some(DOCK));
     }
     None
@@ -122,16 +115,16 @@ pub fn producer_for(aircraft: bool, traffic: i64, domains: u8) -> Option<Option<
 
 /// The target of a new unit: (space carrier, carrier, dock, town) as the next player's.
 pub fn target_of(
-    domains: u8,
+    domains: Domains,
     class_index: usize,
     space: Option<UnitHandle>,
     carrier: Option<UnitHandle>,
     dock: Option<UnitHandle>,
     town: UnitHandle,
 ) -> UnitHandle {
-    let target = if domains & MOVEMENT_SPACE != 0 {
+    let target = if domains.has(Domains::SPACE) {
         space
-    } else if domains & MOVEMENT_SEA != 0 {
+    } else if domains.has(Domains::SEA) {
         carrier.or(dock)
     } else if class_index & 2 != 0 {
         carrier
@@ -157,10 +150,7 @@ fn anchor(world: &crate::World, player: PlayerView<'_>) -> Option<UnitHandle> {
         if u.hit_points() <= 0 || !u.has_tile_node() || u.tile_xy().0 == -10000 {
             continue;
         }
-        if complex
-            .class_in(world)
-            .is_some_and(|class| crate::units::cls_dispatch::is_building(class.category() as usize))
-        {
+        if complex.class_in(world).is_some_and(|class| crate::units::cls_dispatch::is_building(class.category())) {
             return Some(complex.key());
         }
         first = first.or(Some(complex.key()));
@@ -219,7 +209,7 @@ impl ProducerPlans {
 pub struct Production {
     pub class: UnitClassHandle,
     index: usize,
-    domains: u8,
+    domains: Domains,
     pub producer: Producer,
     before: u32,
 }
@@ -265,12 +255,12 @@ fn next_production(
         let Some(class) = world.unit_classes().at(index) else { continue };
         let f = &class.fields;
         let info = ClassInfo {
-            building: cls_dispatch::is_building(f.mCategory as usize),
-            land_building: cls_dispatch::is_land_building(f.mCategory as usize),
+            building: cls_dispatch::is_building(f.mCategory),
+            land_building: cls_dispatch::is_land_building(f.mCategory),
             aircraft: cls_dispatch::is_aircraft(class),
             model: class.links.mPhysicsModel.map(|k| k as u8),
         };
-        if !swept(info, u64::from(f.mCategory)) {
+        if !swept(info, f.mCategory) {
             continue;
         }
         let from = match producer_for(info.aircraft, i64::from(f.mAirTrafficType), f.mDomains) {

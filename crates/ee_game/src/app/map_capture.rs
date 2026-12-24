@@ -76,8 +76,20 @@ pub fn ee_app_capture_map_enter() -> bool {
     })
 }
 
+/// The terrain edit a MAPC record is of. The capture holds its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MapEdit {
+    UpdateCliffs = 1,
+    RemoveFlatCliffs = 2,
+    PaintTerrain = 3,
+    PaintTerrainRect = 4,
+    UpdateWater = 6,
+    CreateMap = 7,
+    SetCliffTexture = 8,
+}
+
 /// MAPC records the outermost edit. The edited map need not be the world's active map.
-pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: u32, args: [i32; 6], rect: [i32; 4]) {
+pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: MapEdit, args: [i32; 6], rect: [i32; 4]) {
     DEPTH.with(|d| d.set(d.get() - 1));
     let Some(recording) = map.and_then(Map::recording) else { return };
     if !outer || !recording.active() {
@@ -86,7 +98,7 @@ pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: u32, args:
     let view = map.map(MapView::from_map);
     let terrain = map.map(|m| &m.terrain);
     let mut r = Payload::default();
-    r.u32(kind);
+    r.u32(kind as u32);
     for a in args {
         r.i32(a as i32);
     }
@@ -97,6 +109,14 @@ pub(crate) fn capture_map_leave(outer: bool, map: Option<&Map>, kind: u32, args:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edits_keep_the_numbers_of_the_capture() {
+        use MapEdit::*;
+        let edits =
+            [UpdateCliffs, RemoveFlatCliffs, PaintTerrain, PaintTerrainRect, UpdateWater, CreateMap, SetCliffTexture];
+        assert_eq!(edits.map(|edit| edit as u32), [1, 2, 3, 4, 6, 7, 8]);
+    }
 
     #[test]
     fn hashes_and_payloads() {

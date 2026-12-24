@@ -1,5 +1,6 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -79,9 +80,6 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
-const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
-
 /// Fields shared between lookups by unit, class handle and class table slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ClassField {
@@ -119,7 +117,7 @@ impl ClassField {
             Self::Inactive => i64::from(cls.fields.mIsInactive),
             Self::UnitType => i64::from(cls.fields.mUnitType as i32),
             Self::UnsignedType => i64::from(cls.fields.mUnitType),
-            Self::Category => i64::from(cls.fields.mCategory),
+            Self::Category => cls.fields.mCategory as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
             Self::TravelsBetweenPlanets => {
@@ -131,7 +129,7 @@ impl ClassField {
             Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
-            Self::Domains => i64::from(cls.fields.mDomains),
+            Self::Domains => i64::from(cls.fields.mDomains.bits()),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
             #[cfg(test)]
@@ -143,10 +141,10 @@ impl ClassField {
             #[cfg(test)]
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
-            Self::AiKind => i64::from(cls.fields.mAIKind),
+            Self::AiKind => cls.fields.mAIKind.number().into(),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
-                CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
+                EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal
             )),
         }
     }
@@ -699,9 +697,7 @@ impl Query {
                 i64::from(mine.is_some_and(|p| p.key() == handle) || stance(mine, explicit(handle)) == 0)
             }
             Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.mIsDisabled)),
-            Self::ComplexProtected => i64::from(
-                complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
-            ),
+            Self::ComplexProtected => i64::from(complex().is_some_and(|u| u.complex.is_in_a_spell())),
             Self::HasComputer => i64::from(registered().is_some_and(|p| p.objects.mComputerPlayer.is_some())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
@@ -985,7 +981,6 @@ impl Change {
                 }
             }
             Self::MoveCoordinates(to) => {
-                const AIR: u8 = 1;
                 let Some(unit) = world.units_mut().get_mut(id) else {
                     return false;
                 };
@@ -994,7 +989,7 @@ impl Change {
                 return to.0 != crate::units::eu_body::OFF_MAP
                     && class.and_then(|id| world.class(id)).is_some_and(|c| {
                         let k = &c.fields;
-                        k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.
+                        k.mIsObstacle && !k.mDomains.has(Domains::AIR) && !k.mIsProjectile && k.mMaxVelocity == 0.
                     });
             }
             Self::RestartSearch => {
@@ -1947,7 +1942,7 @@ mod tests {
         let mut item = crate::world::UnitClass::new();
         item.fields.mIsObstacle = true;
         item.fields.mIsProjectile = false;
-        item.fields.mDomains = 0;
+        item.fields.mDomains = Domains::NONE;
         item.fields.mMaxVelocity = 0.;
         w.unit_classes_mut().insert(class, item);
         let mut u = Box::new(Unit::new(true));
@@ -2007,7 +2002,7 @@ mod tests {
         other.fields.mScale = 2.0;
         other.fields.mTransportCapacity = 6;
         other.fields.mInnerCollisionSphere = 2.25;
-        other.fields.mCategory = 6;
+        other.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         other.fields.mIsDeletable = false;
         let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), other);
         let mut unit = Box::new(Unit::new(true));

@@ -1,10 +1,10 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
-use crate::unit_ids::{EEUnitActionID, EEUnitFamily};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
-use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
+use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
 use crate::world::goal::GoalKind;
 use crate::world::UnitView;
 
@@ -25,7 +25,13 @@ impl Attacker {
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
             projectile: class.fields.mIsProjectile,
-            priest: matches!(class.fields.mCategory, 0xd | 0xe | 0x1a | 0x1e),
+            priest: matches!(
+                class.fields.mCategory,
+                EEUnitCategory::kUnitCategoryLandPriest
+                    | EEUnitCategory::kUnitCategoryNavalPriest
+                    | EEUnitCategory::kUnitCategoryHelicopterPriest
+                    | EEUnitCategory::kUnitCategoryBuildingPriest
+            ),
         }
     }
 }
@@ -240,11 +246,8 @@ pub trait GoalHost {
 /// The common goal I/O block (`EeUnitsGoalIo`: same type, no mirror mismatch).
 pub type EeCombatGoalIo = crate::units::rust_goal::EeUnitsGoalIo;
 
-/// The common goal host (`EeUnitsGoalHost`: same type, no mirror mismatch).
-pub type EeCombatGoalTable = crate::units::rust_goal::EeUnitsGoalHost;
-
 /// The combat adapter borrows the goal's file and text context.
-pub struct TableHost<'a>(pub &'a EeCombatGoalTable, pub &'a dyn crate::world::game_hooks::GameWorld);
+pub struct TableHost<'a>(pub &'a dyn GoalContext, pub &'a dyn crate::world::game_hooks::GameWorld);
 
 /// The original checks for an open file before each float transfer.
 pub(crate) fn save_point(file: &mut impl GoalFile, point: [u32; 3]) -> i32 {
@@ -288,7 +291,7 @@ impl GoalHost for TableHost<'_> {
     }
 
     fn file(&mut self) -> impl GoalFile + '_ {
-        self.0.context.file
+        self.0.file()
     }
     fn unit_host(&self) -> OpHost<'_> {
         OpHost::with_owner(self.0, self.1)

@@ -565,7 +565,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         let class_id = crate::ids::ClassId::new(kind as u16);
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = kind as u32;
-        class.fields.mCategory = 0x13;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class_id, class);
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -736,7 +736,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     let ((actor, unit), (first, a), (last, b), (hidden, c), (other, d)) = (make(), make(), make(), make(), make());
     world.units_mut().get_mut(hidden).unwrap().complex.mIsFoundation = true;
     let mut second = UnitClass::new();
-    second.fields.mDomains = 8;
+    second.fields.mDomains = Domains::SPACE;
     world.unit_classes_mut().insert(ClassId::new(2), second);
     world.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(ClassId::new(2));
     let mut map = Box::new(Map::new(1.));

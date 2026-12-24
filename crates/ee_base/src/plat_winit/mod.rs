@@ -139,7 +139,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             WindowEvent::CloseRequested => Some(Event::Close),
-            WindowEvent::Focused(true) => Some(Event::FocusGained),
+            WindowEvent::Focused(true) => Some(Event::FocusGained { pointer: self.state.mouse.pointer() }),
             WindowEvent::Focused(false) => Some(Event::FocusLost),
             #[cfg(not(windows))]
             WindowEvent::Occluded(true) => Some(Event::Minimized),
@@ -159,6 +159,7 @@ impl ApplicationHandler<UserEvent> for App {
         } else {
             None
         };
+        let placed = self.state.mouse.placed(&event, Instant::now());
         let keys = self.state.keyboard.event(&event);
         let mouse = self.state.mouse.event(&event, self.state.keyboard.modifiers());
         let mut q = INPUT.lock().unwrap();
@@ -167,7 +168,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(windows)]
         q.push_minimize_change(&mut self.state.minimized, minimized);
-        for e in keys.into_iter().chain(mouse) {
+        for e in placed.into_iter().chain(keys).chain(mouse) {
             q.push(e)
         }
     }

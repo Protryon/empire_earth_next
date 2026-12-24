@@ -15,7 +15,7 @@
     clippy::too_many_arguments
 )]
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 
 use crate::gamecpp::calamity_io::contagion;
@@ -290,7 +290,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 }
 
 /// The file's bytes so far: their length and the bytes.
-fn file_bytes(r: &mut Record, file: FileHandle) {
+fn file_bytes(r: &mut Record, file: &mut GameFile) {
     let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
@@ -367,8 +367,8 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(class_kind(k, sim_world));
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(k, sim_world)) as u32);
-    let memory = super::persistent::MemFile::new_with(1000, true, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let file = memory.file();
     r.i32(super::calamity_save(k, file, sim_world));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
@@ -399,8 +399,8 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io, sim_world) as u32);
     }
-    let memory = super::persistent::MemFile::new_with(1000, true, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let file = memory.file();
     r.i32(m.save(&mut io, file, true, &casts) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
@@ -422,8 +422,8 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
-        let helper_file = helper_memory.handle();
+        let mut helper_memory = super::persistent::MemFile::new(1000, 1);
+        let helper_file = helper_memory.file();
         r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
@@ -667,6 +667,44 @@ enum OrderPhase {
     Contagion(i32),
 }
 
+/// A world call of an update, by its number in the CALW record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UpdateEvent {
+    HelperUpdate = 1,
+    UnitsNear = 2,
+    TakeHit = 3,
+    Immune = 4,
+    Strike = 5,
+    Cracks = 6,
+    Random = 7,
+    Shake = 8,
+    CreateStorm = 9,
+    LaunchMeteor = 10,
+    CreateVolcano = 11,
+    WarpTint = 12,
+    WarpDepart = 13,
+    WarpReturn = 14,
+    WarpBlink = 15,
+    Hold = 16,
+    Teleport = 17,
+    LogicBombMark = 18,
+    LogicBombDisable = 19,
+    CreateHelper = 20,
+    ApplyEffect = 21,
+    PlacedEffect = 22,
+    Morale = 23,
+    SpecialAttack = 24,
+    SpecialLocation = 25,
+    DestroyEffect = 26,
+}
+
+/// A world call of a start or stop, by its number in the CALT record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StartEvent {
+    EffectLocation = 1,
+    Sound = 2,
+}
+
 /// This session's open records. The lock is held for one step of one record, never across gameplay.
 #[derive(Default)]
 pub(crate) struct OrderCapture(std::sync::Mutex<Open>);
@@ -687,18 +725,18 @@ impl OrderCapture {
     }
 
     /// A world call of the update being recorded.
-    pub(super) fn update_event(&self, op: i64, a: i32, b: i32, c: f32, d: f32) {
+    pub(super) fn update_event(&self, op: UpdateEvent, a: i32, b: i32, c: f32, d: f32) {
         self.open().update.push(op as i32, a, b, c, d);
     }
 
     /// A world call of the start or stop being recorded.
-    pub(super) fn start_event(&self, op: i32, a: i32, b: i32, c: f32, d: f32) {
-        self.open().start.push(op, a, b, c, d);
+    pub(super) fn start_event(&self, op: StartEvent, a: i32, b: i32, c: f32, d: f32) {
+        self.open().start.push(op as i32, a, b, c, d);
     }
 
     /// An effect's location in the start being recorded (z as an int's bits).
     fn start_point(&self, at: &ee_base::math::types::Ge3DPoint) {
-        self.start_event(1, 1, at.z.to_bits() as i32, at.x, at.y);
+        self.start_event(StartEvent::EffectLocation, 1, at.z.to_bits() as i32, at.x, at.y);
     }
 
     fn begin(&self, phase: OrderPhase, record: Option<Record>) {
@@ -728,9 +766,8 @@ pub(crate) fn observe_order(
         return;
     }
     let capture = &owner.order_capture;
-    use super::calamity::cap;
-    let event = |op: i64, a: i32, b: i32, c: f32, d: f32| capture.update_event(op, a, b, c, d);
-    let mark = |op: i64| capture.update_event(op, 0, 0, 0., 0.);
+    let event = |op: UpdateEvent, a: i32, b: i32, c: f32, d: f32| capture.update_event(op, a, b, c, d);
+    let mark = |op: UpdateEvent| capture.update_event(op, 0, 0, 0., 0.);
     match observation {
         Begin { handle } => {
             let class = super::records::calamity(handle, sim_world).links.mClass;
@@ -745,19 +782,19 @@ pub(crate) fn observe_order(
             capture.begin(OrderPhase::Update(handle), Some(begin_update(capture, class, handle, elapsed, sim_world)));
         }
         StartPoint(at) => capture.start_point(&at),
-        TeleportHold => mark(cap::CAL_W_HOLD),
-        TeleportJump => mark(cap::CAL_W_TELEPORT),
-        BombMark => mark(cap::CAL_W_LOGIC_BOMB_MARK),
-        BombDisable => mark(cap::CAL_W_LOGIC_BOMB_DISABLE),
-        Morale => mark(cap::CAL_W_MORALE),
-        DestroyEffect(effect) => event(cap::CAL_W_DESTROY_EFFECT, effect as i32, 0, 0., 0.),
-        CreateHelper(id) => event(cap::CAL_W_CREATE_HELPER, id, 0, 0., 0.),
-        ApplyEffect => mark(cap::CAL_W_APPLY_EFFECT),
+        TeleportHold => mark(UpdateEvent::Hold),
+        TeleportJump => mark(UpdateEvent::Teleport),
+        BombMark => mark(UpdateEvent::LogicBombMark),
+        BombDisable => mark(UpdateEvent::LogicBombDisable),
+        Morale => mark(UpdateEvent::Morale),
+        DestroyEffect(effect) => event(UpdateEvent::DestroyEffect, effect as i32, 0, 0., 0.),
+        CreateHelper(id) => event(UpdateEvent::CreateHelper, id, 0, 0., 0.),
+        ApplyEffect => mark(UpdateEvent::ApplyEffect),
         PlacedEffect { effect, at } => {
-            event(cap::CAL_W_PLACED_EFFECT, effect as i32, 0, at.x, at.z);
+            event(UpdateEvent::PlacedEffect, effect as i32, 0, at.x, at.z);
         }
         HelperUpdate { id, present } => {
-            event(cap::CAL_W_HELPER_UPDATE, id, i32::from(present), 0., 0.);
+            event(UpdateEvent::HelperUpdate, id, i32::from(present), 0., 0.);
         }
         ContagionBegin { helper, elapsed } => {
             capture.begin_contagion(helper.fields.mHelperID, || {
@@ -775,24 +812,24 @@ pub(crate) fn observe_order(
                 r.commit_to(&db.recording, u32::from_le_bytes(*b"CONT"));
             }
         }
-        CreateVolcano(result) => event(cap::CAL_W_CREATE_VOLCANO, result, 0, 0., 0.),
-        CreateStorm(created) => event(cap::CAL_W_CREATE_STORM, i32::from(created), 0, 0., 0.),
-        Strike(unit) => event(cap::CAL_W_STRIKE, unit as i32, 0, 0., 0.),
-        UnitsNear(count) => event(cap::CAL_W_UNITS_NEAR, count as i32, 0, 0., 0.),
-        Immune(unit) => event(cap::CAL_W_IMMUNE, unit as i32, 0, 0., 0.),
+        CreateVolcano(result) => event(UpdateEvent::CreateVolcano, result, 0, 0., 0.),
+        CreateStorm(created) => event(UpdateEvent::CreateStorm, i32::from(created), 0, 0., 0.),
+        Strike(unit) => event(UpdateEvent::Strike, unit as i32, 0, 0., 0.),
+        UnitsNear(count) => event(UpdateEvent::UnitsNear, count as i32, 0, 0., 0.),
+        Immune(unit) => event(UpdateEvent::Immune, unit as i32, 0, 0., 0.),
         TakeHit { unit, damage, player, mode } => {
-            event(cap::CAL_W_TAKE_HIT, unit as i32, damage, player as f32, mode as f32);
+            event(UpdateEvent::TakeHit, unit as i32, damage, player as f32, mode as f32);
         }
-        Cracks => mark(cap::CAL_W_CRACKS),
-        LaunchMeteor => mark(cap::CAL_W_LAUNCH_METEOR),
-        RandomGenerate(value) => event(cap::CAL_W_RANDOM, 0, 0, value, 0.),
-        RandomRange(value) => event(cap::CAL_W_RANDOM, 1, 0, value, 0.),
-        WarpTint => mark(cap::CAL_W_WARP_TINT),
-        WarpDepart => mark(cap::CAL_W_WARP_DEPART),
-        WarpReturn => mark(cap::CAL_W_WARP_RETURN),
-        WarpBlink => mark(cap::CAL_W_WARP_BLINK),
-        SpecialAttack(id) => event(cap::CAL_W_SPECIAL_ATTACK, id as i32, 0, 0., 0.),
-        SpecialLocation => mark(cap::CAL_W_SPECIAL_LOCATION),
+        Cracks => mark(UpdateEvent::Cracks),
+        LaunchMeteor => mark(UpdateEvent::LaunchMeteor),
+        RandomGenerate(value) => event(UpdateEvent::Random, 0, 0, value, 0.),
+        RandomRange(value) => event(UpdateEvent::Random, 1, 0, value, 0.),
+        WarpTint => mark(UpdateEvent::WarpTint),
+        WarpDepart => mark(UpdateEvent::WarpDepart),
+        WarpReturn => mark(UpdateEvent::WarpReturn),
+        WarpBlink => mark(UpdateEvent::WarpBlink),
+        SpecialAttack(id) => event(UpdateEvent::SpecialAttack, id as i32, 0, 0., 0.),
+        SpecialLocation => mark(UpdateEvent::SpecialLocation),
         Updated { handle, result } => {
             let record = capture.finish(OrderPhase::Update(handle)).expect("missing CALW prefix");
             finish_update(capture, env, handle, record, result, sim_world);
@@ -996,14 +1033,49 @@ mod tests {
     }
 
     #[test]
+    fn the_events_keep_the_numbers_of_the_capture() {
+        use UpdateEvent::*;
+        let events = [
+            HelperUpdate,
+            UnitsNear,
+            TakeHit,
+            Immune,
+            Strike,
+            Cracks,
+            Random,
+            Shake,
+            CreateStorm,
+            LaunchMeteor,
+            CreateVolcano,
+            WarpTint,
+            WarpDepart,
+            WarpReturn,
+            WarpBlink,
+            Hold,
+            Teleport,
+            LogicBombMark,
+            LogicBombDisable,
+            CreateHelper,
+            ApplyEffect,
+            PlacedEffect,
+            Morale,
+            SpecialAttack,
+            SpecialLocation,
+            DestroyEffect,
+        ];
+        assert_eq!(events.map(|event| event as i32).to_vec(), (1..=26).collect::<Vec<_>>());
+        assert_eq!((StartEvent::EffectLocation as i32, StartEvent::Sound as i32), (1, 2));
+    }
+
+    #[test]
     fn events_go_to_their_own_sessions_open_record_and_nowhere_without_one() {
         let (capture, other) = (OrderCapture::default(), OrderCapture::default());
-        capture.update_event(1, 2, 3, 0., 0.);
+        capture.update_event(UpdateEvent::HelperUpdate, 2, 3, 0., 0.);
         capture.open().update.begin();
         other.open().start.begin();
-        capture.update_event(4, 5, 6, 0., 0.);
-        capture.start_event(7, 8, 9, 0., 0.);
-        other.update_event(1, 2, 3, 0., 0.);
+        capture.update_event(UpdateEvent::Immune, 5, 6, 0., 0.);
+        capture.start_event(StartEvent::Sound, 8, 9, 0., 0.);
+        other.update_event(UpdateEvent::HelperUpdate, 2, 3, 0., 0.);
         other.start_point(&ee_base::math::types::Ge3DPoint::new(1., 2., 3.));
         let words = |events: &mut Events| {
             let mut r = Record::default();

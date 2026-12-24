@@ -148,8 +148,6 @@ pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
 
 /// The world as a placement or a move needs it.
 pub trait PlacementHost {
-    /// Hold this session's placement lock for the entire operation, including any post.
-    fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     /// Post the action this host works for.
     fn post(&mut self);
 
@@ -223,41 +221,39 @@ impl SepPlace {
     /// `Place(player)`: a unit queued for each placeable ghost and the action posted; whether any was.
     pub fn place<H: PlacementHost + ?Sized>(&mut self, h: &mut H, player: PlayerId, world: &mut World) -> bool {
         let mut placed = false;
-        h.with_placement(|h| {
-            let count = h.ghost_count(world);
-            for k in 0..count {
-                let Some(g) = h.ghost(k, world) else { continue };
-                if !g.can_place {
-                    if g.granary && count > 1 {
-                        self.units.clear();
-                        placed = false;
-                        break;
-                    }
-                    continue;
-                }
-                let mut t = g.t;
-                if !g.small {
-                    // a ghost at the map's low edge has its corner tile off the map: skipped (the port's guard)
-                    let offset = (g.tile_size as f32 * 0.5) as i32;
-                    if g.tile[0] < offset || g.tile[1] < offset {
-                        continue;
-                    }
-                    let [x, y] = g.tile.map(|v| snapped(v, g.tile_size));
-                    let Some(z) = h.tile_height([x as i32, y as i32], world) else { continue };
-                    set_position(&mut t, x, y, z);
-                }
-                let container = h.board(Boarding::Player(player), g.class, world);
-                self.units.push(SepPlaced { container, t, player, class: g.class, animation: g.animation });
-                placed = true;
-                if g.airport {
+        let count = h.ghost_count(world);
+        for k in 0..count {
+            let Some(g) = h.ghost(k, world) else { continue };
+            if !g.can_place {
+                if g.granary && count > 1 {
+                    self.units.clear();
+                    placed = false;
                     break;
                 }
+                continue;
             }
-            if placed {
-                h.post();
+            let mut t = g.t;
+            if !g.small {
+                // a ghost at the map's low edge has its corner tile off the map: skipped (the port's guard)
+                let offset = (g.tile_size as f32 * 0.5) as i32;
+                if g.tile[0] < offset || g.tile[1] < offset {
+                    continue;
+                }
+                let [x, y] = g.tile.map(|v| snapped(v, g.tile_size));
+                let Some(z) = h.tile_height([x as i32, y as i32], world) else { continue };
+                set_position(&mut t, x, y, z);
             }
-            placed
-        })
+            let container = h.board(Boarding::Player(player), g.class, world);
+            self.units.push(SepPlaced { container, t, player, class: g.class, animation: g.animation });
+            placed = true;
+            if g.airport {
+                break;
+            }
+        }
+        if placed {
+            h.post();
+        }
+        placed
     }
 
     /// `Virtual4`: each queued unit made, the last queued first.
@@ -310,22 +306,20 @@ impl SepMove {
     /// `PutDown`: when the first ghost can be placed, each part's place from its ghost (and the transport under the
     /// mouse it may board), then the drop posted.
     pub fn put_down<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
-        h.with_placement(|h| {
-            if !h.ghost(0, world).is_some_and(|g| g.can_place) {
-                return;
+        if !h.ghost(0, world).is_some_and(|g| g.can_place) {
+            return;
+        }
+        self.moving = false;
+        for (k, e) in self.entries.iter_mut().enumerate() {
+            let g = h.ghost(k, world).unwrap_or_default();
+            e.t = g.t;
+            if let Some(altitude) = g.altitude {
+                e.t.m[2][3] = altitude;
             }
-            self.moving = false;
-            for (k, e) in self.entries.iter_mut().enumerate() {
-                let g = h.ghost(k, world).unwrap_or_default();
-                e.t = g.t;
-                if let Some(altitude) = g.altitude {
-                    e.t.m[2][3] = altitude;
-                }
-                e.tile = if g.small { g.tile } else { g.tile.map(|v| snapped(v, g.tile_size) as i32) };
-                e.container = h.board(Boarding::OwnerOf(e.unit), g.class, world);
-            }
-            h.post();
-        });
+            e.tile = if g.small { g.tile } else { g.tile.map(|v| snapped(v, g.tile_size) as i32) };
+            e.container = h.board(Boarding::OwnerOf(e.unit), g.class, world);
+        }
+        h.post();
     }
 
     /// `Cancel`: the picked-up unit deleted, every part let go.
@@ -347,13 +341,11 @@ impl SepMove {
 
     /// `Virtual4`: lifting the parts and showing the first one's ghost, or putting each down.
     pub fn run<H: PlacementHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
-        h.with_placement(|h| {
-            if self.moving {
-                self.lift(h, world);
-            } else {
-                self.settle(h, world);
-            }
-        });
+        if self.moving {
+            self.lift(h, world);
+        } else {
+            self.settle(h, world);
+        }
     }
 
     fn lift<H: PlacementHost + ?Sized>(&self, h: &mut H, world: &mut World) {
@@ -436,12 +428,6 @@ mod tests {
     }
 
     impl PlacementHost for Rec {
-        fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-            self.note("enter");
-            let result = work(self);
-            self.note("leave");
-            result
-        }
         fn post(&mut self) {
             self.note("post");
         }
@@ -540,7 +526,7 @@ mod tests {
         assert_eq!(position(&p.units[1].t), [4.5, 5.5, 1.0]);
         assert_eq!(p.units[1].container, Some(id(1042)));
         assert_eq!(p.units[0].animation, 3);
-        assert_eq!(h.names(), ["enter", "board", "board", "post", "leave"]);
+        assert_eq!(h.names(), ["board", "board", "post"]);
         assert!(h.log.contains(&format!("{:?}", ("board", 42, Boarding::Player(player(1)), 32))));
         h.log.clear();
         p.run(&mut h, world);
@@ -583,7 +569,7 @@ mod tests {
         assert_eq!(m.entries.iter().map(|e| e.unit).collect::<Vec<_>>(), h.parts);
         h.log.clear();
         m.run(&mut h, world);
-        assert_eq!(h.names(), ["enter", "lift", "lift", "clear ghosts", "show ghost", "leave"]);
+        assert_eq!(h.names(), ["lift", "lift", "clear ghosts", "show ghost"]);
         // put down on placeable ghosts (a flier's altitude kept from its class)
         h.ghosts = vec![
             Ghost { small: true, altitude: Some(30.0), ..ghost(CITIZEN, [8, 9], 1, [8.5, 9.5, 0.0]) },
@@ -619,11 +605,11 @@ mod tests {
         h.log.clear();
         let mut simple = m.clone();
         m.run(&mut h, world);
-        assert_eq!(h.log[1], r#"("load into", 5, 1042)"#);
+        assert_eq!(h.log[0], r#"("load into", 5, 1042)"#);
         h.log.clear();
         h.simple = true;
         simple.run(&mut h, world);
-        assert_eq!(h.log[1], r#"("move", 5, [8, 9])"#);
+        assert_eq!(h.log[0], r#"("move", 5, [8, 9])"#);
     }
 
     #[test]
@@ -646,7 +632,7 @@ mod tests {
         m.run(&mut h, world);
         // the level raised z by one: the second location has it
         assert_eq!(
-            h.log[1..6],
+            h.log[..5],
             [
                 r#"("move", 7, [3, 4])"#,
                 r#"("locate", 7, 0.0)"#,
@@ -667,7 +653,7 @@ mod tests {
     fn class(world: &mut World, id: u16, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
         let mut class = UnitClass::new();
         class.fields.mUnitType = id.into();
-        class.fields.mCategory = category as u32;
+        class.fields.mCategory = category;
         class.fields.mTileSize = 1;
         edit(&mut class);
         let id = ClassId::new(id);

@@ -33,11 +33,6 @@ pub const ACTION_IDLE: i64 = 5000;
 pub const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
 /// `kTriggerCompletedUnitFacing`
 pub const TRIGGER_COMPLETED_UNIT_FACING: i64 = 9015;
-/// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`: the start's aircraft
-#[cfg(test)]
-pub const CATEGORY_AIRPLANE: i64 = 3;
-#[cfg(test)]
-pub const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 
 /// `kOneDegree` (0x447898)
 const ONE_DEGREE: f32 = 0.017_453_292;

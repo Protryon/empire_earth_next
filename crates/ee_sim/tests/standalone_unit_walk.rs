@@ -7,6 +7,7 @@ use ee_sim::netmsg::bodies::{
     Record,
 };
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
 fn message(kind: EEMessageID) -> Message<'static> {
@@ -25,7 +26,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         player.rts.mPlayerID = 1;
         let id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.mCategory = 3;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
         world.unit_classes_mut().insert(id, class);
         let mut add = |n: u32, time: i32| {
             let mut u = Box::new(Unit::new(true));

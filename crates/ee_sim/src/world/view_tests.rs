@@ -7,6 +7,7 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::ids::UnitHandle;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
+use crate::unit_ids::EEUnitCategory;
 use std::rc::Rc;
 
 #[repr(C)]
@@ -87,10 +88,10 @@ impl Drop for Fixture {
 }
 
 pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
-    fixture_with_category(6, sim_world)
+    fixture_with_category(EEUnitCategory::kUnitCategoryLandCitizen, sim_world)
 }
 
-pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World) -> Fixture {
+pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut crate::World) -> Fixture {
     let goal =
         crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
@@ -200,7 +201,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         tree.unit.mHitPoints = 40;
         tree.unit.mResourceAmount = 300;
         tree.unit.mResourceType = 2;
-        tree.hidden_flags.store(0x10, std::sync::atomic::Ordering::Relaxed);
+        tree.hidden_flags.mark_moved();
         let soldier = w.units_mut().get_mut(soldier_id).unwrap();
         soldier.rts.mObjectKind.mValue = 2;
         soldier.rts.mUnitID = 0x0100_0002;
@@ -317,7 +318,7 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
             .with_unit(handle, |soldier| {
                 assert_eq!(soldier.id(), 0x0100_0002);
                 assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
-                assert_eq!(soldier.class().unwrap().category(), 6);
+                assert_eq!(soldier.class().unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
             })
             .unwrap();
     });
@@ -361,7 +362,10 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
             (2, Some(0x0100_0003), None, None)
         );
         let c = s.class().unwrap();
-        assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
+        assert_eq!(
+            (c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()),
+            (EEUnitCategory::kUnitCategoryLandCitizen, 0x2e7, 9, 4.5, 2.0)
+        );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),
             (2, Some(41), None)
@@ -381,7 +385,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         // an EEUnit: no class, its plain members
         let tree = UnitView::from_world_key(t.arena().unwrap(), f.tree_id).unwrap();
         assert!(tree.is_unit() && !tree.is_complex());
-        assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
+        assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()), (300, 2, 0x10));
         assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
         // SAFETY: none
         assert!({ UnitView::from_world_key(t.arena().unwrap(), 0) }.is_none());

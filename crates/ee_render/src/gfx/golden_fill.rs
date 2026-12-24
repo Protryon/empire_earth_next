@@ -14,6 +14,7 @@
 //! sway and health (`capture.rs`), and every live unit's class fields, owner and fog (`walk.rs`'s owned food). The
 //! move adds the whole fill over the world's views, rebuilt from the same lines.
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use crate::gfx::capture::{object_place, object_scale, sway_fraction};
@@ -31,7 +32,7 @@ fn num(s: &str, prefix: &str) -> i64 {
 
 #[derive(Default, Clone, Copy)]
 struct Class {
-    category: i64,
+    category: EEUnitCategory,
     tile: i64,
     family: i64,
     kind: i64,
@@ -86,7 +87,7 @@ fn parse() -> World {
             w.object_model0.push(num(t[1], "m") as usize);
         } else if head.starts_with('K') {
             w.classes.push(Class {
-                category: t[1].parse().unwrap(),
+                category: EEUnitCategory::from_id(t[1].parse().unwrap()).unwrap(),
                 tile: t[2].parse().unwrap(),
                 family: t[3].parse().unwrap(),
                 kind: t[4].parse().unwrap(),
@@ -202,10 +203,10 @@ fn live_units_carry_their_class_owner_and_fog_as_the_cpp() {
             let class = w.classes[u.class];
             assert_eq!(
                 (ints[0], ints[1], ints[2], ints[6], ints[11]),
-                (class.category, class.kind, class.family, class.tile, u.player)
+                (class.category as i64, class.kind, class.family, class.tile, u.player)
             );
             let fogged = !f.free
-                && owned_food(u.food, u.complex_scale.is_some(), class.category as i32, u.player as i32)
+                && owned_food(u.food, u.complex_scale.is_some(), class.category, u.player as i32)
                 && !f.seen[&u.tile];
             assert_eq!(&tail[27][1..2] == "1", fogged, "{t:?}");
             let scale = u.complex_scale.unwrap_or(w.upgrades[u.stats].scale);

@@ -2,6 +2,7 @@
 
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,31 +14,29 @@ enum TilePlacement {
     Submerged,
     Base,
 }
-fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
+fn tile_placement(kinds: ClassKinds, add: bool) -> TilePlacement {
     use crate::units::kinds::*;
-    if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
+    if kinds.is(ClassKinds::FORTRESS | ClassKinds::BUILDING) {
         TilePlacement::Footprint
-    } else if kinds
-        & (EE_CLASS_KIND_HELICOPTER_PRIEST
-            | EE_CLASS_KIND_HELICOPTER_TRANSPORT
-            | EE_CLASS_KIND_NAVAL_TRANSPORT
-            | EE_CLASS_KIND_SPACE_TRANSPORT
-            | EE_CLASS_KIND_HELICOPTER
-            | EE_CLASS_KIND_LANDABLE
-            | EE_CLASS_KIND_NAVAL
-            | EE_CLASS_KIND_SPACESHIP)
-        != 0
+    } else if kinds.is(ClassKinds::HELICOPTER_PRIEST
+        | ClassKinds::HELICOPTER_TRANSPORT
+        | ClassKinds::NAVAL_TRANSPORT
+        | ClassKinds::SPACE_TRANSPORT
+        | ClassKinds::HELICOPTER
+        | ClassKinds::LANDABLE
+        | ClassKinds::NAVAL
+        | ClassKinds::SPACESHIP)
     {
         TilePlacement::OwnTile
-    } else if kinds & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if kinds.is(ClassKinds::SUBMERGED_NAVAL) {
         if add {
             TilePlacement::Submerged
         } else {
             TilePlacement::OwnTile
         }
-    } else if add && kinds & EE_CLASS_KIND_RESOURCE != 0 {
+    } else if add && kinds.is(ClassKinds::RESOURCE) {
         TilePlacement::Resource
-    } else if kinds & (EE_CLASS_KIND_AMBIENT | EE_CLASS_KIND_RESOURCE) != 0 {
+    } else if kinds.is(ClassKinds::AMBIENT | ClassKinds::RESOURCE) {
         TilePlacement::Ambient
     } else {
         TilePlacement::Base
@@ -53,9 +52,9 @@ pub(super) fn footprint_size(class: &crate::world::UnitClass) -> i32 {
     }
 }
 
-pub(super) fn priest_media(kinds: u64) -> bool {
+pub(super) fn priest_media(kinds: ClassKinds) -> bool {
     use crate::units::kinds::*;
-    kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
+    kinds.is(ClassKinds::BUILDING_PRIEST | ClassKinds::BASIC_PRIEST)
 }
 
 /// Class-specific initialization after allocation. Specialized transport and
@@ -78,35 +77,35 @@ enum Initializer {
     Projectile,
     Transport,
 }
-fn initializer(kinds: u64) -> Initializer {
+fn initializer(kinds: ClassKinds) -> Initializer {
     use crate::units::kinds::*;
-    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+    if kinds.is(ClassKinds::AIR_ANIMAL) {
         Initializer::AirAnimal
-    } else if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+    } else if kinds.is(ClassKinds::FORTRESS) {
         Initializer::Fortress
-    } else if kinds & EE_CLASS_KIND_GATE != 0 {
+    } else if kinds.is(ClassKinds::GATE) {
         Initializer::Gate
-    } else if kinds & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER | EE_CLASS_KIND_SPACESHIP) != 0 {
+    } else if kinds.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER | ClassKinds::SPACESHIP) {
         Initializer::Helicopter
-    } else if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::HELICOPTER_TRANSPORT) {
         Initializer::HelicopterTransport
-    } else if kinds & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+    } else if kinds.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING) {
         Initializer::SpaceBuilding
-    } else if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::SPACE_TRANSPORT) {
         Initializer::SpaceTransport
-    } else if kinds & EE_CLASS_KIND_BUILDING != 0 {
+    } else if kinds.is(ClassKinds::BUILDING) {
         Initializer::Building
-    } else if kinds & EE_CLASS_KIND_LAND != 0 {
+    } else if kinds.is(ClassKinds::LAND) {
         Initializer::Land
-    } else if kinds & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if kinds.is(ClassKinds::LANDABLE) {
         Initializer::Landable
-    } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+    } else if kinds.is(ClassKinds::MISSILE) {
         Initializer::Missile
-    } else if kinds & EE_CLASS_KIND_NAVAL != 0 {
+    } else if kinds.is(ClassKinds::NAVAL) {
         Initializer::Naval
-    } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+    } else if kinds.is(ClassKinds::PROJECTILE) {
         Initializer::Projectile
-    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::TRANSPORT) {
         Initializer::Transport
     } else {
         Initializer::Base
@@ -127,60 +126,59 @@ fn creation_for_class(class: &crate::world::UnitClass) -> (UnitClassHandle, Crea
     (class.as_handle(), creation(class_kinds_of(class.fields.mCategory)))
 }
 
-fn creation(k: u64) -> Creation {
-    if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+fn creation(k: ClassKinds) -> Creation {
+    if k.is(ClassKinds::MINING_BUILDING) {
         Creation::Mining
-    } else if k
-        & (EE_CLASS_KIND_NAVAL_BUILDING
-            | EE_CLASS_KIND_NAVAL_CITIZEN
-            | EE_CLASS_KIND_NAVAL_PRIEST
-            | EE_CLASS_KIND_NAVAL_TRANSPORT
-            | EE_CLASS_KIND_NAVAL)
-        != 0
+    } else if k.is(ClassKinds::NAVAL_BUILDING
+        | ClassKinds::NAVAL_CITIZEN
+        | ClassKinds::NAVAL_PRIEST
+        | ClassKinds::NAVAL_TRANSPORT
+        | ClassKinds::NAVAL)
     {
         Creation::Naval
-    } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+    } else if k.is(ClassKinds::SPACE_BUILDING) {
         Creation::Space
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         Creation::Building
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         Creation::Submerged
     } else {
         Creation::Base
     }
 }
 
-pub(super) const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
+pub(super) const SURFACE_SHIPS: ClassKinds =
+    ClassKinds::NAVAL_CITIZEN.or(ClassKinds::NAVAL_TRANSPORT).or(ClassKinds::NAVAL);
 
 /// Apply the ground rules to a resolved class. Both the renderer and simulation
 /// provide a terrain sampler, used only for submerged objects.
 pub fn project_ground(
-    category: u32,
+    category: EEUnitCategory,
     unit_type: u32,
     cruise: f32,
     p: &mut [f32; 3],
     mesh_z: impl FnOnce(f32, f32) -> f32,
 ) {
     let k = class_kinds_of(category);
-    if k & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
+    if k.is(ClassKinds::NAVAL_BUILDING) {
         p[2] = 0.;
-    } else if k & SURFACE_SHIPS != 0 {
+    } else if k.is(SURFACE_SHIPS) {
         if p[2] < 0. {
             p[2] = 0.;
         }
-    } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+    } else if k.is(ClassKinds::SPACE_BUILDING) {
         p[2] = cruise;
-    } else if k & EE_CLASS_KIND_AMBIENT != 0 {
+    } else if k.is(ClassKinds::AMBIENT) {
         if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;
         }
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         let z = mesh_z(p[0], p[1]);
         if z >= p[2] {
             p[2] = z;
@@ -196,18 +194,18 @@ enum SoundKind {
     LandPriest,
     Base,
 }
-fn sound_kind(k: u64) -> SoundKind {
-    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+fn sound_kind(k: ClassKinds) -> SoundKind {
+    if k.is(ClassKinds::AIR_ANIMAL) {
         SoundKind::Air
-    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_PRIEST) {
         SoundKind::HelicopterPriest
-    } else if k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT | EE_CLASS_KIND_HELICOPTER | EE_CLASS_KIND_SPACESHIP) != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_TRANSPORT | ClassKinds::HELICOPTER | ClassKinds::SPACESHIP) {
         SoundKind::Moving
-    } else if k & EE_CLASS_KIND_LAND_PRIEST != 0 {
+    } else if k.is(ClassKinds::LAND_PRIEST) {
         SoundKind::LandPriest
-    } else if k & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::SPACE_TRANSPORT) {
         SoundKind::Moving
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if k.is(ClassKinds::LANDABLE) {
         SoundKind::Air
     } else {
         SoundKind::Base
@@ -322,8 +320,8 @@ impl super::cu_records::RecordQuery for SoundClass {
     }
 }
 
-pub(super) fn class_kinds(world: &crate::World, class: Option<UnitClassHandle>) -> u64 {
-    world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
+pub(super) fn class_kinds(world: &crate::World, class: Option<UnitClassHandle>) -> ClassKinds {
+    world.unit_classes().by_handle(class).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.mCategory))
 }
 
 /// A missing table entry aborts tile placement, whereas matrix placement
@@ -364,7 +362,7 @@ pub(super) fn adjust_population(
     use super::rec;
     let fortress = rec::unit_in(world, unit)?;
     let category = world.class(fortress.unit.mUnitClass?)?.fields.mCategory;
-    if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
+    if !class_kinds_of(category).is(ClassKinds::FORTRESS) {
         return None;
     }
     let carried = rec::unit_in(world, cargo)?;
@@ -474,7 +472,7 @@ fn begin_tiles(
 pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> bool {
     use crate::world::UnitView;
     const ACTION_CLOSED: u32 = 15001;
-    if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
+    if !class_kinds(world, class).is(ClassKinds::GATE) {
         return false;
     }
     let mut piece = UnitView::from_world_handle(world, unit);
@@ -569,8 +567,8 @@ pub mod game {
         add: bool,
     ) -> Option<(crate::units::uu::UuView, FootprintNote)> {
         let kinds = class_kinds(world, class);
-        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
-            if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+        if !kinds.is(ClassKinds::FORTRESS | ClassKinds::BUILDING) {
+            if !kinds.is(ClassKinds::MISSILE | ClassKinds::PROJECTILE) {
                 crate::units::uc_anim::region(world, unit, add);
             }
             return None;
@@ -686,7 +684,7 @@ pub mod game {
         let Some(start) = (UnitQueries { unit, class }).inspect_link_for(
             owner,
             |world, u| {
-                if class_kinds(world, class) & EE_CLASS_KIND_LAND == 0 {
+                if !class_kinds(world, class).is(ClassKinds::LAND) {
                     return None;
                 }
                 let rts = &u?.rts;
@@ -712,14 +710,14 @@ pub mod game {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool {
-        use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
+        use crate::units::kinds::ClassKinds;
         use crate::units::{uai_fwd_view::SinkingModel, unit_queries::UnitQueries};
         let (model, space) = UnitQueries { unit, class }.inspect_target_for(
             owner,
             |target| {
                 let kinds = class_kinds(target.world, class);
-                let model = (kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0).then(|| SinkingModel::read(target));
-                (model, kinds & EE_CLASS_KIND_SPACE_BUILDING != 0)
+                let model = (kinds.is(ClassKinds::NAVAL_BUILDING)).then(|| SinkingModel::read(target));
+                (model, kinds.is(ClassKinds::SPACE_BUILDING))
             },
             sim_world,
         );
@@ -733,7 +731,7 @@ pub mod game {
         unit: Option<UnitHandle>,
     ) -> Option<(crate::world::ui_posts::IconRefresh, bool)> {
         let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
-        let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
+        let resource = class_kinds(world, class).is(ClassKinds::RESOURCE);
         let maximum = if resource {
             target.view().and_then(|u| u.stats()).map(|stats| stats.max_hit_points())
         } else {

@@ -21,8 +21,8 @@ pub mod users;
 
 use super::lobby_screens::chat::{parse_chat_commands, with_history, ChatInput, Recall};
 pub use super::lobby_screens::chat::{parse_chat_input, whisper_commands, ParsedChat};
+use crate::lobby::types::WhisperTarget;
 use crate::lobby::types::{InternetFriend, InternetFriendAction};
-use crate::lobby::types::{InternetTab, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
@@ -838,8 +838,9 @@ pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError
 
 /// Host abstraction for reading Internet state without live sockets or `unsafe`.
 pub trait LobbyInternetHost {
-    fn staging_tab(&mut self) -> Option<InternetTab> {
-        None
+    /// This player is in a game: its room is the Game tab.
+    fn in_staging(&mut self) -> bool {
+        false
     }
     /// The lobby's texts (UI thread).
     fn texts(&mut self) -> Texts;
@@ -883,7 +884,7 @@ pub trait LobbyInternetHost {
 pub struct LobbyInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
-    pub staging_tab: Option<InternetTab>,
+    pub in_staging: bool,
     pub sub_view: LobbySubView,
     pub host_sub_view: Option<LobbySubView>,
     pub routing_prompt: Option<(u64, crate::lobby::types::InternetPrompt)>,
@@ -919,7 +920,7 @@ impl Default for LobbyInternetSnapshot {
     fn default() -> Self {
         LobbyInternetSnapshot {
             texts: Texts::default(),
-            staging_tab: None,
+            in_staging: false,
             active_tab: RootTab::Internet,
             sub_view: LobbySubView::Login,
             host_sub_view: None,
@@ -970,7 +971,7 @@ impl LobbyInternetSnapshot {
         let host_sub_view = host.active_sub_view();
         LobbyInternetSnapshot {
             texts: host.texts(),
-            staging_tab: host.staging_tab(),
+            in_staging: host.in_staging(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in {
                 LobbySubView::InternetLobby
@@ -1312,7 +1313,6 @@ impl LobbyRootScreen {
             chat_input: ChatInput::default(),
             tou_return_view: LobbySubView::Login,
         };
-        screen.open_staging_tab();
         screen.apply_routing_prompt();
         screen
     }
@@ -1327,7 +1327,6 @@ impl LobbyRootScreen {
         self.game_menu.close();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
-        self.open_staging_tab();
         self.apply_routing_prompt();
         self.chat_input = ChatInput::default();
     }
@@ -1410,14 +1409,6 @@ impl LobbyRootScreen {
         }
     }
 
-    /// Only the initial page is selected by staging. Refreshes preserve subsequent clicks. The lobby is the one
-    /// Internet tab left.
-    fn open_staging_tab(&mut self) {
-        if self.snapshot.staging_tab == Some(InternetTab::Lobby) {
-            self.update(Message::SelectRootTab(RootTab::Internet));
-        }
-    }
-
     fn can_select_tab(&self) -> bool {
         self.snapshot.is_logged_in
             && self.snapshot.sub_view == LobbySubView::InternetLobby
@@ -1484,11 +1475,11 @@ impl LobbyRootScreen {
             self.game_menu.close();
         }
         match msg {
-            Message::ReturnToGame => (self.snapshot.staging_tab.is_some() && self.can_select_tab())
+            Message::ReturnToGame => (self.snapshot.in_staging && self.can_select_tab())
                 .then_some(LobbyInternetAction::ReturnToGame)
                 .into_iter()
                 .collect(),
-            Message::JoinSelectedGame | Message::HostGame if self.snapshot.staging_tab.is_some() => Vec::new(),
+            Message::JoinSelectedGame | Message::HostGame if self.snapshot.in_staging => Vec::new(),
             Message::SelectRootTab(tab) => {
                 self.snapshot.active_tab = tab;
                 if tab == RootTab::Internet {
@@ -1749,11 +1740,7 @@ impl LobbyRootScreen {
                 }) else {
                     return vec![];
                 };
-                if !self.game_menu.accept(
-                    &event,
-                    &game.details,
-                    self.snapshot.staging_tab.is_none() && game.is_joinable(),
-                ) {
+                if !self.game_menu.accept(&event, &game.details, !self.snapshot.in_staging && game.is_joinable()) {
                     return vec![];
                 }
                 match event.1 {
@@ -1913,6 +1900,8 @@ impl LobbyRootScreen {
                     }
                 }
             }
+            // in a game the lobby may ask first: the screen follows once this player is signed out
+            Message::Logout if self.snapshot.in_staging => vec![LobbyInternetAction::Logout],
             Message::Logout => {
                 self.chat_input = ChatInput::default();
                 self.split = Split::default();
@@ -1965,10 +1954,10 @@ impl LobbyRootScreen {
                 &[Some("lobby_tab_internet"), Some("lobby_tab_game")],
                 &[
                     Some(Message::SelectRootTab(RootTab::Internet)),
-                    self.snapshot.staging_tab.map(|_| Message::ReturnToGame),
+                    self.snapshot.in_staging.then_some(Message::ReturnToGame),
                 ],
                 0,
-                self.snapshot.staging_tab.is_none().then_some(1),
+                (!self.snapshot.in_staging).then_some(1),
                 t.logout.as_str(),
                 "lobby_logout",
                 Some(Message::Logout),
@@ -2958,7 +2947,7 @@ impl<'a> InternetLobbyView<'a> {
             let selected = s.snapshot.selected_game == Some(*orig_idx);
             let info = info::Row {
                 target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
-                joinable: s.snapshot.staging_tab.is_none() && game.is_joinable(),
+                joinable: !s.snapshot.in_staging && game.is_joinable(),
                 details: &game.details,
                 map: &game.map_type,
                 labels: &t.game_info,
@@ -3054,7 +3043,7 @@ impl<'a> InternetLobbyView<'a> {
                 .padding(iced_core::Padding { top: (2.0 * sy).round(), ..iced_core::Padding::ZERO }),
         ));
 
-        let can_join = s.snapshot.staging_tab.is_none()
+        let can_join = !s.snapshot.in_staging
             && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(LobbyGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "lobby_game_join",
@@ -3072,8 +3061,8 @@ impl<'a> InternetLobbyView<'a> {
             self.screen
                 .option_button(t.host_game.as_str(), sx, sy)
                 .translucent(true)
-                .disabled(s.snapshot.staging_tab.is_some())
-                .on_press_maybe(s.snapshot.staging_tab.is_none().then_some(Message::HostGame)),
+                .disabled(s.snapshot.in_staging)
+                .on_press_maybe((!s.snapshot.in_staging).then_some(Message::HostGame)),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
@@ -3462,7 +3451,7 @@ impl<'a> InternetLobbyView<'a> {
             let selected = s.snapshot.selected_game == Some(orig_idx);
             let info = info::Row {
                 target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
-                joinable: s.snapshot.staging_tab.is_none() && game.is_joinable(),
+                joinable: !s.snapshot.in_staging && game.is_joinable(),
                 details: &game.details,
                 map: &game.map_type,
                 labels: &t.game_info,
@@ -3516,7 +3505,7 @@ impl<'a> InternetLobbyView<'a> {
             rows_col = rows_col.push(info.wrap(vis_idx == 0, item));
         }
 
-        let can_join = s.snapshot.staging_tab.is_none()
+        let can_join = !s.snapshot.in_staging
             && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(LobbyGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "lobby_game_join",
@@ -3534,8 +3523,8 @@ impl<'a> InternetLobbyView<'a> {
             self.screen
                 .option_button(t.host_game.as_str(), sx, sy)
                 .translucent(true)
-                .disabled(s.snapshot.staging_tab.is_some())
-                .on_press_maybe(s.snapshot.staging_tab.is_none().then_some(Message::HostGame)),
+                .disabled(s.snapshot.in_staging)
+                .on_press_maybe((!s.snapshot.in_staging).then_some(Message::HostGame)),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(

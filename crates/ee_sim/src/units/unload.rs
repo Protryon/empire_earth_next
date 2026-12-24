@@ -10,6 +10,7 @@
 
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
@@ -25,9 +26,6 @@ const TRIGGER_GOAL_IS_UNLOAD_TRANSPORT: i64 = 12001;
 const TRIGGER_CONTAINER_IN_RANGE: i64 = 12002;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a tile off the map
 const TILE_NONE: i32 = -10000;
 /// the save version up to which the first cargo and stopping tiles are not saved (0.218)
@@ -160,8 +158,11 @@ pub enum Departure {
 }
 
 impl Departure {
-    pub(super) fn loaded(first_category: Option<i64>) -> Self {
-        if matches!(first_category, Some(CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)) {
+    pub(super) fn loaded(first_category: Option<EEUnitCategory>) -> Self {
+        if matches!(
+            first_category,
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) {
             Self::Recalculate
         } else {
             Self::Ready
@@ -707,7 +708,7 @@ mod tests {
         cargo: u32,
         /// the cargo after an unload
         cargo_after: u32,
-        category: i64,
+        category: EEUnitCategory,
         kind: i64,
         class_type: i64,
         range: f32,
@@ -977,7 +978,7 @@ mod tests {
         start(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["start 7700 8000"]);
         w.human = false;
-        w.category = CATEGORY_LAND_CITIZEN;
+        w.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.log.clear();
         start(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(

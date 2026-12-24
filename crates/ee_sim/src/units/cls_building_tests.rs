@@ -28,7 +28,7 @@ impl Mock {
         let class = EeUnitsUnitClassFields {
             mUnitType: unit_type as _,
             mInnerCollisionSphere: sphere,
-            mDomains: MOVEMENT_LAND,
+            mDomains: Domains::LAND,
             ..Default::default()
         };
         self.units.push(MockUnit {

@@ -1,11 +1,12 @@
 //! A frame's picture saved as a screenshot: a 24-bit BMP or a JPEG (the `jpeg-encoder` crate, quality 80). A file is an
 //! `ee_base::fs::GameFile` (behind [`ScreenshotFile`]).
 
+use ee_base::lle_enums::FileAccess;
+
 use crate::renderer::settings::FrameImage;
 
 /// `kErrorFailed`: the status of a refused file or image.
 const FAILED: i32 = 9;
-const K_FILE_ACCESS_WRITE: u32 = 2;
 
 /// A file operation's outcome: the file system's status code on failure.
 pub type FileResult<T = ()> = Result<T, i32>;
@@ -22,8 +23,9 @@ pub enum ScreenshotFormat {
 /// The file an image is written to.
 pub trait ScreenshotFile {
     fn is_open(&self) -> bool;
-    fn access(&self) -> u32;
-    fn open(&mut self, access: u32) -> FileResult;
+    fn is_write_only(&self) -> bool;
+    /// For writing.
+    fn open(&mut self) -> FileResult;
     fn close(&mut self) -> FileResult;
     fn write(&mut self, data: &[u8]) -> FileResult;
 }
@@ -32,11 +34,11 @@ impl ScreenshotFile for ee_base::fs::GameFile {
     fn is_open(&self) -> bool {
         ee_base::fs::GameFile::is_open(self)
     }
-    fn access(&self) -> u32 {
-        self.as_file().as_spec().file_access
+    fn is_write_only(&self) -> bool {
+        self.as_file().as_spec().is_write_only()
     }
-    fn open(&mut self, access: u32) -> FileResult {
-        self.as_file_mut().open(access).map_err(ee_base::fs::Error::code)
+    fn open(&mut self) -> FileResult {
+        self.as_file_mut().open(FileAccess::Write).map_err(ee_base::fs::Error::code)
     }
     fn close(&mut self) -> FileResult {
         self.as_file_mut().close().map_err(ee_base::fs::Error::code)
@@ -55,12 +57,12 @@ fn row_size(width: u32) -> u32 {
 /// one is opened and closed again (the close's status then the result's, as the original's).
 fn writing(file: &mut dyn ScreenshotFile, write: impl FnOnce(&mut dyn ScreenshotFile) -> FileResult) -> FileResult {
     if file.is_open() {
-        if file.access() != K_FILE_ACCESS_WRITE {
+        if !file.is_write_only() {
             return Err(FAILED);
         }
         return write(file);
     }
-    file.open(K_FILE_ACCESS_WRITE)?;
+    file.open()?;
     let result = write(file);
     let close = file.close();
     result.and(close)
@@ -135,7 +137,7 @@ mod tests {
     #[derive(Default)]
     struct File {
         open: bool,
-        access: u32,
+        for_reading: bool,
         opens: u32,
         closes: u32,
         written: Vec<u8>,
@@ -145,12 +147,11 @@ mod tests {
         fn is_open(&self) -> bool {
             self.open
         }
-        fn access(&self) -> u32 {
-            self.access
+        fn is_write_only(&self) -> bool {
+            !self.for_reading
         }
-        fn open(&mut self, access: u32) -> FileResult {
+        fn open(&mut self) -> FileResult {
             self.open = true;
-            self.access = access;
             self.opens += 1;
             Ok(())
         }
@@ -182,14 +183,13 @@ mod tests {
         assert_eq!(&written[62..70], &[0x30, 0x20, 0x10, 0x60, 0x50, 0x40, 0, 0]);
         assert_eq!(&written[70..], &[0, 0]);
         // a closed file is opened for writing and closed again
-        assert_eq!((file.opens, file.closes, file.access, file.open), (1, 1, K_FILE_ACCESS_WRITE, false));
+        assert_eq!((file.opens, file.closes, file.open), (1, 1, false));
     }
 
     #[test]
     fn a_file_open_for_reading_is_refused() {
-        const K_FILE_ACCESS_READ: u32 = 1;
         for format in [ScreenshotFormat::Bmp, ScreenshotFormat::Jpeg] {
-            let mut file = File { open: true, access: K_FILE_ACCESS_READ, ..File::default() };
+            let mut file = File { open: true, for_reading: true, ..File::default() };
             assert_eq!(save_screenshot(&picture(2, 1, &[0, 0]), &mut file, format), Err(FAILED));
             assert!(file.written.is_empty());
         }

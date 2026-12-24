@@ -8,8 +8,8 @@
 
 use crate::civilization::CivSource;
 use crate::sim_world::ReleasedWorld;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_runtime::ui_objects::UiSignal;
-use ee_base::fs::FileHandle;
 use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
@@ -131,14 +131,13 @@ pub(crate) trait StartHost {
     fn load_default_scenario(&mut self, world: &mut ReleasedWorld<'_>) -> bool;
     fn show_load_error(&mut self);
     /// The saved game's header read: whether this version can load it.
-    fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool;
+    fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool;
     /// The file's name has the scenarios' extension.
-    fn file_is_scenario(&mut self, file: FileHandle) -> bool;
+    fn file_is_scenario(&mut self, file: &DataFile) -> bool;
     fn show_invalid_save(&mut self);
-    fn delete_file(&mut self, file: FileHandle);
     fn set_default_options(&mut self, world: &mut World);
     /// The lobby options' load type, and their map type from the file.
-    fn set_load_options(&mut self, file: FileHandle, load_type: LoadType, world: &mut World);
+    fn set_load_options(&mut self, file: &DataFile, load_type: LoadType, world: &mut World);
 
     // ---- the network
 
@@ -256,26 +255,23 @@ pub(crate) fn save_and_test_scenario(h: &mut impl StartHost, world: &mut World) 
     start_game(h);
 }
 
-/// `EEUserInterface::LoadSavedGame` (0x27757c) of a file (an `FSFile*`, deleted at the end): with a valid header,
+/// `EEUserInterface::LoadSavedGame` (0x27757c) of a file: with a valid header,
 /// the physics' timer stopped, a local server made for the load, the splash form shown, the options' load type and
 /// map, the load posted; else the invalid file's message.
-pub(crate) fn load_saved_game(h: &mut impl StartHost, file: FileHandle, world: &mut ReleasedWorld<'_>) {
+pub(crate) fn load_saved_game(h: &mut impl StartHost, mut file: DataFile, world: &mut ReleasedWorld<'_>) {
     // The header is read while the game still runs: an invalid file changes nothing.
-    if world.command(|world| h.header_loads(file, world)) {
+    if world.command(|world| h.header_loads(&mut file, world)) {
         h.pause_graphics();
         stop_physics(h, world);
         h.new_server();
-        world.command(|world| start_saved_game(h, file, world));
+        world.command(|world| start_saved_game(h, &file, world));
     } else {
         world.command(|_| h.show_invalid_save());
-    }
-    if !file.is_null() {
-        world.command(|_| h.delete_file(file));
     }
 }
 
 /// The checked file's load, with the physics stopped and the new server made.
-fn start_saved_game<H: StartHost>(h: &mut H, file: FileHandle, world: &mut World) {
+fn start_saved_game<H: StartHost>(h: &mut H, file: &DataFile, world: &mut World) {
     h.clear_b13d();
     h.clear_game_state(world);
     h.stop_sounds();
@@ -339,7 +335,7 @@ pub(crate) trait LoopHost: StartHost {
 fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut ReleasedWorld<'_>) {
     h.begin_message();
     match signal {
-        UiSignal::LoadSavedGame(file) => load_saved_game(h, FileHandle::own(file), world),
+        UiSignal::LoadSavedGame(file) => load_saved_game(h, DataFile(file), world),
         UiSignal::CloseEditor => close_scenario_editor(h, world),
         UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
         UiSignal::CancelGame => cancel_game(h, world),

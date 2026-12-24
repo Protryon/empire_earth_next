@@ -3,6 +3,7 @@ use crate::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
 use crate::tech::contagion_save::ContagionNumber;
 use crate::world::game_hooks::WorldStore;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_base::fs::spec::TempSpec;
 
 #[test]
 fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
@@ -45,7 +46,6 @@ struct Log {
     log: Vec<String>,
     file: Vec<u8>,
     at: usize,
-    text: String,
 }
 
 // Fixture callbacks only append to the replay log. Exercise the live admission
@@ -151,13 +151,10 @@ impl ContagionIo for Log {
     fn calamity_checksum(&mut self, calamity: Option<CastHandle>, _: &crate::World) -> i32 {
         CastHandle::opt_raw(calamity) as i32 * 1000
     }
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, _file: FileHandle, _sim_world: &mut crate::World) {
-        self.text += &format!("[calamity {}]\n", CastHandle::opt_raw(calamity));
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, _: &crate::World) -> String {
+        format!("[calamity {}]\n", CastHandle::opt_raw(calamity))
     }
-    fn text(&mut self, _file: FileHandle, text: &str, _sim_world: &mut crate::World) {
-        self.text += text;
-    }
-    fn number(&mut self, _file: FileHandle, number: ContagionNumber<'_>) -> i32 {
+    fn number(&mut self, _file: &mut GameFile, number: ContagionNumber<'_>) -> i32 {
         let mut read = || {
             let bytes: [u8; 4] = self.file.get(self.at..self.at + 4)?.try_into().unwrap();
             self.at += 4;
@@ -370,7 +367,15 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
         world.contagions.helpers.clear();
     });
     let mut io = Log::default();
-    assert_eq!(archive.save(&mut io, FileHandle::NULL, true, &[CastHandle::fixture(3), CastHandle::fixture(9)]), 0);
+    assert_eq!(
+        archive.save(
+            &mut io,
+            GameFile::of_temp(&mut TempSpec::new()),
+            true,
+            &[CastHandle::fixture(3), CastHandle::fixture(9)]
+        ),
+        0
+    );
     let words: Vec<u32> = io.file.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
     assert_eq!(words, [1, 1, 4, 0x22, 0, 0x22, 0x11, 1, 0, 0, 1]);
     assert_eq!(arena.inspect(|world| archive.checksum(&mut io, world)), 9000 + 0x22 * 2 + 0x11 + 2);
@@ -397,9 +402,9 @@ fn the_dump_writes_the_helpers_their_units_and_calamities() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(9), Some(u[1]), sim_world));
-    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, FileHandle::NULL, sim_world);
+    let archive = arena.inspect(|world| m.archive(world.units()));
     assert_eq!(
-        w.io.text,
+        archive.dump(&mut w.io, sim_world),
         "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size 1\n\
          \nOUT OF SYNCH DUMP:  Contangion Helper id is 1\nOUT OF SYNCH DUMP:  Contangion Helper time since last spread: \
          0.000000\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is 1\nOUT OF SYNCH DUMP:  Contangion Helper Unit \
@@ -419,7 +424,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     assert_eq!(
         arena.inspect(|world| m.archive(world.units())).save(
             &mut w.io,
-            FileHandle::NULL,
+            GameFile::of_temp(&mut TempSpec::new()),
             true,
             &[CastHandle::fixture(30), CastHandle::fixture(40)]
         ),
@@ -430,7 +435,17 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
 
     let mut loaded = EeContagionManager::default();
     w.io.at = 0;
-    assert_eq!(arena.update(|sim_world| loaded.load(&mut w, FileHandle::NULL, 0, 0x111, true, sim_world)), 0);
+    assert_eq!(
+        arena.update(|sim_world| loaded.load(
+            &mut w,
+            GameFile::of_temp(&mut TempSpec::new()),
+            0,
+            0x111,
+            true,
+            sim_world
+        )),
+        0
+    );
     assert_eq!((loaded.next_id, loaded.calamity_indexes.clone()), (2, vec![1, 0]));
     assert_eq!(loaded.helper_mut(1).unwrap().unit_ids, vec![0x11, 0x22]);
     assert_eq!(loaded.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate, 2.5);
@@ -461,7 +476,15 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(40), None, sim_world));
-    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, FileHandle::NULL, false, &[]), 9);
+    assert_eq!(
+        arena.inspect(|world| m.archive(world.units())).save(
+            &mut w.io,
+            GameFile::of_temp(&mut TempSpec::new()),
+            false,
+            &[]
+        ),
+        9
+    );
 }
 
 #[test]
@@ -470,10 +493,10 @@ fn an_old_helper_has_no_update_timer() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(functor(50), cast(9));
     h.fields = EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 2.0 };
-    arena.inspect(|world| h.archive(world.units())).save(&mut w.io, FileHandle::NULL);
+    arena.inspect(|world| h.archive(world.units())).save(&mut w.io, GameFile::of_temp(&mut TempSpec::new()));
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
-    assert_eq!(old.load(&mut w, FileHandle::NULL, 0, 0xe6,), 0);
+    assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), 0, 0xe6,), 0);
     assert_eq!(
         old.fields,
         EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 0.0 }

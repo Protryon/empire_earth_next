@@ -60,7 +60,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u.resource_type() as u32);
     f.word(u.hit_points() as u32);
     f.word(u.resource_amount() as u32);
-    f.word(u32::from(u.hidden_flags()));
+    f.word(u32::from(u.hidden_flags().bits()));
     let cls = u.class_in(world);
     match cls {
         Some(c) => {

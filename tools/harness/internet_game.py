@@ -26,6 +26,9 @@ Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS 
               are back in the lobby, signed in, in the room, out of the staging room, and the server shows nobody
               in the room in a game (presence)
   game-again  a second game hosted, joined and launched as the first, --again-seconds of play
+  game-logout (after game-again) a third game: the joiner logs out in its room and answers the question with OK. Its
+              login screen comes and the host stays in the game without it. The joiner signs in and joins again, and
+              the host logs out from the Lobby tab: its login screen comes and the joiner is back in the lobby
   game-file   (with --share-file saved, in game-again before its launch) the host plays the saved game: Game Type
               Saved Game lists the stage's saved games, its row, Load. The saved game's players are the room's two,
               so each keeps their seat with their saved team and colour. The joiner may not ready until its service
@@ -221,6 +224,20 @@ def run_game(a, server, out, stages, summary):
                 raise RuntimeError(f'[{g.label}] timeout waiting for {what}: lobbynet {st}')
             time.sleep(0.25)
 
+    def sign_in(g, name):
+        g.itype('lobby_login_username', name, 'the account')
+        g.itype('lobby_login_password', f'{name}-bot-password', 'the password')
+        g.iclick('lobby_login_submit', 'Log In')
+        wait_net(g, lambda s: s['signedin'] == 1, 'signed in', 60)
+
+    def log_out(g, button):
+        """Logout in a game, the question answered with OK: the login screen."""
+        g.iclick(button, 'Logout in a game')
+        g.wait_lobby(lambda s: lan_game.lobby_dialog(g.raw()) == 'yes_no', 'the question before Logout', 30)
+        g.iclick('lobby_confirm_ok', 'OK (leave the game)')
+        wait_net(g, lambda s: s['signedin'] == 0 and s['staging'] == 0, 'signed out, out of the game', 30)
+        g.iced_widget('lobby_login_username', 'the login screen')
+
     stage = 'game-signin'
     shared = joiner_shared = joiner_stage = None
     try:
@@ -249,10 +266,7 @@ def run_game(a, server, out, stages, summary):
                 time.sleep(0.25)
             if 'lobby_login_username' not in lan_game.iced_keys(g.raw()):
                 g.iclick('lobby_tab_internet', 'the Internet lobby', 90)
-            g.itype('lobby_login_username', name, 'the account')
-            g.itype('lobby_login_password', f'{name}-bot-password', 'the password')
-            g.iclick('lobby_login_submit', 'Log In')
-            wait_net(g, lambda s: s['signedin'] == 1, 'signed in', 60)
+            sign_in(g, name)
         stages.record(stage, True)
 
         stage = 'game-chat'
@@ -277,6 +291,20 @@ def run_game(a, server, out, stages, summary):
             joiner.iclick('lobby_game_0', 'the game row')
             joiner.iclick('lobby_game_join', 'Join')
             wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
+            for g, room in ((host, 'ws_launch'), (joiner, 'ws_ready')):
+                # the lobby stays usable behind the game, and its Game tab leads back
+                g.iced_widget(room, 'the game room')
+                time.sleep(1)
+                g.capture('internet-room')
+                g.iclick('ws_lobby', 'the lobby over the game')
+                g.iced_widget('lobby_chat_input', 'the lobby shown over the game')
+                time.sleep(1)
+                g.capture('internet-room-lobby')
+                g.iclick('lobby_tab_game', 'back to the Game tab')
+                g.iced_widget(room, 'the same game room')
+                lan_game.cancel_logout(g, 'internet-room-logout')
+                g.iced_widget(room, 'the same game room')
+                wait_net(g, lambda s: s['staging'] >= 2, 'still in the game', 30)
 
         def launch(launches):
             # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
@@ -327,6 +355,16 @@ def run_game(a, server, out, stages, summary):
                 raise RuntimeError(f'a player is ready across the file change: {both}')
             return dict(held=got, counted=both, rows=rows)
 
+        def both_back():
+            # the joiner first: the host's leaving ends the game on the service for everyone
+            for g in (joiner, host):
+                quit_to_lobby(g)
+            back = {}
+            for g in ends:
+                back[g.label] = wait_net(g, lambda s: s['signedin'] == 1 and s['room'] == 1 and s['staging'] == 0
+                                         and s['away'] == 0, 'signed in, in the room, nobody in a game', 60)
+            return back
+
         stage = 'game-host'
         host_game(a.game_name)
         stages.record(stage, True)
@@ -350,14 +388,7 @@ def run_game(a, server, out, stages, summary):
 
         if not a.no_return:
             stage = 'game-return'
-            # the joiner first: the host's leaving ends the game on the service for everyone
-            for g in (joiner, host):
-                quit_to_lobby(g)
-            back = {}
-            for g in ends:
-                back[g.label] = wait_net(g, lambda s: s['signedin'] == 1 and s['room'] == 1 and s['staging'] == 0
-                                         and s['away'] == 0, 'signed in, in the room, nobody in a game', 60)
-            summary['returned'] = back
+            summary['returned'] = both_back()
             stages.record(stage, True)
 
             stage = 'game-again'
@@ -382,6 +413,24 @@ def run_game(a, server, out, stages, summary):
             final2 = play(a.again_seconds, tel2, 'samples-again.json')
             summary['again'] = dict(start=tel2, final=final2)
             stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final2.items()))
+
+            stage = 'game-logout'
+            both_back()
+            host_game(a.game_name + 'c')
+            join_game()
+            log_out(joiner, 'ws_logout')
+            wait_net(host, lambda s: s['staging'] == 1, 'the joiner gone, the host still in its game', 30)
+            host.iced_widget('ws_launch', 'the host\'s game room')
+            sign_in(joiner, GAME_PLAYERS[1])
+            wait_net(joiner, lambda s: s['room'] == 1, 'the joiner in the room again', 60)
+            join_game()
+            host.iclick('ws_lobby', 'the lobby over the game')
+            log_out(host, 'lobby_logout')
+            wait_net(joiner, lambda s: s['staging'] == 0 and s['signedin'] == 1, 'the joiner out of the ended game', 30)
+            joiner.iced_widget('lobby_chat_input', 'the lobby at the joiner')
+            time.sleep(1)
+            joiner.capture('internet-host-gone')
+            stages.record(stage, True)
     except StageFailed:
         raise
     except Exception as error:   # noqa: BLE001 (the stage's failure, whatever raised it)
@@ -449,7 +498,8 @@ def main():
     ap.add_argument('--data', help='the unified open data tree to stage (with --with-game)')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play (with --with-game)')
-    ap.add_argument('--no-return', action='store_true', help='stop after the play (no game-return, game-again)')
+    ap.add_argument('--no-return', action='store_true',
+                    help='stop after the play (no game-return, game-again, game-logout)')
     ap.add_argument('--again-seconds', type=float, default=20, help='wall seconds of the second game\'s play')
     ap.add_argument('--share-file', choices=('saved',), help='the host saves the first game and the second plays '
                     'it, shared in the staging room (game-save, game-file; with --with-game)')

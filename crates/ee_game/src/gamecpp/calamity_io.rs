@@ -10,47 +10,42 @@ use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
 
 use super::calamity_hosts::*;
-use super::persistent::Pf;
-use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
-use ee_base::fs::ResultCode as _;
-
-/// `kErrorOK` (lle_enums.h).
-const ERROR_OK: i32 = 0;
+use ee_base::fs::{FsFile as _, FsWrite as _, GameFile, ResultCode as _};
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
     sim_world: &'a ee_sim::World,
     calamity: &'a mut CalamityHead,
-    file: Pf,
+    file: &'a mut GameFile,
     loading: bool,
 }
 
 impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
-        self.file.read_ulong(out) as i32
+        self.file.read_u32().store_in(out)
     }
     fn read_long(&mut self, out: &mut i32) -> i32 {
-        self.file.read_long(out) as i32
+        self.file.read_i32().store_in(out)
     }
     fn read_f32(&mut self, out: &mut f32) -> i32 {
-        self.file.read_f32(out) as i32
+        self.file.read_f32().store_in(out)
     }
     fn read_bool(&mut self, out: &mut bool) -> i32 {
-        self.file.read_bool(out) as i32
+        self.file.read_bool().store_in(out)
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        self.file.write_ulong(value) as i32
+        self.file.write_u32(value).code()
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.file.write_long(value) as i32
+        self.file.write_i32(value).code()
     }
     fn write_f32(&mut self, value: f32) -> i32 {
-        self.file.write_f32(value) as i32
+        self.file.write_f32(value).code()
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.file.write_bool(value) as i32
+        self.file.write_bool(value).code()
     }
 }
 impl CalamityFile for CalamityIoCtx<'_> {
@@ -63,7 +58,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
 
     fn rectangle(&mut self) -> i32 {
         let mut r = self.calamity.links.mRectangle;
-        let mut file = self.file.0;
+        let mut file = &mut *self.file;
         if self.loading {
             let code = rect_load(&mut file).map(|v| r = v).code();
             self.calamity.links.mRectangle = r;
@@ -74,13 +69,13 @@ impl CalamityFile for CalamityIoCtx<'_> {
     }
     fn target_location(&mut self) -> i32 {
         let mut at = self.calamity.links.mTargetLocation;
-        let code = point_io(&mut at, self.file.0, self.loading);
+        let code = point_io(&mut at, self.file, self.loading);
         self.calamity.links.mTargetLocation = at;
         code
     }
     fn shake_location(&mut self) -> i32 {
         let mut at = self.calamity.links.mShakeLocation;
-        let code = point_io(&mut at, self.file.0, self.loading);
+        let code = point_io(&mut at, self.file, self.loading);
         self.calamity.links.mShakeLocation = at;
         code
     }
@@ -88,32 +83,32 @@ impl CalamityFile for CalamityIoCtx<'_> {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file.0, self.loading)
+        ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file.0, self.loading, false)
+        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, false)
     }
     fn tile_y(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file.0, self.loading, true)
+        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
         let mut value = self.calamity.links.mEffectHandle.mValue;
         if self.loading {
-            let result = self.file.read_ulong(&mut value) as i32;
+            let result = self.file.read_u32().store_in(&mut value);
             self.calamity.links.mEffectHandle.mValue = value;
             result
         } else {
-            self.file.write_ulong(value) as i32
+            self.file.write_u32(value).code()
         }
     }
 }
 
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
-fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loading: bool) -> i32 {
+fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
-        point_3d_load(&mut file).map(|v| *p = v).code()
+        point_3d_load(file).map(|v| *p = v).code()
     } else {
-        point_3d_save(p, &mut file).code()
+        point_3d_save(p, file).code()
     }
 }
 
@@ -124,38 +119,35 @@ fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
 /// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
-fn effect_generations(c: &mut CalamityHead, f: Pf, loading: bool) -> i32 {
+fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
         let mut size: u32 = 0;
-        let mut result = f.read_ulong(&mut size) as i32;
+        let mut result = file.read_u32().store_in(&mut size);
         let mut element: i32 = 0;
         for _ in 0..size {
-            result = f.read_long(&mut element) as i32;
+            result = file.read_i32().store_in(&mut element);
             c.tail.mEffectGeneration.push(element);
         }
         return result;
     }
     let values = &c.tail.mEffectGeneration;
-    let mut result = f.write_ulong(values.len() as u32) as i32;
-    for &v in values {
-        if result != ERROR_OK {
-            break;
-        }
-        result = f.write_long(v) as i32;
-    }
-    result
+    let mut write = || {
+        file.write_u32(values.len() as u32)?;
+        values.iter().try_for_each(|&value| file.write_i32(value))
+    };
+    write().code()
 }
 
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
 /// id; target and caster as ids, -1 if none); the first error.
 pub fn ee_gamecpp_calamity_io(
     calamity: &mut CalamityHead,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     loading: bool,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let fields = calamity.fields;
-    let mut io = CalamityIoCtx { sim_world, calamity, file: Pf(file), loading };
+    let mut io = CalamityIoCtx { sim_world, calamity, file, loading };
     if loading {
         let mut f = fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
@@ -211,21 +203,17 @@ impl ContagionIo for GameContagion {
             sim_world,
         ))
     }
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, file: FileHandle, sim_world: &mut ee_sim::World) {
-        super::calamity_objects::calamity_dump(calamity.expect(HELPED), file, sim_world);
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> String {
+        super::calamity_objects::calamity_dump(calamity.expect(HELPED), sim_world)
     }
-    fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
-        super::write_dump_text(file, text, sim_world);
-    }
-    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
-        let f = Pf(file);
-        (match number {
-            ContagionNumber::ReadUlong(v) => f.read_ulong(v),
-            ContagionNumber::ReadLong(v) => f.read_long(v),
-            ContagionNumber::ReadFloat(v) => f.read_f32(v),
-            ContagionNumber::WriteUlong(v) => f.write_ulong(v),
-            ContagionNumber::WriteLong(v) => f.write_long(v),
-            ContagionNumber::WriteFloat(v) => f.write_f32(v),
-        }) as i32
+    fn number(&mut self, file: &mut GameFile, number: ContagionNumber<'_>) -> i32 {
+        match number {
+            ContagionNumber::ReadUlong(v) => file.read_u32().store_in(v),
+            ContagionNumber::ReadLong(v) => file.read_i32().store_in(v),
+            ContagionNumber::ReadFloat(v) => file.read_f32().store_in(v),
+            ContagionNumber::WriteUlong(v) => file.write_u32(v).code(),
+            ContagionNumber::WriteLong(v) => file.write_i32(v).code(),
+            ContagionNumber::WriteFloat(v) => file.write_f32(v).code(),
+        }
     }
 }

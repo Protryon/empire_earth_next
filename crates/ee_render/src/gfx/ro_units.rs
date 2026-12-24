@@ -13,6 +13,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_reads::Gobj;
@@ -57,9 +58,6 @@ const Z_WRITE_OPACITY: f32 = 0.6;
 const TRANSLUCENT_AMBIENT_SCALE: f32 = 0.59;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
-/// `kUnitCategoryAmbient`, `kUnitCategoryResource`: no collision sphere.
-const CATEGORY_AMBIENT: i32 = 0;
-const CATEGORY_RESOURCE: i32 = 1;
 /// `kMipFilterNone`; `kAddressingWrap`.
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
@@ -108,7 +106,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub fog_scale: f32,
     /// `mInfo->GetInnerCollisionSphere()`
     pub inner_collision_sphere: f32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub command_type: i32,
     pub animation: i32,
     pub current_frame: u32,
@@ -420,7 +418,11 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
     }
     for &i in l.units0 {
         let u = &l.units[i as usize];
-        if u.category == CATEGORY_AMBIENT || u.category == CATEGORY_RESOURCE || u.animation == 5 || u.animation == 4 {
+        if u.category == EEUnitCategory::kUnitCategoryAmbient
+            || u.category == EEUnitCategory::kUnitCategoryResource
+            || u.animation == 5
+            || u.animation == 4
+        {
             continue;
         }
         if !(u.inner_collision_sphere > 0.0) {

@@ -25,9 +25,6 @@ use super::global_objects as gobj;
 use super::wstr::{self, narrow, WStr};
 use super::P;
 
-/// `IDS_GAME_UNKNOWN` (ee/EEStringIDs.h).
-const IDS_GAME_UNKNOWN: i64 = 30491;
-
 /// The resources' and the system's Korean language id.
 const KOREAN: i64 = 0x412;
 
@@ -349,7 +346,7 @@ pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
 pub fn init_defaults() {
     let d = default_settings_object();
     for off in [gobj::SET_HOST_GAME_NAME, gobj::SET_PLAYER_NAME, gobj::SET_SIERRA_USER_ID, gobj::SET_SIERRA_GAME_NAME] {
-        wstr::resource(d + off, IDS_GAME_UNKNOWN);
+        wstr::resource(d + off, ee_base::string_ids::IDS_GAME_UNKNOWN);
     }
     set_text(d + gobj::SET_WON_NET_PASSWORD, false, b"");
 }

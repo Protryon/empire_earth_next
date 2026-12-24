@@ -9,9 +9,10 @@ use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
-use crate::unit_ids::{EEUnitCategory, EEUnitMovementFlag};
+use crate::unit_ids::EEUnitCategory;
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,7 +555,7 @@ impl Approach {
             to = (x as i32, y as i32);
         }
         if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
-            || u32::from(source.domains) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
+            || !source.domains.has(Domains::LAND | Domains::SEA)
             || distance_squared_in(world, unit, target) <= range
         {
             return Self::InRange;
@@ -583,7 +584,7 @@ impl Approach {
             to = h.footprint_tile(target);
         }
         if h.class_max_velocity(sim_world, unit) == 0.
-            || h.domains(unit) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
+            || !Domains::from_bits(h.domains(unit) as u8).has(Domains::LAND | Domains::SEA)
             || h.distance_squared(sim_world, target) <= range
         {
             return Self::InRange;
@@ -1167,7 +1168,7 @@ impl ShotEvent {
                 #[cfg(not(test))]
                 Self::Trail { .. }
                     if super::store::unit_of_in(step.world, unit)
-                        .is_some_and(|r| r.category == EEUnitCategory::kUnitCategoryLandCitizen as u32)
+                        .is_some_and(|r| r.category == Some(EEUnitCategory::kUnitCategoryLandCitizen))
                         && !unit.is_some_and(|unit| crate::units::host_fwd::high_tech_tools(step.world, unit)) => {}
                 Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {
