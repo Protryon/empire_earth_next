@@ -369,7 +369,7 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
 fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
     let mut seat = Seat::human(id(1));
     seat.identity.name = ee_sim::wide_text::WideText::from_bytes(b"abc");
-    seat.identity.statistics.set(1, 18, 17, 0);
+    seat.identity.statistics.set(1, 18, 17, ee_sim::units::player_stats::Recording::On);
     let mut roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     // Visibility, two colors, four allocation flags, length-prefixed
