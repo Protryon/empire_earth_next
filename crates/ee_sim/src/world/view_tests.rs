@@ -1167,7 +1167,9 @@ fn script_commands_reject_another_arenas_player_binding() {
 fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
     use crate::unit_ids::EEUnitGoalKind;
     let mut world = crate::World::new();
-    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, _) = world.units_mut().insert(unit, true);
     let read = |world: &crate::World| {
         let unit = UnitView::from_world_id(world, id).unwrap();
         (unit.goal_in(world), unit.active_goal_in(world))
