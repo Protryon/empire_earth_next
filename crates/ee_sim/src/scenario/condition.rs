@@ -386,7 +386,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
     sim_world: &mut crate::World,
 ) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true, sim_world);
-    let any = chosen == None;
+    let any = chosen.is_none();
     if c.kind == Some(ConditionKind::PlayerTechnology) {
         return !players.is_empty() && host.matches_technology(&players, c.technology, any, sim_world);
     }
@@ -400,7 +400,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
             if host.read(ScenarioRead::PlayerExists(p), sim_world) != 0 {
                 let (other_chosen, others) =
                     choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
-                let any_other = other_chosen == None;
+                let any_other = other_chosen.is_none();
                 for (j, &q) in others.iter().enumerate() {
                     if any_other {
                         player_result = host.read(ScenarioRead::Enemy(p, q), sim_world) as u32 == c.diplomacy;
@@ -423,7 +423,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
             if c.uses_player_attribute {
                 let (other_chosen, others) =
                     choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
-                let any_other = other_chosen == None;
+                let any_other = other_chosen.is_none();
                 player_result = false;
                 for (j, &q) in others.iter().enumerate() {
                     let other_value = player_value(host, q, c.other_attribute, sim_world);
