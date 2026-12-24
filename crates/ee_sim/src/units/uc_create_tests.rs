@@ -870,7 +870,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let (launcher, source) = w.units_mut().insert(source, false);
     let (target_id, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut body = Box::new(Unit::new(true));
-    body.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     body.unit.stats = Some(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
     w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
@@ -906,7 +906,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     let (launcher, source) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let (previous, old) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let mut body = Box::new(Unit::new(true));
-    body.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     body.unit.unit_class = Some(crate::ids::ClassId::new(3));
     body.complex.owner = Some(previous);
     w.units_mut().name(&mut body);

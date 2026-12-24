@@ -704,7 +704,7 @@ mod tests;
 mod multi_world_tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::{Map, Player, Unit, UnitClass};
     use std::panic::Location;
@@ -763,7 +763,7 @@ mod multi_world_tests {
         world.set_player(player_id, sim_player);
 
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         u.rts.unit_id = 0x0100_0001;
         u.rts.is_valid = true;
         u.rts.player = Some(player_id);
@@ -792,7 +792,7 @@ mod multi_world_tests {
         let before = owner.update(|world| {
             let stats = world.register_upgrade(crate::world::unit_class_upgrade::UnitClassUpgrade::new(None));
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.complex_unit = None;
             unit.unit.stats = Some(stats);
             world.units().holders(h.unit_id).unwrap()
@@ -830,7 +830,7 @@ mod multi_world_tests {
         let owner: &dyn GameWorld = &cell;
         owner.update(|world| {
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.complex_unit = None;
             unit.unit.stats = None;
             let before = world.units().holders(h.unit_id).unwrap();

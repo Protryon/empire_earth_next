@@ -676,7 +676,7 @@ mod tests {
         player.rts.save_vis_map = true;
         w.set_player(id, player);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.player = Some(id);
         unit.complex.sight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
@@ -937,7 +937,7 @@ mod tests {
             let (res_id, res_handle) = w.units_mut().insert(res, true);
 
             let mut u = Box::new(Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(pid);
             u.rts.unit_id = 0x0100_0007;
             u.complex.sight = sight;
@@ -1012,7 +1012,7 @@ mod tests {
         let mut world = World::new();
         let mut unit = || {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             world.units_mut().insert(unit, true)
         };
         let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());

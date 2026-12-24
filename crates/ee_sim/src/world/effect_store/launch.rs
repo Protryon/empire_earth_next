@@ -119,7 +119,7 @@ mod tests {
         let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.stats = install_model(&mut world, geometry);
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[1][3] = 5.;
@@ -148,7 +148,7 @@ mod tests {
         let stats = install_model(&mut world, geometry);
         let [from, to] = std::array::from_fn(|_| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = 2;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.stats = stats;
             let (id, _) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -212,7 +212,7 @@ mod tests {
         let stats = Some(world.register_upgrade(stats));
         let [from, to] = [1., 11.].map(|y| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = 2;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.stats = stats;
             unit.physical_model.location = GeTransformation::IDENTITY;
             unit.physical_model.location.m[1][3] = y;

@@ -7,7 +7,6 @@ use ee_base::math::um;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::uu_body::{foundation_graphic, unit_graphic};
 use ee_sim::units::uu_cloak::Appearance;
 use ee_sim::units::uu_ffi::{can_stand_on_in, farm_drop_sites_in, units_on_tile_in};
@@ -162,7 +161,7 @@ pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::W
     let mut height = None;
     for handle in units_on_tile_in(world, [x, y]) {
         let Some(other) = units.get_by_handle(handle) else { continue };
-        if other.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT
+        if !other.rts.object_kind.is_complex()
             || owner_of(other) != owner
             || other.unit.hit_points <= 0
             || other.complex.is_foundation
@@ -301,7 +300,7 @@ pub(crate) fn damaged_tick(
     tick.hit_points = damaged.unit.hit_points;
     let stats = world.upgrade(damaged.unit.stats).expect("live damaged unit");
     tick.max_hit_points = stats.fields.max_hit_points;
-    let is_foundation = damaged.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && damaged.complex.is_foundation;
+    let is_foundation = damaged.rts.object_kind.is_complex() && damaged.complex.is_foundation;
     let model = if is_foundation {
         let class = damaged.unit.unit_class.and_then(|id| world.class(id));
         foundation_graphic(world, damaged.rts.player, class)

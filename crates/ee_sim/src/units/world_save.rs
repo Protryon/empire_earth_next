@@ -1367,12 +1367,9 @@ impl ListChange {
     ) -> Self {
         let mut order = Vec::with_capacity(saved.len());
         for &id in saved {
-            let key = resolve(world, id).and_then(|handle| world.units().id_of_handle(handle)).filter(|&key| {
-                world
-                    .units()
-                    .get(key)
-                    .is_some_and(|unit| unit.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-            });
+            let key = resolve(world, id)
+                .and_then(|handle| world.units().id_of_handle(handle))
+                .filter(|&key| world.units().get(key).is_some_and(|unit| unit.rts.object_kind.is_complex()));
             if let Some(key) = key {
                 if !order.contains(&key) {
                     order.push(key);
@@ -1648,8 +1645,7 @@ pub(crate) struct GhostHandle {
 }
 impl GhostHandle {
     fn new(unit: UnitHandle, u: &crate::world::Unit) -> Self {
-        use super::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
-        let complex = object_kinds_of(u.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
+        let complex = u.rts.object_kind.is_complex();
         Self { unit: Some(unit), complex: complex.then_some(unit) }
     }
 }

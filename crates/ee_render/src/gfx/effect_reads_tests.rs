@@ -183,9 +183,9 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
 
         u.rts.player = Some(player_id);
         u.unit.hit_points = 40;
-        u.rts.object_kind.value = 1;
+        u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
     }
-    u0.rts.object_kind.value = 2;
+    u0.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     u0.physical_model.location.m = moved(10.0, 20.0, 1.0);
     u0.physical_model.scale = 0.5;
     u0.physical_model.frame = 7;
@@ -514,7 +514,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let mut w = world(&owner, EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.stats = w.stats;
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);

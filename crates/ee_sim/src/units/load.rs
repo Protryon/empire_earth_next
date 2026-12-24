@@ -1911,7 +1911,7 @@ mod tests {
         let mut register = |saved| {
             let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.complex_unit = Some(key);
             world.unit_ids.register(saved, Some(handle));
             (key, handle)

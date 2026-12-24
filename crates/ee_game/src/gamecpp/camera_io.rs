@@ -808,7 +808,7 @@ mod reading_tests {
                     unit.rts.unit_id = id;
                     unit.rts.tile_x = tx;
                     unit.rts.tile_y = ty;
-                    unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                     unit.unit.hit_points = hp;
                     unit.unit.unit_class = Some(class_id);
                     unit.unit.stats = Some(stats_handle);

@@ -16,7 +16,7 @@ use ee_sim::netmsg::session::players_send;
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Map, Player, Unit, UnitClass};
@@ -123,7 +123,7 @@ fn land(world: &mut World) {
 fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
     let (player, unit) = store.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(owner);
         unit.rts.unit_id = unit_id(owner, number.into());
         unit.rts.is_valid = true;

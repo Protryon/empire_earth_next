@@ -930,7 +930,7 @@ mod tests {
         for retained in [false, true] {
             let mut world = crate::World::new();
             let mut actor = Box::new(crate::world::Unit::new(true));
-            actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             actor.complex.command =
                 Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionGetNextPatrolPoint));
             let (_, unit) = world.units_mut().insert(actor, true);
@@ -970,14 +970,14 @@ mod tests {
     fn a_patrol_reads_its_points_and_turns_back_in_the_goal_world() {
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         actor.complex.command =
             Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionGetNextPatrolPoint));
         actor.rts.tile_x = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
             let mut p = Box::new(crate::world::Unit::new(true));
-            p.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            p.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             p.rts.tile_x = x;
             world.units_mut().insert(p, true).1
         };

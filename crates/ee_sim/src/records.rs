@@ -48,7 +48,7 @@ pub use crate::world::unit_fields::{
 pub use crate::units::atc::EeUnitsAtc;
 pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
-pub use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_RTS_UNIT, EE_OBJECT_UNIT};
+pub use crate::units::kinds::ObjectKind;
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
 pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};

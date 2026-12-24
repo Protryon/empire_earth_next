@@ -702,7 +702,7 @@ mod tests {
         tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
         crate::astar::pm::install_standalone(&mut w, cm);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_x = 1;
         unit.rts.tile_y = 1;
         let (_, handle) = w.units_mut().insert(unit, false);
@@ -974,7 +974,7 @@ mod tests {
         world.unit_classes_mut().insert(class, boat);
         let goal = super::super::goal_obj::GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.is_valid = true;
         unit.rts.player = Some(id);
         unit.unit.unit_class = Some(class);
@@ -987,7 +987,7 @@ mod tests {
     fn a_new_school_replaces_the_search_with_a_single_fishing_order() {
         let (mut world, _, key, worker, goal) = fishing_boat();
         let mut fish = Box::new(crate::world::Unit::new(false));
-        fish.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        fish.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         fish.rts.is_valid = true;
         let (_, fish) = world.units_mut().insert(fish, false);
         let mut h = human();
@@ -1059,7 +1059,7 @@ mod tests {
         carrier.rts.tile_y = 9;
         let (container, _) = world.units_mut().insert(carrier, false);
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         actor.rts.player = Some(id);
         actor.rts.tile_x = TILE_NONE;
         actor.complex.sight = 3.;

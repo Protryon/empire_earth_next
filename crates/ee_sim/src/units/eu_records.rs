@@ -178,7 +178,7 @@ mod eu_world_tests {
         ResourceAmount(i32::MIN).apply_in(&mut w, src);
         TakeResource(1).apply_in(&mut w, src);
         for handle in [src, dst] {
-            rec::unit_mut_in(&mut w, handle).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            rec::unit_mut_in(&mut w, handle).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         }
         crate::units::eu_more::copy_from(&mut w, dst, Some(src));
         crate::units::eu_more::copy_from(&mut w, dst, Some(dst));

@@ -244,7 +244,7 @@ mod tests {
     use crate::unit_ids::Domains;
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::host::LoadTraits;
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::units::store::EeUnitRecord;
 
     const P: usize = 0x500;
@@ -263,7 +263,7 @@ mod tests {
             id,
             owner: id >> 24,
             player: Some(PlayerHandle::fixture(P)),
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             hit_points: 100,
             tile_x: 10,
             tile_y: 20,

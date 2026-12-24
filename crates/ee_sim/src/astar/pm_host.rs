@@ -675,7 +675,7 @@ mod tests {
     fn position_tracks_the_live_path_and_expires_on_removal() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_x = 1;
         unit.rts.tile_y = 4;
         unit.rts.unit_id = 310;
@@ -716,7 +716,7 @@ mod tests {
         let waypoint = EeUnitsLocationGoal { location: [3.75, -2.5, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.goal_state = Some(goal);
         unit.complex.is_detached_from_ai = true;
         unit.rts.unit_id = 410;
@@ -768,7 +768,7 @@ mod tests {
             let order = EeUnitsLocationGoal { location: [6.5, 6.5, 0.], ..Default::default() };
             world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(order));
             let mut ship = Box::new(crate::world::Unit::new(true));
-            ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             ship.unit.unit_class = Some(id);
             ship.complex.goal_state = Some(goal);
             ship.complex.active_group = Some(world.groups_mut().alloc(Default::default()));
