@@ -33,33 +33,39 @@ struct Button {
 const BUTTONS: [Button; 5] = [
     Button {
         key: "single_player",
-        label: 30200,
-        help: 8550,
+        label: string_ids::IDS_SINGLE_PLAYER,
+        help: string_ids::IDS_GO_TO_SINGLE_PLAYER_MENU,
         command: MenuCommand::SinglePlayer,
         rect: [312.0, 225.0, 712.0, 309.0],
     },
     Button {
         key: "multiplayer",
-        label: 30201,
-        help: 8551,
+        label: string_ids::IDS_MULTIPLAYER,
+        help: string_ids::IDS_GO_TO_MULTIPLAYER_MENU,
         command: MenuCommand::Multiplayer,
         rect: [312.0, 328.0, 712.0, 412.0],
     },
     Button {
         key: "game_tools",
-        label: 7108,
-        help: 8553,
+        label: string_ids::IDS_GAME_TOOLS,
+        help: string_ids::IDS_GO_TO_CIVILIZATION_BUILDER_CAMPAIGN,
         command: MenuCommand::GameTools,
         rect: [312.0, 431.0, 712.0, 515.0],
     },
     Button {
         key: "game_settings",
-        label: 7060,
-        help: 8552,
+        label: string_ids::IDS_MENU_GAME_SETTINGS,
+        help: string_ids::IDS_CHANGE_EMPIRE_EARTH_ART_OF_CONQUEST,
         command: MenuCommand::Settings,
         rect: [312.0, 534.0, 712.0, 618.0],
     },
-    Button { key: "exit", label: 30203, help: 8599, command: MenuCommand::Quit, rect: [312.0, 637.0, 712.0, 721.0] },
+    Button {
+        key: "exit",
+        label: string_ids::IDS_EXIT_GAME,
+        help: string_ids::IDS_EXIT_EMPIRE_EARTH_ART_OF_CONQUEST,
+        command: MenuCommand::Quit,
+        rect: [312.0, 637.0, 712.0, 721.0],
+    },
 ];
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {

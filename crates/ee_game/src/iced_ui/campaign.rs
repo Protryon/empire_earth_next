@@ -25,37 +25,37 @@ struct Button {
 const BUTTONS: [Button; 6] = [
     Button {
         key: "campaign_1",
-        label: 7177,
+        label: string_ids::IDS_ROMAN_CAMPAIGN,
         command: MenuCommand::Play(BuiltInCampaign::Roman),
         rect: [0.53763443, 0.13298565, 0.92766374, 0.24119948],
     },
     Button {
         key: "campaign_2",
-        label: 7178,
+        label: string_ids::IDS_PACIFIC_CAMPAIGN,
         command: MenuCommand::Play(BuiltInCampaign::Pacific),
         rect: [0.53763443, 0.2672751, 0.92766374, 0.3754889],
     },
     Button {
         key: "campaign_3",
-        label: 7179,
+        label: string_ids::IDS_ASIAN_CAMPAIGN,
         command: MenuCommand::Play(BuiltInCampaign::Asian),
         rect: [0.53763443, 0.40156454, 0.92766374, 0.5097784],
     },
     Button {
         key: "custom_campaign",
-        label: 7071,
+        label: string_ids::IDS_CUSTOM_CAMPAIGN,
         command: MenuCommand::CustomCampaign,
         rect: [0.53763443, 0.61408085, 0.92766374, 0.7222946],
     },
     Button {
         key: "load_game",
-        label: 7059,
+        label: string_ids::IDS_PLAY_SAVED_GAME,
         command: MenuCommand::LoadGame,
         rect: [0.53763443, 0.7483703, 0.92766374, 0.8565841],
     },
     Button {
         key: "back",
-        label: 7063,
+        label: string_ids::IDS_BACK,
         command: MenuCommand::LeaveCampaign,
         rect: [0.53763443, 0.88265973, 0.92766374, 0.9908735],
     },

@@ -1,6 +1,7 @@
 //! Unit, interaction (`iced_test::Simulator`), layout (800x600 & 1920x1080), event-parity, and
 //! deterministic `iced_tiny_skia` golden tests for the rebuilt form 11 data-driven HUD (`hud.rs`).
 
+use ee_base::string_ids;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ee_iced::hud_widgets::{ButtonClick, MinimapButton, MinimapEvent, UnitIconClick};
@@ -30,13 +31,13 @@ struct FakeHudHost {
 impl FakeHudHost {
     fn idle() -> Self {
         let mut strings = BTreeMap::new();
-        strings.insert(IDS_HELP_OPTIONS, "Game Menu (F10)".to_owned());
-        strings.insert(IDS_HELP_DIPLOMACY, "Diplomacy".to_owned());
-        strings.insert(IDS_HELP_CIV_BUILDER, "Tech Tree / Civilization".to_owned());
-        strings.insert(IDS_HELP_BRIEFING, "Objectives & Briefing".to_owned());
-        strings.insert(IDS_HELP_PREV_MESSAGES, "Previous Messages".to_owned());
-        strings.insert(IDS_HELP_CHAT, "Chat (Enter)".to_owned());
-        strings.insert(IDS_HELP_CANCEL_MODE, "Cancel (Esc)".to_owned());
+        strings.insert(string_ids::IDS_GAME_OPTIONS_F10, "Game Menu (F10)".to_owned());
+        strings.insert(string_ids::IDS_ALLIANCES_TRIBUTES, "Diplomacy".to_owned());
+        strings.insert(string_ids::IDS_CIVILIZATION_SELECTIONS, "Tech Tree / Civilization".to_owned());
+        strings.insert(string_ids::IDS_INGAME_BRIEFING, "Objectives & Briefing".to_owned());
+        strings.insert(string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP, "Previous Messages".to_owned());
+        strings.insert(string_ids::IDS_CHAT_ENTER_KEY, "Chat (Enter)".to_owned());
+        strings.insert(string_ids::IDS_CANCEL_ACTION, "Cancel (Esc)".to_owned());
         strings.insert(40001, "Idle Citizen (.)".to_owned());
         strings.insert(40002, "Toggle Hidden Units".to_owned());
         strings.insert(40003, "Signal Flare".to_owned());
@@ -77,13 +78,13 @@ impl FakeHudHost {
         }
 
         let mut help_ids = BTreeMap::new();
-        help_ids.insert(CTL_OPTIONS, IDS_HELP_OPTIONS);
-        help_ids.insert(CTL_DIPLOMACY, IDS_HELP_DIPLOMACY);
-        help_ids.insert(CTL_CIV_BUILDER, IDS_HELP_CIV_BUILDER);
-        help_ids.insert(CTL_BRIEFING, IDS_HELP_BRIEFING);
-        help_ids.insert(CTL_PREV_MESSAGES, IDS_HELP_PREV_MESSAGES);
-        help_ids.insert(CTL_CHAT, IDS_HELP_CHAT);
-        help_ids.insert(CTL_CANCEL_UI_MODE, IDS_HELP_CANCEL_MODE);
+        help_ids.insert(CTL_OPTIONS, string_ids::IDS_GAME_OPTIONS_F10);
+        help_ids.insert(CTL_DIPLOMACY, string_ids::IDS_ALLIANCES_TRIBUTES);
+        help_ids.insert(CTL_CIV_BUILDER, string_ids::IDS_CIVILIZATION_SELECTIONS);
+        help_ids.insert(CTL_BRIEFING, string_ids::IDS_INGAME_BRIEFING);
+        help_ids.insert(CTL_PREV_MESSAGES, string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP);
+        help_ids.insert(CTL_CHAT, string_ids::IDS_CHAT_ENTER_KEY);
+        help_ids.insert(CTL_CANCEL_UI_MODE, string_ids::IDS_CANCEL_ACTION);
         help_ids.insert(CTL_IDLE_CITIZEN, 40001);
         help_ids.insert(CTL_HIDDEN_UNITS, 40002);
         help_ids.insert(CTL_MINIMAP_FLARE, 40003);
@@ -1056,7 +1057,7 @@ fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_mov
     for index in [CTL_HP_BAR, CTL_UPGRADE_FIRST] {
         assert!(crate::iced_ui::hud_model::owns_control(index));
         host.visible_ctls.insert(index);
-        host.help_ids.insert(index, IDS_HELP_CHAT);
+        host.help_ids.insert(index, string_ids::IDS_CHAT_ENTER_KEY);
         host.improvement_help.insert(index, "+ 25".into());
         let mut help = |host: &mut FakeHudHost| {
             Snapshot::read_with_db(host, &db, sim_world)
@@ -1091,7 +1092,7 @@ fn help_uses_the_database_string_unless_a_writer_overrides_it() {
     };
     host.help_ids.clear();
     assert_eq!(help(&mut host), "Diplomacy");
-    host.help_ids.insert(CTL_DIPLOMACY, IDS_HELP_CHAT);
+    host.help_ids.insert(CTL_DIPLOMACY, string_ids::IDS_CHAT_ENTER_KEY);
     assert_eq!(help(&mut host), "Chat (Enter)");
 }
 

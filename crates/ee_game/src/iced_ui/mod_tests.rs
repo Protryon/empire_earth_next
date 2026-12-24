@@ -6,6 +6,7 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 use crate::editor::editor_groups::EditorPage;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
+use ee_base::string_ids;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -995,12 +996,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn control_help_id(&mut self, control: u32) -> u32 {
             match control {
-                hud::CTL_DIPLOMACY => hud::IDS_HELP_DIPLOMACY,
-                hud::CTL_CHAT => hud::IDS_HELP_CHAT,
-                hud::CTL_OPTIONS => hud::IDS_HELP_OPTIONS,
-                hud::CTL_CIV_BUILDER => hud::IDS_HELP_CIV_BUILDER,
-                hud::CTL_BRIEFING => hud::IDS_HELP_BRIEFING,
-                hud::CTL_PREV_MESSAGES => hud::IDS_HELP_PREV_MESSAGES,
+                hud::CTL_DIPLOMACY => string_ids::IDS_ALLIANCES_TRIBUTES,
+                hud::CTL_CHAT => string_ids::IDS_CHAT_ENTER_KEY,
+                hud::CTL_OPTIONS => string_ids::IDS_GAME_OPTIONS_F10,
+                hud::CTL_CIV_BUILDER => string_ids::IDS_CIVILIZATION_SELECTIONS,
+                hud::CTL_BRIEFING => string_ids::IDS_INGAME_BRIEFING,
+                hud::CTL_PREV_MESSAGES => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
                 _ => 0,
             }
         }
@@ -1493,13 +1494,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     // 7. In-game HUD (form 11 + all hover help IDs)
     let _ = hud::Snapshot::read(&mut host, sim_world);
     for id in [
-        hud::IDS_HELP_DIPLOMACY,
-        hud::IDS_HELP_CHAT,
-        hud::IDS_HELP_OPTIONS,
-        hud::IDS_HELP_CIV_BUILDER,
-        hud::IDS_HELP_BRIEFING,
-        hud::IDS_HELP_PREV_MESSAGES,
-        hud::IDS_HELP_CANCEL_MODE,
+        string_ids::IDS_ALLIANCES_TRIBUTES,
+        string_ids::IDS_CHAT_ENTER_KEY,
+        string_ids::IDS_GAME_OPTIONS_F10,
+        string_ids::IDS_CIVILIZATION_SELECTIONS,
+        string_ids::IDS_INGAME_BRIEFING,
+        string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
+        string_ids::IDS_CANCEL_ACTION,
     ] {
         host.resolve(id);
     }
@@ -1618,10 +1619,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             // Strip trailing `//` comments on the line.
             let line_code = trimmed.split("//").next().unwrap_or("");
             // 1. `const IDS_*` or `const STR_*` (u32 or [u32; N])
-            let is_id_const = (line_code.contains("const IDS_") || line_code.contains("const STR_"))
-                && !line_code.contains("IDS_HELP_")
-                && line_code.contains('=');
-            if is_id_const || line_code.contains("const IDS_HELP_") {
+            let is_id_const =
+                (line_code.contains("const IDS_") || line_code.contains("const STR_")) && line_code.contains('=');
+            if is_id_const {
                 if let Some((_, rhs)) = line_code.split_once('=') {
                     for tok in rhs.split(|c: char| !c.is_ascii_digit()) {
                         if tok.len() >= 3 {

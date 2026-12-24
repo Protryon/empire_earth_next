@@ -1,5 +1,6 @@
 //! The selected unit's debug sound controls (form 22). The form has no background record.
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, SkinnedSlider, SliderSkin, UiRenderer};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::Stack;
@@ -97,8 +98,8 @@ impl Texts {
         let mut string =
             |id, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         Self {
-            close: string(30228, sim_world),
-            names: std::array::from_fn(|slot| string(29800 + slot as u32, sim_world)),
+            close: string(string_ids::IDS_LOBBY_OK, sim_world),
+            names: std::array::from_fn(|slot| string(string_ids::IDS_COMMAND_1 + slot as u32, sim_world)),
         }
     }
 }

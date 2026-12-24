@@ -4,7 +4,6 @@ use crate::iced_ui::hud::{self, PortraitFace, StatusBarDetail};
 use crate::iced_ui::hud_model::HudModel;
 
 pub const SLOTS: u32 = 23;
-pub const ARMOR: u32 = 30423;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitStatus {

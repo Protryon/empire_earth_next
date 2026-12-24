@@ -49,15 +49,15 @@ impl FilePickerKind {
 
     pub const fn title_string(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 7059,
-            FilePickerKind::Scenario => 7082,
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => string_ids::IDS_PLAY_SAVED_GAME,
+            FilePickerKind::Scenario => string_ids::IDS_PLAY_SCENARIO,
         }
     }
 
     pub const fn list_label_string(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 7005,
-            FilePickerKind::Scenario => 7081,
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => string_ids::IDS_SAVED_GAMES,
+            FilePickerKind::Scenario => string_ids::IDS_SAVED_SCENARIOS,
         }
     }
 
