@@ -23,7 +23,6 @@ pub mod boxsel;
 pub mod cast;
 pub mod comms;
 pub mod compound;
-/// cbindgen:ignore
 mod effect;
 pub mod ffi;
 pub mod force;
