@@ -20,6 +20,7 @@ use glam::{Mat3, Mat4, Vec3, Vec3Swizzles};
 
 use super::textures::TextureId;
 use crate::renderer::terrain_visible::VisiblePlan;
+use ee_sim::terrain::PointsRevision;
 
 /// A chunk's side in points.
 pub const CHUNK: u32 = 64;
@@ -99,6 +100,10 @@ pub trait TerrainPoints {
     fn size(&self) -> (u32, u32);
     /// The point at (x, y); None where the map has none.
     fn point(&self, x: u32, y: u32) -> Option<PointFacts>;
+    /// The state the points are in, while two of the same mean the same points. None: not known, read them again.
+    fn revision(&self) -> Option<&PointsRevision> {
+        None
+    }
 }
 
 /// A rectangle of points: first column and row, columns and rows.
@@ -135,7 +140,17 @@ pub struct ChunkUpload {
 #[derive(Default)]
 pub struct PointCache {
     size: (u32, u32),
-    chunks: HashMap<(u32, u32), Vec<[f32; 4]>>,
+    chunks: HashMap<(u32, u32), Chunk>,
+    /// what the chunks of `state` are made of: the points' revision and the lights
+    made_of: Option<(PointsRevision, TerrainLights)>,
+    /// goes up when `made_of` changes
+    state: u64,
+}
+
+struct Chunk {
+    texels: Vec<[f32; 4]>,
+    /// [`PointCache::state`] when they were last known to be up to date (None: the points have no revision)
+    state: Option<u64>,
 }
 
 impl PointCache {
@@ -162,8 +177,19 @@ impl PointCache {
             self.size = size;
             self.chunks.clear();
         }
+        // A chunk's texels depend on its points and the lights alone: with neither changed they need no second look.
+        let state = points.revision().map(|revision| {
+            if self.made_of.as_ref().is_none_or(|(points, lit_by)| points != revision || lit_by != lights) {
+                self.made_of = Some((revision.clone(), lights.clone()));
+                self.state += 1;
+            }
+            self.state
+        });
         let mut out = Vec::new();
         for (cx, cy) in view.chunks(size) {
+            if state.is_some() && self.chunks.get(&(cx, cy)).is_some_and(|chunk| chunk.state == state) {
+                continue;
+            }
             let rect = PointRect {
                 x: cx * CHUNK,
                 y: cy * CHUNK,
@@ -171,9 +197,12 @@ impl PointCache {
                 h: CHUNK.min(size.1 - cy * CHUNK),
             };
             let texels = chunk_texels(points, lights, rect);
-            if self.chunks.get(&(cx, cy)) != Some(&texels) {
-                self.chunks.insert((cx, cy), texels.clone());
-                out.push(ChunkUpload { rect, texels });
+            match self.chunks.get_mut(&(cx, cy)) {
+                Some(chunk) if chunk.texels == texels => chunk.state = state,
+                _ => {
+                    self.chunks.insert((cx, cy), Chunk { texels: texels.clone(), state });
+                    out.push(ChunkUpload { rect, texels });
+                }
             }
         }
         out

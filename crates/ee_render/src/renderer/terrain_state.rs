@@ -17,7 +17,7 @@ use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
-use ee_sim::terrain::TerrainField;
+use ee_sim::terrain::{PointsRevision, TerrainField};
 
 /// `GETextureSet::GetTexture`'s and `GetTextureIndices`' slot of tile (x, y): the texture column and row.
 pub fn texture_set_slot(x: u32, y: u32, coverage: u32, width: u32, height: u32) -> (u32, u32) {
@@ -439,6 +439,10 @@ pub struct RenderPoints<'a> {
 impl TerrainPoints for RenderPoints<'_> {
     fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    fn revision(&self) -> Option<&PointsRevision> {
+        Some(self.terrain.points_revision())
     }
 
     fn point(&self, x: u32, y: u32) -> Option<PointFacts> {

@@ -245,3 +245,34 @@ fn visible_window_belongs_to_the_rendered_map() {
     assert_eq!(first.visible_window(), window);
     assert_eq!(other.visible_window(), VisibleWindow::default());
 }
+
+#[test]
+fn every_edit_of_the_points_makes_another_revision() {
+    let mut f = field(3, 3);
+    let mut seen = vec![f.points_revision().clone()];
+    let (x, y) = valid_points(&f, 8)[4];
+    let mut edited = |f: &TerrainField, what: &str| {
+        assert!(!seen.contains(f.points_revision()), "{what}");
+        seen.push(f.points_revision().clone());
+    };
+    f.set_z(x, y, -2.0);
+    edited(&f, "a height");
+    f.compute_vertex_normal(x, y);
+    edited(&f, "a normal");
+    f.set_color_index(x, y, 3);
+    edited(&f, "a colour index");
+    let set = f.register_color_set(&[1, 2, 3]);
+    f.set_color_set(x, y, set);
+    edited(&f, "a colour set");
+    f.set_water_colors(set, 2.0);
+    edited(&f, "the water's colours");
+    f.set_color_table(&[[0.5; 3]; 4]);
+    edited(&f, "the colour table");
+    let mut file = BufferIo::writer();
+    f.save(&mut file).unwrap();
+    assert_eq!(seen.last(), Some(f.points_revision()), "a save changes nothing");
+    f.load(&mut BufferIo::reader(file.bytes), &[1; 256]).unwrap();
+    assert!(!seen.contains(f.points_revision()), "a load");
+    // two terrains made by the same edits are still two
+    assert_ne!(field(3, 3).points_revision(), field(3, 3).points_revision());
+}
