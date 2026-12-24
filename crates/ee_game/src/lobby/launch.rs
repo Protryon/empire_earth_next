@@ -292,7 +292,7 @@ pub(crate) mod session {
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
-        crate::gamecpp::wstr::assign(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_PLAYER_NAME, name.as_bytes());
+        gobj::set_settings_text(|texts| &mut texts.player_name, name.as_bytes());
     }
 
     /// The default network adapter for the session's sockets.

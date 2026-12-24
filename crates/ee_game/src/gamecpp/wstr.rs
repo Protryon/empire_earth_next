@@ -38,14 +38,6 @@ pub(crate) fn assign(s: P, text: &[u8]) {
     with_handle(s, |value| value.assign_bytes(text))
 }
 
-/// `s = other` (two live strings).
-pub(crate) fn assign_from(s: P, other: P) {
-    if s != other {
-        let source = with_handle(other, |value| value.clone());
-        with_handle(s, |value| value.assign(&source));
-    }
-}
-
 /// `s += text`.
 pub(crate) fn append(s: P, text: &[u8]) {
     with_handle(s, |value| value.append_bytes(text))
@@ -86,53 +78,6 @@ impl WStr {
     #[cfg(test)]
     pub(crate) fn from_text(text: &[u8]) -> WStr {
         WStr::of(WideText::from_bytes(text))
-    }
-}
-
-/// The settings' narrow texts, as the wide ones above.
-pub(crate) mod narrow {
-    use ee_base::plat_core::utf8;
-    use ee_base::ustring::ByteText;
-
-    use super::P;
-
-    fn with_handle<R>(s: P, edit: impl FnOnce(&mut ByteText) -> R) -> R {
-        super::super::global_objects::edit_narrow(s, edit)
-    }
-
-    /// `(const char*)s`'s bytes up to the terminator.
-    pub(crate) fn bytes(s: P) -> Vec<u8> {
-        with_handle(s, |value| value.bytes().to_vec())
-    }
-
-    /// `s = text` (the text cut at its first NUL).
-    pub(crate) fn assign(s: P, text: &[u8]) {
-        with_handle(s, |value| value.assign_bytes(text))
-    }
-
-    /// `s = other` (two live strings).
-    pub(crate) fn assign_from(s: P, other: P) {
-        if s != other {
-            let source = with_handle(other, |value| value.clone());
-            with_handle(s, |value| *value = source);
-        }
-    }
-
-    pub(crate) struct NStr(pub P);
-    impl Drop for NStr {
-        fn drop(&mut self) {
-            super::super::global_objects::delete_narrow(self.0);
-        }
-    }
-    impl NStr {
-        pub(crate) fn new() -> NStr {
-            NStr(super::super::global_objects::new_narrow())
-        }
-    }
-
-    /// `ToUpper`: the string in upper case.
-    pub(crate) fn upper(s: P) {
-        with_handle(s, |value| value.change_case(utf8::upper))
     }
 }
 
@@ -185,22 +130,17 @@ mod tests {
     }
 
     #[test]
-    fn self_assignment_preserves_handles_and_snapshots_outlive_the_owner() {
+    fn a_snapshot_outlives_a_later_change() {
         let copy = {
             let s = WStr::from_text(b"Wide");
             let address = s.0;
             let moved = s;
             assert_eq!(moved.0, address);
-            assign_from(moved.0, moved.0);
             let saved = c_string(moved.0).unwrap();
             assign(moved.0, b"new");
             saved
         };
         assert_eq!(copy.as_bytes(), b"Wide");
-        let narrow = narrow::NStr::new();
-        narrow::assign(narrow.0, b"retained");
-        narrow::assign_from(narrow.0, narrow.0);
-        assert_eq!(narrow::bytes(narrow.0), b"retained");
     }
 
     #[test]
@@ -210,8 +150,5 @@ mod tests {
         append(s.0, b" x");
         assert_eq!(bytes(s.0), b"Loading x");
         assert_eq!(len(s.0), 9);
-        let t = WStr::new();
-        assign_from(t.0, s.0);
-        assert_eq!(bytes(t.0), b"Loading x");
     }
 }

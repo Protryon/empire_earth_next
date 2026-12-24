@@ -1,194 +1,48 @@
-//! The game preferences' bodies (game core lane, round 11, lane B; were EEPreferences.cpp's `Load`, `Save`, the
-//! game options' load and save, `SetLastGameOptions`, `IsNotKorean`, `EEApplyPortSettings`,
-//! `EESetTextureResolution`, `EEInitializeDefaultSettings` and the settings' string callback): config.yaml's rows
-//! (ee_game app settings.rs) over the C++ string members, each a one-statement case of EEGameLog.cpp's
-//! `EECore11OpB`.
-//!
-//! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
-//! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of
-//! `EEGameSettings`; the strings are reached by address. The full-screen line of `Load`
-//! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+//! The game's preferences: loading them from config.yaml and saving them (the rows are in app/settings.rs), what the
+//! settings change outside them (the renderer, the mixer, the texture packs), and keeping the last game's options.
 
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::app::game_options::EeAppOptionsFields;
-use crate::app::settings::{
-    self, EeAppSettingsFields, Records, Strings, EE_APP_SETTINGS_HOST_GAME_NAME, EE_APP_SETTINGS_LAST_AUTO_SAVE,
-    EE_APP_SETTINGS_LAST_GAME_FILE, EE_APP_SETTINGS_LAST_QUICK_SAVE, EE_APP_SETTINGS_MAP_TYPE,
-    EE_APP_SETTINGS_PLAYER_NAME, EE_APP_SETTINGS_SCENARIO_AI,
-};
+use crate::app::settings::{self, EeAppSettingsFields, Records, SettingsTexts};
 use crate::app::settings_ffi::PlatConfig;
 
 use super::global_objects as gobj;
-use super::wstr::{self, narrow, WStr};
-use super::P;
+use super::wstr;
 
 /// The resources' and the system's Korean language id.
 const KOREAN: i64 = 0x412;
 
-/// A string member of the settings: its offset and whether it is a wide one (else a narrow one).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Member {
-    pub off: usize,
-    pub wide: bool,
-}
-
-/// The string row `id`'s member (ee_game app settings.rs `EE_APP_SETTINGS_*`): the wide ones, else the narrow
-/// last game or scenario file.
-pub fn member(id: u32) -> Member {
-    let wide = |off| Member { off, wide: true };
-    match id {
-        EE_APP_SETTINGS_PLAYER_NAME => wide(gobj::SET_PLAYER_NAME),
-        EE_APP_SETTINGS_HOST_GAME_NAME => wide(gobj::SET_HOST_GAME_NAME),
-        EE_APP_SETTINGS_LAST_QUICK_SAVE => wide(gobj::SET_LAST_QUICK_SAVE),
-        EE_APP_SETTINGS_LAST_AUTO_SAVE => wide(gobj::SET_LAST_AUTO_SAVE),
-        EE_APP_SETTINGS_MAP_TYPE => wide(gobj::SET_MAP_TYPE),
-        EE_APP_SETTINGS_LAST_GAME_FILE => Member { off: gobj::SET_LAST_GAME_FILE, wide: false },
-        EE_APP_SETTINGS_SCENARIO_AI => Member { off: gobj::SET_SCENARIO_AI, wide: false },
-        _ => Member { off: gobj::SET_LAST_SCENARIO_FILE, wide: false },
-    }
-}
-
 /// `gGamePreferences.settings.scenario_ai`: the AI id a scenario's computer players play when the scenario names
 /// none (`ai.scenario_engine`; empty: the classic).
 pub fn scenario_ai() -> Vec<u8> {
-    get_text(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_SCENARIO_AI, false)
+    gobj::settings_text(|texts| &texts.scenario_ai)
 }
 
-/// A string member's text.
-pub fn get_text(m: P, wide: bool) -> Vec<u8> {
-    if wide {
-        wstr::bytes(m)
-    } else {
-        narrow::bytes(m)
-    }
-}
-
-/// A string member set to a text, which ends at its first NUL.
-pub fn set_text(m: P, wide: bool, text: &[u8]) {
-    if wide {
-        wstr::assign(m, text)
-    } else {
-        narrow::assign(m, text)
-    }
-}
-
-/// A string member copied from another of the same kind.
-fn copy(m: P, wide: bool, from: P) {
-    if wide {
-        wstr::assign_from(m, from)
-    } else {
-        narrow::assign_from(m, from)
-    }
-}
-
-/// The settings' strings (`s`) and their defaults' (`d`: none when writing).
-struct Members<'a> {
-    s: P,
-    d: Option<&'a Defaults>,
-}
-
-impl Strings for Members<'_> {
-    fn get(&mut self, id: u32) -> Vec<u8> {
-        let m = member(id);
-        get_text(self.s + m.off, m.wide)
-    }
-    fn set(&mut self, id: u32, value: &[u8]) {
-        let m = member(id);
-        set_text(self.s + m.off, m.wide, value);
-    }
-    fn set_default(&mut self, id: u32) {
-        let m = member(id);
-        if let Some(d) = self.d {
-            copy(self.s + m.off, m.wide, d.string(id));
-        }
-    }
-}
-
-/// `&EEGamePreferences::sDefaultSettings` (global_objects.rs).
-#[cfg(not(test))]
-pub(crate) fn default_settings_object() -> P {
-    super::global_objects::default_settings()
-}
-
-/// The tests have no C++ objects: a call is a bug of the test.
-#[cfg(test)]
-pub(crate) fn default_settings_object() -> P {
-    panic!("no C++ settings in the tests")
-}
-
-/// What `EEReadSettings` read of a default-constructed `EEGameSettings` (game core 24, fork E: was a C++ object
-/// the host made and deleted): the plain members, the last game options' and the strings a missing row copies.
-struct Defaults {
-    settings: EeAppSettingsFields,
-    options: EeAppOptionsFields,
-    player_name: WStr,
-    host_game_name: WStr,
-    last_quick_save: WStr,
-    last_auto_save: WStr,
-    map_type: WStr,
-    last_game_file: narrow::NStr,
-    last_scenario_file: narrow::NStr,
-}
-
-impl Defaults {
-    /// The string row `id`'s default (a C++ string's address; the rows [`member`] names).
-    fn string(&self, id: u32) -> P {
-        match id {
-            EE_APP_SETTINGS_PLAYER_NAME => self.player_name.0,
-            EE_APP_SETTINGS_HOST_GAME_NAME => self.host_game_name.0,
-            EE_APP_SETTINGS_LAST_QUICK_SAVE => self.last_quick_save.0,
-            EE_APP_SETTINGS_LAST_AUTO_SAVE => self.last_auto_save.0,
-            EE_APP_SETTINGS_MAP_TYPE => self.map_type.0,
-            EE_APP_SETTINGS_LAST_GAME_FILE => self.last_game_file.0,
-            _ => self.last_scenario_file.0,
-        }
-    }
-
-    fn records(&self) -> Records {
-        Records { settings: self.settings, options: self.options }
-    }
-}
-
-/// `EEDefaultSettings`: a default-constructed settings object (`EEGameSettings()`: the settings' defaults, the game
-/// options' constructor defaults, empty strings) with the names from `sDefaultSettings` (the ones
-/// `EEInitializeDefaultSettings` set) and the last game options' literals (not a copy of `sDefaultSettings`, whose
-/// game options' assignment reads the world rules, not loaded yet).
-fn default_settings(epochs: i32) -> Defaults {
-    let mut d = Defaults {
+/// What a missing row is set to: the settings' defaults, the names of a player and a game nobody has named yet, and
+/// the last game options' literals.
+fn default_records(epochs: i32) -> Records {
+    let unknown = wstr::resource_text(i64::from(ee_base::string_ids::IDS_GAME_UNKNOWN)).unwrap_or_default();
+    let mut options = super::options::constructed_fields(epochs);
+    settings::last_options_default(&mut options, epochs);
+    Records {
         settings: EeAppSettingsFields::default(),
-        options: super::options::constructed_fields(epochs),
-        player_name: WStr::new(),
-        host_game_name: WStr::new(),
-        last_quick_save: WStr::new(),
-        last_auto_save: WStr::new(),
-        map_type: WStr::new(),
-        last_game_file: narrow::NStr::new(),
-        last_scenario_file: narrow::NStr::new(),
-    };
-    let defaults = default_settings_object();
-    copy(d.player_name.0, true, defaults + gobj::SET_PLAYER_NAME);
-    copy(d.host_game_name.0, true, defaults + gobj::SET_HOST_GAME_NAME);
-    settings::last_options_default(&mut d.options, epochs);
-    set_text(d.map_type.0, true, b"Continental");
-    d
+        texts: SettingsTexts { player_name: unknown.clone(), host_game_name: unknown, ..Default::default() },
+        options,
+        map_type: b"Continental".to_vec(),
+    }
 }
 
 /// `EEReadSettings`: one part's rows (the settings, or the last game options) read from config.yaml.
 fn read_settings(epochs: i32, game_options: bool) {
-    let s = gobj::settings_addr();
-    let d = default_settings(epochs);
     let mut records = gobj::config_records();
-    settings::read(&mut PlatConfig, &mut Members { s, d: Some(&d) }, &mut records, &d.records(), game_options);
-    gobj::commit_config(&records, game_options);
+    settings::read(&mut PlatConfig, &mut records, &default_records(epochs), game_options);
+    gobj::commit_config(records, game_options);
 }
 
 /// `EEWriteSettings`: one part's rows written -> the first failure, else 0.
 fn write_settings(game_options: bool) -> i32 {
-    let s = gobj::settings_addr();
-    settings::write(&mut PlatConfig, &mut Members { s, d: None }, &gobj::config_records(), game_options)
+    settings::write(&mut PlatConfig, &gobj::config_records(), game_options)
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
@@ -281,12 +135,10 @@ pub fn load_g_prefs(
     effects: &ee_sim::world::graphic_effects::GraphicEffects,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    let s = gobj::settings_addr();
-    let defaults = default_settings_object();
     let epochs = sim_world.tech().epoch_count();
     read_settings(epochs, false);
     let korean = !is_not_korean();
-    let d = gobj::default_fields();
+    let d = EeAppSettingsFields::default();
     let (loaded, rewrite) = gobj::with_settings_mut(|loaded| {
         let rewrite = settings::after_load(loaded, &d, korean);
         (*loaded, rewrite)
@@ -295,21 +147,6 @@ pub fn load_g_prefs(
     let changed = rewrite.then_some(loaded.texture_resolution);
     if let Some(resolution) = changed {
         ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
-    }
-    let kept = [
-        (gobj::SET_RASTERIZER_NAME, false),
-        (gobj::SET_SIERRA_USER_ID, true),
-        (gobj::SET_SIERRA_GAME_NAME, true),
-        (gobj::SET_WON_NET_PASSWORD, false),
-    ];
-    for (off, wide) in kept {
-        copy(s + off, wide, defaults + off);
-    }
-    // the game's own location is where it runs from (the data root), never a stored path: a play folder can move
-    for (directory, to) in [(false, gobj::SET_INSTALLED_VOLUME), (true, gobj::SET_INSTALLED_DIRECTORY)] {
-        let m = s + to;
-        narrow::assign(m, ee_base::ustring::startup_path(directory).bytes());
-        narrow::upper(m);
     }
     apply_port(&owner.graphics());
     log_texture_resolution(gobj::with_settings(|live| live.texture_resolution));
@@ -332,18 +169,11 @@ pub fn save_g_prefs() -> i32 {
 pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
     if sim_world.lobby_options.fields.load_type == 0 {
         let epochs = sim_world.tech().epoch_count();
-        gobj::with_last_options(|last| super::options::assign(last, &sim_world.lobby_options, epochs));
+        let mut last = gobj::last_options();
+        super::options::assign(&mut last, &sim_world.lobby_options, epochs);
+        gobj::with_last_options(|live| *live = last);
     }
     save_g_prefs();
-}
-
-/// `EEInitializeDefaultSettings`: the default player, host and Sierra names the "unknown" string, the WON password "".
-pub fn init_defaults() {
-    let d = default_settings_object();
-    for off in [gobj::SET_HOST_GAME_NAME, gobj::SET_PLAYER_NAME, gobj::SET_SIERRA_USER_ID, gobj::SET_SIERRA_GAME_NAME] {
-        wstr::resource(d + off, ee_base::string_ids::IDS_GAME_UNKNOWN);
-    }
-    set_text(d + gobj::SET_WON_NET_PASSWORD, false, b"");
 }
 
 // The renderer's and the mixer's settings.
@@ -400,21 +230,6 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::settings::{EE_APP_SETTINGS_LAST_SCENARIO_FILE, EE_APP_SETTINGS_SCENARIO_AI};
-
-    #[test]
-    fn the_string_rows_name_their_members() {
-        assert_eq!(member(EE_APP_SETTINGS_PLAYER_NAME), Member { off: gobj::SET_PLAYER_NAME, wide: true });
-        assert_eq!(member(EE_APP_SETTINGS_MAP_TYPE), Member { off: gobj::SET_MAP_TYPE, wide: true });
-        assert_eq!(member(EE_APP_SETTINGS_LAST_GAME_FILE), Member { off: gobj::SET_LAST_GAME_FILE, wide: false });
-        assert_eq!(
-            member(EE_APP_SETTINGS_LAST_SCENARIO_FILE),
-            Member { off: gobj::SET_LAST_SCENARIO_FILE, wide: false }
-        );
-        assert!(member(EE_APP_SETTINGS_LAST_AUTO_SAVE).wide && member(EE_APP_SETTINGS_LAST_QUICK_SAVE).wide);
-        assert!(member(EE_APP_SETTINGS_HOST_GAME_NAME).wide);
-        assert_eq!(member(EE_APP_SETTINGS_SCENARIO_AI), Member { off: gobj::SET_SCENARIO_AI, wide: false });
-    }
 
     #[test]
     fn the_texture_resolutions_pick_the_pack() {
