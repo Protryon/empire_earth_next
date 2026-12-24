@@ -13,7 +13,7 @@
 
 use crate::hud::resource::Resource;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ButtonHandle, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -362,11 +362,10 @@ impl IconUnit {
     }
 
     /// Read the button and health in one visit to the unit and its stats.
-    pub(crate) fn icon(self, world: &ee_sim::World) -> (i64, f32) {
+    pub(crate) fn icon(self, world: &ee_sim::World) -> (Option<ButtonHandle>, f32) {
         let Some(unit) = self.view(world) else { return UNKNOWN_ICON };
-        let (button, max) = unit.stats().map_or((0, 0), |stats| {
-            (stats.links().button.map_or(0, |button| button.raw() as i64), stats.max_hit_points() as i32)
-        });
+        let (button, max) =
+            unit.stats().map_or((None, 0), |stats| (stats.links().button, stats.max_hit_points() as i32));
         (button, unit.hit_points() as i32 as f32 / max as f32)
     }
 }

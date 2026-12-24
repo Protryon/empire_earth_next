@@ -479,10 +479,7 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     let mut bar = IconBar::new(right - left, bottom - top);
     bar.asked = mailbox(|m| std::mem::take(&mut m.hud.icon_cards));
     bar.update(&mut Bar::Refresh(right - left), sim_world);
-    let snapshot = bar.snapshot(|button| {
-        let button = ee_sim::ids::ButtonHandle::from_raw(button as usize);
-        crate::ui_runtime::uit_direct::mg_object_id(button) as i32
-    });
+    let snapshot = bar.snapshot(|button| crate::ui_runtime::uit_direct::mg_object_id(Some(button)) as i32);
     mailbox(|m| {
         m.hud.icon_count = bar.buttons.len();
         m.hud.icon_selection = bar.selection;

@@ -7,7 +7,7 @@ use ee_iced::UnitIconClick;
 #[cfg(not(test))]
 pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
 
-use ee_sim::ids::{SavedUnitId, UnitHandle};
+use ee_sim::ids::{ButtonHandle, SavedUnitId, UnitHandle};
 
 #[cfg(test)]
 mod replay;
@@ -56,7 +56,7 @@ pub(crate) type CardsAsked = std::collections::BTreeMap<SavedUnitId, Card>;
 /// The most icons shown.
 const MAX_ICONS: usize = 35;
 /// The button (none) and the health of a unit that is gone.
-pub(crate) const UNKNOWN_ICON: (i64, f32) = (0, f32::NAN);
+pub(crate) const UNKNOWN_ICON: (Option<ButtonHandle>, f32) = (None, f32::NAN);
 
 /// Live reads use the caller's world throughout a click or refresh. Unit
 /// references are resolved before submitting an order to the recorder.
@@ -66,7 +66,7 @@ pub(crate) trait IconBarHost {
     fn group_unit(&mut self, index: usize, world: &ee_sim::World) -> Option<IconUnit>;
     fn cargo_count(&mut self, unit: IconUnit, world: &ee_sim::World) -> usize;
     fn cargo(&mut self, unit: IconUnit, index: usize, world: &ee_sim::World) -> Option<IconUnit>;
-    fn icon(&mut self, unit: IconUnit, world: &ee_sim::World) -> (i64, f32);
+    fn icon(&mut self, unit: IconUnit, world: &ee_sim::World) -> (Option<ButtonHandle>, f32);
     fn id(&mut self, unit: IconUnit, world: &ee_sim::World) -> SavedUnitId;
     fn unit_type(&mut self, unit: IconUnit, world: &ee_sim::World) -> u64;
     fn class(&mut self, unit: IconUnit, world: &ee_sim::World) -> UnitClass;
@@ -122,10 +122,10 @@ impl Rect {
 #[derive(Debug, Default)]
 pub struct IconBar {
     /// One button per icon (the units' or the cargo's).
-    pub buttons: Vec<i64>,
+    pub buttons: Vec<Option<ButtonHandle>>,
     /// `buttons` as of the last snapshot (each acquired).
     #[cfg(test)]
-    pub copied_buttons: Vec<i64>,
+    pub copied_buttons: Vec<Option<ButtonHandle>>,
     pub selection: IconSelection,
     #[cfg(test)]
     pub copied_select_icons: Vec<i32>,
@@ -195,7 +195,7 @@ impl IconBar {
 
     /// Resolve transient handles immediately. Only visible icons need atlas
     /// entries, but Ctrl-click still acts on the full selection.
-    pub(crate) fn snapshot(&self, button_id: impl Fn(i64) -> i32) -> crate::iced_ui::hud::UnitIconBarSnapshot {
+    pub(crate) fn snapshot(&self, button_id: impl Fn(ButtonHandle) -> i32) -> crate::iced_ui::hud::UnitIconBarSnapshot {
         use crate::iced_ui::hud::{LiveUnitIcon, UnitIconBarSnapshot};
         let slots = self
             .buttons
@@ -205,7 +205,7 @@ impl IconBar {
             .map(|(i, &button)| {
                 let hp = self.health.get(i).copied().unwrap_or(1.0);
                 LiveUnitIcon {
-                    button_id: if button == 0 { -1 } else { button_id(button) },
+                    button_id: button.map_or(-1, &button_id),
                     health: if hp.is_finite() { hp.clamp(0.0, 1.0) } else { 0.0 },
                     marked: false,
                     number: self.numbers.get(i).copied().filter(|&n| n >= 0),
@@ -278,7 +278,7 @@ impl IconBar {
         struct Pile {
             card: Card,
             first: IconUnit,
-            button: i64,
+            button: Option<ButtonHandle>,
             health: f32,
             units: Vec<i32>,
         }
