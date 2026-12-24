@@ -1,6 +1,5 @@
 //! The capture's lighting set-ups (`EERenderObject.cpp`: `SetSceneFog` ... `DimUnitLighting`) as the
-//! changes they make, in their order ([`LightingOp`]), to the scene's draw state and to its one shared light
-//! (`gU4E9198`). The values (the environment's colours and intensities,
+//! changes they make, in their order ([`LightingOp`]), to the scene's draw state and to its one light. The values (the environment's colours and intensities,
 //! the light fade, the sun's direction, the view's rear distance) are the C++'s, passed in for each call.
 //!
 //! Drawn only (the renderer's thread; EE-SIM never lights).
@@ -8,6 +7,7 @@
 use ee_base::math::types::GeVector;
 
 use crate::gfx::effects::EeGfxColor;
+use crate::renderer::Renderer;
 
 /// The ambient scale of the map objects' second light set (0x441358).
 const MAP_OBJECT_AMBIENT: f32 = 0.6;
@@ -45,7 +45,7 @@ pub enum EeGfxLighting {
     DimUnit = 10,
 }
 
-/// One change a set-up makes to the scene's state or to the shared light.
+/// One change a set-up makes to the scene's state or to its light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LightingOp {
     Fog(bool),
@@ -56,15 +56,12 @@ pub enum LightingOp {
     FogType(u32),
     AmbientColor([f32; 3]),
     AmbientIntensity(f32),
-    RemoveLights,
     Lighting(bool),
     LightColor([f32; 3]),
     LightIntensity(f32),
     LightDirection([f32; 3]),
-    /// the shared light added to the scene's
-    AddLight,
-    /// the shared light's changes made in the scene
-    UpdateLight,
+    /// the scene's light turned on or off
+    Light(bool),
 }
 
 fn rgb(c: EeGfxColor) -> [f32; 3] {
@@ -97,6 +94,50 @@ pub struct EeGfxLightingInputs {
     pub sun: GeVector,
 }
 
+impl EeGfxLightingInputs {
+    /// What `renderer`'s scene and settings say now.
+    pub fn of(renderer: &Renderer) -> Self {
+        let e = &renderer.game_scene().environment;
+        let settings = renderer.scene_settings();
+        let color = |[red, green, blue]: [f32; 3]| EeGfxColor { red, green, blue };
+        Self {
+            light_fade: e.fade.light_fade,
+            fog_color: color(e.fog),
+            orthographic: settings.view.orthographic,
+            unit_lighting: settings.unit_lighting,
+            rear_clipping: renderer.media().camera.frame.snapshot().rear_clipping_distance,
+            zoom_lock: settings.zoom_lock,
+            fog_start: settings.fog_start,
+            prelit: color(e.env.prelit_color),
+            dim_prelit: color(e.env.dim_prelit_color),
+            cloud: color(e.env.color54),
+            terrain_ambient: color(e.env.terrain_ambient_color),
+            terrain_light: color(e.env.terrain_light_color),
+            unit_ambient: color(e.env.unit_ambient_color),
+            unit_light: color(e.env.unit_light_color),
+            terrain_ambient_intensity: e.env.terrain_ambient_intensity,
+            terrain_light_intensity: e.env.terrain_light_intensity,
+            unit_ambient_intensity: e.env.unit_ambient_intensity,
+            unit_light_intensity: e.env.unit_light_intensity,
+            sun: e.sun,
+        }
+    }
+}
+
+impl Renderer {
+    /// The scene's fog (`SceneFog`'s changes): (start, end, colour), None when it is off (the orthographic view).
+    pub fn scene_fog(&self) -> Option<(f32, f32, [f32; 3])> {
+        let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
+        lighting(EeGfxLighting::SceneFog, &EeGfxLightingInputs::of(self), |op| match op {
+            LightingOp::Fog(value) => on = value,
+            LightingOp::FogRange(start, end) => range = (start, end),
+            LightingOp::FogColor(value) => color = value,
+            _ => {}
+        });
+        on.then_some((range.0, range.1, color))
+    }
+}
+
 /// Hands the changes of a set-up to `change`, in their order.
 pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl FnMut(LightingOp)) {
     use LightingOp as Op;
@@ -125,7 +166,7 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
         EeGfxLighting::FogOff => change(Op::Fog(false)),
         EeGfxLighting::Off => {
             change(Op::AmbientIntensity(0.0));
-            change(Op::RemoveLights);
+            change(Op::Light(false));
             change(Op::Lighting(false));
         }
         EeGfxLighting::Prelit | EeGfxLighting::Cloud | EeGfxLighting::White => {
@@ -136,22 +177,22 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
             };
             change(Op::AmbientColor(rgb(c)));
             change(Op::AmbientIntensity(fade));
-            change(Op::RemoveLights);
+            change(Op::Light(false));
             change(Op::Lighting(true));
         }
         EeGfxLighting::Terrain => {
-            change(Op::RemoveLights);
+            change(Op::Light(false));
             change(Op::Lighting(true));
             change(Op::AmbientColor(rgb(i.terrain_ambient)));
             change(Op::AmbientIntensity(i.terrain_ambient_intensity * fade));
             change(Op::LightColor(rgb(i.terrain_light)));
             change(Op::LightIntensity(i.terrain_light_intensity * fade));
             change(Op::LightDirection([i.sun.x, i.sun.y, i.sun.z]));
-            change(Op::AddLight);
+            change(Op::Light(true));
         }
         EeGfxLighting::MapObject | EeGfxLighting::Unit => {
             let map_object = kind == EeGfxLighting::MapObject;
-            change(Op::RemoveLights);
+            change(Op::Light(false));
             change(Op::Lighting(true));
             if i.unit_lighting {
                 let mut direction = i.sun;
@@ -167,7 +208,7 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
                 change(Op::LightColor(rgb(i.unit_light)));
                 change(Op::LightIntensity(i.unit_light_intensity * fade));
                 change(Op::LightDirection([direction.x, direction.y, direction.z]));
-                change(Op::AddLight);
+                change(Op::Light(true));
             } else {
                 change(Op::AmbientColor(rgb(i.prelit)));
                 change(Op::AmbientIntensity(if map_object { MAP_OBJECT_AMBIENT } else { fade }));
@@ -183,7 +224,6 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
                 };
                 change(Op::AmbientIntensity(ambient));
                 change(Op::LightIntensity(light));
-                change(Op::UpdateLight);
             } else {
                 change(Op::AmbientColor(rgb(if dim { i.dim_prelit } else { i.prelit })));
                 change(Op::AmbientIntensity(fade));
@@ -250,7 +290,7 @@ mod tests {
     #[test]
     fn the_flat_set_ups_light_by_one_colour() {
         let i = inputs();
-        assert_eq!(made(EeGfxLighting::Off, &i), [Op::AmbientIntensity(0.0), Op::RemoveLights, Op::Lighting(false)]);
+        assert_eq!(made(EeGfxLighting::Off, &i), [Op::AmbientIntensity(0.0), Op::Light(false), Op::Lighting(false)]);
         for (kind, colour) in [
             (EeGfxLighting::Prelit, i.prelit),
             (EeGfxLighting::Cloud, i.cloud),
@@ -258,7 +298,7 @@ mod tests {
         ] {
             assert_eq!(
                 made(kind, &i),
-                [Op::AmbientColor(rgb(colour)), Op::AmbientIntensity(0.5), Op::RemoveLights, Op::Lighting(true)]
+                [Op::AmbientColor(rgb(colour)), Op::AmbientIntensity(0.5), Op::Light(false), Op::Lighting(true)]
             );
         }
     }
@@ -270,27 +310,27 @@ mod tests {
         assert_eq!(
             made(EeGfxLighting::Terrain, &i),
             [
-                Op::RemoveLights,
+                Op::Light(false),
                 Op::Lighting(true),
                 Op::AmbientColor(rgb(i.terrain_ambient)),
                 Op::AmbientIntensity(0.4),
                 Op::LightColor(rgb(i.terrain_light)),
                 Op::LightIntensity(0.6),
                 sun,
-                Op::AddLight
+                Op::Light(true)
             ]
         );
         assert_eq!(
             made(EeGfxLighting::Unit, &i),
             [
-                Op::RemoveLights,
+                Op::Light(false),
                 Op::Lighting(true),
                 Op::AmbientColor(rgb(i.unit_ambient)),
                 Op::AmbientIntensity(0.45),
                 Op::LightColor(rgb(i.unit_light)),
                 Op::LightIntensity(0.55),
                 sun,
-                Op::AddLight
+                Op::Light(true)
             ]
         );
         // the map objects flatten the sun (z times 10, normalized) and dim the ambient light
@@ -304,7 +344,7 @@ mod tests {
             assert_eq!(
                 made(kind, &i),
                 [
-                    Op::RemoveLights,
+                    Op::Light(false),
                     Op::Lighting(true),
                     Op::AmbientColor(rgb(i.prelit)),
                     Op::AmbientIntensity(intensity)
@@ -314,11 +354,11 @@ mod tests {
     }
 
     #[test]
-    fn restore_and_dim_update_the_light() {
+    fn restore_and_dim_change_the_light() {
         let mut i = inputs();
         for (kind, ambient, light) in [(EeGfxLighting::RestoreUnit, 0.45, 0.55), (EeGfxLighting::DimUnit, 0.225, 0.275)]
         {
-            assert_eq!(made(kind, &i), [Op::AmbientIntensity(ambient), Op::LightIntensity(light), Op::UpdateLight]);
+            assert_eq!(made(kind, &i), [Op::AmbientIntensity(ambient), Op::LightIntensity(light)]);
         }
         i.unit_lighting = false;
         for (kind, colour) in [(EeGfxLighting::RestoreUnit, i.prelit), (EeGfxLighting::DimUnit, i.dim_prelit)] {

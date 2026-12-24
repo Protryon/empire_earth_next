@@ -22,7 +22,7 @@ impl SaveView for crate::World {
         let ids = rec::unit_in(self, image.base.unit.live())
             .filter(|unit| unit.rts.is_valid)
             .map(|unit| (unit.rts.unit_id, self.viewer(image.base.player.live()).id as u32));
-        SaveRecord { ids, tail: image.base.is_complex.then(|| (image.complex, self.graphics().clone())) }
+        SaveRecord { ids, tail: image.base.is_complex.then(|| (image.complex.clone(), self.graphics().clone())) }
     }
 }
 

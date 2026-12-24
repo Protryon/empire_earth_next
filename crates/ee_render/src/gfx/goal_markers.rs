@@ -4,13 +4,14 @@
 //! `std::map`s), `Rebuild`'s walk over the selection, its queues and goals (which marker types a unit's kind shows for
 //! which queue, the icons' spacing, the ground points), `AddGoal`, `TrimGoals`, `Update` and the destructor.
 //!
-//! The game answers through [`GoalQueries`]: the player's and the selected units' facts, the goals' locations and
-//! targets, the map's ground and the effects (a marker's effect made, moved and destroyed through `gEffectManager`).
+//! `goal_reads.rs` reads the player's and the selected units' facts, the goals' locations and targets from the World; the
+//! markers' effects are made, moved and destroyed through the game's effect manager.
 //! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
 //! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
 
 use crate::gfx::effect_reads::EffectScope;
-use ee_sim::unit_ids::EEUnitCategory;
+use crate::gfx::{effect_world, goal_reads};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ee_base::math::types::Ge3DPoint;
@@ -49,8 +50,7 @@ impl std::fmt::Display for MarkerType {
 
 /// The unit type `Rebuild` tells from the other buildings.
 const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-/// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
-/// `kGoalLoadGarrison` 12); any other is `Other`.
+/// The goal kinds `Rebuild` tells apart; any other, or a goal that is gone, is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GoalKind {
     Location,
@@ -61,12 +61,12 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
-    /// The kind of a goal record's `kind`.
-    pub fn of(raw: i64) -> GoalKind {
-        match raw {
-            1 => GoalKind::Location,
-            2 => GoalKind::AttackUnit,
-            12 => GoalKind::LoadGarrison,
+    /// What a goal of this kind is to the markers.
+    pub fn of(kind: Option<EEUnitGoalKind>) -> GoalKind {
+        match kind {
+            Some(EEUnitGoalKind::kGoalLocation) => GoalKind::Location,
+            Some(EEUnitGoalKind::kGoalAttackUnit) => GoalKind::AttackUnit,
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => GoalKind::LoadGarrison,
             _ => GoalKind::Other,
         }
     }
@@ -149,27 +149,7 @@ impl GoalSegment {
     }
 }
 
-/// A rebuild remembers only the selected group ID. Every queue read resolves
-/// current membership again after any intervening effect creation.
-#[derive(Default)]
-pub struct MarkerSelection {
-    pub player: u32,
-    pub group: Option<ee_sim::ids::GroupId>,
-    pub facts: EeGfxGoalPlayer,
-}
-
-/// Read the projected marker data from the world borrowed by this tick.
-/// Implementations must not retain references across a marker creation.
-pub trait GoalQueries: Sync + Send {
-    fn player_count(&self, world: &ee_sim::World) -> u32;
-    fn selection(&self, world: &ee_sim::World) -> MarkerSelection;
-    fn unit(&self, group: ee_sim::ids::GroupId, index: u32, world: &ee_sim::World) -> EeGfxGoalUnit;
-    fn goal_count(&self, group: ee_sim::ids::GroupId, index: u32, queue: u32, world: &ee_sim::World) -> u32;
-    fn goal(&self, group: ee_sim::ids::GroupId, segment: GoalSegment, world: &ee_sim::World) -> EeGfxGoalStep;
-    fn ground(&self, world: &ee_sim::World, point: &Ge3DPoint) -> Option<Ge3DPoint>;
-}
-
-/// The markers' questions (the tests' log).
+/// The markers' questions, and the effects they show.
 pub trait GoalHost {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32;
     fn player(&mut self, sim_world: &ee_sim::World) -> (u32, EeGfxGoalPlayer);
@@ -183,32 +163,39 @@ pub trait GoalHost {
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World);
 }
 
+/// The markers of the game that is played. A rebuild remembers only the selected group's id: every read resolves its
+/// members again after the effects made in between.
 struct Markers<'a> {
     group: Option<ee_sim::ids::GroupId>,
     token: EffectScope<'a>,
-    host: &'a dyn GoalQueries,
+}
+
+impl Markers<'_> {
+    fn group(&self) -> ee_sim::ids::GroupId {
+        self.group.expect("nonempty marker selection")
+    }
 }
 
 impl GoalHost for Markers<'_> {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32 {
-        self.host.player_count(sim_world)
+        goal_reads::player_count(sim_world)
     }
     fn player(&mut self, sim_world: &ee_sim::World) -> (u32, EeGfxGoalPlayer) {
-        let selected = self.host.selection(sim_world);
-        self.group = selected.group;
-        (selected.player, selected.facts)
+        let (player, group, facts) = goal_reads::selection(sim_world);
+        self.group = group;
+        (player, facts)
     }
     fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> EeGfxGoalUnit {
-        self.host.unit(self.group.expect("nonempty marker selection"), unit, sim_world)
+        goal_reads::unit(self.group(), unit, sim_world)
     }
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32 {
-        self.host.goal_count(self.group.expect("nonempty marker selection"), unit, queue, sim_world)
+        goal_reads::goal_count(self.group(), unit, queue, sim_world)
     }
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep {
-        self.host.goal(self.group.expect("nonempty marker selection"), segment, sim_world)
+        goal_reads::goal(self.group(), segment, sim_world)
     }
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
-        self.host.ground(world, point)
+        effect_world::ground_at(world, point)
     }
     fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32 {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
@@ -497,14 +484,14 @@ fn add(a: Ge3DPoint, b: Ge3DPoint) -> Ge3DPoint {
 }
 
 impl EeGfxGoalMarkers {
-    /// `Update` (every tick, `EEEffectManager::Update`) through the game's host.
-    pub fn update_in(&mut self, token: EffectScope<'_>, host: &dyn GoalQueries, sim_world: &mut ee_sim::World) {
-        self.update(&mut Markers { token, host, group: None }, sim_world);
+    /// `Update` (every tick, `EEEffectManager::Update`) on the game's World.
+    pub fn update_in(&mut self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) {
+        self.update(&mut Markers { token, group: None }, sim_world);
     }
 
-    /// The destructor's work: every marker's effect destroyed through the game's host, none left.
-    pub fn clear_in(&mut self, token: EffectScope<'_>, host: &dyn GoalQueries, sim_world: &ee_sim::World) {
-        self.clear(&mut Markers { token, host, group: None }, sim_world);
+    /// The destructor's work: every marker's effect destroyed, none left.
+    pub fn clear_in(&mut self, token: EffectScope<'_>, sim_world: &ee_sim::World) {
+        self.clear(&mut Markers { token, group: None }, sim_world);
     }
 }
 

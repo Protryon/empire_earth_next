@@ -5,13 +5,18 @@
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::BuiltModelId;
 
+/// The segments of an area-effect ring.
+pub(crate) const AREA_RING_SEGMENTS: usize = 7;
+
 /// The media the render objects load and draw with.
 #[derive(Debug, Default)]
 pub struct RoMedia {
-    /// the units' (ro_units.rs `LoadMedia`): the command, line, selection and area textures, then the area ring and
-    /// the three selection rings
+    /// the units' (ro_units.rs `LoadMedia`): the command, line, selection and area textures
     pub(crate) units_textures: [EeGfxTexture; 6],
-    pub(crate) units_models: [Option<BuiltModelId>; 4],
+    /// the area-effect rings by strength, from 1: that many segments in the ring's colour, the rest highlighted
+    pub(crate) area_rings: [Option<BuiltModelId>; AREA_RING_SEGMENTS],
+    /// the selection rings, the small one first
+    pub(crate) selection_rings: [Option<BuiltModelId>; 3],
     /// the terrain's (ro_terrain.rs `CreateSkyModel`): the cloud, star and two area-effect textures
     pub(crate) terrain_textures: [EeGfxTexture; 4],
     /// the shadows' shared quad (shadows.rs `CreateShadowModel`), referenced while it lives

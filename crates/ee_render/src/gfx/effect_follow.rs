@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::FollowState;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
@@ -15,9 +16,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{
-    identity, timed_step, EeGfxEffectRecord, EeGfxTimedTick, EE_GFX_EFFECT_KIND_BLAST_WAVE,
-};
+use crate::gfx::effect_state::{identity, timed_step, EeGfxTimedTick, EffectOf, EE_GFX_EFFECT_KIND_BLAST_WAVE};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -37,58 +36,52 @@ fn win_max(a: f32, b: f32) -> f32 {
 }
 
 /// The blast wave's and shield's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn follow<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, FollowState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let blast = r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
+    let blast = r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
     match op {
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) => {
             if blast {
                 {
-                    r.aged.aging = true;
-                    r.aged.age = 0.0;
-                    r.aged.draw_age = 0.0;
-                    r.bounding_radius = g.size;
+                    r.own.aged.aging = true;
+                    r.own.aged.age = 0.0;
+                    r.own.aged.draw_age = 0.0;
+                    r.base.bounding_radius = g.size;
                 }
             }
             Ok(())
         }
-        EeGfxEffect3DOp::CreateAt => {
-            // the blast wave at a point: the C++ put the point in the record's location
+        EeGfxEffect3DOp::CreateAt(p) => {
+            // the blast wave at a point
             {
-                let p = r.aged.location;
                 let mut t = identity();
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                r.aged.aging = true;
-                r.aged.age = 0.0;
-                r.aged.draw_age = 0.0;
-                r.aged.location = Ge3DPoint::default();
-                r.bounding_radius = g.size;
-                r.transformation = t;
+                r.own.aged.aging = true;
+                r.own.aged.age = 0.0;
+                r.own.aged.draw_age = 0.0;
+                r.base.bounding_radius = g.size;
+                r.base.transformation = t;
             }
-            h.move_to_transformation(r);
+            h.move_to_transformation(r.base);
             Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
             let media = h.load_media();
             if blast {
                 if g.has_unit {
-                    h.follow_unit(r);
+                    h.follow_unit(r.base);
                 }
             } else {
                 {
-                    r.aged.age = 0.0;
-                    let s = &mut r.shield;
+                    r.own.aged.age = 0.0;
+                    let s = &mut r.own.shield;
                     s.hit_points = g.unit_hit_points;
                     s.draw_opacity = g.param5;
                     s.opacity = g.param5;
@@ -96,28 +89,28 @@ pub(crate) fn follow<H: Effect3DHost>(
                     s.scroll = 0.0;
                     s.draw_scroll = 0.0;
                 }
-                h.follow_unit(r);
-                r.bounding_radius = g.size;
+                h.follow_unit(r.base);
+                r.base.bounding_radius = g.size;
             }
             Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                r.aged.draw_age = r.aged.age;
+                r.own.aged.draw_age = r.own.aged.age;
                 if !blast {
-                    r.shield.draw_opacity = r.shield.opacity;
-                    r.shield.draw_scroll = r.shield.scroll;
-                    let t = r.transformation;
-                    r.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                    r.own.shield.draw_opacity = r.own.shield.opacity;
+                    r.own.shield.draw_scroll = r.own.shield.scroll;
+                    let t = r.base.transformation;
+                    r.own.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 }
             }
             h.queue(if blast { 4 } else { 3 });
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 if blast => {
-            let t = r.transformation;
-            let draw_age = r.aged.draw_age;
+            let t = r.base.transformation;
+            let draw_age = r.own.aged.draw_age;
             let model = h.model();
             let mut scale = g.size;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -149,7 +142,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass5 if !blast => {
-            let (location, draw_age, s) = (r.aged.location, r.aged.draw_age, r.shield);
+            let (location, draw_age, s) = (r.own.aged.location, r.own.aged.draw_age, r.own.shield);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestAndWrite);
@@ -167,13 +160,11 @@ pub(crate) fn follow<H: Effect3DHost>(
             x.model_texture(model, texture);
             x.model_opacity(model, if draw_age >= 0.9 { (1.0 - draw_age) * 10.0 } else { s.draw_opacity });
             x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
-            x.model_restore_v(model);
             Ok(())
         }
         EeGfxEffect3DOp::Step if blast => {
             if g.has_unit {
-                h.follow_unit(r);
+                h.follow_unit(r.base);
             }
             let tick = EeGfxTimedTick {
                 tick_seconds: g.tick_seconds,
@@ -182,7 +173,7 @@ pub(crate) fn follow<H: Effect3DHost>(
                 speed: 0.0,
                 sinking: false,
             };
-            timed_step(r, &tick).map(|_| ())
+            timed_step(r.base, &mut r.own.aged, &tick).map(|_| ())
         }
         EeGfxEffect3DOp::Step => {
             if g.unit_hit_points <= 0 {
@@ -190,8 +181,8 @@ pub(crate) fn follow<H: Effect3DHost>(
             }
             let elapsed = g.tick_time;
             let age = {
-                r.aged.age += elapsed / g.duration as f32;
-                let s = &mut r.shield;
+                r.own.aged.age += elapsed / g.duration as f32;
+                let s = &mut r.own.shield;
                 if s.scrolling_down {
                     if g.param2 > s.scroll {
                         s.scrolling_down = false;
@@ -204,12 +195,12 @@ pub(crate) fn follow<H: Effect3DHost>(
                 } else {
                     s.scroll += g.param1 * elapsed;
                 }
-                r.aged.age
+                r.own.aged.age
             };
             if age <= 1.0 {
-                h.follow_unit(r);
+                h.follow_unit(r.base);
                 {
-                    let s = &mut r.shield;
+                    let s = &mut r.own.shield;
                     s.opacity = if s.hit_points > g.unit_hit_points {
                         g.param6
                     } else {
@@ -228,9 +219,9 @@ pub(crate) fn follow<H: Effect3DHost>(
 
 /// The shield's own Load after the base's and the media load (both ignored): the age, opacity, hit points, scroll
 /// and, from version 0.180, the scroll direction; the first error.
-pub fn load_shield<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> Result<()> {
-    r.aged.age = f.read_f32()?;
-    let s = &mut r.shield;
+pub fn load_shield<F: FileIo>(r: &mut EffectOf<'_, FollowState>, f: &mut F, version: SaveVersion) -> Result<()> {
+    r.own.aged.age = f.read_f32()?;
+    let s = &mut r.own.shield;
     s.opacity = f.read_f32()?;
     s.hit_points = f.read_i32()?;
     s.scroll = f.read_f32()?;
@@ -241,9 +232,9 @@ pub fn load_shield<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, version: Sav
 }
 
 /// The shield's own Save after the base's (ignored).
-pub fn save_shield<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &r.shield;
-    f.write_f32(r.aged.age)?;
+pub fn save_shield<F: FileIo>(r: &EffectOf<'_, FollowState>, f: &mut F) -> Result<()> {
+    let s = &r.own.shield;
+    f.write_f32(r.own.aged.age)?;
     f.write_f32(s.opacity)?;
     f.write_i32(s.hit_points)?;
     f.write_f32(s.scroll)?;

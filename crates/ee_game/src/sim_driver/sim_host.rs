@@ -937,7 +937,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
 pub(super) fn end_sweep(
-    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     arg: i32,
     token: &ee_sim::world::WorldRead,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -947,7 +947,7 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        if let Some(manager) = crate::gamecpp::fx_world::current(sim_world) {
+        if let Some(manager) = crate::gamecpp::fx_world::current(owner, sim_world) {
             ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
         }
         recording.flush_combat();
@@ -957,13 +957,13 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, recording, sim_world);
+        ee_sim::units::ag_sweep::ee_units_ag_sweep(owner, recording, sim_world);
         recording.flush_combat();
         recording.close();
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep(arena, recording, sim_world);
+        list_search_sweep(owner, recording, sim_world);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight
@@ -971,7 +971,7 @@ pub(super) fn end_sweep(
         recording.flush_combat();
         capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
         recording.exclusive(true);
-        sight_capture_sweep(arena, recording, sim_world);
+        sight_capture_sweep(owner, recording, sim_world);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
@@ -981,7 +981,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, shared, sim_world);
+        missile_sweep(owner, shared, sim_world);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();

@@ -283,8 +283,9 @@ impl TextureLayers {
 mod tests {
     use super::*;
     use ee_base::png::{PngFrame, PngTexture};
+    use ee_render::gfx::raster::EeGfxTextureLoad;
     use ee_render::renderer::texture_files::{TexturePack, TextureRequest};
-    use ee_render::renderer::textures::TextureStage;
+    use ee_render::renderer::textures::{TextureSource, TextureStage};
 
     fn picture() -> PngTexture {
         PngTexture {
@@ -294,8 +295,23 @@ mod tests {
         }
     }
 
+    /// Every name is the one picture.
+    struct OnePicture;
+
+    impl TextureSource for OnePicture {
+        fn pack(&self) -> TexturePack {
+            TexturePack::default()
+        }
+        fn read(&self, _: &str) -> Option<PngTexture> {
+            Some(picture())
+        }
+        fn picture(&self, _: &str) -> Option<PngTexture> {
+            Some(picture())
+        }
+    }
+
     fn library() -> (Arc<TextureLibrary>, AnimatedTextureId) {
-        let library = Arc::new(TextureLibrary::default());
+        let library = Arc::new(TextureLibrary::new(Box::new(OnePicture)));
         let request = TextureRequest {
             pixel_depth: 32,
             has_alpha: false,
@@ -304,8 +320,7 @@ mod tests {
             frame_format: 0,
             use_pack: false,
         };
-        let stage = TextureStage::default();
-        let load = library.load_animated("textures\\x", stage, &request, TexturePack::default, |_| Some(picture()));
+        let load = library.load("textures\\x", &EeGfxTextureLoad { request, stage: TextureStage::default() });
         (library, load.unwrap())
     }
 

@@ -72,8 +72,21 @@ the other economy. The median map lost ground.
 On zero draws `approach` required the first helper to get closer between
 checks. It improved four games, left two unchanged and lost ground on
 two. The worst was 1720 at −39,520. On 1718 the lead improved by
-26,911 and the extended game was still lost. The unit-level check
-deserves a second draw, particularly on the missed wall.
+26,911 and the extended game was still lost.
+
+The [second draw](results/classic_repair_approach.csv) added five
+calls to the shared random stream at Copper on these same eight
+maps. Across both draws the mean was −2,137, the median map
+−2,478 and the mean without the best map −4,365. The AI lost
+100 fewer citizens and the enemy lost 38 fewer. Our army had
+43 more units and military exchange improved 10,440. In the
+[first twenty minutes](results/classic_repair_intervals.csv)
+after the changed order, twelve active pairs had ten fewer
+citizen losses, ten fewer buildings lost and 815 extra minutes
+of work. A better repair response can coexist with trouble
+using the surviving workers. Keep this as a case to follow
+through their next job. These maps alone do not support
+requiring every repair journey to make steady progress.
 
 `foreman` instead protected an accepted build or resume order from the
 idle repair pass in the very same step. It can change a Stone opening.

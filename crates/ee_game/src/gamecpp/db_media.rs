@@ -404,7 +404,7 @@ pub fn terrain_unload() {
         let row = database::edit_terrains(|tables| tables.terrains[index].take());
         let Some(TerrainRow { terrain, .. }) = row else { continue };
         for texture in textures(&terrain).iter().flatten() {
-            super::ro_models::release_loaded(&terrain.library, *texture);
+            terrain.library.release(*texture);
         }
     }
     database::edit_terrains(|tables| tables.terrains.clear());
@@ -476,7 +476,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                 }
                 let taken = std::mem::take(&mut *textures(terrain));
                 for texture in taken.into_iter().flatten() {
-                    super::ro_models::release_loaded(&terrain.library, texture);
+                    terrain.library.release(texture);
                 }
                 true
             };
@@ -518,7 +518,7 @@ pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedText
         },
         stage: TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
-    with_terrain(terrain, |row| super::ro_models::load_animated(&row.library, name, &load))
+    with_terrain(terrain, |row| row.library.load(name, &load))
 }
 
 /// A terrain texture's file: the terrain's texture name numbered _n before its extension (the original's 256-byte
