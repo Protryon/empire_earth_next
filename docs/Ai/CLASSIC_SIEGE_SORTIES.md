@@ -186,10 +186,10 @@ a deliberate stress test. Each change below compares with Step in
 that game. Party deaths over the first ten minutes include guns.
 All other columns cover both sides' shared game duration and all
 armies. Positive exchange means a better balance of military costs
-destroyed versus lost. Income counts cumulative deposits relative
-to the opponent.
+destroyed versus lost. Delivery lead compares both players' resource
+deposits after subtracting the cost of lost workers, troops and support.
 
-| Order | Seed | Party deaths | Guns lost | Towers destroyed | Military exchange | Relative income |
+| Order | Seed | Party deaths | Guns lost | Towers destroyed | Military exchange | Delivery lead |
 |---|---:|---:|---:|---:|---:|---:|
 | [Whole group](results/classic_sortie_local.csv) | 1844 | +4 | +2 | −3 | −2,010 | −1,758 |
 | Whole group | 1854 | 0 | 0 | 0 | −1,680 | −3,550 |

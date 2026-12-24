@@ -83,6 +83,10 @@ class Combat(unittest.TestCase):
         self.assertEqual(set(changed), set(cf.BASELINES["bothorders"]))
         original, changed = cf.policies("bothorders", "rescue", ("siege.lua",), 1, False, True)
         self.assertEqual(original, changed)
+        for base in ("scopepost", "catSight"):
+            original, changed = cf.policies(base, "safeplant", ("siege.lua",), 5, False, True)
+            self.assertEqual(original, ("units.lua", "siege.lua"))
+            self.assertEqual(original, changed)
         for base, names, start in (("livegun", ("siege.lua",), False),
                                    ("bothorders", ("lib/groups.lua",), False),
                                    ("safeplant", ("siege.lua", "army.lua"), False),
