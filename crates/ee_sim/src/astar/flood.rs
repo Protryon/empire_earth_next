@@ -162,21 +162,21 @@ impl FloodHost<'_> {
 impl Host for FloodHost<'_> {
     fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
         let result = self.accept(x, y);
-        self.view.notes.flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
+        self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
     fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, _parent: Option<(i32, i32)>) -> i32 {
-        self.view.notes.answer(EV_COST, [from_x, from_y, x, y, 0], 1)
+        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], 1)
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.view.notes.answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], 1)
+        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let (x, y) = node.unwrap_or((0, 0));
-        self.view.notes.flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
+        self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
     }
     fn search_done(&mut self, _current: Option<(i32, i32)>, _has_open: bool) {
         // the flood goals' SearchDone is the base's empty one; their search never fails, never takes the nearest
-        self.view.notes.answer(EV_SEARCH_DONE, [0, 0, 0, 0, 0], 0);
+        self.view.notes.answer(NoteKind::SearchDone, [0, 0, 0, 0, 0], 0);
     }
     fn search_failed(&mut self) -> bool {
         false
@@ -506,17 +506,17 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn start_object(&mut self) -> Obj {
         let start = self.goal.start;
         let id = if start.is_some() { self.graph.id(start) } else { -1 };
-        self.notes.answer(EV_GRAPH_START, [0, 0, 0, 0, 0], id);
+        self.notes.answer(NoteKind::GraphStart, [0, 0, 0, 0, 0], id);
         start
     }
     fn goal_id(&mut self) -> i32 {
         0
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.notes.answer(EV_GRAPH_ESTIMATE, [from_x, from_y, to_x, to_y, 0], 1)
+        self.notes.answer(NoteKind::GraphEstimate, [from_x, from_y, to_x, to_y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
-        self.notes.flag(EV_GRAPH_GOAL_NODE, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], node.is_none())
+        self.notes.flag(NoteKind::GraphGoalNode, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], node.is_none())
     }
     fn object_id(&mut self, object: Obj) -> i32 {
         self.graph.id(object)
@@ -542,14 +542,14 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
             self.goal.count = self.goal.count.wrapping_add(1);
         }
         let (n, f) = (self.graph.id(neighbor), self.graph.id(from));
-        self.notes.flag(EV_GRAPH_ENTER, [n, f, 0, 0, 0], result)
+        self.notes.flag(NoteKind::GraphEnter, [n, f, 0, 0, 0], result)
     }
     fn step_cost(&mut self, parent: &GraphNodeView, object: Obj) -> i32 {
         let id = self.graph.id(object);
-        self.notes.answer(EV_GRAPH_COST, [parent.index, id, 0, 0, 0], 1)
+        self.notes.answer(NoteKind::GraphCost, [parent.index, id, 0, 0, 0], 1)
     }
     fn search_done(&mut self, _current: Option<&GraphNodeView>, _has_open: bool) {
-        self.notes.answer(EV_GRAPH_SEARCH_DONE, [0, 0, 0, 0, 0], 0);
+        self.notes.answer(NoteKind::GraphSearchDone, [0, 0, 0, 0, 0], 0);
     }
     fn search_failed(&mut self) -> bool {
         false
@@ -757,7 +757,7 @@ mod tests {
         assert_eq!(first[0].1, Some(ContinentCategory::Land));
         assert_eq!(second[0].1, Some(ContinentCategory::Water));
         let notes = land.notes.take();
-        assert_eq!(notes.iter().filter(|n| n.0 == EV_SEARCH_DONE).count(), 1);
+        assert_eq!(notes.iter().filter(|n| n.0 == NoteKind::SearchDone).count(), 1);
         assert_eq!(water.notes.take(), notes);
     }
 
@@ -766,22 +766,22 @@ mod tests {
         let mut view = EeAStarWorldView::grid(vec![vec![0]]);
         let _ = continents(&mut view);
         let notes = view.notes.take();
-        let kinds: Vec<u8> = notes.iter().map(|n| n.0).collect();
+        let kinds: Vec<NoteKind> = notes.iter().map(|n| n.0).collect();
         // Start: the start tile's accept, its estimate; Expand: the goal test of the start node (not the goal), the
         // eight neighbours (four sides, then the diagonals: corner checks off), the next pop (none: the goal)
-        assert_eq!(kinds[0], EV_ACCEPT);
+        assert_eq!(kinds[0], NoteKind::Accept);
         assert_eq!(notes[0].1, [0, 0, 0, 0, 0]);
         assert_eq!(notes[0].2, 1);
-        assert_eq!(kinds[1], EV_ESTIMATE);
-        assert_eq!(kinds[2], EV_GOAL_NODE);
+        assert_eq!(kinds[1], NoteKind::Estimate);
+        assert_eq!(kinds[2], NoteKind::GoalNode);
         assert_eq!(notes[2].2, 0);
         // the empty open list is the goal; the search is done (not failed, not the nearest)
         let n = notes.len();
-        assert_eq!(kinds[n - 2], EV_GOAL_NODE);
-        assert_eq!(notes[n - 2], (EV_GOAL_NODE, [0, 0, 0, 0, 0], 1));
-        assert_eq!(notes[n - 1], (EV_SEARCH_DONE, [0, 0, 0, 0, 0], 0));
+        assert_eq!(kinds[n - 2], NoteKind::GoalNode);
+        assert_eq!(notes[n - 2], (NoteKind::GoalNode, [0, 0, 0, 0, 0], 1));
+        assert_eq!(notes[n - 1], (NoteKind::SearchDone, [0, 0, 0, 0, 0], 0));
         // the off-map neighbours are never asked
-        assert!(notes.iter().all(|n| n.0 != EV_ACCEPT || n.1[0] == 0 && n.1[1] == 0));
+        assert!(notes.iter().all(|n| n.0 != NoteKind::Accept || n.1[0] == 0 && n.1[1] == 0));
     }
 
     #[test]

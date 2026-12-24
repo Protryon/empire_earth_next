@@ -10,19 +10,24 @@ use crate::app::capture_record::{fnv, FNV_BASIS};
 use crate::astar::ffi::EeAStarNodeView;
 use std::sync::Arc;
 
-// the event kinds (`EEAIAStarEventKind`)
-pub(crate) const EV_ACCEPT: u8 = b'A';
-pub(crate) const EV_COST: u8 = b'C';
-pub(crate) const EV_ESTIMATE: u8 = b'E';
-pub(crate) const EV_GOAL_NODE: u8 = b'G';
-pub(crate) const EV_SEARCH_DONE: u8 = b'S';
-pub(crate) const EV_MARK_TILE: u8 = b'M';
-pub(crate) const EV_GRAPH_START: u8 = b'o';
-pub(crate) const EV_GRAPH_ESTIMATE: u8 = b'e';
-pub(crate) const EV_GRAPH_GOAL_NODE: u8 = b'g';
-pub(crate) const EV_GRAPH_ENTER: u8 = b'n';
-pub(crate) const EV_GRAPH_COST: u8 = b'c';
-pub(crate) const EV_GRAPH_SEARCH_DONE: u8 = b's';
+/// An event of a search, by its byte in the capture files. `View` is a question to the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum NoteKind {
+    Accept = b'A',
+    Cost = b'C',
+    Estimate = b'E',
+    GoalNode = b'G',
+    SearchDone = b'S',
+    MarkTile = b'M',
+    GraphStart = b'o',
+    GraphEstimate = b'e',
+    GraphGoalNode = b'g',
+    GraphEnter = b'n',
+    GraphCost = b'c',
+    GraphSearchDone = b's',
+    View = b'V',
+}
 
 /// The records' tags ("ASRN", "ASGR").
 pub(crate) const TAG_TILE_RUN: u32 = 0x4e52_5341;
@@ -43,9 +48,9 @@ impl Events {
 }
 
 /// One event's 25 bytes: the kind, then the six values as little-endian 32-bit words.
-fn event_bytes(kind: u8, values: [i32; 6]) -> [u8; 25] {
+fn event_bytes(kind: NoteKind, values: [i32; 6]) -> [u8; 25] {
     let mut b = [0u8; 25];
-    b[0] = kind;
+    b[0] = kind as u8;
     for (i, v) in values.iter().enumerate() {
         b[1 + i * 4..5 + i * 4].copy_from_slice(&v.to_le_bytes());
     }
@@ -63,14 +68,14 @@ pub(crate) struct Notes {
 }
 
 #[cfg(test)]
-pub(crate) type TestNote = (u8, [i32; 5], i32);
+pub(crate) type TestNote = (NoteKind, [i32; 5], i32);
 
 impl Notes {
     pub(crate) fn new(owner: Arc<Recording>) -> Self {
         Self { owner: Some(owner), ..Self::default() }
     }
 
-    fn record(&mut self, kind: u8, values: [i32; 6]) {
+    fn record(&mut self, kind: NoteKind, values: [i32; 6]) {
         if let Some(run) = self.runs.last_mut() {
             let b = event_bytes(kind, values);
             run.hash = fnv(run.hash, &b);
@@ -81,7 +86,7 @@ impl Notes {
         }
     }
 
-    pub(crate) fn answer(&mut self, kind: u8, args: [i32; 5], answer: i32) -> i32 {
+    pub(crate) fn answer(&mut self, kind: NoteKind, args: [i32; 5], answer: i32) -> i32 {
         let [a, b, c, d, e] = args;
         self.record(kind, [a, b, c, d, e, answer]);
         #[cfg(test)]
@@ -89,7 +94,7 @@ impl Notes {
         answer
     }
 
-    pub(crate) fn flag(&mut self, kind: u8, args: [i32; 5], answer: bool) -> bool {
+    pub(crate) fn flag(&mut self, kind: NoteKind, args: [i32; 5], answer: bool) -> bool {
         self.answer(kind, args, i32::from(answer)) != 0
     }
 
@@ -192,7 +197,7 @@ mod capture_tests {
 
     #[test]
     fn event_bytes_are_the_kind_then_six_words() {
-        let b = event_bytes(b'V', [1, -1, 2, 3, 4, 0x0102_0304]);
+        let b = event_bytes(NoteKind::View, [1, -1, 2, 3, 4, 0x0102_0304]);
         assert_eq!(b[0], b'V');
         assert_eq!(&b[1..5], &[1, 0, 0, 0]);
         assert_eq!(&b[5..9], &[0xff; 4]);
@@ -204,16 +209,16 @@ mod capture_tests {
         let mut notes = Notes::default();
         notes.runs.push(Events::new(false));
         notes.runs.push(Events::new(true));
-        notes.record(b'A', [1, 2, 3, 0, 0, 1]);
+        notes.record(NoteKind::Accept, [1, 2, 3, 0, 0, 1]);
         let inner = notes.runs.pop().unwrap();
         let outer = notes.runs.pop().unwrap();
         assert_eq!((outer.count, outer.hash), (0, FNV_BASIS));
         assert!(outer.raw.is_none());
-        assert_eq!(inner.raw.unwrap(), event_bytes(b'A', [1, 2, 3, 0, 0, 1]));
+        assert_eq!(inner.raw.unwrap(), event_bytes(NoteKind::Accept, [1, 2, 3, 0, 0, 1]));
         assert_eq!(inner.count, 1);
-        assert_eq!(inner.hash, fnv(FNV_BASIS, &event_bytes(b'A', [1, 2, 3, 0, 0, 1])));
+        assert_eq!(inner.hash, fnv(FNV_BASIS, &event_bytes(NoteKind::Accept, [1, 2, 3, 0, 0, 1])));
         // no run: nothing is kept
-        notes.record(b'A', [1, 2, 3, 0, 0, 1]);
+        notes.record(NoteKind::Accept, [1, 2, 3, 0, 0, 1]);
         assert!(notes.runs.is_empty());
     }
 
@@ -228,11 +233,11 @@ mod capture_tests {
                 owner.set_astar_events(true);
                 let mut graph = Notes::new(owner.clone());
                 let mut nested = CaptureRun::begin(&mut graph);
-                graph.answer(EV_GRAPH_COST, [3; 5], 1);
+                graph.answer(NoteKind::GraphCost, [3; 5], 1);
                 nested.finish(&mut graph);
                 nested.commit(TAG_GRAPH_RUN);
             });
-            tile.answer(EV_COST, [5; 5], 2);
+            tile.answer(NoteKind::Cost, [5; 5], 2);
             run.finish(&mut tile);
             run.commit(TAG_TILE_RUN);
         });
@@ -245,8 +250,8 @@ mod capture_tests {
             }
             record_bytes(tag, &bytes)
         };
-        assert_eq!(outer_bytes, expected(TAG_TILE_RUN, false, event_bytes(EV_COST, [5, 5, 5, 5, 5, 2])));
-        assert_eq!(inner_bytes, expected(TAG_GRAPH_RUN, true, event_bytes(EV_GRAPH_COST, [3, 3, 3, 3, 3, 1])));
+        assert_eq!(outer_bytes, expected(TAG_TILE_RUN, false, event_bytes(NoteKind::Cost, [5, 5, 5, 5, 5, 2])));
+        assert_eq!(inner_bytes, expected(TAG_GRAPH_RUN, true, event_bytes(NoteKind::GraphCost, [3, 3, 3, 3, 3, 1])));
     }
 
     #[test]
@@ -255,26 +260,28 @@ mod capture_tests {
         let bytes = recorded(|owner| {
             let mut notes = Notes::new(owner.clone());
             let mut start = CaptureRun::begin(&mut notes);
-            notes.answer(EV_GRAPH_START, [3; 5], 8);
+            notes.answer(NoteKind::GraphStart, [3; 5], 8);
             start.finish(&mut notes);
             let mut next = CaptureRun::begin(&mut notes);
-            notes.answer(EV_GRAPH_COST, [4; 5], 9);
+            notes.answer(NoteKind::GraphCost, [4; 5], 9);
             start.commit(TAG_GRAPH_RUN);
             next.finish(&mut notes);
             assert!(notes.runs.is_empty());
             drop(notes);
             next.commit(TAG_GRAPH_RUN);
         });
-        let expected: Vec<_> =
-            [event_bytes(EV_GRAPH_START, [3, 3, 3, 3, 3, 8]), event_bytes(EV_GRAPH_COST, [4, 4, 4, 4, 4, 9])]
-                .into_iter()
-                .flat_map(|event| {
-                    let mut bytes = 1u32.to_le_bytes().to_vec();
-                    bytes.extend_from_slice(&fnv(FNV_BASIS, &event).to_le_bytes());
-                    bytes.extend_from_slice(&FNV_BASIS.to_le_bytes());
-                    record_bytes(TAG_GRAPH_RUN, &bytes)
-                })
-                .collect();
+        let expected: Vec<_> = [
+            event_bytes(NoteKind::GraphStart, [3, 3, 3, 3, 3, 8]),
+            event_bytes(NoteKind::GraphCost, [4, 4, 4, 4, 4, 9]),
+        ]
+        .into_iter()
+        .flat_map(|event| {
+            let mut bytes = 1u32.to_le_bytes().to_vec();
+            bytes.extend_from_slice(&fnv(FNV_BASIS, &event).to_le_bytes());
+            bytes.extend_from_slice(&FNV_BASIS.to_le_bytes());
+            record_bytes(TAG_GRAPH_RUN, &bytes)
+        })
+        .collect();
         assert_eq!(bytes, expected);
     }
 
