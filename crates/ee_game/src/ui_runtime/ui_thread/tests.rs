@@ -7,8 +7,6 @@ use crate::ui_runtime::game_event::{self, UiEvent};
 pub(crate) enum Op {
     Pause = 1,
     Resume = 2,
-    Lock = 3,
-    Unlock = 4,
     HasManager = 5,
     MainForm = 6,
     EditorForm = 7,
@@ -90,12 +88,6 @@ fn word(form: Option<FormKey>) -> i64 {
 }
 
 impl<R: RecordHost> MessageHost for R {
-    fn lock(&mut self, lock: UiLock) {
-        self.ask(Op::Lock, &[lock as i64]);
-    }
-    fn unlock(&mut self, lock: UiLock) {
-        self.ask(Op::Unlock, &[lock as i64]);
-    }
     fn pause_graphics(&mut self) {
         self.ask(Op::Pause, &[]);
     }
@@ -563,9 +555,9 @@ fn golden_ui_thread() {
         }
         let Some(signal) = signal(message, p1, p2, &recorded) else { continue };
         recorded.retain(|op| !FREED.contains(&op[0]) && ![BOX_ON_STACK, BOX_ANSWERED, BOX_DELETED].contains(&op[0]));
-        // The UI's copy lock is gone: the forms belong to one thread. So is the request for a redraw (16): every
-        // frame draws the whole interface.
-        recorded.retain(|op| !matches!(op[..2], [3 | 4, 0] | [16, _]));
+        // The locks are gone (3 and 4): the forms belong to one thread, and a signal is handled with the World in
+        // hand. So is the request for a redraw (16): every frame draws the whole interface.
+        recorded.retain(|op| !matches!(op[0], 3 | 4 | 16));
         if message == 0x442 {
             lag_as_posted(&mut recorded);
         }
@@ -615,11 +607,11 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
 #[test]
 fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     let sim_world = &mut ee_sim::World::new();
-    // paused and under the read lock, as a form's push and swap
+    // paused, as a form's push and swap
     let mut h = Log::default();
     handle_signal(&mut h, UiSignal::ScreenRequest, sim_world);
     let ops: Vec<(Op, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
-    assert_eq!(ops, [(Op::Pause, 0), (Op::Lock, 1), (Op::ScreenRequest, 0), (Op::Unlock, 1), (Op::Resume, 0),]);
+    assert_eq!(ops, [(Op::Pause, 0), (Op::ScreenRequest, 0), (Op::Resume, 0)]);
 }
 
 #[test]

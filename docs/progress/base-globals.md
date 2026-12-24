@@ -99,7 +99,7 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 ## The values each thread has of its own
 
-`thread_local!` stands in 44 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
+`thread_local!` stands in 43 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
 `fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `effect_reads_tests.rs`,
 `raster.rs`, `picker.rs` and `hud_views.rs`. So the simulation has none. The others:
 
@@ -109,7 +109,6 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 | `PINNED` | `ee_base` `time/mod.rs` | `current_time`, on every call | stays for now: two test drivers pin the time of one thread. It goes when the script's steps and the frame are given their time |
 | `TICKING`, `TOLD` | `ee_render` `media.rs` | the renderer's tables: a tick must not wait for one | stays: a check of what this thread is doing |
 | `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
-| `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls, which only the UI thread has left (`UiLock`, `ui_calls.rs`) |
 | `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
 | `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | stays until the question carries it as an argument, through every price and limit. A field of the World would be wrong: a tick releases the World between its parts, and the interface may ask then |
 | `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
@@ -126,9 +125,10 @@ Gone: the depth of the nested map edits (`map_capture.rs`), which is with the ca
 The compiler of the db tables (`TEXT_DIRECTORY`, `CONTENT` in `db_text.rs`) is a value of the start, `DbText`, which ends
 with it. Before, the texts of all tables stayed in memory for the whole run.
 
-Two callers of `world_write_lock` are gone as well: a player's slot information (`Lock::WriteWorld`) and the editor's text
-files. Both had `&mut World` in hand. The World is lent only to a thread that holds the gate, so the lock could only count a
-level of nesting.
+`NESTED_WRITES`, with `world_write_lock` and `world_read_lock`: the paired calls of the UI thread (`UiLock`, the queue's
+`with_batch`), of a player's slot information, of the editor's text files and of the scene's release, and 15
+`WorldReadGuard`s. All of them had the World in hand as an argument. It is lent only to a thread that holds the gate, so
+each could only count a level of nesting.
 
 ## Waiting for the main thread
 

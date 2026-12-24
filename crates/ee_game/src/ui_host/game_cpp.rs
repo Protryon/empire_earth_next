@@ -1119,10 +1119,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn change_game_screen(width: u32, height: u32, flag: bool) = crate::ui_runtime::ui_manager_ffi::change_game_screen;
     fn manager_relayout_all() = input_direct::manager_relayout_all;
     @sim_world: &ee_sim::World; fn mini_map() -> bool = crate::rts::minimap::installed;
-    fn world_write_lock() = input_direct::world_write_lock;
-    fn world_write_unlock() = input_direct::world_write_unlock;
-    fn world_read_lock() = input_direct::world_read_lock;
-    fn world_read_unlock() = input_direct::world_read_unlock;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::minimap_redraw_all;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;

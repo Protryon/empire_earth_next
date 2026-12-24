@@ -554,7 +554,6 @@ impl Frame {
     /// Draw only from the game that registered this transport.
     pub(super) fn start_draw(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         let Some(shared) = self.message_world(&owner.shared()) else { return };
-        let _guard = super::WorldReadGuard::acquire();
         sim_world.advance_start_draw(&shared);
     }
 

@@ -184,7 +184,6 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
     }
     fn record_name(&self, message: &NetMessage) -> Vec<u8> {
@@ -314,7 +313,6 @@ impl SessHost for session_objs::Frame {
         super::world::player_by_slot(Some(slot), sim_world)
     }
     fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         crate::gamecpp::records::player_is_human(player, sim_world)
     }
     fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> Option<NetSlot> {
@@ -327,22 +325,18 @@ impl SessHost for session_objs::Frame {
         super::records::player_rts(player, sim_world).player_id
     }
     fn set_slot(&mut self, player: PlayerHandle, slot: Option<NetSlot>, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(player, |p| p.rts.slot = NetSlot::to_wire(slot), sim_world);
     }
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(player, |p| p.fields.behind_firewall = behind, sim_world);
     }
     fn set_player_name(&mut self, player: PlayerHandle, m: &NetMessage, sim_world: &mut ee_sim::World) {
-        let _world = super::WorldReadGuard::acquire();
         // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
         // with the world after a network game)
         let bytes = super::mrecord::string(m);
         super::records::with_player_mut(player, |p| p.names.human_name.assign_bytes(bytes), sim_world);
     }
     fn reconnect(&mut self, player: PlayerId, slot: NetSlot, sim_world: &mut ee_sim::World) -> bool {
-        let _world = super::WorldReadGuard::acquire();
         if player.index() >= sim_world.rts_record.num_players as usize {
             return false;
         }

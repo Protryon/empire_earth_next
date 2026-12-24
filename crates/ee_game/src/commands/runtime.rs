@@ -36,10 +36,6 @@ impl ActionHost for Host {
         action.finish(sim_world);
     }
 
-    fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-        crate::ui_host::ui_calls::with_action_batch(&mut crate::ui_host::game_cpp::Ffi, || run(self));
-    }
-
     fn needs_preparation(&mut self, action: &GameAction) -> bool {
         Preparation::of(action).is_some()
     }
