@@ -7,6 +7,7 @@
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -64,7 +65,7 @@ pub struct EeCpUnitInfo {
     pub tile_size: i32,
     pub category: EEUnitCategory,
     pub family: i32,
-    pub technology: i32,
+    pub technology: Option<TechnologyId>,
     /// `hit_points`, `resource_amount`, `resource_type`
     pub hit_points: i32,
     pub resource_amount: i32,

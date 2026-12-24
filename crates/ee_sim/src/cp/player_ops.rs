@@ -13,7 +13,9 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use std::sync::Arc;
 
@@ -327,7 +329,7 @@ impl CivilizationMap {
         let epoch = player
             .objects
             .technologies
-            .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).current_epoch);
+            .map_or(TechnologyId::to_record(None), |id| world.tech().tree_fields(id).current_epoch);
         let (waterless, space) = map
             .map(|view| {
                 let map = view.as_map();
@@ -504,7 +506,8 @@ pub(super) fn next_idle_passenger(
 /// generation. A callback may have replaced the unit at this handle.
 pub(super) fn empty_load_goal(world: &crate::World, unit: UnitHandle, original: Option<crate::ids::UnitId>) -> bool {
     crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
-        u.goal_in(world).is_some_and(|g| g.0 == GOAL_LOAD_TRANSPORT) && (u.unit_id() != original || u.cargo_len() == 0)
+        u.goal_in(world).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalLoadTransport))
+            && (u.unit_id() != original || u.cargo_len() == 0)
     })
 }
 
@@ -560,9 +563,6 @@ pub(crate) mod plce {
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TECH_NONE: i32 = 100000;
-pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
-pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.

@@ -4,6 +4,7 @@ use crate::combat::goal_objects::test_file::File;
 use crate::ids::GoalId;
 use crate::ids::{ClassId, PlayerId};
 use crate::unit_ids::EEUnitFamily;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::GoalFile;
 use crate::world::{Player, Unit, UnitClass};
 
@@ -123,7 +124,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     let [attacker, target, _, _] = w.actors;
     let source = w.session().update(|world| {
         world.goals_mut().enable_fixture_orders();
-        Some(world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0))
+        Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0))
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, source, attacker, target, true, sim_world));
@@ -132,7 +133,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     assert_ne!(destination, source);
     w.session().inspect(|world| {
         let record = world.goals().get(destination).unwrap();
-        assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
+        assert_eq!((record.kind, record.b1c), (EEUnitGoalKind::kGoalAttackUnit, false));
     });
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -268,9 +269,8 @@ fn firing_callback_can_replace_target_before_destination_commit() {
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
     w.session().update(|world| rec::unit_mut_in(world, next).unwrap().rts.tile_x = 23);
     w.retarget = Some((goal, next));
-    let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, [0; 3], sim_world)
-    });
+    let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, [0; 3], sim_world));
     let after = (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(w.session.as_ref(), goal, sim_world));
     assert_eq!((after.target, after.tile[0], after.location), (next, 23, out));
@@ -288,7 +288,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
     let incoming = [2.0f32.to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits()];
     let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming, sim_world)
+        destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, incoming, sim_world)
     });
     assert_eq!(out, [2.0f32.to_bits(), 3.0f32.to_bits(), 7.0f32.to_bits()]);
     assert_eq!(
@@ -307,7 +307,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
         u.rts.tile_y = 9;
     });
     let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming, sim_world)
+        destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, incoming, sim_world)
     });
     assert_eq!(out, [8.5f32, 9.5, 2.0].map(f32::to_bits));
     assert_eq!(
@@ -552,7 +552,7 @@ fn the_checksum_sums_bits_ids_and_tile() {
 #[test]
 fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     let mut world = crate::World::new();
-    let attack = world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+    let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
     let goal = world.goals_mut().get_mut(attack).unwrap();
     goal.path_attempts = i32::MAX;
     goal.state = GoalKind::AttackUnit(EeCombatAttackGoal {

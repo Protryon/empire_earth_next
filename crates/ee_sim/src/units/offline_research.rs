@@ -3,6 +3,7 @@
 //! are instructions to replay effects and do not belong to this checkpoint.
 //! Buttons, media ownership, player links and definitions stay local.
 
+use crate::ids::TechnologyId;
 use crate::{
     ids::{PlayerId, TechNodeId, TechTreeId},
     tech::{nodes::EeTechNodeFields, tree::PREREQUISITE_ALL},
@@ -45,7 +46,8 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
         let mut nodes = Vec::new();
         for (index, &epoch) in fields.epochs().iter().enumerate() {
             let children = &store.lists(epoch).ok_or(MISMATCH)?.nodes;
-            let rows = std::iter::once((index as i32, epoch)).chain(children.iter().map(|(&id, &node)| (id, node)));
+            let rows = std::iter::once((TechnologyId::of_epoch(index as i32), epoch))
+                .chain(children.iter().map(|(&id, &node)| (id, node)));
             for (id, key) in rows {
                 let row = store.node(key).ok_or(MISMATCH)?;
                 if row.fields.tree != Some(tree)
@@ -66,7 +68,7 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
 }
 
 struct Node {
-    id: i32,
+    id: TechnologyId,
     required: i32,
     current: i32,
     delay: i32,
@@ -126,7 +128,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
                 out.extend(f.required_sol.to_le_bytes());
                 out.extend(f.current_sol.to_le_bytes());
             } else {
-                out.extend(store.node_data(key).ok_or(MISMATCH)?.fields.id.to_le_bytes());
+                out.extend(store.node_data(key).ok_or(MISMATCH)?.fields.id.raw().to_le_bytes());
             }
             out.extend(f.research_delay.to_le_bytes());
             out.push(
@@ -193,7 +195,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<Progress>, &'static str> {
                 if flags & !0x3f != 0 || prerequisites & !PREREQUISITE_ALL != 0 || (index != 0 && flags & 32 != 0) {
                     return Err("invalid research flags");
                 }
-                nodes.push(Node { id, required, current, delay, flags, prerequisites });
+                nodes.push(Node { id: TechnologyId::new(id), required, current, delay, flags, prerequisites });
             }
         }
         seats.push(Progress { seat, current, start, end, before_wonders, name, loaded, nodes });

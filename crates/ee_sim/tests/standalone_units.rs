@@ -1,5 +1,6 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
@@ -233,7 +234,7 @@ fn active_state_and_changed_registration_reject_the_whole_restore() {
     assert!(archive.restore(&mut ordinary).is_err());
     let (mut target, [first, key]) = roster(true, true);
     target.units_mut().get_mut(first).unwrap().unit.hit_points = 3;
-    let goal = target.goals_mut().alloc(4, true, 123);
+    let goal = target.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalBuildRepair, true, 123);
     target.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
     assert!(UnitArchive::capture(&target).is_err());
     assert!(archive.restore(&mut target).is_err());
@@ -496,8 +497,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
         world.player_mut(seat()).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         world
     };

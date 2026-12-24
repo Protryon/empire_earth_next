@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 use ee_data::known;
@@ -86,20 +87,31 @@ fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
 #[test]
 fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     let sim_world = &mut crate::World::new();
-    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::LoadTraits};
+    use crate::units::host::LoadTraits;
     let transport = LoadTraits { transport: true, ..Default::default() };
     let mut h = dry(&[]);
     h.game.complex_of.insert(5, 9);
     h.game.load_traits.insert(9, transport);
     h.game.load_goals.insert(9, 0x7000);
-    let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).unwrap();
+    let carrier = h.load_carrier(5, EEUnitGoalKind::kGoalLoadTransport, sim_world).unwrap();
     assert_eq!((carrier.id, carrier.traits), (9, transport));
     assert_eq!(h.load_goal(carrier.goal).real.index(), 0x7000);
     h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
-    assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).is_none());
+    assert!(h.load_carrier(5, EEUnitGoalKind::kGoalLoadTransport, sim_world).is_none());
     assert_eq!(
         h.finish().0,
-        vec![COMPLEX_OF, 5, 9, LOAD_GOAL, 9, u32::from(GOAL_LOAD_TRANSPORT), 1, COMPLEX_OF, 5, EE_UNIT_ID_NONE,]
+        vec![
+            COMPLEX_OF,
+            5,
+            9,
+            LOAD_GOAL,
+            9,
+            EEUnitGoalKind::kGoalLoadTransport as u32,
+            1,
+            COMPLEX_OF,
+            5,
+            EE_UNIT_ID_NONE,
+        ]
     );
 }
 
@@ -197,12 +209,12 @@ fn reads_go_to_the_game_and_are_logged() {
 fn the_dry_answers_never_ask_the_game() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
-    assert!(h.can_produce(player(), 12));
+    assert!(h.can_produce(player(), TechnologyId::new(12)));
     assert_eq!(h.make_building(player(), 3, [4, 5], sim_world), DRY_BUILDING);
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms, sim_world);
     assert_eq!(farms, DRY_FARMS.to_vec());
-    assert_eq!(h.wall_plan(player(), 1, (0.0, 0.0), (1.0, 1.0), sim_world).len(), 2);
+    assert_eq!(h.wall_plan(player(), TechnologyId::new(1), (0.0, 0.0), (1.0, 1.0), sim_world).len(), 2);
     assert!(h.game.calls.is_empty());
     let (log, _) = h.finish();
     assert_eq!(&log[..5], &[CAN_PRODUCE, 7, 12, MAKE_BUILDING, 7]);
@@ -213,9 +225,9 @@ fn the_dry_answers_never_ask_the_game() {
 fn a_load_goal_the_dry_host_made_reads_its_carrier() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
-    let goal = h.load_goal_new(12, 8, &[1, 2], true, sim_world);
+    let goal = h.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, 8, &[1, 2], true, sim_world);
     assert_eq!(h.load_goal_fields(goal, sim_world), (true, 8, 9));
-    let odd = h.load_goal_new(12, 9, &[], false, sim_world);
+    let odd = h.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, 9, &[], false, sim_world);
     assert!(!h.load_goal_fields(odd, sim_world).0);
     let (log, _) = h.finish();
     assert_eq!(&log[..8], &[NEW_LOAD, 12, 8, 1, 2, 1, 2, LOAD_FIELDS]);
@@ -261,11 +273,14 @@ fn preview_skips_live_production_and_stops_after_a_duplicate_capitol() {
     h.game.capitols = 1;
     h.game.tech_classes.insert(8, known::unit::B_CAPITOL);
     let order = BuildingRequest::Group(h.selection());
-    assert!(h.building_technology(player(), 8, order, sim_world).is_none());
+    assert!(h.building_technology(player(), TechnologyId::new(8), order, sim_world).is_none());
     assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols]);
     h.game.capitols = 0;
     h.game.produce = false;
-    assert_eq!(h.building_technology(player(), 8, order, sim_world), Some((42, known::unit::B_CAPITOL, 0)));
+    assert_eq!(
+        h.building_technology(player(), TechnologyId::new(8), order, sim_world),
+        Some((42, known::unit::B_CAPITOL, 0))
+    );
     assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols, Call::TechClass(8), Call::Capitols]);
 }
 
@@ -276,21 +291,32 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     h.game.capitols = 2;
     h.game.tech_classes.insert(8, known::unit::B_CAPITOL);
     assert_eq!(
-        h.building_technology(player(), 8, crate::units::host::BuildingRequest::Preview(42), sim_world),
+        h.building_technology(
+            player(),
+            TechnologyId::new(8),
+            crate::units::host::BuildingRequest::Preview(42),
+            sim_world
+        ),
         Some((42, known::unit::B_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);
     h.game.object_types.insert(42, 3);
     h.game.power.insert(42, 7);
     h.game.cost = 9;
-    assert!(h.caster(player(), 8, 42, CastCheck::RejectedTarget, sim_world).is_none());
-    assert!(!h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
+    assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::RejectedTarget, sim_world).is_none());
+    assert!(!h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
     h.game.contains.push(3);
     assert!(!h
-        .caster(player(), 8, 42, CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))), sim_world)
+        .caster(
+            player(),
+            TechnologyId::new(8),
+            42,
+            CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))),
+            sim_world
+        )
         .unwrap()
         .allowed());
-    assert!(h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
+    assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
     let (log, _) = h.finish();
     assert_eq!(
         log,
@@ -349,7 +375,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     unit.rts.tile_x = 3;
     unit.rts.tile_y = 7;
     unit.rts.unit_id = 41;
-    let goal = world.goals_mut().alloc(9, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
     unit.complex.goal_state = Some(goal);
     let (id, handle) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
@@ -358,7 +384,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     world.units_mut().get_mut(id).unwrap().rts.tile_y = 99;
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
-    assert_eq!((row.tile, row.goal), ((3, 7), 9));
+    assert_eq!((row.tile, row.goal), ((3, 7), Some(EEUnitGoalKind::kGoalPatrol)));
     assert_eq!(inputs.route_words(Some(group)), [3, 41]);
     assert_eq!(inputs.route_words(None), [0, EE_UNIT_ID_NONE]);
     let later = SweepInputs::read(&world, [41].into_iter());

@@ -2,6 +2,7 @@
 //! Event effects run against the staged world, in the same order as a live load.
 
 use super::NativeSetup;
+use crate::ids::TechnologyId;
 use crate::{
     ids::PlayerId,
     tech::{
@@ -14,7 +15,7 @@ use crate::{
 };
 
 impl NativeSetup {
-    pub fn technology(&self, player: PlayerId, id: i32) -> Option<&EeTechNodeFields> {
+    pub fn technology(&self, player: PlayerId, id: TechnologyId) -> Option<&EeTechNodeFields> {
         let tree = self.player(player)?.objects.technologies?;
         let node = self.world.tech().tree_get(tree, id)?;
         Some(self.world.tech().fields(node))

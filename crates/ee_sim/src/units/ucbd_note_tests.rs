@@ -50,10 +50,10 @@ impl NoteWorld for Notes {
     fn location(&self, _unit: Option<UnitHandle>) -> [f32; 3] {
         [0.5, 1.5, 2.5]
     }
-    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)> {
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)> {
         match UnitHandle::opt_u64(unit) {
-            1 => Some((1, Some([3.0, 4.0, 0.0]))),
-            2 => Some((6, None)),
+            1 => Some((Some(EEUnitGoalKind::kGoalLocation), Some([3.0, 4.0, 0.0]))),
+            2 => Some((Some(EEUnitGoalKind::kGoalGather), None)),
             _ => None,
         }
     }

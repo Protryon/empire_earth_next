@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 use crate::ids::TechNodeId;
+use crate::ids::TechnologyId;
 use crate::tech::store::TechStore;
 use crate::tech::tree::ResearchResult;
 
@@ -42,11 +43,11 @@ pub(super) struct TargetTrace {
 }
 
 impl TargetTrace {
-    pub(super) fn begin(&mut self, s: &TechStore, t: Tree, n: TechNodeId, epoch: Option<i32>) {
+    pub(super) fn begin(&mut self, s: &TechStore, t: Tree, n: TechNodeId, epoch: Option<TechnologyId>) {
         self.epoch = epoch.is_some();
         self.bytes.u32(u32::from(self.epoch)).i32(s.tree_fields(t.0).player_index.into());
         if let Some(id) = epoch {
-            self.bytes.i32(id.into());
+            self.bytes.i32(id.raw().into());
         }
         self.state(s, t, n);
     }
@@ -93,7 +94,7 @@ pub fn research_epoch<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
     e: TechNodeId,
-    id: i32,
+    id: TechnologyId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
 ) -> ResearchResult {
@@ -108,10 +109,10 @@ pub(super) struct NodeTrace {
 }
 
 impl NodeTrace {
-    pub(super) fn prerequisite(&mut self, store: &TechStore, node: TechNodeId, id: i32) {
+    pub(super) fn prerequisite(&mut self, store: &TechStore, node: TechNodeId, id: TechnologyId) {
         self.bytes.i32(store.tree_fields(self.tree.0).player_index.into());
         node_state(store, &mut self.bytes, self.tree, node);
-        self.bytes.i32(id.into());
+        self.bytes.i32(id.raw().into());
     }
     pub(super) fn counter(&mut self, store: &TechStore, epoch: TechNodeId, add: bool) {
         self.bytes.u32(u32::from(!add)).i32(store.tree_fields(self.tree.0).player_index.into());
@@ -124,7 +125,7 @@ pub fn set_prerequisite<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
     n: TechNodeId,
-    id: i32,
+    id: TechnologyId,
     sim_world: &mut crate::World,
 ) {
     let owner = h.active_recording();
@@ -175,13 +176,13 @@ impl ResearchTrace {
         tree: Tree,
         store: &TechStore,
         world: &crate::World,
-        id: i32,
+        id: TechnologyId,
         unit: Option<crate::ids::UnitId>,
         next: i32,
     ) -> Self {
         let player = store.tree_fields(tree.0).player_index;
         let mut bytes = Bytes::default();
-        bytes.i32(id.into()).i32(research_unit(world, unit).into());
+        bytes.i32(id.raw().into()).i32(research_unit(world, unit).into());
         let mut trace = Self { tree, player, bytes, next };
         trace.append(store);
         trace
@@ -198,7 +199,7 @@ impl ResearchTrace {
 pub fn research<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
-    id: i32,
+    id: TechnologyId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
 ) {
@@ -376,7 +377,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut node = crate::tech::nodes::node_fields_new();
         node.is_available = true;
-        let data = EeTechNodeDataFields { id: 1000, kind: 3, ..Default::default() };
+        let data = EeTechNodeDataFields { id: TechnologyId::new(1000), kind: 3, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
         let tree_id = crate::tech::store::new_tree();
         let t = Tree(tree_id);
@@ -427,9 +428,9 @@ mod tests {
         let recording = world.shared.recording.clone();
         let bound = BoundTree::resolve(&world, tree).unwrap();
         let owner = WorldStore::new(world);
-        owner.update(|sim_world| bound.walk_in(&owner).research(9876, None, sim_world));
+        owner.update(|sim_world| bound.walk_in(&owner).research(TechnologyId::new(9876), None, sim_world));
         let bytes = recorded_on("missing technology", recording, |_| {
-            owner.update(|sim_world| bound.walk_in(&owner).research(9876, None, sim_world))
+            owner.update(|sim_world| bound.walk_in(&owner).research(TechnologyId::new(9876), None, sim_world))
         });
         assert_eq!(bytes, record_bytes(tag(b"TTRS"), &expected.0));
         assert_eq!(owner.inspect(|w| w.tech().tree_fields(tree).current_epoch), i32::MAX);
@@ -445,12 +446,12 @@ mod tests {
         let tree = Tree(store.new_tree());
         store.tree_fields_mut(tree.0).player_index = 6;
         let epoch = store.prepare_epoch(tree.0, 0);
-        store.node_data_mut(epoch).unwrap().fields.id = 0;
+        store.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         store.fields_mut(epoch).required_sol = 1;
         store.fields_mut(epoch).is_counting_sol = true;
         let node = store.prepare_node(epoch);
-        store.node_data_mut(node).unwrap().fields.id = 1000;
-        store.lists_mut(epoch).unwrap().nodes.insert(1000, node);
+        store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
+        store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(1000), node);
         let mut add = Bytes::default();
         add.u32(0).i32(6);
         epoch_state(store, &mut add, tree, epoch);
@@ -499,10 +500,10 @@ mod tests {
         let tree = store.new_tree();
         store.tree_fields_mut(tree).player_index = 2;
         let epoch = store.prepare_epoch(tree, 0);
-        store.node_data_mut(epoch).unwrap().fields.id = 0;
+        store.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         let node = store.prepare_node(epoch);
-        store.node_data_mut(node).unwrap().fields.id = 1000;
-        store.lists_mut(epoch).unwrap().nodes.insert(1000, node);
+        store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
+        store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(1000), node);
         let mut expected = Vec::new();
         // Directing the epoch to research its member nests the member
         // record inside an epoch request carrying the member's ID.
@@ -536,7 +537,14 @@ mod tests {
             }
             let mut walk = bound.walk_in(&owner);
             assert_eq!(
-                owner.update(|sim_world| research_epoch(&mut walk, Tree(tree), epoch, 1000, None, sim_world)),
+                owner.update(|sim_world| research_epoch(
+                    &mut walk,
+                    Tree(tree),
+                    epoch,
+                    TechnologyId::new(1000),
+                    None,
+                    sim_world
+                )),
                 ResearchResult::Refused
             );
         });
@@ -548,10 +556,10 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let node = crate::tech::nodes::node_fields_new();
         let h = World::new(&[]);
-        let data = EeTechNodeDataFields { id: 1, ..Default::default() };
+        let data = EeTechNodeDataFields { id: TechnologyId::new(1), ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        assert_eq!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n), sim_world), Some(1));
-        let data = EeTechNodeDataFields { id: 1001, ..Default::default() };
+        assert_eq!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n), sim_world), Some(TechnologyId::new(1)));
+        let data = EeTechNodeDataFields { id: TechnologyId::new(1001), ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
         assert!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n), sim_world).is_none());
     }

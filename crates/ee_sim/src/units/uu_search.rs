@@ -821,8 +821,10 @@ pub mod game {
             let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
                 let player = rec::player_key_in(w, owner.rts.player);
                 player.is_some()
-                    && crate::tech::nodes::PlayerTechnology(class.fields.technology)
-                        .read(w, player)
+                    && class
+                        .fields
+                        .technology
+                        .and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(w, player))
                         .and_then(|node| w.tech().node_data(node))
                         .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWall))
             });

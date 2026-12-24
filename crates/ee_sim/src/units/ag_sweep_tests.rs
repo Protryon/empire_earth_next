@@ -56,7 +56,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let _ = call;
     let start = r.data.len();
     let base = world.goals().get(goal).unwrap();
-    assert_eq!(&r.data[start - 8..start - 4], &i32::from(base.kind).to_le_bytes());
+    assert_eq!(&r.data[start - 8..start - 4], &(base.kind as i32).to_le_bytes());
     assert_eq!(&r.data[start - 4..], &base.id.to_le_bytes());
     write_location(&mut r, [3., 2., 1.]);
     assert_eq!(&r.data[start..], &[3.0f32, 2.0, 1.0].map(f32::to_le_bytes).concat());

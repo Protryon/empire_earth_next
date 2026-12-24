@@ -3,7 +3,7 @@
 use crate::combat::goal_attack as attack;
 #[cfg(test)]
 use crate::combat::goal_attack::attack_of_for;
-use crate::combat::goal_heal::{self as heal, GOAL_HEAL_UNIT};
+use crate::combat::goal_heal::{self as heal};
 use crate::combat::goal_objects::{
     goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, GoalCapture,
     GoalHost, TableHost,
@@ -13,10 +13,6 @@ use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
-
-/// The attack goals' kinds, as a goal holds them.
-pub const GOAL_ATTACK_UNIT: u8 = EEUnitGoalKind::kGoalAttackUnit as u8;
-pub const GOAL_ATTACK_GROUND: u8 = EEUnitGoalKind::kGoalAttackGround as u8;
 
 /// These queries need only the goal and its linked units. Keep the answer
 /// with the generation selected by the caller, including the patient's
@@ -45,17 +41,19 @@ fn is_read(action: GoalAction) -> bool {
 }
 
 /// Unknown kinds in the combat dispatcher inherit the attack-unit handler.
-fn answer(record: GoalRecord<'_>, kind: u8, action: GoalAction) -> CombatAnswer {
+fn answer(record: GoalRecord<'_>, kind: EEUnitGoalKind, action: GoalAction) -> CombatAnswer {
     use CombatAnswer::{Number, Point};
     match action {
         GoalAction::Checksum => Number(checksum(record, kind)),
         GoalAction::Location => Point(match kind {
-            GOAL_HEAL_UNIT => record.heal().target.is_some().then(|| heal::current_location(record, [0; 3])),
-            GOAL_ATTACK_GROUND => Some(record.ground().target),
+            EEUnitGoalKind::kGoalHealUnit => {
+                record.heal().target.is_some().then(|| heal::current_location(record, [0; 3]))
+            }
+            EEUnitGoalKind::kGoalAttackGround => Some(record.ground().target),
             _ => Some(record.attack().location),
         }),
         GoalAction::MaxPathAttempts => Number(match kind {
-            GOAL_HEAL_UNIT | GOAL_ATTACK_GROUND => 3,
+            EEUnitGoalKind::kGoalHealUnit | EEUnitGoalKind::kGoalAttackGround => 3,
             _ => i64::from(record.attempts) + 1,
         }),
         _ => unreachable!("expected a combat read"),
@@ -80,41 +78,43 @@ struct Suitability {
     capture: super::goal_objects::GoalObservation,
 }
 
-fn needs_snapshot(kind: u8, op: GoalAction) -> bool {
+fn needs_snapshot(kind: EEUnitGoalKind, op: GoalAction) -> bool {
     is_read(op)
         || matches!(
             op,
             GoalAction::Save | GoalAction::Load | GoalAction::DebugLine | GoalAction::Dump | GoalAction::Suits
         )
-        || (op == GoalAction::Destroy && kind == GOAL_HEAL_UNIT)
-        || (op == GoalAction::Destination && kind == GOAL_ATTACK_GROUND)
+        || (op == GoalAction::Destroy && kind == EEUnitGoalKind::kGoalHealUnit)
+        || (op == GoalAction::Destination && kind == EEUnitGoalKind::kGoalAttackGround)
 }
 
 impl CombatRead {
-    fn read(record: GoalRecord<'_>, kind: u8, op: GoalAction, unit: Option<UnitHandle>) -> Self {
+    fn read(record: GoalRecord<'_>, kind: EEUnitGoalKind, op: GoalAction, unit: Option<UnitHandle>) -> Self {
         Self(match op {
             _ if is_read(op) => Delivery::Answer(answer(record, kind, op)),
             GoalAction::Suits => {
                 let (result, check, target, point) = match kind {
-                    GOAL_HEAL_UNIT => {
+                    EEUnitGoalKind::kGoalHealUnit => {
                         let target = record.heal().target;
                         let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
                         let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
                         (result, check, target, [0; 3])
                     }
-                    GOAL_ATTACK_GROUND => (record.has_projectile(unit), None, None, record.ground().target),
+                    EEUnitGoalKind::kGoalAttackGround => {
+                        (record.has_projectile(unit), None, None, record.ground().target)
+                    }
                     _ => (record.suits(unit), None, record.attack().target, [0; 3]),
                 };
                 let capture = record.observe(unit, target, GoalCapture::Suits { kind, result, point });
                 Delivery::Suits(Box::new(Suitability { result, check, capture }))
             }
-            _ if kind == GOAL_ATTACK_GROUND => Delivery::Ground(record.ground().target),
-            GoalAction::Save if kind == GOAL_HEAL_UNIT => {
+            _ if kind == EEUnitGoalKind::kGoalAttackGround => Delivery::Ground(record.ground().target),
+            GoalAction::Save if kind == EEUnitGoalKind::kGoalHealUnit => {
                 let (state, id) = heal::patient_in(record);
                 Delivery::SavePatient(state, id)
             }
             GoalAction::Save => Delivery::SaveAttack(attack::AttackSnapshot::from_record(record)),
-            _ if kind == GOAL_HEAL_UNIT => Delivery::Patient(record.heal()),
+            _ if kind == EEUnitGoalKind::kGoalHealUnit => Delivery::Patient(record.heal()),
             _ => Delivery::Attack(record.attack()),
         })
     }
@@ -199,7 +199,11 @@ impl CombatRead {
 
 pub(crate) fn prepare_read(record: GoalRecord<'_>, action: GoalAction, args: Option<GoalArgs>) -> Option<CombatRead> {
     let kind = record.base?.kind;
-    if !matches!(kind, GOAL_ATTACK_UNIT | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) || !needs_snapshot(kind, action) {
+    if !matches!(
+        kind,
+        EEUnitGoalKind::kGoalAttackUnit | EEUnitGoalKind::kGoalAttackGround | EEUnitGoalKind::kGoalHealUnit
+    ) || !needs_snapshot(kind, action)
+    {
         return None;
     }
     // The base stream may change the goal.
@@ -211,13 +215,13 @@ pub(crate) fn prepare_read(record: GoalRecord<'_>, action: GoalAction, args: Opt
 }
 
 pub(crate) fn checksum_in(record: GoalRecord<'_>) -> i64 {
-    checksum(record, record.base.map_or(0, |g| g.kind))
+    checksum(record, record.base.map_or(EEUnitGoalKind::kGoalAttackUnit, |g| g.kind))
 }
 
-fn checksum(record: GoalRecord<'_>, kind: u8) -> i64 {
+fn checksum(record: GoalRecord<'_>, kind: EEUnitGoalKind) -> i64 {
     i64::from(match kind {
-        GOAL_HEAL_UNIT => heal::checksum_in(record),
-        GOAL_ATTACK_GROUND => record.ground().checksum(),
+        EEUnitGoalKind::kGoalHealUnit => heal::checksum_in(record),
+        EEUnitGoalKind::kGoalAttackGround => record.ground().checksum(),
         _ => attack::checksum_in(record),
     })
 }
@@ -391,17 +395,17 @@ fn heal_body<H: GoalHost>(
 /// The source record, allocation and constructor share one World. None
 /// of these constructors dispatches callbacks or releases an existing goal.
 pub(crate) enum CombatCopy {
-    Attack { kind: u8, source: Option<GoalId>, arg: bool },
+    Attack { kind: EEUnitGoalKind, source: Option<GoalId>, arg: bool },
     Ground(Option<GoalId>, bool),
     Heal(Option<GoalId>, bool),
 }
 
 impl CombatCopy {
-    pub(crate) fn for_kind(kind: u8, source: Option<GoalId>, arg: bool) -> Option<Self> {
+    pub(crate) fn for_kind(kind: EEUnitGoalKind, source: Option<GoalId>, arg: bool) -> Option<Self> {
         Some(match kind {
-            GOAL_ATTACK_UNIT => Self::Attack { kind, source, arg },
-            GOAL_ATTACK_GROUND => Self::Ground(source, arg),
-            GOAL_HEAL_UNIT => Self::Heal(source, arg),
+            EEUnitGoalKind::kGoalAttackUnit => Self::Attack { kind, source, arg },
+            EEUnitGoalKind::kGoalAttackGround => Self::Ground(source, arg),
+            EEUnitGoalKind::kGoalHealUnit => Self::Heal(source, arg),
             _ => return None,
         })
     }
@@ -422,14 +426,14 @@ impl GoalMutation for CombatCopy {
                 copy
             }
             Self::Ground(source, arg) => {
-                let copy = allocate(world, GOAL_ATTACK_GROUND, arg);
+                let copy = allocate(world, EEUnitGoalKind::kGoalAttackGround, arg);
                 let state = GoalRecord::in_world(world, source).ground();
                 world.goals_mut().set_kind_state(copy, crate::world::GoalKind::AttackGround(state));
                 copy
             }
             Self::Heal(source, arg) => {
                 let target = GoalRecord::in_world(world, source).heal().target;
-                let copy = allocate(world, GOAL_HEAL_UNIT, arg);
+                let copy = allocate(world, EEUnitGoalKind::kGoalHealUnit, arg);
                 heal::create_in(world, copy, target);
                 copy
             }
@@ -442,7 +446,7 @@ impl GoalMutation for CombatCopy {
 #[allow(clippy::too_many_arguments)]
 pub fn body<H: GoalHost>(
     op: GoalAction,
-    kind: u8,
+    kind: EEUnitGoalKind,
     goal: Option<GoalId>,
     args: GoalArgs,
     point: &mut [f32; 3],
@@ -456,10 +460,10 @@ pub fn body<H: GoalHost>(
         let plan = read_goal(h.session(), goal, |record| CombatRead::read(record, kind, op, unit), sim_world);
         return plan.deliver(op, goal, args, point, h, text, sim_world);
     }
-    if kind == GOAL_HEAL_UNIT {
+    if kind == EEUnitGoalKind::kGoalHealUnit {
         return heal_body(op, goal, args, point, h, sim_world);
     }
-    let ground = kind == GOAL_ATTACK_GROUND;
+    let ground = kind == EEUnitGoalKind::kGoalAttackGround;
     let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
     match op {
         GoalAction::NewGround => {
@@ -533,7 +537,7 @@ pub fn body<H: GoalHost>(
 /// while retaining their original kind in the newly allocated record.
 pub(super) fn clone_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    kind: u8,
+    kind: EEUnitGoalKind,
     goal: Option<GoalId>,
     arg: bool,
     sim_world: &mut crate::World,
@@ -546,7 +550,7 @@ pub(super) fn clone_goal(
 /// Safe internal dispatch for combat goal kinds.
 pub(crate) fn run_combat_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    dispatch: (GoalAction, u8),
+    dispatch: (GoalAction, EEUnitGoalKind),
     goal: Option<GoalId>,
     args: GoalArgs,
     io: &mut EeCombatGoalIo,

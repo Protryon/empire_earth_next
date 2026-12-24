@@ -1,6 +1,7 @@
 //! The civilization manager's tables, its simulation and the civilization files (civ.rs, civ_apply.rs,
 //! civ_file.rs) over the default rules (civbuilder.yaml's and civpowers.yaml's vanilla values) and test hosts.
 
+use crate::ids::TechnologyId;
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
@@ -479,18 +480,26 @@ impl CivHost for World {
         assert_eq!(player, 1);
         match change {
             PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
-            PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
+            PlayerChange::Technology { technology, allow } => {
+                self.log.push(Event::Allow(i64::from(technology.raw()), allow))
+            }
         }
     }
-    fn research(&mut self, player: i32, tech: i64, _sim_world: &mut crate::World) {
+    fn research(&mut self, player: i32, tech: TechnologyId, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
-        self.log.push(Event::Research(tech))
+        self.log.push(Event::Research(tech.raw().into()))
     }
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, _sim_world: &mut crate::World) {
+    fn research_if(
+        &mut self,
+        player: i32,
+        prerequisite: TechnologyId,
+        tech: TechnologyId,
+        _sim_world: &mut crate::World,
+    ) {
         assert_eq!(player, 1);
-        self.log.push(Event::Check(i64::from(prerequisite)));
+        self.log.push(Event::Check(i64::from(prerequisite.raw())));
         if self.researched {
-            self.log.push(Event::Node(i64::from(tech)));
+            self.log.push(Event::Node(i64::from(tech.raw())));
         }
     }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, _sim_world: &mut crate::World) {

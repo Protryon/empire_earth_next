@@ -1,7 +1,7 @@
 //! Technology database loading, presentation and media requests from the simulation.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::{TechNodeId, TechTreeId};
+use ee_sim::ids::{TechNodeId, TechTreeId, TechnologyId};
 use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
@@ -71,7 +71,7 @@ pub fn tech_node_ids(
     all: bool,
     epoch: i32,
     sim_world: &ee_sim::World,
-) -> Vec<i32> {
+) -> Vec<TechnologyId> {
     let tree = ob::live_tree(tree);
     sim_world.tech().node_keys(tree, (!all).then_some(epoch)).collect()
 }
@@ -97,6 +97,6 @@ pub(crate) fn write_tech_cost(
 }
 
 /// [`tech_node_ids`] of every epoch.
-pub fn node_ids(tree: impl Into<Option<TechTreeId>>, sim_world: &ee_sim::World) -> Vec<i32> {
+pub fn node_ids(tree: impl Into<Option<TechTreeId>>, sim_world: &ee_sim::World) -> Vec<TechnologyId> {
     tech_node_ids(tree, true, 0, sim_world)
 }

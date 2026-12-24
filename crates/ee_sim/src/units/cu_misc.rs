@@ -7,6 +7,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -1123,16 +1124,16 @@ fn wake_worker<H: CuHost + ?Sized>(
 pub fn play_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     if let Some(unit) = unit {
-        super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit, sim_world);
+        super::tech_cases::ResearchChange::Play(technology).run(h.world_owner(), unit, sim_world);
     }
     #[cfg(test)]
     {
-        if h.read_record(unit, Query::Research, sim_world) != 100000 {
+        if h.read_record(unit, Query::Research, sim_world) != i64::from(TechnologyId::to_record(None)) {
             let node = h.current_node(unit, sim_world);
             if node.is_some() {
                 crate::units::cu_cargo::release_queued_hero(h, unit, node, sim_world);
@@ -1143,8 +1144,8 @@ pub fn play_effect<H: CuHost + ?Sized>(
                 h.unload_research_media(unit, sim_world);
             }
         }
-        h.write_record(unit, Change::Field(Field::Research(technology as i32)), sim_world);
-        if technology as i32 != 100000 {
+        h.write_record(unit, Change::Field(Field::Research(technology)), sim_world);
+        if let Some(technology) = technology {
             h.post_load_technology(unit, technology, sim_world);
         }
     }

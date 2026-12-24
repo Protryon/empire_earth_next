@@ -508,7 +508,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         object: Some(UnitHandle::fixture(0x700)),
         command: crate::unit_ids::EEUnitActionID::kActionUnitRotting,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
-        goal_kind: -1,
+        goal_kind: None,
         unit_type: Some(0x2d5),
         hit_points: 12,
         tile_x: -10000,

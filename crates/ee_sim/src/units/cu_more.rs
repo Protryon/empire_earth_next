@@ -3,6 +3,7 @@
 //! single-precision operation order for yaw, height and tile calculations.
 
 use crate::app::capture_record::Record;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
@@ -44,7 +45,7 @@ pub trait CuMoreHost: CuHost {
     fn queue_uncaptured(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         front: bool,
         sim_world: &mut crate::World,
     );
@@ -52,7 +53,7 @@ pub trait CuMoreHost: CuHost {
 
 pub(super) fn research_prefix(
     owner: std::sync::Arc<crate::app::capture::Recording>,
-    technology: i32,
+    technology: TechnologyId,
     front: bool,
     mut read: impl FnMut(Query) -> i64,
 ) -> Record {
@@ -60,7 +61,7 @@ pub(super) fn research_prefix(
     r.i32(read(Query::PlayerId) as i32);
     r.i32(read(Query::UnitId) as i32);
     r.i32(read(Query::Class(ClassField::UnitType)) as i32);
-    r.i32(technology);
+    r.i32(technology.raw());
     r.u32(u32::from(front));
     r.u32(read(Query::QueueSize) as u32);
     r
@@ -72,7 +73,7 @@ pub(super) fn research_prefix(
 pub fn queue_research<H: CuMoreHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i32,
+    technology: TechnologyId,
     front: bool,
     owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
     sim_world: &mut crate::World,

@@ -1,4 +1,5 @@
 //! Scenario technology prerequisites, evaluated from the active player's records.
+use crate::ids::TechnologyId;
 use crate::tech::nodes::ScenarioPrerequisite;
 use crate::units::player::PlayerQuery;
 
@@ -7,15 +8,15 @@ use crate::units::player::PlayerQuery;
 pub(super) fn technology_available_in(
     world: &crate::World,
     published: crate::world::PlayerView<'_>,
-    technology: i32,
+    technology: TechnologyId,
 ) -> bool {
-    if technology < world.tech().epoch_count() {
+    if technology.raw() < world.tech().epoch_count() {
         let epoch = published
             .player()
             .objects
             .technologies
             .map_or(0, |id| i64::from(world.tech().tree_fields(id).current_epoch));
-        return epoch >= i64::from(technology);
+        return epoch >= i64::from(technology.raw());
     }
     ScenarioPrerequisite(technology).read(world, Some(published.key()))
 }
@@ -36,7 +37,7 @@ mod tests {
         let epoch = s.new_node(true);
         s.tree_fields_mut(tree).epochs_mut().push(epoch);
         let data = s.new_data();
-        s.data_mut(data).unwrap().fields.id = 0;
+        s.data_mut(data).unwrap().fields.id = TechnologyId::new(0);
         s.fields_mut(epoch).data = Some(data);
         s.fields_mut(epoch).tree = Some(tree);
         world.set_player(slot, player);
@@ -47,24 +48,24 @@ mod tests {
                 world.tech_mut().fields_mut(epoch).is_researched = researched;
                 for allowed in [false, true] {
                     world.tech_mut().fields_mut(epoch).is_available = allowed;
-                    let available = ScenarioPrerequisite(0).read(&world, handle);
+                    let available = ScenarioPrerequisite(TechnologyId::new(0)).read(&world, handle);
                     assert_eq!(available, (makes_unit || researched) && allowed);
                     assert_eq!(world.tech().fields(epoch).is_researched, researched);
                 }
             }
         }
-        assert!(!ScenarioPrerequisite(1001).read(&world, handle));
+        assert!(!ScenarioPrerequisite(TechnologyId::new(1001)).read(&world, handle));
         world.tech_mut().finish_database(tree, 15);
         world.tech_mut().tree_fields_mut(tree).current_epoch = 4;
         let published = || crate::world::PlayerView::from_world_handle(&world, handle).unwrap();
-        assert!(technology_available_in(&world, published(), 4));
-        assert!(!technology_available_in(&world, published(), 5));
-        assert!(!technology_available_in(&world, published(), 15));
+        assert!(technology_available_in(&world, published(), TechnologyId::new(4)));
+        assert!(!technology_available_in(&world, published(), TechnologyId::new(5)));
+        assert!(!technology_available_in(&world, published(), TechnologyId::new(15)));
     }
 
     #[test]
     fn missing_player_has_no_tree() {
         let world = crate::World::new();
-        assert!(!ScenarioPrerequisite(4).query_in(&world, Roster::Slot(1)));
+        assert!(!ScenarioPrerequisite(TechnologyId::new(4)).query_in(&world, Roster::Slot(1)));
     }
 }

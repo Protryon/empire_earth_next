@@ -7,6 +7,7 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::unit_ids::EEUnitCategory;
@@ -94,8 +95,9 @@ pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
 }
 
 pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut crate::World) -> Fixture {
-    let goal =
-        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
+    let goal = crate::world::game_hooks::with_world_mut(|sim_world| {
+        crate::units::goal_obj::goal_new(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity, false, sim_world)
+    });
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -109,7 +111,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     class.fields.family = 9;
     class.fields.range = 4.5;
     class.fields.unload_range = 2.0;
-    class.fields.technology = 12;
+    class.fields.technology = Some(TechnologyId::new(12));
     class.fields.is_wall = true;
     let (class_guard, class_handles) = crate::world::unit_class::install_test_classes(vec![Some(class)]);
     let class_key = class_handles[0].expect("the soldier has a class");
@@ -231,11 +233,11 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         soldier.complex.goal_state = f.goal;
         soldier.complex.container = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.build_queue = vec![
-            crate::world::unit_fields::EeUnitsProductionEntry { technology: 40, flag: 1 },
-            crate::world::unit_fields::EeUnitsProductionEntry { technology: 41, flag: 0 },
+            crate::world::unit_fields::EeUnitsProductionEntry { technology: TechnologyId::new(40), flag: 1 },
+            crate::world::unit_fields::EeUnitsProductionEntry { technology: TechnologyId::new(41), flag: 0 },
         ];
         soldier.complex.next_part = Some(crate::ids::UnitId::from_parts(2, 1));
-        soldier.complex.current_research = 40;
+        soldier.complex.current_research = Some(TechnologyId::new(40));
         soldier.complex.cargo = vec![Some(cargo_id), None];
         soldier.complex.is_built = crate::units::unit_load::loaded_built_flag(2, sim_world);
         let cargo = w.units_mut().get_mut(cargo_id).unwrap();
@@ -361,7 +363,11 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
         assert_eq!(
             (s.command_type(), s.goal(), s.active_goal()),
-            (crate::unit_ids::EEUnitActionID::kActionIdle, Some((11, 0x1234)), None)
+            (
+                crate::unit_ids::EEUnitActionID::kActionIdle,
+                Some((Some(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity), 0x1234)),
+                None
+            )
         );
         assert_eq!(s.complex_unit().map(|u| u.key()), Some(s.key()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
@@ -376,13 +382,13 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),
-            (2, Some(41), None)
+            (2, Some(TechnologyId::new(41)), None)
         );
         assert_eq!(
             (s.previous_part_id(), s.next_part_id(), s.current_research()),
-            (None, Some(crate::ids::UnitId::from_parts(2, 1)), 40)
+            (None, Some(crate::ids::UnitId::from_parts(2, 1)), Some(TechnologyId::new(40)))
         );
-        assert_eq!((c.technology(), c.wall(), c.tree(), c.vital()), (12, true, false, false));
+        assert_eq!((c.technology(), c.wall(), c.tree(), c.vital()), (Some(TechnologyId::new(12)), true, false, false));
         let st = s.stats().unwrap();
         assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
         assert_eq!(s.player().map(|p| p.id()), Some(1));
@@ -1154,4 +1160,25 @@ fn script_commands_reject_another_arenas_player_binding() {
     let replacement = Rc::new(WorldStore::default());
     let token = super::view::WorldPublication::none().read_for_vm(&Rc::downgrade(&original));
     let _command = token.script_command(&Rc::downgrade(&replacement));
+}
+
+/// The AI scripts, the checksums and the wall builders tell a unit without a goal from one whose goal is gone.
+#[test]
+fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
+    use crate::unit_ids::EEUnitGoalKind;
+    let mut world = crate::World::new();
+    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let read = |world: &crate::World| {
+        let unit = UnitView::from_world_id(world, id).unwrap();
+        (unit.goal_in(world), unit.active_goal_in(world))
+    };
+    assert_eq!(read(&world), (None, None));
+    let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 12);
+    let complex = &mut world.units_mut().get_mut(id).unwrap().complex;
+    (complex.goal_state, complex.active_goal) = (Some(goal), Some(goal));
+    let number = world.goals().get(goal).unwrap().id;
+    let live = Some((Some(EEUnitGoalKind::kGoalPatrol), number));
+    assert_eq!(read(&world), (live, live));
+    crate::units::goal_obj::dealloc_in(&mut world, goal);
+    assert_eq!(read(&world), (Some((None, 0)), Some((None, 0))));
 }

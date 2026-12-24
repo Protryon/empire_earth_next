@@ -6,6 +6,7 @@
 
 use crate::app::capture;
 use crate::ids::PlayerHandle;
+use crate::ids::TechnologyId;
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -48,7 +49,7 @@ pub(crate) fn node_bytes(
     epoch_count: i32,
 ) -> Bytes {
     let mut r = Bytes::default();
-    r.i32(data.map_or(-1, |d| d.id as i64)).i32(node.epoch as i64).i32(node.obsolete_epoch as i64);
+    r.i32(data.map_or(-1, |d| d.id.raw().into())).i32(node.epoch as i64).i32(node.obsolete_epoch as i64);
     r.u32(
         node.is_researched as u32
             | (node.is_obsolete as u32) << 1
@@ -57,7 +58,7 @@ pub(crate) fn node_bytes(
             | (node.is_allowed as u32) << 4,
     );
     r.i32(node.research_delay as i64);
-    let is_epoch = data.is_some_and(|d| d.id >= 0 && d.id < epoch_count);
+    let is_epoch = data.is_some_and(|d| super::tree::is_epoch_id(d.id, epoch_count));
     r.u32(if is_epoch { 0 } else { node.prerequisite_flags as u32 });
     match tree {
         Some(t) => r
@@ -77,10 +78,10 @@ pub(crate) fn node_bytes(
                     | (d.available_with_epoch as u32) << 2
                     | (d.researched_with_epoch as u32) << 3,
             )
-            .i32(d.prerequisite1 as i64)
-            .i32(d.prerequisite2 as i64)
-            .i32(d.prerequisite3 as i64)
-            .i32(d.prerequisite4 as i64),
+            .i32(d.prerequisites[0].raw().into())
+            .i32(d.prerequisites[1].raw().into())
+            .i32(d.prerequisites[2].raw().into())
+            .i32(d.prerequisites[3].raw().into()),
         None => r.i32(-1).u32(0).i32(-1).i32(-1).i32(-1).i32(-1),
     };
     r
@@ -229,7 +230,7 @@ fn civilization_tree(world: &crate::World, player: Option<PlayerHandle>) -> Vec<
                 | (f.is_allowed as u32) << 3
                 | 16
         });
-        r.i32(id.into()).u32(flags);
+        r.i32(id.raw().into()).u32(flags);
     }
     let n = ((r.0.len() - count - 4) / 8) as u32;
     r.0[count..count + 4].copy_from_slice(&n.to_le_bytes());
@@ -276,9 +277,9 @@ impl Walks {
         self.0.push(Vec::new());
     }
 
-    pub(super) fn step(&mut self, id: i32, action: i32) {
+    pub(super) fn step(&mut self, id: TechnologyId, action: i32) {
         if let Some(steps) = self.0.last_mut() {
-            steps.push([id, action]);
+            steps.push([id.raw(), action]);
         }
     }
 
@@ -561,16 +562,16 @@ mod tests {
         let tree = s.new_tree();
         let epoch = s.prepare_epoch(tree, 0);
         let node = s.prepare_node(epoch);
-        s.node_data_mut(node).unwrap().fields.id = 1000;
+        s.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
         let f = s.fields_mut(node);
         f.is_researched = true;
         f.is_obsolete = false;
         f.is_available = true;
         f.is_allowed = false;
         s.index_database_node(epoch, 0, node);
-        s.lists_mut(epoch).unwrap().nodes.insert(2000, node);
+        s.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(2000), node);
         assert_eq!(s.node_keys(tree, Some(-1)).count(), 0);
-        assert_eq!(s.node_keys(tree, Some(0)).collect::<Vec<_>>(), [1000, 2000]);
+        assert_eq!(s.node_keys(tree, Some(0)).collect::<Vec<_>>(), [1000, 2000].map(TechnologyId::new));
         world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let bytes = civilization_tree(&world, player);
         assert_eq!(&words(&bytes)[5..], &[2, 1000, 21, 2000, 0]);
@@ -588,14 +589,11 @@ mod tests {
             ..Default::default()
         };
         let mut d = EeTechNodeDataFields {
-            id: 1004,
+            id: TechnologyId::new(1004),
             kind: 3,
             makes_unit: true,
             researched_with_epoch: true,
-            prerequisite1: 1001,
-            prerequisite2: -1,
-            prerequisite3: -1,
-            prerequisite4: -1,
+            prerequisites: [1001, -1, -1, -1].map(TechnologyId::new),
             ..Default::default()
         };
         let t = EeTechTreeFields {
@@ -609,7 +607,7 @@ mod tests {
         assert_eq!(out.len() as u32, EE_TECH_CAPTURE_NODE_SIZE);
         assert_eq!(words(&out), [1004, 3, 14, 0x11, 2, 6, 4, 1, 14, 1, 15, 3, 9, 1001, -1, -1, -1]);
         // an epoch's prerequisite flags read 0; no record and no tree: -1s
-        d.id = 2;
+        d.id = TechnologyId::new(2);
         let r = node_bytes(&n, Some(&d), None, 15);
         assert_eq!(words(&r.0)[5..10], [0, -1, -1, -1, -1]);
         let r = node_bytes(&n, None, None, 15);
@@ -627,9 +625,9 @@ mod tests {
         assert_eq!(words(&out), [5, 15, 1, 2, 1, 3, 4, 3]);
         let mut walks = Walks::default();
         walks.begin();
-        walks.step(1004, 2);
+        walks.step(TechnologyId::new(1004), 2);
         walks.begin();
-        walks.step(17, 1);
+        walks.step(TechnologyId::new(17), 1);
         assert_eq!(walks.finish(), [[17, 1]]);
         let b = capture_walk(3, 1, 7, 8, 9, &walks.finish());
         assert_eq!(words(&b), [3, 1, 7, 8, 9, 1, 1004, 2]);

@@ -7,6 +7,7 @@
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
 use ee_base::math::transform::RotationOrder;
@@ -30,7 +31,7 @@ struct MockUnit {
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
     command: EEUnitActionID,
-    goal_kind: u8,
+    goal_kind: Option<EEUnitGoalKind>,
     goal_location: Ge3DPoint,
     attack: Option<UnitHandle>,
     blocking: Option<UnitHandle>,
@@ -378,7 +379,7 @@ impl PmHost for World {
         row.blocking = reason.target();
         reason.stop(&mut row.cx);
         if matches!(reason, Blocked::GiveUp) {
-            row.goal_kind = 0;
+            row.goal_kind = None;
             row.cx.collision_state = 0;
             row.command = EEUnitActionID::kActionIdle;
         }
@@ -657,24 +658,24 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
 #[test]
 fn only_fallback_turns_and_melee_attacks_require_a_goal_callback() {
     use crate::units::rust_goal::GoalAction;
-    let mut goal = MotionGoal { kind: GOAL_ATTACK_UNIT, ..Default::default() };
+    let mut goal = MotionGoal { kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..Default::default() };
     goal.attack.unit = Some(UnitHandle::fixture(17));
     let turn = |with_tile| MotionAim::Turn { with_tile, calamity: true };
     assert_eq!(goal.location_action(turn(true)), None);
     assert_eq!(goal.location_action(turn(false)), Some(GoalAction::Location));
     assert_eq!(goal.location_action(MotionAim::Melee), Some(GoalAction::Location));
-    goal.kind = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+    goal.kind = Some(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity);
     goal.attack.unit = None;
     assert_eq!(goal.location_action(MotionAim::Melee), None);
     assert_eq!(goal.location_action(turn(true)), Some(GoalAction::CalamityTargetLocation));
-    goal.kind = crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    goal.kind = Some(EEUnitGoalKind::kGoalHealUnit);
     goal.heal = Some(Ge3DPoint::default());
     assert_eq!(goal.location_action(turn(true)), None);
 }
 
 #[test]
 fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
-    use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+    use crate::combat::goal_heal::EeCombatHealGoal;
     use crate::units::unit_queries::UnitQueries;
     use crate::world::GoalKind;
     let mut world = crate::World::new();
@@ -683,7 +684,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[1][3] = 4.25;
     patient.physical_model.location.m[2][3] = 5.;
     let (patient, target) = world.units_mut().insert(patient, false);
-    let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(id, GoalKind::Heal(EeCombatHealGoal { target: Some(target), ..Default::default() }));
@@ -696,7 +697,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
     let point = goal.heal.unwrap();
-    assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
+    assert_eq!((goal.kind, point.x, point.y, point.z), (Some(EEUnitGoalKind::kGoalHealUnit), 7.5, 4.25, 0.));
     assert_eq!(goal.facing, Some((0., 2.25)));
     assert_eq!(MotionGoal::read(query.resolve(&world), MotionAim::Inspect).0.heal.unwrap().x, 9.);
 }
@@ -1123,7 +1124,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     let a = w.add(ident(), 1.0);
     w.u(a).cx.velocity = 1.0;
     w.u(a).cx.collision_state = 2;
-    w.u(a).goal_kind = 1;
+    w.u(a).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
     let view = w.view_of(a);
     let b = w.add(at(0., 0.5, 0., 0.), 1.);
     let peer = w.view_of(b);
@@ -1132,7 +1133,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     assert_eq!(w.u(a).cx.current_physics_action, 6);
     assert_eq!(w.u(a).cx.collision_state, 0);
     assert_eq!(w.u(a).command, EEUnitActionID::kActionIdle);
-    assert_eq!(w.u(a).goal_kind, 0);
+    assert_eq!(w.u(a).goal_kind, None);
 }
 
 // ---- the carrier planes' deck walk (pm_air.rs docked, follow_carrier; EEPMAirplane::IsDocked, FollowCarrier,
@@ -1281,7 +1282,7 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 #[test]
 fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pair() {
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     let mut peer = Box::new(crate::world::Unit::new(true));
     peer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     peer.complex.is_citizen = true;
@@ -1841,7 +1842,7 @@ fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
     let o = world.add(at(0., 0.5, 0., 0.), 1.);
     world.u(u).cx.velocity = 1.;
     world.u(u).class.is_melee = 1;
-    world.u(o).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(o).goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
     world.u(o).cx.reload_timer = 1;
     let pair = Contact { u, o, tick: world.tick };
     let ContactResult::Aim(geometry) = world.resolve_contact(pair, ContactStage::Direct, sim_world) else {
@@ -1849,7 +1850,7 @@ fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
     };
     assert_eq!(world.u(o).cx.push_velocity_y, 0.);
     world.u(u).cx.velocity = 3.;
-    world.u(u).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(u).goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
     world.u(u).attack = Some(o);
     let result =
         world.resolve_contact(pair, ContactStage::Melee(geometry, Some(Ge3DPoint::new(0., 1., 0.))), sim_world);
@@ -1903,7 +1904,7 @@ fn routing_land_corner_does_not_mark_a_passable_occupant_as_blocking() {
 fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHandle]) {
     w.tick.game_time += 25;
     for &id in ships {
-        w.u(id).goal_kind = super::location::GOAL_LOCATION;
+        w.u(id).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         if kind == Kind::Spaceship {
             w.u(id).cx.current_physics_order = 5;
         }
@@ -2125,7 +2126,7 @@ fn routing_submarines_pass_on_opposite_sides_in_a_head_on_contact() {
     let a = w.add(at(10., 8., -1., 0.), 1.);
     let b = w.add(at(10., 9.4, -1., PI), 1.);
     for id in [a, b] {
-        w.u(id).goal_kind = super::location::GOAL_LOCATION;
+        w.u(id).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         w.u(id).cx.velocity = 0.65;
     }
     let (first, second) = (w.view_of(a), w.view_of(b));

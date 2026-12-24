@@ -9,6 +9,7 @@ use crate::world::{
     effects::{EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
 };
+use ee_data::known;
 
 pub(super) fn start_morale(
     world: &mut crate::World,
@@ -280,9 +281,11 @@ impl Spell {
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
         let unit_type = class?.fields.unit_type as i32;
         let player = world.player_key(caster.rts.player?)?;
-        let node = world.player_by_handle(player)?.objects.technologies.and_then(|tree| {
-            world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechConscriptionSpell as i32)
-        });
+        let node = world
+            .player_by_handle(player)?
+            .objects
+            .technologies
+            .and_then(|tree| world.tech().tree_get(tree, known::tech::CONSCRIPTION_SPELL));
         Some(Self { target, player, node, unit_type })
     }
 }
@@ -361,9 +364,15 @@ impl PreparedOrder {
         match self.0 {
             Order::Conscription(spell) => {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
+                    use ee_data::known::tech::CONSCRIPTION_UPGRADE;
                     player_kind::pay(owner, player, node, unit_type, 1., sim_world);
-                    cu_misc::play_effect(&mut Game::for_owner(owner), Some(target), 0x138d, sim_world);
-                    ucp_people::game::play_effect(owner, Some(target), 0x138d, sim_world);
+                    cu_misc::play_effect(
+                        &mut Game::for_owner(owner),
+                        Some(target),
+                        Some(CONSCRIPTION_UPGRADE),
+                        sim_world,
+                    );
+                    ucp_people::game::play_effect(owner, Some(target), CONSCRIPTION_UPGRADE, sim_world);
                 }
                 1
             }
@@ -385,6 +394,7 @@ impl PreparedOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass};
 
@@ -594,7 +604,7 @@ mod tests {
         let data = tech.new_data();
         tech.fields_mut(node).tree = Some(tree);
         tech.fields_mut(node).data = Some(data);
-        tech.data_mut(data).unwrap().fields.id = 1920;
+        tech.data_mut(data).unwrap().fields.id = TechnologyId::new(1920);
         tech.data_mut(data).unwrap().fields.costs[3] = 15;
         tech.index_database_node(epoch, 0, node);
         let seat = PlayerId::new(1).unwrap();
