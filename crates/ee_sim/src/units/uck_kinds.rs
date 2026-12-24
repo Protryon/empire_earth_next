@@ -318,7 +318,7 @@ fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, va
     }
     let path = u.waypoints.as_deref();
     let point = path.and_then(|l| l.path_start()).map(|v| v.0).unwrap_or_default();
-    let at_tile = [u.rts.tile_x, u.rts.tile_y] == [floor(point[0]), floor(point[1])];
+    let at_tile = u.rts.tile_or_far() == [floor(point[0]), floor(point[1])];
     if kind == Arrival::OffshoreBuilding {
         return at_tile;
     }

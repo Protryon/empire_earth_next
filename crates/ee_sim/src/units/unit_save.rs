@@ -136,7 +136,7 @@ fn fraction(value: i64, max: i64) -> f32 {
 /// and the tile only). The first write error.
 pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
     let mut w = W { host };
-    let (x, y, id) = (get!(rts, tile_x) as i64, get!(rts, tile_y) as i64, get!(rts, unit_id) as i64);
+    let ([x, y], id) = (rts.tile_or_far().map(i64::from), get!(rts, unit_id) as i64);
     if inp.major == 0 && inp.minor <= 6 {
         let mut r = w.ulong(id);
         if r == 0 {

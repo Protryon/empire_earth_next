@@ -866,7 +866,7 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([9., 0., 0.]));
     let u = world.units_mut().get_mut(id).unwrap();
     u.complex.container = None;
-    u.rts.tile_y = 7;
+    u.rts.tile_xy.get_or_insert_default()[1] = 7;
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([2., 0., 0.]));
     let location = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     assert_eq!(

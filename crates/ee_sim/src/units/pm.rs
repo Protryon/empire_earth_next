@@ -402,7 +402,7 @@ impl AttackTarget {
                 .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryPlanetSpaceship);
             return Self { unit, point: Ge3DPoint::new(t.x(), t.y(), 0.), complex: true, planet };
         }
-        let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+        let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| u.rts.tile_or_far().into());
         Self { unit, point: Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.), ..Default::default() }
     }
 }

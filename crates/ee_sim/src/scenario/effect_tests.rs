@@ -141,7 +141,7 @@ impl Host for World {
             complex_handle: if u.complex { Some(UnitHandle::fixture(2)) } else { None },
             hit_points: u.hp as i32,
             turns: true,
-            tile: (u.x as i32, u.y as i32),
+            tile: (u.x != -10000).then_some((u.x as i32, u.y as i32)),
             on_tile: u.x != -10000,
             player: u.player as i32,
             player_index: u.player as i32,

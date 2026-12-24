@@ -533,8 +533,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     enemy.rts.unit_id = victim_id().raw();
     enemy.rts.object_kind = ObjectKind::ComplexUnit;
     enemy.rts.is_valid = true;
-    enemy.rts.tile_x = 12;
-    enemy.rts.tile_y = 19;
+    enemy.rts.tile_xy = Some([12, 19]);
     enemy.unit.unit_class = Some(ClassId::new(18));
     enemy.unit.hit_points = 74;
     let (victim, target) = source.units_mut().insert(enemy, false);
@@ -1316,8 +1315,7 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
     unit.rts.unit_id = saved.raw();
     unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 14;
-    unit.rts.tile_y = 23;
+    unit.rts.tile_xy = Some([14, 23]);
     unit.unit.unit_class = Some(class);
     unit.unit.hit_points = 100;
     let (key, h) = w.units_mut().insert(unit, false);
@@ -1399,7 +1397,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             assert_eq!(load::is_valid_in(w, goal), garrison);
             assert_eq!(load::load_unit_tile_in(w, goal), [14, 23]);
             // A fresh constructor at the current position would pick a different tile.
-            w.units_mut().get_mut(container).unwrap().rts.tile_x = 15;
+            w.units_mut().get_mut(container).unwrap().rts.tile_xy.get_or_insert_default()[0] = 15;
             let command =
                 script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"WaitForTransport"));
             w.units_mut().get_mut(first).unwrap().complex.command = Some(command.unwrap());
@@ -1484,13 +1482,12 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
         let passenger = w.units_mut().get_mut(key).unwrap();
         passenger.complex.container = Some(carrier);
         let record = EeUnitsOffMapInfo {
-            location: [passenger.rts.tile_x, passenger.rts.tile_y],
+            location: passenger.rts.tile_or_far(),
             unit: ImageLink::to(passenger.key()),
             time,
             reason: 6,
         };
-        passenger.rts.tile_x = -10000;
-        passenger.rts.tile_y = -10000;
+        passenger.rts.tile_xy = None;
         w.player_mut(owner()).unwrap().lists.get_or_insert_with(Default::default).off_map.push(record);
         w.units_mut().add_holder(key).unwrap();
         w.units_mut().add_holder(key).unwrap();
@@ -1734,8 +1731,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 unit.rts.unit_id = id.raw();
                 unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
-                unit.rts.tile_x = 14;
-                unit.rts.tile_y = 23;
+                unit.rts.tile_xy = Some([14, 23]);
                 let transport = id == outer_id || id == inner_id;
                 unit.unit.unit_class = Some(ClassId::new(if transport { 19 } else { 18 }));
                 unit.unit.hit_points = 100;
@@ -1774,7 +1770,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     store.update(|sim_world| set_location_xy(&mut game, Some(a), 16., 25., true, sim_world));
     store.inspect(|w| {
         let moved = w.units().get(outer).unwrap();
-        assert_eq!((moved.rts.tile_x, moved.rts.tile_y), (16, 25));
+        assert_eq!(moved.rts.tile_xy, Some([16, 25]));
         assert_eq!(moved.complex.cargo, [Some(inner)]);
         assert_eq!(w.units().get(inner).unwrap().complex.container, Some(outer));
         assert_eq!(w.units().get(first).unwrap().complex.container, Some(inner));
@@ -1786,7 +1782,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(w.units().get(outer).unwrap().complex.cargo_room, 8);
         assert_eq!(w.units().holders(inner), Some(3));
         let unit = w.units().get(inner).unwrap();
-        assert_eq!((unit.rts.tile_x, unit.rts.tile_y), (17, 25));
+        assert_eq!(unit.rts.tile_xy, Some([17, 25]));
         assert_eq!(unit.complex.container, None);
         assert_eq!(unit.complex.cargo[1], Some(first));
         assert_eq!(w.player(owner()).unwrap().lists.as_ref().unwrap().off_map.len(), 2);
@@ -1915,8 +1911,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         let unit = source.units_mut().get_mut(key).unwrap();
         let original = unit.key().unwrap();
         unit.rts.tile = Some(TilePos::new(3, 3));
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 3;
+        unit.rts.tile_xy = Some([3, 3]);
         unit.rts.tile_node = Some(key);
         unit.tile_node = Some(Default::default());
         link_in(&mut source, original, ee_sim::world::unit::Before::Head);

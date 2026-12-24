@@ -284,10 +284,10 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).is_some_and(|unit| unit.has_tile_node())
     }
     fn unit_tile_x(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_xy().0 as i32)
+        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().0 as i32)
     }
     fn unit_tile_y(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_xy().1 as i32)
+        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().1 as i32)
     }
     fn hit_points(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.hit_points())
@@ -337,7 +337,7 @@ impl OrderHost for CommandContext<'_> {
                 target,
                 |unit| {
                     let units = (Some(worker), Some(target));
-                    let tile = (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y));
+                    let tile = unit.rts.tile_or_far().map(i64::from).into();
                     ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
                 },
                 world,
@@ -549,7 +549,7 @@ impl ViewHost for CommandContext<'_> {
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
         let player = records::current_player_in(world);
         let events = world.player_by_handle_mut(player)?.events.events.as_deref_mut()?;
-        ee_sim::units::player_events::events_next(events).map(<[i32; 2]>::from)
+        ee_sim::units::player_events::events_next(events)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.container_key()

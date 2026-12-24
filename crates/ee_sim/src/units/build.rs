@@ -772,7 +772,7 @@ impl Construction for crate::World {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self, (site.0, Some(site.1)), &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
-        tiles.contains(&[worker.rts.tile_x, worker.rts.tile_y])
+        tiles.contains(&worker.rts.tile_or_far())
     }
     #[cfg(test)]
     fn beside(&mut self, _worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
@@ -2396,8 +2396,7 @@ pub(crate) mod tests {
         world.unit_classes_mut().insert(class, building);
         let mut site = Box::new(crate::world::Unit::new(false));
         site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
-        site.rts.tile_x = 3;
-        site.rts.tile_y = 6;
+        site.rts.tile_xy = Some([3, 6]);
         site.unit.unit_class = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
         world.unit_ids.register(10, Some(target));

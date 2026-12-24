@@ -98,7 +98,7 @@ fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
     r.has_target = 1;
     r.target_hp = 100;
     r.target_max_hp = 200;
-    r.target_tile = [10, 12];
+    r.target_tile = Some([10, 12]);
     r.goal_tile = [10, 12];
     r.target_complex = 1;
     r
@@ -158,7 +158,7 @@ fn a_destroyed_target_and_the_hidden_test_it_falls_into() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::AttackUnit, Trigger::kTriggerEnemyUnitDestroyed));
     assert_eq!(result(EeCombatConditionIn { target_hp: 0, ..base }, &[], sim_world), 1);
-    assert_eq!(result(EeCombatConditionIn { target_tile: [OFF_MAP, 3], ..base }, &[], sim_world), 1);
+    assert_eq!(result(EeCombatConditionIn { target_tile: None, ..base }, &[], sim_world), 1);
     assert_eq!(result(base, &[], sim_world), 0);
     let hidden = EeCombatConditionIn { target_cloakable: 1, target_cloaked: 1, target_enemy: 1, ..base };
     assert_eq!(result(hidden, &[], sim_world), 1, "a living cloaked enemy counts as destroyed");
@@ -232,10 +232,7 @@ fn the_attack_goals_plain_triggers() {
     let at = |sim_world: &mut crate::World, event: Trigger, r: EeCombatConditionIn| {
         result(EeCombatConditionIn { event, ..r }, &[(Read::LineBlocked, 1)], sim_world)
     };
-    assert_eq!(
-        at(sim_world, Trigger::kTriggerUnitNotOnMap, EeCombatConditionIn { target_tile: [OFF_MAP, 0], ..base }),
-        1
-    );
+    assert_eq!(at(sim_world, Trigger::kTriggerUnitNotOnMap, EeCombatConditionIn { target_tile: None, ..base }), 1);
     assert_eq!(at(sim_world, Trigger::kTriggerUnitNotOnMap, base), 0);
     assert_eq!(
         at(
@@ -288,7 +285,7 @@ fn the_attack_goals_plain_triggers() {
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, base), 1);
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, EeCombatConditionIn { herd: 1, ..base }), 0);
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, EeCombatConditionIn { target_same_player: 1, ..enemy }), 1);
-    let moved = EeCombatConditionIn { target_tile: [11, 12], ..base };
+    let moved = EeCombatConditionIn { target_tile: Some([11, 12]), ..base };
     assert_eq!(
         (at(sim_world, Trigger::kTriggerEnemyUnitMoved, moved), at(sim_world, Trigger::kTriggerEnemyUnitMoved, base)),
         (1, 0)

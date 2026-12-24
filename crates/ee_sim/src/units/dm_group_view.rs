@@ -71,7 +71,7 @@ impl Records for crate::World {
             tile: u.tile_in(self).and_then(|t| t.as_tile().key()),
             player: u.player_in(self).map(|p| p.key()),
             complex: u.complex_key_in(self),
-            at: u.tile_xy(),
+            at: u.tile_or_far(),
             alive: u.hit_points() > 0,
             cloakable: u.complex_unit_in(self).is_some_and(|c| c.is_complex() && c.cloakable()),
             ..Source::default()
@@ -141,7 +141,7 @@ fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
     unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = 47;
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 3;
+    unit.rts.tile_xy.get_or_insert_default()[0] = 3;
     let (id, handle) = world.units_mut().insert(unit, false);
     let info = world.source(handle);
     assert_eq!((info.at.0, info.complex, info.previous, info.next), (3, None, None, None));

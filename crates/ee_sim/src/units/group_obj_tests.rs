@@ -7,6 +7,7 @@
 #![allow(clippy::redundant_closure_call)]
 
 use super::group_obj::*;
+use crate::astar::kinds::MachineType;
 use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
@@ -132,8 +133,7 @@ impl World {
                 hit_points: 10,
                 valid: true,
                 has_tile: true,
-                tile_x: (id % 7) as i64,
-                tile_y: (id % 5) as i64,
+                tile: Some(((id % 7) as i64, (id % 5) as i64)),
                 location: [id as f32, id as f32 * 2.0, 0.0],
                 player: Some(PLAYER),
                 complex: Some(handle),
@@ -199,7 +199,7 @@ impl GroupRecords for World {
         self.flags.get(&UnitHandle::opt_u64(unit.key())).copied().unwrap_or([1; 17])
     }
     fn continent_of(&self, unit: impl UnitHandleKey) -> u16 {
-        (self.units[&UnitHandle::opt_u64(unit.key())].tile_x % 2) as u16
+        (self.units[&UnitHandle::opt_u64(unit.key())].tile_or_far().0 % 2) as u16
     }
     fn continent_at(&self, x: i64, _y: i64) -> u16 {
         x as u16
@@ -406,7 +406,7 @@ impl GroupHost for World {
             player,
             from,
             to,
-            kind: 1,
+            kind: MachineType::LAND,
             revs: -1,
             unlimited: false,
             modifier: None,
@@ -434,7 +434,7 @@ impl GroupHost for World {
     fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {
         self.group_paths.push((unit.raw_u64(), points.to_vec()));
         if let Some((member, x)) = self.move_on_delivery.take() {
-            self.u(member).tile_x = x;
+            self.u(member).tile.as_mut().unwrap().0 = x;
         }
         if let Some((group, member)) = self.remove_on_delivery.take() {
             remove_unit(self, group, member, sim_world);
@@ -504,7 +504,7 @@ impl GroupHost for World {
     }
     fn goal_location(&mut self, _target: PathTarget, sim_world: &mut crate::World) -> [f32; 3] {
         if let Some((group, unit)) = self.move_on_goal.take() {
-            self.u(unit).tile_x = 31;
+            self.u(unit).tile.as_mut().unwrap().0 = 31;
             (|world: &mut crate::World| world.groups_mut().get_mut(group).unwrap().units.clear())(sim_world);
         }
         [9.5, 3.25, 0.0]
@@ -942,12 +942,9 @@ fn clusters_split_by_continent_air_and_distance() {
     let far = w.unit(UnitHandle::fixture(0x30), 3, 7, 0);
     let flyer = w.unit(UnitHandle::fixture(0x40), 4, 7, 0);
     let building = w.unit(UnitHandle::fixture(0x50), 5, 7, 0);
-    w.u(near1).tile_x = 10;
-    w.u(near1).tile_y = 10;
-    w.u(near2).tile_x = 12;
-    w.u(near2).tile_y = 13;
-    w.u(far).tile_x = 40;
-    w.u(far).tile_y = 40;
+    w.u(near1).tile = Some((10, 10));
+    w.u(near2).tile = Some((12, 13));
+    w.u(far).tile = Some((40, 40));
     w.u(flyer).domains = Domains::AIR;
     w.u(building).land_building = true;
     let clusters = clusters_in(&w, &[near1, near2, far, flyer, building], 10, true);
@@ -994,7 +991,7 @@ fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
     let mut w = World { immediate: true, ..Default::default() };
     let a = w.unit(UnitHandle::fixture(0x10), 1, 7, 0);
     let b = w.unit(UnitHandle::fixture(0x20), 2, 7, 0);
-    w.u(b).tile_x = 40;
+    w.u(b).tile.as_mut().unwrap().0 = 40;
     let g = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, Some(PLAYER), 0, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, g, a, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, g, b, sim_world));
@@ -2580,9 +2577,9 @@ fn selected_region_prefers_the_lowest_continent_on_a_tie() {
     let a = w.unit(UnitHandle::fixture(0x10), 1, 7, 0);
     let b = w.unit(UnitHandle::fixture(0x20), 2, 7, 0);
     let c = w.unit(UnitHandle::fixture(0x30), 3, 7, 0);
-    w.u(a).tile_x = 1;
-    w.u(b).tile_x = 2;
-    w.u(c).tile_x = 3;
+    w.u(a).tile.as_mut().unwrap().0 = 1;
+    w.u(b).tile.as_mut().unwrap().0 = 2;
+    w.u(c).tile.as_mut().unwrap().0 = 3;
     let group = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, Some(PLAYER), 0, sim_world));
     w.update_world(|world| {
         world.groups_mut().get_mut(group).unwrap().units = vec![a, b];
@@ -2603,8 +2600,7 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 4;
+    unit.rts.tile_xy = Some([3, 4]);
     let (key, handle) = world.units_mut().insert(unit, true);
     let before = world.units().holders(key).unwrap();
     world.groups_mut().get_mut(source).unwrap().units.extend([handle, handle]);
@@ -2615,7 +2611,7 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
     assert_eq!(world.units().holders(key), Some(before + 1));
     assert_eq!(units(&world, target), [handle]);
     let another = unowned(&mut world, GroupKind::Selected, 0);
-    world.units_mut().get_mut(key).unwrap().rts.tile_x = -10000;
+    world.units_mut().get_mut(key).unwrap().rts.tile_xy = None;
     assert!(matches!(source_at(1).prepare(&world, &world, another), Err(AddedMember::Done)));
     assert_eq!(world.units().holders(key), Some(before + 1));
 }

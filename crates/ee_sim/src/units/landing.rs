@@ -226,7 +226,7 @@ pub fn random_point_ahead_in(
             let goal = super::goal_obj::GoalRecord::in_world(world, handle)
                 .prepare(Some(handle), super::rust_goal::GoalAction::Location)
                 .2;
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.defer_gameplay_draw()))
         },
         sim_world,

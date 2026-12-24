@@ -564,10 +564,13 @@ impl<'t> UnitView<'t> {
     pub fn id(&self) -> u32 {
         self.rts_fields().unit_id
     }
-    /// `tile_x`, `tile_y` (-10000: off the map)
-    pub fn tile_xy(&self) -> (i64, i64) {
-        let rts = self.rts_fields();
-        (rts.tile_x as i64, rts.tile_y as i64)
+    /// Its tile, as (x, y) (`None` off the map).
+    pub fn tile_xy(&self) -> Option<(i64, i64)> {
+        self.rts_fields().tile_xy.map(|xy| xy.map(i64::from).into())
+    }
+    /// Its tile for what measures from it: far from everything while it is off the map (`tile_or_far` of its fields).
+    pub fn tile_or_far(&self) -> (i64, i64) {
+        self.rts_fields().tile_or_far().map(i64::from).into()
     }
     pub fn valid(&self) -> bool {
         self.rts_fields().is_valid

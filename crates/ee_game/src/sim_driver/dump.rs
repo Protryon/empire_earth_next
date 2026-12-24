@@ -133,8 +133,8 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         tile.x,
         tile.y,
         r.player.map_or(u8::MAX, |id| id.raw()),
-        r.tile_x,
-        r.tile_y,
+        r.tile_or_far()[0],
+        r.tile_or_far()[1],
         r.unit_id,
         u8::from(r.is_queued_for_delete),
         u8::from(r.is_editor_selected),
@@ -475,14 +475,15 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
 fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, sim_world: &mut ee_sim::World) {
     let player = gc::records::owner_of(u, sim_world)
         .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).player_id));
+    let [x, y] = gc::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::unit_id(u, sim_world)),
         ld(unit_type_raw(u, sim_world)),
         ld(player),
         hexf(gc::records::with_unit_in(u, |un| un.unit.hit_points, sim_world) as f64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64)
+        ld(x.into()),
+        ld(y.into())
     );
     let c = gc::complex_cast(u, sim_world);
     let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else {
