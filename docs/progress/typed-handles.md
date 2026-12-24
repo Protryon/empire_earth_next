@@ -793,6 +793,7 @@ A calamity's number is its row in the table of calamities. `CalamityId` names it
 | A scenario's task with a code past every table | A calamity that no table has | No calamity |
 | A technology, or a scenario's calamity action, with a number below 0 or above 65,535 | A calamity that no table has | None |
 | A saved game with such a number for a cast or for the reason why a unit is disabled | Read | Refused as malformed |
+| A unit's record in a scenario or an old save with such a reason | Read | No reason |
 
 The game's own data has none of these. Row 0 of the table, "Undefined", still answers as a class, but no technology and no scenario names it: 0 is "none" there.
 
