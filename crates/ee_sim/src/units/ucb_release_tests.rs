@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 /// A unit that no table holds.
 const fn u(number: usize) -> Option<UnitHandle> {
@@ -234,7 +235,7 @@ fn a_human_bomber_leaves_by_its_rally_queue() {
     let mut h = Mock::default().with_passengers(1).with_first_goal(Some(GoalId::fixture(5)));
     h.building.passengers.push((
         u(70),
-        Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
+        Passenger { healed: true, human: true, family: known::family::BOMBER, paratrooper: true, ..Default::default() },
     ));
     assert!(select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
     assert_eq!(h.queue_reads, [(2, 4)]);
@@ -329,7 +330,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
         id: 12,
         human: true,
         airplane: true,
-        family: FAMILY_BOMBER,
+        family: known::family::BOMBER,
         paratrooper: true,
         ..Default::default()
     };

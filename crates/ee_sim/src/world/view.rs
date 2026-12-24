@@ -11,6 +11,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
@@ -1034,8 +1035,8 @@ impl<'t> ClassView<'t> {
     pub fn unit_type(&self) -> u64 {
         self.unit_class().fields.unit_type as u64
     }
-    pub fn family(&self) -> u64 {
-        self.unit_class().fields.family as u64
+    pub fn family(&self) -> FamilyId {
+        self.unit_class().fields.family
     }
     pub fn range(&self) -> f32 {
         self.unit_class().fields.range

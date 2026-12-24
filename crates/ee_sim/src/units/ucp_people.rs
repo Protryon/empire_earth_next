@@ -1182,7 +1182,7 @@ pub mod game {
                     let tc = u.as_ref().and_then(|v| v.class_in(world));
                     if let (Some(source), Some(dest)) = (&pc, &tc) {
                         i.damage = conversion_damage(source.unit_class().fields.ammo_type, |ammo| {
-                            world.unit_classes().damage_factor(dest.family() as i32, ammo)
+                            world.unit_classes().damage_factor(dest.family(), ammo)
                         });
                     }
 

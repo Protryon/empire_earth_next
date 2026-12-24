@@ -18,6 +18,7 @@ use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 
@@ -200,8 +201,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 // The game's reads
 
 const NO_TILE: i32 = -10000;
-const FAMILY_ANIMAL: u64 = 0x11;
-const FAMILY_FISH: u64 = 0x12;
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
@@ -983,7 +982,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             v.citizens += 1;
             let goal = c.active_goal_in(world);
             let target = super::next_scan::citizen_target(world, &c);
-            let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == FAMILY_ANIMAL);
+            let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == known::family::ANIMAL);
             let resource = target.filter(|_| goal.is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalGather)));
             if let Some(target) = resource {
                 assignments.add(target.key());
@@ -1355,7 +1354,7 @@ impl ViewInputs {
                     && hp(a) > 0
                     && a.player_in(world).is_some_and(|p| p.key() == gaia.key())
                     && d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
-                    && a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
+                    && a.class_in(world).is_some_and(|c| c.family() == known::family::ANIMAL)
                     && attack(a).unwrap_or(0.0) == 0.0
                     && a.tile_in(world).is_some_and(|t| g.visible(&t))
                     && site_blocked(world, g, s, a).0 <= BLOCKED_UNEXPLORED
@@ -1651,12 +1650,12 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                 ResourceType::FOOD => {
                     let k = r.class_in(world);
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
-                    let f = k.as_ref().map_or(u64::MAX, |k| k.family());
+                    let f = k.as_ref().map(|k| k.family());
                     if t == TYPE_FORAGE_BUSH {
                         1
-                    } else if f == FAMILY_ANIMAL {
+                    } else if f == Some(known::family::ANIMAL) {
                         2
-                    } else if f == FAMILY_FISH || t == TYPE_FISH {
+                    } else if f == Some(known::family::FISH) || t == TYPE_FISH {
                         3
                     } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
                         4
@@ -1674,7 +1673,7 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
         Some(EEUnitGoalKind::kGoalAttackUnit) => {
             let animal = super::next_scan::citizen_target(world, c)
                 .and_then(|t| t.class_in(world))
-                .is_some_and(|k| k.family() == FAMILY_ANIMAL);
+                .is_some_and(|k| k.family() == known::family::ANIMAL);
             if animal {
                 2
             } else {
@@ -1775,7 +1774,7 @@ fn around(
                 continue;
             }
             if p == 0 {
-                if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
+                if armed(&u) && k.family() == known::family::ANIMAL && dd <= 16 {
                     animals += 1;
                 }
                 continue;

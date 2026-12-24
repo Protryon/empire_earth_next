@@ -278,12 +278,32 @@ fn a_sample_counts_units() {
     let mut p = PlayerSample::default();
     let unit =
         |category, family, wall, tower, attack| SampleUnit { category, family, wall, tower, hit_points: 10, attack };
-    assert!(!count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryProjectile, 0, false, false, Some(1.0)), 50));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryLandCitizen, 0, false, false, None), 50));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryBuilding, 0x25, true, true, None), 100));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryGate, 0, true, false, None), 10));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryNaval, 0, false, false, Some(2.5)), 1));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryHelicopter, 0, false, false, None), 1));
+    assert!(!count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryProjectile, Default::default(), false, false, Some(1.0)),
+        50
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryLandCitizen, Default::default(), false, false, None),
+        50
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryBuilding, ee_data::known::family::TOWERS, true, true, None),
+        100
+    ));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryGate, Default::default(), true, false, None), 10));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryNaval, Default::default(), false, false, Some(2.5)),
+        1
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryHelicopter, Default::default(), false, false, None),
+        1
+    ));
     assert_eq!((p.citizens, p.buildings, p.towers, p.walls), (1, 2, 1, 1));
     assert_eq!((p.army, p.naval, p.air, p.strength, p.value), (2, 1, 1, 25, 162));
     assert!(

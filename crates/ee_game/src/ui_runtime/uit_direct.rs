@@ -7,6 +7,7 @@
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     ButtonHandle, CalamityId, ClassId, PlayerHandle, PlayerKey, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
     UnitHandleKey,
@@ -468,11 +469,11 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.calamity.is_some()
 }
-/// `EEDamageFactor(a, b)`: the damage table's checked read.
-pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
+/// `EEDamageFactor(family, column)`: the damage table's checked read.
+pub(crate) fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
         let world = &*sim_world;
-        world.unit_classes().damage_factor(a as i32, b as i32)
+        world.unit_classes().damage_factor(family, column as i32)
     })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {

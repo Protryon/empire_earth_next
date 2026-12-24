@@ -4,8 +4,10 @@
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::TileHandle;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -170,8 +172,8 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
 
 #[test]
 fn resource_kinds() {
-    let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: 1, ..Default::default() };
-    let animal = EeUnitsCzUnit { family: FAMILY_ANIMAL, ..Default::default() };
+    let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: FamilyId::new(1), ..Default::default() };
+    let animal = EeUnitsCzUnit { family: known::family::ANIMAL, ..Default::default() };
     let farm = EeUnitsCzUnit { unit_type: UNIT_TYPE_FARM, resource_type: ResourceType::NONE, ..Default::default() };
     assert!(is_resource_of_kind(&tree, None, ResourceType::WOOD, false));
     assert!(!is_resource_of_kind(&tree, None, ResourceType::FOOD, false));
@@ -208,7 +210,7 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
         u.goal_kind = Some(EEUnitGoalKind::kGoalExplore);
         u.category = EEUnitCategory::kUnitCategoryNavalCitizen;
     });
-    m.put(2, 10, 10, |u| (u.family, u.category) = (FAMILY_FISH, EEUnitCategory::kUnitCategoryNaval));
+    m.put(2, 10, 10, |u| (u.family, u.category) = (known::family::FISH, EEUnitCategory::kUnitCategoryNaval));
     for x in 9..=11 {
         for y in 9..=11 {
             m.terrain.insert((x, y), TerrainType::DEEP_WATER);

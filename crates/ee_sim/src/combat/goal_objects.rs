@@ -1,8 +1,9 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
+use crate::ids::FamilyId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
-use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitTriggerID};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitTriggerID};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
@@ -76,8 +77,8 @@ pub enum AttackActivity {
 }
 
 impl AttackActivity {
-    pub(crate) fn counts(self, family: u32) -> bool {
-        self == Self::Restore { live: false } || family != EEUnitFamily::kUnitFamilyAnimal as u32
+    pub(crate) fn counts(self, family: FamilyId) -> bool {
+        self == Self::Restore { live: false } || family != ee_data::known::family::ANIMAL
     }
 
     pub(crate) fn apply(self, world: &mut crate::World, actor: Option<UnitHandle>, target: Option<UnitHandle>) {
@@ -86,7 +87,8 @@ impl AttackActivity {
             .units()
             .get_by_handle(target)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .map_or(0, |c| c.fields.family);
+            .map(|c| c.fields.family)
+            .unwrap_or_default();
         if !self.counts(family) {
             return;
         }
@@ -435,7 +437,7 @@ impl GoalRecord<'_> {
         ammo < 0
             || victim.and_then(|u| u.class_in(w)).is_some_and(|class| {
                 let fields = &class.unit_class().fields;
-                !fields.is_flare && w.unit_classes().damage_factor(fields.family as i32, ammo) > 0.
+                !fields.is_flare && w.unit_classes().damage_factor(fields.family, ammo) > 0.
             })
     }
 

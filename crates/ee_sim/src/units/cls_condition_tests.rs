@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -287,7 +288,7 @@ impl TriggerRecords for Mock {
         let u = &self.units[&UnitHandle::opt_u64(unit)];
         Combatant {
             class: Some(u.class_obj),
-            family: u.class.family as u32,
+            family: u.class.family,
             ammo: u.class.ammo_type as i32,
             building: u.land_building,
             armed: u.stats_attack != 0.,
@@ -306,7 +307,7 @@ impl TriggerRecords for Mock {
         if self.answers.get(&key).copied().unwrap_or_default() == 0 {
             return false;
         }
-        let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
+        let key = (Trace::DamageFactor, family.raw() as u64, ammo as u64, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default() != 0.0
     }
@@ -693,7 +694,7 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     shooter.fields.ammo_type = 4;
     world.unit_classes_mut().insert(source, shooter);
     let mut victim = crate::world::UnitClass::new();
-    victim.fields.family = 1;
+    victim.fields.family = FamilyId::new(1);
     world.unit_classes_mut().insert(target, victim);
     let mut rows = [[0; crate::combat::DAMAGE_COLUMNS]; 2];
     rows[1][4] = 100;
@@ -723,7 +724,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     let enemy_class = m.class(0x2000, category(ClassKinds::LAND, ClassKinds::NONE), 2);
     let attacker = m.unit(0x200, enemy_class);
-    m.units.get_mut(&attacker).unwrap().class.family = 1;
+    m.units.get_mut(&attacker).unwrap().class.family = FamilyId::new(1);
     m.units.get_mut(&UNIT).unwrap().class.ammo_type = 4;
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     m.set(Trace::ConditionTarget, UNIT, 0, 0, attacker as i64);

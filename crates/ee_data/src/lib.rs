@@ -20,6 +20,7 @@ pub mod mod_commands;
 pub mod mod_events;
 pub mod msg;
 pub mod node;
+mod numbered;
 pub mod pixel;
 pub mod rules;
 pub mod saved_rows;
@@ -28,6 +29,7 @@ pub mod tables;
 mod tables_codec;
 pub mod text;
 pub mod traits;
+pub mod unit_category;
 pub mod unit_roles;
 pub mod value_codecs;
 /// The dbworld constants' ids (generated: tools/eedata/cppgen.py; `eedata.py check` keeps it current).

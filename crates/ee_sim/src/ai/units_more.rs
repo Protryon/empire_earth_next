@@ -149,7 +149,6 @@ impl Default for EeAiUnitsTuning {
 }
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
-const FAMILY_MINES: u64 = 0x16;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
 fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
@@ -233,10 +232,9 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let a = class_at(world, attacker)?;
                 let b = class_at(world, target)?;
                 let ammo = a.unit_class().fields.ammo_type;
-                let family = b.family() as i32;
+                let family = b.family();
                 Some(
                     ammo >= 0
-                        && family >= 0
                         && !b.unit_class().fields.is_flare
                         && world.unit_classes().damage_factor(family, ammo) != 0.,
                 )
@@ -367,7 +365,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.set_fields(&[
         (c"type", text(name.resolve(l, s).as_cstr())),
         (c"category", text(category)),
-        (c"family", int(f.family as i32)),
+        (c"family", int(f.family.raw())),
         (c"tech", int(TechnologyId::to_record(f.technology))),
     ]);
     push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
@@ -409,7 +407,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"converts", Scalar::Bool(f.has_calamity_powers || rate != 0.0)),
         (c"is_transport", Scalar::Bool(transport)),
         (c"planet_spaceship", Scalar::Bool(f.has_role(Role::TravelsBetweenPlanets))),
-        (c"mine", Scalar::Bool((f.family as u64) == FAMILY_MINES)),
+        (c"mine", Scalar::Bool(f.family == known::family::MINES)),
         (c"influence", int(f.influence as i32)),
         (c"epoch", int(f.epoch as i32)),
         (c"pop", int(f.weight as i32)),

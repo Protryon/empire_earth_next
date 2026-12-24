@@ -355,7 +355,7 @@ pub mod game {
             for spec in &self.specs {
                 let id = u16::try_from(spec.kind).map_err(|_| "invalid native class ID")?;
                 let class = classes.get(crate::ids::ClassId::new(id)).ok_or("unresolved native class")?;
-                if class.fields.family as usize >= classes.damage.rows() {
+                if !usize::try_from(class.fields.family.raw()).is_ok_and(|row| row < classes.damage.rows()) {
                     return Err("unresolved class damage family");
                 }
                 if class.links.behavior.is_none() {

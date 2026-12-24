@@ -43,13 +43,13 @@
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
 
+use ee_data::known;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{GoalId, PatrolGroupId, UnitHandle};
-use ee_sim::unit_ids::EEUnitFamily;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -756,7 +756,7 @@ fn scout_target(header: Header, worker: (UnitHandle, (i64, i64)), plan: &mut Ord
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
-            || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
+            || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
             || !game::can_get_to(worker.0, (x, y), sim_world)
         {
@@ -841,7 +841,7 @@ fn choose(
             if owner.map(|p| p.key()) == Some(player.key())
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
-                || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
+                || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
                     let (x, y) = u.tile_xy();

@@ -3,6 +3,7 @@
 use super::atc::*;
 #[cfg(test)]
 use super::rec;
+use crate::ids::FamilyId;
 use crate::ids::{SavedUnitId, UnitId};
 use crate::unit_ids::EEUnitActionID;
 
@@ -78,8 +79,8 @@ impl PlaneRecords for Planes {
     fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID {
         complex(world, unit).map(|u| u.command_type()).unwrap_or_default()
     }
-    fn family(&self, world: &crate::World, unit: UnitId) -> i64 {
-        complex(world, unit).and_then(|u| u.class().map(|c| c.family() as i64)).unwrap_or_default()
+    fn family(&self, world: &crate::World, unit: UnitId) -> FamilyId {
+        complex(world, unit).and_then(|u| u.class().map(|c| c.family())).unwrap_or_default()
     }
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool {
         complex(world, unit).is_some_and(|u| {

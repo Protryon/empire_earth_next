@@ -1,8 +1,7 @@
 //! Combat triggers and steps with stable CBTC and CBGS capture tags.
 use crate::app::minimap::OFF_MAP;
-use crate::unit_ids::{
-    EEUnitActionID as Command, EEUnitCategory, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger,
-};
+use crate::ids::FamilyId;
+use crate::unit_ids::{EEUnitActionID as Command, EEUnitCategory, EEUnitGoalKind, EEUnitTriggerID as Trigger};
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +116,7 @@ pub struct EeCombatConditionIn {
     /// the target's player is at war with the unit's
     pub target_enemy_of: i32,
     /// the target class's `family`, `category`, `IsLandBuilding()`
-    pub target_family: u32,
+    pub target_family: FamilyId,
     pub target_category: Option<EEUnitCategory>,
     pub target_land_building: i32,
     /// the target's `mStats->mAttack`, `mStats->mMaxHitPoints`
@@ -460,7 +459,7 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) 
         Trigger::kTriggerBlockedByWall => {
             i.fire_over_walls == 0 && r.flag(Read::LineBlocked, |h| h.line_blocked(sim_world))
         }
-        Trigger::kTriggerEnemyIsBuilding => i.target_family == EEUnitFamily::kUnitFamilyBuilding as u32,
+        Trigger::kTriggerEnemyIsBuilding => i.target_family == ee_data::known::family::BUILDING,
         Trigger::kTriggerCeaseFire => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
         Trigger::kTriggerEnemyUnitMoved => i.target_tile != i.goal_tile,
         Trigger::kTriggerEnemyUnitHasNotMovedOneTile => i.target_tile == i.goal_tile,

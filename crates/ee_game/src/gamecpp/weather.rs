@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
-use ee_sim::app::storm::{self as st, StormSchedule, StormState};
 use ee_sim::app::storm::{PendingStorm, StormKind, StormVisual};
+use ee_sim::app::storm::{StormSchedule, StormState};
 use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::EnvironmentHandle;
 use ee_sim::records::EeEnvironmentFields;
@@ -108,7 +108,7 @@ fn radius(bounds: StormRect) -> f32 {
 }
 
 fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
-    let rain = st::is_rain(state.fields.kind);
+    let rain = state.fields.kind.is_some_and(StormKind::is_rain);
     ArchivedStorm {
         handle,
         rain,
@@ -169,7 +169,7 @@ pub(crate) fn capture_storm_sweep(
         let pending = PendingStorm::prepare(world, kind, sim_world);
         let visited = pending.footprint();
         let handle = visited.handle as usize;
-        let graphic = env.graphic_effects().id(storm_effect(st::is_rain(kind as i32)) as u32);
+        let graphic = env.graphic_effects().id(storm_effect(kind.is_rain()) as u32);
         // Preserve the original effect creation point before requesting the path.
         let effect = visual(super::fx_world::create_storm(world, visited, graphic, sim_world), Some(true));
         let state = StormState { visual: effect, ..pending.begin(sim_world) };
@@ -341,10 +341,11 @@ fn release(storm: StormState, sim_world: &mut ee_sim::World) {
 mod tests {
     use super::*;
     use ee_base::fs::FsWrite as _;
+    use ee_sim::app::storm::new_fields;
 
     #[test]
     fn a_storm_without_a_visual_keeps_its_geometry_and_saved_id() {
-        let mut state = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
+        let mut state = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
         state.fields.state = 2;
         state.fields.intensity = 0.7;
         state.path = vec![[1, 4], [2, 3]];
@@ -381,7 +382,7 @@ mod tests {
         let live = world.update(|sim_world| new_manager(env.clone(), sim_world));
         let staged = world.update(|sim_world| new_manager(env.clone(), sim_world));
         world.update(|sim_world| install_manager(world, live, sim_world));
-        let mut snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
+        let mut snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
         snow.area.set(StormRect::at([6, 9]));
         snow.route.start = [6, 9];
         snow.route.goal = [2, 1];
@@ -446,7 +447,7 @@ mod tests {
         other.update(|sim_world| install_manager(other, independent, sim_world));
         world.update(|sim_world| install_manager(world, replacement, sim_world));
         world.update(|sim_world| delete_manager(world, first, sim_world));
-        let snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
+        let snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
         world.update(|sim_world| sim_world.storms.add_state(replacement, 0, snow));
         assert!(world.inspect(|w| w.storms.in_snow([0, 0])));
         assert!(!other.inspect(|w| w.storms.in_snow([0, 0])));

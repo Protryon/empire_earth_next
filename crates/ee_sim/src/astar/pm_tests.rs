@@ -1030,7 +1030,7 @@ fn bounded_queries_select_the_map_once_and_run_outside_the_opening_edit() {
     let (input, result) = owner.update(|sim_world| {
         crate::astar::pm_capture::bounded(
             owner,
-            4,
+            crate::astar::pm_capture::EntryPoint::FindBoundedPath,
             None,
             tiles,
             |world| (map, world.map().unwrap().key()),
@@ -1048,7 +1048,7 @@ fn bounded_queries_select_the_map_once_and_run_outside_the_opening_edit() {
     // unowned map must never be resolved on this path.
     let result = crate::astar::pm_capture::bounded(
         &TestOwner::default(),
-        4,
+        crate::astar::pm_capture::EntryPoint::FindBoundedPath,
         None,
         tiles,
         |_| (map, 29),

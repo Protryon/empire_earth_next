@@ -168,6 +168,17 @@ macro_rules! plain_case {
 }
 
 /// A class's category by its number; none (no class) and a number of no category are `u32::MAX`.
+impl Plain for crate::ids::FamilyId {
+    const WIRE_SIZE: usize = i32::WIRE_SIZE;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        Self::new(i32::read_le(r))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.raw().write_le(out);
+    }
+}
+
 impl Plain for Option<crate::unit_ids::EEUnitCategory> {
     const WIRE_SIZE: usize = 4;
 

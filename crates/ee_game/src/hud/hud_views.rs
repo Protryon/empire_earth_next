@@ -13,7 +13,7 @@
 
 use crate::hud::resource::Resource;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{ButtonHandle, ClassId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -417,8 +417,8 @@ impl<'a> Targets<'a, '_> {
     pub(crate) fn picked_id(&self) -> i32 {
         self.picked().map_or(0, |u| u.id() as i32)
     }
-    pub(crate) fn picked_family(&self) -> i64 {
-        self.picked().and_then(|u| u.class()).map_or(0, |c| i64::from(c.family() as u32))
+    pub(crate) fn picked_family(&self) -> FamilyId {
+        self.picked().and_then(|u| u.class()).map(|c| c.family()).unwrap_or_default()
     }
     pub(crate) fn picked_is_wall(&self) -> bool {
         self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
@@ -549,7 +549,7 @@ pub(crate) fn hot_key_units(
                     r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind);
-                    r.c_family = cc.map_or(0, |k| k.family() as u32);
+                    r.c_family = cc.map(|k| k.family()).unwrap_or_default();
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
                     r.c_max_hit_points = c

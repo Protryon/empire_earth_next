@@ -1,6 +1,7 @@
 //! Translation only for the historical icon-bar trace. Live HUD code
 //! uses typed reads and orders and has no numeric operation dispatcher.
 use super::*;
+use ee_sim::ids::FamilyId;
 
 // ---- the trace's calls (op, a, b, f): units are handles (0: none), f the op's floats.
 /// -> the local player's selected group's unit count (-1: no group).
@@ -130,7 +131,7 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
             air_base: flags & EE_SCREENS_IB_CLASS_AIR_BASE != 0,
             transport: flags & EE_SCREENS_IB_CLASS_TRANSPORT != 0,
             paratrooper_bomber: flags & EE_SCREENS_IB_CLASS_PARATROOPER_BOMBER != 0,
-            family: flags >> 8,
+            family: FamilyId::new((flags >> 8) as i32),
         }
     }
     fn queued_goal(&mut self, unit: IconUnit, queue: u8, _: &ee_sim::World) -> bool {

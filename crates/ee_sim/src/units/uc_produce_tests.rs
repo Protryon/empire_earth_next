@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 /// A unit that no table holds.
@@ -244,12 +245,13 @@ impl Production for Mock {
             return None;
         }
         if !self.aircraft {
-            let queue =
-                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD {
-                    2
-                } else {
-                    1
-                };
+            let queue = if product.family == known::family::HELICOPTER
+                && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD
+            {
+                2
+            } else {
+                1
+            };
             return Some(ProductionRoute::Place {
                 queue,
                 rings: 5,
@@ -802,7 +804,7 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
     }
     let (id, unit) = world.units_mut().insert(producer, true);
     let mut product = UnitClass::new();
-    product.fields.family = FAMILY_HELICOPTER as u32;
+    product.fields.family = known::family::HELICOPTER;
     let made = world.unit_classes_mut().insert(ClassId::new(1), product);
     let read = |world: &crate::World| {
         ProductionRoute::read(world, UnitQueries { unit: Some(unit), class: None }, Some(made), (0, i32::MAX), |_| {
