@@ -1,6 +1,5 @@
-//! The save versions' predicates (were ee/EESaveGameFiles.h's inlines): whether a save of version major.minor holds
-//! a block or field the port added. Exported under their C++ names: the C++ callers keep calling them as before;
-//! the Rust callers call them directly.
+//! The save versions' predicates (were ee/EESaveGameFiles.h's inlines): whether a save of version major.minor holds a
+//! block or field the port added.
 #![allow(non_snake_case)]
 
 /// The archive being restored determines how to interpret pending effects

@@ -1,9 +1,4 @@
-//! The plain members of the placement ghost and the complex doppelganger as Rust records the C++ classes derive from
-//! (units round 10): `class EEGhostUnit : public EeUnitsGhostFields` (ee/EEGhostUnit.h) and `class
-//! EEComplexDoppelganger : public EEDoppelganger, public EeUnitsComplexDopFields` (ee/EEComplexDoppelganger.h). The
-//! fields keep their C++ names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long`) and order, so no C++
-//! reader changed; the transformations stay C++ members. The pointers are typed `class X*` in C++ (rust/cbindgen.toml's
-//! renames, as for the unit records: ee_sim world unit_fields.rs).
+//! The plain members of the placement ghost and the complex doppelganger as records.
 
 use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 
@@ -411,16 +406,16 @@ mod tests {
         class.fields.unit_type = 1;
         w.unit_classes_mut().insert(slot, class);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades = vec![None, crate::ids::StatsHandle::from_raw(41)];
+        player.objects.upgrades = vec![None, Some(crate::ids::StatsHandle::fixture(41))];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
         ghost.fields.player = Some(owner);
         ghost.fields.unit_class = Some(slot);
         let id = w.register_ghost(ghost);
         let first = GhostKey::Id(id).snapshot_in(&w).unwrap();
-        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = crate::ids::StatsHandle::from_raw(42);
-        assert_eq!(first.upgrade, crate::ids::StatsHandle::from_raw(41));
-        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, crate::ids::StatsHandle::from_raw(42));
+        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = Some(crate::ids::StatsHandle::fixture(42));
+        assert_eq!(first.upgrade, Some(crate::ids::StatsHandle::fixture(41)));
+        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, Some(crate::ids::StatsHandle::fixture(42)));
     }
 
     #[test]

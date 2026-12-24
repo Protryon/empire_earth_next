@@ -363,7 +363,7 @@ pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, si
     if h.read_record(unit, Query::HasSound, sim_world) != 0 {
         h.dereference_sound(unit, sim_world);
     }
-    h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(0))), sim_world);
+    h.write_record(unit, Change::Field(Field::Sound(None)), sim_world);
 }
 
 /// `SetSound(sound)`: the old sound released, the new one kept (referenced).
@@ -741,7 +741,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-        actor.complex.affecting_area_effects.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        actor.complex.affecting_area_effects.items.push(crate::ids::AreaEffectHandle::fixture(1));
         actor.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![None],
             ..Default::default()
@@ -900,8 +900,8 @@ mod tests {
         let mut world = crate::World::new();
 
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let a = AreaEffectHandle::from_raw(1).unwrap();
-        let b = AreaEffectHandle::from_raw(2).unwrap();
+        let a = AreaEffectHandle::fixture(1);
+        let b = AreaEffectHandle::fixture(2);
         let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         cx.affecting_area_effects.items = vec![a, b, a];
         cx.area_effects.items = vec![b];
@@ -1037,7 +1037,13 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        r.insurance_notice(Some(UnitHandle::fixture(1)), crate::ids::PlayerHandle::from_raw(0x60), 3, 100, sim_world);
+        r.insurance_notice(
+            Some(UnitHandle::fixture(1)),
+            Some(crate::ids::PlayerHandle::fixture(0x60)),
+            3,
+            100,
+            sim_world,
+        );
         assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
     }

@@ -4,7 +4,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
 mod k {
     pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;

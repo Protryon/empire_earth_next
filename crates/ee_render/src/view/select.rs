@@ -1,8 +1,8 @@
 //! The box selection's rectangle (`src/Empire Earth/User Interface Thread/EEUICSelectUnits.cpp`): the press's point,
-//! the drag's end (rounded, clamped to the game view), when a press becomes a drag, the box from the two points (as
-//! the move and the release each build it) and the eight lines the box is drawn with. The C++ keeps the control: its
-//! members, the mouse capture, the dirty rectangles, the clip to the view (`GERectangle::And`, `ee_ge`) and the
-//! lasso's selection; the picker's frustum over the box is `pick.rs` and `ee_ge`'s `frustum_world_planes`.
+//! the drag's end (rounded, clamped to the game view), when a press becomes a drag, the box from the two points (as the
+//! move and the release each build it) and the eight lines the box is drawn with. The caller keeps the control: its
+//! members, the mouse capture, the dirty rectangles, the clip to the view (`GERectangle::And`, `ee_ge`) and the lasso's
+//! selection; the picker's frustum over the box is `pick.rs` and `ee_ge`'s `frustum_world_planes`.
 //!
 //! This is the user interface's, not the simulation's: the selection reaches the simulation only as the lasso's
 //! message.

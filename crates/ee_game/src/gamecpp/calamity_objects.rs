@@ -17,7 +17,7 @@
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::ids::{CalamityClassHandle, CastHandle};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, CastHandle};
 use ee_sim::tech::calamity_class::{
     self as cc, CalamityClassRecord, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData,
 };
@@ -139,9 +139,9 @@ fn calamity_set_sound(c: CastHandle, node: Option<Node>, secondary: bool, sim_wo
 
 use ee_sim::tech::calamity_record::CalamityClasses;
 
-/// `GetCalamityClass`: the class of the enum, NULL out of range.
-pub fn calamity_class_of(index: &CalamityClasses, class_enum: u32) -> Option<CalamityClassHandle> {
-    index.class(cc::ClassKey::Index(class_enum))?.handle
+/// The class of a calamity, none for a row without one.
+pub fn calamity_class_of(index: &CalamityClasses, calamity: CalamityId) -> Option<CalamityClassHandle> {
+    index.class(cc::ClassKey::Index(calamity.raw().into()))?.handle
 }
 
 /// Stop every active order before releasing the unit references and media.
@@ -341,7 +341,7 @@ fn pick_unit_at_mouse(
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 
-/// The tests have no C++ objects: a call is a bug of the test.
+/// The tests have no game objects: a call is a bug of the test.
 #[cfg(test)]
 fn pick_unit_at_mouse(
     _: &crate::sim_world::WorldCell,

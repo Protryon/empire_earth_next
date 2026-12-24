@@ -1,5 +1,4 @@
-//! `extern "C"` for the HUD classes' bodies (`hud_bodies.rs`, UI lane round 12): each C++ member's one forward. The
-//! objects cross as addresses (`EEUIFMainGame*`, `EEUIBUpgrade*`).
+//! The game's entry points to the HUD classes' bodies (`hud_bodies.rs`).
 #![allow(clippy::missing_safety_doc)]
 
 use crate::hud::hud_bodies as b;

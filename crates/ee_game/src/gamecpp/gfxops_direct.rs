@@ -33,7 +33,6 @@ mod stubs {
     }
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
     use ee_base::math::types::GeRectangle;

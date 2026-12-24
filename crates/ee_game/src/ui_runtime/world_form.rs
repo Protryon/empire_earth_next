@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ee_base::plat_ui::{
     layout::Layout,
@@ -53,7 +53,8 @@ struct View {
     shadow: bool,
 }
 
-pub(crate) type EditorCiv = Arc<Mutex<crate::civilization::EeGameCivFields>>;
+/// The civilization of the scenario editor. Nothing changes it once the editor is registered.
+pub(crate) type EditorCiv = Arc<crate::civilization::EeGameCivFields>;
 
 /// A form instance, distinct from the database ID shared by its replacements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -154,7 +155,7 @@ pub(crate) fn editor_civ(form: FormKey) -> Option<EditorCiv> {
 
 pub(crate) fn register_editor(editor: crate::civilization::EeGameCivFields) -> FormKey {
     // The editor and its civilization share a stable identity for the builder.
-    let owner = Arc::new(Mutex::new(editor));
+    let owner = Arc::new(editor);
     let key = FormKey::fresh();
     register_form(
         key,

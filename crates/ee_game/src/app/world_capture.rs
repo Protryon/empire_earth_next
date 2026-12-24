@@ -1,7 +1,6 @@
-//! TEST ONLY: the capture's mini map and cheat list records whose data the C++ hands over whole (were
-//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`,
-//! `EEAppCaptureMiniMapSnapshotImpl` and `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile). The game's
-//! units call these directly: they are no C++ unit, so the TEST ONLY code adds no edge to the C++ graph.
+//! TEST ONLY: the capture's mini map and cheat list records whose data the callers hand over whole (were
+//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`, `EEAppCaptureMiniMapSnapshotImpl` and
+//! `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile).
 //!
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.

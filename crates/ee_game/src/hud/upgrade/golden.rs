@@ -60,6 +60,8 @@ const EE_SCREENS_UP_FIELD_EDITOR: i64 = 1;
 const EE_SCREENS_UP_FIELD_LEVEL: i64 = 2;
 const EE_SCREENS_UP_FIELD_DISABLED: i64 = 3;
 const EE_SCREENS_UP_FIELD_LAST_MESSAGE: i64 = 4;
+/// The attribute of a control that only shows its help.
+const HELP_ONLY: i64 = 0x10;
 const BG_OPACITY: f32 = 0.15;
 const SOUND_PRESS: i64 = 1;
 const SOUND_REFUSAL: i64 = 2;
@@ -78,8 +80,8 @@ trait Trace {
 }
 
 impl<T: Trace> UpgradeHost for T {
-    fn attribute(&mut self) -> i32 {
-        self.field(EE_SCREENS_UP_FIELD_ATTRIBUTE) as i32
+    fn attribute(&mut self) -> Option<EEImprovementKind> {
+        EEImprovementKind::from_id(self.field(EE_SCREENS_UP_FIELD_ATTRIBUTE) as u32)
     }
     fn editor(&mut self) -> bool {
         self.field(EE_SCREENS_UP_FIELD_EDITOR) != 0
@@ -192,7 +194,7 @@ fn button_up<H: Trace>(h: &mut H) {
 
 fn mouse_move<H: Trace>(h: &mut H) -> i64 {
     if h.read(EE_SCREENS_UP_OP_GROUP_COUNT, 0) != 0 {
-        if h.field(EE_SCREENS_UP_FIELD_ATTRIBUTE) != HELP_ONLY as i64 {
+        if h.field(EE_SCREENS_UP_FIELD_ATTRIBUTE) != HELP_ONLY {
             let unit = h.read(EE_SCREENS_UP_OP_GROUP_UNIT, 0);
             let level = h.read(EE_SCREENS_UP_OP_LEVEL, unit);
             if level as i32 == h.field(EE_SCREENS_UP_FIELD_LEVEL) as i32 {

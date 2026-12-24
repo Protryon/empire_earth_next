@@ -1,11 +1,10 @@
 //! The projectiles' and missiles' impact tests (R5b.2, fifth round): `EEUCProjectile::CheckGroundImpact` and
-//! `CheckWaterImpact`, `EEUCMissile::CheckGroundImpact` and `CheckWaterImpact`, `EEUCTorpedo::CheckGroundImpact`.
-//! The C++ gathers the reads every test makes (the flight time, the position, the goal's kind) into a record and
-//! answers the lazy ones through a host table, in the original's order and only where it reads them (the ground
-//! height, the off-map tile's height, the attack target's footprint, the goal's location, the missile's target tiles
-//! and same-tile test, the terrain test); Rust writes each lazy answer into the record (with its flag, for the capture)
-//! and decides. The C++ applies the outcome: the attack-ground goal, the missile's placement on the ground and its
-//! tile, the shell hole.
+//! `CheckWaterImpact`, `EEUCMissile::CheckGroundImpact` and `CheckWaterImpact`, `EEUCTorpedo::CheckGroundImpact`. The
+//! caller gathers the reads every test makes (the flight time, the position, the goal's kind) into a record and answers
+//! the lazy ones through a host table, in the original's order and only where it reads them (the ground height, the
+//! off-map tile's height, the attack target's footprint, the goal's location, the missile's target tiles and same-tile
+//! test, the terrain test); each lazy answer goes into the record (with its flag, for the capture). The caller applies
+//! the outcome: the attack-ground goal, the missile's placement on the ground and its tile, the shell hole.
 
 use crate::unit_ids::EEUnitGoalKind;
 use ee_base::math::types::Ge3DPoint;
@@ -340,7 +339,7 @@ impl ImpactHost for RecordHost {
     }
 }
 
-/// A captured record's input as the C++ hands it, before the test's lazy reads.
+/// A captured record's input as the caller hands it over, before the test's lazy reads.
 pub fn eager_part(i: &EeCombatImpactIn) -> EeCombatImpactIn {
     EeCombatImpactIn {
         tile_height: 0.0,

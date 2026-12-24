@@ -1,18 +1,15 @@
-//! The 2D effects whole in Rust: `EEE2DRust` (`src/Empire Earth/Graphics Thread/EEE2DRust.cpp`), the twin of
-//! `EEE3DRust` over `EEEffect2D`, calls these by the record's kind; the C++ answers the world through
-//! `EeGfxEffect2DHost` and draws through the rasterizer table (`raster.rs`). Kinds: 0x41 the command confirmation
-//! (`effect_confirm.rs`), 0x12 the shockwave (`effect_shockwave.rs`), the sprites of `effect_sprite.rs` (6, 7, 8, 9, 0xa,
-//! 0xe, 0x22, 0x2f), of `effect_parts.rs` (3, 4, 5, 0xb, 0xc, 0x14), of `effect_trail.rs` (0x16, 0x30) and the vortex
-//! (0x31, `effect_vortex.rs`); since the twenty-first round the marching icons (0xf, 0x10, `effect_icons.rs`), the light
-//! glow (0xd, `effect_glow.rs`), the battlefield decal (0x32) and the pooled 2D particle (0x2e, `effect_decal.rs`).
-//! The ops are `EEE3DRust`'s (`EeGfxEffect3DOp`), the facts the same `EeGfxGraphicFacts`.
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it (the position, the radius) during
-//! the host calls, so no Rust reference to it lives across one.
+//! The 2D effects whole in Rust: called by the record's kind; `EeGfxEffect2DHost` answers for the world, and the draws
+//! go through the rasterizer table (`raster.rs`). Kinds: 0x41 the command confirmation (`effect_confirm.rs`), 0x12 the
+//! shockwave (`effect_shockwave.rs`), the sprites of `effect_sprite.rs` (6, 7, 8, 9, 0xa, 0xe, 0x22, 0x2f), of
+//! `effect_parts.rs` (3, 4, 5, 0xb, 0xc, 0x14), of `effect_trail.rs` (0x16, 0x30) and the vortex (0x31,
+//! `effect_vortex.rs`); since the twenty-first round the marching icons (0xf, 0x10, `effect_icons.rs`), the light glow
+//! (0xd, `effect_glow.rs`), the battlefield decal (0x32) and the pooled 2D particle (0x2e, `effect_decal.rs`). The ops
+//! are `EEE3DRust`'s (`EeGfxEffect3DOp`), the facts the same `EeGfxGraphicFacts`.
 
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::EeGfxParticleGround;
@@ -181,7 +178,7 @@ pub trait Effect2DHost {
         EeGfxIconUnit::default()
     }
     /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
-    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: u32) -> bool {
+    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: PlayerId) -> bool {
         false
     }
     #[cfg(not(test))]
@@ -349,14 +346,14 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit(self.world)
     }
-    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
         let Some(kind) = ee_sim::tech_consts::EEAreaEffectKind::from_id(area_type as u32) else { return false };
         self.unit.with_views(self.world, |views| {
             let exclude = views.source().and_then(|u| u.complex_unit_in(views.world)).map(|complex| complex.key());
             views
                 .world
                 .area_effects
-                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player.raw().into(), exclude)
                 .find_in(views.world, at)
                 .is_some()
         })

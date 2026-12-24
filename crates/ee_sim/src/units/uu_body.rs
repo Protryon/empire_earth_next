@@ -1898,7 +1898,7 @@ pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<Gr
     if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
         return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
     }
-    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.stats)).expect("live class upgrade").links.model
+    world.upgrade(unit.unit.stats).expect("live class upgrade").links.model
 }
 
 /// Model attachment and sound follow the complex link, but use the source

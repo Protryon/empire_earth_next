@@ -2,11 +2,10 @@
 //! `EESEEvents.cpp`'s event classes on a fake editor form (its trigger tab and five screens with probe vtables, the
 //! form's controls, the editor's selected units, the scenario manager), each case drawing the event, its control (id,
 //! check box, string list or combo box selection), the map flag's answer and the area's centre, and printing every
-//! call out of the unit and the state after; the driver relinked over the new unit (`EEScreenEvent`s over this module
-//! and `ee_screenscpp_se`) printed the same on seeds 1-4 (3,000 cases each). Its host log is
-//! `golden_scenario_editor.txt` (seed 1): per case `case N code id checked units manager-is-form map centre`, then
-//! the host calls `op a b answer`. The replay dispatches each case's code over a host that numbers the typed calls (`captured.rs`) and checks every one against
-//! the log and gives its answer.
+//! call out of the unit and the state after; the driver over the ported events printed the same on seeds 1-4 (3,000
+//! cases each). Its host log is `golden_scenario_editor.txt` (seed 1): per case `case N code id checked units
+//! manager-is-form map centre`, then the host calls `op a b answer`. The replay dispatches each case's code over a
+//! host that numbers the typed calls (`captured.rs`) and checks every one against the log and gives its answer.
 
 use super::captured::*;
 use super::*;

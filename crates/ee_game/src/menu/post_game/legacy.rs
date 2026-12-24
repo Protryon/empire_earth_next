@@ -1,5 +1,5 @@
-//! Original form events for the captured C++ host replay. The replay supplies every control and
-//! graph response. No toolkit object is allocated, and this module is absent in game builds.
+//! The original form's events, for the replay of its recording. The replay supplies every control and graph response.
+//! No toolkit object is allocated, and this module is absent in game builds.
 
 use super::*;
 use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL};

@@ -25,7 +25,7 @@ pub struct EeCombatLineIn {
     pub bare: i32,
 }
 
-/// The target's top, as the C++ reads it (`EeCombatLineHost::target_top`).
+/// The target's top, as the host reads it (`EeCombatLineHost::target_top`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTargetTop {
     /// the target is a complex unit (else nothing below is read)

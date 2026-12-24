@@ -1,6 +1,6 @@
-//! `EEComplexUnit`'s bodies over its C++ members (the units' lane, round 6; were EEComplexUnit.cpp): `Kill`,
-//! `Invalidate`, `StartProduction`, `SetBuilt`, `SetAnimation`, `PayInsurance`, `FindContacts`, `StartAction`. Every
-//! service call runs in the original order. Record reads and changes release the world before any callback.
+//! `EEComplexUnit`'s bodies over its members (the units' lane, round 6; were EEComplexUnit.cpp): `Kill`, `Invalidate`,
+//! `StartProduction`, `SetBuilt`, `SetAnimation`, `PayInsurance`, `FindContacts`, `StartAction`. Every service call
+//! runs in the original order. Record reads and changes release the world before any callback.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

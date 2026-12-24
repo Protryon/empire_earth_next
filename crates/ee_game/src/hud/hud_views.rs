@@ -1,10 +1,6 @@
-//! The HUD hosts' plain world reads answered from `ee_sim::world`'s views (the UI thread lane, round 1) instead of
-//! their C++ cases: the main panel group's (`EEUIFMGMainGroup.cpp`, `ee_screenscpp_main_group`), the icon bar's and
-//! the portrait's (`EEUICUnitIconBar.cpp`, `EEUICPortrait.cpp`: their `RustOp`s), the improvement button's
-//! (`EEUIBUpgrade.cpp`), the command buttons' (`EEUIFMGStatusButton.cpp`'s `EEStatusButtonOp`), the main game form's
-//! (`EEUIFMainGame.cpp`) and the status box's view of the selected unit (`EEUIFMGStatusBox.cpp`'s
-//! `EEStatusBoxView`). Each answer is its C++ case's statement over the views; an op that is not here goes on to the
-//! C++ host (`None`).
+//! What the HUD reads of the world, over `ee_sim::world`'s views: the main panel group's reads, the icon bar's and the
+//! portrait's, the improvement button's, the command buttons', the main game form's and the status box's view of the
+//! selected unit.
 //!
 //! Units come as handles (`EEUnit*` or `EEComplexUnit*`: the same address, the views' unit handle). The C++ ran on a
 //! NULL pointer where a view finds none; the views answer 0 there.
@@ -16,7 +12,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::resource::Resource;
-use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{GroupId, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -163,8 +160,8 @@ pub(crate) fn cursor_selection<'t>(
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
-pub(crate) fn local_player_id(world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |player| player.id() as i32)
+pub(crate) fn local_player_id(world: &ee_sim::World) -> Option<PlayerId> {
+    current(world)?.player_id()
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
@@ -177,13 +174,13 @@ pub(crate) fn computer_player(player: PlayerId, sim_world: &ee_sim::World) -> Op
 }
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
-pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (Option<u32>, f32) {
+pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (Option<EEImprovementKind>, f32) {
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
             let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as u32);
             let (timer, items) = owner.player().fields.queued.map.get(&key)?;
-            Some((items.first().copied(), *timer))
+            Some((items.first().and_then(|&improvement| EEImprovementKind::from_id(improvement)), *timer))
         },
         sim_world,
     )
@@ -321,8 +318,9 @@ impl PanelUnit {
         self.complex_view(world).map_or(0, |unit| unit.build_queue_len() as u32)
     }
 
-    pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> i32 {
-        self.complex_view(world).and_then(|unit| unit.build_queue_technology(index)).unwrap_or(0) as i32
+    pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> Option<TechnologyId> {
+        let technology = self.complex_view(world)?.build_queue_technology(index)?;
+        TechnologyId::from_record(technology as i32)
     }
 }
 
@@ -383,9 +381,8 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
 }
 
 /// The technology the unit researches.
-pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<i32> {
-    let technology = UnitView::from_world_handle(world, handle)?.current_research() as i32;
-    (technology != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(technology)
+pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<TechnologyId> {
+    TechnologyId::from_record(UnitView::from_world_handle(world, handle)?.current_research() as i32)
 }
 
 /// The selected group's size; `None` without a group.
@@ -496,7 +493,7 @@ pub(crate) fn game_result(world: &ee_sim::World) -> i32 {
     current(world).map_or(0, |p| p.player().saved.game_result as i32)
 }
 
-/// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `first_unit` list) as the hot keys see
+/// The current player's units (its `first_unit` list) as the hot keys see
 /// them, the aircraft's (`aircraft`) with the squared distances from `target` (the map point under the view's
 /// centre, z 0); `complexes` retains matching arena IDs, including empty slots, for centring.
 pub(crate) fn hot_key_units(
@@ -539,11 +536,8 @@ pub(crate) fn hot_key_units(
                             r.category = class.fields.category;
                         }
                         r.command = c.command_type();
-                        r.max_velocity = u
-                            .unit
-                            .stats
-                            .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0.0, |s| s.fields.max_velocity);
+                        r.max_velocity =
+                            u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0.0, |s| s.fields.max_velocity);
                     }
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
@@ -563,7 +557,7 @@ pub(crate) fn hot_key_units(
                     r.c_max_hit_points = c
                         .unit_fields()
                         .stats
-                        .and_then(|id| world.upgrade(id.raw() as u64))
+                        .and_then(|id| world.upgrade(id))
                         .map_or(0, |s| s.fields.max_hit_points as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
@@ -579,8 +573,8 @@ pub(crate) fn hot_key_units(
     }
 }
 
-/// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
-/// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
+/// The player `player` of the world as the diplomacy form reads it (`human`:
+/// `IsHuman()`); None for an empty entry.
 pub(crate) fn diplomacy_player(
     player: PlayerId,
     human: impl FnOnce() -> bool,
@@ -597,8 +591,7 @@ pub(crate) fn diplomacy_player(
         let human = human();
         // port: a computer's AI, as the lobby's engine choice (an AI the manifest does not list: the classic's), and
         // its difficulty (its own, else the game's)
-        let game_difficulty =
-            || u8::try_from(crate::gamecpp::records::lobby_options(&sim_world.shared).difficulty).unwrap_or(0);
+        let game_difficulty = || u8::try_from(sim_world.lobby_options.fields.difficulty).unwrap_or(0);
         let computer = (!human && p.player().computer.is_some()).then(|| {
             let ai = ee_sim::ai::next_game::engine_ai_of(p.player());
             let engine = crate::cp_engine::choice_of(&ai).and_then(|c| u8::try_from(c).ok());
@@ -717,7 +710,7 @@ pub(crate) fn status_box_view(
             UnitKey::of(unit),
             |world, u| {
                 let class = world.class(u.unit.unit_class?)?;
-                let stats = world.upgrade(u.unit.stats?.raw() as u64)?;
+                let stats = world.upgrade(u.unit.stats?)?;
                 let sc = stats.class_id().and_then(|id| world.class(id));
                 let c = &class.fields;
                 let s = &stats.fields;

@@ -1,8 +1,8 @@
 //! The continent manager's last loops over its objects, line by line, with the objects behind a host the C++
 //! implements: `GetTilesNextTo` (0x422f5f, with `EEGetSquareRingTiles` 0x6492c2's ring order), `PruneChokePoints`
-//! (0x424cc0: a choke point touching the map edge whose areas all touch it too goes), and `CreateScenarioAreas`'
-//! choice of the scenario areas and their tile rectangles (0x4214bf). The geometry the prune asks (the areas'
-//! closest points, on `U2DSparseArray`/`U2DPolygon<long>`) and the objects it deletes stay C++.
+//! (0x424cc0: a choke point touching the map edge whose areas all touch it too goes), and `CreateScenarioAreas`' choice
+//! of the scenario areas and their tile rectangles (0x4214bf). The geometry the prune asks (the areas' closest points,
+//! on `U2DSparseArray`/`U2DPolygon<long>`) and the objects it deletes are the host's.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): the C++'s loop orders (from the last index down), its
 //! questions in its order (the host may answer from the live objects), `long` as `i32`, the float rectangle's

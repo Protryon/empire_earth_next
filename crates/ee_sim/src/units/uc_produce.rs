@@ -1,8 +1,8 @@
-//! `EEUnitClass::ProduceUnit` over its C++ statements (the units' lane, round 6; was EEUnitClass.cpp): the
-//! population check, an aircraft or projectile loaded into its producer (or the air traffic's cargo), any other
-//! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
-//! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
-//! ground, a citizen's attack turned into gathering), the creation sound and effect.
+//! `EEUnitClass::ProduceUnit` over its host (the units' lane, round 6; was EEUnitClass.cpp): the population check, an
+//! aircraft or projectile loaded into its producer (or the air traffic's cargo), any other unit placed by the producer
+//! (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and the producer's queued goals handed
+//! on (clones, build targets, garrisons, a location moved onto standable ground, a citizen's attack turned into
+//! gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};

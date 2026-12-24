@@ -384,9 +384,9 @@ mod tests {
             player.saved.enemies[4] = u32::from(slot.index() == 7);
             world.set_player(slot, player);
         }
-        let holder = world.player_handle(slots[1]);
+        let holder = world.player_key(slots[1]).unwrap();
         for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
-            Power { kind: 4, set: 0, add }.apply_in(&mut world, PlayerHandle::from_u64(holder).unwrap());
+            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
             assert_eq!(slots.map(|id| world.player(id).unwrap().fields.share_bonus), expected);
         }
         world.clear();
@@ -406,7 +406,7 @@ mod tests {
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
             assert!(p.fields.heals_units);
-            assert_eq!(p.objects.healed_unit_set, crate::ids::UnitSetHandle::from_raw(2));
+            assert_eq!(p.objects.healed_unit_set, Some(crate::ids::UnitSetHandle::fixture(2)));
             assert_eq!(p.saved.heal_timer, EE_UNITS_PLAYER_HEAL_INTERVAL);
             assert_eq!(p.fields.wonder_state.powers, [6]);
             p.saved.heal_timer = 3.0;
@@ -433,14 +433,9 @@ mod tests {
             seat.lists = None;
             world.set_player(id, seat);
         }
-        let player = world.player_handle(owner);
+        let player = world.player_key(owner).unwrap();
         world.player_mut(owner).unwrap().saved.enemies.fill(1);
-        let walk = |add| Pending {
-            player: PlayerHandle::from_u64(player).unwrap(),
-            add,
-            walk: Walk::Sight(Enemies::default()),
-            cleanup: None,
-        };
+        let walk = |add| Pending { player: player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
         assert!(walk(true).advance(&mut world).is_none());
         world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);
@@ -448,10 +443,7 @@ mod tests {
         let next = (&store as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
-            assert_eq!(
-                w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers,
-                [PlayerHandle::from_u64(player).unwrap()]
-            );
+            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers, [player]);
             w.player_mut(owner).unwrap().saved.enemies[last.index()] = 0;
             assert!(next.advance(w).is_none());
             assert!(w.player(last).unwrap().lists.is_none());

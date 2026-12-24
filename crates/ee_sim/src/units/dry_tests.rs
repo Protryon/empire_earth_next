@@ -131,7 +131,7 @@ fn groups_get_tags_and_their_calls_log_them() {
             1,
             SET_ACTION,
             1,
-            3,
+            EEUnitActionID::kActionIdle as u32,
             PLAN,
             1,
             PENDING,

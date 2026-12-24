@@ -1,6 +1,6 @@
-//! Replays the original checksum sets' trace (`tests/error/es_checksum_golden.cpp`, format in its header) on the Rust
-//! sets: every call is made again and every result line must be the golden's. `golden_checksum.txt` holds the first
-//! 60 sequences; `EE_CHECKSUM_GOLDEN=<file>` replays a longer run.
+//! Replays the original checksum sets' trace (`tests/error/es_checksum_golden.cpp`, deleted; format in its header) on
+//! the Rust sets: every call is made again and every result line must be the golden's. `golden_checksum.txt` holds the
+//! first 60 sequences; `EE_CHECKSUM_GOLDEN=<file>` replays a longer run.
 
 use super::checksum::ErrorChecksum;
 

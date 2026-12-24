@@ -1,7 +1,7 @@
-//! The golden replay of `FSBasicFile`/`FSFileSpec` (LLE lane round 5): `tests/fs/fs_spec_golden.cpp` ran random
-//! sequences on four specs through the unmodified classes (`tests/fs/fs_spec_orig.h`) in a real directory, emptied
-//! before each sequence, and printed every call with its result and the specs' states. This replay makes the same
-//! calls on Rust records in a directory of its own (its path the same length, so the paths near `PLAT_MAX_PATH`
+//! The golden replay of `FSBasicFile`/`FSFileSpec` (LLE lane round 5): `tests/fs/fs_spec_golden.cpp` (deleted) ran
+//! random sequences on four specs through the unmodified classes (`tests/fs/fs_spec_orig.h`) in a real directory,
+//! emptied before each sequence, and printed every call with its result and the specs' states. This replay makes the
+//! same calls on Rust records in a directory of its own (its path the same length, so the paths near `PLAT_MAX_PATH`
 //! fail alike) and regenerates every line. `golden_spec.txt` holds the first 60 sequences; a whole file is replayed
 //! with `EE_FS_SPEC_GOLDEN=<file> cargo test -p ee_fs golden_spec_replays_long_run`.
 //!

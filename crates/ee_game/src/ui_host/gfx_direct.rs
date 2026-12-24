@@ -1,6 +1,5 @@
-//! The screens' graphics thread calls answered in Rust (LLE/UI round 8; were `ee_screenscpp_*` shims of
-//! EEUserInterface.cpp on `gGraphics` and the render objects): the render objects' list, the UI's render object, the
-//! posts (fade in, screenshot, pause, resume).
+//! The screens' calls to the graphics thread: the render objects' list, the UI's render object, the posts (fade in,
+//! screenshot, pause, resume).
 
 use crate::rts::render_objects as ro;
 

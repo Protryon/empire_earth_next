@@ -242,10 +242,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
                 Some(key) => mods.string_id(&String::from_utf8_lossy(key)),
                 None => g.string_id.map(|id| i64::from(id as u32)),
             };
-            let display = id.and_then(|id| {
-                let w = super::wstr::WStr::new();
-                super::wstr::resource(w.0, id).then(|| super::wstr::bytes(w.0))
-            });
+            let display = id.and_then(super::wstr::resource_text);
             list.push(Generator::new(&g.name, display.as_deref().unwrap_or(&g.name), module));
         }
     }

@@ -1,7 +1,7 @@
-//! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
-//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
-//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
-//! the other player actions exposed by [`PlayerBodyHost`].
+//! `EEPlayer`'s bodies over its members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
+//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`, `UnselectAllUnits`,
+//! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
+//! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -2223,7 +2223,7 @@ mod selection_transaction_tests {
         let clear = InstallPlayer { slot: Some(slot), handle: None, binding: TreeBinding::Keep };
         let (removed, _) = clear.install(&mut world);
         assert_eq!(removed.unwrap().handle(), handle);
-        assert_eq!(world.player_handle(slot), 0);
+        assert_eq!(world.player_key(slot), None);
     }
 
     #[test]
@@ -2612,21 +2612,18 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     owner.lists.as_mut().unwrap().towns.push(Some(town));
     world.set_player(pid, owner);
-    let player = world.player_handle(pid);
+    let player = world.player_key(pid).unwrap();
     world.units_mut().get_mut(id).unwrap().rts.player = Some(pid);
     assert_eq!(nearest_patrol(&world, member_key), Some((route, Some(point))));
-    assert_eq!(
-        repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0),
-        Some(PatrolTarget { unit: member_key, point, patrol: point_route })
-    );
+    assert_eq!(repatrol_target(&world, player, 0), Some(PatrolTarget { unit: member_key, point, patrol: point_route }));
     world.units_mut().get_mut(id).unwrap().complex.is_disabled = true;
-    assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
+    assert_eq!(repatrol_target(&world, player, 0), None);
     world.units_mut().get_mut(id).unwrap().complex.is_disabled = false;
     world.patrol_groups_mut().remove(route).unwrap();
     let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     assert_ne!(route, replacement);
     assert_eq!(nearest_patrol(&world, member_key), None);
-    assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
+    assert_eq!(repatrol_target(&world, player, 0), None);
 }
 
 #[test]

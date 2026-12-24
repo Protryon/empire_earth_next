@@ -296,10 +296,10 @@ impl<R: Record> StartHost for R {
     fn prepare_map_save(&mut self, _: &mut World) {
         self.ask(Op::PrepareSave, &[]);
     }
-    fn save_default_scenario(&mut self, _: &mut World) -> bool {
-        self.ask(Op::SaveScenario, &[]) == 0
+    fn save_default_scenario(&mut self, _: &mut World) -> Result<(), Vec<u8>> {
+        (self.ask(Op::SaveScenario, &[]) == 0).then_some(()).ok_or_else(Vec::new)
     }
-    fn show_save_error(&mut self) {
+    fn show_save_error(&mut self, _: &[u8]) {
         self.ask(Op::SaveError, &[]);
     }
     fn select_default_scenario(&mut self, _: &mut World) {

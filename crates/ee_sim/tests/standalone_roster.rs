@@ -66,7 +66,7 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
     restored.skip_handles(9);
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
     assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
-    assert_ne!(live.player_handle(id(2)), restored.player_handle(id(2)));
+    assert_ne!(live.player_key(id(2)), restored.player_key(id(2)));
     for world in [&live, &restored] {
         assert_eq!(teams_ffi::players_in(world, 0), [2]);
         assert_eq!(teams_ffi::players_in(world, 1), [1]);

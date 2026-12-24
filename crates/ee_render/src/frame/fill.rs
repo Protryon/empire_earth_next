@@ -1,8 +1,8 @@
 //! The render fill over the world's views (`EERenderObject.cpp`'s `FillObjectFields` and `FillUnitFields`, the object
 //! plan's Lane R): every read and field write of a filled entry, in the C++'s order, through `ee_sim::world`'s views;
 //! what is not a view (the terrain mesh, the graphic objects, the physical model, virtual class members, the render
-//! lists' vectors and names) through [`FillHost`]. The C++ keeps the calls into other objects (the media, the ambient
-//! counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
+//! lists' vectors and names) through [`FillHost`]. The caller makes the calls into other objects (the media, the
+//! ambient counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -61,7 +61,7 @@ pub struct EeGfxFillUnitResult {
     pub circle: bool,
 }
 
-/// What the fill asks of the C++ that is not a view.
+/// What the fill asks of the game that is not a view.
 pub trait FillHost {
     /// `theMap->mTerrainMesh.GetMeshZ(x, y)`
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
@@ -201,7 +201,7 @@ fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: Playe
     let cargo = complex.cargo_len();
     let stats = unit.stats().expect("a unit's stats");
     out.health_bars = vec![ratio(unit.hit_points() as i32, max_hit_points(stats))];
-    if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
+    if cargo > 0 && (owner.key() == current.key() || owner.enemy(current.id() as usize) == 0) {
         out.health_bars.extend((0..cargo).map(|j| {
             let c = complex.cargo_in(world, j).expect("a cargo unit");
             ratio(c.hit_points() as i32, max_hit_points(c.stats().expect("a cargo unit's stats")))
@@ -442,7 +442,7 @@ pub fn unit_drawn_facts(
         unit_count,
         object_count,
         tile_size: tile_size(class),
-        mine: owner.handle() == current.handle(),
+        mine: owner.key() == current.key(),
         // EEUnit::Fn27C0B4: the original's ICF-folded `return false`
         marker_shown: false,
         path_marker: class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT,

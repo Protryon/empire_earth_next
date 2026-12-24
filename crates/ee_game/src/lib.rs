@@ -1,6 +1,5 @@
 #![recursion_limit = "256"]
-//! The game's Rust static library. `include/rust/ee_rust.h` is generated from the `extern "C"` items here
-//! (`cargo run -p xtask -- cbindgen`).
+//! The game: it joins the other crates into the programs `ee-aoc` and `ee-sim`.
 
 // `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
@@ -11,95 +10,12 @@
 // keeps both lints.
 #![cfg_attr(test, allow(unused_variables, dead_code))]
 
-// the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 mod graphics_owner;
-/// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
+/// The records that several modules share.
 pub mod records;
 pub mod rts;
-// the Low-Level Engine's bodies over one-statement C++ shims (LLE round 8)
+// the Low-Level Engine's network messages
 pub mod lle;
-
-use ee_base as _;
-use ee_base as _;
-// the Input System's devices (ee_input/src/ffi.rs), called by ISKeyboard and ISMouse and the start-up; its entry
-// points import the window layer's PlatMouseSetRelative (absent from a test binary)
-#[cfg(not(test))]
-use ee_base as _;
-// the Error System (ee_error): Filter.txt, ESVerify, the native error, the checksum sets
-use ee_base as _;
-// the Time Manager (ee_time): TMPoll, the clocks
-use ee_base as _;
-// the Thread System (ee_ts): the locks, the events, the threads and their registry
-use ee_base as _;
-// the Utilities (ee_util): UGraph, U2DFractal, the shutdown list
-use ee_base as _;
-// the string classes' searches and tokenizers (ee_ustring)
-use ee_base as _;
-// the Graphics Engine's math and the table trigonometry (ee_ge/src/ffi.rs), called by the C++ GE classes and UMath.cpp
-use ee_render as _;
-// the Graphics Thread's and the camera's math (ee_gfx/src/ffi.rs), called by EECameraControl.cpp
-#[cfg(not(test))] // its FFI imports the C++ shim
-use ee_audio as _;
-#[cfg(not(test))] // its FFI imports the platform layer, absent from a test binary
-use ee_net_tcp as _;
-use ee_render as _;
-#[cfg(not(test))]
-use ee_render as _;
-#[cfg(not(test))] // its FFI imports the platform layer's window functions (absent from a test binary)
-use ee_render as _;
-// the Network Engine's whole classes (ee_net/src/ffi.rs), called by NESynchronousServer.cpp
-#[cfg(not(test))]
-// the sound manager behind SESoundManager.cpp: its FFI imports the C++ trampolines (ee_soundcpp_*)
-use ee_audio as _;
-use ee_base as _;
-#[cfg(not(test))] // its protocol imports the TCP plug-in's C ABI (ee_net_tcp, absent from a test binary)
-use ee_net as _;
-// the random map generator's `extern "C"` API (ee_rmap/src/ffi.rs) reaches the staticlib through this dependency
-use ee_sim as _;
-// formations (ee_formations/src/ffi.rs): the geometry the formation classes call
-use ee_sim as _;
-// the tile A* searches' storage and machine (ee_astar/src/ffi.rs), called by the C++ EEAIAStar* classes
-use ee_sim as _;
-// the combat and unit formulas (ee_combat/src/ffi.rs) the C++ unit methods call (ee/EECombatFormulas.h)
-use ee_sim as _;
-// the tech tree's research and prerequisites, the event effects' arithmetic, the calamities' timing (ee_tech/src/ffi.rs),
-// called by the C++ tech tree, EEEvent.cpp and the calamity classes
-use ee_sim as _;
-// the scenario manager's conditions, player choices and triggers (ee_scenario/src/ffi.rs), called by the C++
-// EESMCondition, EESMTrigger and EEScenarioManager over their host (Scenario Manager/EEScenarioHost.cpp)
-use ee_sim as _;
-// the app and world lane's classes (ee_app): the game options, settings, camera and ambient sounds behind their C++ classes
-// the data layer's `extern "C"` API (ee_data/src/ffi.rs) reaches the staticlib through this dependency
-use ee_data as _;
-
-// glTF -> .cem and PNG -> .sst (ee_openformats/src/ffi.rs): the open-format readers GEOpenFormatsFile.cpp calls
-use ee_render as _;
-
-// The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on winit, PlatFont).
-use ee_base as _;
-
-// the unit registry behind EEUnitHandle<T> and the unit store (ee_units/src/ffi.rs), called by RTSUnit.cpp and
-// EEComplexUnit.cpp (EEUnitStoreMoved); its host imports the C++ world calls (EEUnitHost.cpp), absent from a test binary
-#[cfg(not(test))]
-use ee_sim as _;
-
-// the game messages' wire codec (ee_netmsg/src/ffi.rs), called by EEMessage.cpp's ExportMessage/ImportMessage
-use ee_sim as _;
-// the game screens' decisions (ee_screens: the settings form's presets and value tables) behind the C++ event classes
-// (the menus' FFI imports the C++ host's calls, absent from a test binary)
-// the computer player's leaves (ee_ai/src/ffi.rs): the next engine's save blocks, the AI manifest and the seat choice,
-// the name tables, called by EECPNextLua.cpp, EECPNextUnits.cpp, EECPEngine.cpp and EECPNext.cpp (the Lua runtime
-// imports the vendored Lua the C++ build compiles, absent from a test binary)
-#[cfg(not(test))]
-use ee_sim as _;
-
-/// Version of the Rust library's C interface; bumped when a seam changes incompatibly.
-pub const EE_RUST_ABI_VERSION: u32 = 1;
-
-/// Returns `EE_RUST_ABI_VERSION`.
-pub fn rust_abi_version() -> u32 {
-    EE_RUST_ABI_VERSION
-}
 
 /// Initialize a session and return the world that owns its game callbacks. Call once: it installs the panic hook too
 /// (a Rust panic gives `log` one line, then the process aborts).
@@ -146,16 +62,6 @@ fn init_game(
     (owner, session)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn abi_version_is_exported_unchanged() {
-        assert_eq!(rust_abi_version(), EE_RUST_ABI_VERSION);
-    }
-}
-
 /// The crate ee_app before the restructure.
 pub mod app;
 pub mod commands;
@@ -179,10 +85,9 @@ pub mod restart;
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
 pub mod computer_menu;
-// the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
+// startup, saves, sessions and the adapters to the simulation (was the game's own C++ files)...
 pub mod gamecpp;
-// the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:
-// rust/game/tech_tree.h; were gamecpp tech.rs and tech_load.rs)
+// the tech tree classes' bodies (EETechTree, EETechTreeEpoch and EETechTreeNode)
 pub mod tech_tree;
 
 // a player's civilization (EECivilization's bodies) and the wonder victory's countdown (game core round 10, lane D;
