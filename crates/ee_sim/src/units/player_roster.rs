@@ -911,6 +911,26 @@ mod tests {
     }
 
     #[test]
+    fn a_loaded_unit_that_is_nowhere_does_not_fit() {
+        let fit = |axis: usize, value: f32| {
+            let mut w = World::new();
+            let mut pl = Box::new(crate::world::Player::new());
+            pl.lists = Some(Box::default());
+            let player = w.register_unplaced_player(pl);
+            let mut record = Box::new(crate::world::unit::Unit::new(false));
+            record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+            record.physical_model.location.m[axis][3] = value;
+            let unit = w.units_mut().insert(record, false).1;
+            RosterWalk::single(player, Register { unit, keep_id: false }).advance(&mut w);
+            crate::units::player_units::loaded_places_fit(&w, &[player])
+        };
+        for axis in 0..3 {
+            assert!([0., 200., -40.5].iter().all(|&value| fit(axis, value)), "{axis}");
+            assert!([f32::NAN, f32::INFINITY, 1e30, -1e6].iter().all(|&value| !fit(axis, value)), "{axis}");
+        }
+    }
+
+    #[test]
     fn ids_buckets_and_the_owner_list() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());

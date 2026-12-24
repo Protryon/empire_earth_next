@@ -285,6 +285,22 @@ pub(crate) fn next_unit_in(
     units.key_of(next?)
 }
 
+fn units_of<'a>(world: &'a crate::World, players: &'a [PlayerHandle]) -> impl Iterator<Item = UnitHandle> + 'a {
+    players.iter().flat_map(move |&player| {
+        std::iter::successors(next_unit_in(world, player, None), move |&unit| next_unit_in(world, player, Some(unit)))
+    })
+}
+
+/// Whether each unit of the loaded `players` is somewhere: on the map or beside it, not farther than any map is wide. A
+/// walk along the tiles between two units then ends.
+pub fn loaded_places_fit(world: &crate::World, players: &[PlayerHandle]) -> bool {
+    const FAR: f32 = 32768.;
+    units_of(world, players).filter_map(|unit| world.units().get_by_handle(unit)).all(|unit| {
+        let at = &unit.physical_model.location;
+        [at.x(), at.y(), at.z()].iter().all(|v| v.abs() <= FAR)
+    })
+}
+
 /// Whether each unit of the loaded `players` (in the order of their numbers) has a number of its own, and none that its
 /// player's counter has yet to give. No game gives half of the numbers there are, and the rest must last to its end.
 pub fn loaded_numbers_fit(world: &crate::World, players: &[PlayerHandle]) -> bool {
@@ -293,9 +309,7 @@ pub fn loaded_numbers_fit(world: &crate::World, players: &[PlayerHandle]) -> boo
         .iter()
         .map(|&player| world.player_by_handle(player).map_or(0, |player| player.rts.next_unique_id))
         .collect();
-    let mut units = players.iter().flat_map(|&player| {
-        std::iter::successors(next_unit_in(world, player, None), move |&unit| next_unit_in(world, player, Some(unit)))
-    });
+    let mut units = units_of(world, players);
     let mut taken = std::collections::BTreeSet::new();
     counters.iter().all(|&counter| counter < COUNTER_END)
         && units.all(|unit| {

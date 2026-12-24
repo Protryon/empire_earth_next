@@ -17,6 +17,7 @@ use ee_sim::app::options::GameOptions;
 use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
+use ee_sim::units::player_units;
 use ee_sim::wide_text::WideText;
 
 use crate::physics;
@@ -110,7 +111,8 @@ pub(super) fn load_players(
         let loaded = load_player(destination, index, file, major, minor, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
-    let fit = ee_sim::units::player_units::loaded_numbers_fit(sim_world, &chunk.players);
+    let fit = player_units::loaded_numbers_fit(sim_world, &chunk.players)
+        && player_units::loaded_places_fit(sim_world, &chunk.players);
     fit.then_some(()).ok_or(Error::Failed)
 }
 
