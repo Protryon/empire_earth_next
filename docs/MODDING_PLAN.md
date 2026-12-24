@@ -1,28 +1,26 @@
 # Empire Earth: AoC data-driven content and modding plan
 
-Status (2026-11-05): phases 1 and 2 are built (clean text tables, the game reads them); gate G1 (the content dump)
-exists; the keys of 3.2 exist in the text: every db row has an `id` and every cross-table reference is an id, resolved
-by one Content (DATA_FORMATS.md 8.6). Phase 4: unit classes, events/effects and epochs (epochs.yaml) are sized from
-the data; the mod layer (phase 3) and the other caps are open. Phase 5 (rules as data): the dbworld constants are
-read by id, and combat, game options, the civilization builder's attribute map, the civ powers and the epoch media are
-rules documents (DATA_FORMATS.md 8.8); civilization builder categories and levels and the game option lists are
-uncapped. See the "Progress" section at the end. Repository: `C:\Users\max\Desktop\empire_earth_next` (clang/C++17 port, fork of the
-`empire_earth` reconstruction, based on `fixes-all`). Paths below are relative to it.
-`src/EE` stands for `src/Empire Earth`. Identifiers and comments are provisional: they come from reverse engineering.
+**Where this stands (2026-12-24).** The tables and rules are text (`data/db`, [DATA_FORMATS.md](DATA_FORMATS.md) section 8)
+and mods load ([MODS.md](MODS.md)). By phase:
 
-Update 2026-11-04: phases 1 and 2 are built in clean form (docs/DATA_FORMATS.md section 8; owner decision: retail
-data and multiplayer compatibility are no longer kept). `tools/eedata` converts the 37 tables the game reads to text
-that carries only the fields the game reads, every field named from its readers; the "byte-exact" gates below became
-"every game-read value equals retail" plus a text -> db -> text round trip.
+| Phase (section 4) | State |
+|---|---|
+| 0: gates | Done otherwise than planned: `eedata.py check` and `cppgate`, seeded games (docs/DEVELOPING.md) |
+| 1, 2: text tables, the game reads them | Done; the original's `.dat` files are no longer read at all |
+| 3: the mod layer | Done, in OpenEE64's format instead of the `mod.yaml` of 3.1 and 3.2 |
+| 4: the caps | Lifted: unit classes, events, effects, epochs, families, civilization builder categories and levels, map sizes, speeds, difficulties. Left: terrain types (17), attack kinds (68), weapon and armour kinds (6), resources (7), scenario variables (10 a player, 3 a unit), players (16 and nature) |
+| 5: rules as data | Done: B (dbworld by name), C (combat), D (civ powers), E (civ builder), K (game options), N (epoch media), the computer players' personalities. F (roles of unit types) has begun: `ee_data::unit_roles`, which a mod may set. The computer players (G) are Lua scripts in `data/ai`. Open: H (scenario triggers), I (victory conditions), L (calamity kinds), M (resources) |
+| 6: scripting | Done by the mods' Lua: events, commands, screens |
 
-Companion document: the field-level inventory of the binary `db\*.dat` formats is being written separately to
-docs/DATA_FORMATS.md. It did not exist yet when this plan was written. This plan refers to the tables by
-name and covers the logic side, the load flow, the caps and the architecture.
+**The rest of this file is the plan of November 2026 and its progress notes**, kept for its survey of the hard-coded
+rules. It was written on the C++: its files (`src/EE`, short for `src/Empire Earth`, `include/ee`, line numbers) went with
+the C++ and are in the git history before 2026-12-07. The Rust code of the same name is found by the function's or the
+type's name (docs/idiomatic.md, "Crate map"). `tools/content` and the `content/` folder were never made: the tools are
+`tools/eedata`, the folder is `data/db`. The inspection scripts are `tools/datafmt/mp_dbobj.py` and `mp_events.py`.
 
-Data inspected: the extracted `data.ssa` contents in `(an extracted data.ssa)\` (db, unit ai scripts, civilizations) and
-the loose `Random Map Scripts\*.rmv` of the install. The install's `Data\db` and `Data\Unit AI Scripts` folders are
-empty: every table ships inside `data.ssa`. The inspection scripts are `tools/datafmt/mp_dbobj.py` and
-`mp_events.py`.
+Two decisions of the owner (2026-11-04) changed the plan: retail data, retail multiplayer and old saves need not stay
+compatible, and the text carries only the fields the game reads. The "byte-exact" gates below became "every value the game
+reads equals retail".
 
 ---
 
@@ -181,7 +179,7 @@ table plus call-site edits, H = new mechanism, save/network format changes or ma
 - **Size of the constant pool**: ~1,230 float literals, 276 ms literals and 206 `GetRandom(a,b)` ranges. An
   estimated 300-500 of them are real tuning.
 
-**H. Scenario triggers** (the `EE_SCENARIO_SM_*` constants, `rust/crates/ee_sim/src/scenario/ids.rs`).
+**H. Scenario triggers** (the `EE_SCENARIO_SM_*` constants, `crates/ee_sim/src/scenario/ids.rs`).
 - **Vocabulary**:
   - 8 condition types (`_CONDITION_`); 7 effect types (`_EFFECT_`), with 13 object actions (`_OBJECT_ACTION_`), 12
     player actions (`_PLAYER_ACTION_`), media (`_MEDIA_ACTION_`), game (`_GAME_ACTION_`) and AI (`_AI_ACTION_`) actions.

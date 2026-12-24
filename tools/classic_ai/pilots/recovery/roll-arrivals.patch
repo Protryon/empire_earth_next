@@ -1,0 +1,56 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -472,4 +472,47 @@
+ end
+
++-- Passive test overlay. Inspect only our own soldiers after this step's orders.
++local function watch_retreats(view, memory)
++    if view.era < ERA.copper or not memory.army then return end
++    local now = view.time
++    local state = memory.observed_retreats or {open = {}}
++    memory.observed_retreats = state
++    local g = require("lib.groups").role(memory.army, "raid")
++    if g and g.same_land and g.task == "retreat" and g.raid_sent ~= state.latest then
++        state.latest = g.raid_sent
++        local ids = {}
++        for k, id in ipairs(g.units) do ids[k] = id end
++        state.open[#state.open + 1] = {group = g.id, sent = g.raid_sent, start = now, ids = ids,
++            x = g.x, y = g.y, radius = view.claim_range, due = now}
++    end
++    for k = #state.open, 1, -1 do
++        local r = state.open[k]
++        if now >= r.due then
++            local keep = {}
++            for _, id in ipairs(r.ids) do
++                -- The engine forwards old IDs through upgrades for ten minutes.
++                local u = ai.unit(id)
++                local result
++                if now - r.start > 300000 then
++                    result = "outside"
++                elseif not u or u.player ~= memory.me or u.hp <= 0 then
++                    result = "missing"
++                elseif u.inside == nil and (u.x - r.x)^2 + (u.y - r.y)^2 <= r.radius^2 then
++                    result = now == r.start and "already" or "entered"
++                else
++                    if now == r.start then result = "start" end
++                    keep[#keep + 1] = id
++                end
++                if result then
++                    print(string.format("classic_lua retreat.observe group=%d sent=%d start=%d home=%d,%d radius=%d unit=%d result=%s",
++                        r.group, r.sent, r.start, r.x, r.y, r.radius, id, result))
++                end
++            end
++            r.ids, r.due = keep, now + 5000
++            if #keep == 0 then table.remove(state.open, k) end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     R.bind_classes(memory)
+@@ -577,4 +620,5 @@
+     end
+     if view.time % 30000 < 1000 then R.supply(view, memory) end
++    watch_retreats(view, memory)
+     return {}
+ end
