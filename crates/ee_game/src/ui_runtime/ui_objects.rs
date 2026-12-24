@@ -4,6 +4,8 @@
 use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
+use crate::commands::queue::Actions;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_base::ts::Event;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
@@ -60,6 +62,8 @@ pub struct EeScreensUserInterfaceFields {
     is_updating: bool,
     pub(crate) is_quitting: AtomicBool,
     pub(crate) posts: Arc<UiPosts>,
+    /// The game actions that wait for the thread. Any thread posts them.
+    pub(crate) actions: Actions<GameAction>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
     pub(crate) generators: ee_sim::rmap::object::GeneratorCatalog,
@@ -338,6 +342,7 @@ pub(crate) fn construct(
         owner,
         thread: std::thread::current().id(),
         posts: Default::default(),
+        actions: Default::default(),
         is_updating: true,
         random_seed: time.into(),
         message_queue_done: Event::new(true),
