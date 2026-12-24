@@ -1,8 +1,8 @@
 //! TEST ONLY: the scripted scenario editor's steps (EE-SIM.exe --editor-script; was EESimEditor.cpp's
-//! `EESimEditorStep`): one script line's command built and run as a step on the UI thread (the host's
-//! `ee_simcpp_sed_run`: an action of its own in the UI thread's action queue, so under the
-//! world's write lock, as every editor action runs, then a marker; the clock pinned by step). The language is
-//! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
+//! `EESimEditorStep`): one script line's command built and run as a step on the UI thread
+//! (sed_run.rs: an action of its own in the UI thread's action queue, so under the world's write lock, as every
+//! editor action runs, then a marker; the clock pinned by step). The language is [`super::editor`]'s; the objects are
+//! reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 #[cfg(not(test))]

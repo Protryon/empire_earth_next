@@ -1,9 +1,8 @@
 //! The game pointer's arithmetic (`src/RTS Engine/Graphics/RTSMouse.cpp`): `ClampPosition` (the position kept inside
 //! the bounds, the right and bottom edges excluded) and `Update`'s move (the raw mouse axes scaled by the bounds over
-//! the desktop, the sensitivity and the smallest raw move seen so far). The C++ class keeps its members, locks,
-//! surfaces and the input entities; it hands these functions plain values. The smallest moves are the unit's two
-//! file statics (`sMinXValue`/`sMinYValue`): a [`SmallestMove`] passed in and returned updated; the C++ prints the "MinXValue now" debug lines when
-//! the result says a minimum changed.
+//! the desktop, the sensitivity and the smallest raw move seen so far). The caller hands these functions plain values.
+//! The smallest moves (`sMinXValue`/`sMinYValue`) are a [`SmallestMove`] passed in and returned updated; the caller
+//! prints the "MinXValue now" debug lines when the result says a minimum changed.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 

@@ -1,7 +1,7 @@
-//! effect_obj.rs' tests: effects as Rust objects over a fake world (every C++ call logged, in order): their
-//! references and lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a
-//! repair, a save and load round trip of a kind with no state of its own (the explosion's 2D parts), the render
-//! queues. The log is one per test binary, so the tests share it behind a lock.
+//! effect_obj.rs' tests: effects as Rust objects over a fake world (every call logged, in order): their references and
+//! lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a repair, a save and
+//! load round trip of a kind with no state of its own (the explosion's 2D parts), the render queues. The log is one per
+//! test binary, so the tests share it behind a lock.
 
 use crate::gfx::effect_state::Stop;
 use ee_base::fs::MemoryBuffer;
@@ -551,7 +551,8 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let graphics = &stage();
     graphics.media().camera.edit_viewport(|viewport| *viewport = view_of_the_edge(5.0));
     let sim_world = &mut world_with_a_map();
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    // the World's own session, whose clock names its current player (0) as the viewer
+    let session = sim_world.shared.clone();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
         graphics,

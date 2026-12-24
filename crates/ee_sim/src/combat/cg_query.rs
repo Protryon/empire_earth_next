@@ -479,7 +479,6 @@ impl Facing for Aim {
 }
 
 // Rust entry points of other modules called by their C names (their modules are private).
-/// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod rust_calls {}
 
@@ -496,7 +495,6 @@ impl Aim {
     }
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod game {
     use super::*;

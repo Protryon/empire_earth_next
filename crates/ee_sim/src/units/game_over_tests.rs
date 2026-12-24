@@ -1,5 +1,4 @@
 use super::*;
-use crate::ids::PlayerHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
@@ -339,8 +338,8 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
     assert_eq!(seat(&mut world, 1).saved.game_result, 0);
     assert!(Migration { seat: id(2), slot: 7 }.begin(&mut world).is_none());
     let loss = Migration { seat: id(2), slot: u8::MAX }.begin(&mut world).unwrap();
-    let handle = seat(&mut world, 2).as_handle();
-    assert!(input().departure(id(2), LOST).record(&mut world, PlayerHandle::from_u64(handle).unwrap(), id(2)));
+    let handle = seat(&mut world, 2).handle();
+    assert!(input().departure(id(2), LOST).record(&mut world, handle, id(2)));
     let posted = loss.advance(&mut world).unwrap();
     let p = seat(&mut world, 2);
     assert_eq!((p.rts.slot, p.saved.game_result), (7, 0));

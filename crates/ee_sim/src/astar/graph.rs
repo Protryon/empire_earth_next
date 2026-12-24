@@ -6,9 +6,8 @@
 //! nearest-node removals).
 //!
 //! The goal stays the caller's: every question the C++ machine asked its goal `G` and its objects `M` is a
-//! [`GraphHost`] call in the same order and number. The machine's own members (`tile`, `mRevs`, `mNumRuns`,
-//! `mSteps`, `mSector`, `mFound`) stay the C++ machine's, read and written through the host every time and never
-//! cached across a call into the goal.
+//! [`GraphHost`] call in the same order and number. The machine's own members (`tile`, `mRevs`, `mNumRuns`, `mSteps`,
+//! `mSector`, `mFound`) are read and written through the host every time and never cached across a call into the goal.
 //!
 //! Nodes live in an arena and link by index (`NIL` for the C++ NULL); the free list is per storage (the C++'s was one
 //! static list shared by every storage: which free node a search reuses is not observable, since `NewNode` clears
@@ -389,8 +388,7 @@ impl GraphStorage {
         }
     }
 
-    /// 0x16514 `Init`: the storage for a graph of `count` nodes (the three steps the C++ class calls in turn, its
-    /// `PrepareArrays` being a virtual slot).
+    /// 0x16514 `Init`: the storage for a graph of `count` nodes (the original's three steps in turn).
     pub fn init(&mut self, count: i32) -> bool {
         self.init_begin(count);
         self.prepare_arrays(count);

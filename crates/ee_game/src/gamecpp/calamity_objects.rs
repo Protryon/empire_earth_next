@@ -341,7 +341,7 @@ fn pick_unit_at_mouse(
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 
-/// The tests have no C++ objects: a call is a bug of the test.
+/// The tests have no game objects: a call is a bug of the test.
 #[cfg(test)]
 fn pick_unit_at_mouse(
     _: &crate::sim_world::WorldCell,

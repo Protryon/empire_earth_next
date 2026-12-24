@@ -343,7 +343,7 @@ pub(crate) fn error_message() -> P {
     *LOAD_SAVE_ERROR_MSG.get_or_init(crate::gamecpp::str_new)
 }
 
-/// The tests have no C++ objects: a call is a bug of the test.
+/// The tests have no game objects: a call is a bug of the test.
 #[cfg(test)]
 pub(crate) fn error_message() -> P {
     unreachable!("gLoadSaveErrorMessage in a test")

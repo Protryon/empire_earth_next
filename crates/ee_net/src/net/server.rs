@@ -8,12 +8,10 @@
 //! the game started.) The message manager (`msgmgr`) and the tuning (`tune`) are this object's own; their calls out that
 //! reach the server are its methods.
 //!
-//! The original's critical sections are re-entrant locks held where it held them (the tick across its whole send;
-//! the send-to-all-and-wait queue across the tick and the main thread's answer; the incoming inputs); the queues are
+//! The original's critical sections are re-entrant locks held where it held them (the tick across its whole send; the
+//! send-to-all-and-wait queue across the tick and the main thread's answer; the incoming inputs); the queues are
 //! reached only under them and never across a call out. What several threads share is an atomic; what only one thread
-//! uses is its own. The C++ class keeps the type callers hold, its virtual
-//! members (the game's `EEServer` overrides them), the base class's fields and the published name, all reached
-//! through the host.
+//! uses is its own. The game's `EEServer`, the base class's fields and the published name are reached through the host.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
@@ -59,7 +57,7 @@ const FIRST_CHECKSUM: u32 = 40;
 /// The send interval of a server that sends no ticks
 const NO_TICKS: u32 = u32::MAX;
 
-// message types (rust/net/msgid.h)
+// message types (msgid.rs)
 pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
 pub const MSG_CLIENT_CONNECTION_REQUEST: u8 = 0x22;
 pub const MSG_CLIENT_DISCONNECTION_NOTIFICATION: u8 = 0x24;
@@ -96,7 +94,7 @@ pub(super) const PACKET_SIZE: usize = 0x200;
 const TICK_PACKET: u32 = 0x240;
 
 /// The server's calls out besides the queues' (`QHost`): the engine, the protocol and its server, the messages, the
-/// message manager's calls that reach the C++ and the C++ class's virtual members.
+/// message manager's calls that reach the game, and the game's `EEServer`.
 pub trait ServerHost: QHost + Send + Sync + 'static {
     /// `TSEvent::WaitAny`
     fn wait_any(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny;
@@ -153,7 +151,7 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     /// Optional cleanup hook after broadcasting an exported message (used by golden replay tests).
     fn bytes_free(&self) {}
 
-    // the C++ class's virtual members (the game's EEServer)
+    // the game's `EEServer`
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
     fn server_slot28(&self) -> bool;
     fn is_migrating(&self) -> bool;

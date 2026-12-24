@@ -1,10 +1,6 @@
-//! The HUD hosts' plain world reads answered from `ee_sim::world`'s views (the UI thread lane, round 1) instead of
-//! their C++ cases: the main panel group's (`EEUIFMGMainGroup.cpp`, `ee_screenscpp_main_group`), the icon bar's and
-//! the portrait's (`EEUICUnitIconBar.cpp`, `EEUICPortrait.cpp`: their `RustOp`s), the improvement button's
-//! (`EEUIBUpgrade.cpp`), the command buttons' (`EEUIFMGStatusButton.cpp`'s `EEStatusButtonOp`), the main game form's
-//! (`EEUIFMainGame.cpp`) and the status box's view of the selected unit (`EEUIFMGStatusBox.cpp`'s
-//! `EEStatusBoxView`). Each answer is its C++ case's statement over the views; an op that is not here goes on to the
-//! C++ host (`None`).
+//! What the HUD reads of the world, over `ee_sim::world`'s views: the main panel group's reads, the icon bar's and the
+//! portrait's, the improvement button's, the command buttons', the main game form's and the status box's view of the
+//! selected unit.
 //!
 //! Units come as handles (`EEUnit*` or `EEComplexUnit*`: the same address, the views' unit handle). The C++ ran on a
 //! NULL pointer where a view finds none; the views answer 0 there.
@@ -497,7 +493,7 @@ pub(crate) fn game_result(world: &ee_sim::World) -> i32 {
     current(world).map_or(0, |p| p.player().saved.game_result as i32)
 }
 
-/// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `first_unit` list) as the hot keys see
+/// The current player's units (its `first_unit` list) as the hot keys see
 /// them, the aircraft's (`aircraft`) with the squared distances from `target` (the map point under the view's
 /// centre, z 0); `complexes` retains matching arena IDs, including empty slots, for centring.
 pub(crate) fn hot_key_units(
@@ -540,11 +536,8 @@ pub(crate) fn hot_key_units(
                             r.category = class.fields.category;
                         }
                         r.command = c.command_type();
-                        r.max_velocity = u
-                            .unit
-                            .stats
-                            .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0.0, |s| s.fields.max_velocity);
+                        r.max_velocity =
+                            u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0.0, |s| s.fields.max_velocity);
                     }
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
@@ -564,7 +557,7 @@ pub(crate) fn hot_key_units(
                     r.c_max_hit_points = c
                         .unit_fields()
                         .stats
-                        .and_then(|id| world.upgrade(id.raw() as u64))
+                        .and_then(|id| world.upgrade(id))
                         .map_or(0, |s| s.fields.max_hit_points as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
@@ -580,8 +573,8 @@ pub(crate) fn hot_key_units(
     }
 }
 
-/// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
-/// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
+/// The player `player` of the world as the diplomacy form reads it (`human`:
+/// `IsHuman()`); None for an empty entry.
 pub(crate) fn diplomacy_player(
     player: PlayerId,
     human: impl FnOnce() -> bool,
@@ -718,7 +711,7 @@ pub(crate) fn status_box_view(
             UnitKey::of(unit),
             |world, u| {
                 let class = world.class(u.unit.unit_class?)?;
-                let stats = world.upgrade(u.unit.stats?.raw() as u64)?;
+                let stats = world.upgrade(u.unit.stats?)?;
                 let sc = stats.class_id().and_then(|id| world.class(id));
                 let c = &class.fields;
                 let s = &stats.fields;

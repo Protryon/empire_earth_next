@@ -67,7 +67,7 @@ The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the c
 The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). `combat/` followed. The form is the same for the rest of `ee_sim`:
 
 - `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
-- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
+- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle` or an `Option<UnitHandle>`.
 - `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
 - To read a link from one unit to another, use `LinkedUnit` (`units/cu_records.rs`): `LinkedUnit::Container.get(world, unit)` answers `Option<UnitHandle>`. `Query` answers numbers and has no links any more.
 - An active group is `Option<GroupId>`, not the number of its handle.
@@ -75,35 +75,20 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
 - Tests take a handle from `units_mut().insert(..)`, or an unissued one from `UnitHandle::fixture(n)`.
 
-To delete at the end:
-
-| What | Where | Goes when |
-| --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (147 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
-
-The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
-
 ## Areas, towns and herds
 
 An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector, path area, forest, hill, choke point, rectangle), a computer player's herd or a town. They live in three tables and have three handles in `ids.rs`: `AreaHandle`, `HerdHandle` and `TownHandle`. The path search uses them throughout:
 
 - `AreaRef` is the enum of the three. It is for the places that take any of them: the map's list of areas by serial number, and the functions over the record they share (`contains_in`, `area_bytes`, `AreaSample::at`). A list that holds only pathing areas is a `Vec<Option<AreaHandle>>`. Its entry 0 is always `None`, and a freed id leaves a `None` behind.
 - The neighbour lists of continents, sectors and sub sectors also hold `Option<AreaHandle>`. A damaged save can file a neighbour that does not exist, and the bytes written back must be the same.
-- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle, an `Option` of it, or still a `u64`. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s, `AreaRef`, or still a `u64`. A `u64` is looked up in the towns, then the pathing areas, then the herds, as before.
+- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle or an `Option` of it. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s or `AreaRef`.
 - An `AreaRef` can be stale like any handle. Its kind says where to look, not that the object is there: `area_ref_in` answers that.
-
-To delete at the end:
-
-| What | Where | Goes when |
-| --- | --- | --- |
-| `impl HandleKey<_> for u64` | `ids.rs` | this count is 0 (125 now): `git grep -hP '\b(\w+_)?(area\|town\|herd\|forest\|continent\|sector\|sub)s?\d?: *&?(mut )?(\[\|Vec<\|Option<\|&\[)*(u64\|usize)\b' -- crates/ee_sim/src/{units,cp,scenario}` |
-| `impl AreaKey for u64` | `astar/objects.rs` | the same |
 
 ## Players, slice by slice
 
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
-- Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
+- Typed getters stand beside the integer ones until the last integer caller is gone: `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
 - `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. `ee_sim` compiled without the integer forms (lane `rust-keys1`), so only the game crate's last callers still need them; they go with those callers. Do not pass an integer in new code.
 - `rec::player_key_in` answers the owner of a unit. The form that answered an integer is gone.
 - A unit's graphic has a handle of its own, `GraphicObjectHandle`. `swap_graphic` took it as a `UnitHandle`.
@@ -152,7 +137,7 @@ The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `Un
 | Saves, messages, Lua | 0 | |
 | Tests: a plain number or a constant | 1,151 | `UnitHandle::fixture(n)`; in `ee_sim/src` only, `fixture` is private to its tests |
 | Tests: six helpers that return a `u64` (`unit` in `group_obj_tests.rs`, `add` in three `cls_*` files, `training_session`, `carrier_world`, `land_transport`, `soldier`) | 195 | Change what the helper returns |
-| Tests: `from_u64(x.as_handle())` | 64 | `x.key()` |
+| Tests: `from_u64(x.as_handle())` | 64 | `x.key()`. `Unit::as_handle` is deleted |
 | Tests, mocks and replays: the rest | 374 | With the file, when somebody is in it |
 
 The tests that used the four forms are done, 51 files of `ee_sim`. Next come the plain numbers, then the helpers. Rules for such a script:
@@ -166,19 +151,14 @@ The tests that used the four forms are done, 51 files of `ee_sim`. Next come the
 
 #### By script: slices C, D and E
 
-`tools/port/unit_numbers` holds the scripts and their tables of edits by hand. Only tests change, no behaviour.
+Three slices took the plain numbers for units out of `ee_sim`'s tests. A script made them and the compiler pointed at the
+places. Only tests changed, no behaviour.
 
-| Slice | What | State | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
-| --- | --- | --- | --- | --- | --- |
-| C | A plain number becomes `fixture(n)` | Done | 7 | 79 | 1,556, 508 |
-| D | The helpers return a handle | Tried on the names from before `ee_sim`'s rename | 40 | 4 | 508, 384 |
-| E | `from_u64(x.as_handle())` becomes `x.key()` | Tried, as D | 0 | 10 | 384, 361 |
-
-One slice is one commit:
-
-1. `python3 -I tools/port/unit_numbers/unit_numbers_codemod.py WORKTREE D --rounds 10`. It ends with `DONE`, or lists the places it has no rule for in `build/numbers-left.txt`. It rewrites files between compiles, so leave the worktree alone meanwhile.
-2. `python3 -I tools/port/unit_numbers/hunk_check.py WORKTREE HEAD`, before the commit: read each hunk with other numbers.
-3. Clippy on the workspace and `ee_sim`'s whole tests. After E, delete `tools/port/unit_numbers`.
+| Slice | What | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
+| --- | --- | --- | --- | --- |
+| C | A plain number becomes `fixture(n)` | 7 | 79 | 1,556, 508 |
+| D | The helpers return a handle | 40 | 4 | 508, 384 |
+| E | `from_u64(x.as_handle())` becomes `x.key()` | 0 | 10 | 384, 361 |
 
 `uu_body_tests.rs` and `cls_condition_tests.rs` keep their constants as numbers, because their recorders use them so.
 
@@ -340,7 +320,7 @@ In `world/`:
 
 - A tile's units are `Vec<UnitHandle>`. A list with a 0 in it can no longer be made. Tests that put one there use a handle no unit has.
 - A tile has a `TileHandle`, and an upgrade's `register_upgrade` returns its `StatsHandle`.
-- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle, an `Option` of it, or the integer of a caller not yet converted.
+- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle or an `Option` of it.
 - An effect's units (`EffectPlace`) are `Option<UnitHandle>`. A `GroupView` holds a `GroupId`.
 - Left as they are: `handle_map.rs`, the table under all of these, which is keyed by the number; the handles of graphics, sounds and storms, which are not simulation records; `UnitRef` and `UnitKey`, which only `units/` uses. `Keyed`, the store of the calamity helpers and the environment managers, still gives out plain numbers.
 
@@ -752,7 +732,8 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that are left: `PlayerKey` for `u64` and `usize`, `AreaKey` for `u64`, and `Unit::as_handle`. In the tests, the plain numbers and the helpers that return one (above).
+- The integer forms that are left: `PlayerKey` for `u64` and `usize`, and with them `World::player_handle`, `PlayerView::handle` and `WorldView::player_handle`. Only `ee_game`'s HUD, commands and session files still use them. `UnitView::handle` gives a `u64` too.
+- In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.

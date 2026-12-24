@@ -118,7 +118,7 @@ impl Rect {
     }
 }
 
-/// The bar's state (the C++ class's members past `UIControl`, but the bitmaps).
+/// The bar's state, without the bitmaps.
 #[derive(Debug, Default)]
 pub struct IconBar {
     /// One button per icon (the units' or the cargo's).

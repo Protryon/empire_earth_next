@@ -2,7 +2,7 @@
 //! (which preset the detail controls match, what a preset sets), the video tab's controls from the settings
 //! (`ShowGraphics`), and the port's combo boxes, whose lines are values (`PortSelect`, `PortRead`).
 //!
-//! The form itself (its events, state and calls, in the original's order) is [`settings_form`](crate::settings_form),
+//! The form itself (its events, state and calls, in the original's order) is [`settings_form`](super::settings_form),
 //! which reads the check boxes and radio buttons into [`EeScreensGraphics`] and makes the calls these plans name.
 
 use crate::menu::settings_ids::SettingsId as Id;
@@ -341,8 +341,8 @@ pub fn texture_resolution_of_line(line: u32) -> Option<i32> {
     }
 }
 
-/// `ApplySettings`' values from the form's controls (the rasterizer, the port's combo boxes and the volumes the
-/// engine holds stay the C++'s).
+/// `ApplySettings`' values from the form's controls (the rasterizer, the port's combo boxes and the volumes the engine
+/// holds are not among them).
 pub fn apply(c: &EeScreensApplyControls, io: &mut EeScreensApplied) {
     io.show_blood = c.show_blood;
     io.trilinear = c.trilinear;

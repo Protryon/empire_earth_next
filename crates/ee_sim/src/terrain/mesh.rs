@@ -83,8 +83,8 @@ impl GeTerrainView<'_> {
     }
 }
 
-/// `ComputeVertexNormal` before its quantization: the point's normal from its neighbours' heights (a missing
-/// neighbour uses the point's own height). The C++ stores `GetQuantizedVersion()` of it.
+/// `ComputeVertexNormal` before its quantization: the point's normal from its neighbours' heights (a missing neighbour
+/// uses the point's own height). The mesh stores `GetQuantizedVersion()` of it.
 pub fn vertex_normal(point_rows: &[GeTmRow<GeTmPoint>], x: u32, y: u32) -> GeVector {
     let point_row_count = point_rows.len() as u32;
     let this_row = &point_rows[y as usize];

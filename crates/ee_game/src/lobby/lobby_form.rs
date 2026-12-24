@@ -127,7 +127,7 @@ mod recorded_calls {
 #[cfg(test)]
 pub use recorded_calls::*;
 
-/// Texts (ee_screenscpp_text / _put_text).
+/// The recorded texts' numbers.
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' map_type; put: the lobby's
 #[cfg(test)]

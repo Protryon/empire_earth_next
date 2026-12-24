@@ -381,14 +381,6 @@ impl Unit {
         }
     }
 
-    /// The handle [`Units::insert`] gave the unit, for callers that do not take a [`UnitId`] yet. A unit outside the
-    /// arena has none.
-    #[inline]
-    pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.key.is_some(), "a unit has no handle before it is inserted");
-        UnitHandle::opt_u64(self.key)
-    }
-
     /// Whether this allocation was constructed as an `EEComplexUnit`.
     #[inline]
     pub fn is_complex_alloc(&self) -> bool {
@@ -660,14 +652,6 @@ impl ContactLocPool {
             self.current = Some(chunk_idx);
             self.chunk_mut(chunk_idx).free(elem_idx, loc);
         }
-    }
-}
-
-impl UnitEntry {
-    /// Returns the `u64` handle of this entry's unit.
-    #[inline]
-    pub fn handle(&self) -> u64 {
-        self.unit.as_handle()
     }
 }
 

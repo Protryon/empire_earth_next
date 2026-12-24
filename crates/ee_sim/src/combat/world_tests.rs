@@ -486,8 +486,8 @@ fn the_short_limit_is_doubled() {
 
 // ---- Attacked
 
-const PLAYER: Option<PlayerHandle> = PlayerHandle::from_raw(0x1);
-const ENEMY: Option<PlayerHandle> = PlayerHandle::from_raw(0x2);
+const PLAYER: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x1));
+const ENEMY: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x2));
 // ---- FireShot
 
 const DROP: Option<UnitHandle> = Some(UnitHandle::fixture(0x500));

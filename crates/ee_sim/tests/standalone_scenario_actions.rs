@@ -46,7 +46,7 @@ impl Session {
 
     fn install_tree(&self, slot: PlayerId) -> TechNodeId {
         self.owner.update(|world| {
-            let handle = world.player_handle(slot);
+            let handle = world.player_key(slot);
             let tree = world.tech_mut().new_tree();
             world.player_mut(slot).unwrap().objects.technologies = Some(tree);
             let tech = world.tech_mut();
@@ -65,7 +65,7 @@ impl Session {
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
             let fields = tech.tree_fields_mut(tree);
-            fields.player = ee_sim::ids::PlayerHandle::from_raw(handle as usize);
+            fields.player = handle;
             fields.player_index = i32::from(slot.raw());
             fields.epochs_before_wonders = 3;
             node

@@ -1,6 +1,6 @@
 //! A team's players in a saved game (`EETeam::Load` and `Save`; was EETeam.cpp, the game's leaves round 2): the count,
-//! then each player's id, through the saved game's primitives (cp file.rs's [`SaveFile`] over
-//! `EESaveFilePrimitive`). The victory condition's own load stays the C++ object's (a virtual call, ee/EETeam.h).
+//! then each player's id, through the saved game's primitives (cp file.rs's [`SaveFile`] over `EESaveFilePrimitive`).
+//! The victory condition loads itself.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 

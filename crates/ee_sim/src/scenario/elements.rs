@@ -1,8 +1,5 @@
 //! The scenario elements as Rust records (scenario/RTS round 4; were the C++ classes of ee/EESMCondition.h and its
-//! siblings): each record its numbers record first (so every cast of an element's address to its `*Fields` record
-//! stays valid), then its strings (C++ `UWideString` handles over Rust-owned records: xtask split.rs `CPP_VALUES`)
-//! and its id or tile lists (Rust-owned arrays). Rust makes and frees them ([`new`], [`free`]); the C++ reads the
-//! members in place through `rust/sim/records.h`.
+//! siblings): each record its numbers record first, then its strings and its id or tile lists.
 
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId};
 use crate::scenario::area_fields::{EeScenarioAreaFields, EeScenarioAreaPoint};
@@ -335,8 +332,7 @@ impl Default for EESMDialogMessage {
     }
 }
 
-/// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
-/// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
+/// The manager's dialog messages (the original's `std::vector<EESMDialogMessage>`), by value.
 #[derive(Debug)]
 pub struct EeScenarioMessages {
     pub items: Vec<EESMDialogMessage>,

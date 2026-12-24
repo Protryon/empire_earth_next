@@ -1756,7 +1756,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LAG_STATUS => {
             b.h.world_command(WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 }, sim_world)
         }
-        // the bodies the C++ keeps
+        // the bodies that need the game's host
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased, sim_world),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested, sim_world),
         t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen, sim_world),
@@ -3087,7 +3087,7 @@ mod tests {
         let id = 0x0100_0007u32;
         let slot = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(slot, Box::new(Player::new()));
-        let buyer = world.player_handle(slot);
+        let buyer = world.player_key(slot);
         let class_id = crate::ids::ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.unit_type = 55;
@@ -3106,7 +3106,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.num_players = 3;
         header.rts.players[1] = Some(source);
-        header.rts.players[2] = crate::ids::PlayerHandle::from_u64(buyer);
+        header.rts.players[2] = buyer;
         header.fields.current_player = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
@@ -3117,10 +3117,7 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(
-            input.resolve(&world),
-            Some(Improvement { buyer: PlayerHandle::from_u64(buyer), ty: 55, kind: 4, local: true })
-        );
+        assert_eq!(input.resolve(&world), Some(Improvement { buyer: buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }
@@ -3354,10 +3351,9 @@ mod tests {
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second, third].map(|unit| unit).to_vec(),
-                ..Default::default()
-            });
+            let group = world
+                .groups_mut()
+                .alloc(crate::world::Group { units: [first, second, third].to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3400,9 +3396,8 @@ mod tests {
             first.unit.unit_class = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world
-                .groups_mut()
-                .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
+            let group =
+                world.groups_mut().alloc(crate::world::Group { units: [first, second].to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3685,9 +3680,8 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world
-            .groups_mut()
-            .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
+        let id =
+            world.groups_mut().alloc(crate::world::Group { units: [first, second].to_vec(), ..Default::default() });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, Some(id));
         assert!(world.units().get(a).unwrap().complex.is_locked);
         assert!(world.units().get(b).unwrap().complex.is_locked);

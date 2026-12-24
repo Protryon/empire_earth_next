@@ -424,7 +424,7 @@ pub(crate) fn march_file<H: Effect3DHost, F: FileIo>(
     }
 }
 
-/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept by the C++ until
+/// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until
 /// `RepairPointers`).
 fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
     r.own.time = f.read_f32()?;

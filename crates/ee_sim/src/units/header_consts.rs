@@ -294,10 +294,10 @@ mod tests {
         let cliff = "crate::game_ids::EETerrainType::kTerrainCliff as i32";
         assert!(rust_value(&defs, "kTerrainCliff", cliff).is_some());
         assert_eq!(rust_value(&defs, "kTerrainSpace", cliff), None);
-        let action = "crate::unit_ids::EEUnitActionID::kActionIdle";
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as i64";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
-        let action = "crate::unit_ids::EEUnitActionID::kActionIdle";
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as u32";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
         let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";

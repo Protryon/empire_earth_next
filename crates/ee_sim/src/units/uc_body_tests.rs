@@ -528,7 +528,7 @@ fn an_animal_fires_on_its_attack_frames() {
     assert_eq!(
         h.ticks,
         [
-            TickCall::Effects(UnitClassHandle::from_raw(100), Some(UnitHandle::fixture(1))),
+            TickCall::Effects(Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1))),
             TickCall::CombatTimers(Some(UnitHandle::fixture(1)))
         ],
         "off-map animal skips physics"

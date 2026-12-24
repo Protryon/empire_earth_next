@@ -1,8 +1,6 @@
 //! Direct Rust host implementations for the in-process UI fixture and EE-SIM drivers (TEST ONLY).
 //!
-//! Answers operations that read Rust-owned records or call Rust FFI directly, reducing the C++ host
-//! switches in `src/Empire Earth/Empire Earth/EETestFixture.cpp` to only the minimal C++ glue that
-//! still touches C++-only objects or layouts.
+//! Answers operations that read Rust-owned records or call Rust FFI directly.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_sim::unit_ids::EEUnitActionID;
@@ -15,7 +13,6 @@ use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
 /// `kModifierShift` (lle_enums.h).
 const K_MODIFIER_SHIFT: i64 = 1;
 
-/// cbindgen:ignore
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
@@ -86,8 +83,8 @@ pub fn right_click(
     Some(order.expect("a right click gives an order to units"))
 }
 
-/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
-/// `EEFixtureHost`. Returns `None` for operations still handled by C++.
+/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s `EEFixtureHost`.
+/// Returns `None` for operations answered elsewhere.
 pub fn fixture_direct(
     owner: &crate::sim_world::WorldCell,
     c: &mut EeFixtureCall,
@@ -125,7 +122,10 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
+            i64::from(
+                gc::map::Sight::capture(gc::map::local(sim_world), sim_world)
+                    .seen(ee_sim::ids::TileHandle::from_u64(c.h), sim_world),
+            )
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -207,7 +207,8 @@ pub fn fixture_direct(
             let world: &ee_sim::World = sim_world;
             PlayerHandle::from_u64(c.h)
                 .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
-                .map_or(0, |record| record.as_handle() as i64)
+                .and_then(|record| record.key())
+                .map_or(0, |unit| unit.raw() as i64)
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,
@@ -319,12 +320,11 @@ pub fn fixture_direct(
 
 pub(super) fn ally(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: usize,
-    other: usize,
+    player: PlayerHandle,
+    other: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(other) = PlayerHandle::from_raw(other) else { return };
-    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, Some(player)) else { return };
     let has_map = sim_world.rts_record.map.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,
@@ -348,7 +348,7 @@ pub(super) fn class_step(
     }
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
+/// Runs one of the scripted editor's calls ([`EeSimDriverSed`]); `None` for one that is not here.
 pub fn sed_direct(
     owner: &'static crate::sim_world::WorldCell,
     op: EeSimDriverSed,
@@ -409,7 +409,7 @@ pub fn sed_direct(
     Some(r)
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
+/// Runs one of the scripted editor's calls that take a text; `None` for one that is not here.
 pub fn sed_direct_text(
     op: EeSimDriverSed,
     p: usize,

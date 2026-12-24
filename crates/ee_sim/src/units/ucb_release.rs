@@ -1,8 +1,8 @@
-//! The buildings' unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClassBuildings.cpp):
-//! `BuildingSelectUnitToRelease`, `NavalBuildingSelectUnitToRelease`, `ReleaseUnit` (an air base's, dock's or
-//! carrier's exiting unit placed, given its goals and sent off), `BuildingUnitCreated`, `UpdateArmed`,
-//! `PriestVirtualB8` (the temple's tick), `BuildingCreateUnit`/`BuildingCreateUnitAt`, the mining and space
-//! buildings' creations, `BuildingGetSurroundingTiles`, `EEGetWallPiecePart`. Building-specific operations act on typed snapshots. Queue
+//! The buildings' unit bodies over their host (the units' lane, round 7; were EEUnitClassBuildings.cpp):
+//! `BuildingSelectUnitToRelease`, `NavalBuildingSelectUnitToRelease`, `ReleaseUnit` (an air base's, dock's or carrier's
+//! exiting unit placed, given its goals and sent off), `BuildingUnitCreated`, `UpdateArmed`, `PriestVirtualB8` (the
+//! temple's tick), `BuildingCreateUnit`/`BuildingCreateUnitAt`, the mining and space buildings' creations,
+//! `BuildingGetSurroundingTiles`, `EEGetWallPiecePart`. Building-specific operations act on typed snapshots. Queue
 //! entries are read again after callbacks, which can change the queues.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there

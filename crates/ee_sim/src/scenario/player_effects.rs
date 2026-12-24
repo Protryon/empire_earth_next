@@ -97,7 +97,7 @@ fn finish_player(
 
 fn is_current(view: WorldView<'_>, player: i32) -> bool {
     // The old comparison is by identity, including when both slots are empty.
-    view.player_handle(player as u32 as usize) == view.current_player_handle()
+    view.player_key(player as u32 as usize) == view.current_player_key()
 }
 
 /// Rotate the original light vectors in order, retaining the game's

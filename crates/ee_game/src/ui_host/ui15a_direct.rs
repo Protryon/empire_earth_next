@@ -34,7 +34,6 @@ use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 
-/// cbindgen:ignore
 mod sys {
 
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
@@ -201,7 +200,7 @@ pub(crate) fn new_client(owner: &'static crate::sim_world::WorldCell) {
     crate::gamecpp::entry_new_client(owner);
 }
 
-/// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
+/// `EEPreviewWall` (EEGraphics.cpp): the wall or gate the player is about to build, shown along `tiles`.
 pub(crate) fn preview_wall_rust(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
@@ -629,7 +628,7 @@ fn read_stats<R>(
     read: impl FnOnce(&ee_sim::world::unit_class_upgrade::UnitClassUpgrade) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?.raw() as u64).map(read), sim_world)
+    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?).map(read), sim_world)
 }
 
 pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
