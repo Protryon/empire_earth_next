@@ -5,6 +5,7 @@ use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
@@ -85,14 +86,14 @@ fn set_tile_position(
     }
 }
 
-fn placement_action(category: EEUnitCategory, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
+fn placement_action(category: EEUnitCategory, flight_time: i64, home_base: impl FnOnce() -> bool) -> EEUnitActionID {
     // Airplanes and planet spaceships with fuel or a base circle instead of idling.
     if matches!(category, EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
         && (flight_time != 0 || home_base())
     {
-        1008
+        EEUnitActionID::kActionCircle
     } else {
-        5000
+        EEUnitActionID::kActionIdle
     }
 }
 
@@ -445,7 +446,7 @@ enum PlacementAction {
     Depart(DepartureAction),
     Find(AreaPlacement, u32, super::placement::Search),
     Move(AreaPlacement, Destination),
-    Start(AreaPlacement, Option<UnitHandle>, i64),
+    Start(AreaPlacement, Option<UnitHandle>, EEUnitActionID),
     Notify(AreaPlacement, crate::units::uck_kinds::ActionChange),
 }
 
@@ -498,7 +499,7 @@ fn finish_move(
     world: &mut crate::World,
     handle: Option<UnitHandle>,
     state: &mut EeScenarioRunState,
-) -> (Option<UnitHandle>, i64) {
+) -> (Option<UnitHandle>, EEUnitActionID) {
     let size = crate::world::UnitView::from_world_handle(world, handle)
         .and_then(|u| u.class_in(world))
         .map_or(0, |k| k.tile_size() as i32);
@@ -515,9 +516,11 @@ fn finish_move(
     if let Some(airport) = handle.and_then(|unit| Airport::resolve(world, unit)) {
         airport.register(world);
     }
-    let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (None, 5000) };
-    let Some(complex) = unit.complex_unit_in(world) else { return (None, 5000) };
-    let action = unit.class_in(world).map_or(5000, |k| {
+    let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else {
+        return (None, EEUnitActionID::kActionIdle);
+    };
+    let Some(complex) = unit.complex_unit_in(world) else { return (None, EEUnitActionID::kActionIdle) };
+    let action = unit.class_in(world).map_or(EEUnitActionID::kActionIdle, |k| {
         placement_action(k.category(), complex.complex_fields().flight_time as i64, || {
             complex.home_base_id().is_some_and(|id| world.units().contains(id))
         })
@@ -958,7 +961,7 @@ mod live {
                     Spawn::Ground(object, unit)
                 }
                 SpawnAction::Change(unit, pending) => {
-                    entry::ee_scenario_en_change_unit(
+                    entry::change_unit(
                         scene,
                         pending.target,
                         pending.change,
@@ -1150,7 +1153,7 @@ mod tests {
         let Some(PlacementAction::Start(area, unit, command)) = step(PlacementPhase::Moved(area), &mut state) else {
             panic!("start")
         };
-        assert_eq!((unit, command), (Some(handle), 5000));
+        assert_eq!((unit, command), (Some(handle), EEUnitActionID::kActionIdle));
         owner.update(|world| {
             let atc = world.atcs().get(control).unwrap();
             assert_eq!((atc.slot_count(), atc.max_cargo), (1, 11));
@@ -1347,10 +1350,13 @@ mod tests {
     #[test]
     fn only_planes_and_planet_spaceships_with_fuel_or_a_base_circle() {
         for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
-            assert_eq!(placement_action(category, 0, || false), 5000);
-            assert_eq!(placement_action(category, 1, || panic!("airborne with fuel")), 1008);
-            assert_eq!(placement_action(category, 0, || true), 1008);
+            assert_eq!(placement_action(category, 0, || false), EEUnitActionID::kActionIdle);
+            assert_eq!(placement_action(category, 1, || panic!("airborne with fuel")), EEUnitActionID::kActionCircle);
+            assert_eq!(placement_action(category, 0, || true), EEUnitActionID::kActionCircle);
         }
-        assert_eq!(placement_action(EEUnitCategory::kUnitCategoryAmbient, 1, || panic!("land unit")), 5000);
+        assert_eq!(
+            placement_action(EEUnitCategory::kUnitCategoryAmbient, 1, || panic!("land unit")),
+            EEUnitActionID::kActionIdle
+        );
     }
 }

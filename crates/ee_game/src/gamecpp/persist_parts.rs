@@ -436,7 +436,7 @@ fn media_io(strings: &[WideText; 7], file: &mut GameFile, save: bool) -> fs::Res
         for (k, src) in strings.iter().enumerate() {
             *media.string(k) = src.clone();
         }
-        let status = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file, save);
+        let status = ee_sim::scenario::entry::media_strings_io(&mut media, file, save);
         Error::check(status)?;
         Ok(media.as_array().map(|text| WideText::from_bytes(text.bytes())))
     }

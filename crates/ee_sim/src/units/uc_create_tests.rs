@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -401,7 +402,7 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     h.new_goal_2d = Some(GoalId::fixture(44));
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, Some(UnitHandle::fixture(2)), sim_world);
-    assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
+    assert_eq!(h.start_actions[0].1, EEUnitActionID::kActionPrepareToMove);
     assert_eq!(h.assigned, [(2, GoalId::fixture(44))]);
 }
 
@@ -433,7 +434,7 @@ fn a_created_unit_is_set_up_in_order() {
     base_unit_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.restored, [2]);
     assert_eq!(h.class_actions, [(1, 2, 0, 4)]);
-    assert_eq!(h.start_actions[0].1, ACTION_IDLE);
+    assert_eq!(h.start_actions[0].1, EEUnitActionID::kActionIdle);
     assert_eq!(
         h.edits,
         [

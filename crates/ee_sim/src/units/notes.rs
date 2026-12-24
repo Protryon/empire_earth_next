@@ -1,7 +1,7 @@
 //! TEST ONLY: the unit step's notes (was C++, EEUnitStore.cpp; the units' behaviour lane, round 2): the step
 //! leaves' digest (USTM, R5b.4 leaf 6) and the state digest (USST: the AI step, the conditions, the physics models'
 //! arithmetic, the update host's and `ActionChanged` host's operations), folded while the simulation capture runs and
-//! written once a tick by [`ee_units_note_step_commit`]. Each note is its kind, the unit's id and its words, as
+//! written once a tick by [`note_step_commit`]. Each note is its kind, the unit's id and its words, as
 //! 32-bit words into an FNV-1a 64; the update and action operations are gathered per unit and noted as one call
 //! when the unit's step (kind 12) or its outermost `ActionChanged` (kind 13) returns.
 
@@ -155,14 +155,14 @@ impl crate::World {
 }
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
-pub fn ee_units_note_update_commit(id: u32, world: &crate::World) {
+pub fn note_update_commit(id: u32, world: &crate::World) {
     if world.shared.recording.active() {
         world.unit_notes().update_commit(id);
     }
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done).
-pub fn ee_units_note_step_commit(ticks: u32, world: &crate::World) {
+pub fn note_step_commit(ticks: u32, world: &crate::World) {
     let recording = &world.shared.recording;
     if !recording.active() {
         return;

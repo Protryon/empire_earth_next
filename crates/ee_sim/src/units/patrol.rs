@@ -2,16 +2,13 @@
 //! route and its current point. Save records hold IDs until repair.
 use super::patrol_group::Release;
 use crate::ids::{GoalId, PatrolGroupId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::goal_obj::{detach_for, GoalMutation, GoalOrder, GoalSeed};
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::world::goal::GoalKind;
 use std::ops::ControlFlow;
-
-/// `kActionGetNextPatrolPoint`, `kActionPrepareToMove`
-const ACTION_GET_NEXT_PATROL_POINT: i64 = 8020;
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 
 /// One patrol goal's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -483,7 +480,7 @@ pub(super) fn advance_in(
     goal: impl Into<Option<GoalId>>,
     unit: &crate::world::UnitView<'_>,
 ) -> Option<(Patrol, Option<UnitHandle>)> {
-    if i64::from(unit.command_type()) != ACTION_GET_NEXT_PATROL_POINT {
+    if unit.command_type() != EEUnitActionID::kActionGetNextPatrolPoint {
         return None;
     }
     let GoalKind::Patrol(p) = world.goals().kind_state(goal)? else { return None };
@@ -503,14 +500,14 @@ pub(super) fn advance_in(
 /// `Step`: turn back at either end and stay on a one-point patrol already reached.
 pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn PatrolHost, sim_world: &mut crate::World) {
     if host.choose_point(goal, unit, PatrolMove::Step, sim_world) {
-        host.start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+        host.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     }
 }
 
 /// `Start`: the point nearest the unit, the unit moves (nothing without one).
 pub fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn PatrolHost, sim_world: &mut crate::World) {
     if host.choose_point(goal, unit, PatrolMove::Start, sim_world) {
-        host.start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+        host.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     }
 }
 
@@ -687,7 +684,7 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::StartAction, _) => return ACTION_GET_NEXT_PATROL_POINT,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionGetNextPatrolPoint as i64,
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
@@ -709,7 +706,7 @@ mod tests {
     struct World {
         points: Vec<UnitHandle>,
         tiles: BTreeMap<UnitHandle, (i64, i64)>,
-        command: i64,
+        command: EEUnitActionID,
         log: Vec<String>,
         file: Vec<u32>,
         reads: Vec<u32>,
@@ -736,14 +733,14 @@ mod tests {
         fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             true
         }
-        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
+        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
             self.command
         }
         fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {
             self.log.push("attempts 0".into());
         }
-        fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start {u:x} {a}"));
+        fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start {u:x} {a:?}"));
         }
         fn write_u32(&mut self, v: u32) -> i32 {
             self.file.push(v);
@@ -934,7 +931,7 @@ mod tests {
             let mut actor = Box::new(crate::world::Unit::new(true));
             actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             actor.complex.command =
-                Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
+                Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionGetNextPatrolPoint));
             let (_, unit) = world.units_mut().insert(actor, true);
             let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
             let (last_id, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
@@ -974,7 +971,7 @@ mod tests {
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         actor.complex.command =
-            Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
+            Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionGetNextPatrolPoint));
         actor.rts.tile_x = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
@@ -1053,7 +1050,7 @@ mod tests {
             unit: UnitHandle,
             sim_world: &mut crate::World,
         ) -> Option<(Patrol, UnitHandle)> {
-            if self.unit_command(unit, sim_world) != ACTION_GET_NEXT_PATROL_POINT {
+            if self.unit_command(unit, sim_world) != EEUnitActionID::kActionGetNextPatrolPoint {
                 return None;
             }
             let patrol = state(self, goal, sim_world);
@@ -1189,7 +1186,7 @@ mod tests {
     fn world() -> World {
         let mut w = World {
             points: UnitHandle::known([0x101, 0x102, 0x103]).to_vec(),
-            command: ACTION_GET_NEXT_PATROL_POINT,
+            command: EEUnitActionID::kActionGetNextPatrolPoint,
             ..Default::default()
         };
         for (i, p) in w.points.iter().enumerate() {
@@ -1261,9 +1258,9 @@ mod tests {
         assert_eq!(seen, UnitHandle::known([0x102, 0x103, 0x102, 0x101, 0x102]).map(Some));
         assert!(forward(goal, sim_world));
         // each move: the old point released, the new one held, the attempts reset, the unit moving
-        assert_eq!(&w.log[..4], ["deref 101 false", "ref 102 false", "attempts 0", "start 900 8000"]);
+        assert_eq!(&w.log[..4], ["deref 101 false", "ref 102 false", "attempts 0", "start 900 kActionPrepareToMove"]);
         // another command: nothing
-        w.command = 5000;
+        w.command = EEUnitActionID::kActionIdle;
         w.log.clear();
         step(goal, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert!(w.log.is_empty());

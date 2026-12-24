@@ -956,7 +956,7 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(owner, recording, sim_world);
+        ee_sim::units::ag_sweep::active_group_sweep(owner, recording, sim_world);
         recording.flush_combat();
         recording.close();
         return;

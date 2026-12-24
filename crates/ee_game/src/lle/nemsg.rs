@@ -12,9 +12,9 @@ use crate::gamecpp::mrecord::GameMessage;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi::MessageIo;
 use ee_sim::ids::NetSlot;
-use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
-use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
-use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
+use ee_sim::netmsg::ffi::{message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
+use ee_sim::netmsg::ne_records::{ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
+use ee_sim::netmsg::records::{record_flags, EE_NETMSG_RECORD_PAUSED};
 
 #[derive(Clone)]
 pub struct NetMessage(Arc<Body>);
@@ -155,7 +155,7 @@ pub fn originating_slot(m: &NetMessage) -> Option<NetSlot> {
 }
 
 fn kind(m: &NetMessage) -> u8 {
-    ee_netmsg_message_kind(message_type(m))
+    message_kind(message_type(m))
 }
 
 /// `SetOriginatingSlot(slot)`.
@@ -194,8 +194,8 @@ pub fn is_available_to_send(m: &NetMessage, session: &ee_sim::world::game_hooks:
 pub fn can_send_while_paused(m: &NetMessage) -> bool {
     let t = message_type(m);
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).flags & EE_NETMSG_NE_PAUSED != 0,
-        EE_NETMSG_KIND_GAME => ee_netmsg_record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
+        EE_NETMSG_KIND_ENGINE => ne_type(t).flags & EE_NETMSG_NE_PAUSED != 0,
+        EE_NETMSG_KIND_GAME => record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
         _ => false,
     }
 }
@@ -203,7 +203,7 @@ pub fn can_send_while_paused(m: &NetMessage) -> bool {
 /// `GetCountsTowardsPlayerInputThrottle()`: `NEMRecord`'s flag, else `NEMessage`'s true.
 pub fn counts_towards_throttle(m: &NetMessage) -> bool {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(message_type(m)).flags & EE_NETMSG_NE_THROTTLE != 0,
+        EE_NETMSG_KIND_ENGINE => ne_type(message_type(m)).flags & EE_NETMSG_NE_THROTTLE != 0,
         _ => true,
     }
 }
@@ -255,8 +255,8 @@ fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::
 pub fn label(m: &NetMessage) -> &'static str {
     let t = message_type(m);
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).label,
-        _ => ee_sim::netmsg::records::ee_netmsg_record_label(t),
+        EE_NETMSG_KIND_ENGINE => ne_type(t).label,
+        _ => ee_sim::netmsg::records::record_label(t),
     }
 }
 
@@ -276,14 +276,10 @@ pub fn execute(
 
 /// Whether a type names a message that [`convert_memory`] can build.
 pub(super) fn is_defined(kind: u8) -> bool {
-    use ee_sim::netmsg::{
-        ffi::ee_netmsg_class_of_type, ne_records::ee_netmsg_ne_type, records::ee_netmsg_record_class,
-    };
+    use ee_sim::netmsg::{ffi::class_of_type, ne_records::ne_type, records::netmsg_record_class};
     match kind {
-        0x20..=0x3a => ee_netmsg_ne_type(kind).class_id != u32::MAX,
-        0x41..=0xfd => {
-            crate::gamecpp::msg_objs::builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind))
-        }
+        0x20..=0x3a => ne_type(kind).class_id != u32::MAX,
+        0x41..=0xfd => crate::gamecpp::msg_objs::builds_record(netmsg_record_class(kind), class_of_type(kind)),
         _ => false,
     }
 }

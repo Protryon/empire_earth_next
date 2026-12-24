@@ -17,6 +17,7 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
@@ -308,7 +309,7 @@ pub use crate::app::options_fields::is_deathmatch;
 pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::trace_income(world, player.raw_id(), index, amount);
     }
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
@@ -975,14 +976,10 @@ impl DamageTaken {
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
-            DamageResponse::Naval(publication, flight) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
-                &cp,
-                &publication.read_for(owner),
-                me,
-                flight,
-                sim_world,
-            ),
-            DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
+            DamageResponse::Naval(publication, flight) => {
+                crate::ai::next_game::reflex::next_naval_flee(&cp, &publication.read_for(owner), me, flight, sim_world)
+            }
+            DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::next_note_danger(
                 &cp,
                 &publication.read_for(owner),
                 me,
@@ -1149,7 +1146,7 @@ impl GoalCallback {
             ),
             Self::Passenger(complex) => {
                 pw::clear_goals(owner, complex, sim_world);
-                pw::start_action(owner, complex, ops::ACTION_IDLE, sim_world);
+                pw::start_action(owner, complex, EEUnitActionID::kActionIdle, sim_world);
             }
             Self::Return { goal } => {
                 let queued = crate::units::goals::append_and_set_owner_in(
@@ -1537,7 +1534,7 @@ impl<'t> Update<'t> {
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
         let saved = host.edit(|world| {
-            pc::ee_cp_capture_thread(world);
+            pc::cp_capture_thread(world);
             scope(world, "cp")
         });
         Self {

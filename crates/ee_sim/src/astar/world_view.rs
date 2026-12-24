@@ -13,6 +13,7 @@ use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
@@ -189,8 +190,6 @@ const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 pub(crate) const RESOURCE_WOOD: i64 = 3;
 const TERRAIN_DEEP_WATER: i64 = 1;
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_IDLE: u32 = 5000;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
 const FULL: f32 = 1.0;
 
@@ -250,7 +249,7 @@ pub(crate) struct Mover {
     pub foundation: bool,
     pub active_group: Option<GroupId>,
     pub collision_radius: f32,
-    pub command_type: u32,
+    pub command_type: EEUnitActionID,
     pub velocity: f32,
     pub domains: Domains,
     /// `None`: no class
@@ -271,7 +270,7 @@ pub(crate) fn crowd_step(
     if u.active_group.is_some() && u.active_group == walker_group && u.collision_radius < FULL {
         return 0;
     }
-    if u.command_type != ACTION_IDLE && u.command_type != ACTION_ATTACK_ENEMY_UNIT {
+    if u.command_type != EEUnitActionID::kActionIdle && u.command_type != EEUnitActionID::kActionAttackEnemyUnit {
         return 0;
     }
     if u.collision_radius >= FULL && walker_small {
@@ -562,7 +561,7 @@ fn continent_id(v: &SearchView<'_>, x: i32, y: i32) -> u16 {
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
-pub fn ee_astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
+pub fn astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
     crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
@@ -642,7 +641,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        let answer = ee_astar_tile_flag(self.world, x, y);
+        let answer = astar_tile_flag(self.world, x, y);
         note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
@@ -849,7 +848,7 @@ impl AreaView for SearchView<'_> {
                 // the manager's value grid, as the C++ indexed it
                 r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value as i32)
             }
-            _ => ee_astar_tile_flag(w, x, y),
+            _ => astar_tile_flag(w, x, y),
         };
         note(self, Q_TILE_VALUE, x, y, a, 0, 0)
     }

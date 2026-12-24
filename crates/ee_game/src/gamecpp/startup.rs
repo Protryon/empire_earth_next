@@ -903,7 +903,7 @@ fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: &mut GameFile, sim_worl
     let mut records = Vec::new();
     let res = super::db_media::read_records(
         f,
-        unit_sets::ee_unit_sets_record_size(),
+        unit_sets::unit_sets_record_size(),
         &mut |_| true,
         &mut |_, _| {},
         &mut |_, rec| records.push(unit_sets::DbUnitSet::from_le_bytes(rec)),

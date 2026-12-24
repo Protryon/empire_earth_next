@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 
 use ee_base::error::checksum::ErrorChecksum;
@@ -807,7 +808,7 @@ pub fn kill_herd_units<H: RestHost + ?Sized>(
 pub struct LeakedUnit {
     pub tile: [i32; 2],
     pub id: u32,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub growth: f32,
     pub class_name: String,
 }

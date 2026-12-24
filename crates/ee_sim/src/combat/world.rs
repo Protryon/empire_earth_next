@@ -1079,7 +1079,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
-            EEUnitActionID::kActionIdle as i64,
+            EEUnitActionID::kActionIdle,
             sim_world,
         );
     }
