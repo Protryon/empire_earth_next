@@ -85,7 +85,7 @@ pub trait Game: Send + Sync {
         None
     }
     fn dump_state(&self, owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World);
-    fn request_save(&self, name: &str, sim_world: &mut ee_sim::World);
+    fn request_save(&self, name: &str);
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
     /// Waits, after the run was stopped, until the simulation is between two communications ticks: whether it was in
@@ -248,8 +248,8 @@ impl Game for CppGame {
     fn dump_state(&self, owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
         super::dump::dump_state(owner, path, sim_world)
     }
-    fn request_save(&self, name: &str, sim_world: &mut ee_sim::World) {
-        super::sim_host::request_save(name, sim_world)
+    fn request_save(&self, name: &str) {
+        super::sim_host::request_save(name)
     }
     fn extension(&self, which: i32) -> String {
         super::sim_host::extension(which).to_string()
