@@ -509,7 +509,7 @@ fn lag_as_posted(recorded: &mut [[i64; 5]]) {
 /// as `take_capture` makes them now, without the redraw (16).
 fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
     let mut fake = crate::ui_host::game_cpp::Fake::default();
-    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as i32, plain);
+    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as i32, plain, crate::sim_world::cell());
     let calls = fake.calls();
     let made: Vec<[i64; 5]> = calls
         .lines()

@@ -279,7 +279,7 @@ impl From<super::rust_goal::EeUnitsBuildUnit> for GatherUnit {
 
 impl GatherUnit {
     pub(super) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Self {
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         Self {
             valid: u.valid(),
             disabled: u.is_complex() && u.complex_fields().is_disabled,
@@ -562,7 +562,8 @@ impl super::goal_obj::GoalMutation for NewGather {
         }
         if let Some(key) = origin {
             let u = world.units().get(key).expect("a retained gather target");
-            let point = world.map().and_then(|m| m.tile_location(u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
+            let [x, y] = u.rts.tile_or_far();
+            let point = world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default();
             Edit::InitialPoint(point).apply_in(world.goals_mut(), goal);
         }
     }
@@ -1782,8 +1783,7 @@ mod tests {
         map.set_grid_slot(8, 8, Some(slot));
         w.install_map(map);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.tile_x = 8;
-        u.rts.tile_y = 8;
+        u.rts.tile_xy = Some([8, 8]);
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
         for (resource, inc) in [(None, 1), (Some(unit), 3)] {
@@ -1938,11 +1938,11 @@ mod tests {
         fields.fields.unit_type = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
-        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        farm.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         farm.unit.unit_class = Some(class);
         let (_, r) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, unit) = world.units_mut().insert(worker, true);
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
@@ -2121,8 +2121,8 @@ mod tests {
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            [unit.rts.tile_x, unit.rts.tile_y] = [6, 6];
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.rts.tile_xy = Some([6, 6]);
             unit.rts.is_valid = true;
             unit.unit.unit_class = class;
             world.units_mut().insert(unit, true)
@@ -2140,9 +2140,9 @@ mod tests {
         assert_eq!(known(&world, gather), None, "it has yet to turn");
         world.units_mut().get_mut(worker).unwrap().turn([0.25, -0.25]);
         assert_eq!(known(&world, gather), Some(true));
-        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 5;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_xy.get_or_insert_default()[0] = 5;
         assert_eq!(known(&world, gather), Some(false), "off the farm");
-        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 6;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_xy.get_or_insert_default()[0] = 6;
         world.units_mut().get_mut(farm).unwrap().rts.is_valid = false;
         assert_eq!(known(&world, gather), Some(false), "the farm is gone");
         assert_eq!(known(&world, Gather::empty()), Some(false));

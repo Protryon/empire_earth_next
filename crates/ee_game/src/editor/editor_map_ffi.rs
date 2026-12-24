@@ -95,7 +95,8 @@ pub(crate) fn create_after(after: Option<usize>, sim_world: &mut ee_sim::World) 
         let model = tab.model.edit();
         (model.map_mode, model.map.size_line())
     };
-    if crate::mods::editor::creates_map(sim_world, mode, size, after) {
+    let Some(requests) = crate::editor::editor_open::requests() else { return };
+    if crate::mods::editor::creates_map(&requests, sim_world, mode, size, after) {
         tab.create_from_model(&mut Host(sim_world));
     }
 }

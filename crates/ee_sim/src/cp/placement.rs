@@ -471,17 +471,15 @@ impl BuilderSite {
         shore_at: impl FnOnce(Tile) -> Vec<Tile>,
     ) -> bool {
         let Some(complex) = i.complex else { return false };
-        if i.category != EEUnitCategory::kUnitCategoryLandCitizen
-            || i.hit_points <= 0
-            || i.complex_tile[0] == CP_NO_TILE
-        {
+        if i.category != EEUnitCategory::kUnitCategoryLandCitizen || i.hit_points <= 0 {
             return false;
         }
+        let Some(tile) = i.complex_tile else { return false };
         if connected(complex) {
             return true;
         }
         let Some(size) = self.shore_size else { return false };
-        let shore = shore_at(i.complex_tile);
+        let shore = shore_at(tile);
         let [x, y] = self.tile;
         (x..x + size).any(|a| (y..y + size).any(|b| shore.contains(&[a, b])))
     }
@@ -492,10 +490,7 @@ impl BuilderSite {
 /// `FindAirportSite`: room for 4 (else 3) runway pieces facing away from the town centre, rings 5..99 round it,
 /// reachable and with no enemies near.
 pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let center = h.layout().town();
-    if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return false;
-    }
+    let Some(center) = h.layout().town else { return false };
     let size = h.building(known::unit::B_AIRPORT).size.unwrap_or_default();
     let wall = h.building(known::unit::B_AIRPORT_RUNWAY).size.unwrap_or_default();
     let mut length = size + wall * 4 + 2;
@@ -628,8 +623,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle) ->
         let units = h.center_units(center);
         unit = units.first().and_then(|&id| h.resolve(id));
     }
-    let town = h.layout().town();
-    let Some(unit) = unit.filter(|_| town[0] != CP_NO_TILE) else { return 1 << 40 };
+    let (Some(town), Some(unit)) = (h.layout().town, unit) else { return 1 << 40 };
     let t = h.unit(unit).tile;
     let dx = t[0].wrapping_sub(town[0]) as i64;
     let dy = t[1].wrapping_sub(town[1]) as i64;
@@ -638,7 +632,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle) ->
 
 /// `EECPBMNearestHomeFirst`: the centres by their distance from the town centre (stable; none: unchanged).
 pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<CenterHandle>) {
-    if h.layout().town()[0] == CP_NO_TILE {
+    if h.layout().town.is_none() {
         return;
     }
     let mut order: Vec<(i64, usize)> = Vec::with_capacity(centers.len());
@@ -742,7 +736,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
     let layout = h.layout();
     let radius = layout.drop_off_distance;
     let size = h.building(known::unit::B_GRANARY).size.unwrap_or_default();
-    let claim = h.claim_range_on() && layout.town()[0] != CP_NO_TILE;
+    let claim = h.claim_range_on() && layout.town.is_some();
     let mut centers = Vec::new();
     for c in h.centers() {
         if !claim || {
@@ -775,7 +769,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                 }
                 let site = [t[0] + size, t[1] + size];
                 if claim {
-                    let town = h.layout().town();
+                    let town = h.layout().town_or_far();
                     let (dx, dy) = (site[0] - town[0], site[1] - town[1]);
                     let range = h.claim_range();
                     if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) > range.wrapping_mul(h.claim_range()) {
@@ -819,7 +813,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
     size: i32,
     out: &mut Tile,
 ) -> bool {
-    let town = h.layout().town();
+    let town = h.layout().town_or_far();
     let continent = h.tile_continent(town);
     let mut result = false;
     let sites = s.water_sites.clone();
@@ -860,7 +854,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         return false;
     }
     let layout = h.layout();
-    let town = layout.town();
+    let town = layout.town_or_far();
     let mut sites: Vec<Tile> = Vec::new();
     if class == known::unit::B_SPACE_TURRET {
         if layout.map_flags.is_some_and(|f| f.has_any(MapCharacteristics::PLANETS)) {
@@ -942,10 +936,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let gate_type = gate_class(layout.era);
     let player = h.player_id();
     let mut result = false;
-    let town = layout.town();
-    if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
-        return false;
-    }
+    let Some(town) = layout.town else { return false };
     let radius = building.range * 1.5;
     let range = radius * radius;
     if flags.is_some_and(|f| f.has_any(MapCharacteristics::ISLANDS)) {
@@ -1059,10 +1050,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
 pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32, out: &mut Tile) -> bool {
     let class_size = h.building(class).size.unwrap_or_default();
     let mut result = false;
-    let center = h.layout().town();
-    if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return false;
-    }
+    let Some(center) = h.layout().town else { return false };
     let continent = h.tile_continent(center);
     for r in 1..200 {
         let tiles = h.square_ring_tiles(center, r);
@@ -1267,10 +1255,7 @@ fn next_adjacent_site<H: PlaceHost + ?Sized>(
 /// `EECPNextDockFishSite`: the dock's tile by the nearest fish within `kNextDockReach` of the town centre with none of
 /// the player's docks within `kNextDockSpacing` of it; the fish's tile out.
 fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &mut Tile) -> bool {
-    let town = h.layout().town();
-    if town[0] == CP_NO_TILE {
-        return false;
-    }
+    let Some(town) = h.layout().town else { return false };
     let Some(super::place_host::DockInputs { nature, docks, size }) = h.dock_inputs(known::unit::B_DOCK) else {
         return false;
     };
@@ -1488,22 +1473,29 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 /// Player-owned placement. Only shared with readers through immutable snapshots.
 #[derive(Clone, Debug)]
 pub struct EeCpPlacementObj {
-    pub town: Tile,
+    /// The town centre's tile, `None` before the player has one.
+    pub town: Option<Tile>,
     pub player: PlayerHandle,
     pub rust: EeCpPlacement,
 }
 
+/// The tile of a unit's record or of a save, `None` off the map.
+pub(crate) fn named_tile([x, y]: Tile) -> Option<Tile> {
+    crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+}
+
 impl EeCpPlacementObj {
     pub fn new(player: PlayerHandle) -> Self {
-        Self { town: [CP_NO_TILE; 2], player, rust: EeCpPlacement::default() }
+        Self { town: None, player, rust: EeCpPlacement::default() }
     }
 
-    pub fn town_tile(&self) -> Tile {
-        self.town
+    /// The town for the saves and for what sorts by the distance from it: without one, far from everything.
+    pub fn town_or_far(&self) -> Tile {
+        self.town.unwrap_or([CP_NO_TILE; 2])
     }
 
     pub fn reset(&mut self) {
-        self.town = [CP_NO_TILE; 2];
+        self.town = None;
         self.rust.types_seen.clear();
     }
 
@@ -1531,11 +1523,11 @@ impl EeCpPlacementObj {
         {
             return;
         }
-        if self.town == [CP_NO_TILE; 2]
+        if self.town.is_none()
             && i.land_building == 0
             && !matches!(terrain, Some(TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER))
         {
-            self.town = i.tile;
+            self.town = named_tile(i.tile);
         }
     }
 }

@@ -1,0 +1,25 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4315,6 +4315,22 @@
+             g.extra_fire = true
+             print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
+         end
++        -- On timeout, bring the escort out with a damaged siege weapon
++        -- still in contact. A normal release stops the group on the spot.
++        if over and elapsed >= o.out_ms and g.task == o.task and g.state ~= "arrived"
++                and alive * 3 >= (g.raid_n or 0) then
++            for _, id in ipairs(g.units) do
++                local gun = ai.unit(id)
++                if gun and TAC.SIEGE[gun.type] and not gun.inside and not G.committed[id]
++                        and gun.hp*2 <= gun.hp_max
++                        and #ai.seen{enemy=true, armed=true, near={gun.x, gun.y, 12}, limit=1} > 0 then
++                    print(string.format("classic_lua fort.home group=%d gun=%d hp=%d max=%d",
++                        g.id, id, gun.hp, gun.hp_max))
++                    G.retreat(view, a, g, g.home_x, g.home_y)
++                    return
++                end
++            end
++        end
+         if over then
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"

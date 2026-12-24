@@ -10,34 +10,45 @@
 //! the queue after the first end, so the next step read the state before or after them depending on when the update
 //! came (the gates' flakes under load). After the round every such event is processed before the end.
 
-use std::cell::Cell;
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
 use super::editor::Step;
+use super::sed_steps::Kept;
+
+/// What a script keeps from step to step. It belongs to the thread that runs the script.
+pub(crate) struct EditorScript {
+    /// The time TMGetTime answered on the UI thread in the last step, in milliseconds. Each step is a second later.
+    time: u32,
+    kept: Kept,
+}
+
+/// A step's end, with what the script lent it.
+#[derive(Debug)]
+pub(crate) struct Answer {
+    step: Step,
+    kept: Kept,
+}
 
 /// The driver owns the receiver and a cancellation token. UI work never borrows
 /// the driver's stack. A late completion can answer only its own request.
 pub(crate) enum Act {
     Step {
         words: Vec<String>,
-        reply: mpsc::Sender<Step>,
+        time: u32,
+        kept: Kept,
+        reply: mpsc::Sender<Answer>,
         waiting: Weak<()>,
     },
     Marker {
         left: i64,
         rounds: i64,
-        reply: mpsc::Sender<Step>,
-        result: Step,
+        reply: mpsc::Sender<Answer>,
+        result: Answer,
     },
     Call(Box<dyn FnOnce() + Send>),
     /// The driver's use of a screen ([`on_ui`]).
     Screen(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
-}
-
-thread_local! {
-    /// The time TMGetTime answered on the UI thread in its last step. Each step is a second later.
-    static CLOCK: Cell<i64> = const { Cell::new(1000) };
 }
 
 fn post(act: Act) {
@@ -64,11 +75,11 @@ pub fn done_step(rounds: i64) -> Option<i64> {
 }
 
 #[cfg(not(test))]
-fn pin(time: i64) {
-    ee_base::time::pin_time(u32::try_from(time).ok()); // negative: the clock
+fn pin(time: Option<u32>) {
+    ee_base::time::pin_time(time);
 }
 #[cfg(test)]
-fn pin(_: i64) {}
+fn pin(_: Option<u32>) {}
 
 impl Act {
     pub(crate) fn run(
@@ -78,13 +89,13 @@ impl Act {
         sim_world: &mut ee_sim::World,
     ) {
         match self {
-            Self::Step { words, reply, waiting } => {
+            Self::Step { words, time, mut kept, reply, waiting } => {
                 if waiting.upgrade().is_none() {
                     return;
                 }
-                CLOCK.set(CLOCK.get() + 1000);
-                pin(CLOCK.get());
-                let result = super::sed_steps::execute(&words, owner, session, sim_world);
+                pin(Some(time));
+                let step = super::sed_steps::execute(&words, owner, session, &mut kept, sim_world);
+                let result = Answer { step, kept };
                 post(Self::Marker { left: 3, rounds: 1, reply, result });
             }
             Self::Marker { mut left, rounds, reply, result } => {
@@ -145,7 +156,7 @@ pub(super) fn drain_load_thread() {
 #[derive(Debug)]
 struct StepDone {
     rounds: i64,
-    outcome: Mutex<Option<(mpsc::Sender<Step>, Step)>>,
+    outcome: Mutex<Option<(mpsc::Sender<Answer>, Answer)>>,
 }
 
 impl crate::ui_runtime::game_event::Event for StepDone {
@@ -160,7 +171,7 @@ impl crate::ui_runtime::game_event::Event for StepDone {
         match done_step(self.rounds) {
             Some(rounds) => post(Act::Marker { left: 3, rounds, reply, result }),
             None => {
-                pin(-1);
+                pin(None);
                 let _ = reply.send(result);
             }
         }
@@ -168,15 +179,42 @@ impl crate::ui_runtime::game_event::Event for StepDone {
     }
 }
 
-fn run_with(words: &[String], timeout: Duration, submit: impl FnOnce(Act)) -> Step {
-    let waiting = Arc::new(());
-    let (reply, result) = mpsc::channel();
-    submit(Act::Step { words: words.to_vec(), reply, waiting: Arc::downgrade(&waiting) });
-    result.recv_timeout(timeout).unwrap_or(Step::Unfinished)
+impl Default for EditorScript {
+    fn default() -> Self {
+        Self { time: 1000, kept: Kept::default() }
+    }
 }
 
-pub(super) fn run(words: &[String]) -> Step {
-    run_with(words, Duration::from_secs(60), post)
+impl EditorScript {
+    /// One script line's step ([`super::sed_steps::step`]).
+    pub(crate) fn step(&mut self, words: &[String]) -> Step {
+        super::sed_steps::step(words, self)
+    }
+
+    pub(super) fn run(&mut self, words: &[String]) -> Step {
+        self.run_with(words, Duration::from_secs(60), post)
+    }
+
+    /// A step that does not end in time keeps the actions it was lent; the next makes its own.
+    fn run_with(&mut self, words: &[String], timeout: Duration, submit: impl FnOnce(Act)) -> Step {
+        let waiting = Arc::new(());
+        let (reply, result) = mpsc::channel();
+        self.time += 1000;
+        submit(Act::Step {
+            words: words.to_vec(),
+            time: self.time,
+            kept: std::mem::take(&mut self.kept),
+            reply,
+            waiting: Arc::downgrade(&waiting),
+        });
+        match result.recv_timeout(timeout) {
+            Ok(Answer { step, kept }) => {
+                self.kept = kept;
+                step
+            }
+            Err(_) => Step::Unfinished,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -187,7 +225,7 @@ mod tests {
     fn a_timed_out_step_is_skipped_if_the_ui_has_not_started_it() {
         let sim_world = &mut ee_sim::World::new();
         let mut pending = None;
-        assert_eq!(run_with(&[], Duration::ZERO, |a| pending = Some(a)), Step::Unfinished);
+        assert_eq!(EditorScript::default().run_with(&[], Duration::ZERO, |a| pending = Some(a)), Step::Unfinished);
         // Executing the empty command would index a missing first word.
         pending.unwrap().run(crate::sim_world::cell(), &Default::default(), sim_world);
     }
@@ -197,16 +235,44 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use crate::ui_runtime::game_event::Event;
         let mut old = None;
-        assert_eq!(run_with(&["first".into()], Duration::ZERO, |a| old = Some(a)), Step::Unfinished);
+        let mut script = EditorScript::default();
+        assert_eq!(script.run_with(&["first".into()], Duration::ZERO, |a| old = Some(a)), Step::Unfinished);
         let Act::Step { reply: late, .. } = old.unwrap() else { unreachable!() };
-        let result = run_with(&["second".into()], Duration::ZERO, |action| {
-            assert!(late.send(Step::Unknown).is_err());
+        let result = script.run_with(&["second".into()], Duration::ZERO, |action| {
+            assert!(late.send(Answer { step: Step::Unknown, kept: Kept::default() }).is_err());
             let Act::Step { reply, words, .. } = action else { unreachable!() };
-            let done = StepDone { rounds: 0, outcome: Mutex::new(Some((reply, Step::Done(words)))) };
+            let done = StepDone {
+                rounds: 0,
+                outcome: Mutex::new(Some((reply, Answer { step: Step::Done(words), kept: Kept::default() }))),
+            };
             done.process(None, None, sim_world);
             done.process(None, None, sim_world);
         });
         assert_eq!(result, Step::Done(vec!["second".into()]));
+    }
+
+    /// What a step made, and the time, reach the next one, whatever thread runs it.
+    #[test]
+    fn a_script_keeps_its_actions_and_its_time_between_steps() {
+        let sim_world = &mut ee_sim::World::new();
+        use crate::ui_runtime::game_event::Event;
+        let mut script = EditorScript::default();
+        let mut times = Vec::new();
+        for held in [false, true, true] {
+            let result = script.run_with(&[], Duration::ZERO, |action| {
+                let Act::Step { reply, time, mut kept, .. } = action else { unreachable!() };
+                times.push(time);
+                assert_eq!(kept.is_moving(), held);
+                kept.pick_up();
+                let done = StepDone {
+                    rounds: 0,
+                    outcome: Mutex::new(Some((reply, Answer { step: Step::Done(Vec::new()), kept }))),
+                };
+                done.process(None, None, sim_world);
+            });
+            assert_eq!(result, Step::Done(Vec::new()));
+        }
+        assert_eq!(times, [2000, 3000, 4000]);
     }
 
     #[test]

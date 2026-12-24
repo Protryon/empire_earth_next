@@ -62,7 +62,8 @@ pub struct EffectUnit {
     pub(super) turns: bool,
     pub hit_points: i32,
     pub damaged: bool,
-    pub tile: (i32, i32),
+    /// The tile, `None` off the map.
+    pub tile: Option<(i32, i32)>,
     pub on_tile: bool,
     pub player: i32,
     pub player_index: i32,
@@ -88,6 +89,14 @@ pub struct EffectUnit {
 }
 
 impl EffectUnit {
+    /// What stands for a unit that is not there: all zeros, its tile too.
+    pub(super) fn missing() -> Self {
+        Self { tile: Some((0, 0)), ..Self::default() }
+    }
+    /// The tile for what measures from it, far from everything off the map.
+    pub(super) fn tile_or_far(&self) -> (i32, i32) {
+        self.tile.unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2].into())
+    }
     /// Whether it flies as an airplane does.
     pub(super) fn flies(&self) -> bool {
         self.category.is_some()
@@ -189,7 +198,7 @@ impl GraphicKind {
 const NONE: u32 = u32::MAX;
 
 pub(crate) fn unit<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> EffectUnit {
-    h.effect_unit(id as u32, sim_world).unwrap_or_default()
+    h.effect_unit(id as u32, sim_world).unwrap_or_else(EffectUnit::missing)
 }
 
 pub(crate) fn exists<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> bool {
@@ -199,7 +208,7 @@ pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate
     unit(h, id, sim_world).alive_complex()
 }
 pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> (i64, i64) {
-    let (x, y) = unit(h, id, sim_world).tile;
+    let (x, y) = unit(h, id, sim_world).tile_or_far();
     (x.into(), y.into())
 }
 

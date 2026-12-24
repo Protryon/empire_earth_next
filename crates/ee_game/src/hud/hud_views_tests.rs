@@ -114,7 +114,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u
             },
             false,
@@ -124,14 +124,13 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u.rts.tile_node = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
                 u.rts.player = Some(me_id);
                 u.unit.unit_class = Some(citizen_cid);
                 u.unit.stats = Some(stats_handle);
                 u.rts.unit_id = 77;
-                u.rts.tile_x = 5;
-                u.rts.tile_y = -3;
+                u.rts.tile_xy = Some([5, -3]);
                 u.unit.hit_points = 19;
                 u.complex.production_time = 1234;
                 u.complex.current_research = Some(TechnologyId::new(-1));
@@ -159,7 +158,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.player = Some(enemy_id);
                 u.unit.unit_class = Some(airport_cid);
                 u.unit.stats = Some(stats_handle);
@@ -362,7 +361,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.player = Some(enemy_id);
                 u.unit.unit_class = Some(citizen_cid);
                 u.unit.stats = Some(stats_handle);
@@ -447,7 +446,7 @@ fn hud_reads_over_the_views() {
         let (id, _) = w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(true));
-                u.rts.object_kind.value = 2;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                 u.physical_model.location.m[0][3] = 4.0;
                 u.physical_model.location.m[1][3] = 6.0;
                 u
@@ -465,7 +464,7 @@ fn hud_reads_over_the_views() {
         let (id, _) = w.units_mut().insert(
             {
                 let mut u = Box::new(Unit::new(false));
-                u.rts.object_kind.value = 1;
+                u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
                 u.rts.unit_id = 88;
                 u
             },
@@ -482,7 +481,7 @@ fn hud_reads_over_the_views() {
         citizen.complex.command = Some(action);
         citizen.complex.container = Some(container_id);
         citizen.complex.is_commandable = true;
-        citizen.rts.tile_x = -10000;
+        citizen.rts.tile_xy = None;
     });
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.upgrade_mut(stats_handle).unwrap().fields.max_velocity = 2.5;

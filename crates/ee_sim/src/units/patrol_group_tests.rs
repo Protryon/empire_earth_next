@@ -181,8 +181,7 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     assert_eq!(route.closest(world.units(), [4, -3]), Some(a));
     assert_eq!(route.closest(world.units(), [6, -3]), Some(b));
     let mut off_route = Box::new(crate::world::Unit::new(true));
-    off_route.rts.tile_x = 4;
-    off_route.rts.tile_y = -3;
+    off_route.rts.tile_xy = Some([4, -3]);
     let off_route = Some(world.units_mut().insert(off_route, true).1);
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Next), Some(b));
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Previous), None);
@@ -314,8 +313,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let other = world.towns_mut().alloc_town(owner_handle).1;
     world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.tile_x = 3;
-    u.rts.tile_y = 4;
+    u.rts.tile_xy = Some([3, 4]);
     let (_, point) = world.units_mut().insert(u, false);
     let routes = [false, true, true, true].map(|is_town_patrol| {
         world.patrol_groups_mut().alloc(EeUnitsPatrolGroup {
@@ -339,9 +337,8 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
 
 fn point(world: &mut crate::World, x: i32, y: i32) -> UnitHandle {
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.tile_x = x;
-    unit.rts.tile_y = y;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit.rts.tile_xy = Some([x, y]);
     unit.rts.player = crate::ids::PlayerId::new(1);
     unit.physical_model.location.m[0][3] = x as f32;
     unit.physical_model.location.m[1][3] = y as f32;

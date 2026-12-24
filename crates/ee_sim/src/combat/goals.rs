@@ -1,7 +1,7 @@
 //! Combat triggers and steps with stable CBTC and CBGS capture tags.
-use crate::app::minimap::OFF_MAP;
 use crate::ids::FamilyId;
 use crate::unit_ids::{EEUnitActionID as Command, EEUnitCategory, EEUnitGoalKind, EEUnitTriggerID as Trigger};
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +97,8 @@ pub struct EeCombatConditionIn {
     /// the target: the attack goal's, the heal goal's, or (shots) the attack-unit goal's
     pub has_target: i32,
     pub target_hp: i32,
-    pub target_tile: [i32; 2],
+    /// Where the target is, `None` off the map; (0, 0) without a target
+    pub target_tile: Option<[i32; 2]>,
     /// the attack goal's last known target tile
     pub goal_tile: [i32; 2],
     /// the target's complex unit is there, its velocity, cloak and container
@@ -448,9 +449,9 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) 
     let trigger = i.event;
     match trigger {
         // a living target falls through to the hidden test (the original's switch)
-        Trigger::kTriggerEnemyUnitDestroyed => i.target_hp <= 0 || i.target_tile[0] == OFF_MAP || undetectable(&i),
+        Trigger::kTriggerEnemyUnitDestroyed => i.target_hp <= 0 || i.target_tile.is_none() || undetectable(&i),
         Trigger::kTriggerEnemyUnitUndetectable => undetectable(&i),
-        Trigger::kTriggerUnitNotOnMap => i.target_tile[0] == OFF_MAP,
+        Trigger::kTriggerUnitNotOnMap => i.target_tile.is_none(),
         Trigger::kTriggerReadyToFireAgain => i.reload_timer >= i.reload_time,
         Trigger::kTriggerAttackerIsRangedUnit => i.range > 1.0,
         Trigger::kTriggerTargetIsNotDefensiveBuilding => {
@@ -461,10 +462,16 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) 
         }
         Trigger::kTriggerEnemyIsBuilding => i.target_family == ee_data::known::family::BUILDING,
         Trigger::kTriggerCeaseFire => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
-        Trigger::kTriggerEnemyUnitMoved => i.target_tile != i.goal_tile,
-        Trigger::kTriggerEnemyUnitHasNotMovedOneTile => i.target_tile == i.goal_tile,
+        Trigger::kTriggerEnemyUnitMoved => !on_goal_tile(&i),
+        Trigger::kTriggerEnemyUnitHasNotMovedOneTile => on_goal_tile(&i),
         _ => goal_base(trigger),
     }
+}
+
+/// Whether the target still is on the tile the attack goal last saw it on. That one can be off the map too.
+fn on_goal_tile(i: &EeCombatConditionIn) -> bool {
+    let [x, y] = i.goal_tile;
+    i.target_tile == EeUnitsRtsUnitFields::tile_from_numbers(x, y)
 }
 
 /// A cloaked enemy the unit cannot see through (the attack goal's hidden test).

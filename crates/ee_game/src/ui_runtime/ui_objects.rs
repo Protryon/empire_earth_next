@@ -1,21 +1,14 @@
-//! The UI manager and the UI thread. The shared record stays alive while a
-//! producer is posting, even if the game unregisters it at the same time.
-//! Hosts name the manager by its key.
+//! The UI manager and the UI thread. A run makes each of them once, so any thread reads them without a lock, and a
+//! reference to one stays good after the game has let it go.
 
 use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use ee_base::ts::Event;
-use ee_data::keys::KeyIssuer;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, OnceLock};
 use std::thread::ThreadId;
-
-ee_data::issued_keys! {
-    /// A game UI manager. A later manager never answers to the key of an earlier one.
-    pub ManagerKey = UiManager;
-}
 
 /// `EEUIManager`'s own members.
 pub struct EeScreensUiManagerFields {
@@ -31,14 +24,9 @@ pub struct EeScreensUiManagerFields {
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Set from the end of construction to the start of teardown.
     ready: AtomicBool,
-    key: ManagerKey,
 }
 
 impl EeScreensUiManagerFields {
-    pub(crate) fn key(&self) -> ManagerKey {
-        self.key
-    }
-
     pub(crate) fn set_ready(&self) {
         self.ready.store(true, Ordering::Release);
     }
@@ -112,61 +100,52 @@ impl EeScreensUserInterfaceFields {
     }
 }
 
-/// The interface's manager. The lock in it stays: any thread may ask, and it is held while one `Arc` is copied.
-static MANAGER: ManagerRegistry = ManagerRegistry::new();
+/// The interface's manager.
+static MANAGER: OnePerRun<EeScreensUiManagerFields> = OnePerRun::new();
 
-/// The live game UI manager, and the keys of all there have been.
-struct ManagerRegistry {
-    live: UiRegistry<EeScreensUiManagerFields>,
-    keys: Mutex<KeyIssuer<ManagerKey>>,
+/// The running interface, for the threads that post to it.
+static UI: OnePerRun<EeScreensUserInterfaceFields> = OnePerRun::new();
+
+/// A value that a run makes once and lets go at its end. Reading it takes no lock. Whoever has it when it is let go
+/// may finish with it: only a later reader finds nothing.
+struct OnePerRun<T> {
+    value: OnceLock<T>,
+    gone: AtomicBool,
 }
 
-/// A producer retaining an owner may finish its operation after unregistration.
-/// Neither callbacks nor the event destructor run under the registry lock.
-pub(crate) struct UiRegistry<T = EeScreensUserInterfaceFields>(RwLock<Option<Arc<T>>>);
-
-/// The running interface, for the threads that post to it. Its lock stays: it is held while one `Arc` is copied.
-pub(crate) static UI: UiRegistry = UiRegistry(RwLock::new(None));
-
-impl<T> UiRegistry<T> {
-    pub(crate) fn register(&self, rec: T) -> Arc<T> {
-        let owner = Arc::new(rec);
-        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner.clone());
-        drop(old);
-        owner
+impl<T> OnePerRun<T> {
+    const fn new() -> Self {
+        Self { value: OnceLock::new(), gone: AtomicBool::new(false) }
     }
 
-    pub(crate) fn forget(&self, rec: &T) {
-        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).take_if(|owner| std::ptr::eq(owner.as_ref(), rec));
-        drop(old);
+    fn register(&self, value: T) -> &T {
+        assert!(self.value.set(value).is_ok(), "a run makes its interface once");
+        self.value.get().expect("just set")
     }
 
-    fn owner(&self) -> Option<Arc<T>> {
-        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    /// No later reader finds the value.
+    fn let_go(&self) {
+        self.gone.store(true, Ordering::Release);
     }
 
-    pub(crate) fn matching(&self, rec: &T) -> Option<Arc<T>> {
-        self.owner().filter(|owner| std::ptr::eq(owner.as_ref(), rec))
+    fn get(&self) -> Option<&T> {
+        self.value.get().filter(|_| !self.gone.load(Ordering::Acquire))
     }
 }
 
 /// The live manager's record (None before the manager is made and after it is destroyed).
-pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
-    MANAGER.live.owner()
-}
-
-pub(crate) fn manager_for(key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
-    MANAGER.keyed(key)
+pub(crate) fn manager() -> Option<&'static EeScreensUiManagerFields> {
+    MANAGER.get()
 }
 
 /// The manager once its constructor has run, until its teardown starts.
-pub(crate) fn ready_manager() -> Option<Arc<EeScreensUiManagerFields>> {
+pub(crate) fn ready_manager() -> Option<&'static EeScreensUiManagerFields> {
     manager().filter(|m| m.ready.load(Ordering::Acquire))
 }
 
 /// Take the ready manager for teardown. A second caller gets nothing.
 #[cfg(not(test))]
-pub(crate) fn retire_manager() -> Option<Arc<EeScreensUiManagerFields>> {
+pub(crate) fn retire_manager() -> Option<&'static EeScreensUiManagerFields> {
     manager().filter(|m| m.ready.swap(false, Ordering::AcqRel))
 }
 
@@ -180,9 +159,14 @@ pub(crate) fn call_visible_forms(slot: crate::ui_runtime::world_form::Slot, sim_
     }
 }
 
-/// Clone the owner under the registry lock. Never post or invoke callbacks under it.
-pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
-    UI.owner()
+/// The running interface (None before it is made and after it is gone).
+pub(crate) fn ui() -> Option<&'static EeScreensUserInterfaceFields> {
+    UI.get()
+}
+
+/// The game's mouse, for the UI's code that has no owner in hand (None without an interface).
+pub(crate) fn mouse() -> Option<&'static crate::rts::mouse::GameMouse> {
+    ui().map(|ui| &ui.owner.mouse)
 }
 
 /// The network protocol of the game that the UI belongs to (`WorldCell::network`).
@@ -219,7 +203,7 @@ pub(crate) use signal::UiSignal;
 pub(crate) fn ui_set_load_progress(fraction: f32) {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
-        crate::ui_runtime::ui_objects_ffi::show_load_progress(&rec, fraction);
+        crate::ui_runtime::ui_objects_ffi::show_load_progress(rec, fraction);
     }
     #[cfg(test)]
     let _ = fraction;
@@ -229,7 +213,7 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
 pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
     let Some(rec) = ui() else { return false };
     rec.message_queue_done.reset();
-    UiSignal::QueueDone.post_to(&rec);
+    UiSignal::QueueDone.post_to(rec);
     rec.message_queue_done.wait_timeout(timeout_ms)
 }
 
@@ -244,7 +228,7 @@ pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialo
     let ui = ui().filter(|ui| std::ptr::eq(ui.owner, owner))?;
     let worker = owner.try_physics().map(|physics| physics.downgrade()).unwrap_or_default();
     let key = NEXT.fetch_add(1, Ordering::Relaxed);
-    UiSignal::Dialog { key, dialog: QueuedDialog { message: Arc::new(dialog), worker } }.post_to(&ui);
+    UiSignal::Dialog { key, dialog: QueuedDialog { message: Arc::new(dialog), worker } }.post_to(ui);
     Some(key)
 }
 
@@ -252,7 +236,7 @@ pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialo
 pub(crate) fn ui_post_event(event: UiEvent) {
     #[cfg(not(test))]
     if let Some(ui) = ui() {
-        UiSignal::Event(event).post_to(&ui);
+        UiSignal::Event(event).post_to(ui);
     }
     #[cfg(test)]
     let _ = event;
@@ -262,13 +246,8 @@ pub(crate) fn ui_post_start_loading() {
     #[cfg(not(test))]
     if let Some(ui) = ui() {
         let signal = if in_scenario_editor() { UiSignal::LoadFromEditor } else { UiSignal::StartLoading };
-        signal.post_to(&ui);
+        signal.post_to(ui);
     }
-}
-
-pub(crate) fn ui_resume_graphics() {
-    #[cfg(not(test))]
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics();
 }
 
 /// The world form registry owns the forms referenced by these keys.
@@ -299,13 +278,8 @@ pub(crate) fn in_scenario_editor() -> bool {
 }
 
 impl EeScreensUiManagerFields {
-    fn new(
-        key: ManagerKey,
-        owner: &'static crate::sim_world::WorldCell,
-        session: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    ) -> Self {
+    fn new(owner: &'static crate::sim_world::WorldCell, session: Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
         Self {
-            key,
             main_game_form: Default::default(),
             scenario_editor_form: Default::default(),
             b13d: Default::default(),
@@ -316,52 +290,34 @@ impl EeScreensUiManagerFields {
         }
     }
 }
-impl ManagerRegistry {
-    const fn new() -> Self {
-        Self { live: UiRegistry(RwLock::new(None)), keys: Mutex::new(KeyIssuer::new()) }
-    }
-
-    fn keyed(&self, key: ManagerKey) -> Option<Arc<EeScreensUiManagerFields>> {
-        self.live.owner().filter(|owner| owner.key == key)
-    }
-
-    fn install(
-        &self,
-        make: impl FnOnce(ManagerKey) -> EeScreensUiManagerFields,
-        sim_world: &mut ee_sim::World,
-    ) -> Arc<EeScreensUiManagerFields> {
-        let key = self.keys.lock().unwrap_or_else(|e| e.into_inner()).issue();
-        let owner = Arc::new(make(key));
-        sim_world.editor.active = false;
-        let old = self.live.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner.clone());
-        drop(old);
-        owner
-    }
-
-    fn detach(&self, rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
-        if self.live.matching(rec).is_some() {
-            sim_world.editor.active = false;
-        }
-        self.live.forget(rec);
-    }
-}
 
 #[cfg(not(test))]
 pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> Arc<EeScreensUiManagerFields> {
-    MANAGER.install(|key| EeScreensUiManagerFields::new(key, owner, session), sim_world)
+) -> &'static EeScreensUiManagerFields {
+    sim_world.editor.active = false;
+    MANAGER.register(EeScreensUiManagerFields::new(owner, session))
 }
 
-/// The game keeps its own reference until form teardown returns. Reentrant
-/// callbacks must not unregister a manager installed in the meantime.
 #[cfg(not(test))]
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields, sim_world: &mut ee_sim::World) {
     rec.main_game_form.store(0, Ordering::Release);
     crate::iced_ui::drop_form_managers();
-    MANAGER.detach(rec, sim_world);
+    sim_world.editor.active = false;
+    MANAGER.let_go();
+}
+
+/// Makes the interface of this run, which the calling thread runs.
+pub(super) fn register_ui(ui: EeScreensUserInterfaceFields) -> &'static EeScreensUserInterfaceFields {
+    UI.register(ui)
+}
+
+/// The interface is gone, and with it the signals that nobody has handled.
+pub(super) fn forget_ui(ui: &EeScreensUserInterfaceFields) {
+    UI.let_go();
+    ui.posts.close();
 }
 
 pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>, sim_world: &mut ee_sim::World) {
@@ -416,88 +372,68 @@ mod tests {
     }
 
     #[test]
-    fn a_running_interface_keeps_the_placement_lock_from_its_session() {
-        let registry = UiRegistry(RwLock::new(None));
+    fn a_running_interface_has_the_placement_lock_of_its_session() {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let installed = registry.register(construct(crate::sim_world::cell(), 42, Default::default(), session.clone()));
-        let running = registry.matching(&installed).unwrap();
-        let replacement =
-            registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
-        let next = registry.matching(&replacement).unwrap();
-        assert!(registry.matching(&installed).is_none());
-        assert!(Arc::ptr_eq(&session.ghost_units, &running.session.ghost_units));
-        assert!(!Arc::ptr_eq(&session.ghost_units, &next.session.ghost_units));
-        registry.forget(&replacement);
+        let run = OnePerRun::new();
+        assert!(run.get().is_none());
+        run.register(construct(crate::sim_world::cell(), 42, Default::default(), session.clone()));
+        assert!(Arc::ptr_eq(&session.ghost_units, &run.get().unwrap().session.ghost_units));
     }
 
     #[test]
-    fn a_map_request_retains_the_scripts_without_retaining_a_retired_ui() {
+    #[should_panic(expected = "a run makes its interface once")]
+    fn a_second_interface_is_a_bug() {
+        let run = OnePerRun::new();
+        run.register(1);
+        run.let_go();
+        run.register(2);
+    }
+
+    #[test]
+    fn the_scripts_of_a_map_request_outlive_the_interface() {
         use ee_sim::rmap::object::Generator;
-        let registry = UiRegistry(RwLock::new(None));
+        let run = OnePerRun::new();
         let scripts = vec![Generator::new(b"Continental", b"Continents", b"Default")].into();
-        let installed = registry.register(construct(crate::sim_world::cell(), 42, scripts, Default::default()));
-        let ui = registry.owner().unwrap();
-        let snapshot = ui.generators.clone();
-        let old = std::sync::Arc::downgrade(&ui);
-        drop(ui);
-        registry.forget(&installed);
-        drop(installed);
-        let replacement =
-            registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
-        assert!(old.upgrade().is_none());
-        assert_eq!(registry.owner().unwrap().generators.count(), 0);
+        run.register(construct(crate::sim_world::cell(), 42, scripts, Default::default()));
+        let snapshot = run.get().unwrap().generators.clone();
+        run.let_go();
+        assert!(run.get().is_none());
+        drop(run);
         assert_eq!(snapshot.script_at(0).unwrap().name, b"Continental\0");
-        registry.forget(&replacement);
     }
 
     #[test]
-    fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
-        let registry = UiRegistry(RwLock::new(None));
-        let sender = registry.register(construct(crate::sim_world::cell(), 42, Default::default(), Default::default()));
-        let weak = Arc::downgrade(&sender);
-        registry.forget(&sender);
-        assert!(registry.owner().is_none());
-        let next = registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
-        registry.forget(&sender);
-        assert!(registry.matching(&sender).is_none());
-        assert_eq!(registry.matching(&next).unwrap().seed(), 43);
-        std::thread::spawn(move || {
-            let event = &sender.message_queue_done;
-            event.set();
-            assert!(event.wait_timeout(10));
-        })
-        .join()
-        .unwrap();
-        assert!(weak.upgrade().is_none());
-        registry.forget(&next);
+    fn whoever_has_the_interface_when_it_goes_may_finish_with_it() {
+        let run = OnePerRun::new();
+        let sender = run.register(construct(crate::sim_world::cell(), 42, Default::default(), Default::default()));
+        run.let_go();
+        assert!(run.get().is_none());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                sender.message_queue_done.set();
+                assert!(sender.message_queue_done.wait_timeout(10));
+            });
+        });
+        assert_eq!(sender.seed(), 42);
     }
 
     #[test]
-    fn manager_forms_and_registry() {
-        let registry = ManagerRegistry::new();
+    fn the_manager_starts_with_the_game_s_form_and_no_editor() {
         let world = &mut ee_sim::World::new();
-        let new = |key| EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default());
-        let m = registry.install(new, world);
+        let run = OnePerRun::new();
+        let m = run.register(EeScreensUiManagerFields::new(crate::sim_world::cell(), Default::default()));
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true, world);
         m.set_editor_form(FormKey::from_word(0x30));
         m.b13d.store(true, Ordering::Release);
-        set_forms(&m, FormKey::from_word(0x20), world);
+        assert!(world.editor.active);
+        set_forms(m, FormKey::from_word(0x20), world);
         assert_eq!(m.main_game_form.load(Ordering::Acquire), 0x20);
-        assert!(!m.in_scenario_editor.load(Ordering::Acquire));
+        assert!(!m.in_scenario_editor.load(Ordering::Acquire) && !world.editor.active);
         assert!(!m.b13d.load(Ordering::Acquire));
         assert!(m.editor_form().is_none());
-        m.set_in_editor(true, world);
-        assert!(world.editor.active);
-        let replacement = registry.install(new, world);
-        assert!(!world.editor.active);
-        replacement.set_in_editor(true, world);
-        registry.detach(&m, world);
-        assert!(world.editor.active);
-        assert!(registry.live.matching(&m).is_none());
-        assert!(registry.live.matching(&replacement).is_some());
-        assert!(registry.keyed(m.key()).is_none());
-        assert!(registry.keyed(replacement.key()).is_some());
+        run.let_go();
+        assert!(run.get().is_none());
     }
 
     #[test]

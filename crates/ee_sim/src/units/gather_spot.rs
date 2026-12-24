@@ -172,7 +172,7 @@ mod game {
         fn unit_place(&mut self, unit: UnitHandle) -> ([f32; 2], [i32; 2]) {
             let u = crate::world::UnitView::from_world_handle(self.0, unit).expect("a live gatherer");
             let l = u.location_in(self.0);
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             ([l[0], l[1]], [x as i32, y as i32])
         }
         fn resource_sub_sector(&mut self, resource: Option<UnitHandle>) -> Option<AreaHandle> {

@@ -418,8 +418,7 @@ fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile
     class.fields.cruise_altitude = 4.;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let mut airport = Box::new(crate::world::Unit::new(true));
-    airport.rts.tile_x = 1;
-    airport.rts.tile_y = 2;
+    airport.rts.tile_xy = Some([1, 2]);
     let (_, home) = world.units_mut().insert(airport, false);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.waypoints = Some(Box::default());

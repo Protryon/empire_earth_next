@@ -23,7 +23,7 @@ use ee_base::random::float_to_long;
 use ee_data::era::Era;
 
 use super::fields::EeCpFields;
-use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
+use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile};
 use super::player_ops::Domain;
 use crate::rmap::kinds::MapCharacteristics;
 
@@ -155,6 +155,7 @@ fn water_map(flags: MapCharacteristics) -> bool {
 /// Only the selected handles and layout cross the centre callbacks.
 pub struct Resources {
     pub layout: Layout,
+    pub town: Tile,
     pub units: Vec<UnitHandle>,
     pub fish: i32,
 }
@@ -166,10 +167,7 @@ pub(super) fn resources_near_town(
     resources: impl IntoIterator<Item = (UnitHandle, EeCpUnitInfo)>,
     mut reachable: impl FnMut(Tile, UnitHandle, Tile) -> bool,
 ) -> Option<Resources> {
-    let town = layout.town();
-    if town.contains(&CP_NO_TILE) {
-        return None;
-    }
+    let town = layout.town?;
     let any = water_map(layout.map_flags.unwrap_or_default());
     let mut out = Vec::new();
     let mut count = 0;
@@ -187,21 +185,20 @@ pub(super) fn resources_near_town(
             count += 1;
         }
     }
-    Some(Resources { layout, units: out, fish: count })
+    Some(Resources { layout, town, units: out, fish: count })
 }
 
 /// `Regroup`: the resource centres rebuilt round the nature resources, sorted by distance from the town centre, the
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
 pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
-    let Resources { layout, units, fish: count } = resources;
+    let Resources { layout, town, units, fish: count } = resources;
     if !layout.has_gaia {
         return;
     }
     let range = layout.drop_off_distance;
     let flags = layout.map_flags.unwrap_or_default();
     let water = water_map(flags);
-    let town = layout.town();
     for u in units {
         let mut found = false;
         for c in h.centers() {
@@ -252,8 +249,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
 pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
-    let Resources { layout, mut units, .. } = resources;
-    let town = layout.town();
+    let Resources { town, mut units, .. } = resources;
     let mut kept = Vec::with_capacity(units.len());
     for u in units {
         let mut found = false;

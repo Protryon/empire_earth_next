@@ -36,7 +36,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
 
 pub(super) fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
-    unit.filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    unit.filter(|u| u.rts.object_kind.is_complex())
         .and_then(|u| w.upgrade(u.unit.stats))
         .map_or((0., 0.), |s| (s.fields.max_velocity, s.fields.max_angular_velocity))
 }
@@ -345,7 +345,7 @@ impl RunwayStart {
         let base = world
             .units()
             .get_by_handle(unit)
-            .filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
+            .filter(|u| u.rts.object_kind.is_complex())
             .and_then(|u| u.complex.home_base);
         let handle = world.units().key_of_opt(base);
         let at = view.transform(handle);
@@ -537,7 +537,8 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
                     return Some(complex.location_in(world));
                 }
                 let tile = world.map()?.tile_at_pos(target.rts.tile?)?;
-                Some([target.rts.tile_x as f32 + 0.5, target.rts.tile_y as f32 + 0.5, tile.height()])
+                let [x, y] = target.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                Some([x, y, tile.height()])
             });
             Some(at.unwrap_or_default())
         }
@@ -628,11 +629,8 @@ pub(super) fn landing_condition(
     let world = source.world;
     let plane = source.unit();
     let class = plane.and_then(|u| world.class(u.unit.unit_class?));
-    let home = || {
-        plane
-            .filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
-            .and_then(|u| world.units().get(u.complex.home_base?))
-    };
+    let home =
+        || plane.filter(|u| u.rts.object_kind.is_complex()).and_then(|u| world.units().get(u.complex.home_base?));
     let flag = match event {
         EEUnitTriggerID::kTriggerDyingAnimationFinished => {
             class.is_some_and(|c| c.fields.domains.has(Domains::SPACE))
@@ -768,7 +766,7 @@ mod tests {
         world.install_map(map);
         let mut target = Box::new(Unit::new(false));
         target.rts.tile = Some(crate::ids::TilePos::new(1, 0));
-        target.rts.tile_x = 1;
+        target.rts.tile_xy.get_or_insert_default()[0] = 1;
         let (id, handle) = world.units_mut().insert(target, false);
         world.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
@@ -1046,7 +1044,7 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         world.set_standalone_rate(2, 1.);
         let mut plane = Box::new(crate::world::Unit::new(true));
-        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = ObjectKind::ComplexUnit;
         plane.complex.goal_state =
             Some(world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore, false, 0));
         let (_, unit) = world.units_mut().insert(plane, true);
@@ -1084,11 +1082,11 @@ mod tests {
         base_class.fields.unit_type = TYPE_NAVY_YARD;
         world.unit_classes_mut().insert(ClassId::new(2), base_class);
         let mut base = Box::new(crate::world::Unit::new(true));
-        base.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        base.rts.object_kind = ObjectKind::ComplexUnit;
         base.unit.unit_class = Some(ClassId::new(2));
         let (base, _) = world.units_mut().insert(base, false);
         let mut plane = Box::new(crate::world::Unit::new(true));
-        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = ObjectKind::ComplexUnit;
         plane.complex.home_base = Some(base);
         let (_, unit) = world.units_mut().insert(plane, false);
         let plane = world.units_mut().get_by_handle_mut(unit).unwrap();
@@ -1177,7 +1175,7 @@ mod tests {
     fn a_plane_arrives_within_half_a_tile_or_braking_when_slow() {
         let mut world = crate::World::new();
         let mut u = Box::new(crate::world::unit::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.physical_model.location.m = at(2.5, 3.5, 4.0).m;
         let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
         path.push_back(crate::units::waypoints::EeUnitsWaypoint { location: [2.9, 3.5, 9.], ..Default::default() });
@@ -1255,7 +1253,7 @@ mod tests {
         use crate::world::{Map, Unit};
         let mut world = crate::World::new();
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = ObjectKind::ComplexUnit;
         plane.physical_model.location.m[2][3] = 4.;
         plane.complex.has_arrived = true;
         plane
@@ -1303,7 +1301,7 @@ mod tests {
         base.unit.hit_points = 1;
         let (home, _) = world.units_mut().insert(base, true);
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = ObjectKind::ComplexUnit;
         plane.complex.home_base = Some(home);
         let (plane, unit) = world.units_mut().insert(plane, true);
         let query = crate::units::unit_queries::UnitQueries { unit, class: None };

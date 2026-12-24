@@ -71,7 +71,7 @@ impl Records for crate::World {
             tile: u.tile_in(self).and_then(|t| t.as_tile().key()),
             player: u.player_in(self).map(|p| p.key()),
             complex: u.complex_key_in(self),
-            at: u.tile_xy(),
+            at: u.tile_or_far(),
             alive: u.hit_points() > 0,
             cloakable: u.complex_unit_in(self).is_some_and(|c| c.is_complex() && c.cloakable()),
             ..Source::default()
@@ -99,9 +99,7 @@ impl Records for crate::World {
             .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category))
     }
     fn foundation(&self, complex: UnitHandle) -> bool {
-        rec::unit_in(self, complex).is_some_and(|u| {
-            u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
-        })
+        rec::unit_in(self, complex).is_some_and(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation)
     }
     fn wonder(&self, unit: UnitHandle) -> bool {
         let Some(u) = UnitView::from_world_handle(self, unit) else { return false };
@@ -137,13 +135,13 @@ impl Records for crate::World {
 
 #[test]
 fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
-    use crate::units::{kinds::EE_OBJECT_UNIT, obj_fields::DoppelgangerObj, obj_fields::ImageLink};
+    use crate::units::{kinds::ObjectKind, obj_fields::DoppelgangerObj, obj_fields::ImageLink};
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = 47;
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 3;
+    unit.rts.tile_xy.get_or_insert_default()[0] = 3;
     let (id, handle) = world.units_mut().insert(unit, false);
     let info = world.source(handle);
     assert_eq!((info.at.0, info.complex, info.previous, info.next), (3, None, None, None));

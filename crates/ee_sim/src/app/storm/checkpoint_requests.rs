@@ -1,5 +1,6 @@
 //! External route ownership in the standalone checkpoint. A caller key
 //! survives a reload. Path request IDs and arena handles are session-local.
+use crate::astar::kinds::MachineType;
 use crate::astar::{
     cm::{EeAStarCmFree, EeAStarCmTable},
     graph_search::GraphSearch,
@@ -17,7 +18,7 @@ pub(super) struct External {
     active: Option<Plan>,
 }
 struct Plan {
-    kind: i32,
+    kind: MachineType,
     revs: i32,
     passes: i32,
 }
@@ -88,7 +89,7 @@ impl External {
         }
         if let Some(plan) = &self.active {
             file.write_i32(plan.passes)?;
-            file.write_i32(plan.kind)?;
+            file.write_i32(plan.kind.raw())?;
             file.write_i32(plan.revs)?;
         } else {
             file.write_i32(0)?;
@@ -125,7 +126,7 @@ impl External {
             }
             None
         } else {
-            Some(Plan { passes, kind: file.read_i32()?, revs: file.read_i32()? })
+            Some(Plan { passes, kind: MachineType::new(file.read_i32()?), revs: file.read_i32()? })
         };
         Ok(Self { key, record, active })
     }
@@ -142,7 +143,7 @@ impl External {
                 from: r.from.into(),
                 to: r.to.into(),
                 flags: request::EePathAsgFlags { player: 0, flags: r.flags },
-                kind: i64::from(plan.kind),
+                kind: plan.kind,
                 revs: i64::from(plan.revs),
                 modifier: None,
                 unlimited: false,

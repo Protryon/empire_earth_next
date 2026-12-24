@@ -115,7 +115,7 @@ impl ReachInput {
                 .map(|c| (c.category(), c.unit_class().fields.domains, c.unit_type())),
         };
         let tile = |v: crate::world::UnitView<'_>| {
-            let (x, y) = v.tile_xy();
+            let (x, y) = v.tile_or_far();
             (x as i32, y as i32)
         };
         Some(Self {

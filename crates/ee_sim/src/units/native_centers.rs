@@ -4,7 +4,7 @@ use super::NativeComputer;
 use crate::{
     cp::lists::{CpCenter, EE_CP_LISTS_NONE},
     ids::{PlayerId, SavedUnitId, UnitId},
-    units::{ffi::UnitLookup, kinds::EE_OBJECT_COMPLEX_UNIT},
+    units::ffi::UnitLookup,
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,7 +50,7 @@ impl NativeComputer {
             if source.main != EE_CP_LISTS_NONE {
                 let key = resolve(world, SavedUnitId::new(source.main))?;
                 let main = world.units().get(key).expect("resolved center unit");
-                if !main.is_complex_alloc() || main.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT {
+                if !main.is_complex_alloc() || !main.rts.object_kind.is_complex() {
                     return Err("invalid native center main building");
                 }
                 *holders.entry(key).or_insert(0) += 1;
@@ -77,6 +77,7 @@ impl NativeComputer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::{Player, Unit};
 
     fn register(world: &mut World, id: u32, complex: bool) -> UnitId {
@@ -84,7 +85,7 @@ mod tests {
         unit.rts.is_valid = true;
         unit.rts.unit_id = id;
         if complex {
-            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
         }
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);

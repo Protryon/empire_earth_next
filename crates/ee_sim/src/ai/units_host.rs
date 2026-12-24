@@ -238,7 +238,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
                 if !class.land_building() {
                     return None;
                 }
-                let (x, y) = v.tile_xy();
+                let (x, y) = v.tile_or_far();
                 let own_wall = v.player_in(world).is_some_and(|p| p.key() == me.0)
                     && class.wall()
                     && class.category() != EEUnitCategory::kUnitCategoryGate
@@ -262,7 +262,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHa
             && u.hit_points() > 0
             && u.player_in(world)?.key() == player.0
             && u.complex_unit_in(world)?.is_built())
-        .then(|| (u.tile_xy(), class.unit_type() as u32))
+        .then(|| (u.tile_or_far(), class.unit_type() as u32))
     });
     let n = crate::units::uu_note::Note::begin(world, 41);
     n.i(x as i64).i(y as i64);

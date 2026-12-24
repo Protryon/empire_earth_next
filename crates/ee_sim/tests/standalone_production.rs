@@ -9,7 +9,7 @@ use ee_sim::{
     units::{
         cu_body::{game::Game, start_production},
         cu_cargo::{queue_research, remove_research},
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
     world::{game_hooks::WorldStore, Unit, UnitClass},
@@ -57,7 +57,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, nodes) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(slot);
     unit.rts.unit_id = id.raw();
     unit.rts.is_valid = true;
@@ -252,12 +252,11 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(slot);
     unit.rts.unit_id = id.raw();
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 7;
-    unit.rts.tile_y = 6;
+    unit.rts.tile_xy = Some([7, 6]);
     unit.unit.unit_class = Some(ClassId::new(52));
     unit.unit.stats = owner.objects.upgrades[52];
     unit.unit.hit_points = 100;
@@ -507,7 +506,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         production_step(&session);
         session.inspect(|world| {
             let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, 8)).unwrap();
-            assert_eq!((child.rts.tile_x, child.rts.tile_y), (7, 5));
+            assert_eq!(child.rts.tile_xy, Some([7, 5]));
             let seat = world.player(slot).unwrap();
             assert_eq!(seat.saved.resource_caps[3], 13);
             assert_eq!(seat.rts.next_unique_id, 9);

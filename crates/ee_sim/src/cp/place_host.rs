@@ -41,7 +41,7 @@ pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(
 }
 
 /// "No tile" (`mTownCenterTile`'s none, a unit off the map).
-pub(crate) const CP_NO_TILE: i32 = -10000;
+pub(crate) const CP_NO_TILE: i32 = crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP;
 
 /// Unit and class data needed by pure placement scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +75,8 @@ pub struct EeCpUnitInfo {
     /// `complex_unit` and, when there is one, its `tile_x`, `tile_y`, `hit_points`, `is_built`, `facing`,
     /// `previous_part`, `next_part`
     pub complex: Option<UnitHandle>,
-    pub complex_tile: [i32; 2],
+    /// `None` off the map
+    pub complex_tile: Option<Tile>,
     pub complex_hit_points: i32,
     pub complex_built: u8,
     /// `is_valid`, `tile != NULL`, `GetTileNode() != NULL`, `mUnitClass->IsLandBuilding()`, `is_wall`, `IsDropSite()`
@@ -309,13 +310,15 @@ pub struct Layout {
     pub era: Option<ee_data::era::Era>,
     pub drop_off_distance: i32,
     pub tower_spacing: f32,
-    pub center: Option<Tile>,
+    /// The town centre's tile, `None` before the player has one.
+    pub town: Option<Tile>,
     pub map_flags: Option<MapCharacteristics>,
 }
 
 impl Layout {
-    pub fn town(self) -> Tile {
-        self.center.expect("ee_sim::cp: placement town tile")
+    /// The town for what sorts by the distance from it: without one, far from everything.
+    pub fn town_or_far(self) -> Tile {
+        self.town.unwrap_or([CP_NO_TILE; 2])
     }
 }
 

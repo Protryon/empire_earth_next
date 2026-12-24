@@ -50,8 +50,6 @@ const FLIGHT_STATE_5: u32 = 5;
 const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
-/// `tile_x` of a unit off the map
-pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
 /// (present, but naming no unit).
@@ -77,7 +75,7 @@ pub(super) trait TickData {
     fn regenerates(&self) -> bool;
     fn herd(&self) -> bool;
     fn owner(&self) -> u32;
-    fn tile_x(&self) -> i32;
+    fn on_map(&self) -> bool;
     fn command(&self) -> EEUnitActionID;
     fn goal_kind(&self) -> Option<EEUnitGoalKind>;
     fn unit_type(&self) -> u32;
@@ -197,7 +195,7 @@ impl<T: TickData> Tick<'_, T> {
 
     /// the class has a physics model and the unit is on the map
     fn can_step(&mut self) -> bool {
-        self.host.physics_model() && self.host.tile_x() != OFF_MAP
+        self.host.physics_model() && self.host.on_map()
     }
 }
 
@@ -696,7 +694,7 @@ mod tests {
         regenerates: bool,
         herd: bool,
         owner: u32,
-        tile_x: i32,
+        on_map: bool,
         command: EEUnitActionID,
         goal_kind: Option<EEUnitGoalKind>,
         unit_type: u32,
@@ -820,8 +818,8 @@ mod tests {
         fn owner(&self) -> u32 {
             self.owner
         }
-        fn tile_x(&self) -> i32 {
-            self.tile_x
+        fn on_map(&self) -> bool {
+            self.on_map
         }
         fn command(&self) -> EEUnitActionID {
             self.command
@@ -1060,7 +1058,7 @@ mod tests {
     }
 
     fn soldier() -> Mock {
-        Mock { owner: 2, physics_model: true, ..Default::default() }
+        Mock { owner: 2, physics_model: true, on_map: true, ..Default::default() }
     }
 
     #[test]
@@ -1148,7 +1146,7 @@ mod tests {
         }
         // off the map: no step; a medic healing: the search and the work; regeneration
         let mut m = soldier();
-        m.tile_x = OFF_MAP;
+        m.on_map = false;
         m.medic = true;
         m.goal_kind = Some(EEUnitGoalKind::kGoalHealUnit);
         m.regenerates = true;
@@ -1365,7 +1363,7 @@ mod tests {
     }
 
     fn building_mock() -> Mock {
-        Mock { owner: 2, hit_points: 100, ..Default::default() }
+        Mock { owner: 2, hit_points: 100, on_map: true, ..Default::default() }
     }
 
     #[test]

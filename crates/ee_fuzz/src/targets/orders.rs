@@ -16,7 +16,7 @@ use ee_sim::netmsg::session::players_send;
 use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Map, Player, Unit, UnitClass};
@@ -123,13 +123,13 @@ fn land(world: &mut World) {
 fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
     let (player, unit) = store.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(owner);
         unit.rts.unit_id = unit_id(owner, number.into());
         unit.rts.is_valid = true;
         // (the land is a diamond in the square of tiles: its middle holds them all)
         let (x, y) = (20 + 8 * i32::from(owner.raw()), 26 + 2 * i32::from(number));
-        (unit.rts.tile_x, unit.rts.tile_y) = (x as _, y as _);
+        unit.rts.tile_xy = Some([x as _, y as _]);
         unit.unit.hit_points = 50;
         unit.unit.unit_class = Some(class);
         unit.complex.is_commandable = true;
@@ -166,7 +166,7 @@ fn receive(data: &[u8]) -> Option<Received<'_>> {
     let imported = ffi::try_import(class, data).ok()?;
     let mut message = Received { kind, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[], text: None };
     for (index, member) in (0..).zip(&imported.members) {
-        let field = records::netmsg_record_field(class, index);
+        let field = records::record_field(class, index);
         match *member {
             Incoming::Fixed(bytes) if index == 0 => message.fast = bytes[0],
             Incoming::Fixed(bytes) => message.fields[field.offset as usize..][..bytes.len()].copy_from_slice(bytes),
