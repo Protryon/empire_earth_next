@@ -200,6 +200,14 @@ pub trait PlayerRecords: PlayerSaveHost {
     fn save_queue_list(&mut self, index: u32) -> i32;
 }
 
+/// The count of a list whose entries have at least a number each. More than the file can hold is an error.
+fn read_count(h: &mut (impl PlayerSaveHost + ?Sized), count: &mut u32) -> i32 {
+    match h.read_ulong(count) {
+        OK if h.remaining_bytes().is_some_and(|remaining| *count as usize > remaining / 4) => 1,
+        status => status,
+    }
+}
+
 /// Only successfully decoded IDs are appended. Never reserve the
 /// untrusted count up front when the file might end after one ID.
 fn read_ids(h: &mut (impl PlayerSaveHost + ?Sized), count: u32) -> (Vec<i32>, i32) {
@@ -249,6 +257,10 @@ trait UnitArchive: PlayerSaveHost {
 
 /// File primitives shared by the save readers and writers.
 pub trait PlayerSaveHost {
+    /// How much of the file is left, where that is known.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
     fn read_ulong(&mut self, v: &mut u32) -> i32;
     fn write_ulong(&mut self, v: u32) -> i32;
     fn read_long(&mut self, v: &mut i32) -> i32;
@@ -435,7 +447,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result == OK {
                 result = h.load_civfile();
                 if result == OK {
-                    result = h.read_ulong(&mut count);
+                    result = read_count(h, &mut count);
                 }
                 if result == OK {
                     // no result test in the loop's condition: a failed read goes on to the next entry
@@ -458,7 +470,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     result = status;
                     if result == OK {
                         count = 0;
-                        result = h.read_ulong(&mut count);
+                        result = read_count(h, &mut count);
                     }
                     h.install_sites(sites, (result == OK).then_some(count));
                 }
@@ -490,7 +502,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     result = h.read_long(&mut columns);
                     // `unsigned long r < long theRows`: the bounds compare unsigned
                     let mut r: u32 = 0;
-                    while r < rows as u32 {
+                    while columns != 0 && r < rows as u32 && result == OK {
                         let mut c: u32 = 0;
                         while c < columns as u32 && result == OK {
                             let at = r.wrapping_mul(5).wrapping_add(c);
@@ -950,6 +962,9 @@ pub type ArchiveRecords<'a> = PlayerFile<'a, &'a mut crate::World, &'a mut EeUni
 
 #[cfg(not(test))]
 impl<W, Q> PlayerSaveHost for PlayerFile<'_, W, Q> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        crate::units::save_prim::SaveIo::remaining_bytes(self.file.file)
+    }
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
         crate::units::save_prim::SaveIo::read_ulong(self.file.file, v)
     }
