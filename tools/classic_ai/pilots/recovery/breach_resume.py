@@ -123,6 +123,14 @@ def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=
     return digest(target)
 
 
+def comparison_cutoff(seconds, saved_ms, original_ms):
+    if seconds is None:
+        return None
+    if not saved_ms < seconds*1000 < original_ms:
+        raise ValueError("stop must be after the checkpoint and before the original finish")
+    return seconds*1000
+
+
 def replay(args, duel):
     base, out, request = args.source, args.out, args.checkpoint
     verified = json.loads((base / f"resume-{request}/verified.json").read_text())
@@ -140,10 +148,13 @@ def replay(args, duel):
     expected = duel.checkpoint_record(base, base / f"resume-{request}", saved, verified["at_ms"], verified["ticks"])
     if verified != expected or not request <= verified["at_ms"] < request+1000:
         raise ValueError("checkpoint changed")
+    original = duel.copper.read_result(base)
+    cutoff = comparison_cutoff(args.stop_seconds, verified["at_ms"], original["game_ms"])
+    if cutoff is not None:
+        args.seconds = args.stop_seconds
     out.mkdir(parents=True)
     code = copy_scripts(base/"scripts", out/"scripts", args.groups, duel.ENGINES[seat-1], duel.copper.digest,
                         args.raid_patch, args.siege_patch)
-    original = duel.copper.read_result(base)
     result = duel.simulate(args, out, out/"scripts", load=saved)
     if result["game_ms"] < min(args.seconds*1000, original["game_ms"]) and result["outcome"] == "time-cap":
         raise ValueError("incomplete branch")
@@ -155,12 +166,21 @@ def replay(args, duel):
                 subprocess.run(["zstd", "-qdc", str(base/"trace.zst")], stdout=f, check=True)
         duel.copper.check_load(origin, out, verified["at_ms"], seats=(1, 2), engines=duel.ENGINES)
     changed = bool(args.groups or args.raid_patch or args.siege_patch)
-    ticks = duel.copper.compare(base, out, allow_drift=changed)
-    if not changed and (ticks != verified["ticks"] or any(result[k] != original[k]
-                                                         for k in ("outcome", "winners", "game_ms"))):
+    if cutoff is None:
+        ticks = duel.copper.compare(base, out, allow_drift=changed)
+    else:
+        if result["game_ms"] >= original["game_ms"]:
+            raise ValueError("short branch reached the original finish")
+        ticks = duel.copper.compare(base, out, allow_drift=True, trial_end_ms=result["game_ms"])
+        if not changed and (not isinstance(ticks, int) or result["outcome"] != "time-cap"):
+            raise ValueError("unchanged branch failed to reproduce the verified prefix")
+    if not changed and cutoff is None and (ticks != verified["ticks"] or any(
+            result[k] != original[k] for k in ("outcome", "winners", "game_ms"))):
         raise ValueError("unchanged branch failed to reproduce the verified continuation")
     summary = dict(seed=seed, seat=seat, save=verified["save"], at_ms=verified["at_ms"],
                    group_code=code, comparison=ticks, end_ms=result["game_ms"])
+    if cutoff is not None:
+        summary["stop_ms"] = cutoff
     if args.raid_patch:
         summary["raid_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"army.lua")
     if args.siege_patch:
@@ -186,6 +206,7 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--groups", type=Path, help="replacement for the private group script")
+    parser.add_argument("--stop-seconds", type=int, help="absolute game time for a shorter combat replay")
     parser.add_argument("--raid-patch", action="append", type=Path, help="unified diff for the private army script")
     parser.add_argument("--siege-patch", action="append", type=Path, help="unified diff for the private siege orders")
     parser.add_argument("--harness", type=Path, default=Path(__file__).resolve().parents[2],

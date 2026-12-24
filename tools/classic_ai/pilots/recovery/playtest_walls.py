@@ -72,18 +72,43 @@ def orders(lines, seat):
     return home, posts, walls, details
 
 
+class WorkerHits:
+    """Worker deaths give the killer class. The preceding hit gives the ID."""
+
+    def __init__(self):
+        self.tick = None
+        self.hits = {}
+
+    def hit(self, ms, data):
+        if self.tick != ms:
+            self.hits.clear()
+            self.tick = ms
+        self.hits[int(data["owner"]), data["victim"]] = data["source"], (data.get("x"), data.get("y"))
+
+    def source(self, ms, victim_seat, data):
+        if self.tick == ms and "id" in data:
+            pair = raid_parties.final_hit(self.hits, victim_seat, data)
+            if pair:
+                return pair[0]
+        return None
+
+
 def fortifications(lines, human):
     home, posts, walls, details = orders(lines, human)
     for t, ((x, y), (u, v)) in walls:
         yield "walls", dict(ms=t, x=x, y=y, end_x=u, end_y=v, home_x=home[0], home_y=home[1])
     for row in details:
         yield "orders", row
-    groups = {}
+    groups, hits = {}, WorkerHits()
     for line in lines:
         event = pressure.EVENT.match(line)
-        if not event or int(event[2]) == human:
+        if not event:
             continue
         ms, seat, verb, msg = int(event[1]), int(event[2]), event[4], event[5].partition(" |")[0]
+        if seat == human:
+            if event[3] == "combat" and verb == "hit":
+                hits.hit(ms, KV(msg))
+            continue
         if verb == "next.print":
             d = KV(msg)
             if msg.startswith("classic_lua party.sent "):
@@ -103,12 +128,13 @@ def fortifications(lines, human):
             elif msg.startswith("classic_lua army.raid done ") or (
                     msg.startswith("group gone ") and d["id"] == raid.group):
                 del groups[seat]
-        if verb != "unit.death" or not event[3] == "cp":
+        if (event[3], verb) not in (("cp", "unit.death"), ("next", "next.death")):
             continue
         d = KV(msg)
-        if not d["killer"].startswith(f"{human}:b_guard_tower_"):
+        if not d["killer"].startswith(f"{human}:b_guard_tower_") or pressure.game_log.off_map_citizen(msg):
             continue
-        xy, unit = (int(d["x"]), int(d["y"])), d["last"]
+        xy = int(d["x"]), int(d["y"])
+        unit = hits.source(ms, seat, d) if verb == "next.death" else d["last"]
         known = nearest(posts[unit], ms, walls, home) if unit in posts else {}
         raid = groups.get(seat)
         member = raid if raid and d["id"] in raid.members and raid.sent is not None else None
