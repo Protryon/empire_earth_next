@@ -1619,12 +1619,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             continue;
         }
         screen_files += 1;
-        let src = std::fs::read_to_string(&path).expect("read screen source");
-        let code = match src.find("#[cfg(test)]") {
-            Some(idx) => &src[..idx],
-            None => &src,
-        };
-        for line in code.lines() {
+        for line in screen_source(name.trim_end_matches(".rs")).lines() {
             let trimmed = line.trim();
             if trimmed.starts_with("//") {
                 continue;
@@ -1722,10 +1717,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 /// `make_label(...)`, `tk.button(...)`, `tk.combo(...)`, `flat_btn(...)`, `FlatButton::new(...)`,
 /// `SkinnedButton::new(...)`, `SkinnedCheckbox::new(...)`, `PaletteItem::new(...)`).
 fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
-    let code = match src.find("#[cfg(test)]") {
-        Some(idx) => &src[..idx],
-        None => src,
-    };
+    let code = game_code(src);
     // Strip `//` line comments while preserving line count.
     let mut clean = String::with_capacity(code.len());
     for line in code.lines() {
@@ -2084,22 +2076,11 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         if !name.ends_with(".rs") || name.ends_with("_tests.rs") || NON_SCREEN_FILES.contains(&name) {
             continue;
         }
-        files_to_scan.push((name.to_string(), path));
+        files_to_scan.extend(screen_files(name.trim_end_matches(".rs")));
     }
     // 2. lobby_screens/ and bridge/ subdirectories
     for sub in ["lobby_screens", "bridge"] {
-        let sub_dir = iced_dir.join(sub);
-        let mut sub_entries: Vec<_> =
-            std::fs::read_dir(&sub_dir).expect("read iced_ui subdir").filter_map(Result::ok).collect();
-        sub_entries.sort_by_key(|e| e.file_name());
-        for entry in sub_entries {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
-                continue;
-            }
-            files_to_scan.push((format!("{sub}/{name}"), path));
-        }
+        files_to_scan.extend(folder_files(sub));
     }
     // 3. Every widget source of ee_iced (controls, hud_widgets, skin, editor, placed text, the overlay, ...)
     let ee_iced_src = manifest_dir.join("../ee_iced/src");
@@ -2554,4 +2535,103 @@ fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
     assert_eq!(both, Some(vec![pause_menu::PANEL_RECT, modal_dialog::RECT_PANEL]));
     assert_eq!(areas_over_hud(&[ScreenId::Hud], &[]), Some(vec![]));
     assert_eq!(areas_over_hud(&[ScreenId::MainMenu], &[]), None);
+}
+
+/// The Rust files of a folder of iced_ui and of the folders in it, without the tests', with their paths below iced_ui.
+fn folder_files(folder: &str) -> Vec<(String, std::path::PathBuf)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/iced_ui").join(folder);
+    let Ok(entries) = std::fs::read_dir(path) else { return Vec::new() };
+    let mut entries: Vec<_> = entries.map(|entry| entry.unwrap()).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    let mut files = Vec::new();
+    for entry in entries {
+        let name = format!("{folder}/{}", entry.file_name().into_string().unwrap());
+        if entry.path().is_dir() {
+            files.extend(folder_files(&name));
+        } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
+            files.push((name, entry.path()));
+        }
+    }
+    files
+}
+
+/// The files of a screen's module: its own and those of its folder.
+fn screen_files(screen: &str) -> Vec<(String, std::path::PathBuf)> {
+    let name = format!("{screen}.rs");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/iced_ui").join(&name);
+    let mut files = vec![(name, path)];
+    files.extend(folder_files(screen));
+    files
+}
+
+/// A source file without what only the tests have (each item after `#[cfg(test)]`); its lines keep their numbers.
+fn game_code(source: &str) -> String {
+    let mut code = String::with_capacity(source.len());
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() != "#[cfg(test)]" {
+            code.push_str(line);
+            code.push('\n');
+            continue;
+        }
+        code.push('\n');
+        let indent = line.len() - line.trim_start().len();
+        for line in lines.by_ref() {
+            code.push('\n');
+            let at_item = line.len() - line.trim_start().len() == indent;
+            if at_item && !line.trim_start().starts_with("#[") && line.ends_with([';', '}', ',']) {
+                break;
+            }
+        }
+    }
+    code
+}
+
+/// The game's code of a screen's module.
+fn screen_source(screen: &str) -> String {
+    screen_files(screen).iter().map(|(_, path)| game_code(&std::fs::read_to_string(path).unwrap())).collect()
+}
+
+#[test]
+fn the_source_scans_leave_out_what_only_the_tests_have() {
+    let source = "use a;\n#[cfg(test)]\nuse b;\nfn c() {\n    #[cfg(test)]\n    fn d(\n        e: u32,\n    ) {\n        f;\n    }\n    g\n}\n#[cfg(test)]\n#[path = \"h.rs\"]\nmod h;\n";
+    let code = game_code(source);
+    assert_eq!(code.lines().filter(|line| !line.is_empty()).collect::<Vec<_>>(), ["use a;", "fn c() {", "    g", "}"]);
+    assert_eq!(code.lines().count(), source.lines().count());
+}
+
+/// Every string literal of the screens `names` is a probe key, a mark without words, a format of values, or a text's
+/// id in a lookup.
+pub(super) fn assert_no_literal_text(names: &[&str]) {
+    for name in names {
+        for line in screen_source(name).lines() {
+            let line = line.trim();
+            if line.starts_with("//") {
+                continue;
+            }
+            let mut rest = line;
+            while let Some(start) = rest.find('"') {
+                let after = &rest[start + 1..];
+                let Some(end) = after.find('"') else { break };
+                let literal = &after[..end];
+                rest = &after[end + 1..];
+                let key_like = literal.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+                // a format's placeholders ("{r}.{n}") are values, not words
+                let mut bare = String::new();
+                let mut depth = 0;
+                for c in literal.chars() {
+                    match c {
+                        '{' => depth += 1,
+                        '}' => depth -= 1,
+                        _ if depth == 0 => bare.push(c),
+                        _ => {}
+                    }
+                }
+                let no_words = !bare.chars().any(|c| c.is_alphabetic());
+                let lookup_id = (line.contains("get(") || line.contains("lookup("))
+                    && literal.chars().all(|c| c.is_ascii_alphanumeric() || c == '{' || c == '}');
+                assert!(key_like || no_words || lookup_id, "{name}: a literal text: {literal:?} in {line}");
+            }
+        }
+    }
 }
