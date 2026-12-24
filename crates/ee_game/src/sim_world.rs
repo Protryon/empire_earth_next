@@ -1147,10 +1147,10 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
-                    use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
+                    use ee_sim::world::graphic_effects::GraphicKind;
                     if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         match effects.kind(handle.0) {
-                            Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
+                            Some(GraphicKind::DAMAGED) => effects.finish_damaged(handle.0),
                             Some(_) => effects.destroy(handle.0),
                             None => {}
                         }

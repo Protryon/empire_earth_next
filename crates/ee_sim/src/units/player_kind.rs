@@ -189,7 +189,7 @@ pub(crate) fn detach_in(world: &mut crate::World, player: Option<PlayerHandle>, 
     let computer = world.player_by_handle(player).is_some_and(|p| p.kind.kind == EeUnitsPlayerKindTag::Computer);
     let Some(unit) = super::rec::unit_mut_in(world, unit) else { return };
     if computer {
-        if unit.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if unit.rts.object_kind.is_complex() {
             crate::cp::player_ops::detach_unit(&mut unit.complex);
         }
     } else {
@@ -209,7 +209,8 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
         p.kind.kind = kind;
         let player = w.register_unplaced_player(p);
         let mut unit = Box::new(crate::world::unit::Unit::new(complex));
-        unit.rts.object_kind.value = if complex { super::kinds::EE_OBJECT_COMPLEX_UNIT } else { 0 };
+        unit.rts.object_kind =
+            if complex { super::kinds::ObjectKind::ComplexUnit } else { super::kinds::ObjectKind::RtsUnit };
         unit.complex.ai_state = 45;
         let (id, handle) = w.units_mut().insert(unit, false);
         detach_in(&mut w, Some(player), Some(handle));

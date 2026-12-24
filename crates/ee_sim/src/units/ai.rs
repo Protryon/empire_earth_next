@@ -479,7 +479,7 @@ mod tests {
     fn ai_reads_the_current_goal_and_trigger_from_the_supplied_world() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = 55;
         unit.complex.is_citizen = true;
         unit.complex.next_trigger_time = u32::MAX;
@@ -510,7 +510,7 @@ mod tests {
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
         let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalGather, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
@@ -541,7 +541,7 @@ mod tests {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = 25;
         unit.complex.next_trigger_time = 123;
         let mut expected = crate::units::notes::Notes::default();
@@ -575,7 +575,7 @@ mod tests {
         command: Option<crate::ids::ActionHandle>,
     ) -> (crate::ids::UnitId, crate::ids::UnitHandle) {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.unit_id = 17;
         u.complex.next_trigger_time = 0;
         let (id, handle) = w.units_mut().insert(u, true);

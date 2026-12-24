@@ -14,7 +14,7 @@ pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 /// The base unit contributes zero, and the complex unit contributes the
 /// record portions of flags 1 and 2. Neither flag visits goals or effects.
 fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2] {
-    if u.rts.object_kind.value >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if u.rts.object_kind.is_complex() {
         crate::units::cu_life::record_checksums(3, |q| q.get(world, u.key()))
     } else {
         [0; 2]

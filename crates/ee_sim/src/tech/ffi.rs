@@ -3,18 +3,6 @@
 use crate::ids::TechnologyId;
 use crate::tech::tree::{self, SumCostsView};
 
-/// `EETechTreeEpoch::GetCost`'s scale.
-pub fn epoch_cost_scale(
-    epochs_advanced: u32,
-    later_factor: f32,
-    epoch_factor: f32,
-    second_factor: f32,
-    first_factor: f32,
-    scale: f32,
-) -> f32 {
-    tree::epoch_cost_scale(epochs_advanced, later_factor, epoch_factor, second_factor, first_factor, scale)
-}
-
 /// `EETechTreeNode::Load`: the `k`th unit class's cost table (seven costs).
 pub fn class_costs(costs: &[i32; 7], k: u32, factors: &[f32; 4]) -> [i32; 7] {
     let factor = tree::class_cost_factor(k, factors);

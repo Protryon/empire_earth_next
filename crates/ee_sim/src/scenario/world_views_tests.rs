@@ -480,11 +480,11 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
 fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Unit::new(true));
-    owner.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     owner.complex.unit_variables = vec![8, 7];
     let (cid, _) = world.units_mut().insert(owner, false);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     part.unit.complex_unit = Some(cid);
     let (uid, handle) = world.units_mut().insert(part, false);
     for edit in [

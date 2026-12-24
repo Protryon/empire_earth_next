@@ -292,11 +292,6 @@ pub(crate) fn swap_unit(
 
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
-/// `SetChanged`.
-pub fn camera_set_changed(owner: &crate::sim_world::WorldCell) {
-    set_changed(owner);
-}
-
 /// `SetLocation((x, y, z), flag1, flag2)`.
 pub fn camera_set_location(
     x: f32,
@@ -806,7 +801,7 @@ mod reading_tests {
                     unit.rts.unit_id = id;
                     unit.rts.tile_x = tx;
                     unit.rts.tile_y = ty;
-                    unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                     unit.unit.hit_points = hp;
                     unit.unit.unit_class = Some(class_id);
                     unit.unit.stats = Some(stats_handle);

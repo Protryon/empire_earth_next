@@ -3,7 +3,7 @@
 use ee_sim::{
     ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
         upgrade_media::MediaLink,
     },
@@ -78,7 +78,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     source.upgrade_mut(stats).unwrap().fields.max_hit_points = 150;
     let id = SavedUnitId::from_parts(player(1), 1);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(player(1));
     unit.rts.unit_id = id.raw();
     unit.unit.hit_points = 75;

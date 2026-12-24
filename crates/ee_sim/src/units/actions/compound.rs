@@ -383,7 +383,7 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut w = crate::World::new();
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.complex.height = -0.;
         u.complex.initial_contact_heading = 3.;
         u.physical_model.location.m[0][3] = 4.;

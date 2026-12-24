@@ -3,18 +3,16 @@
 //! material and lit white by the fog factor at its place. It follows its unit's location and scale every step and
 //! ends (7) when the unit has no hit points. Its Save is the base's alone; its Load the base's, then the media's.
 //! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
-//! answers the world (`EeGfxEffect3DHost`); the draw goes through the rasterizer table (`raster.rs`).
+//! answers the world (`effect_live.rs`); the draw goes through the rasterizer table (`raster.rs`).
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, PlaceHost};
+use ee_base::fs::Result;
 use ee_base::math::types::GeTransformation;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
-
-/// `kEffect3DAdditivePass`.
-pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
 
 /// The unit's physical model's frame and its complex unit's animation (`animation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,8 +41,16 @@ impl Default for EeGfxEffectPass {
     }
 }
 
+/// What the additive pass asks of the unit whose model it draws again.
+pub trait AdditiveHost: EffectHost + PlaceHost {
+    fn unit_model_media(&mut self) -> Result<()>;
+    fn unit_scale(&mut self) -> f32;
+    fn unit_model_radius(&mut self) -> f32;
+    fn unit_frame(&mut self) -> EeGfxUnitFrame;
+}
+
 /// Follows the unit: its stats' scale, its location (`SetTransformation`) and the radius of the unit's model at it.
-fn follow_unit<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H) {
+fn follow_unit<H: AdditiveHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H) {
     let scale = h.unit_scale();
     let location = h.unit_location();
     {
@@ -57,21 +63,21 @@ fn follow_unit<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H
 }
 
 /// The additive pass's virtuals.
-pub(crate) fn additive<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub(crate) fn additive<H: AdditiveHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectPass>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // the graphic's media (its result ignored), then the unit's model's
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let _ = h.load_media();
             let media = h.unit_model_media();
             follow_unit(r, h);
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let frame = h.unit_frame();
             {
@@ -80,17 +86,17 @@ pub(crate) fn additive<H: Effect3DHost>(
                 r.own.model_index = frame.animation;
                 r.own.draw_scale = r.own.scale;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // after a load: the unit's model and scale
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let media = h.unit_model_media();
             let scale = h.unit_scale();
             r.own.scale = scale;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if g.unit_hit_points == 0 {
                 Err(Stop::Ended)
             } else {
@@ -98,7 +104,7 @@ pub(crate) fn additive<H: Effect3DHost>(
                 Ok(())
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -128,3 +134,12 @@ pub(crate) fn draw(
 #[cfg(test)]
 #[path = "effect_additive_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`, which keep nothing of their own: the base's error, else the media's on loading.
+pub(crate) fn additive_file<H: EffectHost>(load: bool, before: Result<()>, h: &mut H) -> Result<()> {
+    before?;
+    if load {
+        h.load_media()?;
+    }
+    Ok(())
+}

@@ -105,14 +105,16 @@ fn the_media_are_loaded_and_released() {
     assert_eq!(x.model(selection_ring_model(&x, 2)).opacities, vec![1.0; 20]);
     {
         let media = &x.tables.borrow().media;
-        assert!(!command_texture_in(media, 1).is_none() && !media.units_textures[LINE_TEXTURE].is_none());
+        assert!(
+            !command_texture_in(media, CommandPicture::Path).is_none() && !media.units_textures[LINE_TEXTURE].is_none()
+        );
     }
     x.drawn(false, |d| {
         release_media(d);
         0
     });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 10);
-    assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
+    assert!(command_texture_in(&x.tables.borrow().media, CommandPicture::Unit).is_none());
 }
 
 #[test]

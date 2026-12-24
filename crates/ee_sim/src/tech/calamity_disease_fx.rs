@@ -338,7 +338,7 @@ mod tests {
         let staged = ClassSnapshot { kind: Some(Calamity::kCalamityAEExtraDamage), ..class };
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let caster = world.units_mut().get_mut(id).unwrap();
-        caster.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        caster.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         caster.unit.complex_unit = Some(id);
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
@@ -552,7 +552,7 @@ mod tests {
         };
         let mut unit = |x| {
             let mut head = Box::new(Unit::new(true));
-            head.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            head.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             head.physical_model.location.m[0][3] = x;
             let (id, handle) = world.units_mut().insert(head, false);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
