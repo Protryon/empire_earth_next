@@ -8,14 +8,20 @@
 //! the texture modulating the corner colour (colour and alpha), linear vertex fog over the view's depth, and
 //! Direct3D 7's pixel centres. The corner colour is made as the classic vertex's bytes (`lrintf(c * 255)`). The
 //! water's are the same but for the depth: tested, not written (`EEROWater::RenderScene`'s z test only).
+//!
+//! Most of the terrain is a tile's base layer: alpha 1 at every corner under a texture without alpha. The long stretches
+//! of it are drawn at their place in the order by a pipeline without blending ([`stretches`]): the same picture, and a
+//! GPU that draws in tiles need not shade what a later opaque draw covers.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use wgpu::util::DeviceExt;
 
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
-use super::terrain::{uniforms, PointRect, TerrainDraw, TerrainSampler};
+use super::terrain::{uniforms, PointRect, TerrainCorner, TerrainDraw, TerrainSampler};
 use super::textures::TextureLibrary;
 
 const SHADER: &str = r#"
@@ -43,7 +49,8 @@ struct In {
 };
 
 struct Out {
-    @builtin(position) position: vec4<f32>,
+    // invariant: a border tile blended over its base layer passes the depth test at the same depth
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) fog: f32,
@@ -112,6 +119,12 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let c = textureSampleBias(tex, smp, in.uv, in.lod_bias) * in.color;
     return vec4<f32>(mix(u.fog_color.rgb, c.rgb, in.fog), c.a);
 }
+
+@fragment
+fn fs_opaque(in: Out) -> @location(0) vec4<f32> {
+    let c = textureSampleBias(tex, smp, in.uv, in.lod_bias).rgb * in.color.rgb;
+    return vec4<f32>(mix(u.fog_color.rgb, c, in.fog), 1.0);
+}
 "#;
 
 /// A texture of the points' kind: RGBA 32-bit floats, read with `textureLoad`.
@@ -151,6 +164,8 @@ fn write_rect(queue: &wgpu::Queue, texture: &wgpu::Texture, rect: PointRect, tex
 pub(crate) enum Kind {
     /// the terrain: depth LESS_EQUAL, written
     Terrain,
+    /// the terrain where its alpha is 1: as [`Kind::Terrain`], replace blend
+    Opaque,
     /// the highlights: no depth test, not written
     Highlight,
     /// the water: depth LESS_EQUAL, not written
@@ -163,7 +178,7 @@ impl Kind {
     /// Whether it writes depth, and its depth test.
     pub(crate) fn depth(self) -> (bool, wgpu::CompareFunction) {
         match self {
-            Kind::Terrain => (true, wgpu::CompareFunction::LessEqual),
+            Kind::Terrain | Kind::Opaque => (true, wgpu::CompareFunction::LessEqual),
             Kind::Highlight => (false, wgpu::CompareFunction::Always),
             Kind::Water => (false, wgpu::CompareFunction::LessEqual),
             Kind::Grid => (false, wgpu::CompareFunction::Less),
@@ -189,13 +204,66 @@ struct Grid {
 #[derive(Default)]
 pub struct TerrainPass {
     /// by target format and kind
-    pipelines: HashMap<(wgpu::TextureFormat, Kind), wgpu::RenderPipeline>,
+    pipelines: Pipelines<(wgpu::TextureFormat, Kind)>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16), wgpu::Sampler>,
     point_sampler: Option<wgpu::Sampler>,
     line_sampler: Option<wgpu::Sampler>,
     grid: Option<Grid>,
     white: Option<wgpu::TextureView>,
+    stats: DrawStats,
+}
+
+/// A material as the pass binds it.
+struct Material {
+    group: wgpu::BindGroup,
+    /// every texel is fully opaque
+    opaque: bool,
+}
+
+/// The draws of a frame's terrain and their polygons, and those of them drawn opaque (the frame timer's line).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawStats {
+    pub draws: u64,
+    pub polygons: u64,
+    pub opaque_draws: u64,
+    pub opaque_polygons: u64,
+}
+
+impl DrawStats {
+    fn add(&mut self, corners: &Range<u32>, opaque: bool) {
+        let polygons = u64::from(corners.end - corners.start) / 3;
+        self.draws += 1;
+        self.polygons += polygons;
+        self.opaque_draws += u64::from(opaque);
+        self.opaque_polygons += if opaque { polygons } else { 0 };
+    }
+}
+
+/// The fewest polygons in a row that are worth a draw without blending of their own.
+const OPAQUE_STRETCH: usize = 64;
+
+/// A material's corners in their order as stretches drawn alike: whether every corner's alpha is 1 (under a texture
+/// that is `opaque`). An opaque stretch shorter than [`OPAQUE_STRETCH`] polygons stays in the blended draw around it.
+fn stretches(corners: &[TerrainCorner], range: Range<u32>, opaque: bool) -> Vec<(Range<u32>, bool)> {
+    if !opaque {
+        return vec![(range, false)];
+    }
+    let polygons = corners[range.start as usize..range.end as usize].chunks(3);
+    let solid: Vec<bool> = polygons.map(|polygon| polygon.iter().all(|c| c.alpha == Some(1.0))).collect();
+    let mut out: Vec<(Range<u32>, bool)> = Vec::new();
+    let mut start = range.start;
+    for same in solid.chunk_by(|a, b| a == b) {
+        let end = (start + same.len() as u32 * 3).min(range.end);
+        // (a material that is opaque throughout costs no further draw)
+        let opaque = same[0] && same.len() >= OPAQUE_STRETCH.min(solid.len());
+        match out.last_mut() {
+            Some((last, false)) if !opaque => last.end = end,
+            _ => out.push((start..end, opaque)),
+        }
+        start = end;
+    }
+    out
 }
 
 impl TerrainPass {
@@ -257,17 +325,32 @@ impl TerrainPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, kind: Kind) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(format, kind)) {
-            return p.clone();
-        }
-        let (_, _, layout, module) = self.layout(device);
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("terrain", (format, kind), |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many. The grid's is made when it is first shown.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = [Kind::Terrain, Kind::Opaque, Kind::Highlight, Kind::Water].map(|kind| (format, kind));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, kind): (wgpu::TextureFormat, Kind),
+    ) -> wgpu::RenderPipeline {
         // Direct3D 7 blends alpha with the colour's factors
         let blend = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::SrcAlpha,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer terrain"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -293,11 +376,11 @@ impl TerrainPass {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs"),
+                entry_point: Some(if kind == Kind::Opaque { "fs_opaque" } else { "fs" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: if kind == Kind::Grid {
+                    blend: if matches!(kind, Kind::Grid | Kind::Opaque) {
                         None
                     } else {
                         Some(wgpu::BlendState { color: blend, alpha: blend })
@@ -307,9 +390,7 @@ impl TerrainPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert((format, kind), pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler) -> wgpu::Sampler {
@@ -364,6 +445,7 @@ impl TerrainPass {
         }
         let Some(frame) = self.frame_group(targets, t) else { return 0 };
         let pipeline = self.pipeline(device, targets.color_format, Kind::Terrain);
+        let opaque_pipeline = self.pipeline(device, targets.color_format, Kind::Opaque);
         let highlight_pipeline = self.pipeline(device, targets.color_format, Kind::Highlight);
         let grid_pipeline = (!t.grid_draws.is_empty()).then(|| self.pipeline(device, targets.color_format, Kind::Grid));
         let groups =
@@ -378,19 +460,26 @@ impl TerrainPass {
         let grid_from = highlights_from + t.highlights.len() as u32;
         let vertex_buffer =
             terrain_corner_buffer(device, &t.corners, &t.draws, t.highlights.iter().chain(&t.grid_corners));
+        let mut stats = DrawStats::default();
         targets.draw(|pass| {
             let [x, y, w, h] = frame.viewport;
             pass.set_viewport(x, y, w, h, 0.0, 1.0);
-            pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame.group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-            for (d, group) in t.draws.iter().zip(&groups) {
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(d.corners.clone(), 0..1);
+            let mut set = None;
+            for (d, material) in t.draws.iter().zip(&groups) {
+                pass.set_bind_group(1, &material.group, &[]);
+                for (corners, opaque) in stretches(&t.corners, d.corners.clone(), material.opaque) {
+                    if set.replace(opaque) != Some(opaque) {
+                        pass.set_pipeline(if opaque { &opaque_pipeline } else { &pipeline });
+                    }
+                    stats.add(&corners, opaque);
+                    pass.draw(corners, 0..1);
+                }
             }
             if !t.highlights.is_empty() {
                 pass.set_pipeline(&highlight_pipeline);
-                pass.set_bind_group(1, &white, &[]);
+                pass.set_bind_group(1, &white.group, &[]);
                 pass.draw(highlights_from..highlights_from + t.highlights.len() as u32, 0..1);
             }
             if let Some(grid_pipeline) = &grid_pipeline {
@@ -402,7 +491,13 @@ impl TerrainPass {
                 }
             }
         });
-        t.draws.len() as u64 + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
+        self.stats = stats;
+        stats.draws + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
+    }
+
+    /// What the last terrain drawn was made of.
+    pub(super) fn draw_stats(&self) -> DrawStats {
+        self.stats
     }
 
     /// Draws the frame's water (`t.water`) into the targets over the textures the terrain's draw uploaded this frame;
@@ -424,8 +519,8 @@ impl TerrainPass {
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame.group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-            for (d, group) in water.draws.iter().zip(&groups) {
-                pass.set_bind_group(1, group, &[]);
+            for (d, material) in water.draws.iter().zip(&groups) {
+                pass.set_bind_group(1, &material.group, &[]);
                 pass.draw(d.corners.clone(), 0..1);
             }
         });
@@ -471,7 +566,7 @@ impl TerrainPass {
         textures: &TextureLibrary,
         sampler: TerrainSampler,
         materials: impl IntoIterator<Item = (Option<super::textures::TextureId>, bool), IntoIter: Clone>,
-    ) -> Vec<wgpu::BindGroup> {
+    ) -> Vec<Material> {
         let (device, queue) = (targets.device, targets.queue);
         let sampler = self.sampler(device, sampler);
         let point_sampler = self
@@ -500,14 +595,15 @@ impl TerrainPass {
             .map(|(texture, point_sample)| {
                 let view = views.get(texture).unwrap_or(&white);
                 let smp = if point_sample { &point_sampler } else { &sampler };
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer terrain material"),
                     layout: material_layout,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
                     ],
-                })
+                });
+                Material { group, opaque: views.opaque(texture) }
             })
             .collect()
     }
@@ -565,9 +661,9 @@ struct FrameBinding {
 /// draws, followed by `extra` (highlights and grid lines).
 fn terrain_corner_buffer<'c>(
     device: &wgpu::Device,
-    corners: &[super::terrain::TerrainCorner],
+    corners: &[TerrainCorner],
     draws: &[super::terrain::MaterialDraw],
-    extra: impl Iterator<Item = &'c super::terrain::TerrainCorner>,
+    extra: impl Iterator<Item = &'c TerrainCorner>,
 ) -> wgpu::Buffer {
     let mut gpu_corners: Vec<[u32; 10]> = corners.iter().map(|c| c.gpu()).collect();
     for d in draws {
@@ -587,14 +683,56 @@ fn terrain_corner_buffer<'c>(
 }
 
 /// The corners' vertex buffer.
-fn corner_buffer<'c>(
-    device: &wgpu::Device,
-    corners: impl Iterator<Item = &'c super::terrain::TerrainCorner>,
-) -> wgpu::Buffer {
+fn corner_buffer<'c>(device: &wgpu::Device, corners: impl Iterator<Item = &'c TerrainCorner>) -> wgpu::Buffer {
     let vertices: Vec<u8> = corners.flat_map(|c| c.gpu()).flat_map(|w| w.to_le_bytes()).collect();
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("renderer terrain corners"),
         contents: &vertices,
         usage: wgpu::BufferUsages::VERTEX,
     })
+}
+
+#[cfg(test)]
+mod stretch_tests {
+    use super::*;
+    use crate::renderer::terrain::{CornerAt, CornerColor};
+
+    fn polygons(alphas: &[(usize, Option<f32>)]) -> Vec<TerrainCorner> {
+        let corner = |alpha| TerrainCorner {
+            at: CornerAt::Point(0, 0),
+            color: CornerColor::Lit,
+            visibility: None,
+            alpha,
+            uv: [0.0; 2],
+        };
+        alphas.iter().flat_map(|&(count, alpha)| std::iter::repeat_n(corner(alpha), count * 3)).collect()
+    }
+
+    #[test]
+    fn long_opaque_stretches_are_drawn_on_their_own() {
+        let long = OPAQUE_STRETCH;
+        let (one, half) = (Some(1.0), Some(0.5));
+        let all = |alphas: &[(usize, Option<f32>)], opaque| {
+            let corners = polygons(alphas);
+            let len = corners.len() as u32;
+            let found = stretches(&corners, 0..len, opaque);
+            assert_eq!(found.iter().flat_map(|(r, _)| r.clone()).collect::<Vec<_>>(), (0..len).collect::<Vec<_>>());
+            found.into_iter().map(|(r, opaque)| (r.len() / 3, opaque)).collect::<Vec<_>>()
+        };
+        assert_eq!(all(&[(2, one)], true), [(2, true)], "a whole material, however short");
+        assert_eq!(all(&[(2, one)], false), [(2, false)], "a texture with holes");
+        assert_eq!(all(&[(2, None)], true), [(2, false)], "the fog's own alpha");
+        assert_eq!(all(&[(2, one), (3, half), (long - 1, one), (1, half)], true), [(long + 5, false)], "short ones");
+        assert_eq!(all(&[(long, one), (3, half), (2, one)], true), [(long, true), (5, false)]);
+        assert_eq!(all(&[(1, half), (long, one), (1, half), (long, one)], true).len(), 4);
+        // a later material's corners
+        assert_eq!(stretches(&polygons(&[(4, half), (2, one)]), 12..18, true), [(12..18, true)]);
+    }
+
+    #[test]
+    fn one_corner_below_alpha_one_makes_its_polygon_blended() {
+        let mut corners = polygons(&[(1, Some(1.0))]);
+        corners[2].alpha = Some(0.999);
+        assert_eq!(stretches(&corners, 0..3, true), [(0..3, false)]);
+    }
 }

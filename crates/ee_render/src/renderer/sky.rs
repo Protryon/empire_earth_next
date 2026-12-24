@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use wgpu::util::DeviceExt;
 
+use super::pipelines::Pipelines;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::textures::{TextureId, TextureLibrary};
 
@@ -169,7 +170,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 /// The sky pass: its pipelines by target format and blend, the sampler, the white texture.
 #[derive(Default)]
 pub struct SkyPass {
-    pipelines: HashMap<(wgpu::TextureFormat, SkyBlend), wgpu::RenderPipeline>,
+    pipelines: Pipelines<(wgpu::TextureFormat, SkyBlend)>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<bool, wgpu::Sampler>,
     white: Option<wgpu::TextureView>,
@@ -225,11 +226,26 @@ impl SkyPass {
         format: wgpu::TextureFormat,
         blend: SkyBlend,
     ) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(format, blend)) {
-            return p.clone();
-        }
-        let (_, layout, module) = self.layout(device);
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        self.layout(device);
+        let (_, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("sky", (format, blend), |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines; how many.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = [SkyBlend::Opaque, SkyBlend::Alpha].map(|blend| (format, blend));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, blend): (wgpu::TextureFormat, SkyBlend),
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer sky"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -266,9 +282,7 @@ impl SkyPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert((format, blend), pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, mip_maps: bool) -> wgpu::Sampler {

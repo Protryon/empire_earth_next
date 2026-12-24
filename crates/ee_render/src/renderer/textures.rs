@@ -40,6 +40,13 @@ impl Image {
         })
     }
 
+    /// Whether every texel is fully opaque.
+    fn opaque(&self) -> bool {
+        self.rgba
+            .chunks(4096)
+            .all(|texels| texels.as_chunks::<4>().0.iter().fold(255, |all, texel| all & texel[3]) == 255)
+    }
+
     /// Sets alpha to 0 for every texel whose RGB exactly matches `rgb` (pointer blue colour key).
     pub fn with_color_key(mut self, rgb: [u8; 3]) -> Self {
         for px in self.rgba.as_chunks_mut::<4>().0 {
@@ -175,6 +182,8 @@ pub struct Texture {
     width: u32,
     height: u32,
     mip_mapped: bool,
+    /// every texel of every level is fully opaque (the pixels never change: a changed picture is another texture)
+    opaque: bool,
     pixels: Pixels,
 }
 
@@ -186,7 +195,13 @@ enum Pixels {
 impl Texture {
     fn new(levels: Vec<Image>) -> Texture {
         let (width, height) = (levels[0].width, levels[0].height);
-        Texture { width, height, mip_mapped: levels.len() > 1, pixels: Pixels::Decoded(levels.into()) }
+        Texture {
+            width,
+            height,
+            mip_mapped: levels.len() > 1,
+            opaque: levels.iter().all(Image::opaque),
+            pixels: Pixels::Decoded(levels.into()),
+        }
     }
 }
 
@@ -673,30 +688,29 @@ impl TextureLibrary {
         ids: impl IntoIterator<Item = Option<TextureId>>,
     ) -> TextureViews {
         let mut views = HashMap::new();
-        let mut new: Vec<(TextureId, Arc<[Image]>, bool)> = Vec::new();
+        let mut new: Vec<(TextureId, Arc<[Image]>, Sampled)> = Vec::new();
         {
             let textures = self.textures();
             for id in ids.into_iter().flatten() {
                 let Entry::Vacant(entry) = views.entry(id) else { continue };
                 let Some(texture) = textures.table.get(id) else { continue };
+                let sampled = Sampled { mip_mapped: texture.mip_mapped, opaque: texture.opaque };
                 match &texture.pixels {
-                    Pixels::Uploaded(view) => drop(entry.insert((view.clone(), texture.mip_mapped))),
+                    Pixels::Uploaded(view) => drop(entry.insert((view.clone(), sampled))),
                     Pixels::Decoded(_) if new.iter().any(|(other, ..)| *other == id) => {}
-                    Pixels::Decoded(levels) => new.push((id, Arc::clone(levels), texture.mip_mapped)),
+                    Pixels::Decoded(levels) => new.push((id, Arc::clone(levels), sampled)),
                 }
             }
         }
         if !new.is_empty() {
-            let uploaded: Vec<_> = new
-                .into_iter()
-                .map(|(id, levels, mip_mapped)| (id, upload(device, queue, &levels), mip_mapped))
-                .collect();
+            let uploaded: Vec<_> =
+                new.into_iter().map(|(id, levels, sampled)| (id, upload(device, queue, &levels), sampled)).collect();
             let mut textures = self.textures();
-            for (id, view, mip_mapped) in uploaded {
+            for (id, view, sampled) in uploaded {
                 if let Some(texture) = textures.table.get_mut(id) {
                     texture.pixels = Pixels::Uploaded(view.clone());
                 }
-                views.insert(id, (view, mip_mapped));
+                views.insert(id, (view, sampled));
             }
         }
         TextureViews(views)
@@ -708,8 +722,15 @@ impl TextureLibrary {
     }
 }
 
+/// What a pass knows of a texture it samples.
+#[derive(Clone, Copy)]
+struct Sampled {
+    mip_mapped: bool,
+    opaque: bool,
+}
+
 /// The views a pass draws with, its own: a texture dropped from the library meanwhile is still drawn.
-pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, bool)>);
+pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, Sampled)>);
 
 impl TextureViews {
     /// The view of `texture` (None: untextured, or a stale id).
@@ -719,7 +740,12 @@ impl TextureViews {
 
     /// Whether `texture` has a MIP chain.
     pub fn mip_mapped(&self, texture: Option<TextureId>) -> bool {
-        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, mip_mapped)| *mip_mapped)
+        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, sampled)| sampled.mip_mapped)
+    }
+
+    /// Whether every texel a draw with `texture` samples is fully opaque (without a view it samples white).
+    pub fn opaque(&self, texture: Option<TextureId>) -> bool {
+        texture.and_then(|id| self.0.get(&id)).is_none_or(|(_, sampled)| sampled.opaque)
     }
 }
 

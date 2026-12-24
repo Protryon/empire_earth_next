@@ -36,6 +36,7 @@ pub mod model_pass;
 pub mod model_store;
 pub mod models;
 pub mod modes;
+mod pipelines;
 pub mod plan;
 pub mod pointer;
 pub mod present;
@@ -352,6 +353,26 @@ impl Renderer {
     /// Snapshot for the opt-in frame profiler. Counting live mesh bytes walks the mesh table.
     pub fn model_upload_stats(&self) -> model_pass::UploadStats {
         self.models.upload_stats()
+    }
+
+    /// What the last terrain drawn was made of (the opt-in frame profiler).
+    pub fn terrain_draw_stats(&self) -> terrain_pass::DrawStats {
+        self.terrain.draw_stats()
+    }
+
+    /// Makes the pipelines a match is known to use, for frames of `format`; how many were not made yet.
+    pub(crate) fn prepare_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> usize {
+        self.sky.prepare_pipelines(device, format)
+            + self.terrain.prepare_pipelines(device, format)
+            + self.models.prepare_pipelines(device, format)
+            + self.effects.prepare_pipelines(device, format)
+            + self.world2d.prepare_pipelines(device, queue, format)
+            + self.minimap.prepare_pipelines(device)
     }
 
     /// A frame begins: its description, empty, at `size` game pixels.

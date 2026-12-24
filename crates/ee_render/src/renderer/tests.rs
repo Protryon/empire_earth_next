@@ -134,3 +134,14 @@ fn the_quad_pass_draws_into_the_frame_targets_over_what_is_there() {
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
     assert_ne!(hash, 0);
 }
+
+#[test]
+fn a_matchs_pipelines_are_made_once() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let mut r = Renderer::new();
+    let format = wgpu::TextureFormat::Bgra8Unorm;
+    gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    assert_eq!(r.prepare_pipelines(&gpu.device, &gpu.queue, format), 22);
+    assert_eq!(r.prepare_pipelines(&gpu.device, &gpu.queue, format), 0, "another match makes none");
+    assert!(test_gpu::block_on(gpu.device.pop_error_scope()).is_none());
+}

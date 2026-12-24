@@ -49154,3 +49154,19 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **A state left by the draw before is a new kind of fault:** each draw sets its own viewport; the recorder resets it and
   the scissor. A wrong command now spoils the whole frame, not one draw.
 - `EE_RENDER_STATS` and `tools/frame_bench.py` count the passes and submits (iced's not).
+
+## What the renderer asked of the GPU without need (2026-12-24)
+
+- **Without v-sync the whole picture was too bright.** wgpu lists a surface's sRGB formats first, on every backend, and
+  the presenter took the first one unless it waited for v-sync. The frame's values are already encoded, so the GPU
+  encoded them twice. The frame read back is right in both cases: only a capture of the window shows it.
+- **A blended or discarding draw hides nothing on a tile-based GPU,** also when every pixel has alpha 1. Such models and
+  terrain have pipelines with no blending and no `discard`. The order of the draws stays, so the picture does too.
+- **wgpu's blocking wait does not block on Metal.** `PollType::Wait` waits for an event on DX12 and Vulkan; on Metal it
+  is a loop that looks at the command buffer and sleeps 1 ms.
+- **A pipeline made at its first draw stops that frame.** Its pass's shaders are compiled with it: up to 0.36 s here.
+  They are made while a match loads (`renderer/pipelines.rs`), and the game log names each one that no list has.
+- **The Stone Age interface has at least four pictures.** 20 to 250 pixels of its stone differ by 1 from run to run. In
+  27 runs of one scene each of the four appeared with the old build and with the new one. A likely cause is where iced's
+  atlas puts the pictures; this is not proven. When two pictures differ, look where, and repeat the old build's run,
+  before you look for the cause in the change.

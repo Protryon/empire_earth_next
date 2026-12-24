@@ -122,17 +122,18 @@ impl FrameCommands {
         self.count(1, 0);
     }
 
-    /// Ends the open pass and submits what was recorded.
-    pub(crate) fn submit(&self, queue: &wgpu::Queue) {
+    /// Ends the open pass and submits what was recorded; None when nothing was.
+    pub(crate) fn submit(&self, queue: &wgpu::Queue) -> Option<wgpu::SubmissionIndex> {
         let mut recording = self.recording.borrow_mut();
         recording.open = None;
         let own = recording.encoder.take().map(wgpu::CommandEncoder::finish);
         if own.is_none() && recording.before.is_empty() {
-            return;
+            return None;
         }
-        queue.submit(recording.before.drain(..).chain(own));
+        let submission = queue.submit(recording.before.drain(..).chain(own));
         self.submits.set(self.submits.get() + 1);
         self.count(0, 1);
+        Some(submission)
     }
 }
 

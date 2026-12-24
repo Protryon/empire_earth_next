@@ -170,6 +170,13 @@ impl MinimapGpu {
         true
     }
 
+    /// Makes the pipeline of the camera's outline; how many.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device) -> usize {
+        let missing = usize::from(self.line_pipeline.is_none());
+        self.ensure_line_pipeline(device);
+        missing
+    }
+
     fn ensure_line_pipeline(&mut self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.line_pipeline.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -2,6 +2,8 @@
 //! switches (DX12, else Vulkan, on Windows; WARP or the platform's software adapter when no GPU answers or
 //! `EE_WGPU_FALLBACK` asks for it; wgpu's empty backend in the headless simulation, which shows nothing).
 
+use std::time::{Duration, Instant};
+
 use wgpu::{
     Adapter, Backend, BackendOptions, Backends, DeviceDescriptor, DeviceType, Dx12BackendOptions, Dx12Compiler,
     GlBackendOptions, Instance, InstanceDescriptor, InstanceFlags, Limits, MemoryHints, NoopBackendOptions,
@@ -155,30 +157,29 @@ impl Gpu {
     }
 }
 
-/// How long a wait for the GPU polls before it gives up.
+/// How long a wait for the GPU lasts before it gives up.
 pub(crate) const GPU_WAIT_MS: u64 = 10_000;
 
-/// Polls the device until `done`; false after [`GPU_WAIT_MS`]. A blocking device poll never returned in an x64 session
-/// on DX12/WARP. The time is real time, not the game's clock: a sped-up session's clock does not speed the GPU up (at
-/// 32 x the wait was shorter than WARP's first frames).
-pub(crate) fn poll_until(gpu: &Gpu, done: impl Fn() -> bool) -> bool {
-    let start = std::time::Instant::now();
-    let mut spin = 0u32;
+/// How long the device is waited for at a time: wgpu holds the device's locks through a blocking wait, and an event that
+/// never comes must not hold the game up.
+const WAIT_SLICE: Duration = Duration::from_millis(100);
+
+/// Waits until the GPU has finished `submission` and `done` holds (what the submission's callback sets: the wait calls
+/// it); false after [`GPU_WAIT_MS`]. The thread sleeps meanwhile: DX12 and Vulkan wake it when the submission is done,
+/// wgpu's Metal backend looks every millisecond. The time is real time, not the game's clock: a sped-up session's clock
+/// does not speed the GPU up (at 32 x the wait was shorter than WARP's first frames).
+pub(crate) fn wait_for(gpu: &Gpu, submission: &wgpu::SubmissionIndex, done: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
     while !done() {
-        let _ = gpu.device.poll(wgpu::PollType::Poll);
-        gpu.instance.poll_all(false);
-        if done() {
-            break;
+        let Some(left) = Duration::from_millis(GPU_WAIT_MS).checked_sub(start.elapsed()) else { return false };
+        let finished = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission.clone()),
+            timeout: Some(left.min(WAIT_SLICE)),
+        });
+        if finished.is_ok() && !done() {
+            // finished, but its callback is another thread's to call
+            std::thread::sleep(Duration::from_millis(1));
         }
-        if start.elapsed() > std::time::Duration::from_millis(GPU_WAIT_MS) {
-            return false;
-        }
-        if spin > 1000 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        } else if spin > 64 {
-            std::thread::yield_now();
-        }
-        spin += 1;
     }
     true
 }
