@@ -15,9 +15,11 @@
 //! writes, no culling, the texture modulated by the corner colour, linear vertex fog).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3, Vec3Swizzles};
 
+use super::terrain_corners::PlanPolygons;
 use super::textures::TextureId;
 use crate::renderer::terrain_visible::VisiblePlan;
 use ee_sim::terrain::PointsRevision;
@@ -434,7 +436,8 @@ pub struct TerrainDraw {
     pub chunks: Vec<ChunkUpload>,
     /// the visible window's visibility and ripple
     pub window: WindowUpload,
-    pub corners: Vec<TerrainCorner>,
+    /// (the same allocation as the last frame's where nothing changed: [`super::terrain_corners`])
+    pub corners: Arc<Vec<TerrainCorner>>,
     pub draws: Vec<MaterialDraw>,
     /// the editor's brush and the map's coloured rectangles, drawn over the terrain without the depth test
     pub highlights: Vec<TerrainCorner>,
@@ -479,45 +482,6 @@ pub fn material_order(map: &[(Option<TextureId>, u32)], space: bool) -> Vec<(Opt
     }
     out.extend(map.iter().filter(|(_, i)| !space || *i >= 9 || *i == 0));
     out
-}
-
-/// The polygons into corners, material by material in `order`: the first [`POLYGON_CAPACITY`] polygons, minus those
-/// the classic skipped (every corner fully visible and transparent).
-pub fn corners_by_material(
-    polygons: &[PlannedPolygon],
-    order: &[(Option<TextureId>, u32)],
-    window: &WindowUpload,
-) -> (Vec<TerrainCorner>, Vec<MaterialDraw>) {
-    let polygons = &polygons[..polygons.len().min(POLYGON_CAPACITY)];
-    let mut corners = Vec::new();
-    let mut draws = Vec::new();
-    for &(texture, material) in order {
-        let start = corners.len() as u32;
-        for p in polygons.iter().filter(|p| p.material == material) {
-            let vis = p.visibility.map(|v| v.map_or(1.0, |(x, y)| window.visibility(x, y)));
-            let shown = (0..3).any(|i| {
-                let alpha = if p.alpha[i] >= 0.0 { p.alpha[i] } else { 1.0 - vis[i] };
-                vis[i] < 1.0 || alpha > 0.0
-            });
-            if !shown {
-                continue;
-            }
-            for i in 0..3 {
-                corners.push(TerrainCorner {
-                    at: p.corners[i],
-                    color: p.color[i],
-                    visibility: p.visibility[i],
-                    alpha: (p.alpha[i] >= 0.0).then_some(p.alpha[i]),
-                    uv: p.uv[i],
-                });
-            }
-        }
-        let end = corners.len() as u32;
-        if end > start {
-            draws.push(MaterialDraw { texture, corners: start..end, point_sample: false });
-        }
-    }
-    (corners, draws)
 }
 
 /// The empty view's two black quads (no visible tile row: `Draw`'s other branch), from the camera (its
@@ -631,48 +595,56 @@ pub fn plan_window(plan: &VisiblePlan, size: (u32, u32)) -> Option<PointRect> {
 /// darkened by its own visibility, lit; a skirt corner is its world point, black and fully visible; a cliff corner is
 /// its world point, white, darkened by the visibility of the terrain point it follows. (A skirt's texture coordinates
 /// are its slot's leftovers in the classic: it is untextured, so they read as 0 here.)
-pub fn plan_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
-    let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
-    let point = |a: u32, b: u32| (x0.wrapping_add(a), y0.wrapping_add(b));
-    plan.terrain_polygons
-        .iter()
-        .map(|p| {
-            let mut corners = [CornerAt::Point(0, 0); 3];
-            let mut visibility = [None; 3];
-            let mut color = [CornerColor::Lit; 3];
-            for (i, v) in p.vertices.iter().enumerate() {
-                match v.kind {
-                    0 => {
-                        let (x, y) = point(v.a, v.b);
-                        corners[i] = CornerAt::Point(x, y);
-                        visibility[i] = Some((x, y));
-                    }
-                    2 => {
-                        let w = plan.edge_points.get(v.a as usize).copied().unwrap_or_default();
-                        corners[i] = CornerAt::World([w.x, w.y, w.z]);
-                        color[i] = CornerColor::Black;
-                    }
-                    _ => {
-                        let w = plan.cliff_points.get(v.a as usize).copied().unwrap_or_default();
-                        corners[i] = CornerAt::World([w.x, w.y, w.z]);
-                        color[i] = CornerColor::White;
-                        let k = v.a as usize * 2;
-                        if let (Some(&a), Some(&b)) = (plan.cliff_links.get(k), plan.cliff_links.get(k + 1)) {
-                            visibility[i] = Some(point(a, b));
-                        }
+#[derive(Default)]
+pub struct TerrainPolygons;
+
+impl PlanPolygons for TerrainPolygons {
+    fn count(plan: &VisiblePlan) -> usize {
+        plan.terrain_polygons.len()
+    }
+
+    fn material(plan: &VisiblePlan, index: usize) -> u32 {
+        plan.terrain_polygons[index].material
+    }
+
+    fn polygon(plan: &VisiblePlan, index: usize) -> PlannedPolygon {
+        let point = |a: u32, b: u32| (plan.bottom_left_x.wrapping_add(a), plan.bottom_left_y.wrapping_add(b));
+        let p = &plan.terrain_polygons[index];
+        let mut corners = [CornerAt::Point(0, 0); 3];
+        let mut visibility = [None; 3];
+        let mut color = [CornerColor::Lit; 3];
+        for (i, v) in p.vertices.iter().enumerate() {
+            match v.kind {
+                0 => {
+                    let (x, y) = point(v.a, v.b);
+                    corners[i] = CornerAt::Point(x, y);
+                    visibility[i] = Some((x, y));
+                }
+                2 => {
+                    let w = plan.edge_points.get(v.a as usize).copied().unwrap_or_default();
+                    corners[i] = CornerAt::World([w.x, w.y, w.z]);
+                    color[i] = CornerColor::Black;
+                }
+                _ => {
+                    let w = plan.cliff_points.get(v.a as usize).copied().unwrap_or_default();
+                    corners[i] = CornerAt::World([w.x, w.y, w.z]);
+                    color[i] = CornerColor::White;
+                    let k = v.a as usize * 2;
+                    if let (Some(&a), Some(&b)) = (plan.cliff_links.get(k), plan.cliff_links.get(k + 1)) {
+                        visibility[i] = Some(point(a, b));
                     }
                 }
             }
-            PlannedPolygon {
-                corners,
-                visibility,
-                color,
-                alpha: p.alpha,
-                uv: if p.uv_set != 0 { p.uv } else { [[0.0; 2]; 3] },
-                material: p.material,
-            }
-        })
-        .collect()
+        }
+        PlannedPolygon {
+            corners,
+            visibility,
+            color,
+            alpha: p.alpha,
+            uv: if p.uv_set != 0 { p.uv } else { [[0.0; 2]; 3] },
+            material: p.material,
+        }
+    }
 }
 
 /// The scene's facts placed on the frame's terrain: the camera of `viewport` (the frame's), its view rectangle, the
@@ -688,7 +660,7 @@ pub fn place_terrain(
     t.viewport = super::sky::viewport_pixels([r.left, r.top, r.right, r.bottom]);
     t.fog = fog.map(|(start, end, color)| Fog { start, end, color: super::sky::ambient_bytes(color) });
     if t.empty_view {
-        t.corners = black_quads(&viewport.camera.m, viewport.rear_clipping_distance);
+        t.corners = black_quads(&viewport.camera.m, viewport.rear_clipping_distance).into();
         t.draws = vec![MaterialDraw { texture: None, corners: 0..t.corners.len() as u32, point_sample: false }];
     }
 }

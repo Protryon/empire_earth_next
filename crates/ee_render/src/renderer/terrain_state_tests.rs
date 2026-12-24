@@ -126,7 +126,7 @@ fn a_frame_lists_its_materials_by_texture() {
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
     // the map: one entry per texture, in id order, at its first index
-    let entries = r.material_map_in_order();
+    let entries = r.material_map_in_order().to_vec();
     let keys: Vec<u64> = entries.iter().map(|&(t, _)| TextureOrder::Id.key(t)).collect();
     assert!(!entries.is_empty() && keys.windows(2).all(|w| w[0] < w[1]));
     for &(t, i) in &entries {

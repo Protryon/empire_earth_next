@@ -14,6 +14,7 @@ pub fn begin(g: &mut System) {
     models.release_entries(r);
     if released {
         r.clear_dynamic_meshes();
+        r.forget_ground();
     }
     let size = r.last_size();
     r.begin_frame(size);

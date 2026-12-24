@@ -35,7 +35,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_game/src/gamecpp/ro_models.rs", "find_texture_in_path(", 2, "TextureLibrary::load_animated chooses the pack and keeps the PNG frames. model_texture_png reads a chosen file"),
     ("ee_game/src/gamecpp/ro_models.rs", "texture_png(", 5, "model_texture_png, its wrapper and sky fallback, and DottedLine (a line pattern outside the pack)"),
     ("ee_game/src/gamecpp/ro_models.rs", "named(\"textures", 1, "DottedLine: not in the pack (a 1-D line pattern)"),
-    ("ee_game/src/gamecpp/ro_views.rs", "texture_png(", 11, "pass_texture_png: the pack's file when the GE texture was the pack's (decoded_as / te_texture_named); sky_texture_png only as the sky's fallback (reported) and for AreaEffect (not in the pack)"),
+    ("ee_game/src/gamecpp/ro_views.rs", "texture_png(", 9, "pass_texture_png: the pack's file when the GE texture was the pack's (decoded_as / te_texture_named); sky_texture_png only as the sky's fallback (reported) and for AreaEffect (not in the pack)"),
     ("ee_game/src/gamecpp/ro_views.rs", "Data/Textures/", 1, "sky_texture_png: the fallback above (reported)"),
     ("ee_game/src/gamecpp/ro_views.rs", "png_to_texture(", 1, "sky_texture_png's decode"),
     ("ee_game/src/gamecpp/ro_views.rs", "named(\"textures", 1, "AreaEffect's fallback: not in the pack (an exact-pixel grid pattern)"),

@@ -1,14 +1,17 @@
 //! The terrain pass: its description with no device (the lights, the chunks and what a frame uploads, the window,
 //! the polygons by material, the plan's corners, the uniforms) and its pixels on the fallback adapter.
 
+use std::sync::Arc;
+
 use super::capture;
 use super::commands::FrameCommands;
 use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::*;
+use super::terrain_corners::{corners_by_material, PlanCorners, PlanPolygons};
 use super::terrain_pass::TerrainPass;
 use super::test_gpu;
-use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
+use super::textures::{Image, TextureId, TextureLibrary, TextureLoad, Textures};
 use crate::renderer::terrain_visible::{GeVisiblePolygon, GeVisibleVertex, VisiblePlan};
 use ee_base::math::types::Ge3DPoint;
 
@@ -185,7 +188,7 @@ fn polygons_are_drawn_by_material_in_the_map_s_order_without_the_invisible_ones(
         polygon(b, [-1.0; 3], 0), // the fog's own alpha
     ];
     let order = material_order(&[(None, 0), (Some(grass), 2), (Some(grass), 1)], false);
-    let (corners, draws) = corners_by_material(&polygons, &order, &window);
+    let (corners, draws) = by_material(&polygons, &order, &window);
     assert_eq!(
         draws,
         [
@@ -201,9 +204,118 @@ fn polygons_are_drawn_by_material_in_the_map_s_order_without_the_invisible_ones(
     let map = [(None, 0), (Some(grass), 9), (Some(grass), 3)];
     assert_eq!(material_order(&map, true), [(Some(grass), 3), (None, 0), (Some(grass), 9)]);
     // the classic arrays' capacity
-    let many = vec![polygon(a, [1.0; 3], 0); POLYGON_CAPACITY + 5];
-    let (corners, _) = corners_by_material(&many, &[(None, 0)], &window);
+    let many = VisiblePlan {
+        terrain_polygons: vec![planned([(0, 0), (1, 0), (0, 1)], [1.0; 3], 0); POLYGON_CAPACITY + 5],
+        ..VisiblePlan::default()
+    };
+    let (corners, _) = PlanCorners::<TerrainPolygons>::default().refresh(&many.into(), &[(None, 0)], &window);
     assert_eq!(corners.len(), POLYGON_CAPACITY * 3);
+}
+
+/// The polygons' corners and draws, made anew.
+fn by_material(
+    polygons: &[PlannedPolygon],
+    order: &[(Option<TextureId>, u32)],
+    window: &WindowUpload,
+) -> (Vec<TerrainCorner>, Vec<MaterialDraw>) {
+    let materials: Vec<u32> = order.iter().map(|&(_, material)| material).collect();
+    let (corners, made) =
+        corners_by_material(polygons.iter().map(|p| p.material), |i| polygons[i], &materials, window, Vec::new());
+    (corners, made.draws(order))
+}
+
+/// A terrain polygon of a plan whose window begins at (0, 0).
+fn planned(points: [(u32, u32); 3], alpha: [f32; 3], material: u32) -> GeVisiblePolygon {
+    let vertices = points.map(|(a, b)| GeVisibleVertex { kind: 0, a, b });
+    GeVisiblePolygon { vertices, alpha, uv: [[0.25; 2]; 3], uv_set: 1, material }
+}
+
+/// Polygons of every kind of alpha in no order of materials, against the classic's scan of them all for each material.
+#[test]
+fn one_pass_orders_the_corners_as_a_scan_for_each_material() {
+    let next = {
+        let seed = std::cell::Cell::new(7u32);
+        move |n: u32| {
+            seed.set(seed.get().wrapping_mul(1_103_515_245).wrapping_add(12_345));
+            (seed.get() >> 16) % n
+        }
+    };
+    let texels = (0..81).map(|_| window_texel([1.0, 1.0, 1.0, 0.5][next(4) as usize], None)).collect();
+    let window = WindowUpload { rect: PointRect { x: 0, y: 0, w: 9, h: 9 }, texels };
+    let polygons: Vec<_> = (0..500)
+        .map(|_| {
+            let points = [0; 3].map(|_| (next(10), next(10)));
+            polygon(points, [0; 3].map(|_| [0.0, 0.0, 0.0, -1.0, 1.0][next(5) as usize]), next(9))
+        })
+        .collect();
+    let order: Vec<_> = [4, 0, 7, 2, 11, 3, 2].map(|material| (None, material)).into();
+    let (mut corners, mut draws) = (Vec::new(), Vec::new());
+    for &(texture, material) in &order {
+        let start = corners.len() as u32;
+        for p in polygons.iter().filter(|p| p.material == material) {
+            let seen = p.visibility.map(|v| v.map_or(1.0, |(x, y)| window.visibility(x, y)));
+            let alpha = |i: usize| if p.alpha[i] >= 0.0 { p.alpha[i] } else { 1.0 - seen[i] };
+            if (0..3).any(|i| seen[i] < 1.0 || alpha(i) > 0.0) {
+                corners.extend((0..3).map(|i| TerrainCorner {
+                    at: p.corners[i],
+                    color: p.color[i],
+                    visibility: p.visibility[i],
+                    alpha: (p.alpha[i] >= 0.0).then_some(p.alpha[i]),
+                    uv: p.uv[i],
+                }));
+            }
+        }
+        if corners.len() as u32 > start {
+            draws.push(MaterialDraw { texture, corners: start..corners.len() as u32, point_sample: false });
+        }
+    }
+    assert!(corners.len() > 300 && corners.len() < 1500, "some are left out");
+    assert!(by_material(&polygons, &order, &window) == (corners, draws));
+}
+
+#[test]
+fn the_corners_are_kept_until_the_plan_the_order_or_a_shown_fog_changes() {
+    let mut textures = Textures::default();
+    let mut texture = || {
+        let image = Image { width: 1, height: 1, rgba: vec![255; 4] };
+        Some(textures.insert(image, TextureLoad::default()))
+    };
+    let (grass, sand, snow) = (texture(), texture(), texture());
+    let mut window =
+        WindowUpload { rect: PointRect { x: 0, y: 0, w: 3, h: 3 }, texels: vec![window_texel(1.0, None); 9] };
+    let plan = Arc::new(VisiblePlan {
+        terrain_polygons: vec![
+            planned([(0, 0), (1, 0), (0, 1)], [1.0; 3], 1),
+            // a border's transparent half: drawn only under fog
+            planned([(1, 1), (2, 1), (1, 2)], [0.0; 3], 2),
+        ],
+        ..VisiblePlan::default()
+    });
+    let order = [(grass, 1), (sand, 2)];
+    let mut kept = PlanCorners::<TerrainPolygons>::default();
+    let (first, draws) = kept.refresh(&plan, &order, &window);
+    assert_eq!((first.len(), draws.len()), (3, 1));
+    let same = |kept: &mut PlanCorners<TerrainPolygons>, plan: &Arc<_>, order: &[_], window: &_, last: &Arc<_>| {
+        Arc::ptr_eq(&kept.refresh(plan, order, window).0, last)
+    };
+    assert!(same(&mut kept, &plan, &order, &window, &first), "the same frame again");
+    // fog over the drawn polygon darkens it in the shader; the corners stay
+    window.texels[0] = window_texel(0.5, None);
+    assert!(same(&mut kept, &plan, &order, &window, &first));
+    // a material's texture moves on (the water's animation): other draws of the same corners
+    let (corners, draws) = kept.refresh(&plan, &[(snow, 1), (sand, 2)], &window);
+    assert!(Arc::ptr_eq(&corners, &first) && draws[0].texture == snow);
+    // fog over the transparent polygon: it is drawn
+    window.texels[8 - 1] = window_texel(0.5, None);
+    let (fogged, draws) = kept.refresh(&plan, &order, &window);
+    assert_eq!((fogged.len(), draws.len()), (6, 2));
+    assert!(same(&mut kept, &plan, &order, &window, &fogged));
+    // the materials the other way round
+    let (turned, draws) = kept.refresh(&plan, &[(sand, 2), (grass, 1)], &window);
+    assert_eq!((turned[0].at, draws[0].texture), (CornerAt::Point(1, 1), sand));
+    // a plan of the same content is another plan
+    let other = Arc::new(VisiblePlan::clone(&plan));
+    assert!(!same(&mut kept, &other, &[(sand, 2), (grass, 1)], &window, &turned));
 }
 
 #[test]
@@ -227,7 +339,8 @@ fn the_plan_s_corners_are_map_points_skirts_and_cliffs() {
         cliff_links: vec![2, 1],
         ..VisiblePlan::default()
     };
-    let p = plan_polygons(&plan)[0];
+    assert_eq!((TerrainPolygons::count(&plan), TerrainPolygons::material(&plan, 0)), (1, 4));
+    let p = TerrainPolygons::polygon(&plan, 0);
     assert_eq!(
         p.corners,
         [CornerAt::Point(11, 5), CornerAt::World([1.0, 2.0, -3.0]), CornerAt::World([4.0, 5.0, 6.0])]
@@ -344,7 +457,9 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     let textures = TextureLibrary::default();
     let image = Image { width: 2, height: 1, rgba: [[0u8, 255, 0, 255], [0, 255, 0, 0]].concat() };
     let half = textures.textures().insert(image, TextureLoad::default());
-    t.corners = quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, Some(1.0)))).collect();
+    let layers =
+        |over| quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, over))).collect();
+    t.corners = Arc::new(layers(Some(1.0)));
     t.draws = vec![
         MaterialDraw { texture: None, corners: 0..6, point_sample: false },
         MaterialDraw { texture: Some(half), corners: 6..12, point_sample: false },
@@ -361,7 +476,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     clear_depth(&gpu, &depth_view, 1.0);
     t.chunks.clear();
     t.window.texels = vec![window_texel(0.25, None); 4];
-    t.corners = quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, None))).collect();
+    t.corners = Arc::new(layers(None));
     t.draws = vec![
         MaterialDraw { texture: None, corners: 0..6, point_sample: false },
         MaterialDraw { texture: None, corners: 6..12, point_sample: false },
@@ -382,7 +497,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     assert_eq!(pixel(&pixels, size, 3, 3), [255, 0, 0, 255], "hidden");
     clear_depth(&gpu, &depth_view, 1.0);
     t.window.texels = vec![window_texel(1.0, None); 4];
-    t.corners.truncate(6);
+    Arc::make_mut(&mut t.corners).truncate(6);
     t.draws.truncate(1);
     // the fog from camera y 0.5 to 1, per corner (the vertex fog), interpolated: the top rows (y near 1) mostly
     // fogged towards white, the bottom ones little
@@ -449,7 +564,7 @@ fn device_opaque_terrain_draws_the_blended_picture() {
         let mut t = TerrainDraw {
             points: (2, 2),
             window: WindowUpload { rect: view, texels: [1.0, 0.7, 0.4, 0.9].map(|v| window_texel(v, None)).to_vec() },
-            corners: base.into_iter().chain(over).collect(),
+            corners: Arc::new(base.into_iter().chain(over).collect()),
             draws: vec![
                 MaterialDraw { texture: grass, corners: 0..grass_end, point_sample: false },
                 MaterialDraw { texture: sand, corners: grass_end..sand_end, point_sample: false },

@@ -121,26 +121,13 @@ fn draw_water(_: &mut System, _: &TerrainRender) {}
 /// frame's terrain window, each water material's texture (its animation frame), the water's lit colour.
 #[cfg(not(test))]
 fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
-    use ee_render::renderer::water::{water_color, water_draw};
     let r = g.renderer();
     if !r.frame_mut().is_some_and(|f| f.terrain.is_some()) {
         return;
     }
-    let named: Vec<_> = mesh.water_textures().into_iter().map(|t| te_texture_named(r, t)).collect();
-    {
-        let textures: Vec<_> = named
-            .iter()
-            .map(|n| {
-                n.as_ref().and_then(|(name, load, packed)| {
-                    r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
-                })
-            })
-            .collect();
-        let color = water_color(mesh.water_color(), r.terrain_lights().water_light());
-        if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
-            t.water = water_draw(mesh.plan(), &textures, &t.window, color);
-        }
-    }
+    let textures: Vec<_> = mesh.water_textures().iter().map(|&t| te_ground_texture(r, t, false)).collect();
+    let color = ee_render::renderer::water::water_color(mesh.water_color(), r.terrain_lights().water_light());
+    r.place_water(mesh.plan(), &textures, color);
 }
 
 // ---- EEROGroundShadows
@@ -366,20 +353,14 @@ fn te_terrain_frame(
     terrain: &TerrainField,
 ) {
     use ee_render::renderer::terrain::{
-        corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
-        plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
+        grid_corners, grid_line_corners, highlight_corners, material_order, plan_window, LineDraw, TerrainDraw,
+        TerrainPoints, TerrainSampler,
     };
     use ee_render::renderer::textures::TextureLoad;
     if g.renderer().frame_mut().is_none() {
         return;
     }
 
-    // the materials' textures by name, with their loads (read outside the renderer)
-    let map: Vec<(Option<PassFile>, u32)> = mesh
-        .material_map_in_order()
-        .into_iter()
-        .map(|(texture, index)| (te_texture_named(g.renderer(), texture), index))
-        .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
     let highlights: Vec<_> =
@@ -401,18 +382,12 @@ fn te_terrain_frame(
             None => draw.empty_view = true,
             Some(window) => {
                 let cliff_count = if terrain.is_space_map() { mesh.space_cliff_texture_count() as u32 } else { 0 };
-                let resolved: Vec<_> = map
+                let resolved: Vec<_> = mesh
+                    .material_map_in_order()
                     .iter()
-                    .map(|(named, index)| {
-                        let is_cliff = *index >= 1 && *index <= cliff_count;
-                        let texture = named.as_ref().and_then(|(name, load, packed)| {
-                            if is_cliff {
-                                r.texture_library().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
-                            } else {
-                                r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
-                            }
-                        });
-                        (texture, *index)
+                    .map(|&(texture, index)| {
+                        let is_cliff = index >= 1 && index <= cliff_count;
+                        (te_ground_texture(r, texture, is_cliff), index)
                     })
                     .collect();
                 let order = material_order(&resolved, terrain.is_space_map());
@@ -420,7 +395,7 @@ fn te_terrain_frame(
                     resolved.iter().filter(|&&(_, idx)| idx >= 1 && idx <= cliff_count).map(|&(t, _)| t).collect();
                 draw.chunks = r.terrain_chunks(&points, window);
                 draw.window = mesh.terrain_window(terrain, window, ripple, time);
-                (draw.corners, draw.draws) = corners_by_material(&plan_polygons(plan), &order, &draw.window);
+                (draw.corners, draw.draws) = r.terrain_corners(plan, &order, &draw.window);
                 if !cliff_textures.is_empty() {
                     for d in &mut draw.draws {
                         if d.texture.is_some() && cliff_textures.contains(&d.texture) {
@@ -504,6 +479,25 @@ pub(crate) fn te_texture_named(
         Some((file, load)) => Some((file.to_owned(), load, true)),
         None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),
     }
+}
+
+/// The decoded texture of a terrain's or a water's texture, as a `cliff`'s 16-bit texels or not.
+#[cfg(not(test))]
+fn te_ground_texture(
+    r: &mut ee_render::renderer::Renderer,
+    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
+    cliff: bool,
+) -> Option<ee_render::renderer::textures::TextureId> {
+    r.ground_texture(texture, cliff, |r| {
+        let (name, load, packed) = te_texture_named(r, texture)?;
+        let read = || pass_texture_png(&name, packed);
+        let library = r.texture_library();
+        if cliff {
+            library.named_a4r4g4b4(&name, load, read)
+        } else {
+            library.named(&name, load, read)
+        }
+    })
 }
 
 /// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
