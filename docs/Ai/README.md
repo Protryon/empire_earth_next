@@ -25,6 +25,7 @@ to its own [result tables](results/).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
 * [Check whether killing more miners actually cuts enemy metal deliveries](CLASSIC_MINER_RAIDS.md).
 * [Trace the next ten minutes of deliveries from a raided mine](CLASSIC_MINE_RECOVERY.md).
+* [Send a land raid toward a visible or recently seen mining crew](CLASSIC_RAID_MINES.md).
 * [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 
 ## Fishing, farms and docks

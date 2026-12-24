@@ -1,0 +1,59 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -899,4 +899,45 @@
+
+ -- one group's step
++-- A remembered citizen has a position and a sighting time, no resource job.
++local function staffed_mine(g, cx, cy, regular, nx, ny)
++    if not regular or g.role ~= "raid" or g.sea or not g.same_land or g.target == 0 then return end
++    local now = ai.time()
++    local workers = ai.memory{player=g.target, category="citizen", since=now-90000}
++    if #workers < 3 then return end
++    local bx, by, dist, age, best = nil, nil, nil, nil, 2
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind=kind}
++        local m = ai.get(mines, {"x", "y", "amount"})
++        for i in ipairs(mines) do
++            local x, y = m.x[i], m.y[i]
++            if x and (m.amount[i] or 0) > 0 and not near(x, y, g.x, g.y, M.ARRIVE)
++                and not near(x, y, cx, cy, M.ARRIVE) and not (nx and near(x, y, nx, ny, M.ARRIVE)) then
++                local sightings, newest = {}, nil
++                for _, u in ipairs(workers) do
++                    if near(x, y, u.x, u.y, 2) then
++                        if u.seen == now or not ai.tile(u.x, u.y).visible then
++                            sightings[#sightings+1] = u.seen
++                            if not newest or u.seen > newest then newest = u.seen end
++                        end
++                    end
++                end
++                local n, oldest = 0, now
++                for _, t in ipairs(sightings) do
++                    if newest-t <= 2000 then
++                        n = n+1
++                        if t < oldest then oldest = t end
++                    end
++                end
++                local d = d2(x, y, cx, cy)
++                if n >= 3 and (n > best or (n == best and d < dist)) and not tower_near(x, y, M.TOWER_AVOID)
++                    and ai.reach(cx, cy, x, y) then
++                    bx, by, dist, age, best = x, y, d, now-oldest, n
++                end
++            end
++        end
++    end
++    return bx, by, best, age
++end
++
+ local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str, sx, sy = members(g)
+@@ -1057,4 +1098,10 @@
+         if g.task == "raid" then
+             nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
++            local mx, my, crew, age = staffed_mine(g, cx, cy, full_post, nx, ny)
++            if mx then
++                print(string.format("party.mine id=%d crew=%d age=%d from=%d,%d to=%d,%d", g.id, crew, age,
++                    nx or -1, ny or -1, mx, my))
++                nx, ny = mx, my
++            end
+         end
+         if g.task == "push" then

@@ -1577,3 +1577,66 @@ losses, army strength, military trade and outcomes. Do not
 change what the AI trains before Bronze. If the second
 building helps, try the rule on other maps before any
 decision about a default.
+
+## Pay for a defender before an attack empties a town
+
+In ten selected [production histories](CLASSIC_NEW_GUARDS.md#which-defenses-failed-later)
+the ordinary budget denied an affordable, requested soldier
+at an idle producer in 206 checks before severe citizen loss.
+In 169 the military queue was empty. The late attack on 1549
+had almost no gold income while some iron was still available.
+
+Test only the second chance to fill an existing request.
+Preserve every ordinary and relief purchase. Require an
+outmatched town with fewer than four soldiers, at least
+twelve workers, no military training active or queued, full
+savings for the next age and a shortfall beyond three income
+periods. Allow this only in Bronze and the Dark Ages. Keep
+food for two citizens. Respect affordability, technology,
+idle production and ordinary land unit restrictions.
+
+* `earn` requires twice each price from the latest income
+  if paying would touch savings. Drop the requirement to
+  refill the entire age shortfall in one period.
+* `buffer` keeps that option. When income is too low,
+  also allow the purchase if the current stock of each
+  affected resource covers six such payments. This tests
+  a temporary reserve against a shortage of income.
+  It can spend again after a unit finishes.
+
+Check the ordinary openings on 1546, 1549, 1551, 1557
+at offsets 0, 1, 5 and 10. Compare the first different
+payment with stock, price, reserve and income. Measure
+danger reports, citizen losses and the flow of resources
+over ten minutes, then later losses, military cost, age
+progress and the worst draw on each map. Use a separate
+comparison on other maps before accepting either rule.
+
+## Ordinary attack groups under tower cover on both seats
+
+The first 16 maps for `shade` (1545–1560) showed fewer
+citizen deaths on ten maps, more on four, two flat.
+Completed building losses also fell. Military casualties
+rose, and the economy changed direction across the two sets
+of eight. The earlier comparison with `breaker` stays in
+development. Freeze `roll-shade.patch` as tested. Use
+the same ordinary game, player scripts, hospital policy
+and simulator as on 1545–1560, without other candidates.
+
+Confirm on 1601–1616, both seats on every map as the
+tested player, both policies, 0, 1, 5, 10 draws from
+Copper, through minute 150. Extend one-sided timeouts to
+minute 300 with full prefix checks. Use the original
+map-level comparison, keeping all games and all unchanged
+pairs. Compare the weakest rolls within a seat first.
+Report both seats, ordinary draws and whole-map results.
+
+Check the direct cost of soldiers killed by armed
+buildings and firing towers. Count military units lost,
+replacement cost, enemy economy, citizen deaths on both
+sides, completed farm and other building losses, troops
+left and adjusted deposit lead. Winning by avoiding
+unprofitable pursuits is plausible. Losing pressure while
+leaving the enemy economy alone is a risk. Require support
+from fresh maps before any promotion. No tuning on this
+set. If the result is mixed, keep the pilot separate.

@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+Directing [raids toward mine sightings](CLASSIC_RAID_MINES.md)
+changed two games on current sight and three using short
+memory. In one case 13 hits near the mine cut ten-minute
+iron deliveries by 60. Neither pilot increased the number
+of miners killed close to a patch.
+
 On [16 fresh maps](CLASSIC_NEW_GUARDS.md), the earlier
 Copper guard saved nine citizens at zero extra draws. Across
 four offsets it lost 150 more citizens and left 125 fewer
