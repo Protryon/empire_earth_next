@@ -64,7 +64,7 @@ pub(crate) fn mg_minutes_seconds(
     (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(time);
 }
 pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
-    crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(blinking, sim_world);
+    crate::civilization::civ_whole_ffi::civ_builder_set_blinking(blinking, sim_world);
 }
 
 /// `gMusicManager->Start()`.

@@ -214,7 +214,7 @@ pub(crate) use signal::UiSignal;
 pub(crate) fn ui_set_load_progress(fraction: f32) {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
-        crate::ui_runtime::ui_objects_ffi::ee_screens_ui_set_load_progress(&rec, fraction);
+        crate::ui_runtime::ui_objects_ffi::show_load_progress(&rec, fraction);
     }
     #[cfg(test)]
     let _ = fraction;
@@ -263,7 +263,7 @@ pub(crate) fn ui_post_start_loading() {
 
 pub(crate) fn ui_resume_graphics() {
     #[cfg(not(test))]
-    crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics();
+    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics();
 }
 
 /// The world form registry owns the forms referenced by these keys.

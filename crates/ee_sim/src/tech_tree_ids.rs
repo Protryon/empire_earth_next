@@ -199,6 +199,7 @@ mod tests {
     fn the_ids_keep_their_numbers() {
         assert_eq!(EETechTreeTechID::kTechEpochSpace as i32, 14);
         assert_eq!(EETechTreeTechID::kTechNone as i32, 100000);
+        assert_eq!(crate::ids::TechnologyId::to_record(None), EETechTreeTechID::kTechNone as i32);
         let all = EETechPrerequisiteFlag::kPrerequisiteEpoch as i32
             | EETechPrerequisiteFlag::kPrerequisitePrerequisite1 as i32
             | EETechPrerequisiteFlag::kPrerequisitePrerequisite2 as i32

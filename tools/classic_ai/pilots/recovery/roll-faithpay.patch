@@ -1,0 +1,55 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -369,7 +369,7 @@
+ end
+
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+-function M.can_afford(view, memory, cost, n, class, is_epoch)
++function M.can_afford(view, memory, cost, n, class, is_epoch, training)
+     if is_epoch and T.cheat(memory, "epochs") then
+         return true
+     end
+@@ -444,6 +444,25 @@
+         else
+             for _, r in ipairs(RES) do
+                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
++                    if training and view.era >= ERA.copper and share == 1000 and not citizen
++                        and M.hire_for_jobs(memory) and memory.civ and memory.civ.advancing
++                        and draws_on(view.stock, cost, n, reserved, 1000) then
++                        local missing
++                        for _, metal in ipairs({"gold", "iron"}) do
++                            if (reserved[metal] or 0) > view.stock[metal] and #rm.lists[metal] == 0 then missing = metal; break end
++                        end
++                        if missing then
++                            local hold = class == "priest" or class == "prophet" or class == "emissary"
++                            if hold then
++                                R.memo("uncrewed_training", function()
++                                    print(string.format("classic_lua reserve.defer missing=%s class=%s n=%d to=%d",
++                                        missing, class, n, memory.rs.pending))
++                                    return true
++                                end)
++                                return false
++                            end
++                        end
++                    end
+                     -- Report the first check per step that can dip into Bronze
+                     -- savings. Only the command receipt proves a purchase.
+                     if view.era == ERA.copper and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+@@ -876,14 +895,14 @@
+                 local cost = M.cost(q.class)
+                 local all = room >= q.n * size
+                 if not all then
+-                    if size < room and M.can_afford(view, memory, cost, 1, q.class) then
++                    if size < room and M.can_afford(view, memory, cost, 1, q.class, false, true) then
+                         local made = start_production(view, memory, q, 1)
+                         room = room - size * made
+                         q.n = q.n - made
+                     end
+                     k = k + 1
+-                elseif not M.can_afford(view, memory, cost, q.n, q.class) then
+-                    if M.can_afford(view, memory, cost, 1, q.class) then
++                elseif not M.can_afford(view, memory, cost, q.n, q.class, false, true) then
++                    if M.can_afford(view, memory, cost, 1, q.class, false, true) then
+                         local skip = false
+                         if q.class ~= C.citizen and q.class ~= C.female_citizen then
+                             if workers < view.population - workers and requested then

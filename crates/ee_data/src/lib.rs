@@ -12,6 +12,7 @@ pub mod db_tables;
 pub mod dump;
 pub mod era;
 pub mod gate;
+pub mod ids;
 pub mod keys;
 pub mod known;
 pub mod media;

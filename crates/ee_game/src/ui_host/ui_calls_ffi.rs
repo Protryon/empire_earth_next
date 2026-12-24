@@ -9,23 +9,17 @@ use crate::ui_host::game_cpp::Ffi;
 use crate::ui_host::ui_calls;
 
 /// `EEUserInterface::ResizeGameScreen`.
-pub fn ee_screens_ui_resize_game_screen(
-    width: u32,
-    height: u32,
-    force: bool,
-    flag: bool,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool, sim_world: &mut ee_sim::World) {
     ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag, sim_world);
 }
 
 /// `EEUserInterface::PauseGraphics`.
-pub fn ee_screens_ui_pause_graphics() {
+pub fn ui_pause_graphics() {
     ui_calls::pause_graphics(&mut Ffi);
 }
 
 /// `EEUserInterface::UpdateInterface`.
-pub fn ee_screens_ui_update_interface(
+pub fn ui_update_interface(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     world: &mut crate::sim_world::ReleasedWorld<'_>,
