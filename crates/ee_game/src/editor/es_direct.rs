@@ -62,12 +62,12 @@ pub fn gv_difficulty() -> i32 {
 
 /// `gHiddenUnitsMode = mode`.
 pub fn sc_mg_set_hidden_mode(mode: u32) {
-    records::with_settings_mut(|s| s.l5bc = mode as i32);
+    records::with_settings_mut(|s| s.hidden_units = ee_render::frame::fill::HiddenUnits::from_number(mode));
 }
 
 /// `gHiddenUnitsMode`.
 pub fn gv_hidden_mode() -> i32 {
-    records::with_settings(|s| s.l5bc)
+    records::with_settings(|s| s.hidden_units as i32)
 }
 
 /// `gZoomEnabled`.

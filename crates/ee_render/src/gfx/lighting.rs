@@ -110,7 +110,7 @@ impl EeGfxLightingInputs {
             fog_start: settings.fog_start,
             prelit: color(e.env.prelit_color),
             dim_prelit: color(e.env.dim_prelit_color),
-            cloud: color(e.env.color54),
+            cloud: color(e.env.cloud_color),
             terrain_ambient: color(e.env.terrain_ambient_color),
             terrain_light: color(e.env.terrain_light_color),
             unit_ambient: color(e.env.unit_ambient_color),

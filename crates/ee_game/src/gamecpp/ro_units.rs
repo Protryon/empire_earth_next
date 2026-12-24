@@ -53,14 +53,14 @@ pub(super) fn unit_opacity(
     camera: &ee_render::camera::GameCamera,
     unit: UnitId,
     stats_scale: f32,
-    show_hidden: i32,
+    hidden_units: ee_render::frame::fill::HiddenUnits,
     sim_world: &ee_sim::World,
 ) -> ee_render::frame::fill::UnitOpacity {
     let (viewport, orthographic) = camera.projection();
     let cinematic = sim_world.world_record.in_cinematic;
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
-        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
+        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, hidden_units, stats_scale)),
         sim_world,
     )
     .expect("a unit");
