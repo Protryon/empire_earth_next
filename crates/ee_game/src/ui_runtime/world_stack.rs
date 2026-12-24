@@ -34,14 +34,14 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 /// Change which forms are on the stack, and tell the screens and the other threads.
 fn change_stack(change: impl FnOnce(&mut State)) {
-    let ids: Vec<u32> = with(|state| {
+    let screens: Vec<_> = with(|state| {
         change(state);
-        state.stack.iter().map(|layer| layer.0.id()).collect()
+        state.stack.iter().map(|layer| layer.0.screen()).collect()
     });
     #[cfg(not(test))]
-    crate::iced_ui::publish_world_forms(ids);
+    crate::iced_ui::publish_world_forms(screens);
     #[cfg(test)]
-    let _ = ids;
+    let _ = screens;
 }
 
 pub(crate) fn current_key() -> Option<FormKey> {
@@ -186,7 +186,7 @@ impl layers::StackHost for Live {
     }
     #[cfg(test)]
     fn form_id(&self, form: Layer) -> u32 {
-        form.0.id()
+        form.0.screen().number()
     }
     #[cfg(test)]
     fn relayout(&mut self, form: Layer, rect: UiRect) {
@@ -197,6 +197,7 @@ impl layers::StackHost for Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::iced_ui::ScreenId;
 
     fn on_stack(form: Option<FormKey>) -> bool {
         stacked_forms().iter().any(|f| Some(f.key()) == form)
@@ -204,7 +205,7 @@ mod tests {
 
     #[test]
     fn a_stale_event_cannot_reach_a_replacement_with_the_same_database_id() {
-        let register = || world_form::register(world_form::FormSpec { form_id: 303, ..Default::default() });
+        let register = || world_form::register(ScreenId::Hud);
         let key = register();
         let queued = Some(key);
         let snapshot = world_form::get(key).unwrap();
@@ -222,24 +223,27 @@ mod tests {
     #[test]
     fn snapshots_preserve_stack_order_while_a_covering_world_hides_the_previous_one() {
         let sim_world = &mut ee_sim::World::new();
-        let a = world_form::register(world_form::FormSpec { form_id: 301, ..Default::default() });
-        let b = world_form::register(world_form::FormSpec { form_id: 302, ..Default::default() });
+        let a = world_form::register(ScreenId::Hud);
+        let b = world_form::register(ScreenId::ScenarioEditor);
         push(Some(a), sim_world);
         push(Some(b), sim_world);
         assert_eq!(current_key(), Some(b));
         assert!(on_stack(Some(a)) && !is_visible(Some(a)));
         assert!(is_visible(Some(b)));
-        assert_eq!(stacked_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301, 302]);
-        assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [302]);
         assert_eq!(
-            stack_snapshot().iter().map(|(f, visible)| (f.id(), *visible)).collect::<Vec<_>>(),
-            [(301, false), (302, true)]
+            stacked_forms().iter().map(|f| f.screen()).collect::<Vec<_>>(),
+            [ScreenId::Hud, ScreenId::ScenarioEditor]
+        );
+        assert_eq!(visible_forms().iter().map(|f| f.screen()).collect::<Vec<_>>(), [ScreenId::ScenarioEditor]);
+        assert_eq!(
+            stack_snapshot().iter().map(|(f, visible)| (f.screen(), *visible)).collect::<Vec<_>>(),
+            [(ScreenId::Hud, false), (ScreenId::ScenarioEditor, true)]
         );
         set_top_covered(true);
         assert!(top_covered());
         set_top_covered(false);
         pop_to(Some(a), sim_world);
-        assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301]);
+        assert_eq!(visible_forms().iter().map(|f| f.screen()).collect::<Vec<_>>(), [ScreenId::Hud]);
         forget(a);
         assert!(stack_snapshot().is_empty());
         reset();
@@ -253,12 +257,12 @@ mod tests {
     fn the_loading_screen_replaces_the_world_form_and_the_screens_over_it() {
         use crate::iced_ui::{current_form_is, nav_pop, nav_push};
         let sim_world = &mut ee_sim::World::new();
-        let game = world_form::register(world_form::FormSpec { form_id: 304, ..Default::default() });
+        let game = world_form::register(ScreenId::Hud);
         push(Some(game), sim_world);
-        assert!(nav_push(crate::iced_ui::ScreenId::PauseMenu, sim_world));
-        crate::ui_runtime::ui_game_calls::replace_game(crate::iced_ui::ScreenId::Splash, sim_world);
+        assert!(nav_push(ScreenId::PauseMenu, sim_world));
+        crate::ui_runtime::ui_game_calls::replace_game(ScreenId::Splash, sim_world);
         let left = on_stack(Some(game));
-        assert!(current_form_is(crate::iced_ui::ScreenId::Splash));
+        assert!(current_form_is(ScreenId::Splash));
         assert!(nav_pop(sim_world));
         reset();
         world_form::get(game).unwrap().unregister();

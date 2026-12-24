@@ -3,6 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::FormKey;
@@ -20,15 +21,12 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 // ---- forms and the manager
 
 /// Read the model's row before suppressing the intro track for an in-game transition.
-pub(crate) fn form_music(form: u32, o: EeScreensShimOut) {
-    let music = crate::iced_ui::ScreenId::from_form(form).map(crate::iced_ui::row_music).unwrap_or_default();
-    out(o, &music);
+pub(crate) fn form_music(screen: ScreenId, o: EeScreensShimOut) {
+    out(o, &crate::iced_ui::row_music(screen));
 }
 
-pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
-    if let Some(screen) = crate::iced_ui::ScreenId::from_form(form) {
-        crate::iced_ui::set_row_music(screen, text(t));
-    }
+pub(crate) fn form_set_music(screen: ScreenId, t: EeScreensShimText) {
+    crate::iced_ui::set_row_music(screen, text(t));
 }
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).

@@ -17,7 +17,6 @@ mod stubs {
         false
     }
     pub(crate) fn message_show_error(_: &[u8], _: &[u8]) {}
-    pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
@@ -39,10 +38,6 @@ mod stubs {
     }
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
-        true
-    }
-    pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_map(
         _: &crate::sim_world::WorldCell,
         _: ee_sim::ids::MapHandle,
@@ -71,19 +66,11 @@ mod imp {
         pub(crate) use ee_base::plat_core::message::show_message;
     }
 
-    /// `gGameWindow`, which these calls need made.
-    fn made_game_window() -> ee_render::window::SharedWindow {
-        super::super::game_window().expect("the game window")
-    }
-
     enum AppCmd<'a> {
         StPlayerIsLocalName(Option<PlayerHandle>),
-        WindowResize(u32, u32),
         DataArchivePresent,
         PreloadDelete(&'a crate::preload_queue::PreloadQueue),
         WCreateMiniMap(&'a crate::rts::minimap::Published),
-        CreateGameWindow(f32, f32, u32, u32, u32),
-        DeleteGameWindow,
         StDeleteMap(&'a crate::sim_world::WorldCell, ee_sim::ids::MapHandle),
     }
 
@@ -94,10 +81,6 @@ mod imp {
                     .unwrap_or_default();
                 let other = gobj::settings_text(|texts| &texts.player_name);
                 ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), &other).is_eq() as i64
-            }
-            AppCmd::WindowResize(w, h) => {
-                made_game_window().get().resize(w, h);
-                0
             }
             AppCmd::DataArchivePresent => {
                 let mut path = startup_path(false).to_vec();
@@ -119,20 +102,6 @@ mod imp {
                 super::super::minimap::minimap_set_map(minimap, map, sim_world);
                 0
             }
-            AppCmd::CreateGameWindow(x, y, w, h, flags) => {
-                let title = "Empire Earth: The Art of Conquest";
-                match ee_render::window::create_game_window(x, y, w, h, title, flags) {
-                    Some(window) => {
-                        drop(super::super::set_game_window(Some(window)));
-                        0
-                    }
-                    None => 1,
-                }
-            }
-            AppCmd::DeleteGameWindow => {
-                drop(super::super::set_game_window(None));
-                0
-            }
             AppCmd::StDeleteMap(owner, p) => {
                 super::super::map_more::map_delete(owner, p, sim_world);
                 0
@@ -147,9 +116,6 @@ mod imp {
         let [text, title] = [text, title].map(|text| std::ffi::CString::new(text).unwrap_or_default());
         // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
         sys::show_message(&text, &title, 1 | 4 | 8);
-    }
-    pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WindowResize(w, h), sim_world);
     }
     pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::DataArchivePresent, sim_world) != 0
@@ -185,19 +151,6 @@ mod imp {
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
-    }
-    pub(crate) fn create_game_window(
-        x: f32,
-        y: f32,
-        w: u32,
-        h: u32,
-        flags: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world) == 0
-    }
-    pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::DeleteGameWindow, sim_world);
     }
     pub(crate) fn st_delete_map(
         owner: &crate::sim_world::WorldCell,

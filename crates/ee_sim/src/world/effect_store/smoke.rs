@@ -35,25 +35,27 @@ pub struct SmokeTick {
     /// the unit's hit points and its stats' maximum (the damage smoke)
     pub hit_points: i32,
     pub max_hit_points: i32,
-    /// the graphic effect's `duration`, `time1`, `time2`, `GetParam1()`, `GetParam2()`
+    /// the graphic effect's
     pub duration: u32,
-    pub time1: u32,
-    pub time2: i32,
-    pub param1: f32,
-    pub param2: f32,
+    /// ms between two puffs; the damage smoke's goes up to the longest while its unit is hardly damaged
+    pub shortest_interval: u32,
+    pub longest_interval: i32,
+    pub spread: f32,
+    /// the health share below which the damage smoke shows
+    pub health_limit: f32,
     /// the damage smoke's tag points of kind 0 (in the unit's frame and scaled location): whether the list exists
     /// and its size
     pub has_tag_points: bool,
     pub tag_point_count: u32,
 }
 
-/// The destruction smoke's set-up reads: the graphic effect's `param2` (the speed), `GetParam1()` and
-/// `int_param1`.
+/// What the destruction smoke's set-up reads from its graphic effect: how fast its lines fly, and how many there are
+/// (`lines_per_unit` for every `radius_unit` of the unit's radius).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SmokeSetUp {
-    pub param1: f32,
-    pub param2: f32,
-    pub int_param1: i32,
+    pub radius_unit: f32,
+    pub speed: f32,
+    pub lines_per_unit: i32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -97,13 +99,13 @@ impl Smoke {
             (origin, self.time > t.duration as f32)
         };
         let mut step = SmokeStep { expired, emission: Emission::None, interval: None };
-        let interval = t.time1 as f32;
+        let interval = t.shortest_interval as f32;
         if self.since_emit >= interval {
             // A destruction puff still consumes all three random draws.
             let p = Ge3DPoint {
-                x: t.param1 * (0.5 - rng.random()) + center.x,
-                y: (0.5 - rng.random()) * t.param1 + center.y,
-                z: (0.5 - rng.random()) * t.param1 + center.z,
+                x: t.spread * (0.5 - rng.random()) + center.x,
+                y: (0.5 - rng.random()) * t.spread + center.y,
+                z: (0.5 - rng.random()) * t.spread + center.z,
             };
             if kind != GraphicKind::DESTRUCTION_SMOKE {
                 step.emission = Emission::Puff(p);
@@ -117,11 +119,11 @@ impl Smoke {
         let health = t.hit_points as f32 / t.max_hit_points as f32;
         self.since_emit += t.tick_time;
         let mut step = SmokeStep { expired: true, emission: Emission::None, interval: None };
-        if t.unit_command != DEAD && health < t.param2 {
+        if t.unit_command != DEAD && health < t.health_limit {
             step.expired = false;
             // Mixed signed/unsigned subtraction in the original wraps at 32 bits.
-            let span = (t.time2 as u32).wrapping_sub(t.time1) as f32;
-            let interval = um::lrintf(span * (health / t.param2) + t.time1 as f32) as u32;
+            let span = (t.longest_interval as u32).wrapping_sub(t.shortest_interval) as f32;
+            let interval = um::lrintf(span * (health / t.health_limit) + t.shortest_interval as f32) as u32;
             if self.since_emit >= interval as f32 {
                 step.emission = if t.has_tag_points {
                     Emission::DamageAtTags(t.tag_point_count)
@@ -137,7 +139,7 @@ impl Smoke {
 
 impl SmokeTick {
     pub fn damage_puff(&self, center: Ge3DPoint, rng: &EffectRandom) -> Ge3DPoint {
-        let spread = |v| (0.5 - rng.random()) * self.param1 + v;
+        let spread = |v| (0.5 - rng.random()) * self.spread + v;
         Ge3DPoint { x: spread(center.x), y: spread(center.y), z: spread(center.z) }
     }
 }
@@ -152,11 +154,11 @@ impl SmokeSetUp {
         rng: &'a EffectRandom,
     ) -> impl Iterator<Item = (Ge3DPoint, Ge3DPoint)> + 'a {
         let count = if kind == GraphicKind::DESTRUCTION_SMOKE {
-            um::lrintf(radius / self.param1 * self.int_param1 as f32) as u32
+            um::lrintf(radius / self.radius_unit * self.lines_per_unit as f32) as u32
         } else {
             0
         };
-        let speed = self.param2;
+        let speed = self.speed;
         let mut turn = GeTransformation::default();
         for i in 0..4 {
             turn.m[i][i] = 1.0;
@@ -182,7 +184,7 @@ mod tests {
     fn final_puff_still_draws_and_consumes_only_one_interval() {
         let rng = EffectRandom::default();
         let mut smoke = Smoke::default();
-        let tick = SmokeTick { tick_seconds: 0.5, time1: 100, duration: 300, ..Default::default() };
+        let tick = SmokeTick { tick_seconds: 0.5, shortest_interval: 100, duration: 300, ..Default::default() };
         let step = smoke.step(GraphicKind::SMOKE_GENERATOR, Ge3DPoint::default(), &tick, &rng);
         assert!(step.expired);
         assert!(matches!(step.emission, Emission::Puff(_)));
@@ -203,9 +205,9 @@ mod tests {
             tick_time: 300.0,
             hit_points: 25,
             max_hit_points: 100,
-            param2: 0.5,
-            time1: 100,
-            time2: 500,
+            health_limit: 0.5,
+            shortest_interval: 100,
+            longest_interval: 500,
             ..Default::default()
         };
         let step = smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &tick, &rng);

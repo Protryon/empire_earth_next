@@ -19,47 +19,20 @@ use super::host::*;
 use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::{BuiltInCampaign, MenuCommand};
 use crate::menu::post_game::PostGameEvent;
 use crate::menu::save_load::{PickerEvent, SaveLoadEvent};
 use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 use crate::sim_world::ReleasedWorld;
+use crate::ui_runtime::ui_ids::EELoadGameControl;
 
 use samples::sample_player;
 pub use samples::{count_unit, is_building_category, SampleUnit};
 
-/// The forms the driver goes through (their ids) and the screen events of their buttons (ee_screens' codes).
-pub const FORM_MAIN: u32 = 12;
-pub const FORM_SINGLE: u32 = 6;
-pub const FORM_LOBBY: u32 = 26;
-pub const FORM_GAME: u32 = 11;
-pub const FORM_LOAD: u32 = 13;
-pub const FORM_LOAD_SCENARIO: u32 = 4;
-pub const FORM_PLAY_CAMPAIGN: u32 = 8;
-pub const FORM_CAMPAIGN_SELECT: u32 = 33;
-pub const FORM_SCENARIO_INTRO: u32 = 19;
-pub const FORM_EDITORS: u32 = 9;
-
-/// The screen events the driver clicks (EE_SCREENS_*; the codes are ee_screens' own).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeSimDriverEvents {
-    /// the post-game summary's form id
-    pub form_post_game_summary: u32,
-    /// the play scenario screen's Load button (kLoadGameLoadButton)
-    pub load_scenario_button: u32,
-}
-
-impl EeSimDriverEvents {
-    /// The game's screen events and ids (ee_game screens; were EESim.cpp's table).
-    pub fn game() -> Self {
-        use crate::ui_runtime::ui_ids;
-        EeSimDriverEvents {
-            form_post_game_summary: ui_ids::EEFormID::kFormPostGameSummary as u32,
-            load_scenario_button: ui_ids::EELoadGameControl::kLoadGameLoadButton as u32,
-        }
-    }
-}
+/// The play scenario screen's Load button.
+const LOAD_SCENARIO_BUTTON: u32 = EELoadGameControl::kLoadGameLoadButton as u32;
 
 const LOAD_NAME: &str = "EE-SIM load";
 const SCENARIO_NAME: &str = "EE-SIM scenario";
@@ -72,10 +45,10 @@ enum OutState {
 }
 
 /// The Back button of a screen between a game that was left and the single player menu.
-pub(super) fn way_back(form: u32) -> Option<MenuEvent> {
-    match form {
-        FORM_CAMPAIGN_SELECT => Some(CampaignEvent::Back.into()),
-        FORM_PLAY_CAMPAIGN => Some(MenuCommand::LeaveCampaign.into()),
+pub(super) fn way_back(screen: ScreenId) -> Option<MenuEvent> {
+    match screen {
+        ScreenId::CampaignScenario => Some(CampaignEvent::Back.into()),
+        ScreenId::Campaign => Some(MenuCommand::LeaveCampaign.into()),
         _ => None,
     }
 }
@@ -191,7 +164,6 @@ pub struct Driver {
     path_trace: Option<Mutex<super::path_trace::Trace>>,
     pub(super) input_tape: Option<super::input_tape::Tape>,
     game: Box<dyn Game>,
-    events: EeSimDriverEvents,
     options: Mutex<Options>,
     base: Options,
     process: Process,
@@ -243,7 +215,6 @@ fn new_run() -> Run {
 /// The driver made from its parsed options, its output files opened.
 pub fn install(
     game: Box<dyn Game>,
-    events: EeSimDriverEvents,
     options: Options,
     process: Process,
     games: Option<Box<dyn BufRead + Send>>,
@@ -288,7 +259,6 @@ pub fn install(
         path_trace: super::path_trace::Trace::open(batch)?.map(Mutex::new),
         input_tape,
         game,
-        events,
         base: options.clone(),
         options: Mutex::new(options),
         process,
@@ -539,7 +509,8 @@ impl Driver {
             }
             if Instant::now() > end {
                 let top = self.game.top_form();
-                let class = self.game.top_form_class();
+                let class = top.map_or_else(|| "none".to_owned(), |screen| format!("{screen:?}"));
+                let top = top.map_or(0, ScreenId::number);
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
             let seen = lock(&self.passes);

@@ -26,7 +26,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                 if gc::net::global().is_client() {
                     // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
-                        ee_net::msgid::MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
+                        ee_sim::message_ids::EngineMessageKind::WorldDatabaseChecksumResponse,
                         &[tick as u32, checksum as u32],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
@@ -65,7 +65,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::capture_executed_message(&shared.recording, &input);
             if shared.recording.active() {
-                sys::check_store(frame.owner, u64::from(nemsg::message_type(&input)), None, sim_world);
+                sys::check_store(frame.owner, u64::from(nemsg::message_type(&input).byte()), None, sim_world);
             }
             if let Some(hook) = frame.owner.message_hook() {
                 hook(frame.owner, &input, 0, sim_world);
@@ -162,7 +162,7 @@ pub(super) fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, si
     }
     let [first, second] = values;
     let message = int_record(
-        ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
+        ee_sim::message_ids::GameMessageKind::ReportStatistics,
         &[first as u32 as i64, second as u32 as i64],
     );
     gc::net::global().local_input(message, None).ok();

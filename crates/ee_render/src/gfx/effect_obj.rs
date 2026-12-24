@@ -1429,9 +1429,9 @@ fn plain_step(
                 tick_time: tick.tick_time,
                 wind: tick.wind,
                 duration: row.fields.duration as u32,
-                int_param1: row.fields.int_param1 as i32,
-                param3: row.fields.param3,
-                flag1: row.fields.flag1,
+                glide_time: row.fields.int_param1 as i32,
+                rise: row.fields.param3,
+                still: row.fields.flag1,
             });
             // (only a velocity particle moves the effect)
             effect_parts::plume_step(&mut EffectOf { base, own }, &plume, &mut false)

@@ -168,7 +168,7 @@ fn the_main_game_events_use_the_form_record() {
     use crate::hud::main_form::MainPanel;
     use crate::hud::main_form_fields::*;
     let form = crate::ui_runtime::world_form::register_hud(
-        crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        crate::ui_runtime::world_form::FormSpec::default(),
         crate::sim_world::cell(),
         Default::default(),
     );
@@ -208,7 +208,7 @@ fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shif
 fn an_order_with_shift_held_does_not_reach_the_next_game() {
     let game = || {
         crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         )

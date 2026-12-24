@@ -308,7 +308,7 @@ impl Assets {
     pub fn load(ui_db: &UiDb) -> Result<Self, String> {
         let mut db = Form11Db::load_from_root(Path::new("."))?;
         db.resolve_fonts(ui_db);
-        let designed_height = ui_db.form(FORM_MAIN_GAME).ok_or("dbuiforms: no form 11")?.designed_height;
+        let designed_height = ui_db.form(ScreenId::Hud).ok_or("dbuiforms: no form 11")?.designed_height;
         let mut raw_textures: HashMap<String, Rgba> = HashMap::new();
         let mut cuts: Vec<SpriteCut> = Vec::new();
 
@@ -420,7 +420,7 @@ impl Assets {
 
         Assets {
             db,
-            designed_height: ui_db.form(FORM_MAIN_GAME).map_or(1200.0, |f| f.designed_height),
+            designed_height: ui_db.form(ScreenId::Hud).map_or(1200.0, |f| f.designed_height),
             font_regular: theme::sans(iced_core::font::Weight::Normal),
             font_bold: theme::sans(iced_core::font::Weight::Bold),
             sprites,

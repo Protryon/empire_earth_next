@@ -1,8 +1,9 @@
 //! An admitted stance record names its sender by network slot and its
 //! target by player ID. Resolve both when the order reaches the front.
 
-use super::{accepted, t, Record};
+use super::{accepted, Record};
 use crate::ids::PlayerId;
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::player_diplomacy::WorldStance;
 use crate::world::WorldView;
@@ -18,7 +19,7 @@ pub struct AcceptedStance {
 
 impl AcceptedStance {
     pub fn decode(slot: u8, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Self {
-        Self::from_record(slot, &Record::new(t::SET_DIPLOMATIC_STANCE, fields))
+        Self::from_record(slot, &Record::new(Kind::SetDiplomaticStance, fields))
     }
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>) -> Self {

@@ -18,7 +18,7 @@ pub fn ui_construct(
 }
 
 pub fn ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
-    crate::commands::runtime::clear(sim_world);
+    crate::commands::runtime::clear_queue(rec, sim_world);
     rec.owner.ui.unregister(&rec.posts);
     ui_objects::forget_ui(rec);
 }
@@ -36,7 +36,7 @@ pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     if step && crate::ui_host::ui14a_direct::ui_humans() > 1 {
         use crate::hud::hud_sends::{long, send, Msg};
         send(&Msg {
-            kind: ee_sim::netmsg::bodies::t::LOAD_PERCENT,
+            kind: ee_sim::message_ids::GameMessageKind::LoadPercent,
             values: vec![long(rec.local_player.load(Ordering::Acquire) as i64), long(percent as i64)],
         });
     }
@@ -46,7 +46,7 @@ pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
 /// `EEUIManager`'s constructor's stores (`EE_SCREENS_UM_OP_FORMS`), on the registered record.
 pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
     if let Some(m) = ui_objects::manager() {
-        let main_game = super::world_form::by_id(crate::iced_ui::FORM_MAIN_GAME).map(|form| form.key());
+        let main_game = super::world_form::of_screen(crate::iced_ui::ScreenId::Hud).map(|form| form.key());
         ui_objects::set_forms(m, main_game, sim_world);
     }
 }

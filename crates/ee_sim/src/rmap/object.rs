@@ -16,6 +16,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
+use crate::rmap::kinds::MapCharacteristics;
 use ee_base::plat_core::utf8;
 
 use ee_base::math::types::Ge2DPoint;
@@ -39,7 +40,6 @@ use crate::rmap::rmv::{
     ScriptTables,
 };
 use crate::rmap::views;
-use crate::rmap_ids::EERMMapCharacteristic::{kRMMapMarsMap, kRMMapPlanetsMap};
 use crate::units::rec::MapSource;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
@@ -135,7 +135,7 @@ impl RandomMap {
             maximum_y: m.maximum_y as u32,
             grid_size: m.grid_size as u32,
             tile_count: m.tile_count as u32,
-            map_characteristics: m.map_characteristics as u32,
+            map_characteristics: m.map_characteristics,
             river_width: m.river_width as u32,
             num_team_players: m.num_team_players as u32,
             num_moons: m.num_moons as u32,
@@ -370,7 +370,7 @@ impl HeightScan<'_> {
 pub struct StartPoint {
     installed: Option<MapHandle>,
     position: Option<[f32; 2]>,
-    characteristics: Option<u32>,
+    characteristics: Option<MapCharacteristics>,
 }
 
 impl StartPoint {
@@ -926,7 +926,7 @@ impl RandomMap {
         self.spacing_rules = lists
             .rules
             .iter()
-            .map(|r| SpacingRule { kind: r.kind as i32, minimum: r.minimum as i32, maximum: r.maximum as i32 })
+            .map(|r| SpacingRule { kind: r.kind, minimum: r.minimum as i32, maximum: r.maximum as i32 })
             .collect();
         self.forests = lists
             .forests
@@ -1056,7 +1056,7 @@ impl RandomMap {
         let state = EeRmapGameState {
             grid_size: m.grid_size as u32,
             maximum_y: m.maximum_y as u32,
-            map_characteristics: m.map_characteristics as u32,
+            map_characteristics: m.map_characteristics,
             is_space_map: m.is_space_map as u8,
             half_map_size: m.half_map_size,
             water_border: m.water_border as i32,
@@ -1119,13 +1119,13 @@ impl RandomMap {
     }
 
     pub fn begin_terrain(&mut self) -> bool {
-        if self.sc.map_characteristics as u32 & kRMMapPlanetsMap as u32 != 0 {
+        if self.sc.map_characteristics.has_any(MapCharacteristics::PLANETS) {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
             self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        self.sc.map_characteristics as u32 & kRMMapMarsMap as u32 != 0
+        self.sc.map_characteristics.has_any(MapCharacteristics::MARS)
     }
 
     pub fn shape_water(&mut self, world: World, sim_world: &crate::World) {
@@ -1185,7 +1185,7 @@ impl RandomMap {
             let p = self.players[player as usize - 1].position;
             [p.x, p.y]
         });
-        let characteristics = complete.then_some(self.sc.map_characteristics as u32);
+        let characteristics = complete.then_some(self.sc.map_characteristics);
         StartPoint { installed, position, characteristics }
     }
 
@@ -1261,10 +1261,6 @@ impl GeneratorCatalog {
 
     pub fn find_index(&self, name: &[u8]) -> Option<u32> {
         find_generator(&self.0, name).map(|index| index as u32)
-    }
-
-    pub fn display_by_name(&self, name: &[u8]) -> Option<std::ffi::CString> {
-        self.find_index(name).map(|i| self.text(i, true))
     }
 
     /// The editor selects by index and the generator resolves the resulting
@@ -1404,10 +1400,10 @@ mod tests {
         assert_eq!(generator.classes.len(), 1);
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 1.0);
-        assert_eq!(start(None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(start(None, Some(MapCharacteristics::from_bits(17))), [1.5, 1.5, 1.0]);
         assert_eq!(start(None, None), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
-        assert_eq!(removed.fields.map_characteristics, 17);
+        assert_eq!(removed.fields.map_characteristics.bits(), 17);
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
         assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
@@ -1587,7 +1583,6 @@ mod generator_tests {
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
         let past = catalog.text(5, true);
-        let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
         source = GeneratorCatalog::default();
@@ -1597,6 +1592,5 @@ mod generator_tests {
         assert_eq!(name.as_bytes(), b"Continental");
         assert_eq!(disp.as_bytes(), b"Continents");
         assert_eq!(past.as_bytes(), b"");
-        assert_eq!(by_name.unwrap().as_bytes(), b"Continents");
     }
 }

@@ -7,6 +7,7 @@ use super::{
 };
 use crate::game_ids::TerrainType;
 use crate::ids::AreaHandle;
+use crate::rmap::kinds::MapCharacteristics;
 use crate::{
     astar::{
         cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
@@ -539,7 +540,7 @@ impl<'a> TerrainArchive<'a> {
         for v in [r.l195600, r.l195604, r.l195608, r.l19560c, r.l195610, r.l195614, r.size] {
             out.extend(v.to_le_bytes());
         }
-        for v in [r.u19561c, f.map_characteristics, f.u195650, f.u19565c, f.checksum_cursor] {
+        for v in [r.u19561c, f.map_characteristics.bits(), f.u195650, f.u19565c, f.checksum_cursor] {
             out.extend(v.to_le_bytes());
         }
         out.push(u8::from(r.b195620));
@@ -659,7 +660,9 @@ impl<'a> TerrainArchive<'a> {
             *v = i32::from_le_bytes(input.read()?);
         }
         let f = &mut map.fields;
-        for v in [&mut r.u19561c, &mut f.map_characteristics, &mut f.u195650, &mut f.u19565c, &mut f.checksum_cursor] {
+        r.u19561c = u32::from_le_bytes(input.read()?);
+        f.map_characteristics = MapCharacteristics::from_bits(u32::from_le_bytes(input.read()?));
+        for v in [&mut f.u195650, &mut f.u19565c, &mut f.checksum_cursor] {
             *v = u32::from_le_bytes(input.read()?);
         }
         r.b195620 = match input.read()? {

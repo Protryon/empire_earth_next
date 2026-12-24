@@ -145,7 +145,7 @@ impl FillScene {
             sea_level: env.sea_level,
             sway: scene.clocks.sway.clock,
             grid_phase: scene.clocks.grid_phase,
-            area_effect: scene.area_effect_texture(),
+            area_effect: scene.area_effect,
         }
     }
 }
@@ -1311,9 +1311,9 @@ fn draw_ground_circle(
     location: &GeTransformation,
     radius: f32,
 ) {
-    // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let ground = ee_render::gfx::effect_particle::EeGfxParticleGround::Terrain(terrain_in(sim_world));
-    let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
+    // the 50 points on the ground and the first again, and the strip's width
+    let (points, width) =
+        ee_render::frame::capture::ground_circle(&mut terrain_in(sim_world), location.x(), location.y(), radius);
     lists.lines.push(ListLine {
         points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
         texture: scene.area_effect,

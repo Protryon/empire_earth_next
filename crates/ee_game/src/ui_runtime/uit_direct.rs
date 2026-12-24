@@ -89,7 +89,7 @@ pub(crate) fn mouse_shift_off(owner: &crate::sim_world::WorldCell) {
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
-    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_running())
+    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_on())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.
@@ -715,7 +715,7 @@ mod record_tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = FormCallHead::new(&scope);
         let form = crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         );

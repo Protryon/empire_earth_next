@@ -15,6 +15,7 @@
 use crate::astar::kinds::MachineType;
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
 use ee_data::known;
@@ -152,7 +153,7 @@ impl Default for EeAiUnitsTuning {
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
+fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: GameMessageKind, values: &[V]) {
     let m = message(id, mode, values);
     s.command().execute(|sim_world| case_ops::exec(g, s, &m, None, sim_world));
 }
@@ -788,7 +789,7 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let state = StateRef::charged(l, me_handle, COST_CALL + 40 * COST_RECORD / 10);
     let Some(g) = input.command_seat(l) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
-    let Some((kind, difficulty, behavior)) = state.read(|w, _| {
+    let Some((map, difficulty, behavior)) = state.read(|w, _| {
         let me = g.me.view(w)?;
         let cp = &me.player().computer()?.fields;
         Some((host_ops::tuning(w, input.view(w), me, &mut tu)?, cp.difficulty, tuning_behavior(&g, cp)))
@@ -804,9 +805,9 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_int(l, c"era_start", tu.era_start);
     set_int(l, c"era_end", tu.era_end);
     set_int(l, c"epoch_count", tu.epoch_count);
-    set_bool(l, c"island", (kind & 0x1) != 0);
-    set_bool(l, c"planets", (kind & 0x4) != 0);
-    set_bool(l, c"waterless", (kind & 0x2) != 0);
+    set_bool(l, c"island", map.has_any(MapCharacteristics::ISLANDS));
+    set_bool(l, c"planets", map.has_any(MapCharacteristics::PLANETS));
+    set_bool(l, c"waterless", map.has_any(MapCharacteristics::WATERLESS));
     set_bool(l, c"space", tu.space);
     set_int(l, c"water_tiles", tu.water_tiles);
     set_int(l, c"land_tiles", tu.land_tiles);
@@ -1219,7 +1220,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
     let Some(kind) = affordable else { return result(l, CANNOT_AFFORD, 0, 0) };
-    exec(&g, s, Execution::Borrowed, EEMessageID::kMessageImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
+    exec(&g, s, Execution::Borrowed, GameMessageKind::ImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
     result(l, OK, 1, 0)
 }
 
@@ -1261,7 +1262,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &g,
         s,
         Execution::AsIs,
-        EEMessageID::kMessageBuildGate,
+        GameMessageKind::BuildGate,
         &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(side), V::I(me_id)],
     );
     trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
@@ -1400,7 +1401,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &g,
         s,
         Execution::BorrowedChecked,
-        EEMessageID::kMessageExchangeResources,
+        GameMessageKind::ExchangeResources,
         &[V::I(sell as i64), V::I(resource.raw() as i64), V::I((n == 5) as i64)],
     );
     trace_cmd(&g, s, "trade", OK, n, resource.raw(), sell as i32);
@@ -1603,7 +1604,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &g,
         s,
         Execution::Borrowed,
-        EEMessageID::kMessageHackANewUnit,
+        GameMessageKind::HackANewUnit,
         &[V::I(unit_type.raw().into()), V::P(x as f32, y as f32), V::I(player as u8 as i64)],
     );
     l.push_boolean(true);

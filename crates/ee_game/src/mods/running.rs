@@ -23,9 +23,6 @@ use parking_lot::ReentrantMutex;
 use crate::gamecpp::mrecord;
 use crate::sim_world::WorldCell;
 
-/// The command's message (`EEMModCommand`, ee_sim netmsg).
-const MOD_COMMAND: u8 = 0xb0;
-
 thread_local! {
     static SIMULATING: Cell<bool> = const { Cell::new(false) };
 }
@@ -122,7 +119,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
     if net.is_multiplayer() && net.is_paused() {
         return Ok(false);
     }
-    let mut message = mrecord::new_record(MOD_COMMAND, &[]);
+    let mut message = mrecord::new_record(ee_sim::message_ids::GameMessageKind::ModCommand, &[]);
     mrecord::list_assign_slice(&mut message, &bytes);
     Ok(net.local_input(message, None).is_ok())
 }

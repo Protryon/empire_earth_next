@@ -3,6 +3,7 @@
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::map::Ring;
 
 /// A grid of `n` x `n` cells stored flat in row-major order.
@@ -72,7 +73,7 @@ impl Fixture {
             state: EeRmapGameState {
                 grid_size: size,
                 maximum_y: size - 1,
-                map_characteristics: 0,
+                map_characteristics: MapCharacteristics::NONE,
                 is_space_map: 0,
                 half_map_size: size as f32 * 0.5,
                 water_border: 0,
@@ -366,7 +367,7 @@ fn an_earth_map_fills_a_disc_around_the_centre() {
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     f.state.is_space_map = 1;
-    f.state.map_characteristics = 8;
+    f.state.map_characteristics = MapCharacteristics::EARTH;
     f.state.water_border = 0;
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // radius (4 - 0) * 0.75 = 3 around (4, 4)
@@ -713,11 +714,10 @@ fn objects_become_natures_units_on_their_tiles() {
     f.unit_names = vec![EeRmapGameUnitName { unit_class: ClassId::new(5), size: 1 }];
     f.animals = vec![0];
     f.objects = vec![
-        Object { location: Point::new(2.7, 3.2), kind: 0, object_type: 0 },
-        Object { location: Point::new(4.0, 4.0), kind: 5, object_type: 0 },
-        Object { location: Point::new(5.0, 5.0), kind: 4, object_type: 0 },
-        Object { location: Point::new(6.0, 6.0), kind: 1, object_type: 0 }, // no gold class: skipped
-        Object { location: Point::new(1.0, 1.0), kind: 9, object_type: 0 },
+        Object { location: Point::new(2.7, 3.2), kind: MapObject::Stone, object_type: 0 },
+        Object { location: Point::new(4.0, 4.0), kind: MapObject::Fish, object_type: 0 },
+        Object { location: Point::new(5.0, 5.0), kind: MapObject::Animal, object_type: 0 },
+        Object { location: Point::new(6.0, 6.0), kind: MapObject::Gold, object_type: 0 }, // no gold class: skipped
     ];
     let i = h.at(4, 4);
     h.terrain[i] = TerrainType::CLIFF;
@@ -745,7 +745,7 @@ fn trees_take_a_random_type_of_their_forest_and_its_texture() {
     ];
     f.forest_tree_types = vec![1, 0, 1];
     f.forests = vec![EeRmapGameForest { tree_types_start: 1, tree_types_len: 2, terrain_texture: 42 }];
-    f.objects = vec![Object { location: Point::new(3.0, 3.0), kind: 2, object_type: 0 }];
+    f.objects = vec![Object { location: Point::new(3.0, 3.0), kind: MapObject::Tree, object_type: 0 }];
     f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     let mut n = URandom { seed: 13 };
     let pick = n.generate_int(0, 1) as usize;

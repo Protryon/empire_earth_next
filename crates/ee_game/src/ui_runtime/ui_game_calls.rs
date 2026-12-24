@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::iced_ui::ScreenId;
 use crate::physics::PhysicsTimer;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
@@ -295,11 +296,11 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
 
     fn builder_music(&mut self) -> Vec<u8> {
         let mut file = Vec::new();
-        self.c.form_music(iced_ui::FORM_CIV_BUILDER, Out::of(&mut file));
+        self.c.form_music(ScreenId::CivBuilder, Out::of(&mut file));
         file
     }
     fn set_builder_music(&mut self, file: &[u8]) {
-        self.c.form_set_music(iced_ui::FORM_CIV_BUILDER, Text::of(file));
+        self.c.form_set_music(ScreenId::CivBuilder, Text::of(file));
     }
     fn can_buy_civilization(&mut self, world: &mut World) -> bool {
         self.c.ug_can_buy_civ(world)

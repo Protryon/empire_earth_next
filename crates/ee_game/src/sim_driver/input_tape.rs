@@ -15,7 +15,7 @@ use crate::{
 };
 use ee_sim::{
     ids::{NetSlot, PlayerId},
-    message_ids::EEMessageID as Kind,
+    message_ids::{EngineMessageKind, GameMessageKind as Kind, MessageKind},
     netmsg::{
         batch::TickHeader,
         bodies::replay::{Message, Supplement},
@@ -106,7 +106,7 @@ pub(crate) struct Capture<'a> {
 }
 
 impl Capture<'_> {
-    pub(crate) fn push(&mut self, input: &NetMessage, target: u8, kind: u8, sim_world: &ee_sim::World) {
+    pub(crate) fn push(&mut self, input: &NetMessage, target: u8, kind: MessageKind, sim_world: &ee_sim::World) {
         self.batch.inputs.push(Input::snapshot(input, target, kind, sim_world));
     }
 
@@ -151,15 +151,15 @@ struct Input {
 }
 
 impl Input {
-    fn snapshot(input: &NetMessage, target: u8, kind: u8, sim_world: &ee_sim::World) -> Self {
-        let (slot, fast, fields, list, extra) = if nemsg::is_game(input) {
+    fn snapshot(input: &NetMessage, target: u8, kind: MessageKind, sim_world: &ee_sim::World) -> Self {
+        let (slot, fast, fields, list, extra) = if let MessageKind::Game(kind) = kind {
             let mrecord::TapeFields { slot, fast, fields, list, text } = mrecord::tape_fields(input);
             let mut fields = *fields;
             let extra = Extra::read(kind, &mut fields, text, sim_world);
             (slot, fast, fields, list.to_vec(), extra)
         } else {
             let mut fields = [0; mrecord::MR_RECORD_BYTES];
-            if kind == 0x2b {
+            if kind == EngineMessageKind::RemovePlayer.into() {
                 for (i, field) in fields[..4].iter_mut().enumerate() {
                     *field = netrecord::integer(input, i as u32, 1) as u8;
                 }
@@ -182,12 +182,12 @@ enum Extra {
 }
 
 impl Extra {
-    fn read(kind: u8, fields: &mut [u8], text: Option<&[u8]>, sim_world: &ee_sim::World) -> Self {
-        if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
+    fn read(kind: Kind, fields: &mut [u8], text: Option<&[u8]>, sim_world: &ee_sim::World) -> Self {
+        if matches!(kind, Kind::Chat | Kind::InGameChat) {
             Self::Chat(text.expect("chat string").to_vec())
-        } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
+        } else if kind == Kind::ChangeSelectedUnitCollisionSphere {
             Self::Collision(crate::gamecpp::message::COLLISION_SPHERE_MODE)
-        } else if kind == Kind::kMessageCivUpgradesPurchased as u8 {
+        } else if kind == Kind::CivUpgradesPurchased {
             let resource = ee_sim::netmsg::bodies::Record::new(kind, fields).i32(2);
             // Match WStr::resource's fallback without posting an extra native error.
             let name = (resource != 0)
@@ -230,7 +230,7 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         use mrecord::{EeGamecppMrValue as V, Ids};
         let snapshot = |kind: Kind, values: &[V<'_>]| {
-            let mut m = mrecord::new_record(kind as u8, values);
+            let mut m = mrecord::new_record(kind, values);
             nemsg::set_originating_slot(&mut m, NetSlot::from_wire(8));
             nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(4)));
             mrecord::set_fast_id(&mut m, 0xf1);
@@ -238,11 +238,11 @@ mod tests {
             Input::snapshot(&m, target, nemsg::message_type(&m), sim_world)
         };
         let request = snapshot(
-            Kind::kMessageCivUpgradesRequested,
+            Kind::CivUpgradesRequested,
             &[V::integer(2), V::integer(-19), V::ids(Ids::Upgrades(&[0x8000_002a, 7])), V::string(b"R\xffme\0extra")],
         );
         let save = snapshot(
-            Kind::kMessageLoadOrSaveGame,
+            Kind::LoadOrSaveGame,
             &[
                 V::integer(0),
                 V::integer(1),
@@ -253,8 +253,8 @@ mod tests {
                 V::string(b""),
             ],
         );
-        let farm = snapshot(Kind::kMessageReplantFarms, &[V::integer(0x8000_0002)]);
-        let chat = snapshot(Kind::kMessageInGameChat, &[V::string(b"hey")]);
+        let farm = snapshot(Kind::ReplantFarms, &[V::integer(0x8000_0002)]);
+        let chat = snapshot(Kind::InGameChat, &[V::string(b"hey")]);
         let batch = Recorded {
             header: TickHeader { inputs: 4, ticks: 1, speed_divisor: 40 },
             rate: 40,
@@ -270,10 +270,9 @@ mod tests {
         let [request, save, farm, _] = decoded.messages else { panic!("missing commands") };
         assert_eq!((request.slot, request.target, request.fast), (8, 4, 0xf1));
         assert_eq!(request.list, &[42, 0, 0, 128, 7, 0, 0, 0]);
-        use ee_sim::netmsg::bodies::Record;
-        assert_eq!(Record::new(request.kind, &mut request.fields).i32(2), -19);
-        assert_eq!(Record::new(save.kind, &mut save.fields).u32(6), 12);
-        assert_eq!(Record::new(farm.kind, &mut farm.fields).u32(1), 0x8000_0002);
+        assert_eq!(request.record().unwrap().i32(2), -19);
+        assert_eq!(save.record().unwrap().u32(6), 12);
+        assert_eq!(farm.record().unwrap().u32(1), 0x8000_0002);
         assert!(matches!(
             turn.message_fields,
             [Supplement::Text(name), Supplement::Text(file), Supplement::None, Supplement::Chat(chat)]
@@ -283,8 +282,9 @@ mod tests {
 
     #[test]
     fn preserves_directed_and_broadcast_inputs_at_the_same_pt_as_a_save() {
-        let first = Message { slot: 3, target: 1, kind: 0x48, fast: 7, fields: [0x81; 64], list: &[] };
-        let second = Message { target: 255, kind: Kind::kMessageChat as u8, ..first };
+        let first =
+            Message { slot: 3, target: 1, kind: Kind::SelectUnit.into(), fast: 7, fields: [0x81; 64], list: &[] };
+        let second = Message { target: 255, kind: Kind::Chat.into(), ..first };
         let mut batch = Recorded {
             header: TickHeader { inputs: 2, ticks: 0, speed_divisor: 40 },
             rate: 40,
@@ -311,7 +311,7 @@ mod tests {
         assert!(decoded.cheats_enabled);
         assert_eq!(turn.local, batch.local);
         let [a, b] = &*decoded.messages else { panic!("missing frame") };
-        assert_eq!((a.slot, a.target, a.fast, a.kind), (3, 1, 7, 0x48));
+        assert_eq!((a.slot, a.target, a.fast, a.kind), (3, 1, 7, Kind::SelectUnit.into()));
         assert_eq!(a.fields, first.fields);
         assert_eq!(a.list, [1, 2, 3, 4]);
         assert_eq!(b.target, 255);

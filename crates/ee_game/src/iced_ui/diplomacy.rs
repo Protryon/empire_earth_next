@@ -4,6 +4,8 @@
 //! buttons), and OK / Clear Tributes / Cancel buttons. All state changes and commands dispatch through
 //! `menu::diplomacy`.
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use ee_sim::ids::PlayerId;
 use iced_core::{Color, ContentFit, Length, Rectangle, Size};
@@ -15,9 +17,6 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
 use crate::hud::resource::Resource;
 use crate::menu::diplomacy::{opponents, Cell, Control, DiplomacyEvent, DiplomacyHost, ROWS};
-
-/// Form ID (`dbuiforms.csv`).
-pub const FORM_DIPLOMACY: u32 = 27;
 
 /// Snapshot reads can run while another dialog covers diplomacy.
 fn model(nav: &mut super::nav::Nav) -> Option<&mut super::nav::Model> {
@@ -75,19 +74,6 @@ const TRIBUTE_KEYS: [[&str; 5]; DS_MAX_ROWS] = [
     ["tribute_13_0", "tribute_13_1", "tribute_13_2", "tribute_13_3", "tribute_13_4"],
     ["tribute_14_0", "tribute_14_1", "tribute_14_2", "tribute_14_3", "tribute_14_4"],
 ];
-
-/// Localized string IDs (`dbuicontrols.csv` & `menu::diplomacy`).
-const IDS_TITLE: u32 = 11003;
-const IDS_CHAT: u32 = 7066;
-const IDS_PLAYER_NAME: u32 = 30468;
-const IDS_CIV_NAME: u32 = 7064;
-const IDS_RELATIONSHIP: u32 = 7105;
-const IDS_ALLY: u32 = 7106;
-const IDS_OK: u32 = 7021;
-const IDS_CLEAR_TRIBUTES: u32 = 7107;
-const IDS_CANCEL: u32 = 7004;
-const IDS_FRIENDLY: u32 = 29513;
-const IDS_HOSTILE: u32 = 29514;
 
 /// Resource icon header vertical span (`dbuicontrols.csv` controls 6..=10).
 const RES_ICON_Y0: f32 = 0.10430248;
@@ -215,17 +201,17 @@ impl Snapshot {
     pub fn read(host: &mut impl DiplomacyHost, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(IDS_TITLE, sim_world);
-        let chat_header = string(IDS_CHAT, sim_world);
-        let player_header = string(IDS_PLAYER_NAME, sim_world);
-        let civ_header = string(IDS_CIV_NAME, sim_world);
-        let stance_header = string(IDS_RELATIONSHIP, sim_world);
-        let ally_header = string(IDS_ALLY, sim_world);
-        let ok_label = string(IDS_OK, sim_world);
-        let clear_label = string(IDS_CLEAR_TRIBUTES, sim_world);
-        let cancel_label = string(IDS_CANCEL, sim_world);
-        let friendly_label = string(IDS_FRIENDLY, sim_world);
-        let hostile_label = string(IDS_HOSTILE, sim_world);
+        let title = string(string_ids::IDS_ALLIANCES_TRIBUTES, sim_world);
+        let chat_header = string(string_ids::IDS_MENU_CHAT, sim_world);
+        let player_header = string(string_ids::IDS_GAME_PLAYER_NAME, sim_world);
+        let civ_header = string(string_ids::IDS_CIVILIZATION_NAME, sim_world);
+        let stance_header = string(string_ids::IDS_DISPOSITION, sim_world);
+        let ally_header = string(string_ids::IDS_SETUP_ALLY, sim_world);
+        let ok_label = string(string_ids::IDS_MENU_OK, sim_world);
+        let clear_label = string(string_ids::IDS_CLEAR_TRIBUTES, sim_world);
+        let cancel_label = string(string_ids::IDS_MENU_CANCEL, sim_world);
+        let friendly_label = string(string_ids::IDS_FRIENDLY, sim_world);
+        let hostile_label = string(string_ids::IDS_HOSTILE, sim_world);
         let name_ids: Vec<i32> =
             crate::gamecpp::database::data().rules.game_options.difficulties.iter().map(|d| d.name_id).collect();
         let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32, sim_world)).collect();
@@ -444,7 +430,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         controls.extend(Resource::ALL.map(|resource| Control::Row(row, Cell::Tribute(resource))));
     }
     let controls: Vec<u32> = controls.into_iter().map(Control::number).collect();
-    db.screen_fonts(&[(FORM_DIPLOMACY, &controls)])
+    db.screen_fonts(&[(ScreenId::Diplomacy, &controls)])
 }
 /// The local player's resource amounts (`d_players_*_label`, number labels): rows 120 to 139, under the icons.
 const LOCAL_RES_Y0: f32 = 0.15645372;
@@ -576,8 +562,8 @@ impl DiplomacyDialog {
         // Title (`d_diplomacy_title_label`, control 0: `times_new_roman24_bold`, white)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let fonts = &self.assets.fonts;
-        let font = |control: Control| fonts.of(FORM_DIPLOMACY, control.number());
-        let designed_height = fonts.designed_height(FORM_DIPLOMACY);
+        let font = |control: Control| fonts.of(ScreenId::Diplomacy, control.number());
+        let designed_height = fonts.designed_height(ScreenId::Diplomacy);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title =
             placed(tk.label(&self.snapshot.title, tr, font(Control::Title), 0.0, Align::Center, false, Color::WHITE));
@@ -824,7 +810,7 @@ impl DiplomacyDialog {
         let y0 = FIRST_ROW_Y0 + (row.row_index as f32) * ROW_STEP_Y;
         let rect = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y0 + ROW_HEIGHT], size);
         // port: the names' font at their size, a line as high as a name cell
-        let font = cell_font(tk, self.assets.fonts.of(FORM_DIPLOMACY, row.control(Cell::Name).number()), rect);
+        let font = cell_font(tk, self.assets.fonts.of(ScreenId::Diplomacy, row.control(Cell::Name).number()), rect);
         super::drop_list::drop_list_pitched(
             rect,
             size,

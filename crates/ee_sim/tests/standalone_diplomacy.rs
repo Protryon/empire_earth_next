@@ -3,7 +3,7 @@
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
-    message_ids::EEMessageID,
+    message_ids::GameMessageKind,
     netmsg::{
         batch::TickHeader,
         bodies::{
@@ -40,17 +40,10 @@ fn order(slot: u8, fields: [i32; 2]) -> AcceptedStance {
 
 fn message(slot: u8, fields: [i32; 2]) -> Message<'static> {
     let mut wire = [0; EE_NETMSG_RECORD_BYTES];
-    let mut record = Record::new(EEMessageID::kMessageSetDiplomaticStance as u8, &mut wire);
+    let mut record = Record::new(GameMessageKind::SetDiplomaticStance, &mut wire);
     record.set_i32(1, fields[0]);
     record.set_i32(2, fields[1]);
-    Message {
-        slot,
-        target: 0xff,
-        kind: EEMessageID::kMessageSetDiplomaticStance as u8,
-        fast: 0,
-        fields: wire,
-        list: &[],
-    }
+    Message { slot, target: 0xff, kind: GameMessageKind::SetDiplomaticStance.into(), fast: 0, fields: wire, list: &[] }
 }
 
 #[test]

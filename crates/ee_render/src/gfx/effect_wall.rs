@@ -177,7 +177,8 @@ pub fn wall<H: EnergyWallHost>(
                 r.own.free_camera = None;
             }
             if let Some(open) = h.gate_open() {
-                r.own.gate_alpha = (1.0 - open) * (g.param3 - g.param2) + g.param2;
+                let &EeGfxGraphicFacts { param2: open_opacity, param3: opacity, .. } = g;
+                r.own.gate_alpha = (1.0 - open) * (opacity - open_opacity) + open_opacity;
             }
             r.own.alpha = g.param3;
             if h.unit_hidden() {
@@ -244,42 +245,23 @@ pub fn wall_file<H: EnergyWallHost, F: FileIo>(
 
 /// A ground strip from each post to each end found of its segments, and one across a gate.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { param1: width, param4: u_size, param5: v_size, .. } = g;
     let w = r.own;
     let state = w.free_camera.as_deref().unwrap_or(&w.state);
-    let size = (g.param4, g.param5);
+    let size = (u_size, v_size);
     let offset = (w.offset_u, w.offset_v);
     for i in 1..5 {
         if state.segments & (1 << i) != 0 {
-            x.ground_strip(
-                &state.points[0],
-                &state.points[i],
-                g.param1,
-                w.color,
-                offset,
-                size,
-                w.alpha,
-                1.0,
-                g.alpha_ref,
-            );
+            x.ground_strip(&state.points[0], &state.points[i], width, w.color, offset, size, w.alpha, 1.0, g.alpha_ref);
         }
     }
     if !state.gate {
         return;
     }
-    x.ground_strip(&state.points[0], &state.points[9], g.param1, w.color, offset, size, w.gate_alpha, 1.0, g.alpha_ref);
+    x.ground_strip(&state.points[0], &state.points[9], width, w.color, offset, size, w.gate_alpha, 1.0, g.alpha_ref);
     for i in 5..9 {
         if state.segments & (1 << i) != 0 {
-            x.ground_strip(
-                &state.points[9],
-                &state.points[i],
-                g.param1,
-                w.color,
-                offset,
-                size,
-                w.alpha,
-                1.0,
-                g.alpha_ref,
-            );
+            x.ground_strip(&state.points[9], &state.points[i], width, w.color, offset, size, w.alpha, 1.0, g.alpha_ref);
         }
     }
 }

@@ -693,12 +693,12 @@ impl EeGfxEffectManager {
         }
     }
 
-    /// EFMU: the manager's state after every Update, folded (`ffi_mesh.rs`' capture words).
+    /// EFMU: the manager's state after every Update, folded (`capture_words`).
     fn capture_manager(&self, recording: &ee_sim::app::capture::Recording) {
         if !recording.active() {
             return;
         }
-        let words = crate::gfx::ffi_mesh::capture_words(&self.containers.lock().store, &|e| {
+        let words = capture_words(&self.containers.lock().store, &|e| {
             self.record(e, |r| (r.base.kind.0 as u32, r.base.handle))
         });
         recording.commit(EFMU, &capture_payload(&words, &[]));
@@ -767,6 +767,30 @@ pub(crate) fn fnv(mut hash: u64, data: &[u8]) -> u64 {
 }
 
 pub(crate) const FNV_START: u64 = 0xcbf29ce484222325;
+
+/// The manager's state in six words: the last handle, how many effects the index, the list and the destruction queue
+/// have, and an FNV-1a 64 (low, high) of the index (handle, the effect's kind and own handle, in handle order), the list
+/// (own handle and kind from the head) and the queue. `record` answers an effect's kind and own handle.
+fn capture_words<K: Copy + Eq + std::hash::Hash>(s: &EffectStore<K>, record: &dyn Fn(K) -> (u32, u32)) -> [u32; 6] {
+    let mut hash = FNV_START;
+    let mut words = |words: &[u32]| words.iter().for_each(|w| hash = fnv(hash, &w.to_le_bytes()));
+    let mut cursor = 0u64;
+    while let Some((handle, effect)) = s.at_or_after(cursor) {
+        let (kind, own) = record(effect);
+        words(&[handle, kind, own]);
+        cursor = u64::from(handle) + 1;
+    }
+    let mut listed = 0u32;
+    for effect in std::iter::successors(s.head(), |&effect| s.next(effect)) {
+        let (kind, own) = record(effect);
+        words(&[own, kind]);
+        listed += 1;
+    }
+    for i in 0..s.destroyed_len() {
+        words(&[s.destroyed_at(i)]);
+    }
+    [s.last_handle(), s.count() as u32, listed, s.destroyed_len() as u32, hash as u32, (hash >> 32) as u32]
+}
 
 /// An empty memory file for the captures and the sweep (TEST ONLY).
 pub(crate) fn memory_file() -> MemoryBuffer {

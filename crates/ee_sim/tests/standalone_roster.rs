@@ -2,7 +2,7 @@
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
-    message_ids::EEMessageID,
+    message_ids::GameMessageKind,
     netmsg::{
         bodies::{AcceptedCommand, Record},
         records::{record_member, EE_NETMSG_RECORD_BYTES},
@@ -44,13 +44,13 @@ fn scenario() -> Roster {
 }
 
 fn credit(world: &mut World) {
-    let kind = EEMessageID::kMessageAddRemoveResources as u8;
+    let kind = GameMessageKind::AddRemoveResources;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_u32(1, 17);
     record.set_i32(2, 1);
     record.set_i32(3, 3);
-    fields[record_member(kind, 4).offset as usize] = 1;
+    fields[record_member(kind, 4).unwrap().offset] = 1;
     // The credit gives back what a tribute form took.
     world.player_mut(id(1)).unwrap().fields.tribute_held[1] = 17;
     AcceptedCommand::decode(7, kind, &mut fields).unwrap().apply_in(world);
@@ -234,10 +234,10 @@ fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
 fn admitted_shift_order_and_production_history_survive_until_the_next_command() {
     let mut live = World::new();
     scenario().install(&mut live).unwrap();
-    let order = |world: &mut World, kind: EEMessageID| {
-        AcceptedCommand::decode(7, kind as u8, &mut [0; EE_NETMSG_RECORD_BYTES]).unwrap().apply_in(world);
+    let order = |world: &mut World, kind: GameMessageKind| {
+        AcceptedCommand::decode(7, kind, &mut [0; EE_NETMSG_RECORD_BYTES]).unwrap().apply_in(world);
     };
-    order(&mut live, EEMessageID::kMessageEnterShiftMode);
+    order(&mut live, GameMessageKind::EnterShiftMode);
     let ai = &mut live.player_mut(id(2)).unwrap().fields;
     ai.num_heroes = 2;
     ai.num_heroes_in_production = 1;
@@ -253,10 +253,10 @@ fn admitted_shift_order_and_production_history_survive_until_the_next_command() 
     assert!(!ai.shift_mode);
     assert_eq!((ai.num_heroes, ai.num_heroes_in_production, ai.num_teleporters), (2, 1, 3));
     assert_eq!((ai.damage_from[1], ai.damage_from[16]), (123, i32::MAX));
-    order(&mut restored, EEMessageID::kMessageExitShiftMode);
+    order(&mut restored, GameMessageKind::ExitShiftMode);
     assert!(live.player(id(1)).unwrap().fields.shift_mode);
     assert!(!restored.player(id(1)).unwrap().fields.shift_mode);
-    order(&mut live, EEMessageID::kMessageExitShiftMode);
+    order(&mut live, GameMessageKind::ExitShiftMode);
     assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
 }
 

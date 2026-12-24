@@ -13,6 +13,7 @@ mod texts;
 mod update;
 mod video;
 
+use super::ScreenId;
 use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
@@ -236,8 +237,6 @@ pub struct SettingsScreen {
 
 // Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::ADDED_CONTROLS`),
 // converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
-/// The form (`dbuiforms`).
-pub const FORM_SETTINGS: u32 = 5;
 
 /// The form's controls that draw text (`dbuicontrols` form 5 by `mFormIndex`; 111..=123 are the port's, added past
 /// the database as copies of a template control: `ui_runtime::ui_manager`).
@@ -251,10 +250,10 @@ const TEXT_CONTROLS: [u32; 69] = [
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let (own, added): (Vec<u32>, Vec<u32>) =
         TEXT_CONTROLS.iter().partition(|&&c| crate::ui_runtime::ui_manager::settings_control_template(c).is_none());
-    let mut fonts = db.screen_fonts(&[(FORM_SETTINGS, &own)])?;
+    let mut fonts = db.screen_fonts(&[(ScreenId::Settings, &own)])?;
     for index in added {
         let template = crate::ui_runtime::ui_manager::settings_control_template(index).expect("an added control");
-        fonts.insert(FORM_SETTINGS, index, db.row_font(template)?);
+        fonts.insert(ScreenId::Settings, index, db.row_font(template)?);
     }
     Ok(fonts)
 }
@@ -338,13 +337,13 @@ impl SettingsScreen {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        let designed_height = self.assets.fonts.designed_height(FORM_SETTINGS);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::Settings);
         TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
     fn font(&self, control: u32) -> ControlFont {
-        self.assets.fonts.of(FORM_SETTINGS, control)
+        self.assets.fonts.of(ScreenId::Settings, control)
     }
 
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {

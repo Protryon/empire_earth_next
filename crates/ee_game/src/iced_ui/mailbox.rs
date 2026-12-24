@@ -133,7 +133,7 @@ pub(super) struct Mailbox {
     pub(super) stack: Vec<ScreenId>,
     /// the ids of the world's forms (the HUD, the editor) in stack order, the covered ones too: the UI thread's stack,
     /// for whoever asks which screen is up
-    pub(super) world_forms: Vec<u32>,
+    pub(super) world_forms: Vec<ScreenId>,
     /// what the open scenario editor shows over the map: the UI thread's last pass
     pub(super) editor: Option<crate::editor::editor_open::EditorView>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
@@ -172,9 +172,9 @@ pub(super) struct Mailbox {
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::civilization::civ_choice::CivChoice,
-    /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
-    /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
-    pub(super) top_form: u32,
+    /// whose form the top screen is drawn for: the fixture's `iclick` names it, as its `click` does, also for a screen
+    /// that is no form of its own (the editor's sub-dialogs over the editor's form)
+    pub(super) top_form: Option<ScreenId>,
     /// the UI thread's pump passes finished (`pump_begin`): a thread that changed the UI waits for the next ones
     /// (`await_pump`)
     pub(super) pumps: u64,
@@ -319,13 +319,13 @@ impl Mailbox {
         let Some(model) = self.nav.model_of(ScreenId::Splash) else { return };
         let snapshot = OpenedTexts::Splash(splash::Snapshot::read(model));
         self.opened.clear();
-        self.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![snapshot], false);
+        self.publish_stack(vec![ScreenId::Splash], Some(ScreenId::Splash), vec![snapshot], false);
     }
 
     pub(super) fn publish_stack(
         &mut self,
         ids: Vec<ScreenId>,
-        top_form: u32,
+        top_form: Option<ScreenId>,
         opened: Vec<OpenedTexts>,
         modal_changed: bool,
     ) {

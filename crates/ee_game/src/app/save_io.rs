@@ -2,8 +2,11 @@
 use ee_sim::units::save_prim::SaveIo;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
-    Slot(u32),
-    Option(u32),
+    /// The name of a slot's player, by the slot's place.
+    Slot(usize),
+    Campaign,
+    Scenario,
+    MapName,
 }
 pub trait LoadHost: SaveIo {
     fn load_text(&mut self, text: Text) -> i32;
