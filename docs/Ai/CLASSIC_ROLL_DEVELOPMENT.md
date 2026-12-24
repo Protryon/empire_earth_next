@@ -2230,3 +2230,89 @@ for the test. A delayed purchase can change future
 events and tells us little about ordinary win rates.
 Check replay from a save with an outstanding request
 before adopting a change.
+
+## When does a worker get to safety?
+
+The [repeat guard trial](CLASSIC_FRESH_DEFENSE.md) on
+1654 P2 had 80 extra deaths after a withdrawal ordered
+to the same tile. The [paired upgrades](CLASSIC_JOINT_RESEARCH.md)
+on 1641 P1 had 80 extra after a change of destination.
+The [earlier trials](CLASSIC_RETREAT_TURNS.md) found
+that suppressing repeated orders by itself can make a
+bad situation worse. Count survival and return to
+work among all workers ordered out, including those
+who were never hit.
+
+Use the ordinary, repair, guard and combined games
+on 1649–1656 at the common clock. Inspect the four
+variants independently. Require a roster for every
+accepted militia withdrawal after Copper. Start a
+worker's follow-up at a militia move with no withdrawal
+of any kind in the preceding 120 seconds. Track the
+same person for two minutes. A worker may enter again
+after another quiet period. Count truncated starts
+separately. Do not equate the absence of an enemy
+kill with survival or a return to work.
+
+Record any positive deposit, enemy kill and hit in the
+two minutes. Count deaths in twelve seconds separately.
+For workers with no enemy death by twelve seconds,
+record a second withdrawal within that interval,
+distinguishing the same tile and a different tile,
+and measure subsequent kills and deposits. Split by
+party size, whether soldiers were present, recent hits
+and food income when ordered. Keep the matched map
+and roll. A later destination or a second order may
+simply identify a longer fight.
+
+Look for a specific situation, such as a crowded town
+with no escort or a heavily contested refuge, before
+testing a new response. Confirm the pattern in other
+ordinary games before drawing a general conclusion.
+
+For the same groups, trace which workers got another
+job in the following two minutes. This is a follow-up
+to a low delivery rate (311 of 4,806 ordinary selections
+in full windows). Split withdrawals from orders to
+gather, repair, build or construct a wall. Record a
+positive deposit separately from a job assignment.
+Look for further withdrawals before a delivery and
+workers who had already made a delivery in the two
+minutes leading up to the move. Check another set of
+ordinary games on 1657–1664. Use the three-policy clock
+from the Hand Axe repeat, with the same conditions as
+the initial eight maps.
+
+## Give a returning gatherer time to finish
+
+In ordinary Classic on 1649–1656, only 311 of 4,806
+two-minute withdrawal windows had a subsequent delivery
+by that worker. But 4,208 got a new work order. With
+five minutes to observe, 2,705 of 4,656 windows include
+a deposit. In 821 cases the first command after an early
+gather order and before a deposit was a stop. Many
+interrupted jobs could be justified. The comparison
+by itself does not show that a stop caused a missed
+delivery.
+
+Try a small intervention on the pinned ordinary AI.
+For 120 game seconds after a successful militia
+withdrawal from Copper onwards, leave that worker
+alone in the periodic rebalance if actively gathering.
+Keep automatic danger moves, jobs for idle or waiting
+workers, the worker demand calculation and all other
+decisions. Leave the resource list for the next pass
+when such a worker would have been taken off the end.
+Apply only outside Deathmatch. Log the exact skipped
+stop and verify that the ordinary control actually
+stopped that same worker.
+
+Start with 1649–1652 on the original seats at zero and
+five extra Copper draws. Look for more completed trips
+by that exact worker in the next two and five minutes.
+Also measure other workers' deliveries, fighting, age
+timing, citizen deaths and the value of what each side
+delivers and loses. Check whether the rule delays a
+much needed transfer instead. Finish the other 24 pairs
+only with a plausible direct effect or too few cases
+to tell. Require other maps for any adoption.

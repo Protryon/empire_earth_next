@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
+6% of workers made a deposit within two minutes in two
+separate sets of ordinary games. By five minutes the
+shares rose to 58% and 62%. The guard and repair rules
+together gained only 54 on average over repairs alone,
+with 317 additional deaths and 72 fewer workers.
+
 [The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
 9,109 over earlier mining alone on the ordinary draw.
 Across four draws it lost 1,642 on average and 1,750
