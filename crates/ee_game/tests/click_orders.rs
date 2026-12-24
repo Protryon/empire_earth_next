@@ -32,20 +32,30 @@ struct Thing {
     hit_points: i32,
     /// The resource's kind and what is left of it.
     resource: (u32, i32),
+    /// The kind of resource the class takes, 0 for none.
+    stores: i32,
     /// Only a plain resource is not a complex unit.
     complex: bool,
 }
 
-const SOLDIER: Thing =
-    Thing { player: ME, category: EEUnitCategory::kUnitCategoryLand, hit_points: 50, resource: (0, 0), complex: true };
+const SOLDIER: Thing = Thing {
+    player: ME,
+    category: EEUnitCategory::kUnitCategoryLand,
+    hit_points: 50,
+    resource: (0, 0),
+    stores: 0,
+    complex: true,
+};
 const CITIZEN: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandCitizen, ..SOLDIER };
 const BARRACKS: Thing = Thing { category: EEUnitCategory::kUnitCategoryBuilding, ..SOLDIER };
+const TOWN_CENTER: Thing = Thing { stores: 1, ..BARRACKS };
 const TRANSPORT: Thing = Thing { category: EEUnitCategory::kUnitCategoryLandTransport, ..SOLDIER };
 const TREE: Thing = Thing {
     player: NATURE,
     category: EEUnitCategory::kUnitCategoryResource,
     hit_points: 0,
     resource: (3, 500),
+    stores: 0,
     complex: false,
 };
 
@@ -98,6 +108,7 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     let class = ClassId::new(number);
     let mut record = UnitClass::new();
     record.fields.mCategory = thing.category as u32;
+    record.fields.mResourceType = thing.stores;
     w.unit_classes_mut().insert(class, record);
     let mut stats = UnitClassUpgrade::new(Some(class));
     stats.fields.mMaxHitPoints = 50;
@@ -115,7 +126,7 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     unit.unit.mHitPoints = thing.hit_points;
     (unit.unit.mResourceType, unit.unit.mResourceAmount) = thing.resource;
     unit.complex.mIsBuilt = true;
-    let (key, handle) = w.units_mut().insert_unit(unit, false);
+    let (key, handle) = w.units_mut().insert(unit, false);
     if thing.complex {
         w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     }
@@ -147,7 +158,7 @@ fn a_right_click_gives_the_order_for_what_it_points_at() {
         select(w, &CITIZEN, EEUnitKindFlag::kUnitKindCitizen);
         let (tree, tree_id) = put(w, &TREE);
         let (damaged, damaged_id) = put(w, &Thing { hit_points: 20, ..BARRACKS });
-        let (building, building_id) = put(w, &BARRACKS);
+        let (building, building_id) = put(w, &TOWN_CENTER);
         let (enemy, enemy_id) = put(w, &Thing { player: ENEMY, ..SOLDIER });
         let (transport, transport_id) = put(w, &TRANSPORT);
         for (modifiers, queued) in [(0, false), (SHIFT, true)] {
