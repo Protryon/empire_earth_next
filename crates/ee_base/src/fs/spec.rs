@@ -718,7 +718,7 @@ impl FileSpec {
         }
         loop {
             let next = match &mut self.handle {
-                Handle::Search(search) => search.next_entry(),
+                Handle::Search(search) => Ok(search.next_entry()),
                 // `PlatFindNext` of a file handle
                 _ => Err(game_file::coded_error(io::ErrorKind::InvalidInput, win32::INVALID_HANDLE)),
             };
