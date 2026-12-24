@@ -44,7 +44,6 @@ use crate::units::save_prim::SaveIo;
 /// `kTributeFee`
 pub const EE_UNITS_PLAYER_TRIBUTE_FEE: f32 = 0.4;
 /// `kNoUnitClass`
-pub const EE_UNITS_PLAYER_NO_UNIT_CLASS: u32 = 0xffff_ffff;
 const GOLD: i32 = 5;
 const IRON: i32 = 6;
 
@@ -75,7 +74,7 @@ pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_
     r.num_teleporters = 0;
     r.damage_from = [0; 17];
     r.num_attacks = 0;
-    r.hack_unit_class = EE_UNITS_PLAYER_NO_UNIT_CLASS;
+    r.hack_unit_class = None;
 }
 
 /// String table entries for rejected production and improvement requests.

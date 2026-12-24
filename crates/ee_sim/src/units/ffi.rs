@@ -252,7 +252,8 @@ pub fn unit_order(
         Explore => group::explore(h, player, g, sim_world),
         Gather { target, queued } => group::gather(h, player, g, target, queued, sim_world),
         HackNewUnit { unit_type, x, y, player: owner } => {
-            return OrderResult::Created(hack::hack_new_unit(h, player, unit_type, x, y, owner, sim_world))
+            let made = hack::hack_new_unit(h, player, unit_type, x, y, owner, sim_world);
+            return made.map_or(OrderResult::Done, OrderResult::Created);
         }
         HealUnit { target } => group::heal_unit(h, player, g, target, sim_world),
         LoadGarrison { target } => boarding::load_garrison(h, player, g, target, sim_world),

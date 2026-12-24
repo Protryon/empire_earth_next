@@ -10,7 +10,7 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 
@@ -659,7 +659,7 @@ fn run_body(
             hack::hack_new_unit(
                 host,
                 player,
-                c.technology,
+                ClassId::from_record(c.technology),
                 x,
                 y,
                 usize::try_from(c.target).ok().and_then(PlayerId::from_index),

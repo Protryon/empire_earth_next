@@ -203,7 +203,7 @@ fn reset_sets_the_members_and_leaves_the_queue() {
     f.queued.map.insert(7, (1.5, vec![2]));
     reset_fields(&mut f, 7, 8);
     assert_eq!((f.conversion_factor, f.tribute_fee, f.hero_limit, f.num_heroes), (1.0, 0.4, 1, 0));
-    assert_eq!((f.max_starting_citizens, f.mining_limit, f.hack_unit_class), (7, 8, 0xffff_ffff));
+    assert_eq!((f.max_starting_citizens, f.mining_limit, f.hack_unit_class), (7, 8, None));
     assert_eq!(f.damage_from, [0; 17]);
     assert!(!f.instant_build && f.queued.map.contains_key(&7));
 }

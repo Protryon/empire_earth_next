@@ -246,7 +246,7 @@ fn save_game_message(m: &NetMessage, owner: &crate::sim_world::WorldCell) {
 
 /// The sender's cheat unit class changed.
 fn load_unit_data(m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let class = get_i32(m, 1) as u32;
+    let class = ee_sim::ids::ClassId::from_record(get_i32(m, 1));
     super::records::with_player_mut(sender(m, sim_world), |p| p.fields.hack_unit_class = class, sim_world);
 }
 

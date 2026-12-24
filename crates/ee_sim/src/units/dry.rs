@@ -9,7 +9,7 @@
 //! as it is (logged). The group command sweep (group_sweep.rs) writes the log as its USGC record, the gate
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
-use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
@@ -1238,11 +1238,18 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         sender: Option<PlayerHandle>,
         request: hack::Request,
         sim_world: &crate::World,
-    ) -> (i32, Option<hack::Placement>) {
+    ) -> (Option<ClassId>, Option<hack::Placement>) {
         self.game.hack_placement(sender, request, sim_world)
     }
-    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player: PlayerId, _sim_world: &mut crate::World) {
-        self.log(&[HACK_UNIT, unit_type as u32, bits(x), bits(y), player.raw().into()]);
+    fn hack_create_unit(
+        &mut self,
+        unit_type: ClassId,
+        x: f32,
+        y: f32,
+        player: PlayerId,
+        _sim_world: &mut crate::World,
+    ) {
+        self.log(&[HACK_UNIT, unit_type.raw().into(), bits(x), bits(y), player.raw().into()]);
     }
 }
 
@@ -1259,12 +1266,12 @@ impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
     }
     fn hack_create_building(
         &mut self,
-        unit_type: i32,
+        unit_type: ClassId,
         [x, y]: [i64; 2],
         player: PlayerId,
         _sim_world: &mut crate::World,
     ) {
-        self.log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player.raw().into()]);
+        self.log(&[HACK_BUILDING, unit_type.raw().into(), x as u32, y as u32, player.raw().into()]);
     }
 }
 

@@ -635,7 +635,7 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
         player.rts.slot = 9;
         // An uninstalled class keeps this focused on the real order's
         // fallback and writeback: nothing is created.
-        player.fields.hack_unit_class = 73;
+        player.fields.hack_unit_class = Some(ee_sim::ids::ClassId::new(73));
     });
     // The order is refused when its place is outside the map.
     install_order_terrain(&session.store);

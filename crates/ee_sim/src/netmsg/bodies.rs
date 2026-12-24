@@ -6,7 +6,9 @@
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
 use crate::app::options_fields::{LobbyOption, SlotField};
-use crate::ids::{GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
+};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -328,7 +330,7 @@ pub enum Order {
     DropoffResource { target: SavedUnitId },
     Explore,
     Gather { target: SavedUnitId, queued: bool },
-    HackNewUnit { unit_type: i32, x: f32, y: f32, player: Option<PlayerId> },
+    HackNewUnit { unit_type: Option<ClassId>, x: f32, y: f32, player: Option<PlayerId> },
     HealUnit { target: SavedUnitId },
     LoadGarrison { target: SavedUnitId },
     LoadTransport { transport: SavedUnitId, passenger: Option<SavedUnitId> },
@@ -348,7 +350,7 @@ pub enum Order {
 pub enum OrderResult {
     Done,
     Moved { x: f32, y: f32 },
-    Created(i32),
+    Created(ClassId),
 }
 
 /// Duplicate response suppression belongs to the session that accepted the
@@ -744,7 +746,11 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         }
         t::HACK_A_NEW_UNIT => {
             let (x, y) = m.point(2);
-            Order::HackNewUnit { unit_type: m.i32(1), x, y, player: PlayerId::new(m.u8(3)) }
+            let unit_type = match m.i32(1) {
+                -1 => None,
+                number => Some(ClassId::from_record(number)?),
+            };
+            Order::HackNewUnit { unit_type, x, y, player: PlayerId::new(m.u8(3)) }
         }
         _ => return None,
     })
@@ -807,7 +813,7 @@ impl OrderResult {
                 record.set_f32(2, x);
                 record.set_f32(3, y);
             }
-            Self::Created(class) => record.set_i32(1, class),
+            Self::Created(class) => record.set_i32(1, class.raw().into()),
             Self::Done => {}
         }
     }
@@ -2282,7 +2288,7 @@ mod tests {
             self.orders.push((PlayerHandle::opt_u64(player), group, order));
             match order {
                 Order::PathTo { x, y, .. } => OrderResult::Moved { x: x + 1.0, y: y - 1.0 },
-                Order::HackNewUnit { .. } => OrderResult::Created(77),
+                Order::HackNewUnit { .. } => OrderResult::Created(ClassId::new(77)),
                 _ => OrderResult::Done,
             }
         }
@@ -2573,7 +2579,7 @@ mod tests {
 
         let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
         let original = hack;
-        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player: PlayerId::new(5) };
+        let command = Order::HackNewUnit { unit_type: Some(ClassId::new(9)), x: 1.0, y: 2.5, player: PlayerId::new(5) };
         assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
         assert_eq!(hack, original);
         let mut host = Script::default().on(Question::Sender, 0x70);

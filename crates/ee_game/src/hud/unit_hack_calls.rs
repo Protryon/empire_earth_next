@@ -5,7 +5,7 @@ use crate::hud::main_form_fields::with_unit_hack_slot;
 use crate::hud::unit_hack::{HackKey, HackList, UnitHack, UnitHackHost};
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerId};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UnitHackState {
@@ -78,10 +78,10 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
     fn local_player(&mut self) -> Option<PlayerId> {
         self.player
     }
-    fn send_place(&mut self, unit_type: i32, player: PlayerId, tile: [f32; 2]) {
+    fn send_place(&mut self, unit_type: ClassId, player: PlayerId, tile: [f32; 2]) {
         self.c.uh_send_place(unit_type, tile[0], tile[1], player);
     }
-    fn send_load(&mut self, class: i32) {
+    fn send_load(&mut self, class: ClassId) {
         self.c.uh_send_load(class);
     }
     fn in_view(&mut self, point: [f32; 2]) -> bool {
@@ -110,12 +110,12 @@ mod tests {
         class.fields.is_player_placeable = true;
         class.fields.is_enabled = false;
         class.set_name_bytes(b"Arch\xffr\0extra");
-        let id = ee_sim::ids::ClassId::new(3);
+        let id = ClassId::new(3);
         table.insert(id, class);
         assert!(UnitHack::new(&table).names.is_empty());
         table.get_mut(id).unwrap().fields.is_enabled = true;
         let hack = UnitHack::new(&table);
-        assert_eq!(hack.class_ids, [3]);
+        assert_eq!(hack.class_ids, [id]);
         assert_eq!(hack.names, [b"Arch\xffr".to_vec()]);
     }
 
@@ -130,7 +130,7 @@ mod tests {
         let address = Some(form);
         let mut state = Box::<UnitHackState>::default();
         state.units.names.push(b"Market".to_vec());
-        state.units.class_ids.push(11);
+        state.units.class_ids.push(ClassId::new(11));
         assert_eq!(with_unit_hack_slot(address, |slot| slot.replace(state)), Some(None));
         let mut fake = Fake::default();
         with_hack(address, &mut fake, |units, host| {
@@ -144,7 +144,7 @@ mod tests {
             units.load_unit_data(host);
             with_unit_hack_slot(address, |slot| *slot = Some(Default::default()));
         });
-        assert_eq!(fake.calls(), "uh_send_load(11)");
+        assert_eq!(fake.calls(), "uh_send_load(ClassId(11))");
         assert_eq!(with_unit_hack_slot(address, Option::take), Some(Some(Default::default())));
         world_form::get(form).unwrap().unregister();
         assert!(with_unit_hack_slot(address, |_| ()).is_none());
@@ -159,13 +159,13 @@ mod tests {
         units.fill_combo_box(&mut host);
         assert_eq!(host.combo_selection(), None);
         units.names = vec![b"Arch".to_vec(), b"Market".to_vec()];
-        units.class_ids = vec![9, 11];
+        units.class_ids = [9, 11].map(ClassId::new).to_vec();
         units.fill_combo_box(&mut host);
         assert_eq!(host.combo_selection(), Some(0));
         assert_eq!(host.lists.object_count, 2);
         assert!(host.c.calls().is_empty());
         units.load_unit_data(&mut host);
-        assert_eq!(host.c.calls(), "uh_send_load(9)");
+        assert_eq!(host.c.calls(), "uh_send_load(ClassId(9))");
         assert_eq!(host.list_selection(HackList::Players), None);
     }
 
@@ -181,11 +181,11 @@ mod tests {
         assert_eq!(h.list_selection(HackList::Objects), Some(4));
         h.key(HackKey::Shift);
         h.key(HackKey::Control);
-        h.send_place(12, PlayerId::new(3).unwrap(), [1.5, 2.5]);
+        h.send_place(ClassId::new(12), PlayerId::new(3).unwrap(), [1.5, 2.5]);
         assert_eq!(h.point_under([1.5, 2.5], sim_world), Some([7.0, 7.0]));
         assert_eq!(
             fake.calls(),
-            "key_shift_value()\nuh_control_value()\nuh_send_place(12, 1.5, 2.5, PlayerId(3))\n\
+            "key_shift_value()\nuh_control_value()\nuh_send_place(ClassId(12), 1.5, 2.5, PlayerId(3))\n\
              uh_point(1.5, 2.5)"
         );
     }
@@ -207,8 +207,8 @@ mod tests {
         fake.answer("uh_tile", &[1]).answer("mouse_left_just_unpressed", &[1]);
         let mut h = FormHost { player: None, c: &mut fake, lists: &mut UnitLists::default() };
         assert!(h.has_tile([3.5, 4.5], &ee_sim::World::new()));
-        h.send_load(7);
+        h.send_load(ClassId::new(7));
         assert!(h.left_just_released());
-        assert_eq!(fake.calls(), "uh_tile(3.5, 4.5)\nuh_send_load(7)\nmouse_left_just_unpressed()");
+        assert_eq!(fake.calls(), "uh_tile(3.5, 4.5)\nuh_send_load(ClassId(7))\nmouse_left_just_unpressed()");
     }
 }

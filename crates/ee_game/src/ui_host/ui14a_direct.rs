@@ -247,28 +247,28 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
-pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(player.raw().into())]);
+pub(crate) fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type.raw().into()), point(x, y), V::integer(player.raw().into())]);
 }
-pub(crate) fn uh_send_load(unit_type: i32) {
-    send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
+pub(crate) fn uh_send_load(unit_type: ClassId) {
+    send(M::kMessageLoadUnitData, &[V::integer(unit_type.raw().into()), V::integer(1)]);
 }
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
-/// `unit->mUnitClass->GetUnitType()` (a `long`).
-pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.unit_type, sim_world) as i32 as i64
+/// The unit's type.
+pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<ClassId> {
+    ClassId::from_record(class_read(unit, |class| class.unit_type, sim_world) as i32)
 }
 /// The class of a unit type in the table.
-fn class_at(unit_type: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    r::with_class_at_in(sim_world, unit_type as i32 as usize, |class| class.handle())
+fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    r::with_class_at_in(sim_world, unit_type.index(), |class| class.handle())
 }
-pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn up_class_exists(unit_type: ClassId, sim_world: &ee_sim::World) -> bool {
     class_at(unit_type, sim_world).is_some()
 }
 /// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
 /// replaces.
-pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> Option<TechnologyId> {
+pub(crate) fn up_class_technology(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<TechnologyId> {
     let player = sim_world.player_by_handle(crate::gamecpp::map::local(sim_world));
     let technology = crate::gamecpp::records::with_class(
         class_at(unit_type, sim_world),

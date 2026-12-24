@@ -1741,17 +1741,17 @@ shims! {
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
-    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
-    @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
-    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> Option<TechnologyId> = ui14a_direct::up_class_technology;
+    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> Option<ClassId> = ui14a_direct::up_unit_type;
+    @sim_world: &ee_sim::World; fn up_class_exists(unit_type: ClassId) -> bool = ui14a_direct::up_class_exists;
+    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: ClassId) -> Option<TechnologyId> = ui14a_direct::up_class_technology;
     @sim_world: &ee_sim::World; fn up_node(technology: TechnologyId) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
-    fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
+    fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
     @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
     @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     @sim_world: &ee_sim::World; fn uh_player_skipped(player: PlayerId) -> bool = uit_world::uh_player_skipped;
-    fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
+    fn uh_send_load(unit_type: ClassId) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
     fn cursor_on_map() -> bool = crate::iced_ui::cursor_on_map;

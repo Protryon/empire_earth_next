@@ -243,7 +243,7 @@ pub fn clear_g_world(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
 fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     sim_world.world_record.clearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let (session, class_count) = {
+    let (session, _) = {
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
@@ -274,11 +274,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Worl
     let n = num_players(sim_world);
     for i in 1..n {
         let Some(pi) = player(i, sim_world) else { continue };
-        if super::records::with_player(pi, |p| p.fields.hack_unit_class, sim_world) as usize >= class_count {
-            continue;
-        }
-        // kNoUnitClass
-        super::records::with_player_mut(pi, |p| p.fields.hack_unit_class = 0xffff_ffff, sim_world);
+        super::records::with_player_mut(pi, |p| p.fields.hack_unit_class = None, sim_world);
     }
     rts::clear(owner, sim_world);
     super::startup::stop_sounds(owner);

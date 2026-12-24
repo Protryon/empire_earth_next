@@ -85,11 +85,11 @@ impl UnitHackHost for Fake {
     fn local_player(&mut self) -> Option<PlayerId> {
         PlayerId::new(1)
     }
-    fn send_place(&mut self, unit_type: i32, player: PlayerId, tile: [f32; 2]) {
-        self.log.push(format!("place {unit_type} {} {} {}", tile[0], tile[1], player.raw()));
+    fn send_place(&mut self, unit_type: ClassId, player: PlayerId, tile: [f32; 2]) {
+        self.log.push(format!("place {} {} {} {}", unit_type.raw(), tile[0], tile[1], player.raw()));
     }
-    fn send_load(&mut self, class: i32) {
-        self.log.push(format!("load {class}"));
+    fn send_load(&mut self, class: ClassId) {
+        self.log.push(format!("load {}", class.raw()));
     }
     fn in_view(&mut self, _: [f32; 2]) -> bool {
         self.in_view
@@ -148,7 +148,7 @@ fn the_list_is_sorted_by_bytes_and_filtered() {
         ]
     );
     // equal names keep their table order: the later goes after
-    assert_eq!(hack.class_ids, [12, 2, 9, 0, 11, 10]);
+    assert_eq!(hack.class_ids, [12, 2, 9, 0, 11, 10].map(ClassId::new));
     assert_eq!((hack.mode, hack.l28), (0, -1));
 }
 
