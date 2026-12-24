@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Rebuilding the technology list](CLASSIC_MINING_QUEUE.md)
+can queue a pending mining upgrade twice. Removing it
+before shuffling changed a later choice and brought one
+win forward 26.6 minutes. Checking requests instead
+kept all eight games identical. Verify the wider panel.
+
 [A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
 hurt workers left in the original group. Moving the
 whole crew away from the attackers instead saved nine

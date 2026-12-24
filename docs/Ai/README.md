@@ -90,6 +90,7 @@ to its own [result tables](results/).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
 * [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
 * [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
+* [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
