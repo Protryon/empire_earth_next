@@ -459,8 +459,7 @@ pub fn start_workers(
     super::app_direct_ops::new_graphics(owner, &shared);
     super::app_direct_ops::new_data_preloading(owner, sim_world);
     verify(owner.preload.current().is_some(), 2022);
-    let timer = owner.game_timer.lock().unwrap().clone();
-    let physics = crate::physics::new_physics(owner, timer, sim_world);
+    let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.start_thread_main_loop.get().expect("physics start event").set();
@@ -1178,7 +1177,7 @@ pub fn allocate_pools() {
 }
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
-/// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
+/// unit classes, the UI manager, the AI and the cheat codes; their shutdown registered.
 pub fn create_game_objects(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
@@ -1205,17 +1204,13 @@ pub fn create_game_objects(
         p.right_hand_mouse_orientation
     }));
     cell.cheats.initialize();
-    *cell.game_timer.lock().unwrap() = Some(std::sync::Arc::new(ee_base::time::Timer::new()));
     shutdown.register(move || cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
 
-/// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
+/// EEDeleteGameObjects: the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
 fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if let Some(timer) = owner.game_timer.lock().unwrap().take() {
-        let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
-    }
     super::app_direct::continents_shutdown(owner, sim_world);
     owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
