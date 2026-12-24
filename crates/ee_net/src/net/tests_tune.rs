@@ -96,8 +96,9 @@ fn replay(lines: Vec<String>) {
     loop {
         let Some(line) = t.host.lines.borrow_mut().pop_front() else { break };
         if let Some(state) = line.strip_prefix("state ") {
-            let s = t.state();
-            assert_eq!(format!("{} {} {}", s[0], s[8], s[11]), state, "the tuning's state");
+            let s = t.tuning();
+            let have = format!("{} {} {}", s.net_tune_state, s.send_interval_decrement, s.laggers.len());
+            assert_eq!(have, state, "the tuning's state");
             continue;
         }
         let call = line.strip_prefix("call ").unwrap_or_else(|| panic!("`{line}` between calls"));
@@ -255,7 +256,7 @@ fn a_fixed_pt_rate_reports_only_a_client_that_cannot_keep_it() {
             assert!(t.tune_for_slow_cpu());
         }
         assert_eq!(t.host.get(Field::PTsPerSecond), min);
-        t.state()[7]
+        t.tuning().slow_cpu_count
     };
     assert_eq!(slow_after(8, 40, 40), 0);
     assert_eq!(slow_after(25, 40, 40), 0);
