@@ -28,8 +28,8 @@ use crate::sim_world::{Closing, WorldCell};
 use ee_net::net::client::ConnectionState;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_client::ClFfiHost;
-use ee_net::net::ffi_server::{EeNetSvGet, NetworkGame, SvFfiHost};
-use ee_net::net::server::STATE_OPEN;
+use ee_net::net::ffi_server::{NetworkGame, SvFfiHost};
+use ee_net::net::server::GameState;
 use ee_net::net::Seat;
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
@@ -786,7 +786,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
     fn boot_player(&self, seat: Seat, was_booted: bool, game_is_exiting: bool) {
         let remove = || boot(self.0, i64::from(seat.byte()), was_booted, game_is_exiting);
         // Only in the open lobby does a boot change the options: it empties the player's seat.
-        if handles(self.0).sv_get(EeNetSvGet::GameState) == u32::from(STATE_OPEN) {
+        if handles(self.0).game_state() == GameState::Open {
             self.edit(|_| remove());
         } else {
             remove();
@@ -941,7 +941,7 @@ mod tests {
     /// answer stands in for its own, and one loader fewer is waited for.
     #[test]
     fn a_player_removed_by_two_threads_at_once_leaves_once() {
-        use ee_net::net::ffi_server::{EeNetSvSet, ServerServices};
+        use ee_net::net::ffi_server::ServerServices;
         use std::sync::Barrier;
         const ROUNDS: usize = 1000;
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
@@ -970,7 +970,7 @@ mod tests {
             0,
             None,
         );
-        server.set(EeNetSvSet::GameState, u32::from(ee_net::net::server::STATE_CLOSED)).unwrap();
+        server.set_game_state(GameState::Closed).unwrap();
         sessions().live.get_mut(&id).unwrap().net.server = Some(server.clone());
         with_server_tail(id, |tail| tail.load_state = 2);
         let queue = server.downgrade().upgrade().unwrap();

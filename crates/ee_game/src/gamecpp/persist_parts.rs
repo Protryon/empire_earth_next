@@ -21,7 +21,6 @@ use ee_sim::wide_text::WideText;
 
 use super::P;
 use crate::physics;
-use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
 /// Local seat and load progress for a player roster.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -576,7 +575,9 @@ pub(super) fn pmh_load(
     if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
-            comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
+            if let Some(server) = &comms.server {
+                server.set_current_physics_tick(v[7] as u32).ok();
+            }
         } else if comms.is_client() {
             super::session_objs::with_current_client(|t| t.current_physics_tick = v[2] as u32);
         }
@@ -602,9 +603,10 @@ pub(super) fn pmh_save(
     // the last tick received: -2 before the connection
     v[4] = comms.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
     if let Some(server) = &comms.server {
-        v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
+        // (a freed server: 0; one before its first tick: the original's -1)
+        v[5] = server.last_ct_message_id().map_or(0, |id| id.unwrap_or(u32::MAX));
         v[6] = comms.current_ct() as u32;
-        v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
+        v[7] = server.current_physics_tick().unwrap_or(0);
         // (a freed server: no message numbered yet)
         v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {

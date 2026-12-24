@@ -19,7 +19,7 @@ use super::wstr::{self, WStr};
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
-use ee_net::net::ffi_server::{self as sv, EeNetSvGet, EeNetSvSet};
+use ee_net::net::ffi_server as sv;
 use ee_net::net::Seat;
 
 /// The network engine's handles of the session's communications object (the frame's).
@@ -72,7 +72,7 @@ impl Drop for SessionGuard {
     fn drop(&mut self) {
         match self {
             Self::World => super::world_write_lock(false),
-            Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
+            Self::Ping(transport) => transport.set_ping(true),
             Self::Tick { .. } => {}
         }
     }
@@ -103,7 +103,7 @@ impl SessHost for session_objs::Frame {
             }
             Lock::Ping => {
                 let transport = n(self);
-                transport.sv_set(EeNetSvSet::Ping, 0);
+                transport.set_ping(false);
                 SessionGuard::Ping(transport)
             }
         }
@@ -116,7 +116,7 @@ impl SessHost for session_objs::Frame {
         crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).load_type
     }
     fn game_state(&self) -> u8 {
-        n(self).sv_get(EeNetSvGet::GameState) as u8
+        n(self).game_state() as u8
     }
     fn default_color(&self, index: usize) -> i32 {
         crate::app::game_options::DEFAULT_PLAYER_COLORS[index]
@@ -451,7 +451,7 @@ impl SessHost for session_objs::Frame {
     fn become_client(&mut self) {
         let Some(world_cell) = self.owner() else { return };
         // the host removed: the server deleted, a client in its place
-        net::global().sv_set(EeNetSvSet::Ping, 0);
+        net::global().set_ping(false);
         if let Some(s) = n(self).server {
             s.unregister_slot(Seat::Host).ok();
             s.register_slot(Seat::Host).ok();

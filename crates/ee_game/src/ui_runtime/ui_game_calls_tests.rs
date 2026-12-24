@@ -107,7 +107,7 @@ fn the_network() {
     assert_eq!(
         calls(|h, _| h.prepare_server_load()),
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
-         server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
+         server_set_loading()\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
     for (message, posted) in [(None, "None"), (Some(10011), "Some(10011)")] {
         assert_eq!(calls(|h, w| h.boot_client(message, w)), format!("post_boot_client({posted})"));

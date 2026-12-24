@@ -711,9 +711,7 @@ impl SessionHost for CommandContext<'_> {
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
-        use ee_net::net::ffi_server::EeNetSvGet;
-        let published = net::global().server.and_then(|server| server.get(EeNetSvGet::GameWasPublished));
-        published.is_some_and(|published| published != 0)
+        net::global().is_published()
     }
     fn remember_host(&mut self, player: &[u8], game: &[u8]) {
         global_objects::set_network_name(NetworkName::Player, player);

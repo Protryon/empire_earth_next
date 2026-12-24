@@ -984,7 +984,7 @@ shims! {
     @sim_world: &ee_sim::World; fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
     fn post_remove_host() = ui15a_direct::post_remove_host;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
-    fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
+    fn server_set_loading() = es_direct::server_set_loading;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;

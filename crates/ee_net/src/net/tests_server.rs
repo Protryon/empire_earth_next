@@ -417,21 +417,7 @@ fn replay(lines: Vec<String>) {
         }
         if let Some(state) = line.strip_prefix("state ") {
             let s = server.as_ref().unwrap();
-            let fields = [
-                SvGet::CurrentCommunicationsTick,
-                SvGet::CurrentPhysicsTick,
-                SvGet::GameState,
-                SvGet::SendInterval,
-                SvGet::PTsPerCt,
-                SvGet::PTsPerSecond,
-                SvGet::LastCtMessageId,
-                SvGet::ProcessingSendToAllAndWait,
-                SvGet::IsOos,
-                SvGet::ReconnectCount,
-                SvGet::WaitForReconnectsTime,
-                SvGet::GameWasPublished,
-            ];
-            let mut have: Vec<String> = fields.iter().map(|f| s.field(*f).to_string()).collect();
+            let mut have = s.recorded_state().map(|value| value.to_string()).to_vec();
             let (i, w) = s.queue_lengths();
             have.push(i.to_string());
             have.push(w.to_string());
@@ -507,10 +493,10 @@ fn replay(lines: Vec<String>) {
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),
                     "forcect" => s.set_event(SvEvent::ForceNextCt),
-                    "ping" => s.set_field(SvSet::Ping, n(1)),
+                    "ping" => s.set_ping(n(1) != 0),
                     "reconnects" => s.start_waiting_for_reconnects(n(1)),
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
-                    "setct" => s.set_field(SvSet::CurrentCommunicationsTick, n(1)),
+                    "setct" => s.set_current_communications_tick(n(1)),
                     "checksum" => s.log_checksum_response(n(1), n(2), Seat::Host),
                     "broadcast" => r = status_code(s.broadcast_message(&message(w[1]))).into(),
                     "remove" => {
@@ -539,7 +525,13 @@ fn replay(lines: Vec<String>) {
                             s.unregister_slot(seat(n(1)))
                         }
                     }
-                    "state" => s.set_field(SvSet::GameState, n(1)),
+                    "state" => s.set_game_state(match n(1) {
+                        0 => GameState::Open,
+                        1 => GameState::Closed,
+                        2 => GameState::Loading,
+                        3 => GameState::Running,
+                        _ => GameState::Paused,
+                    }),
                     "sendtoslot" => match w[1] {
                         "0" => s.set_send_to_slot_for_player(n(2) as u8, seat(n(3))),
                         "1" => r = Seat::byte_of(s.send_to_slot_for_player(n(2) as u8)).into(),

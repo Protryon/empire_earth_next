@@ -91,7 +91,7 @@ fn seats(sim_world: &ee_sim::World) -> String {
         let player = gobj::options_player(gobj::opt_slot(options, index));
         (player.kind, player.is_ready, wstr::bytes(gobj::opt_slot_name(options, index)))
     });
-    seats_line(net.is_server(), net.sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState), seats)
+    seats_line(net.is_server(), net.game_state() as u32, seats)
 }
 
 /// `seats server <0/1> state <n>`, then for each seat its kind, whether its player is connected, and the name.

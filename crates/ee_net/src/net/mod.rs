@@ -14,7 +14,7 @@
 //! - `qhost`: the calls out that the client and the server share;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
 //! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
-//! - `ffi`, `ffi_client`, `ffi_tune`, `ffi_server`: the C ABI (`rust/ee_net.h`).
+//! - `ffi`, `ffi_client`, `ffi_server`: the C ABI (`rust/ee_net.h`).
 
 /// cbindgen:ignore
 pub mod client;
@@ -43,7 +43,6 @@ pub mod tune;
 pub mod ffi;
 pub mod ffi_client;
 pub mod ffi_server;
-pub mod ffi_tune;
 
 #[cfg(test)]
 mod tests;

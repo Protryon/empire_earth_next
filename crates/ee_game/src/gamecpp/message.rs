@@ -30,7 +30,6 @@ use ee_base::string_ids::{
     IDS_NEW_HOST_ESTABLISHED, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME,
     IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
-use ee_net::net::ffi_server::EeNetSvSet;
 use ee_net::net::Seat;
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -635,7 +634,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.load_state = 0);
             super::net::global().local_input(message, None).ok();
-            super::net::global().sv_set(EeNetSvSet::GameState, 2);
+            super::net::global().set_game_state(ee_net::net::server::GameState::Loading);
         }
         WorldCommand::ClearSendToSlots => {
             if let Some(s) = super::net::global().server {

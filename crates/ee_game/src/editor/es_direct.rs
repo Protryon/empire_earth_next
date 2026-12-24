@@ -303,7 +303,7 @@ pub fn server_start_threads() {
 
 /// `->StopPing()`.
 pub fn server_stop_ping() {
-    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0)
+    net::global().set_ping(false)
 }
 
 /// `->AllowNewPlayers(allow)`.
@@ -313,9 +313,9 @@ pub fn server_allow_new_players(allow: bool) {
     }
 }
 
-/// `->SetGameState(state)` (an unsigned char).
-pub fn server_set_game_state(state: u32) {
-    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::GameState, state as u8 as u32)
+/// `->SetGameState(2)`: the players load the game.
+pub fn server_set_loading() {
+    net::global().set_game_state(ee_net::net::server::GameState::Loading)
 }
 
 // ---- the chat log's system lines (`gUserInterface->AddChatLogEntry(text, y)`: EEUserInterface.h, Rust's)

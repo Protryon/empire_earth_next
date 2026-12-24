@@ -12,7 +12,7 @@ use crate::net::handles::{NetError, Slot};
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
-use crate::net::server::{ManagerHost, Server, ServerArgs, ServerHost};
+use crate::net::server::{GameState, ManagerHost, Server, ServerArgs, ServerHost};
 use crate::net::Seat;
 
 /// The messages' flags the server reads
@@ -21,34 +21,6 @@ use crate::net::Seat;
 pub enum EeNetSvMsgFlag {
     CanSendWhilePaused = 0,
     IsAvailableToSend = 1,
-}
-
-/// The fields the accessors read (`sv_get`)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetSvGet {
-    CurrentCommunicationsTick,
-    CurrentPhysicsTick,
-    GameState,
-    GameWasPublished,
-    LastCtMessageId,
-    MaxPlayers,
-    ProcessingSendToAllAndWait,
-    PTsPerCt,
-    SendInterval,
-    IsOos,
-    PTsPerSecond,
-    ReconnectCount,
-    WaitForReconnectsTime,
-    Ping,
-}
-
-/// The fields the accessors write (`sv_set`)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetSvSet {
-    CurrentCommunicationsTick,
-    CurrentPhysicsTick,
-    GameState,
-    Ping,
 }
 
 /// The events the inline members set (`sv_set_event`)
@@ -476,11 +448,40 @@ impl<M: Message> ServerHandle<M> {
     pub fn stop_threads(&self) -> Result<(), NetError> {
         self.op(|srv| srv.stop_threads())
     }
-    pub fn get(&self, field: EeNetSvGet) -> Option<u32> {
-        self.live().map(|srv| srv.field(field))
+    pub fn current_communications_tick(&self) -> Option<u32> {
+        self.live().map(|srv| srv.current_communications_tick())
     }
-    pub fn set(&self, field: EeNetSvSet, value: u32) -> Result<(), NetError> {
-        self.op(|srv| srv.set_field(field, value))
+    pub fn set_current_communications_tick(&self, tick: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_current_communications_tick(tick))
+    }
+    /// How far the server has let the physics go.
+    pub fn current_physics_tick(&self) -> Option<u32> {
+        self.live().map(|srv| srv.current_physics_tick())
+    }
+    pub fn set_current_physics_tick(&self, tick: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_current_physics_tick(tick))
+    }
+    pub fn game_state(&self) -> Option<GameState> {
+        self.live().map(|srv| srv.game_state())
+    }
+    pub fn set_game_state(&self, state: GameState) -> Result<(), NetError> {
+        self.op(|srv| srv.set_game_state(state))
+    }
+    /// Whether the server has its ports.
+    pub fn is_published(&self) -> Option<bool> {
+        self.live().map(|srv| srv.is_published())
+    }
+    /// The number of the last tick's message: none before the first tick.
+    pub fn last_ct_message_id(&self) -> Result<Option<u32>, NetError> {
+        self.live().map(|srv| srv.last_ct_message_id()).ok_or(NetError::Gone)
+    }
+    /// The physics ticks of a communications tick.
+    pub fn pts_per_ct(&self) -> Option<u8> {
+        self.live().map(|srv| srv.pts_per_ct())
+    }
+    /// Whether the players are asked now and then if they are still there.
+    pub fn set_ping(&self, on: bool) -> Result<(), NetError> {
+        self.op(|srv| srv.set_ping(on))
     }
     /// `GetClientAddress(slot)`: `None` for a slot no client sends from.
     pub fn client_address(&self, slot: Seat) -> Option<Vec<u8>> {
@@ -769,11 +770,11 @@ pub(crate) mod tests {
         let plugin: Arc<Plugin> = Arc::new(plugin::Tcp::new(Box::new(sockets)));
 
         let network = server_on(&plugin, Some(NetworkGame { adapter: 0 }), Arc::default());
-        assert_eq!(network.get(EeNetSvGet::GameWasPublished), Some(0), "the port is taken");
+        assert_eq!(network.is_published(), Some(false), "the port is taken");
         network.free();
 
         let local = server_on(&plugin, None, Arc::default());
-        assert_eq!(local.get(EeNetSvGet::GameWasPublished), Some(1));
+        assert_eq!(local.is_published(), Some(true));
         assert_eq!(local.start_threads(), Ok(()));
         assert_eq!(local.stop_threads(), Ok(()));
         local.free();
@@ -805,7 +806,7 @@ pub(crate) mod tests {
         // the main thread takes this event after the one before: once the time is 0, it waits for the players
         server.set_event(EeNetSvEvent::ResumeMigratedGame).unwrap();
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while server.get(EeNetSvGet::WaitForReconnectsTime) != Some(0) {
+        while server.live().unwrap().reconnects_awaited() != 0 {
             assert!(std::time::Instant::now() < patience, "the main thread did not begin to wait");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -947,7 +948,7 @@ pub(crate) mod tests {
             let network = Some(NetworkGame { adapter: 0 });
             let services = Box::new(received.clone());
             let server = server_with(&sockets(&runtime, port), network, services, messages);
-            assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
+            assert_eq!(server.is_published(), Some(true));
             assert_eq!(server.start_threads(), Ok(()));
             Self { server, received, port, runtime }
         }
@@ -1254,8 +1255,8 @@ pub(crate) mod tests {
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
     fn assert_gone(gone: ServerHandle<usize>) {
         assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
-        assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
-        assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
+        assert_eq!(gone.is_published(), None);
+        assert_eq!(gone.set_ping(true), Err(NetError::Gone));
         assert_eq!(gone.client_address(Seat::Host), None);
         assert_eq!(gone.send_to_slot_for_player(1), None);
         assert_eq!(gone.message_manager_current_number(), None);
