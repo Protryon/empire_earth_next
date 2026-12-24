@@ -194,15 +194,14 @@ impl SaveLoadHost for Driver {
     fn message(&mut self, text: &[u8]) {
         self.bytes(&[b"display '", text, b"' 1 999 0 1"]);
     }
-    fn typed(&mut self, control: u32) -> Vec<u8> {
-        assert_eq!(control, 5);
+    fn typed(&mut self) -> Vec<u8> {
         self.edit.clone()
     }
-    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]) {
-        assert_eq!((screen, control), (ScreenId::SaveGame, 5));
+    fn show_name(&mut self, text: &[u8]) {
         self.bytes(&[b"settext 5 '", text, b"'"]);
     }
-    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>> {
+    fn selected(&mut self, screen: Option<ScreenId>, list: FileList) -> Option<Vec<u8>> {
+        let control = list as u32;
         assert!(screen.is_none_or(|screen| (screen, control) == (ScreenId::SaveGame, 4)));
         let list = self.list(control);
         if list.lines.is_empty() || !list.has || list.selection == u32::MAX {
@@ -210,7 +209,8 @@ impl SaveLoadHost for Driver {
         }
         Some(list.lines.get(list.selection as usize).cloned().unwrap_or_default())
     }
-    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
+    fn fill(&mut self, screen: ScreenId, list: FileList, directory: &[u8], extension: &[u8], name: &[u8]) {
+        let control = list as u32;
         assert_eq!(control, if screen == ScreenId::ScenarioPicker { 3 } else { 4 });
         self.line("volume 'C:'");
         self.bytes(&[b"directory '\\Game\\", directory, b"'"]);
@@ -222,7 +222,8 @@ impl SaveLoadHost for Driver {
             self.line(&format!("listselect {control} {i} 1 0"));
         }
     }
-    fn ask_delete(&mut self, control: u32, text: &[u8]) {
+    fn ask_delete(&mut self, list: FileList, text: &[u8]) {
+        let control = list as u32;
         self.bytes(&[b"question '", text, format!("' 1 1 0 {}", self.answer).as_bytes()]);
         if self.answer == 1 {
             self.line(&format!("deletefile {control}"));

@@ -197,7 +197,7 @@ pub fn prepare_local_ai(
         if let Some(text) = read.error {
             return Err(String::from_utf8_lossy(&text).into_owned());
         }
-        if read.result != 0 || read.upgrades.is_empty() {
+        if read.failure.is_some() || read.upgrades.is_empty() {
             return Err("invalid or empty local civilization".into());
         }
         let choice = Civilization { name: read.name.ok_or("missing civilization name")?, upgrades: read.upgrades };

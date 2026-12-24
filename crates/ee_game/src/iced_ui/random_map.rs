@@ -13,17 +13,12 @@ use iced_widget::{button, image, mouse_area, row, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::lobby::lobby_form::{
-    LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
-    EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME,
-    EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS,
-    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
-    EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY,
-    LE_FORM_LOBBY,
-};
+use crate::lobby::lobby_form::{LobbyCall, LobbyHost, LobbyRule, LobbySource, LobbyText, LE_FORM_LOBBY};
 use crate::lobby::options::unit_limit_line;
+use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
+use ee_sim::app::options_fields::PlayerKind;
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
 pub const VISIBLE_SLOTS: usize = Seat::COUNT;
@@ -302,7 +297,7 @@ impl ComboId {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerSlot {
     pub slot: usize,
-    pub kind: u32,
+    pub kind: PlayerKind,
     pub is_local: bool,
     pub name: String,
     pub type_selected: usize,
@@ -357,8 +352,8 @@ fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
-    host.call(LE_FORM_LOBBY, LobbyCall::Rule { table: rule_id, index: arg }, sim_world)
+fn rule(host: &mut impl LobbyHost, rule: LobbyRule, sim_world: &mut ee_sim::World) -> u32 {
+    host.call(LE_FORM_LOBBY, LobbyCall::Rule(rule), sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
@@ -416,20 +411,15 @@ impl Snapshot {
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
-            let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32, sim_world);
+            let p = host.player(LobbySource::Lobby, slot as u32, sim_world);
             let kind = p.r.kind;
-            let type_selected = if kind == 3 {
-                0 // Open
-            } else if kind == 0 {
-                1 // Computer
-            } else {
-                2 // Closed
-            };
-            let show_team = kind == 1 || kind == 0;
-            let show_color = kind == 1;
-            let show_citizens = kind == 1 || kind == 0;
-            let show_engine = kind == 0;
-            let name = if p.r.is_local || kind == 1 {
+            let type_selected = TypeMenu::Free.line_of(kind) as usize;
+            let plays = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
+            let show_team = plays;
+            let show_color = kind == PlayerKind::Human;
+            let show_citizens = plays;
+            let show_engine = kind == PlayerKind::Computer;
+            let name = if p.r.is_local || kind == PlayerKind::Human {
                 utf8(p.name)
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
@@ -452,24 +442,24 @@ impl Snapshot {
             });
         }
 
-        let o = host.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+        let o = host.options(LobbySource::Lobby, sim_world);
 
-        let map_sizes: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_MAP_SIZES, 0, sim_world))
+        let map_sizes: Vec<String> = (0..rule(host, LobbyRule::MapSizes, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, i, sim_world);
+                let id = rule(host, LobbyRule::MapSizeName(i), sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world))
+        let map_types: Vec<String> = (0..rule(host, LobbyRule::Generators, sim_world))
             .map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::GeneratorDisplay(i), sim_world)))
             .collect();
-        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(EE_SCREENS_LE_SOURCE_LOBBY), sim_world);
+        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(LobbySource::Lobby), sim_world);
         let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
 
-        let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world))
+        let resources: Vec<String> = (0..rule(host, LobbyRule::ResourceLevels, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, i, sim_world);
+                let id = rule(host, LobbyRule::ResourceLevelName(i), sim_world);
                 utf8(host.string(id))
             })
             .collect();
@@ -492,35 +482,35 @@ impl Snapshot {
             _ => 0,
         };
 
-        let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0, sim_world);
+        let wonders_max = rule(host, LobbyRule::WondersMaximum, sim_world);
         let mut wonders = vec![utf8(host.string(STR_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }
 
-        let variant_count = rule(host, EE_SCREENS_LE_RULE_VARIANTS, 0, sim_world);
+        let variant_count = rule(host, LobbyRule::Variants, sim_world);
         let mut variants = Vec::new();
         let mut variant_sel = 0usize;
         for i in 0..variant_count {
-            if rule(host, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i, sim_world) != 0 {
+            if rule(host, LobbyRule::VariantSelectable(i), sim_world) != 0 {
                 if i == o.variant {
                     variant_sel = variants.len();
                 }
-                let id = rule(host, EE_SCREENS_LE_RULE_VARIANT_NAME, i, sim_world);
+                let id = rule(host, LobbyRule::VariantName(i), sim_world);
                 variants.push(utf8(host.string(id)));
             }
         }
 
-        let difficulties: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_DIFFICULTIES, 0, sim_world))
+        let difficulties: Vec<String> = (0..rule(host, LobbyRule::Difficulties, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, i, sim_world);
+                let id = rule(host, LobbyRule::DifficultyName(i), sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let speeds: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_SPEEDS, 0, sim_world))
+        let speeds: Vec<String> = (0..rule(host, LobbyRule::Speeds, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_SPEED_NAME, i, sim_world);
+                let id = rule(host, LobbyRule::SpeedName(i), sim_world);
                 utf8(host.string(id))
             })
             .collect();

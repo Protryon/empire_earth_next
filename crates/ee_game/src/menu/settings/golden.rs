@@ -138,26 +138,26 @@ impl Form {
     fn graphics(&self) -> EeScreensGraphics {
         let mut g = EeScreensGraphics::default();
         for (k, i) in CHECK_CONTROLS.iter().enumerate() {
-            g.checks[k] = self.on[i];
+            g.checks[k] = self.on[&i.number()];
         }
         for k in 0..3 {
-            g.model[k] = self.on[&MODEL_RADIOS[k]];
-            g.effect[k] = self.on[&EFFECT_RADIOS[k]];
+            g.model[k] = self.on[&MODEL_RADIOS[k].number()];
+            g.effect[k] = self.on[&EFFECT_RADIOS[k].number()];
         }
         g
     }
     fn quality(&self) -> u32 {
         graphics_quality(&self.graphics())
     }
-    fn check_detail(&mut self, radios: [u32; 3], level: i32) {
+    fn check_detail(&mut self, radios: [Id; 3], level: i32) {
         if (0..=2).contains(&level) {
-            self.check(radios[(2 - level) as usize]);
+            self.check(radios[(2 - level) as usize].number());
         }
     }
     fn set_quality(&mut self, q: u32) {
         if let Some(p) = quality_preset(q) {
             for k in 0..9 {
-                self.set(CHECK_CONTROLS[k], p.checks[k]);
+                self.set(CHECK_CONTROLS[k].number(), p.checks[k]);
             }
             self.check_detail(MODEL_RADIOS, p.model);
             self.check_detail(EFFECT_RADIOS, p.effect);
@@ -194,17 +194,17 @@ impl Form {
     fn show_graphics(&mut self, s: &EeScreensGraphicsSettings) {
         let p = graphics_show(s);
         for k in 0..3 {
-            self.set(CHECK_CONTROLS[k], p.checks[k]);
+            self.set(CHECK_CONTROLS[k].number(), p.checks[k]);
         }
         if self.present(111) {
             self.select(111, p.texture_line as i64);
         }
         for k in 4..9 {
-            self.set(CHECK_CONTROLS[k], p.checks[k]);
+            self.set(CHECK_CONTROLS[k].number(), p.checks[k]);
         }
         self.check_detail(MODEL_RADIOS, p.model);
         self.check_detail(EFFECT_RADIOS, p.effect);
-        self.set(CHECK_CONTROLS[3], p.checks[3]);
+        self.set(CHECK_CONTROLS[3].number(), p.checks[3]);
         self.radio_of_quality(true);
     }
     fn port_select(&mut self, i: u32, t: ValueList, v: i64) {

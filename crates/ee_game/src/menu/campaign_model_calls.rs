@@ -74,31 +74,10 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         self.0.cem_delete(EeScreensShimText::of(name))
     }
     fn reset_begin(&mut self) {
-        let c = &mut self.0;
-        c.cem_files_clear();
-        c.cem_path_new(0);
-        c.cem_path_new(1);
-        c.cem_set_directory();
+        self.0.cem_set_directory();
     }
     fn files(&mut self, directory: Directory) -> Vec<Vec<u8>> {
-        let c = &mut self.0;
-        match directory {
-            Directory::Campaigns => {
-                c.cem_path_add(0);
-                c.cem_list_campaign_files();
-            }
-            Directory::Scenarios => {
-                c.cem_path_add(1);
-                c.cem_list_scenario_files();
-            }
-        }
-        (0..c.cem_file_count())
-            .map(|i| {
-                let mut file = vec![];
-                c.cem_file_name(i, EeScreensShimOut::of(&mut file));
-                file
-            })
-            .collect()
+        self.0.files_in(directory)
     }
     fn extension(&mut self, directory: Directory) -> Vec<u8> {
         let mut out = vec![];
@@ -110,11 +89,6 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     }
     fn built_in(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
         self.0.cem_built_in(EeScreensShimText::of(name), sim_world) != 0
-    }
-    fn reset_end(&mut self) {
-        let c = &mut self.0;
-        c.cem_path_dereference(0);
-        c.cem_path_dereference(1);
     }
 
     /// Show at most one checksum warning during a reset.

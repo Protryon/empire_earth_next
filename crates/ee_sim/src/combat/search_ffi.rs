@@ -33,7 +33,7 @@ pub trait SearchCallbacks {
     fn line_blocked(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     fn reachable(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     fn ignore(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World);
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, sim_world: &crate::World);
 }
 
 /// The searches' world: the map's unit regions (`gWorld.mMap->mUnitRegions`, regions.rs, live for the search) and
@@ -119,7 +119,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn ignore(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.calls.ignore(unit, sim_world)
     }
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World) {
-        self.calls.trace(unit, code, score, sim_world)
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, sim_world: &crate::World) {
+        self.calls.trace(unit, outcome, score, sim_world)
     }
 }

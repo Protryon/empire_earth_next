@@ -262,23 +262,24 @@ impl IconBar {
         result
     }
 
-    /// `GetIconIndex`: the icon under the mouse (its x from the bar's left over the icon pitch), 100 when empty.
-    fn icon_index<H: ReplayHost + ?Sized>(&self, h: &mut H) -> i32 {
+    /// `GetIconIndex`: the icon under the mouse (its x from the bar's left over the icon pitch), none when empty.
+    fn icon_index<H: ReplayHost + ?Sized>(&self, h: &mut H) -> Option<i32> {
         if self.buttons.is_empty() {
-            return NO_ICON;
+            return None;
         }
         let mut m = [0.0f32; 1];
         h.op(EE_SCREENS_IB_OP_MOUSE, 0, 0, &mut m);
         let rect = read_rect(h, EE_SCREENS_IB_OP_RECT);
-        cvtt((m[0] - rect.left) / (self.icon.width() * self.spacing + 1.0))
+        Some(cvtt((m[0] - rect.left) / (self.icon.width() * self.spacing + 1.0)))
     }
 
     /// `MouseLButtonUp`: on an icon, selects its unit (Ctrl: all of its type; Shift or collecting: marks it), or
     /// unloads the cargo unit, or scrambles the idle aircraft from the air base; the mouse released.
     pub(super) fn mouse_l_up<H: ReplayHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
         if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
-            let index = self.icon_index(h);
-            self.selection.left_click(h, self.buttons.len(), index, None, sim_world);
+            if let Some(index) = self.icon_index(h) {
+                self.selection.left_click(h, self.buttons.len(), index, None, sim_world);
+            }
         }
         h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
         0
@@ -288,8 +289,9 @@ impl IconBar {
     /// released.
     pub(super) fn mouse_r_up<H: ReplayHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
         if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
-            let index = self.icon_index(h);
-            self.selection.right_click(h, index, sim_world);
+            if let Some(index) = self.icon_index(h) {
+                self.selection.right_click(h, index, sim_world);
+            }
         }
         h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
         0

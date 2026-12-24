@@ -18,6 +18,7 @@ use core::num::NonZeroUsize;
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::commands::game_actions_host::*;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 // ---- the operations ----
 pub(super) const POST: u32 = 1;
@@ -109,15 +110,10 @@ pub(super) enum EditorCall {
         rotating: bool,
     },
     LassoInRectangle {
-        action: usize,
         rectangle: GeRectangle,
     },
     PaintRun(PaintRef),
-    /// The answer: whether the area is queued.
-    PaintSetArea(PaintRef, [i32; 4]),
-    PaintFree(PaintRef),
     WholeRun(SewActionRef),
-    WholeFree(SewActionRef),
 }
 
 /// What a calamity's operations carry from one call to the next: the original passed the pointed tile and the world
@@ -139,6 +135,8 @@ pub(super) trait Numbered {
     fn zoom(&mut self) -> f32;
     fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize;
     fn editor(&mut self, call: EditorCall) -> i64;
+    /// An action put in the queue, after the question that stands for it in the log.
+    fn posted(&mut self, action: GameAction);
     /// The name of a quick save or load.
     fn quick_name(&mut self, _name: &[u8]) {}
 
@@ -180,8 +178,9 @@ impl<T: Numbered> SelectHost for T {
     ) -> Option<MessageRef> {
         MessageRef::new(self.select(rectangle, class, kind))
     }
-    fn post(&mut self, _: usize) {
+    fn post(&mut self, action: GameAction) {
         self.ask(POST, 0, &[]);
+        self.posted(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
         let (_, _, f) = self.call(MOUSE, 0, &[], &[]);
@@ -729,8 +728,8 @@ impl<T: Numbered> EditorHost for T {
     fn deselect_at_mouse(&mut self, rotating: bool, _: &mut World) -> Option<MessageRef> {
         MessageRef::new(self.editor(EditorCall::ClickExecute { rotating }) as usize)
     }
-    fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, _: &mut World) {
-        self.editor(EditorCall::LassoInRectangle { action, rectangle });
+    fn deselect_in(&mut self, rectangle: GeRectangle, _: &mut World) {
+        self.editor(EditorCall::LassoInRectangle { rectangle });
     }
     fn update_object_selection(&mut self, _: &mut World) {
         self.ask(EDITOR, 0, &[E_OBJECT_SELECTION]);
@@ -744,16 +743,7 @@ impl<T: Numbered> EditorHost for T {
     fn run_paint(&mut self, paint: &PaintRef, _: &mut World) {
         self.editor(EditorCall::PaintRun(paint.clone()));
     }
-    fn paint_area(&mut self, paint: &PaintRef, area: [i32; 4], _: &mut World) -> bool {
-        self.editor(EditorCall::PaintSetArea(paint.clone(), area)) != 0
-    }
-    fn free_paint(&mut self, paint: &PaintRef) {
-        self.editor(EditorCall::PaintFree(paint.clone()));
-    }
     fn run_whole(&mut self, action: &SewActionRef, _: &mut World) {
         self.editor(EditorCall::WholeRun(action.clone()));
-    }
-    fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
-        self.editor(EditorCall::WholeFree(action.clone()));
     }
 }

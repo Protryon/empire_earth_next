@@ -492,7 +492,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     });
     w.io.log.clear();
-    let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
+    let skip = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
     arena.update(|world| world.restore_gameplay_seed(42));
     arena.update(|sim_world| h.update(&mut w, &skip, 10.0, sim_world));
     assert_eq!(arena.inspect(|world| world.gameplay_seed()), 42);
@@ -502,7 +502,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
 
     // A spread takes unit 4 from the other player, near unit 1.
     w.io.log.clear();
-    let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, flags: 0 };
+    let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, ..Default::default() };
     w.nearby = vec![u[3]];
     arena.update(|sim_world| h.update(&mut w, &spread, 10.0, sim_world));
     let mut expected = ee_base::random::LcgRandom { seed: 42, ..Default::default() };
@@ -528,7 +528,7 @@ fn dead_part_removal_records_the_part_and_clears_only_its_complex_owners_helper_
     assert_eq!(held(&arena, u[1]).1, 0xa0);
     arena.update(|w| w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mHitPoints = 0);
     session.io.log.clear();
-    let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
+    let skip = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
     arena.update(|sim_world| helper.update(&mut session, &skip, 10., sim_world));
     assert_eq!(session.io.log, ["event 10 0 0", "update 10", "event 6 17 0", "cure 1"]);
     assert!(helper.units.is_empty());
@@ -553,9 +553,8 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
 
 #[test]
 fn immunity_records_the_block_before_emitting_a_unit_effect() {
-    use crate::tech::area_effect::{
-        EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
-    };
+    use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks};
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::world::effects::{EffectPlace, EffectRequest};
     use crate::world::heads::AreaEffectHead;
     use crate::world::outputs::Output;
@@ -566,7 +565,10 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
     arena.update(|world| {
         let records = &world.shared.areas;
         let template = records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
+                ..Default::default()
+            },
             EeAreaEffectTemplateLinks { mGraphicEffect: GraphicEffectId::from_handle(77), ..Default::default() },
         );
         let effect = world.area_effects.effects.insert(AreaEffectHead {
@@ -599,7 +601,7 @@ fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next
         assert!(arena.update(|sim_world| h.add_unit(&mut w, u[index], false, sim_world)));
     }
     arena.update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().unit.mHitPoints = 0);
-    let mut p = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
+    let mut p = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
     h.fields.mTimeSinceLastSpread = 950.;
     h.fields.mTimeSinceLastUpdate = 50.;
     arena.update(|sim_world| h.update(&mut w, &p, 50., sim_world));
@@ -643,7 +645,9 @@ fn candidates_are_recorded_in_order_before_any_new_infection() {
         spread_time: 100,
         chance: 3.,
         radius: 3.,
-        flags: EE_CONTAGION_ALLIES_ONLY | EE_CONTAGION_BLOCKED_BY_IMMUNITY,
+        allies_only: true,
+        blocked_by_immunity: true,
+        ..Default::default()
     };
     arena.update(|world| world.restore_gameplay_seed(42));
     arena.update(|sim_world| h.update(&mut w, &p, 1., sim_world));
@@ -723,7 +727,7 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let mut spread = Spread {
         helper: &mut h,
         session: &mut w,
-        flags: params.flags,
+        blocked_by_immunity: params.blocked_by_immunity,
         skip: false,
         scan: Some(CandidateWalk::new(&params, 1000., Default::default())),
         pending: Default::default(),
@@ -815,4 +819,11 @@ fn admission_publishes_rejected_targets_but_keeps_new_infections_pending() {
         pending.finish(&mut world.contagions);
         assert_eq!(world.contagions.helper(id).unwrap().units, &units[..2]);
     });
+}
+
+#[test]
+fn the_records_numbers_of_the_events_stay() {
+    use super::ContagionEventKind::*;
+    let kinds = [Spread, UpdateUnits, Candidate, New, Apply, Remove, Damage, Infect, Cure, FunctorUpdate];
+    assert_eq!(kinds.map(|kind| kind as i32), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 }

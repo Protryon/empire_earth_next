@@ -12,6 +12,7 @@
 
 use crate::ids::TechNodeId;
 use crate::tech::store::TechStore;
+use crate::tech::tree::ResearchResult;
 
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
@@ -66,12 +67,12 @@ fn research_target<H: TechHost + ?Sized>(
     target: ResearchTarget,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     let recording = h.active_recording();
     let mut trace = recording.as_ref().map(|_| TargetTrace::default());
     let result = apply_research(h, t, n, target, unit, trace.as_mut(), sim_world);
     if let Some((owner, mut trace)) = recording.zip(trace) {
-        trace.bytes.i32(result.into());
+        trace.bytes.i32(result as i64);
         h.read_store(|s, _| trace.state(s, t, n), sim_world);
         owner.commit(tag(b"TNRS"), &trace.bytes.0);
     }
@@ -84,7 +85,7 @@ pub fn research_node<H: TechHost + ?Sized>(
     n: TechNodeId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     research_target(h, t, n, ResearchTarget::Virtual, unit, sim_world)
 }
 
@@ -95,7 +96,7 @@ pub fn research_epoch<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> ResearchResult {
     research_target(h, t, e, ResearchTarget::Epoch(id), unit, sim_world)
 }
 
@@ -380,7 +381,7 @@ mod tests {
         let tree_id = crate::tech::store::new_tree();
         let t = Tree(tree_id);
         let mut h = World::new(&[]);
-        assert_eq!(research_node(&mut h, t, n, None, sim_world), tree::RESULT_RESEARCHED);
+        assert_eq!(research_node(&mut h, t, n, None, sim_world), ResearchResult::Researched);
         assert!(h.node_fields(n, sim_world).mIsResearched);
         let before = h.log.clone();
         epochs_record(&mut h, t, crate::tech::nodes::EpochChange::Range { start: 1, end: 4 }, sim_world);
@@ -519,7 +520,7 @@ mod tests {
                     .u32(u32::from(fields.mIsCountingSOL));
             }
             row.0.extend_from_slice(&state.0);
-            row.i32(tree::RESULT_REFUSED.into());
+            row.i32(ResearchResult::Refused as i64);
             row.0.extend_from_slice(&state.0);
             expected.extend_from_slice(&record_bytes(tag(b"TNRS"), &row.0));
         }
@@ -530,13 +531,13 @@ mod tests {
             for n in [node, epoch] {
                 assert_eq!(
                     owner.update(|sim_world| bound.walk_in(&owner).research_node_now(n, sim_world)),
-                    tree::RESULT_REFUSED
+                    ResearchResult::Refused
                 );
             }
             let mut walk = bound.walk_in(&owner);
             assert_eq!(
                 owner.update(|sim_world| research_epoch(&mut walk, Tree(tree), epoch, 1000, None, sim_world)),
-                tree::RESULT_REFUSED
+                ResearchResult::Refused
             );
         });
         assert_eq!(bytes, expected);

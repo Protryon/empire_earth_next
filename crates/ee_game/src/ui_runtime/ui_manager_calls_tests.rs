@@ -51,7 +51,7 @@ fn the_editor_start() {
             "lobby_options_write_lock()\nlobby_options_write_unlock()\num_set_in_editor(ManagerKey(48))\n\
              um_clear_multiplayer()\nlobby_set_map_size(1)\nlobby_set_load_type(3)\nlobby_set_epoch_prehistoric()\n\
              lobby_set_variant(0)\num_player_name(30241, out)\nserver_stop_ping()\nserver_set_load_state(true)\n\
-             comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(3)\nlobby_player_set_type(3, 0)\n\
+             comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(3)\nlobby_player_set_type(3, Computer)\n\
              lobby_player_set_name(3, \"Computer\")\nlobby_player_set_slot(3, 3)\nlobby_player_set_color(3, 3)\n\
              lobby_player_set_citizens(3, 5)\nlobby_player_set_local(3, false)\nlobby_player_set_ready(3, true)",
             EEWorldConstant::kWorldStartingCitizensDefault as i64

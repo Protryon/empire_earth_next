@@ -61,7 +61,8 @@ struct World {
     list: Vec<Option<UnitHandle>>,
     link_reads: Vec<Option<UnitHandle>>,
     log: Vec<String>,
-    traces: Vec<(Option<UnitHandle>, i32, i32)>,
+    traces: Vec<(Option<UnitHandle>, CandidateOutcome, i32)>,
+    distances: Vec<(Option<UnitHandle>, i32)>,
 }
 
 const POSITIVE: [&str; 4] = ["candidate", "can_target_class", "seen", "alive"];
@@ -84,8 +85,8 @@ impl crate::combat::pursuer::Pursuit for World {
     fn pursuing_tile(&mut self, unit: Option<UnitHandle>) -> Option<(i32, i32)> {
         self.check("pursues", unit).then(|| self.unit(unit).footprint)
     }
-    fn distance(&mut self, unit: Option<UnitHandle>, distance: i32, sim_world: &crate::World) {
-        self.trace(unit, distance, 0, sim_world);
+    fn distance(&mut self, unit: Option<UnitHandle>, distance: i32, _sim_world: &crate::World) {
+        self.distances.push((unit, distance));
     }
 }
 
@@ -185,8 +186,8 @@ impl SearchHost for World {
         let unit = UnitHandle::opt_raw(unit);
         self.log.push(format!("ignore {unit}"));
     }
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, _sim_world: &crate::World) {
-        self.traces.push((unit, code, score));
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, _sim_world: &crate::World) {
+        self.traces.push((unit, outcome, score));
     }
 }
 
@@ -252,9 +253,9 @@ fn search_target_scores_and_keeps_the_best() {
     assert_eq!(
         w.traces,
         vec![
-            (far, EE_COMBAT_SEARCH_TRACE_BEST, 51),
-            (weak, EE_COMBAT_SEARCH_TRACE_BEST, 167),
-            (near, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, 166),
+            (far, CandidateOutcome::Best, 51),
+            (weak, CandidateOutcome::Best, 167),
+            (near, CandidateOutcome::NotBetter, 166),
         ]
     );
     assert_eq!(out, EeCombatSearchOut { best: weak, score: 167, done: 0 });
@@ -280,9 +281,9 @@ fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
     assert_eq!(
         w.traces,
         vec![
-            (blocked, EE_COMBAT_SEARCH_TRACE_REJECTED, 0),
-            (unreachable, EE_COMBAT_SEARCH_TRACE_IGNORED, 166),
-            (preferred, EE_COMBAT_SEARCH_TRACE_BEST, 0),
+            (blocked, CandidateOutcome::Rejected, 0),
+            (unreachable, CandidateOutcome::Ignored, 166),
+            (preferred, CandidateOutcome::Best, 0),
         ]
     );
     assert!(w.log.contains(&format!("ignore {}", UnitHandle::opt_raw(unreachable))));
@@ -304,9 +305,9 @@ fn search_target_scores_a_large_unit_once_and_asks_lazily() {
     assert_eq!(
         w.traces,
         vec![
-            (big, EE_COMBAT_SEARCH_TRACE_REJECTED, 0),
-            (big, EE_COMBAT_SEARCH_TRACE_SCORED, 0),
-            (nature, EE_COMBAT_SEARCH_TRACE_REJECTED, 0),
+            (big, CandidateOutcome::Rejected, 0),
+            (big, CandidateOutcome::AlreadyScored, 0),
+            (nature, CandidateOutcome::Rejected, 0),
         ]
     );
     // the far unit was never tested past its distance, nature's attacker test was asked and the factor never
@@ -343,7 +344,7 @@ fn search_along_list_walks_both_ways() {
     let out = search_along_list(&input(), unit, &mut w, sim_world);
     assert_eq!(w.link_reads, [unit, left, right]);
     // forward (prev) to `left`, then the backward side: `right` is blocked (no shoots-high test there)
-    assert_eq!(w.traces, vec![(left, EE_COMBAT_SEARCH_TRACE_BEST, 166), (right, EE_COMBAT_SEARCH_TRACE_REJECTED, 0)]);
+    assert_eq!(w.traces, vec![(left, CandidateOutcome::Best, 166), (right, CandidateOutcome::Rejected, 0)]);
     assert_eq!(out.best, left);
     // the technology's kind is asked before the enemy test
     let kind = w.log.iter().position(|l| *l == format!("test tech_kind_6 {}", UnitHandle::opt_raw(left))).unwrap();
@@ -385,7 +386,8 @@ fn pursuer_of_keeps_the_first_nearest() {
     w.list = vec![UnitHandle::from_raw(99), b, a, unit, c];
     assert_eq!(pursuer_of(unit, 5, 5, &mut w, sim_world), a);
     // a (4) forward first, then c does not pursue, then b ties a and is not taken
-    assert_eq!(w.traces, vec![(a, 4, 0), (b, 4, 0)]);
+    assert_eq!(w.distances, vec![(a, 4), (b, 4)]);
+    assert!(w.traces.is_empty());
 }
 
 impl World {

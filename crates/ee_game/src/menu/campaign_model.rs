@@ -47,7 +47,6 @@ pub trait CampaignModelHost {
     fn extension(&mut self, directory: Directory) -> Vec<u8>;
     fn built_in(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> bool;
     fn check(&mut self, quiet: bool, name: &[u8]) -> bool;
-    fn reset_end(&mut self);
 }
 
 /// The texts of a list ended each by a 0 byte.
@@ -265,7 +264,6 @@ impl CampaignModel {
                 warned = true;
             }
         }
-        h.reset_end();
         true
     }
 

@@ -3,6 +3,7 @@ use crate::ids::{PlayerId, UnitHandle};
 use crate::tech::area_effect as ae;
 use crate::tech::area_effect_save::{EeAreaEffectSavedOwn, SavedUnit};
 use crate::tech::area_records::AreaVariant;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::world::{
     game_hooks::{LoadQueue, WorldStore},
     heads::AreaEffectHead,
@@ -26,11 +27,11 @@ fn fixture() -> (World, UnitId, UnitHandle) {
     (world, key, handle)
 }
 
-fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
+fn generated_effect(world: &mut World, key: UnitId, kind: EEAreaEffectKind) -> AreaEffectHandle {
     let handle = world.area_effects.effects.insert(AreaEffectHead {
         template: None,
         count: ae::EeAreaEffectCount { mReferenceCount: 1 },
-        fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
+        fields: ae::EeAreaEffectFields { mKind: Some(kind), ..Default::default() },
     });
     let effect = handle;
     world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effect);
@@ -44,8 +45,8 @@ fn saved(index: i32) -> EeAreaEffectSavedRef {
 #[test]
 fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
     let (mut world, key, _) = fixture();
-    let morale = generated_effect(&mut world, key, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-    let healing = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let morale = generated_effect(&mut world, key, EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
+    let healing = generated_effect(&mut world, key, EEAreaEffectKind::kAreaEffectHealing);
     let store = WorldStore::new(world);
     let first = EeAreaEffectSavedOwn { mX: 1.5, mY: -2., mIsMorale: true, mDirty: true, mCount: 4 };
     let state = EeAreaEffectRunning {
@@ -84,7 +85,7 @@ fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
 #[test]
 fn mismatch_skips_locations_but_resolves_valid_references() {
     let (mut world, key, _) = fixture();
-    let effect = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let effect = generated_effect(&mut world, key, EEAreaEffectKind::kAreaEffectHealing);
     let mut restore = AreaRestore::new(EeAreaEffectRunning {
         units: vec![
             SavedUnit { id: ID + 1, ..Default::default() },
@@ -108,9 +109,10 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
     let (world, key, handle) = fixture();
     let store = WorldStore::new(world);
     let shared = store.shared();
-    let template = shared
-        .areas
-        .make_template(&ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() }, None);
+    let template = shared.areas.make_template(
+        &ae::EeAreaEffectData { mID: 1, mKind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
+        None,
+    );
     let variant = store.update(|world| {
         world.area_templates.push(template);
         AreaVariant::capture(world, 0)
@@ -132,8 +134,8 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
 #[test]
 fn active_release_stops_at_first_destructor_and_keeps_old_order_visible() {
     let (mut world, key, _) = fixture();
-    let first = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
-    let last = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let first = generated_effect(&mut world, key, EEAreaEffectKind::kAreaEffectHealing);
+    let last = generated_effect(&mut world, key, EEAreaEffectKind::kAreaEffectHealing);
     // Move the second generated reference into the active list. Its last
     // release must happen before consuming the trailing duplicate of first.
     assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(last));

@@ -9,6 +9,8 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 #[cfg(not(test))]
 use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
+#[cfg(not(test))]
+use crate::tech_tree_ids::EETechKind;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -510,7 +512,9 @@ fn installed_building(
             .mTechnologies
             .and_then(|tree| world.tech().tree_get(tree, c.mTechnology))
             .and_then(|node| world.tech().node_data(node));
-        if node.is_none_or(|data| data.fields.mKind != if wonder { 4 } else { 1 }) {
+        if node.is_none_or(|data| {
+            data.fields.kind() != Some(if wonder { EETechKind::kTechKindWonder } else { EETechKind::kTechKindUnit })
+        }) {
             return false;
         }
     }
@@ -716,7 +720,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
                 owner.objects.mTechnologies
                     .and_then(|tree| world.tech().tree_get(tree, c.mTechnology))
                     .and_then(|node| world.tech().node_data(node))
-                    .is_some_and(|node| node.fields.mKind == 1)
+                    .is_some_and(|node| node.fields.kind() == Some(EETechKind::kTechKindUnit))
             });
         let [x, y] = [i32::from(tile.x), i32::from(tile.y)];
         // Copy scales health by the two player upgrades. The conversion

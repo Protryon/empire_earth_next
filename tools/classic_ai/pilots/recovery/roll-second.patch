@@ -1,0 +1,95 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -192,13 +192,13 @@
+
+ function M.military_in_production_now(view, split)
+-    local n, land = 0, 0
++    local n, land, active = 0, 0, 0
+     local ids = ai.units{category = "building", built = true}
+     if #ids == 0 then
+-        if split then return 0, 0 end
++        if split then return 0, 0, 0 end
+         return 0
+     end
+     local cols = ai.get(ids, {"producing", "queued"})
+     local tree = M.tree(view)
+-    local function count(tid)
++    local function count(tid, head)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+@@ -206,15 +206,18 @@
+             if split then
+                 local c = R.class_of(t.makes)
+-                if c.category == "soldier" and c.domain == "land" then land = land + 1 end
++                if c.category == "soldier" and c.domain == "land" then
++                    land = land + 1
++                    if head then active = active + 1 end
++                end
+             end
+         end
+     end
+     for k = 1, #ids do
+-        count(cols.producing[k])
++        count(cols.producing[k], true)
+         for _, q in ipairs(cols.queued[k] or {}) do
+             count(q)
+         end
+     end
+-    if split then return n, land end
++    if split then return n, land, active end
+     return n
+ end
+@@ -769,6 +772,6 @@
+     if view.era ~= ERA.bronze or view.army_count >= 4 or view.threat_strength <= view.army_strength
+         or not M.hire_for_jobs(memory) or M.workers(view, memory) < RECOVERY then return end
+-    local queued, land = M.military_in_production_now(view, true)
+-    if land > 0 then return end
++    local queued, land, active = M.military_in_production_now(view, true)
++    if active ~= 1 then return end
+     local function regular(name)
+         local c = R.class_of(name)
+@@ -787,5 +790,5 @@
+         end
+     end
+-    local pending
++    local pending, prices = nil, {}
+     for e = 1, view.epoch + 1 do
+         for _, q in ipairs(um.req[e]) do
+@@ -793,9 +796,20 @@
+                 if ready(q.class) then return end
+                 pending = pending or q.class
++                local want = M.cost(q.class)
++                for _, r in ipairs(RES) do
++                    prices[r] = math.max(prices[r] or 0, want[r] or 0)
++                end
+             end
+         end
+     end
+     if not pending then return end
+-    local minimum = 2 * (M.cost(C.citizen).food or 0)
++    prices.food = math.max(prices.food or 0, 2 * (M.cost(C.citizen).food or 0))
++    local function spare(cost)
++        for _, r in ipairs(RES) do
++            local payment = cost[r] or 0
++            if (r == "food" or payment > 0) and view.stock[r] - payment < prices[r] then return false end
++        end
++        return true
++    end
+     local best, price, tech
+     for _, c in ipairs(view.costs or {}) do
+@@ -803,5 +817,5 @@
+         if c.military and not c.building and regular(name) and (um.waiting[name] or 0) == 0 then
+             local cost, id = ready(name)
+-            if cost and view.stock.food - (cost.food or 0) >= minimum then
++            if cost and spare(cost) then
+                 local total = 0
+                 for _, r in ipairs(RES) do total = total + (cost[r] or 0) end
+@@ -813,6 +827,6 @@
+     end
+     if best and start_production(view, memory, {class=best}, 1, true) == 1 then
+-        print(string.format("classic_lua guard.other class=%s tech=%d paid=%d blocked=%s army=%d queued=%d age=%d threat=%d strength=%d",
+-            best, tech, price, pending, view.army_count, queued, view.epoch, view.threat_strength, view.army_strength))
++        print(string.format("classic_lua guard.second class=%s tech=%d paid=%d blocked=%s army=%d queued=%d age=%d threat=%d strength=%d land=%d active=%d",
++            best, tech, price, pending, view.army_count, queued, view.epoch, view.threat_strength, view.army_strength, land, active))
+     end
+ end

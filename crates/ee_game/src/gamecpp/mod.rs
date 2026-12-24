@@ -683,10 +683,10 @@ pub(crate) fn opt_player_assign(dst: P, src: P) {
     wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 
-/// Posts an action to the event/screen dispatcher (`es_direct::post_action`).
-pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
+/// Put an action in the UI thread's queue (the tests have none).
+pub(crate) fn post_action(action: game_actions_cpp_host::GameAction) {
     #[cfg(not(test))]
-    crate::editor::es_direct::post_action(action, sim_world);
+    crate::commands::runtime::post(action);
     #[cfg(test)]
     let _ = action;
 }

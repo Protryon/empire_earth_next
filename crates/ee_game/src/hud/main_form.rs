@@ -18,9 +18,12 @@ use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
+use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_base::string_ids;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
@@ -76,8 +79,6 @@ impl HudControl {
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
-pub const EE_SCREENS_MF_IDS_FPS: i64 = 30324;
-pub const EE_SCREENS_MF_IDS_GAME_PAUSED: i64 = 30614;
 
 /// What the clock's label shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -236,7 +237,7 @@ pub(crate) trait FormHost {
     /// The held text's bytes.
     fn text(&mut self) -> Vec<u8>;
     /// The held text = the string `id` (`gResource->GetString`), kept as it was when there is none.
-    fn hold_string(&mut self, id: i64);
+    fn hold_string(&mut self, id: u32);
     /// The held text = `gPhysics->GetTimeString()`.
     fn hold_game_time(&mut self);
     /// The held text = `IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY` with the player's name and the seconds left.
@@ -305,8 +306,6 @@ pub(crate) trait FormHost {
     fn set_entity_group_field(&mut self, group: ControlGroup);
     fn clear_entity_group(&mut self);
     fn set_main_panel(&mut self, panel: MainPanel);
-    /// `mMediaID`, -1 for none.
-    fn set_media_id(&mut self, media: i32);
     /// `mB5F0`.
     fn set_b5f0(&mut self, value: bool);
     fn hot_key_mode(&mut self) -> HotKeyMode;
@@ -325,10 +324,6 @@ pub(crate) trait FormHost {
     fn scroll_at_edges(&mut self, world: &mut World);
     /// `UpdateCursorKind()`.
     fn update_cursor(&mut self, world: &mut World);
-    /// `GetManager()->GetCurrentForm() == this`.
-    fn is_current(&mut self) -> bool;
-    /// `GetManager()->IsFormVisible(this)`.
-    fn is_visible(&mut self) -> bool;
     /// `GetManager()->ForceUIUpdate()`.
     fn force_ui_update(&mut self);
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
@@ -522,7 +517,7 @@ pub(crate) trait FormHost {
     fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool;
     /// `mCalamity->SetCalamity(technology, the held class)`, `SetCasterID(the caster's id)`: the class's
     /// `GetTargetKind()`.
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32;
+    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind>;
     /// `mCalamity->Cast(GetMouseLocation())`.
     fn cast_calamity(&mut self, world: &mut World);
 
@@ -547,18 +542,6 @@ pub(crate) trait FormHost {
     fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World);
     /// `EEUISCIFormManager::Get()->SetBlinking(blinking)`.
     fn blink_briefing(&mut self, blinking: bool);
-    /// The old media = `EEMedia::Get(mMediaID)`, held: it exists.
-    fn hold_old_media(&mut self) -> bool;
-    /// The current player's `mTechnologies->mMediaID`.
-    fn player_media(&mut self, world: &mut World) -> i32;
-    /// `gWorld.mUsingCarbon`.
-    fn uses_carbon(&mut self, world: &mut World) -> bool;
-    /// The media = `EEMedia::Get(media)`, held: it exists.
-    fn hold_media(&mut self, media: i32) -> bool;
-    /// The held media's `LoadMedia()`.
-    fn load_media(&mut self);
-    /// The old media's `UnloadMedia()`.
-    fn unload_old_media(&mut self);
 }
 
 /// The calls that ended with the toolkit: the selection flag of the panels' drawing, the error log's list, the damage
@@ -590,6 +573,12 @@ pub enum Retired {
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
+    /// `mMediaID = -1`.
+    NoBackgroundMedia,
+    /// `UpdateBackgroundMedia`: the epoch's pictures behind the panels. The HUD draws its own.
+    BackgroundMedia {
+        only_if_visible: bool,
+    },
 }
 
 /// `UMCeil`: rounded to nearest (`lrintf`), then up when below the value.
@@ -715,7 +704,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
             }
             ClockMode::FrameRate => {
                 h.set_shown(clock, true);
-                h.hold_string(EE_SCREENS_MF_IDS_FPS);
+                h.hold_string(string_ids::IDS_FPS);
                 let mut text = h.text();
                 let fps = h.frames_per_second();
                 // "%s: %ld" of the (unsigned long) ceiling
@@ -730,7 +719,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     }
     // pause, then the game's result
     if h.has_communications() && h.game_paused() && h.has_teams(world) {
-        h.hold_string(EE_SCREENS_MF_IDS_GAME_PAUSED);
+        h.hold_string(string_ids::IDS_GAME_PAUSED);
         h.show_text(HudControl::Result);
         h.set_shown(HudControl::Result, true);
         h.set_muted(true);
@@ -845,62 +834,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// The volcano's tech (its calamity mode shows a volcano ghost).
-pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
-
-// the keys (rust/base/lle_enums.h: DirectInput's codes and the three modifiers)
-const K_ESCAPE: u16 = 0x01;
-const K_BACK: u16 = 0x0e;
-const K_TAB: u16 = 0x0f;
-const K_Q: u16 = 0x10;
-const K_W: u16 = 0x11;
-const K_R: u16 = 0x13;
-const K_Y: u16 = 0x15;
-const K_U: u16 = 0x16;
-const K_I: u16 = 0x17;
-const K_LBRACKET: u16 = 0x1a;
-const K_RBRACKET: u16 = 0x1b;
-const K_RETURN: u16 = 0x1c;
-const K_A: u16 = 0x1e;
-const K_S: u16 = 0x1f;
-const K_D: u16 = 0x20;
-const K_F: u16 = 0x21;
-const K_G: u16 = 0x22;
-const K_H: u16 = 0x23;
-const K_GRAVE: u16 = 0x29;
-const K_BACKSLASH: u16 = 0x2b;
-const K_Z: u16 = 0x2c;
-const K_X: u16 = 0x2d;
-const K_C: u16 = 0x2e;
-const K_V: u16 = 0x2f;
-const K_B: u16 = 0x30;
-const K_N: u16 = 0x31;
-const K_M: u16 = 0x32;
-const K_COMMA: u16 = 0x33;
-const K_PERIOD: u16 = 0x34;
-const K_SLASH: u16 = 0x35;
-const K_SPACE: u16 = 0x39;
-const K_F1: u16 = 0x3b;
-const K_F2: u16 = 0x3c;
-const K_F3: u16 = 0x3d;
-const K_F4: u16 = 0x3e;
-const K_F5: u16 = 0x3f;
-const K_F10: u16 = 0x44;
-const K_SUBTRACT: u16 = 0x4a;
-const K_ADD: u16 = 0x4e;
-const K_F11: u16 = 0x57;
-const K_NUMPAD_ENTER: u16 = 0x9c;
-const K_UP: u16 = 0xc8;
-const K_PRIOR: u16 = 0xc9;
-const K_LEFT: u16 = 0xcb;
-const K_RIGHT: u16 = 0xcd;
-const K_DOWN: u16 = 0xd0;
-const K_DELETE: u16 = 0xd3;
-const K_CONTROL: u16 = 0xe0;
-const K_SHIFT: u16 = 0xe1;
-const K_ALT: u16 = 0xe2;
-const K_NONE: u16 = 0x7fff;
-
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
 const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
@@ -923,12 +856,12 @@ const T_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
 const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
 const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
-/// One hot key of the form: the key, its three modifiers, its four events (just pressed, pressed, just unpressed,
+/// One hot key of the form: the key, its modifiers, its four events (just pressed, pressed, just unpressed,
 /// double pressed) and whether it always fires (group 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormHotKey {
-    pub key: u16,
-    pub modifiers: [u16; 3],
+    pub key: KeyCode,
+    pub modifiers: [Option<KeyCode>; 2],
     pub events: [Option<ScreenEvent>; 4],
     pub always: bool,
 }
@@ -936,129 +869,130 @@ pub(crate) struct FormHotKey {
 /// The main game form's hot keys in the constructor's order: the ten control groups' four keys each, then the rest.
 pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     use ScrollDirection::*;
-    let key = |key: u16, m1: u16, m2: u16, events: [Option<ScreenEvent>; 4], always: bool| FormHotKey {
-        key,
-        modifiers: [m1, m2, K_NONE],
-        events,
-        always,
-    };
-    let press = |k: u16, m: u16, event: ScreenEvent| key(k, m, K_NONE, [Some(event), None, None, None], false);
+    let key =
+        |key: KeyCode, m1: Option<KeyCode>, m2: Option<KeyCode>, events: [Option<ScreenEvent>; 4], always: bool| {
+            FormHotKey { key, modifiers: [m1, m2], events, always }
+        };
+    let press =
+        |k: KeyCode, m: Option<KeyCode>, event: ScreenEvent| key(k, m, None, [Some(event), None, None, None], false);
     let held =
-        |k: u16, event: CameraEvent| key(k, K_NONE, K_NONE, [None, Some(ScreenEvent::Camera(event)), None, None], true);
+        |k: KeyCode, event: CameraEvent| key(k, None, None, [None, Some(ScreenEvent::Camera(event)), None, None], true);
     let select = |t: i32, workers: bool, military: bool, all: bool| {
         ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
     };
     let game = ScreenEvent::Game;
+    use KeyCode::{Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9};
+    const DIGITS: [KeyCode; 10] = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0];
     let mut out = Vec::new();
-    for i in 0..10u16 {
+    for (i, digit) in DIGITS.into_iter().enumerate() {
         let group = |action| ScreenEvent::Shortcut(Shortcut::Group { action, group: i as u8 });
         let add = group(GroupAction::Select { add: true });
         out.push(key(
-            i + 2,
-            K_NONE,
-            K_NONE,
+            digit,
+            None,
+            None,
             [Some(group(GroupAction::Select { add: false })), None, None, Some(add)],
             false,
         ));
-        out.push(press(i + 2, K_SHIFT, group(GroupAction::AddSelection)));
-        out.push(press(i + 2, K_CONTROL, group(GroupAction::Create)));
-        out.push(press(i + 2, K_ALT, add));
+        out.push(press(digit, Some(KeyCode::Shift), group(GroupAction::AddSelection)));
+        out.push(press(digit, Some(KeyCode::Control), group(GroupAction::Create)));
+        out.push(press(digit, Some(KeyCode::Alt), add));
     }
-    out.push(press(K_S, K_ALT, game(MainGameEvent::Behavior(Behavior::Scout))));
-    out.push(press(K_D, K_ALT, game(MainGameEvent::Behavior(Behavior::StandGround))));
-    out.push(press(K_G, K_ALT, game(MainGameEvent::Behavior(Behavior::Guard))));
-    out.push(press(K_A, K_ALT, game(MainGameEvent::Behavior(Behavior::Aggressive))));
-    let aircraft = [K_B, K_A, K_F, K_D, K_S, K_W];
+    out.push(press(KeyCode::S, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Scout))));
+    out.push(press(KeyCode::D, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::StandGround))));
+    out.push(press(KeyCode::G, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Guard))));
+    out.push(press(KeyCode::A, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Aggressive))));
+    let aircraft = [KeyCode::B, KeyCode::A, KeyCode::F, KeyCode::D, KeyCode::S, KeyCode::W];
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
-        out.push(press(k, K_NONE, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
+        out.push(press(k, None, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(key(K_PRIOR, K_NONE, K_NONE, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
+    out.push(key(KeyCode::Prior, None, None, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
-        out.push(press(k, K_SHIFT, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
+        out.push(press(k, Some(KeyCode::Shift), ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(held(K_UP, CameraEvent::Scroll(Up)));
-    out.push(held(K_DOWN, CameraEvent::Scroll(Down)));
-    out.push(held(K_LEFT, CameraEvent::Scroll(Left)));
-    out.push(held(K_RIGHT, CameraEvent::Scroll(Right)));
+    out.push(held(KeyCode::Up, CameraEvent::Scroll(Up)));
+    out.push(held(KeyCode::Down, CameraEvent::Scroll(Down)));
+    out.push(held(KeyCode::Left, CameraEvent::Scroll(Left)));
+    out.push(held(KeyCode::Right, CameraEvent::Scroll(Right)));
     out.push(key(
-        K_SHIFT,
-        K_NONE,
-        K_NONE,
+        KeyCode::Shift,
+        None,
+        None,
         [Some(game(MainGameEvent::Shift(true))), None, Some(game(MainGameEvent::Shift(false))), None],
         true,
     ));
-    out.push(press(K_DELETE, K_NONE, game(MainGameEvent::Kill { all: false })));
-    out.push(press(K_DELETE, K_SHIFT, game(MainGameEvent::Kill { all: true })));
+    out.push(press(KeyCode::Delete, None, game(MainGameEvent::Kill { all: false })));
+    out.push(press(KeyCode::Delete, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
     // New: Backspace deletes too (a Mac keyboard's "delete" key is Backspace; it has no forward Delete key)
-    out.push(press(K_BACK, K_NONE, game(MainGameEvent::Kill { all: false })));
-    out.push(press(K_BACK, K_SHIFT, game(MainGameEvent::Kill { all: true })));
-    out.push(press(K_ADD, K_NONE, game(MainGameEvent::Speed { faster: true })));
-    out.push(press(K_SUBTRACT, K_NONE, game(MainGameEvent::Speed { faster: false })));
-    out.push(press(K_ESCAPE, K_NONE, game(MainGameEvent::Escape)));
-    out.push(press(K_RETURN, K_NONE, game(MainGameEvent::Chat)));
-    out.push(press(K_NUMPAD_ENTER, K_NONE, game(MainGameEvent::Chat)));
-    out.push(held(K_RBRACKET, CameraEvent::Zoom { out: false }));
-    out.push(held(K_LBRACKET, CameraEvent::Zoom { out: true }));
-    out.push(press(K_COMMA, K_NONE, select(0, false, true, false)));
-    out.push(press(K_COMMA, K_SHIFT, select(0, false, true, false)));
-    out.push(press(K_COMMA, K_CONTROL, select(0, false, true, true)));
+    out.push(press(KeyCode::Back, None, game(MainGameEvent::Kill { all: false })));
+    out.push(press(KeyCode::Back, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
+    out.push(press(KeyCode::Add, None, game(MainGameEvent::Speed { faster: true })));
+    out.push(press(KeyCode::Subtract, None, game(MainGameEvent::Speed { faster: false })));
+    out.push(press(KeyCode::Escape, None, game(MainGameEvent::Escape)));
+    out.push(press(KeyCode::Return, None, game(MainGameEvent::Chat)));
+    out.push(press(KeyCode::NumpadEnter, None, game(MainGameEvent::Chat)));
+    out.push(held(KeyCode::RBracket, CameraEvent::Zoom { out: false }));
+    out.push(held(KeyCode::LBracket, CameraEvent::Zoom { out: true }));
+    out.push(press(KeyCode::Comma, None, select(0, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(0, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(0, false, true, true)));
     out.push(key(
-        K_GRAVE,
-        K_NONE,
-        K_NONE,
+        KeyCode::Grave,
+        None,
+        None,
         [Some(CameraEvent::Freeze(true)), Some(CameraEvent::Rotate), Some(CameraEvent::Freeze(false)), None]
             .map(|event| event.map(ScreenEvent::Camera)),
         true,
     ));
-    out.push(press(K_PERIOD, K_NONE, game(MainGameEvent::Follow)));
-    let building = |k: u16, t: i32| press(k, K_CONTROL, select(t, false, false, false));
-    out.push(building(K_A, T_ARCHERY_RANGE));
-    out.push(building(K_B, T_BARRACKS));
-    out.push(building(K_C, T_SIEGE_FACTORY));
-    out.push(press(K_F, K_ALT, game(MainGameEvent::Flare)));
-    out.push(building(K_F, T_TANK_FACTORY));
-    out.push(building(K_G, T_GRANARY));
-    out.push(press(K_H, K_NONE, select(T_TOWN_CENTER, false, false, false)));
-    out.push(building(K_I, T_MISSILE_BASE));
-    out.push(building(K_N, T_SETTLEMENT));
-    out.push(building(K_Q, T_AIRPORT));
-    out.push(building(K_R, T_CYBER_FACTORY));
-    out.push(building(K_S, T_STABLE));
-    out.push(building(K_V, T_NAVY_YARD));
-    out.push(building(K_X, T_CYBER_LABORATORY));
-    out.push(building(K_Y, T_TEMPLE));
+    out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
+    let building = |k: KeyCode, t: i32| press(k, Some(KeyCode::Control), select(t, false, false, false));
+    out.push(building(KeyCode::A, T_ARCHERY_RANGE));
+    out.push(building(KeyCode::B, T_BARRACKS));
+    out.push(building(KeyCode::C, T_SIEGE_FACTORY));
+    out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
+    out.push(building(KeyCode::F, T_TANK_FACTORY));
+    out.push(building(KeyCode::G, T_GRANARY));
+    out.push(press(KeyCode::H, None, select(T_TOWN_CENTER, false, false, false)));
+    out.push(building(KeyCode::I, T_MISSILE_BASE));
+    out.push(building(KeyCode::N, T_SETTLEMENT));
+    out.push(building(KeyCode::Q, T_AIRPORT));
+    out.push(building(KeyCode::R, T_CYBER_FACTORY));
+    out.push(building(KeyCode::S, T_STABLE));
+    out.push(building(KeyCode::V, T_NAVY_YARD));
+    out.push(building(KeyCode::X, T_CYBER_LABORATORY));
+    out.push(building(KeyCode::Y, T_TEMPLE));
     out.push(key(
-        K_Z,
-        K_CONTROL,
-        K_ALT,
+        KeyCode::Z,
+        Some(KeyCode::Control),
+        Some(KeyCode::Alt),
         [Some(game(MainGameEvent::Attack { allies: false })), None, None, None],
         false,
     ));
     out.push(key(
-        K_Z,
-        K_CONTROL,
-        K_SHIFT,
+        KeyCode::Z,
+        Some(KeyCode::Control),
+        Some(KeyCode::Shift),
         [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
         false,
     ));
-    out.push(press(K_TAB, K_NONE, select(T_CITIZEN, true, false, false)));
-    out.push(press(K_TAB, K_SHIFT, select(T_CITIZEN, true, false, false)));
-    out.push(press(K_TAB, K_CONTROL, select(T_CITIZEN, true, false, true)));
-    out.push(press(K_SPACE, K_NONE, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
-    out.push(press(K_F1, K_NONE, game(MainGameEvent::EnterEditor)));
-    out.push(press(K_F2, K_NONE, game(MainGameEvent::Perspective)));
-    out.push(press(K_F3, K_NONE, game(MainGameEvent::Pause)));
-    out.push(building(K_BACKSLASH, T_CP_MISSILE_BASE));
-    out.push(building(K_SLASH, T_PRIEST_TOWER));
-    out.push(building(K_M, T_MARKET_CP));
-    out.push(building(K_U, T_UNIVERSITY));
-    out.push(building(K_Z, T_HOSPITAL));
-    out.push(press(K_F4, K_NONE, game(MainGameEvent::QuickSave)));
-    out.push(press(K_F4, K_SHIFT, game(MainGameEvent::QuickLoad(QuickSave::Last))));
-    out.push(press(K_F4, K_CONTROL, game(MainGameEvent::QuickLoad(QuickSave::Auto))));
-    out.push(press(K_F5, K_NONE, game(MainGameEvent::ToggleHidden)));
-    out.push(key(K_F10, K_NONE, K_NONE, [None, None, Some(game(MainGameEvent::Options)), None], false));
-    out.push(press(K_F11, K_NONE, game(MainGameEvent::ToggleClock)));
+    out.push(press(KeyCode::Tab, None, select(T_CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(T_CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(T_CITIZEN, true, false, true)));
+    out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
+    out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
+    out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
+    out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
+    out.push(building(KeyCode::Backslash, T_CP_MISSILE_BASE));
+    out.push(building(KeyCode::Slash, T_PRIEST_TOWER));
+    out.push(building(KeyCode::M, T_MARKET_CP));
+    out.push(building(KeyCode::U, T_UNIVERSITY));
+    out.push(building(KeyCode::Z, T_HOSPITAL));
+    out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
+    out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
+    out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));
+    out.push(press(KeyCode::F5, None, game(MainGameEvent::ToggleHidden)));
+    out.push(key(KeyCode::F10, None, None, [None, None, Some(game(MainGameEvent::Options)), None], false));
+    out.push(press(KeyCode::F11, None, game(MainGameEvent::ToggleClock)));
     out
 }
 
@@ -1086,7 +1020,8 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     for action in [FormAction::MouseClick, FormAction::Lasso, FormAction::Build, FormAction::Calamity] {
         h.create_action(action);
     }
-    h.set_media_id(-1);
+    #[cfg(test)]
+    h.retired(Retired::NoBackgroundMedia);
     #[cfg(test)]
     h.retired(Retired::ClearEntityGroupSet);
     #[cfg(test)]
@@ -1203,7 +1138,7 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
-/// at once at the mouse when it targets its caster's spot (kind 1), else the calamity mode (5) with the cancel
+/// at once at the mouse when it targets nothing, else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
 pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
     let node = h.hold_node(tech, world);
@@ -1214,13 +1149,14 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
     if calamity <= 0 || !h.hold_calamity(calamity, world) {
         return;
     }
-    if h.set_calamity(tech, world) == 1 {
+    if h.set_calamity(tech, world) == Some(TargetKind::Global) {
         h.cast_calamity(world);
         return;
     }
     set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(HudControl::CancelMode, true);
-    if tech == EE_SCREENS_MF_TECH_VOLCANO {
+    // the volcano stays where it is cast: its ghost is shown
+    if tech == i64::from(ee_data::known::tech::ZZZVOLCANO) {
         h.ghost_of_calamity(world);
     }
     h.refresh_main_form();
@@ -1246,7 +1182,6 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
 /// Each request carries only the data its handler needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HudUpdate {
-    BackgroundMedia { only_if_visible: bool },
     BackgroundVisibility(bool),
     HideMessages,
     PauseText { victory: bool },
@@ -1258,7 +1193,6 @@ pub(crate) enum HudUpdate {
 impl HudUpdate {
     pub(crate) fn apply(self, host: &mut impl FormHost, world: &mut World) {
         match self {
-            Self::BackgroundMedia { only_if_visible } => update_background_media(host, only_if_visible, world),
             Self::BackgroundVisibility(true) => show_all_backgrounds(host),
             Self::BackgroundVisibility(false) => hide_all_backgrounds(host),
             Self::HideMessages => hide_messages(host),
@@ -1269,12 +1203,6 @@ impl HudUpdate {
         }
     }
 }
-
-/// `IDS_YOU_ARE_VICTORIOUS`, `IDS_YOU_HAVE_BEEN_DEFEATED`.
-pub const EE_SCREENS_MF_IDS_VICTORIOUS: i64 = 30401;
-pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
-/// The form's default background media (`mMediaID` when none), the carbon one.
-pub const EE_SCREENS_MF_MEDIA_CARBON: i32 = 0x377;
 
 /// The game window's size as the original's floats.
 fn window_size(h: &mut impl FormHost) -> (f32, f32) {
@@ -1332,7 +1260,8 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.blink_briefing(info);
     h.fill_unit_hack();
     h.open_main_group(world);
-    update_background_media(h, false, world);
+    #[cfg(test)]
+    h.retired(Retired::BackgroundMedia { only_if_visible: false });
     h.set_shown(HudControl::MiniMap, true);
     h.set_main_panel(MainPanel::Unit);
     set_entity_group(h, ControlGroup::Unit, world);
@@ -1357,47 +1286,14 @@ pub(crate) fn unit_panels_off(h: &mut impl FormHost) {
 }
 
 /// `EEUIFMainGame::Close` (0x264cf1): the messages hidden, the UI's render object back to the graphics thread, the
-/// backgrounds' media unloaded, the sound's latency 200, the base's closing.
-pub(crate) fn close(h: &mut impl FormHost, world: &mut World) {
+/// sound's latency 200, the base's closing.
+pub(crate) fn close(h: &mut impl FormHost) {
     hide_messages(h);
     h.post_ui_render_object();
-    update_background_media(h, false, world);
+    #[cfg(test)]
+    h.retired(Retired::BackgroundMedia { only_if_visible: false });
     h.set_sound_latency(200);
     h.base_close();
-}
-
-/// `EEUIFMainGame::UpdateBackgroundMedia` (0x264b4b): with a player whose tech tree exists (and the form visible
-/// when asked), the backgrounds take the epoch's media (the carbon one when carbon is used): textures 8 on 0x67..0x6a
-/// and 0x64, 4 on 0x6b..0x7c, the old media unloaded once the new one loaded, the whole window redrawn when the form
-/// is current; otherwise the old media unloaded and none kept.
-pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, world: &mut World) {
-    let old = h.hold_old_media();
-    if h.has_player(world) && h.has_technologies(world) && (!only_if_visible || h.is_visible()) {
-        let mut media = h.player_media(world);
-        h.set_media_id(media);
-        if h.uses_carbon(world) {
-            media = EE_SCREENS_MF_MEDIA_CARBON;
-            h.set_media_id(media);
-        }
-        if h.hold_media(media) {
-            h.load_media();
-            if old {
-                h.unload_old_media();
-            }
-        }
-        if h.is_current() {
-            #[cfg(test)]
-            {
-                h.retired(Retired::SetAllControlsDirty);
-                h.retired(Retired::DamageWindow);
-            }
-        }
-    } else {
-        if old {
-            h.unload_old_media();
-        }
-        h.set_media_id(-1);
-    }
 }
 
 /// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'
@@ -1446,7 +1342,7 @@ pub(crate) fn hide_messages(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
 pub(crate) fn set_pause_text(h: &mut impl FormHost, victory: bool) {
-    h.hold_string(if victory { EE_SCREENS_MF_IDS_VICTORIOUS } else { EE_SCREENS_MF_IDS_DEFEATED });
+    h.hold_string(if victory { string_ids::IDS_YOU_ARE_VICTORIOUS } else { string_ids::IDS_YOU_HAVE_BEEN_DEFEATED });
     h.show_text(HudControl::Result);
     h.set_shown(HudControl::Result, true);
 }

@@ -9,17 +9,22 @@
 use crate::ids::UnitHandle;
 use ee_base::math::types::Ge3DPoint;
 
-/// `EEFOFindNewTargetInMeleeRange`.
-pub const EE_COMBAT_SCREEN_KIND_MELEE: i32 = 0;
-/// `EEFOFindNewTargetNearOldTarget`.
-pub const EE_COMBAT_SCREEN_KIND_NEAR_OLD: i32 = 1;
+/// The screen, as its record numbers it.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScreenKind {
+    /// `EEFOFindNewTargetInMeleeRange`.
+    #[default]
+    Melee = 0,
+    /// `EEFOFindNewTargetNearOldTarget`.
+    NearOldTarget = 1,
+}
 
 /// A screen's test (the capture's CBFS layout). `read` and `distance` are the screen's: whether it asked the host,
 /// and the answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatScreenIn {
-    /// `EE_COMBAT_SCREEN_KIND_*`
-    pub kind: i32,
+    pub kind: ScreenKind,
     /// the candidate's hit points
     pub hit_points: i32,
     /// the screen's squared range
@@ -72,7 +77,7 @@ pub fn hit_distance(i: &EeCombatHitDistanceIn) -> f32 {
 pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32) -> (EeCombatScreenIn, bool) {
     let (accepted, read) = screen_accepts(hit_points, range, distance);
     let record = EeCombatScreenIn {
-        kind: EE_COMBAT_SCREEN_KIND_MELEE,
+        kind: ScreenKind::Melee,
         hit_points,
         range,
         read: read.is_some() as i32,
@@ -100,7 +105,7 @@ pub fn ee_units_melee_screen(
     });
     if owner.active() {
         let mut r = crate::app::capture_record::Payload::default();
-        r.i32(record.kind);
+        r.i32(record.kind as i32);
         r.i32(record.hit_points);
         r.f32(record.range);
         r.i32(record.read);
@@ -136,13 +141,7 @@ mod tests {
         assert_eq!(screen_accepts(5, 25.0, || 24.9), (true, Some(24.9)));
         assert_eq!(screen_accepts(5, 25.0, || 25.0), (false, Some(25.0)));
         assert!(!screen_accepts(5, 25.0, || f32::NAN).0);
-        let i = EeCombatScreenIn {
-            kind: EE_COMBAT_SCREEN_KIND_NEAR_OLD,
-            hit_points: 1,
-            range: 4.0,
-            read: 1,
-            distance: 3.0,
-        };
+        let i = EeCombatScreenIn { kind: ScreenKind::NearOldTarget, hit_points: 1, range: 4.0, read: 1, distance: 3.0 };
         assert_eq!(screen(&i), 1);
     }
 
@@ -163,10 +162,7 @@ mod tests {
         });
         assert_eq!((r.read, r.distance, ok, asked), (0, 0.0, false, 0));
         let (r, ok) = melee_screen(4, 9.0, || 8.5);
-        assert_eq!(
-            r,
-            EeCombatScreenIn { kind: EE_COMBAT_SCREEN_KIND_MELEE, hit_points: 4, range: 9.0, read: 1, distance: 8.5 }
-        );
+        assert_eq!(r, EeCombatScreenIn { kind: ScreenKind::Melee, hit_points: 4, range: 9.0, read: 1, distance: 8.5 });
         assert!(ok);
         assert!(!melee_screen(4, 9.0, || 9.0).1);
     }
@@ -174,8 +170,7 @@ mod tests {
     #[test]
     fn the_capture_replays_screens_and_hit_distances() {
         use crate::combat::capture::{encode, records, replay};
-        let i =
-            EeCombatScreenIn { kind: EE_COMBAT_SCREEN_KIND_MELEE, hit_points: 3, range: 9.0, read: 1, distance: 4.0 };
+        let i = EeCombatScreenIn { kind: ScreenKind::Melee, hit_points: 3, range: 9.0, read: 1, distance: 4.0 };
         assert_eq!(replay(&records(&encode(b"CBFS", &i, &1i32)).unwrap()[0]), Some(Ok(true)));
         assert_eq!(replay(&records(&encode(b"CBFS", &i, &0i32)).unwrap()[0]), Some(Ok(false)));
         let d = EeCombatHitDistanceIn { from: [1.0, 2.0, 9.0], to: [4.0, 6.0, -3.0], x: -10000.0, y: -10000.0 };

@@ -10,22 +10,23 @@ use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
-/// The outcome of one candidate in the capture's trace (`SearchHost::trace`).
-/// Rejected by a test.
-pub const EE_COMBAT_SEARCH_TRACE_REJECTED: i32 = 0;
-/// A large unit scored already (`EESearchTarget`'s scratch list).
-pub const EE_COMBAT_SEARCH_TRACE_SCORED: i32 = 1;
-/// Scored, not better than the best.
-pub const EE_COMBAT_SEARCH_TRACE_NOT_BETTER: i32 = 2;
-/// Reachable: the best so far.
-pub const EE_COMBAT_SEARCH_TRACE_BEST: i32 = 3;
-/// Not reachable: ignored by the unit from now on.
-pub const EE_COMBAT_SEARCH_TRACE_IGNORED: i32 = 4;
-/// Of the targeting table's preferred unit type (`EESearchTargetAlongList`: the search ends on it).
-pub const EE_COMBAT_SEARCH_TRACE_PREFERRED: i32 = 5;
-
-/// `kUnitType14AntiMissileBattery`: always scored as a still target.
-pub const EE_COMBAT_ANTI_MISSILE_BATTERY: i32 = ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
+/// The outcome of one candidate, as the capture's trace numbers it (`SearchHost::trace`).
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CandidateOutcome {
+    /// Rejected by a test.
+    Rejected = 0,
+    /// A large unit scored already (`EESearchTarget`'s scratch list).
+    AlreadyScored = 1,
+    /// Scored, not better than the best.
+    NotBetter = 2,
+    /// Reachable: the best so far.
+    Best = 3,
+    /// Not reachable: ignored by the unit from now on.
+    Ignored = 4,
+    /// Of the targeting table's preferred unit type (`EESearchTargetAlongList`: the search ends on it).
+    Preferred = 5,
+}
 
 /// A unit region's coordinates.
 type Region = (i32, i32);
@@ -136,7 +137,7 @@ pub trait SearchHost {
     /// `unit->IgnoreTarget(candidate)`.
     fn ignore(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     /// The capture's trace of one candidate (`SEARCH_TRACE_*`, the score); nothing else.
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World);
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, sim_world: &crate::World);
 }
 
 /// A search's result: the best target, its score, and whether the search ended early.
@@ -295,7 +296,7 @@ impl Search {
     ) {
         if t.multiple != 0 {
             if self.scratch.contains(&unit) {
-                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_SCORED, 0, sim_world);
+                return host.trace(unit, CandidateOutcome::AlreadyScored, 0, sim_world);
             }
             self.scratch.push(unit);
         }
@@ -307,7 +308,7 @@ impl Search {
                 && !host.can_attack_class(unit, sim_world))
             || host.ignored(unit, sim_world);
         if rejected {
-            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
+            return host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
         }
         let to_hit = host.attack_factor(unit, sim_world);
         if (self.immobile && self.mode == 1 && distance >= self.scaled_range_squared)
@@ -315,17 +316,18 @@ impl Search {
             || to_hit <= 0.0
             || (i.shoots_high == 0 && i.over_walls == 0 && host.line_blocked(unit, sim_world))
         {
-            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
+            return host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
         }
         let row = self.row(i);
         let preferred = t.unit_type == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
             let attacks_unit = host.attacks_unit(unit, sim_world);
-            let still = t.max_velocity == 0.0 || t.unit_type == EE_COMBAT_ANTI_MISSILE_BATTERY;
+            // the anti missile battery is always scored as a still target
+            let still = t.max_velocity == 0.0 || t.unit_type == ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
-                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score, sim_world);
+                return host.trace(unit, CandidateOutcome::NotBetter, score, sim_world);
             }
         }
         if host.reachable(unit, sim_world) {
@@ -334,10 +336,10 @@ impl Search {
             if preferred || score >= threshold {
                 self.done = true;
             }
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score, sim_world);
+            host.trace(unit, CandidateOutcome::Best, score, sim_world);
         } else {
             host.ignore(unit, sim_world);
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score, sim_world);
+            host.trace(unit, CandidateOutcome::Ignored, score, sim_world);
         }
     }
 
@@ -531,7 +533,7 @@ impl Search {
                 || host.can_attack_class(unit, sim_world))
             && !host.ignored(unit, sim_world);
         if !passes {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
+            host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
             return false;
         }
         let distance = self.distance(i, host, unit, sim_world);
@@ -543,12 +545,12 @@ impl Search {
             && to_hit > 0.0
             && ((forward && i.shoots_high != 0) || i.over_walls != 0 || !host.line_blocked(unit, sim_world)))
         {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
+            host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
             return false;
         }
         let t = host.target(unit, sim_world);
         if t.unit_type == row[5] {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_PREFERRED, 0, sim_world);
+            host.trace(unit, CandidateOutcome::Preferred, 0, sim_world);
             self.best = unit;
             self.done = true;
             return true;
@@ -557,7 +559,7 @@ impl Search {
         let score = self.sum(i, &t, attacks_unit, distance, to_hit, t.max_velocity == 0.0);
         if score > self.best_score {
             if host.reachable(unit, sim_world) {
-                host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score, sim_world);
+                host.trace(unit, CandidateOutcome::Best, score, sim_world);
                 self.best = unit;
                 self.best_score = score;
                 if score >= row[9] {
@@ -566,10 +568,10 @@ impl Search {
                 }
             } else {
                 host.ignore(unit, sim_world);
-                host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score, sim_world);
+                host.trace(unit, CandidateOutcome::Ignored, score, sim_world);
             }
         } else {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score, sim_world);
+            host.trace(unit, CandidateOutcome::NotBetter, score, sim_world);
         }
         false
     }

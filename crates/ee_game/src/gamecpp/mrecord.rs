@@ -234,15 +234,12 @@ pub fn execute(
     });
 }
 
-/// Callbacks may reenter and edit either the fixed fields or the list. Only
-/// commit our local fields if the body itself changed them.
+/// The body gets a copy of the fields, and what it changes there ends with the run: a move adjusts its place, a loading
+/// report its percentage. The message itself stays as it was given, because the server keeps it in the tick it sent and
+/// may have to send that tick again after its own run.
 fn execute_body(m: P, run: impl FnOnce(&mut [u8; MR_RECORD_BYTES], &[u8])) {
-    let (before, list) = RECORDS.with(m, |r| (r.record, r.list.clone()));
-    let mut fields = before;
+    let (mut fields, list) = RECORDS.with(m, |r| (r.record, r.list.clone()));
     run(&mut fields, &list);
-    if fields != before {
-        let _ = RECORDS.try_with(m, |r| r.record = fields);
-    }
 }
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
@@ -478,18 +475,37 @@ mod tests {
     }
 
     #[test]
-    fn reentrant_execution_preserves_nested_edits_when_the_outer_body_only_reads() {
+    fn a_running_body_reads_what_was_given_while_the_message_is_edited() {
         let m = RECORDS.insert(GameMessage::new(EEMessageID::kMessageSelectUnits as u8, false));
         list_assign_slice(m, &[1, 2, 3]);
         execute_body(m, |fields, list| {
             execute_body(m, |nested, _| nested[0] = 9);
+            RECORDS.with(m, |r| r.record[0] = 4);
             list_assign_slice(m, &[7]);
             assert_eq!(fields[0], 0);
             assert_eq!(list, [1, 2, 3]);
         });
-        assert_eq!(fixed_fields(m)[0], 9);
+        assert_eq!(fixed_fields(m)[0], 4);
         with_list(m, |list| assert_eq!(list, [7]));
         crate::lle::nemsg::release(m);
+    }
+
+    /// The server runs the orders of a tick from the tick it keeps, and sends that tick again to a client that has not
+    /// answered. Both must hold the orders as they were given.
+    #[test]
+    fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
+        use crate::lle::{nemsg, netrecord};
+        for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
+            let tick = netrecord::new_filled(0x26, &[], &[]);
+            let order = new_record(kind, &[]);
+            nemsg::reference(order); // the physics' queue
+            assert!(netrecord::add_player_input(tick, order));
+            let first = nemsg::export_msg_bytes(tick);
+            execute_body(order, |fields, _| fields.fill(0x3f));
+            assert_eq!(nemsg::export_msg_bytes(tick), first, "{kind:#x}");
+            nemsg::release(order);
+            nemsg::release(tick);
+        }
     }
 
     #[test]

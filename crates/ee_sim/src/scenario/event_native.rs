@@ -23,7 +23,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn current_player(&mut self, world: &crate::World) -> Option<PlayerHandle> {
         self.scene.view(world).and_then(|v| v.current_player_key())
     }
-    fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32 {
+    fn research(
+        &mut self,
+        target: TreeTarget<TechNodeId>,
+        sim_world: &mut crate::World,
+    ) -> crate::tech::tree::ResearchResult {
         target.tree.walk_in(self.scene.owner()).research_node_now(target.technology, sim_world)
     }
     fn make_area_effects(&mut self, complex: UnitHandle, sim_world: &mut crate::World) {
@@ -49,9 +53,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
     }
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World) {
         UiPost::SavedGroup(group as i64).queue(sim_world);
-    }
-    fn background(&mut self, sim_world: &mut crate::World) {
-        UiPost::BackgroundMedia.queue(sim_world);
     }
     fn swap_graphic(
         &mut self,

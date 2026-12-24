@@ -18,44 +18,37 @@ struct FakeSplashHost {
 }
 
 impl SplashUiHost for FakeSplashHost {
-    fn label_text(&mut self, control: u32) -> String {
+    fn label_text(&mut self, control: Control) -> String {
         match control {
-            CTL_REGISTERED_TO => self.registered_to.clone().unwrap_or_default(),
-            CTL_COPYRIGHT => self.copyright.clone().unwrap_or_default(),
-            CTL_LOAD_LABEL => self.load_label.clone(),
-            c if (CTL_PLAYER_NAME_BASE..CTL_PLAYER_NAME_BASE + MAX_PLAYERS as u32).contains(&c) => {
-                let idx = (c - CTL_PLAYER_NAME_BASE) as usize;
-                self.players.get(idx).map_or(String::new(), |(n, _, _)| n.clone())
-            }
+            Control::RegisteredTo => self.registered_to.clone().unwrap_or_default(),
+            Control::Copyright => self.copyright.clone().unwrap_or_default(),
+            Control::LoadLabel => self.load_label.clone(),
+            Control::PlayerName(row) => self.players.get(row as usize).map_or(String::new(), |(n, _, _)| n.clone()),
             _ => String::new(),
         }
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
+    fn is_visible(&mut self, control: Control) -> bool {
         match control {
-            CTL_REGISTERED_TO => self.registered_to.is_some(),
-            CTL_COPYRIGHT => self.copyright.is_some(),
-            c if (CTL_PLAYER_NAME_BASE..CTL_PLAYER_NAME_BASE + MAX_PLAYERS as u32).contains(&c) => {
-                ((c - CTL_PLAYER_NAME_BASE) as usize) < self.players.len()
-            }
+            Control::RegisteredTo => self.registered_to.is_some(),
+            Control::Copyright => self.copyright.is_some(),
+            Control::PlayerName(row) => (row as usize) < self.players.len(),
             _ => true,
         }
     }
 
-    fn status_bar(&mut self, control: u32) -> (i32, i32) {
+    fn status_bar(&mut self, control: Control) -> (i32, i32) {
         match control {
-            CTL_LOAD_STATUS => (self.load_cur, self.load_max),
-            c if (CTL_PLAYER_BAR_BASE..CTL_PLAYER_BAR_BASE + MAX_PLAYERS as u32).contains(&c) => {
-                let idx = (c - CTL_PLAYER_BAR_BASE) as usize;
-                self.players.get(idx).map_or((0, 100), |&(_, cur, max)| (cur, max))
-            }
+            Control::LoadStatus => (self.load_cur, self.load_max),
+            Control::PlayerBar(row) => self.players.get(row as usize).map_or((0, 100), |&(_, cur, max)| (cur, max)),
             _ => (0, 100),
         }
     }
 
-    fn bar_color(&mut self, control: u32) -> [u8; 3] {
+    fn bar_color(&mut self, control: Control) -> [u8; 3] {
         // the players' colours by row (blue, red, green, ...)
-        [[0, 0, 255], [255, 0, 0], [0, 255, 0], [255, 255, 0]][(control - CTL_PLAYER_BAR_BASE) as usize % 4]
+        let Control::PlayerBar(row) = control else { panic!("{control:?} is not a player's bar") };
+        [[0, 0, 255], [255, 0, 0], [0, 255, 0], [255, 255, 0]][row as usize % 4]
     }
 }
 
@@ -256,13 +249,14 @@ fn fixture_line_names_the_bars_and_the_rows() {
 #[test]
 fn the_models_defaults_are_the_forms_rows() {
     let db = UiDb::repo();
-    for control in [CTL_LOAD_STATUS, CTL_PLAYER_BAR_BASE, CTL_PLAYER_BAR_BASE + 15] {
-        assert_eq!(db.control_at(FORM_SPLASH, control).unwrap().range[1], BAR_RANGE, "{control}");
+    for control in [Control::LoadStatus, Control::PlayerBar(0), Control::PlayerBar(15)] {
+        assert_eq!(db.control_at(FORM_SPLASH, control.number()).unwrap().range[1], BAR_RANGE, "{control:?}");
     }
-    for control in 0..52 {
-        let row = db.control_at(FORM_SPLASH, control).unwrap();
-        assert_eq!(shown_by_default(control), row.visible, "{control}");
-    }
+    let visible = (0..52).filter(|&control| db.control_at(FORM_SPLASH, control).unwrap().visible);
+    let rows = (0..MAX_PLAYERS as u32).flat_map(|row| [Control::PlayerName(row), Control::PlayerBar(row)]);
+    let named = [Control::RegisteredTo, Control::Copyright, Control::LoadStatus, Control::LoadLabel];
+    let shown = named.into_iter().chain(rows).filter(|&control| shown_by_default(control)).map(Control::number);
+    assert_eq!(visible.collect::<Vec<u32>>(), shown.collect::<Vec<u32>>());
 }
 
 #[test]
@@ -273,21 +267,21 @@ fn splash_progress_and_player_rows_live_only_until_the_game_replaces_the_screen(
     nav.push(ScreenId::MainMenu, &[]);
     nav.push(ScreenId::Splash, &[]);
     let model = nav.model_of(ScreenId::Splash).unwrap();
-    model.set_label(CTL_LOAD_LABEL, b"Loading");
-    model.set_bar_value(CTL_LOAD_STATUS, 45);
+    model.set_label(Control::LoadLabel.number(), b"Loading");
+    model.set_bar_value(Control::LoadStatus.number(), 45);
     for (row, name, colour, progress) in [(0, b"Alice".as_slice(), [0.0, 0.5, 1.0], 92), (1, b"Bob", [1.0; 3], 63)] {
-        model.set_label(CTL_PLAYER_NAME_BASE + row, name);
-        model.set_display_mode(CTL_PLAYER_NAME_BASE + row, 1);
-        model.set_bar_colour(CTL_PLAYER_BAR_BASE + row, colour);
-        model.set_bar_value(CTL_PLAYER_BAR_BASE + row, progress);
+        model.set_label(Control::PlayerName(row).number(), name);
+        model.set_display_mode(Control::PlayerName(row).number(), 1);
+        model.set_bar_colour(Control::PlayerBar(row).number(), colour);
+        model.set_bar_value(Control::PlayerBar(row).number(), progress);
     }
     let snap = Snapshot::read(model);
     assert_eq!(snap.load_label, "Loading");
     assert_eq!(fixture_line(&snap), "splash load 45/100 players 2 rows Alice:92/100,Bob:63/100\n");
     assert_eq!(snap.players[0].color, [0, 128, 255]);
     assert_eq!(snap.players[1].color, [255; 3]);
-    model.set_bar_value(CTL_LOAD_STATUS, -1);
-    model.set_bar_value(CTL_PLAYER_BAR_BASE, 101);
+    model.set_bar_value(Control::LoadStatus.number(), -1);
+    model.set_bar_value(Control::PlayerBar(0).number(), 101);
     let clamped = Snapshot::read(model);
     assert_eq!((clamped.load_current, clamped.players[0].current), (0, 100));
     assert_eq!(nav.pop(&[]), Some(ScreenId::Splash));

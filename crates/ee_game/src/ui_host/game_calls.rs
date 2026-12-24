@@ -1,8 +1,6 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
 use crate::hud::main_form::{ControlGroup, UnitMenu};
-use crate::lobby::lobby_form::{
-    LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
-};
+use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock};
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
@@ -13,6 +11,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::InstanceId;
 use ee_base::fs::FileHandle;
+use ee_sim::app::options_fields::LobbyOption;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -112,10 +111,6 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 }
 
 pub(crate) fn new_civilization<C: Cpp + ?Sized>(c: &mut C) {
-    c.civ_clear_upgrades();
-    c.civ_reset_points();
-    let points = c.civ_builder_points();
-    c.civ_set_points_and_max(points);
     c.open_civ_builder();
 }
 
@@ -265,12 +260,17 @@ pub(crate) fn cs_set_difficulty<C: Cpp + ?Sized>(c: &mut C, difficulty: i32, sim
     );
 }
 
-pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
     match lock {
-        EE_SCREENS_LE_READ_LOCK => c.options_read_lock(sim_world),
-        EE_SCREENS_LE_READ_UNLOCK => c.options_read_unlock(sim_world),
-        EE_SCREENS_LE_WRITE_LOCK => c.options_write_lock(sim_world),
-        _ => c.options_write_unlock(sim_world),
+        OptionsLock::Read => c.options_read_lock(sim_world),
+        OptionsLock::Write => c.options_write_lock(sim_world),
+    }
+}
+
+pub(crate) fn le_unlock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
+    match lock {
+        OptionsLock::Read => c.options_read_unlock(sim_world),
+        OptionsLock::Write => c.options_write_unlock(sim_world),
     }
 }
 
@@ -299,9 +299,9 @@ pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &
     }
 }
 
-pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
     let mut line: u32 = 0;
-    let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
+    let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
 }
@@ -309,7 +309,7 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
     // back to the scenario editor from its single player test game: the simulation stopped, the editor
     // posted
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     c.post_enter_scenario_editor();
     c.post_pause_information(true);
 }
@@ -384,7 +384,7 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     // simulation stopped, the editor switch and the pause posted
     c.sc_mg_clear_ghosts(form, sim_world);
     c.world_move_player_to_editor(sim_world);
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     let r = c.post_enter_scenario_editor();
     c.post_pause_information(true);
     r as u32
@@ -481,12 +481,13 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn le_random_map_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if !c.lobby_copy_exists() {
-        c.lobby_copy_new(sim_world);
-    }
-    c.lobby_copy_from_options(sim_world);
-    c.lobby_copy_clear_load_type();
-    c.options_from_lobby_copy(sim_world);
+    let copy = match c.lobby_copy() {
+        Some(copy) => copy,
+        None => c.lobby_copy_new(sim_world),
+    };
+    c.lobby_copy_from_options(copy, sim_world);
+    c.lobby_copy_clear_load_type(copy);
+    c.options_from_lobby_copy(copy, sim_world);
 }
 
 pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -560,7 +561,7 @@ pub(crate) fn le_player_info<C: Cpp + ?Sized>(c: &mut C, info: PlayerInformation
     c.sc_send_player_information(info);
 }
 
-pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: i32, value: i32) {
+pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: LobbyOption, value: i32) {
     c.sc_send_game_option(option, value);
 }
 
@@ -674,8 +675,13 @@ pub(crate) fn campaign_update_checksum<C: Cpp + ?Sized>(c: &mut C, sim_world: &m
     c.rc_campaign_update_checksum(sim_world);
 }
 
-pub(crate) fn le_set_option<C: Cpp + ?Sized>(c: &mut C, option: u32, value: i32, sim_world: &mut ee_sim::World) {
-    c.lobby_set_option(option, value as i64, sim_world);
+pub(crate) fn le_set_option<C: Cpp + ?Sized>(
+    c: &mut C,
+    option: LobbyOption,
+    value: i32,
+    sim_world: &mut ee_sim::World,
+) {
+    c.lobby_set_option(option, value.into(), sim_world);
 }
 
 pub(crate) fn le_disconnect<C: Cpp + ?Sized>(c: &mut C) {
@@ -686,8 +692,8 @@ pub(crate) fn le_save_last_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_le_save_last_options(sim_world);
 }
 
-pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, table: u32, index: u32) -> u32 {
-    c.rc_le_rule(table, index)
+pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, rule: LobbyRule) -> u32 {
+    c.rc_le_rule(rule)
 }
 
 pub(crate) fn go_request_pause<C: Cpp + ?Sized>(c: &mut C) {

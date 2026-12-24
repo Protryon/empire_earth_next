@@ -9,6 +9,7 @@
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
@@ -16,7 +17,7 @@ use ee_sim::ids::PlayerHandle;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
-use crate::ui_host::scratch::{values as slots, WideSlot as S};
+use crate::ui_host::scratch::WideSlot as S;
 use ee_base::fs::ResultCode as _;
 
 // ---- the helpers
@@ -224,11 +225,6 @@ pub fn uh_current_form_is(screen: ScreenId) -> bool {
     crate::iced_ui::current_form_is(screen)
 }
 
-/// `gUserInterface->PostAction(action)`.
-pub fn post_action(action: usize, _sim_world: &mut ee_sim::World) {
-    crate::commands::runtime::post(action)
-}
-
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
 pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();
@@ -244,8 +240,8 @@ pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
 
 // ---- other Rust calls
 
-pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
-    crate::gamecpp::msg_direct::physics_post(owner, message);
+pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::sim_world::WorldCell) {
+    owner.physics().post_timer(timer);
 }
 
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
@@ -412,28 +408,6 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
     str_direct::assign_wide_text(settings_member(gobj::SET_LAST_QUICK_SAVE), name);
 }
 
-// ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
-
-pub fn lobby_copy() -> usize {
-    slots::kept().lobby_copy
-}
-
-pub fn lobby_copy_exists() -> bool {
-    lobby_copy() != 0
-}
-
-pub fn sc_dsu_clear() {
-    set_debug_sound(None)
-}
-
-pub fn sc_dsu_unit_clear() {
-    slots::keep(|k| k.debug_unit = None)
-}
-
-pub fn sc_dsu_has_sound() -> bool {
-    slots::kept().debug_sound.is_some()
-}
-
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
@@ -560,15 +534,6 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
     index == 0
 }
 
-/// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
-pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
-    let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
-    if unit.is_some() {
-        slots::keep(|k| k.debug_unit = unit);
-    }
-    unit.is_some()
-}
-
 // ---- the settings' and the globals' strings set from a text
 
 /// `gPlayerName = EEShimText(text)`.
@@ -670,20 +635,6 @@ pub fn rc_display_rasterizers() -> u32 {
 
 pub fn rc_display_screens(rasterizer: u32) -> u32 {
     display_screen_count(rasterizer)
-}
-
-// ---- hot keys
-
-pub fn hk_target_reset() {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.set(Default::default());
-}
-
-pub fn hk_target_x() -> f32 {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.get().x
-}
-
-pub fn hk_target_y() -> f32 {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.get().y
 }
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
@@ -1028,12 +979,12 @@ pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
 }
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
-    let values = [long(i64::from(value)), long(i64::from(field)), V::float(0.0), long(i64::from(slot))];
+    let values = [long(i64::from(value)), long(field as i64), V::float(0.0), long(i64::from(slot))];
     send_guaranteed(M::kMessagePlayerInformation, &values);
 }
 
-pub fn sc_send_game_option(option: i32, value: i32) {
-    send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), V::string(b"")]);
+pub fn sc_send_game_option(option: LobbyOption, value: i32) {
+    send_guaranteed(M::kMessageGameOptions, &[long(option as i64), long(i64::from(value)), V::string(b"")]);
 }
 
 pub fn sc_send_start_loading(flag: u8, time: i32) {
@@ -1046,7 +997,7 @@ pub fn tp_ch_chat(text: EeScreensShimText) {
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(text.bytes())]);
+    send_guaranteed(M::kMessageGameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
 }
 
 /// `(UIManager*)gUIManager`.
@@ -1297,44 +1248,4 @@ pub fn cem_description(o: EeScreensShimOut) {
 }
 pub fn cem_password(o: EeScreensShimOut) {
     editor_field(EditorField::Password, o)
-}
-
-// ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI
-// round 12: were EEScreens.cpp's shims)
-
-/// `dsu->mComplexUnit != NULL`.
-pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
-    let unit = slots::kept().debug_unit;
-    crate::gamecpp::records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
-}
-
-/// `dsu->mComplexUnit->mUnitClass`'s links record.
-fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
-    let unit = slots::kept().debug_unit;
-    let complex = records::complex_unit(unit, sim_world);
-    records::try_with_unit_class_in(complex, |class| class.links, sim_world).expect("live unit class")
-}
-
-/// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
-fn set_debug_sound(sound: Option<ee_sim::ids::SoundObjectHandle>) {
-    slots::keep(|k| k.debug_sound = sound)
-}
-
-pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[0])
-}
-pub fn sc_dsu_sound2(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[1])
-}
-pub fn sc_dsu_sound3(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mCreationSound)
-}
-pub fn sc_dsu_sound4(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mDeathSound)
-}
-pub fn sc_dsu_sound5(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mSelectionSounds[0])
-}
-pub fn sc_dsu_sound6(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mSelectionSounds[1])
 }

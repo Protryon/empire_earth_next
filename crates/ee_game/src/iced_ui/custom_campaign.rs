@@ -11,19 +11,17 @@ use iced_widget::{button, column, container, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::custom_campaign::{Command, CC_DESCRIPTION};
+use crate::menu::custom_campaign::{Command, Control};
 use crate::menu::menu_event::MenuEvent;
 
 /// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
 pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
-/// Campaign list control ID (`dbuicontrols.csv`, `choose_custom_camp_camp_list_box`).
-pub const CTL_CAMPAIGN_LIST: u32 = 2;
 
 /// The screen event of form 34's control `control` (the fixture's `click 34 n`), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<Command> {
-    match control {
-        CTL_CANCEL => Some(Command::Cancel),
-        CTL_OK => Some(Command::Accept),
+    match Control::from_number(control)? {
+        Control::Cancel => Some(Command::Cancel),
+        Control::Ok => Some(Command::Accept),
         _ => None,
     }
 }
@@ -66,7 +64,7 @@ impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
     pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<Command> {
         match self {
-            Self::SelectCampaign(line) => match model.list_select(CTL_CAMPAIGN_LIST, line, true) {
+            Self::SelectCampaign(line) => match model.list_select(Control::Campaigns.number(), line, true) {
                 Some(MenuEvent::CustomCampaign(command)) => Some(command),
                 _ => None,
             },
@@ -102,8 +100,8 @@ impl Snapshot {
     }
 
     pub(super) fn read_model(&mut self, model: &super::nav::Model) {
-        (self.campaigns, self.selected) = model.campaign_list(CTL_CAMPAIGN_LIST);
-        self.description = String::from_utf8_lossy(&model.label(CC_DESCRIPTION)).into_owned();
+        (self.campaigns, self.selected) = model.campaign_list(Control::Campaigns.number());
+        self.description = String::from_utf8_lossy(&model.label(Control::Description.number())).into_owned();
     }
 }
 
@@ -154,19 +152,18 @@ pub struct CustomCampaignDialog {
 /// The dialog's fonts (`dbuicontrols.csv` form 34): the title `tahoma_30`, the headings `tahoma_14` and the buttons
 /// `tahoma_12_bold` scaled to the control; the list and the description `tahoma_12` at the table's size, each with a
 /// 1 px border.
-/// The dialog's text controls (`dbuicontrols` form 34).
-const CTL_TITLE: u32 = 0;
-const CTL_DESCRIPTION_BOX: u32 = 1;
-const CTL_LIST_BOX: u32 = 2;
-const CTL_CANCEL: u32 = 3;
-const CTL_OK: u32 = 4;
-const CTL_LIST_LABEL: u32 = 5;
-const CTL_DESCRIPTION_LABEL: u32 = 6;
-
 /// The fonts of the dialog's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let controls =
-        [CTL_TITLE, CTL_DESCRIPTION_BOX, CTL_LIST_BOX, CTL_CANCEL, CTL_OK, CTL_LIST_LABEL, CTL_DESCRIPTION_LABEL];
+    let controls = [
+        Control::Title,
+        Control::Description,
+        Control::Campaigns,
+        Control::Cancel,
+        Control::Ok,
+        Control::CampaignsLabel,
+        Control::DescriptionLabel,
+    ]
+    .map(Control::number);
     db.screen_fonts(&[(FORM_CUSTOM_CAMPAIGN, &controls)])
 }
 const BOX_BORDER: f32 = 1.0;
@@ -254,8 +251,15 @@ impl CustomCampaignDialog {
         let font = |control: u32| fonts.of(FORM_CUSTOM_CAMPAIGN, control);
         let designed_height = fonts.designed_height(FORM_CUSTOM_CAMPAIGN);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
-        let title =
-            placed(tk.label(&self.snapshot.title, tr, font(CTL_TITLE), 0.0, Align::Center, false, Color::BLACK));
+        let title = placed(tk.label(
+            &self.snapshot.title,
+            tr,
+            font(Control::Title.number()),
+            0.0,
+            Align::Center,
+            false,
+            Color::BLACK,
+        ));
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
         // Column headers (controls 5 & 6: `tahoma_14`, black)
@@ -263,7 +267,7 @@ impl CustomCampaignDialog {
         let list_hdr = placed(tk.label(
             &self.snapshot.list_label,
             llr,
-            font(CTL_LIST_LABEL),
+            font(Control::CampaignsLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -275,7 +279,7 @@ impl CustomCampaignDialog {
         let desc_hdr = placed(tk.label(
             &self.snapshot.description_label,
             dlr,
-            font(CTL_DESCRIPTION_LABEL),
+            font(Control::DescriptionLabel.number()),
             0.0,
             Align::Center,
             false,
@@ -285,7 +289,8 @@ impl CustomCampaignDialog {
 
         // Description box (`choose_custom_camp_descrip_text_box`, control 1: `bgOp=0.4`)
         let dr = theme::scale_frac_rect(RECT_DESC_BOX, size);
-        let box_font = self.fonts.control(font(CTL_DESCRIPTION_BOX), dr, BOX_BORDER, size.height, designed_height);
+        let box_font =
+            self.fonts.control(font(Control::Description.number()), dr, BOX_BORDER, size.height, designed_height);
         // `UITextLabel` with `label_type == 1` always reserves
         // the 20 px scrollbar strip on the right (`text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`).
         let inner = iced_core::Rectangle { width: dr.width - BOX_BORDER, height: dr.height - 2.0 * BOX_BORDER, ..dr };
@@ -320,7 +325,8 @@ impl CustomCampaignDialog {
 
         // Campaign list box (`choose_custom_camp_camp_list_box`, control 2: `bgOp=0.4`)
         let lr = theme::scale_frac_rect(RECT_LIST_BOX, size);
-        let list_font = self.fonts.control(font(CTL_LIST_BOX), lr, BOX_BORDER, size.height, designed_height);
+        let list_font =
+            self.fonts.control(font(Control::Campaigns.number()), lr, BOX_BORDER, size.height, designed_height);
         let rows: Vec<Element<'_, Message, R>> = self
             .snapshot
             .campaigns
@@ -383,14 +389,14 @@ impl CustomCampaignDialog {
         btn_skin.font = theme::sans(iced_core::font::Weight::Bold);
         let cr = theme::scale_frac_rect(RECT_BTN_CANCEL, size);
         let cancel_btn = FlatButton::new(btn_skin.clone(), "cancel", self.snapshot.cancel_label.clone())
-            .placed_label(tk.button(&self.snapshot.cancel_label, cr, font(CTL_CANCEL), 2.0, Color::WHITE))
+            .placed_label(tk.button(&self.snapshot.cancel_label, cr, font(Control::Cancel.number()), 2.0, Color::WHITE))
             .on_press(Message::Cancel);
         layers.push(theme::place(cancel_btn, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
 
         // OK button (`choose_custom_camp_ok_button`, control 4)
         let or = theme::scale_frac_rect(RECT_BTN_OK, size);
         let ok_btn = FlatButton::new(btn_skin, "ok", self.snapshot.ok_label.clone())
-            .placed_label(tk.button(&self.snapshot.ok_label, or, font(CTL_OK), 2.0, Color::WHITE))
+            .placed_label(tk.button(&self.snapshot.ok_label, or, font(Control::Ok.number()), 2.0, Color::WHITE))
             .on_press(Message::Ok);
         layers.push(theme::place(ok_btn, or.x, or.y, Length::Fixed(or.width), Length::Fixed(or.height)));
 
