@@ -636,12 +636,8 @@ impl TechTreeReload {
             ReloadStep::Load => {
                 let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
-                    let result = load_player_tree_in(
-                        world,
-                        tree,
-                        GameFile::of_memory(&mut self.file),
-                        crate::save_versions::CURRENT,
-                    );
+                    let result =
+                        load_player_tree_in(world, tree, GameFile::of_memory(&mut self.file), SaveVersion::CURRENT);
                     if result != 0 {
                         return ReloadWork::Apply(None);
                     }

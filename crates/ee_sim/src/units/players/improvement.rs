@@ -4,6 +4,7 @@
 //! spent (`mTotalCost`), and the upgrade's `Load` and `Save` (its name, then the levels).
 
 use crate::game_ids::EEImprovementKind;
+use crate::save_versions::SaveVersion;
 use crate::world::{UnitClass, UnitClassUpgrade};
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
@@ -159,10 +160,10 @@ pub fn reapply<H: LevelHost>(h: &mut H) {
 /// `Load(class, upgrade, major, minor, file)`: the levels (an old save's 16 old words after them, its points
 /// otherwise, read and cleared), applied to the upgrade's stats; saves up to minor 0xd8 drop leadership to 1. The
 /// last read's status.
-pub fn load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn load<H: ImprovementHost>(h: &mut H, version: SaveVersion) -> i32 {
     let mut old = [0i32; LEVELS];
-    let old_save = major == 0 && minor <= 0xd8;
-    let result = if old_save && minor > 0x17 && minor <= 0x6a {
+    let reset_leadership = version <= SaveVersion::minor(216);
+    let result = if (SaveVersion::minor(24)..=SaveVersion::minor(106)).contains(&version) {
         let mut buf = *h.levels();
         h.read_levels(&mut buf);
         *h.levels_mut() = buf;
@@ -171,7 +172,7 @@ pub fn load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
         let mut buf = *h.levels();
         let mut first = h.read_levels(&mut buf);
         *h.levels_mut() = buf;
-        if !(old_save && minor <= 0xa0) && first == 0 {
+        if version > SaveVersion::minor(160) && first == 0 {
             let mut total = h.total();
             first = h.read_long(&mut total);
             h.set_total(total);
@@ -180,7 +181,7 @@ pub fn load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
         first
     };
     for kind in EEImprovementKind::all() {
-        if old_save && kind == EEImprovementKind::kImprovementLeadership {
+        if reset_leadership && kind == EEImprovementKind::kImprovementLeadership {
             h.levels_mut()[kind as usize] = 1;
             continue;
         }
@@ -205,11 +206,11 @@ pub fn save<H: ImprovementHost>(h: &mut H) -> i32 {
 }
 
 /// `EEUnitClassUpgrade::Load(major, minor, file)`: the name, then (read) the levels.
-pub fn upgrade_load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn upgrade_load<H: ImprovementHost>(h: &mut H, version: SaveVersion) -> i32 {
     match h.name_load() {
         // the name's error joins the levels' status numbers
         Err(e) => e.code(),
-        Ok(()) => load(h, major, minor),
+        Ok(()) => load(h, version),
     }
 }
 

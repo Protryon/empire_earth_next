@@ -576,16 +576,14 @@ pub fn pch_load(
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
         Error::check(super::calamity_io::load_or_save_calamity(&mut calamity, file, true, sim_world))?;
-        list.push(sim_world.calamity_classes.stage_restore(calamity, (version.major, version.minor)));
+        list.push(sim_world.calamity_classes.stage_restore(calamity, version));
     }
     helper.staged = Some(list);
     // the open file (EEContagionManager::Load)
     Error::check(helper.contagion_manager().load(
         &mut crate::gamecpp::calamity_io::contagion(owner),
         file,
-        version.major,
-        version.minor,
-        version.has(SaveFeature::ContagionCounter),
+        version,
         sim_world,
     ))?;
     // Each contagion has its own number. It spreads by the class of its calamity, which ends it by that number.
@@ -647,12 +645,7 @@ pub fn pch_save(version: SaveVersion, file: &mut GameFile, sim_world: &ee_sim::W
         (world.active_casts.active_handles(), world.contagions.archive(world.units()))
     };
     save_active_calamities(&list, file, sim_world);
-    Error::check(contagions.save(
-        &mut crate::gamecpp::calamity_io::GameContagion,
-        file,
-        version.has(SaveFeature::ContagionCounter),
-        &list,
-    ))
+    Error::check(contagions.save(&mut crate::gamecpp::calamity_io::GameContagion, file, version, &list))
 }
 
 /// The file writer obtains the current ID from the retained unit. A
@@ -952,7 +945,10 @@ mod tests {
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.originating_unit_id = 123;
         let db = &sim_world.calamity_classes;
-        let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
+        let staged = vec![
+            db.stage_restore(missing, SaveVersion::minor(30)),
+            db.stage_restore(missing_with_caster, SaveVersion::minor(30)),
+        ];
         let mut loaded = CalamityHelper::new(None);
         loaded.staged = Some(staged);
         let helper = sim_world.calamity_helpers.insert(loaded);

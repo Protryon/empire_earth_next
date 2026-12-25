@@ -726,8 +726,7 @@ fn load_game(
     if super::persist_parts::load_save_header(&mut header, memory, sim_world).is_ok()
         && misplaced_rows(&header, sim_world).is_empty()
     {
-        sim_world.staged_game.fields.major_version = header.fields.version.major as i32;
-        sim_world.staged_game.fields.minor_version = header.fields.version.minor;
+        sim_world.staged_game.fields.set_save_version(header.fields.version);
         let epochs = sim_world.tech().epoch_count();
         super::options::assign(&mut sim_world.staged_game.options, header.options(), epochs);
         let tags = &header.fields.chunk_types;
@@ -805,7 +804,7 @@ fn restore_persistents(
             SaveChunk::Checksum(set) => sim_world.staged_game.checksum = set,
             SaveChunk::Seed(seed) => sim_world.staged_game.fields.random_seed = seed as i32,
             SaveChunk::Camera(point) => {
-                if sim_world.staged_game.fields.minor_version > 0x42 {
+                if sim_world.staged_game.fields.save_version().minor > 0x42 {
                     sim_world.staged_game.fields.map_center = point;
                 } else {
                     default_map_center(sim_world);

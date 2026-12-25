@@ -190,7 +190,7 @@ impl EditorFormHost for Host {
         let _ = file.0.as_file_mut().create();
         let opened = file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Write).is_ok();
         if opened {
-            let version = crate::tech_tree::objects::save_version();
+            let version = ee_sim::save_versions::SaveVersion::CURRENT;
             let manager = current_manager(sim_world).expect("live scenario manager");
             ee_sim::scenario::entry::manager_save_for(sim_world, manager, GameFile::of_temp(&mut file), version);
         }
@@ -366,7 +366,7 @@ fn triggers_file() -> TempSpec {
 pub(super) fn load_triggers(sim_world: &mut ee_sim::World) {
     let mut file = triggers_file();
     if file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Read).is_ok() {
-        let version = crate::tech_tree::objects::save_version();
+        let version = ee_sim::save_versions::SaveVersion::CURRENT;
         let manager = current_manager(sim_world).expect("live scenario manager");
         let source = ee_sim::save_versions::LoadSource::SavedGame;
         let file = GameFile::of_temp(&mut file);

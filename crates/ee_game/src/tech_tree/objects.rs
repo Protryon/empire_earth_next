@@ -116,13 +116,6 @@ pub(crate) fn global_tree(sim_world: &mut ee_sim::World) -> TechTreeId {
     sim_world.tech().existing_global_tree().unwrap_or_else(|| sim_world.tech_mut().global_tree())
 }
 
-/// The saved game's version.
-#[cfg(not(test))]
-pub(crate) fn save_version() -> (u32, u32) {
-    use crate::gamecpp::global_objects::{SAVE_MAJOR_VERSION, SAVE_MINOR_VERSION};
-    (SAVE_MAJOR_VERSION, SAVE_MINOR_VERSION)
-}
-
 /// `gWorld.GetPlayer(i)` (0: none).
 pub(crate) fn published_player(i: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)

@@ -10,6 +10,7 @@
 //! dereferenced), as the original's destructor left them; `DestroyContagionHelper` and `Load`'s clear release them.
 
 use crate::ids::{CalamityClassHandle, CastHandle, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::tech::contagion::{self, EeContagionParams};
 use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
@@ -745,10 +746,9 @@ impl EeContagionHelper {
         &mut self,
         w: &mut ContagionSession<'_, W>,
         file: &mut GameFile,
-        major: u32,
-        minor: u32,
+        version: SaveVersion,
     ) -> i32 {
-        helper_load(&mut HelperStream { io: &mut w.io, file }, &mut self.unit_ids, &mut self.fields, major, minor)
+        helper_load(&mut HelperStream { io: &mut w.io, file }, &mut self.unit_ids, &mut self.fields, version)
     }
 }
 
@@ -811,8 +811,7 @@ struct ManagerStream<'a, 'session, W: ContagionIo> {
     manager: &'a mut EeContagionManager,
     world: &'a mut ContagionSession<'session, W>,
     file: &'a mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 }
 
 impl<W: ContagionIo> ContagionFile for ManagerStream<'_, '_, W> {
@@ -828,7 +827,7 @@ impl<W: ContagionIo> ManagerLoad for ManagerStream<'_, '_, W> {
     }
     fn load_helper(&mut self, calamity_index: u32) -> i32 {
         let mut helper = EeContagionHelper::default();
-        let result = helper.load(self.world, self.file, self.major, self.minor);
+        let result = helper.load(self.world, self.file, self.version);
         self.manager.helpers.push(helper);
         self.manager.calamity_indexes.push(calamity_index);
         result
@@ -997,16 +996,14 @@ impl EeContagionManager {
         &mut self,
         w: &mut ContagionSession<'_, W>,
         file: &mut GameFile,
-        major: u32,
-        minor: u32,
-        counter: bool,
+        version: SaveVersion,
         sim_world: &mut crate::World,
     ) -> i32 {
         let mut next_id = self.next_id;
         let result = manager_load(
-            &mut ManagerStream { manager: self, world: w, file, major, minor },
+            &mut ManagerStream { manager: self, world: w, file, version },
             &mut next_id,
-            counter,
+            version,
             sim_world,
         );
         self.next_id = next_id;
@@ -1070,8 +1067,14 @@ impl ContagionArchive {
     }
 
     /// Keep the original active-calamity ordering, counter version and first error.
-    pub fn save<W: ContagionIo>(&self, io: &mut W, file: &mut GameFile, counter: bool, active: &[CastHandle]) -> i32 {
-        manager_save(&mut ArchiveStream { active, archive: self, io, file }, self.next_id, counter)
+    pub fn save<W: ContagionIo>(
+        &self,
+        io: &mut W,
+        file: &mut GameFile,
+        version: SaveVersion,
+        active: &[CastHandle],
+    ) -> i32 {
+        manager_save(&mut ArchiveStream { active, archive: self, io, file }, self.next_id, version)
     }
 }
 

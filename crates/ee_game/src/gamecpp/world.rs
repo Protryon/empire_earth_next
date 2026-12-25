@@ -823,7 +823,7 @@ pub(crate) fn start_game(
         let world = &mut *sim_world;
         world.mark_game_started(&session)
     });
-    if sim_world.staged_game.fields.major_version == 0 && sim_world.staged_game.fields.minor_version <= 0x98 {
+    if sim_world.staged_game.fields.save_version() <= SaveVersion::minor(0x98) {
         for i in 1..num_players(sim_world) {
             let pl = player(i, sim_world);
             let color = super::records::with_player(pl, |p| p.objects.color, sim_world);
@@ -862,11 +862,7 @@ pub(crate) fn start_game(
         set_player_count(owner, sim_world.staged_game.fields.num_players_made as u32, sim_world);
     }
     if sim_world.staged_game.fields.is_loaded_game == true {
-        world_notify_loaded(
-            sim_world.staged_game.fields.major_version as u32,
-            sim_world.staged_game.fields.minor_version,
-            sim_world,
-        );
+        world_notify_loaded(sim_world.staged_game.fields.save_version(), sim_world);
     }
     for i in 0..num_players(sim_world) {
         if let Some(player) = player(i, sim_world) {
@@ -928,8 +924,7 @@ pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_wor
 
 fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let loaded = sim_world.staged_game.fields.is_loaded_game;
-    let version =
-        SaveVersion::new(sim_world.staged_game.fields.major_version as u32, sim_world.staged_game.fields.minor_version);
+    let version = sim_world.staged_game.fields.save_version();
     let mut i: i64 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         let player = super::state::player(i as usize, sim_world).expect("loaded player");
@@ -1076,10 +1071,10 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
-fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
+fn world_notify_loaded(version: SaveVersion, sim_world: &mut ee_sim::World) {
     for i in 0..num_players(sim_world) {
         if let Some(player) = player(i, sim_world) {
-            ee_sim::units::player_rest::finish_units(sim_world, player, SaveVersion::new(major, minor));
+            ee_sim::units::player_rest::finish_units(sim_world, player, version);
         }
     }
 }
