@@ -82,6 +82,51 @@ class Combat(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "general group"):
             list(cf.compare(None, 1, 1, 5, "groups", "safeplant", ("lib/groups.lua",), {}, False, from_start=True))
 
+    def test_army_planning_can_change_the_opening_without_extra_draws(self):
+        original, changed = cf.policies("standoff", "stockCount", ("army.lua",), 0, True, False)
+        self.assertEqual(original, cf.BASELINES["standoff"])
+        self.assertEqual(changed, original + ("army.lua",))
+        for names, offset in ((("army.lua", "siege.lua"), 0), (("army.lua",), 1)):
+            with self.assertRaises(ValueError):
+                cf.policies("livegun", "stockCount", names, offset, True, False)
+
+    def test_replace_army_changes_one_private_planner_only(self):
+        names = ("army.lua",)
+        self.assertEqual(cf.policies("stockCount", "new", names, 0, True, False, True),
+                         (cf.BASELINES["stockCount"],)*2)
+        for ref, mods, offset, start, siege in [
+                ("stockCount", names, 1, True, False), ("stockCount", names, 0, False, False),
+                ("standoff", names, 0, True, False), ("stockCount", names, 0, True, True),
+                ("stockCount", ("army.lua", "units.lua"), 0, True, False)]:
+            with self.assertRaisesRegex(ValueError, "existing army"):
+                cf.policies(ref, "new", mods, offset, start, siege, True)
+
+    def test_subgroup_receipt_translates_only_size_and_goal(self):
+        line = ("EE-AI 300 p2 next next.print classic_lua army.attack id=1 kind=0 mission=2 target=1 "
+                "size=8 held=3 slots=5 str=12 sea=1 air=0 airslots=0 goal=13 carriers=0 navy | f=1")
+        former = line.replace("size=8", "size=13").replace(" goal=13", "")
+        self.assertEqual(cf.old_group_line(line, 2), former)
+        self.assertEqual(cf.old_group_line(former, 2), former)
+        self.assertEqual(cf.old_group_line(line, 1), line)
+        with self.assertRaisesRegex(ValueError, "subgroup size"):
+            cf.old_group_line(line.replace("held=3", "held=2"), 2)
+
+    def test_purchase_can_precede_first_unit_order(self):
+        logs = [[], ["EE-AI 50 p2 next next.print classic_lua army.improve bought=2 | f=5",
+                     "EE-AI 60 p1 next next.print classic_lua army.upgrade class=bow price=140 | f=4"]]
+        self.assertEqual(list(cf.improvements(logs[1], 1)), [(60, "upgrade class=bow price=140")])
+        game = SimpleNamespace(game=(None, None, {1: {100: None}}), seat=1)
+        values = dict(order_ms=95, tick_ms=65, opponent_ms=99)
+        with patch.object(cf.audit, "position", return_value={"sample_ms": 100}), \
+                patch.object(cf.audit, "compare", return_value=values):
+            result = cf.opening_rows([game, game], logs)
+            self.assertEqual(result[1]["improve_ms"], 60)
+            with self.assertRaisesRegex(ValueError, "before the first"):
+                cf.opening_rows([game, game])
+            values["tick_ms"] = 59
+            with self.assertRaisesRegex(ValueError, "before the first"):
+                cf.opening_rows([game, game], logs)
+
     def test_combined_treatment_and_replacement_have_different_controls(self):
         original, changed = cf.policies("livegun", "both", ("lib/groups.lua", "siege.lua"), 0, True, False)
         self.assertEqual(original, ("units.lua",))
@@ -106,6 +151,13 @@ class Combat(unittest.TestCase):
                 cf.policies(name, "escort", parts, 0, False, True)
         with self.assertRaisesRegex(ValueError, "existing siege module"):
             cf.policies("standoff", "other", parts, 5, False, True)
+        parts = ("siege.lua", "army.lua")
+        original, changed = cf.policies("standoff", "estimate", parts, 0, False, True)
+        self.assertEqual(changed, original + ("army.lua",))
+        self.assertIn("lib/groups.lua", original)
+        for invalid in (parts[::-1], parts + ("lib/groups.lua",), parts + ("army.lua",)):
+            with self.assertRaisesRegex(ValueError, "existing siege module"):
+                cf.policies("standoff", "estimate", invalid, 0, False, True)
         for base, names, start in (("livegun", ("siege.lua",), False),
                                    ("bothorders", ("lib/groups.lua",), False),
                                    ("safeplant", ("siege.lua", "army.lua"), False),
