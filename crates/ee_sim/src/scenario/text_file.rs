@@ -26,7 +26,7 @@ pub struct Transfer<'a> {
 
 pub enum Action {
     Export,
-    Import { kind: u32, validate: bool },
+    Import { format: TextFormat, validate: bool },
 }
 
 struct Document<'a> {
@@ -57,7 +57,7 @@ impl<'a> Transfer<'a> {
         let mut doc = Document::resume(world, self.header, self.manager, self.file, message);
         match self.action {
             Action::Export => Ok(export(&mut doc)),
-            Action::Import { kind, validate } => self.import.resume(&mut doc, kind, validate),
+            Action::Import { format, validate } => self.import.resume(&mut doc, format, validate),
         }
     }
 }
@@ -264,8 +264,13 @@ mod tests {
         assert_eq!(file.0.write_stream(data.as_bytes()), data.len());
         assert_eq!(file.0.close(), Ok(()));
         assert_eq!(file.0.fopen(c"rb"), Ok(()));
-        let mut transfer =
-            Transfer::new(&world, None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
+        let mut transfer = Transfer::new(
+            &world,
+            None,
+            Some(id),
+            &mut file.0,
+            Action::Import { format: TextFormat::Tagged, validate: true },
+        );
         let first = transfer.resume(&mut world, None).unwrap_err();
         assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
         let store = world.scenario_mut();
