@@ -38,8 +38,8 @@ pub(crate) fn view(s: &Storage, node: i32) -> EeAStarNodeView {
 pub(crate) fn graph_view(s: &GraphStorage, node: i32) -> EeAStarNodeView {
     let n = s.node(node);
     EeAStarNodeView {
-        x: n.x,
-        y: n.y,
+        x: n.tile.x,
+        y: n.tile.y,
         cost: n.cost,
         path_cost: n.path_cost,
         estimate: n.estimate,

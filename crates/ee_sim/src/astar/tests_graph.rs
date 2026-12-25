@@ -2,6 +2,7 @@
 //! the quirks the port keeps. The C++ equality is the capture gate's (tools/sim_capture.py, the ASGR records);
 //! these pin the behaviour in `cargo test`.
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::*;
 use crate::astar::storage::{TILE_CLOSED, TILE_OPEN};
 
@@ -23,8 +24,8 @@ fn object(index: usize) -> Obj {
 }
 
 /// A node for the object `index` (its handle 100 + index) at the tile, opened at the cost.
-fn open_node(s: &mut GraphStorage, x: i32, y: i32, index: i32, cost: u32) -> i32 {
-    let n = s.new_node(x, y, object(index as usize), index);
+fn open_node(s: &mut GraphStorage, tile: TilePoint, index: i32, cost: u32) -> i32 {
+    let n = s.new_node(tile, object(index as usize), index);
     s.nodes[n as usize].cost = cost;
     s.add_open(n);
     n
@@ -37,23 +38,23 @@ fn indices(s: &GraphStorage, list: GraphList) -> Vec<i32> {
 #[test]
 fn bucket_is_the_cpp_hash_over_27_buckets() {
     let s = hashed(8);
-    assert_eq!(s.bucket(0, 0), 0);
-    assert_eq!(s.bucket(1, 2), 18);
-    assert_eq!(s.bucket(5, 0), 80 % 27);
-    assert_eq!(s.bucket(0x0700_0000, 0), ((0x7000_0000i32 >> 24) ^ 0x7000_0000) % 27);
-    assert_eq!(s.bucket(-1, 0), 0x0fff_fff0 % 27);
+    assert_eq!(s.bucket(TilePoint { x: 0, y: 0 }), 0);
+    assert_eq!(s.bucket(TilePoint { x: 1, y: 2 }), 18);
+    assert_eq!(s.bucket(TilePoint { x: 5, y: 0 }), 80 % 27);
+    assert_eq!(s.bucket(TilePoint { x: 0x0700_0000, y: 0 }), ((0x7000_0000i32 >> 24) ^ 0x7000_0000) % 27);
+    assert_eq!(s.bucket(TilePoint { x: -1, y: 0 }), 0x0fff_fff0 % 27);
 }
 
 #[test]
 fn new_node_reuses_the_last_released_node_cleared() {
     let mut s = hashed(4);
-    let a = s.new_node(1, 1, object(1), 1);
-    let b = s.new_node(2, 2, object(2), 2);
+    let a = s.new_node(TilePoint { x: 1, y: 1 }, object(1), 1);
+    let b = s.new_node(TilePoint { x: 2, y: 2 }, object(2), 2);
     s.nodes[a as usize].cost = 7;
     s.nodes[a as usize].parent = b;
     s.release_node(b);
     s.release_node(a);
-    let c = s.new_node(3, 3, object(3), 3);
+    let c = s.new_node(TilePoint { x: 3, y: 3 }, object(3), 3);
     assert_eq!(c, a);
     assert_eq!(
         *s.node(c),
@@ -66,19 +67,18 @@ fn new_node_reuses_the_last_released_node_cleared() {
             cost: 0,
             path_cost: 0,
             estimate: 0,
-            x: 3,
-            y: 3
+            tile: TilePoint { x: 3, y: 3 }
         }
     );
-    assert_eq!(s.new_node(0, 0, object(0), 0), b);
-    assert_eq!(s.new_node(0, 1, object(0), 0), 2);
+    assert_eq!(s.new_node(TilePoint { x: 0, y: 0 }, object(0), 0), b);
+    assert_eq!(s.new_node(TilePoint { x: 0, y: 1 }, object(0), 0), 2);
 }
 
 #[test]
 fn init_sizes_the_arrays_and_clears_the_lists() {
     let mut s = hashed(3);
-    let o = open_node(&mut s, 1, 1, 1, 10);
-    let c = s.new_node(2, 2, object(2), 2);
+    let o = open_node(&mut s, TilePoint { x: 1, y: 1 }, 1, 10);
+    let c = s.new_node(TilePoint { x: 2, y: 2 }, object(2), 2);
     s.add_closed(c);
     assert_eq!(s.flags_at(1), TILE_OPEN);
     assert_eq!(s.flags_at(2), TILE_CLOSED);
@@ -92,16 +92,16 @@ fn init_sizes_the_arrays_and_clears_the_lists() {
     assert!(s.list(GraphList::OpenTable).is_empty());
     assert!(s.list(GraphList::Closed).is_empty());
     // the released nodes are reused: Clear splices the closed list, then the open table, onto the free list
-    assert_eq!(s.new_node(0, 0, object(0), 0), o);
-    assert_eq!(s.new_node(0, 0, object(0), 0), c);
+    assert_eq!(s.new_node(TilePoint { x: 0, y: 0 }, object(0), 0), o);
+    assert_eq!(s.new_node(TilePoint { x: 0, y: 0 }, object(0), 0), c);
 }
 
 #[test]
 fn hashed_open_goes_to_buckets_until_the_sorted_list_holds_nodes() {
     let mut s = hashed(16);
-    open_node(&mut s, 1, 1, 1, 30);
-    open_node(&mut s, 2, 2, 2, 10);
-    open_node(&mut s, 3, 3, 3, 20);
+    open_node(&mut s, TilePoint { x: 1, y: 1 }, 1, 30);
+    open_node(&mut s, TilePoint { x: 2, y: 2 }, 2, 10);
+    open_node(&mut s, TilePoint { x: 3, y: 3 }, 3, 20);
     assert!(indices(&s, GraphList::SortedOpen).is_empty());
     assert_eq!(indices(&s, GraphList::OpenTable), vec![3, 1, 2]); // buckets 51 % 27 = 24, 17, 34 % 27 = 7
     assert_eq!(s.open_node(2), s.list(GraphList::OpenTable)[2]);
@@ -113,10 +113,10 @@ fn hashed_open_goes_to_buckets_until_the_sorted_list_holds_nodes() {
     assert_eq!(indices(&s, GraphList::SortedOpen), vec![3, 1]);
     assert!(indices(&s, GraphList::OpenTable).is_empty());
     // a node no dearer than the tail joins the sorted list before the first node costing at least as much
-    open_node(&mut s, 4, 4, 4, 20);
+    open_node(&mut s, TilePoint { x: 4, y: 4 }, 4, 20);
     assert_eq!(indices(&s, GraphList::SortedOpen), vec![4, 3, 1]);
     // a dearer one goes to its bucket
-    open_node(&mut s, 5, 5, 5, 99);
+    open_node(&mut s, TilePoint { x: 5, y: 5 }, 5, 99);
     assert_eq!(indices(&s, GraphList::SortedOpen), vec![4, 3, 1]);
     assert_eq!(indices(&s, GraphList::OpenTable), vec![5]);
     assert!(s.has_open());
@@ -127,7 +127,7 @@ fn hashed_best_open_keeps_fifteen_and_ties_in_bucket_order() {
     let mut s = hashed(64);
     // 20 nodes, one per bucket ((0, y): bucket y), costs 100 - y: the 15 cheapest are y 5..19
     for y in 0..20 {
-        open_node(&mut s, 0, y, y, 100 - y as u32);
+        open_node(&mut s, TilePoint { x: 0, y }, y, 100 - y as u32);
     }
     let first = s.remove_best_open();
     assert_eq!(s.node(first).index, 19);
@@ -152,9 +152,9 @@ fn hashed_best_open_keeps_fifteen_and_ties_in_bucket_order() {
 #[test]
 fn update_open_refiles_a_node() {
     let mut s = hashed(8);
-    open_node(&mut s, 1, 0, 1, 10);
-    open_node(&mut s, 2, 0, 2, 20);
-    open_node(&mut s, 3, 0, 3, 30);
+    open_node(&mut s, TilePoint { x: 1, y: 0 }, 1, 10);
+    open_node(&mut s, TilePoint { x: 2, y: 0 }, 2, 20);
+    open_node(&mut s, TilePoint { x: 3, y: 0 }, 3, 30);
     let _ = s.remove_best_open(); // index 1; sorted: 2, 3
     let c = s.open_node(3);
     s.nodes[c as usize].cost = 5;
@@ -173,8 +173,8 @@ fn update_open_refiles_a_node() {
     assert!(indices(&s, GraphList::OpenTable).is_empty());
     // the terrain storage's update does nothing
     let mut t = terrain(4);
-    let p = open_node(&mut t, 0, 0, 0, 9);
-    open_node(&mut t, 1, 0, 1, 1);
+    let p = open_node(&mut t, TilePoint { x: 0, y: 0 }, 0, 9);
+    open_node(&mut t, TilePoint { x: 1, y: 0 }, 1, 1);
     t.nodes[p as usize].cost = 0;
     t.update_open(p);
     assert_eq!(indices(&t, GraphList::FastOpen), vec![1, 0]);
@@ -183,9 +183,9 @@ fn update_open_refiles_a_node() {
 #[test]
 fn terrain_open_is_a_lifo_list() {
     let mut s = terrain(8);
-    open_node(&mut s, 0, 0, 0, 50);
-    open_node(&mut s, 1, 0, 1, 10);
-    open_node(&mut s, 2, 0, 2, 30);
+    open_node(&mut s, TilePoint { x: 0, y: 0 }, 0, 50);
+    open_node(&mut s, TilePoint { x: 1, y: 0 }, 1, 10);
+    open_node(&mut s, TilePoint { x: 2, y: 0 }, 2, 30);
     assert_eq!(indices(&s, GraphList::FastOpen), vec![2, 1, 0]);
     assert!(indices(&s, GraphList::SortedOpen).is_empty());
     assert_eq!(s.open_node(1), s.list(GraphList::FastOpen)[1]);
@@ -205,54 +205,54 @@ fn terrain_open_is_a_lifo_list() {
 fn closed_list_and_nearest_removals() {
     let mut s = hashed(16);
     for (i, (x, y)) in [(1, 1), (5, 5), (9, 9)].iter().enumerate() {
-        let n = s.new_node(*x, *y, object(i), i as i32);
+        let n = s.new_node(TilePoint { x: *x, y: *y }, object(i), i as i32);
         s.add_closed(n);
     }
     assert_eq!(indices(&s, GraphList::Closed), vec![2, 1, 0]);
     assert_eq!(s.flags_at(1), TILE_CLOSED);
     assert_eq!(s.closed_node(1), s.list(GraphList::Closed)[1]);
     // nearest by Manhattan distance; the first of equals in list order
-    let n = s.remove_nearest_closed(6, 6);
+    let n = s.remove_nearest_closed(TilePoint { x: 6, y: 6 });
     assert_eq!(s.node(n).index, 1);
     assert_eq!(s.flags_at(1), 0);
     // the node array keeps the stale entry, gated by the flag
     assert_eq!(s.closed_node(1), NIL);
     assert_eq!(indices(&s, GraphList::Closed), vec![2, 0]);
-    let n = s.remove_nearest_closed(5, 5); // 2 and 0 are equally far: the list's first
+    let n = s.remove_nearest_closed(TilePoint { x: 5, y: 5 }); // 2 and 0 are equally far: the list's first
     assert_eq!(s.node(n).index, 2);
     assert_eq!(indices(&s, GraphList::Closed), vec![0]);
     let last = s.list(GraphList::Closed)[0];
-    assert_eq!(s.remove_nearest_closed(0, 0), last);
+    assert_eq!(s.remove_nearest_closed(TilePoint { x: 0, y: 0 }), last);
     assert!(s.list(GraphList::Closed).is_empty());
-    assert_eq!(s.remove_nearest_closed(0, 0), NIL);
+    assert_eq!(s.remove_nearest_closed(TilePoint { x: 0, y: 0 }), NIL);
     // the open nearest: the sorted list, then the fast list, then the buckets, the first of equals
-    open_node(&mut s, 4, 4, 4, 10);
-    open_node(&mut s, 7, 7, 7, 20);
+    open_node(&mut s, TilePoint { x: 4, y: 4 }, 4, 10);
+    open_node(&mut s, TilePoint { x: 7, y: 7 }, 7, 20);
     s.remove_best_open(); // 4 out; the sorted list holds 7
-    open_node(&mut s, 8, 8, 8, 99); // bucket
-    let a = s.new_node(6, 6, object(6), 6);
+    open_node(&mut s, TilePoint { x: 8, y: 8 }, 8, 99); // bucket
+    let a = s.new_node(TilePoint { x: 6, y: 6 }, object(6), 6);
     s.push(a); // the fast list, as a terrain storage's AddOpen would
     assert_eq!(indices(&s, GraphList::SortedOpen), vec![7]);
     assert_eq!(indices(&s, GraphList::FastOpen), vec![6]);
     assert_eq!(indices(&s, GraphList::OpenTable), vec![8]);
-    let n = s.remove_nearest_open(7, 6); // 7 and 6 are 1 away: the sorted list first
+    let n = s.remove_nearest_open(TilePoint { x: 7, y: 6 }); // 7 and 6 are 1 away: the sorted list first
     assert_eq!(s.node(n).index, 7);
     assert!(indices(&s, GraphList::SortedOpen).is_empty());
     assert_eq!(s.sorted_tail, NIL);
-    let n = s.remove_nearest_open(0, 0);
+    let n = s.remove_nearest_open(TilePoint { x: 0, y: 0 });
     assert_eq!(s.node(n).index, 6);
     assert!(indices(&s, GraphList::FastOpen).is_empty());
-    let n = s.remove_nearest_open(0, 0);
+    let n = s.remove_nearest_open(TilePoint { x: 0, y: 0 });
     assert_eq!(s.node(n).index, 8);
     assert_eq!(s.flags_at(8), 0);
     assert!(!s.has_open());
-    assert_eq!(s.remove_nearest_open(0, 0), NIL);
+    assert_eq!(s.remove_nearest_open(TilePoint { x: 0, y: 0 }), NIL);
 }
 
 #[test]
 fn remove_closed_unlinks_from_the_middle_and_the_head() {
     let mut s = hashed(8);
-    let nodes: Vec<i32> = (0..3).map(|i| s.new_node(i, 0, object(i as usize), i)).collect();
+    let nodes: Vec<i32> = (0..3).map(|i| s.new_node(TilePoint { x: i, y: 0 }, object(i as usize), i)).collect();
     for &n in &nodes {
         s.add_closed(n);
     }
@@ -267,20 +267,20 @@ fn remove_closed_unlinks_from_the_middle_and_the_head() {
 #[test]
 fn path_walk_follows_the_parents() {
     let mut s = hashed(8);
-    let a = s.new_node(0, 0, object(0), 0);
-    let b = s.new_node(1, 0, object(1), 1);
-    let c = s.new_node(2, 0, object(2), 2);
+    let a = s.new_node(TilePoint { x: 0, y: 0 }, object(0), 0);
+    let b = s.new_node(TilePoint { x: 1, y: 0 }, object(1), 1);
+    let c = s.new_node(TilePoint { x: 2, y: 0 }, object(2), 2);
     s.nodes[b as usize].parent = a;
     s.nodes[c as usize].parent = b;
     assert_eq!(s.first_path_node(), None);
     s.path = c;
-    assert_eq!(s.first_path_node(), Some((2, 0, 2)));
-    assert_eq!(s.next_path_node(), Some((1, 0, 1)));
-    assert_eq!(s.next_path_node(), Some((0, 0, 0)));
+    assert_eq!(s.first_path_node(), Some((TilePoint { x: 2, y: 0 }, 2)));
+    assert_eq!(s.next_path_node(), Some((TilePoint { x: 1, y: 0 }, 1)));
+    assert_eq!(s.next_path_node(), Some((TilePoint { x: 0, y: 0 }, 0)));
     assert_eq!(s.next_path_node(), None);
     // a path of one node: returned, and the cursor ends at once
     s.path = a;
-    assert_eq!(s.first_path_node(), Some((0, 0, 0)));
+    assert_eq!(s.first_path_node(), Some((TilePoint { x: 0, y: 0 }, 0)));
     assert_eq!(s.next_path_node(), None);
     s.reset_nodes();
     assert_eq!(s.path, NIL);
@@ -290,17 +290,29 @@ fn path_walk_follows_the_parents() {
 #[test]
 fn list_views_carry_the_parent_and_own_index() {
     let mut s = hashed(8);
-    let a = s.new_node(3, 4, object(0), 0);
-    let b = s.new_node(5, 6, object(1), 1);
+    let a = s.new_node(TilePoint { x: 3, y: 4 }, object(0), 0);
+    let b = s.new_node(TilePoint { x: 5, y: 6 }, object(1), 1);
     s.nodes[b as usize].parent = a;
     s.nodes[b as usize].cost = 9;
     s.nodes[b as usize].path_cost = 7;
     s.nodes[b as usize].estimate = 2;
     assert_eq!(
         s.view(b),
-        GraphNodeView { x: 5, y: 6, cost: 9, path_cost: 7, estimate: 2, index: 1, object: object(1) }
+        GraphNodeView {
+            tile: TilePoint { x: 5, y: 6 },
+            cost: 9,
+            path_cost: 7,
+            estimate: 2,
+            index: 1,
+            object: object(1)
+        }
     );
     assert_eq!(s.view(a).object, object(0));
+    let record = crate::astar::ffi::graph_view(&s, b);
+    assert_eq!((record.x, record.y), (5, 6));
+    assert!(record.has_parent);
+    assert_eq!((record.parent_x, record.parent_y), (0, 1));
+    assert!(!crate::astar::ffi::graph_view(&s, a).has_parent);
 }
 
 // ---- the machine ----
@@ -379,7 +391,7 @@ impl GraphHost for Fake {
             0
         }
     }
-    fn estimate(&mut self, fx: i32, fy: i32, tx: i32, ty: i32) -> i32 {
+    fn estimate(&mut self, TilePoint { x: fx, y: fy }: TilePoint, TilePoint { x: tx, y: ty }: TilePoint) -> i32 {
         let e = if self.goal == Goal::Path { ((fx - tx).abs() + (fy - ty).abs()) * 10 } else { 1 };
         self.events.push(format!("e{fx},{fy}>{tx},{ty}={e}"));
         e
@@ -402,8 +414,9 @@ impl GraphHost for Fake {
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
         self::object(self.graph.neighbors[Fake::id(object)][i as usize])
     }
-    fn graph_location(&mut self, object: Obj) -> (i32, i32) {
-        self.graph.tiles[Fake::id(object)]
+    fn graph_location(&mut self, object: Obj) -> TilePoint {
+        let (x, y) = self.graph.tiles[Fake::id(object)];
+        TilePoint { x, y }
     }
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         let r = neighbor == from || !self.blocked.contains(&Fake::id(neighbor));
@@ -432,7 +445,7 @@ impl GraphHost for Fake {
                     }
                 }
                 Some(n) => {
-                    if (n.x - self.goal_tile.0).abs() <= 1 && (n.y - self.goal_tile.1).abs() <= 1 {
+                    if (n.tile.x - self.goal_tile.0).abs() <= 1 && (n.tile.y - self.goal_tile.1).abs() <= 1 {
                         self.failed = false;
                         self.took_nearest = self.accept_nearest;
                         found = n.index == self.to as i32;
@@ -454,11 +467,13 @@ impl GraphHost for Fake {
     fn max_revs(&mut self) -> i32 {
         self.max_revs
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        self.start_tile
+    fn start_tile(&mut self) -> TilePoint {
+        let (x, y) = self.start_tile;
+        TilePoint { x, y }
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        self.goal_tile
+    fn goal_tile(&mut self) -> TilePoint {
+        let (x, y) = self.goal_tile;
+        TilePoint { x, y }
     }
     fn state(&mut self) -> GraphMachineState {
         self.state
@@ -481,9 +496,9 @@ fn run(s: &mut GraphStorage, host: &mut Fake, count: i32) {
 
 fn path_indices(s: &mut GraphStorage) -> Vec<i32> {
     let mut out = Vec::new();
-    if let Some((_, _, i)) = s.first_path_node() {
+    if let Some((_, i)) = s.first_path_node() {
         out.push(i);
-        while let Some((_, _, i)) = s.next_path_node() {
+        while let Some((_, i)) = s.next_path_node() {
             out.push(i);
         }
     }
@@ -531,7 +546,7 @@ fn path_search_takes_the_cheap_side_and_notes_in_the_cpp_order() {
     );
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 1, tile_y: 1, revs: 3, num_runs: 1, steps: 2, sector: 3, found: false }
+        GraphMachineState { tile: TilePoint { x: 1, y: 1 }, revs: 3, num_runs: 1, steps: 2, sector: 3, found: false }
     );
     assert!(!host.failed);
     assert_eq!(indices(&s, GraphList::Closed), vec![1, 0]);
@@ -589,7 +604,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     assert!(indices(&s, GraphList::SortedOpen).is_empty());
     assert_eq!(indices(&s, GraphList::OpenTable), vec![1, 2]); // buckets 26 and 16: re-filed at the head of 26
                                                                // a closed node reached cheaper is removed and reopened (the released node is reused at once)
-    assert_eq!(s.remove_nearest_open(1, 0), two);
+    assert_eq!(s.remove_nearest_open(TilePoint { x: 1, y: 0 }), two);
     s.nodes[two as usize].path_cost = 50;
     s.add_closed(two);
     assert_eq!(s.closed_node(2), two);
@@ -605,7 +620,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     assert!(indices(&s, GraphList::Closed).is_empty());
     // a closed node that is no dearer stays
     s.nodes[two as usize].path_cost = 5;
-    assert_eq!(s.remove_nearest_open(1, 0), two);
+    assert_eq!(s.remove_nearest_open(TilePoint { x: 1, y: 0 }), two);
     s.add_closed(two);
     add_node(&mut s, &mut host, one, crate::ids::AreaHandle::from_raw(102));
     assert_eq!(s.closed_node(2), two);
@@ -652,7 +667,7 @@ fn flood_over_a_terrain_storage_closes_every_continent() {
     );
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 0, tile_y: 0, revs: 5, num_runs: 1, steps: 4, sector: 0, found: false }
+        GraphMachineState { tile: TilePoint { x: 0, y: 0 }, revs: 5, num_runs: 1, steps: 4, sector: 0, found: false }
     );
     assert_eq!(indices(&s, GraphList::Closed), vec![3, 2, 1, 0]);
     assert!(indices(&s, GraphList::FastOpen).is_empty());
@@ -684,7 +699,7 @@ fn a_rev_limit_suspends_the_search_and_the_next_expand_resumes_it() {
     // two nodes closed (0, then 1), then steps (1) >= the limit: suspended with found set, no SearchDone
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 1, tile_y: 1, revs: 2, num_runs: 1, steps: 1, sector: 3, found: true }
+        GraphMachineState { tile: TilePoint { x: 1, y: 1 }, revs: 2, num_runs: 1, steps: 1, sector: 3, found: true }
     );
     assert_eq!(s.current, NIL);
     assert_eq!(s.path, NIL);
@@ -696,7 +711,7 @@ fn a_rev_limit_suspends_the_search_and_the_next_expand_resumes_it() {
     assert_eq!(&host.events[before..], &["g3=1", "s0,0"]);
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 1, tile_y: 1, revs: 3, num_runs: 2, steps: 0, sector: 3, found: false }
+        GraphMachineState { tile: TilePoint { x: 1, y: 1 }, revs: 3, num_runs: 2, steps: 0, sector: 3, found: false }
     );
     assert_eq!(path_indices(&mut s), vec![3, 1, 0]);
 }
@@ -737,7 +752,7 @@ fn a_max_revs_cut_fails_the_path_search_and_restarts_at_the_nearest_node() {
     // hands out the whole path.
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 1, tile_y: 1, revs: 2, num_runs: 1, steps: 1, sector: 3, found: false }
+        GraphMachineState { tile: TilePoint { x: 1, y: 1 }, revs: 2, num_runs: 1, steps: 1, sector: 3, found: false }
     );
     assert_eq!(path_indices(&mut s), vec![3, 1, 0]);
     assert_eq!(s.current, s.path);
@@ -773,7 +788,7 @@ fn an_unreachable_goal_fails_and_restarts_at_the_nearest_closed_node() {
     // the nearest closed node to the goal tile, 1 at (5, 0), is the path; it left the closed list
     assert_eq!(
         host.state,
-        GraphMachineState { tile_x: 5, tile_y: 0, revs: 3, num_runs: 1, steps: 2, sector: 1, found: false }
+        GraphMachineState { tile: TilePoint { x: 5, y: 0 }, revs: 3, num_runs: 1, steps: 2, sector: 1, found: false }
     );
     assert_eq!(path_indices(&mut s), vec![1, 0]);
     assert_eq!(indices(&s, GraphList::Closed), vec![0]);
@@ -785,19 +800,21 @@ fn restart_without_any_node_makes_a_start_node_of_index_minus_one() {
     let mut host = Fake::new(square(), Goal::Path, 0, 3);
     let mut s = hashed(4);
     s.init(4);
-    host.state.tile_x = 1;
-    host.state.tile_y = 1;
+    host.state.tile = TilePoint { x: 1, y: 1 };
     assert!(restart(&mut s, &mut host));
     assert_eq!(host.events, vec!["o0"]);
     let p = s.view(s.path);
-    assert_eq!((p.x, p.y, p.index, p.object, p.cost, p.path_cost, p.estimate), (0, 0, -1, object(0), 1, 0, 1));
+    assert_eq!(
+        (p.tile.x, p.tile.y, p.index, p.object, p.cost, p.path_cost, p.estimate),
+        (0, 0, -1, object(0), 1, 0, 1)
+    );
     assert_eq!(s.current, s.path);
     assert!(!host.state.found);
     assert_eq!(path_indices(&mut s), vec![-1]);
     // the node is on no list: a Clear releases it as the current node
     s.clear();
     assert_eq!(s.current, NIL);
-    assert_eq!(s.new_node(0, 0, object(0), 0), 0);
+    assert_eq!(s.new_node(TilePoint { x: 0, y: 0 }, object(0), 0), 0);
 }
 
 #[test]
@@ -805,10 +822,9 @@ fn next_node_prefers_the_open_node_on_a_tie_and_returns_the_other() {
     let mut host = Fake::new(square(), Goal::Path, 0, 3);
     let mut s = hashed(4);
     s.init(4);
-    host.state.tile_x = 0;
-    host.state.tile_y = 0;
-    let o = open_node(&mut s, 1, 0, 1, 20);
-    let c = s.new_node(0, 1, object(2), 2);
+    host.state.tile = TilePoint { x: 0, y: 0 };
+    let o = open_node(&mut s, TilePoint { x: 1, y: 0 }, 1, 20);
+    let c = s.new_node(TilePoint { x: 0, y: 1 }, object(2), 2);
     s.nodes[c as usize].cost = 20;
     s.add_closed(c);
     // equal distances and costs: the open node, the closed one back on its list
