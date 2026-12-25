@@ -544,5 +544,7 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   recorded cases of the original's screens still have their `result` lines; the replays skip them.
 - The original's own box selection, right drag, frame and minimap drawing, which only their recordings ran, are gone.
 - The scenario editor's first rows and tool bar buttons are `FirstRow` and `ToolbarAction`.
+- Next step: a type `Statistic` for a player's 31 statistics series, which are plain numbers in about 25 files of `ee_sim`
+  and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
 - Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
   `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).
