@@ -116,16 +116,27 @@ pub(crate) mod cu_view;
 pub mod cu_wheel;
 #[path = "unit/cu_world/mod.rs"]
 pub mod cu_world;
+#[path = "images/dm_body.rs"]
 pub mod dm_body;
+#[path = "images/dm_dop.rs"]
 pub mod dm_dop;
+#[path = "images/dm_group_view.rs"]
 mod dm_group_view;
+#[path = "images/dop_calls.rs"]
 pub mod dop_calls;
+#[path = "images/dop_contacts.rs"]
 mod dop_contacts;
+#[path = "images/dop_file.rs"]
 pub mod dop_file;
+#[path = "images/dop_load.rs"]
 pub mod dop_load;
+#[path = "images/dop_more.rs"]
 pub mod dop_more;
+#[path = "images/dop_records.rs"]
 mod dop_records;
+#[path = "images/dop_repair/mod.rs"]
 pub mod dop_repair;
+#[path = "images/dop_save.rs"]
 pub mod dop_save;
 pub mod dry;
 #[path = "unit/eu_body.rs"]
@@ -148,9 +159,13 @@ pub mod gather;
 pub mod gather_spot;
 #[path = "goals/gather_world.rs"]
 pub mod gather_world;
+#[path = "images/ghost_body.rs"]
 pub mod ghost_body;
+#[path = "images/ghost_make.rs"]
 pub mod ghost_make;
+#[path = "images/ghost_more.rs"]
 pub mod ghost_more;
+#[path = "images/ghost_view.rs"]
 mod ghost_view;
 #[path = "goals/goal_calls.rs"]
 pub mod goal_calls;
