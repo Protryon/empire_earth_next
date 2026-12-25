@@ -9,6 +9,8 @@ use crate::ids::{PlayerHandle, TileHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
+#[cfg(test)]
+use crate::units::player_stats::Statistic;
 use crate::units::rec::MapSource;
 use crate::units::sight::{Footprint, Recipients};
 use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
@@ -620,12 +622,26 @@ mod tests {
         });
         apply(area, sharer);
         assert_eq!(seen(1), 2);
-        assert_eq!(session.inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18)), 0);
+        assert_eq!(
+            session.inspect(|w| w
+                .player(PlayerId::new(1).unwrap())
+                .unwrap()
+                .stats_store
+                .last(Statistic::TilesExplored)),
+            0
+        );
         let writes = owner.1.load(Ordering::Relaxed);
         apply(area, Recipients::Everyone);
         assert_eq!(owner.1.load(Ordering::Relaxed), writes + 1, "one edit without image callbacks");
         assert_eq!([seen(1), seen(2), seen(4)], [3, 0, 2]);
-        assert_eq!(session.inspect(|w| w.player(PlayerId::new(4).unwrap()).unwrap().stats_store.last(0x18)), 1);
+        assert_eq!(
+            session.inspect(|w| w
+                .player(PlayerId::new(4).unwrap())
+                .unwrap()
+                .stats_store
+                .last(Statistic::TilesExplored)),
+            1
+        );
         apply(Footprint { on: false, ..area }, sharer);
         assert_eq!(seen(1), 2);
         apply(area, Recipients::Owner { player: a.player, visible: false });
@@ -711,7 +727,7 @@ mod tests {
             let tile = map.tile(0, 0).unwrap();
             assert_eq!(tile.visibility(0), 0);
             assert_eq!(tile.visibility(1), 1);
-            assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18), 0);
+            assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(Statistic::TilesExplored), 0);
         });
         assert!(dm_body::game::Game::for_owner(session).read(|w| has_doppelganger(w, a.tile, a.unit)));
 
@@ -743,9 +759,9 @@ mod tests {
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 2);
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 0);
         let explored_a = (&owner_a as &dyn GameWorld)
-            .inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18));
+            .inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(Statistic::TilesExplored));
         let explored_b = (&owner_b as &dyn GameWorld)
-            .inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18));
+            .inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(Statistic::TilesExplored));
         assert_eq!((explored_a, explored_b), (1, 0));
 
         // Dropping sight in world A transitions tile (0, 0) to explored (1) and leaves a doppelganger only in world A.

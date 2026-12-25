@@ -369,34 +369,40 @@ fn a_game_result_is_announced_once_for_another_player() {
 fn a_dead_unit_counts_by_its_class() {
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, FamilyId::new(0), ClassId::new(5), 1.0),
-        0,
+        None,
         "a resource"
     );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, FamilyId::new(0x11), ClassId::new(5), 1.0),
-        0,
+        None,
         "an animal first"
     );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, FamilyId::new(8), ClassId::new(5), 0.0),
-        14,
+        Some(Statistic::Citizens),
         "a citizen before a hero"
     );
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(8), ClassId::new(5), 0.0), 15);
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(5), 2.5), 13);
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(8), ClassId::new(5), 0.0),
+        Some(Statistic::Heroes)
+    );
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(5), 2.5),
+        Some(Statistic::ArmySize)
+    );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(5), 0.0),
-        0,
+        None,
         "a building does not move"
     );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, FamilyId::new(2), ClassId::new(5), 9.0),
-        0,
+        None,
         "a missile"
     );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(0xdf), 9.0),
-        0,
+        None,
         "a path point"
     );
 }
@@ -795,13 +801,13 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     unit.unit.unit_class = Some(id);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
-    assert_eq!(death_series(&world, unit), 14);
+    assert_eq!(death_series(&world, unit), Some(Statistic::Citizens));
     world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
-    assert_eq!(death_series(&world, unit), 0);
+    assert_eq!(death_series(&world, unit), None);
     world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
-    assert_eq!(death_series(&world, unit), 14);
+    assert_eq!(death_series(&world, unit), Some(Statistic::Citizens));
     world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
-    assert_eq!(death_series(&world, unit), 0);
+    assert_eq!(death_series(&world, unit), None);
     world.units_mut().remove(id);
-    assert_eq!(death_series(&world, unit), 0);
+    assert_eq!(death_series(&world, unit), None);
 }

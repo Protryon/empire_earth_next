@@ -8,6 +8,7 @@
 use crate::ids::{PlayerHandle, TileHandle};
 use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
+use crate::units::player_stats::Statistic;
 use crate::world::{view::Header, PlayerView, WorldView};
 use crate::World;
 
@@ -155,7 +156,7 @@ fn first_sighting(world: &mut World, player: Option<PlayerHandle>) {
     };
     let time = world.game_time_ms();
     if let Some(pl) = world.player_by_handle_mut(player) {
-        pl.stats_store.raise(0x18, 1, time, recording);
+        pl.stats_store.raise(Statistic::TilesExplored, 1, time, recording);
     }
 }
 

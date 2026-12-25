@@ -1696,9 +1696,7 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(PlayerId) -> Option<PlayerVi
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(b.index()) as i64),
         ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b.raw(), 7)?] as i64),
-        ScenarioRead::Statistic(a, b) => {
-            Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
-        }
+        ScenarioRead::Statistic(a, b) => Some(slot(a).map_or(0, |p| p.player().stats_store.last(b) as i64)),
         ScenarioRead::UnitCount(a) => Some(slot(a)?.player().rts.unit_count as i64),
         ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.scenario_variables[at(b, 10)?] as i64),
         ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.tributes[at(b, 10)?] as i64),

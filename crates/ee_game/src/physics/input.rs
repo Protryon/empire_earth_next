@@ -1,6 +1,7 @@
 //! The players' messages carried out at a tick, and the statistics sent to the others.
 
 use super::*;
+use ee_sim::units::player_stats::Statistic;
 
 /// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
 /// when asked, the owed ticks and the speed taken, the tick's player inputs executed.
@@ -156,7 +157,8 @@ pub(super) fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, si
         return;
     }
     let player = frame.view(sim_world).current_player_key();
-    let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
+    let values =
+        gc::world_stats::player_last(frame.owner, player, [Statistic::HotKeys, Statistic::MouseClicks], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;
     }

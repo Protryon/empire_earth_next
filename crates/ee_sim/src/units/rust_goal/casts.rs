@@ -1,6 +1,7 @@
 //! The goal's host for casts.
 
 use super::*;
+use crate::units::player_stats::Statistic;
 
 pub(super) struct PendingCast {
     pub(super) class: CalamityId,
@@ -156,7 +157,7 @@ impl super::super::step::UnitStep<'_> {
         });
         // Count the attempt even on rejection. Charge only admitted casts,
         // before any conscription can change the caster or its owner.
-        super::super::player_stats::series(super::super::player_units::Roster::OwnerOf(source), 6)
+        super::super::player_stats::series(super::super::player_units::Roster::OwnerOf(source), Statistic::Calamities)
             .raise_in(self.world, 1);
         if matches!(&admission, Some(cast) if cast.accepted()) {
             if let Some(unit) = self.goal_unit() {

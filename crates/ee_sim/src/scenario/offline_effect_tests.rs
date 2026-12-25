@@ -1,6 +1,7 @@
 use super::*;
 use crate::scenario::lists::ScenarioElementKind::Triggers;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
+use crate::units::player_stats::Statistic;
 use crate::world::{game_hooks::WorldStore, unit_arrays::VecMember, Player};
 
 fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, ScenarioElementId) {
@@ -217,7 +218,7 @@ fn tribute_and_statistics_share_the_session_timeline() {
             let point = p.stats_store.series[series].points.last().unwrap();
             assert_eq!((point.value, point.time), (value, time));
         }
-        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().stats_store.last(17), 0);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().stats_store.last(Statistic::TributeSent), 0);
     });
 }
 

@@ -3,6 +3,7 @@ use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, TechNodeId},
     unit_ids::EEUnitCategory,
@@ -379,7 +380,7 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
                 assert_eq!(building.build_queue.len(), usize::from(done == 0));
                 let seat = world.player(slot).unwrap();
                 assert_eq!(seat.saved.resource_caps[3], 12);
-                assert_eq!(seat.stats_store.last(0x13), done as u32);
+                assert_eq!(seat.stats_store.last(Statistic::Research), done as u32);
                 let tech = world.tech();
                 let tree = seat.objects.technologies.unwrap();
                 let researched = [1132, 1131]

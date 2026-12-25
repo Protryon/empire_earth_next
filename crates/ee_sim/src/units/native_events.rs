@@ -1,5 +1,7 @@
 //! Restore saved player alerts without replaying announcements. Active
 //! attacks still need their sight contributions after map visibility setup.
+#[cfg(test)]
+use crate::units::player_stats::Statistic;
 use crate::{
     ids::{PlayerId, SavedUnitId},
     units::{
@@ -197,7 +199,7 @@ mod tests {
         let tile = map.tile(4, 3).unwrap();
         assert_eq!([1, 2, 3].map(|id| tile.visibility(id)), [3, 5, 0]);
         assert_eq!(map.terrain.tile(4, 3).reference_count, 7);
-        assert_eq!(world.player(owner).unwrap().stats_store.last(0x18), 0);
+        assert_eq!(world.player(owner).unwrap().stats_store.last(Statistic::TilesExplored), 0);
         assert_eq!(tile.doppelgangers(), &[unseen]);
         assert!(world.doppelganger(seen).is_none());
         assert_eq!(world.units().holders(key), Some(2));

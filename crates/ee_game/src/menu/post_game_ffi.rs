@@ -4,6 +4,7 @@ use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEv
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, sgvw};
+use ee_sim::units::player_stats::Statistic;
 
 /// One dispatch reads a consistent archive even if a nested action starts
 /// a new match and replaces the world's history.
@@ -102,7 +103,7 @@ impl PostGameHost for GameHost {
         }
         out
     }
-    fn series(&mut self, record: u32, index: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
-        post_game_calls::series(&self.archive, record as usize, index as usize)
+    fn series(&mut self, record: u32, index: Statistic) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
+        post_game_calls::series(&self.archive, record as usize, index)
     }
 }

@@ -157,8 +157,8 @@ pub trait PlayerHost {
         panic!("unexpected resource credit {resource:?} {amount}");
     }
     #[cfg(test)]
-    fn lower_stat(&mut self, series: i32, value: i32) {
-        panic!("unexpected statistic debit {series} {value}");
+    fn lower_stat(&mut self, series: crate::units::player_stats::Statistic, value: i32) {
+        panic!("unexpected statistic debit {series:?} {value}");
     }
 
     /// Simulation-only test doubles can override the operations they exercise.
@@ -380,7 +380,7 @@ pub struct Node {
     makes_unit: bool,
     pub(crate) unit_class: Option<ClassId>,
     cost_resource: ResourceType,
-    required_statistic: i32,
+    required_statistic: Option<crate::units::player_stats::Statistic>,
     required_value: i32,
     pub(crate) kind: Option<EETechKind>,
     has_producer: bool,

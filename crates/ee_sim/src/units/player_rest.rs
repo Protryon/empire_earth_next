@@ -10,6 +10,7 @@ use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::player_stats::Statistic;
 use ee_data::known;
 
 use ee_base::error::checksum::ErrorChecksum;
@@ -647,7 +648,7 @@ impl TechTreeReload {
                     }
                 }
                 let restored = restore_epochs(world, self.player, self.epoch_range).map(|(tree, player)| {
-                    super::player_stats::series(player, 0xc).set_in(world, self.epoch_range.0);
+                    super::player_stats::series(player, Statistic::Epoch).set_in(world, self.epoch_range.0);
                     tree
                 });
                 return ReloadWork::Apply(restored);
@@ -911,32 +912,35 @@ pub fn set_player_color(
     shade.blue = from[2] * 0.6;
 }
 
-/// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving
-/// unit that is not a shot; 0 none: a resource, an ambient object, an animal, a path point) from its class's category,
-/// family and type and its upgrade's maximum velocity.
-pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: ClassId, max_velocity: f32) -> i32 {
+/// A dead unit lowers its owner's population history if its class qualifies.
+pub fn dead_unit_statistic(
+    category: EEUnitCategory,
+    family: FamilyId,
+    unit_type: ClassId,
+    max_velocity: f32,
+) -> Option<Statistic> {
     use EEUnitCategory as C;
     if family == known::family::ANIMAL || unit_type == known::unit::PATHPOINT {
-        return 0;
+        return None;
     }
     match category {
-        C::kUnitCategoryResource | C::kUnitCategoryAmbient => 0,
-        C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen => 14,
-        _ if family == known::family::HERO => 15,
-        C::kUnitCategoryProjectile | C::kUnitCategoryMissile | C::kUnitCategoryBomb | C::kUnitCategoryTorpedo => 0,
-        _ if max_velocity > 0.0 => 13,
-        _ => 0,
+        C::kUnitCategoryResource | C::kUnitCategoryAmbient => None,
+        C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen => Some(Statistic::Citizens),
+        _ if family == known::family::HERO => Some(Statistic::Heroes),
+        C::kUnitCategoryProjectile | C::kUnitCategoryMissile | C::kUnitCategoryBomb | C::kUnitCategoryTorpedo => None,
+        _ if max_velocity > 0.0 => Some(Statistic::ArmySize),
+        _ => None,
     }
 }
 
-pub(super) fn death_series(world: &crate::World, unit: UnitHandle) -> i32 {
-    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
+pub(super) fn death_series(world: &crate::World, unit: UnitHandle) -> Option<Statistic> {
+    let u = crate::world::UnitView::from_world_handle(world, unit)?;
     // A release callback can leave only the RTS base while the arena
     // still resolves the handle. Its class and upgrade are no longer live.
     if !u.is_unit() {
-        return 0;
+        return None;
     }
-    let Some(c) = u.class_in(world) else { return 0 };
+    let c = u.class_in(world)?;
     let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
 }

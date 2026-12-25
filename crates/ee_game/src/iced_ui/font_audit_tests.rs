@@ -7,6 +7,7 @@
 
 use ee_iced::{audit_rendered_fonts, FontAuditRenderer, Rgba};
 use ee_sim::ai::seat::ComputerEngine;
+use ee_sim::units::player_stats::Statistic;
 use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
@@ -391,7 +392,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
             levels: [0; 5],
         }
     }
-    fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
+    fn series(&mut self, _: u32, _: Statistic) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
         unreachable!("records == 0")
     }
     fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {

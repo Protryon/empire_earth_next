@@ -5,6 +5,7 @@
 use crate::iced_ui::ScreenId;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
+use ee_sim::units::player_stats::Statistic;
 
 /// A page of the summary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,13 +135,19 @@ pub struct EeScreensPgsRecord {
     pub slot: u8,
     pub human: bool,
     /// `mStatistics.GetValue(j)` for the series 0..30.
-    pub values: [u32; 31],
+    pub values: [u32; Statistic::COUNT],
     /// `GetLastValue(0x18)`, `CountIncreases(0x0f)`.
     pub territory: u32,
     pub increases: u32,
     /// Series 12's point count and its second point's value (0 without one).
     pub epoch_points: u32,
     pub epoch_second: u32,
+}
+
+impl EeScreensPgsRecord {
+    pub fn value(&self, stat: Statistic) -> u32 {
+        self.values[stat.index()]
+    }
 }
 
 /// A player's report to the stats server (`EEPGSPlayerReport`).
@@ -211,16 +218,10 @@ pub trait PostGameHost {
     fn record(&mut self, index: u32) -> EeScreensPgsRecord;
     fn player_name(&mut self, index: u32) -> Vec<u8>;
     /// Raw statistics in recording order, before the summary prunes and combines the graphs.
-    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint];
+    fn series(&mut self, record: u32, index: Statistic) -> &[EeUnitsStatPoint];
 }
 
-pub(super) const EPOCHS: u32 = 12;
-pub(crate) const UNITS_KILLED: u32 = 3;
-pub(crate) const UNITS_LOST: u32 = 4;
-const MILITARY: u32 = 13;
-const CITIZENS: u32 = 14;
-const POPULATION: u32 = 23;
-pub(crate) const TIMELINE_GRAPH_IDS: [u32; 3] = [POPULATION, MILITARY, CITIZENS];
+pub(crate) const TIMELINE_GRAPH_IDS: [Statistic; 3] = [Statistic::Population, Statistic::ArmySize, Statistic::Citizens];
 
 /// One slot per displayed player, including players with no samples.
 type PlayerSeries = Vec<Vec<(i32, i32)>>;
@@ -231,7 +232,7 @@ pub(crate) struct HistoryGraphs {
     pub timeline: [PlayerSeries; TIMELINE_GRAPH_IDS.len()],
 }
 
-fn history_series(host: &mut (impl PostGameHost + ?Sized), record: u32, index: u32) -> GraphSeries {
+fn history_series(host: &mut (impl PostGameHost + ?Sized), record: u32, index: Statistic) -> GraphSeries {
     let mut series = GraphSeries::default();
     for point in host.series(record, index) {
         series.add_point(GraphPoint { x: point.time as i32, y: point.value as i32 });
@@ -251,9 +252,9 @@ impl HistoryGraphs {
             data.prune();
             data
         };
-        let epochs = graph(EPOCHS);
-        let military = graph(MILITARY);
-        let citizens = graph(CITIZENS);
+        let epochs = graph(Statistic::Epoch);
+        let military = graph(Statistic::ArmySize);
+        let citizens = graph(Statistic::Citizens);
         let mut population = Graph::default();
         citizens.combine(&military, &mut population);
 
@@ -358,8 +359,8 @@ fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
         return;
     };
     for (record, report) in (1..history.records).zip(&mut reports) {
-        report.units_killed = history_series(h, record, UNITS_KILLED).range().max_y;
-        report.units_lost = history_series(h, record, UNITS_LOST).range().max_y;
+        report.units_killed = history_series(h, record, Statistic::UnitsKilled).range().max_y;
+        report.units_lost = history_series(h, record, Statistic::UnitsLost).range().max_y;
     }
     send_reports(h, &server, &game, &reports);
 }

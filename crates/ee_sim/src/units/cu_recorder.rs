@@ -902,7 +902,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
         }) {
             let (op, u, p) =
                 if cargo { (Trace::UnitStatsReset, None, peer) } else { (Trace::ResetStatistics, unit, 0) };
-            self.record(op, u, p, index.into(), 0, &mut [0.; 4], sim_world);
+            self.record(op, u, p, index as i64, 0, &mut [0.; 4], sim_world);
         }
         let (op, other) = if matches!(count, DeathCount::Unit { .. }) {
             (Trace::AddDeadStatistic, 0)

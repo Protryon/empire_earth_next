@@ -8,6 +8,7 @@
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
 use ee_sim::ids::TechnologyId;
 use ee_sim::rmap::kinds::MapCharacteristics;
+use ee_sim::units::player_stats::Statistic;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
@@ -494,7 +495,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(tile.visibility(seat.index()) > 1);
                 }
             }
-            assert_eq!(player.stats_store.last(0x18), state.statistics.last(0x18));
+            assert_eq!(
+                player.stats_store.last(Statistic::TilesExplored),
+                state.statistics.last(Statistic::TilesExplored)
+            );
             let off_map = &player.lists.as_deref().unwrap().off_map;
             let mut entries = off_map.iter();
             for saved in &state.off_map {

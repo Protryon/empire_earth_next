@@ -1,4 +1,5 @@
 //! Player setup and replay with no published header, renderer or network session.
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
@@ -184,7 +185,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         assert_eq!(startup.resume_in(&mut world, None, true), None);
         let fields = world.tech().tree_fields(tree);
         assert_eq!((fields.start_epoch, fields.current_epoch, fields.end_epoch), expected);
-        assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
+        assert_eq!(world.player(id(1)).unwrap().stats_store.last(Statistic::Epoch), stat);
     }
 }
 
@@ -338,8 +339,8 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     human.statistics.name = WideText::from_bytes(b"First seat");
     human.statistics.end_time = 901;
     human.stats_store.series[3].keep = true;
-    human.stats_store.set(3, 12, 250, ee_sim::units::player_stats::Recording::On);
-    human.stats_store.set(3, 9, 800, ee_sim::units::player_stats::Recording::On);
+    human.stats_store.set(Statistic::UnitsKilled, 12, 250, ee_sim::units::player_stats::Recording::On);
+    human.stats_store.set(Statistic::UnitsKilled, 9, 800, ee_sim::units::player_stats::Recording::On);
     human.stats_store.series[30].points.clear();
     world.player_mut(id(2)).unwrap().names.civilization_file = CivilizationFile::allocated();
 
@@ -358,8 +359,8 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     assert_eq!(restored.statistics.name.bytes(), b"First seat");
     assert_eq!(restored.statistics.end_time, 901);
     assert!(restored.stats_store.series[30].points.is_empty());
-    restored.stats_store.set(3, 8, 902, ee_sim::units::player_stats::Recording::On);
-    assert_eq!(restored.stats_store.max(3), 12);
+    restored.stats_store.set(Statistic::UnitsKilled, 8, 902, ee_sim::units::player_stats::Recording::On);
+    assert_eq!(restored.stats_store.max(Statistic::UnitsKilled), 12);
     assert_eq!(restored.stats_store.series[3].points.len(), 4);
     assert_eq!(restored.stats_store.series[3].points[2].time, 800);
     restored.names.human_name.assign_bytes(b"new");
@@ -369,14 +370,14 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     assert!(computer.names.human_name.is_null());
     computer.names.civilization_file.assign_bytes(b"next.civ");
     assert_eq!(computer.names.civilization_file.bytes_vec(), b"next.civ");
-    assert_eq!(world.player(id(1)).unwrap().stats_store.last(3), 9);
+    assert_eq!(world.player(id(1)).unwrap().stats_store.last(Statistic::UnitsKilled), 9);
 }
 
 #[test]
 fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
     let mut seat = Seat::human(id(1));
     seat.identity.name = ee_sim::wide_text::WideText::from_bytes(b"abc");
-    seat.identity.statistics.set(1, 18, 17, ee_sim::units::player_stats::Recording::On);
+    seat.identity.statistics.set(Statistic::BuildingsLost, 18, 17, ee_sim::units::player_stats::Recording::On);
     let mut roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     // Visibility, two colors, four allocation flags, length-prefixed

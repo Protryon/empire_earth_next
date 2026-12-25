@@ -20,12 +20,106 @@ use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;
 
-/// The series of a player's statistics.
-pub const EE_UNITS_STATS_SERIES: usize = 31;
-/// The series that keep their history after a clear.
-const KEPT: [usize; 5] = [12, 13, 14, 15, 16];
-/// The series the scenario editor still records (outside the game screen).
-const EDITOR: [usize; 6] = [12, 13, 14, 15, 16, 19];
+/// The 31 series in save order, also the scenario and technology numbers
+/// and the label offsets from string 31200. Zero is a real series.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Statistic {
+    Variable = 0,
+    BuildingsLost = 1,
+    BuildingsRazed = 2,
+    UnitsKilled = 3,
+    UnitsLost = 4,
+    Conversions = 5,
+    Calamities = 6,
+    Food = 7,
+    Wood = 8,
+    Gold = 9,
+    Stone = 10,
+    Iron = 11,
+    Epoch = 12,
+    ArmySize = 13,
+    Citizens = 14,
+    Heroes = 15,
+    Wonders = 16,
+    TributeSent = 17,
+    TributeReceived = 18,
+    Research = 19,
+    HotKeys = 20,
+    MouseClicks = 21,
+    ResearchAvailable = 22,
+    Population = 23,
+    TilesExplored = 24,
+    Reserved1 = 25,
+    Reserved2 = 26,
+    Reserved3 = 27,
+    Reserved4 = 28,
+    Reserved5 = 29,
+    Reserved6 = 30,
+}
+
+impl Statistic {
+    pub const COUNT: usize = 31;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Variable,
+        Self::BuildingsLost,
+        Self::BuildingsRazed,
+        Self::UnitsKilled,
+        Self::UnitsLost,
+        Self::Conversions,
+        Self::Calamities,
+        Self::Food,
+        Self::Wood,
+        Self::Gold,
+        Self::Stone,
+        Self::Iron,
+        Self::Epoch,
+        Self::ArmySize,
+        Self::Citizens,
+        Self::Heroes,
+        Self::Wonders,
+        Self::TributeSent,
+        Self::TributeReceived,
+        Self::Research,
+        Self::HotKeys,
+        Self::MouseClicks,
+        Self::ResearchAvailable,
+        Self::Population,
+        Self::TilesExplored,
+        Self::Reserved1,
+        Self::Reserved2,
+        Self::Reserved3,
+        Self::Reserved4,
+        Self::Reserved5,
+        Self::Reserved6,
+    ];
+
+    /// Stock order determines the computer players' random draw order.
+    /// In the series table gold comes before stone.
+    pub(crate) const BY_STOCK: [Self; ResourceType::STOCKED.len()] =
+        [Self::Food, Self::Wood, Self::Stone, Self::Gold, Self::Iron];
+
+    pub fn for_resource(resource: ResourceType) -> Option<Self> {
+        Self::BY_STOCK.get(resource.stock_index() as usize).copied()
+    }
+
+    pub fn resource(self) -> Option<ResourceType> {
+        let index = Self::BY_STOCK.iter().position(|&series| series == self)?;
+        Some(ResourceType::STOCKED[index])
+    }
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_number(number: i32) -> Option<Self> {
+        Self::ALL.get(usize::try_from(number).ok()?).copied()
+    }
+
+    fn keeps_history(self) -> bool {
+        matches!(self, Self::Epoch | Self::ArmySize | Self::Citizens | Self::Heroes | Self::Wonders)
+    }
+}
 
 /// Which points a series takes at the moment (`Set`'s gate).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,7 +161,7 @@ impl RecordContext {
     /// A saved group reset can address a player awaiting slot installation.
     pub fn saved_group_reset(self, world: &mut crate::World, player: Option<PlayerHandle>, time: u32) {
         if let Some(player) = world.player_by_handle_mut(player) {
-            player.stats_store.raise(0x15, 1, time, self.recording());
+            player.stats_store.raise(Statistic::MouseClicks, 1, time, self.recording());
         }
     }
 }
@@ -128,20 +222,20 @@ impl Default for EeUnitsPlayerStats {
 impl EeUnitsPlayerStats {
     /// `Clear`'s series: each reset, 12..16 keeping their history.
     pub fn clear(&mut self) {
-        self.series = vec![Series::default(); EE_UNITS_STATS_SERIES];
-        for s in KEPT {
-            self.series[s].keep = true;
+        self.series = vec![Series::default(); Statistic::COUNT];
+        for stat in Statistic::ALL {
+            self.series[stat.index()].keep = stat.keeps_history();
         }
     }
 
-    /// `Set(index, value)` at game time `time`.
-    pub fn set(&mut self, index: usize, value: u32, time: u32, recording: Recording) {
+    /// `Set(stat, value)` at game time `time`.
+    pub fn set(&mut self, stat: Statistic, value: u32, time: u32, recording: Recording) {
         match recording {
             Recording::On => {}
-            Recording::Editor if EDITOR.contains(&index) => {}
+            Recording::Editor if stat.keeps_history() || stat == Statistic::Research => {}
             Recording::Editor | Recording::ShuttingDown | Recording::Loading => return,
         }
-        let Some(s) = self.series.get_mut(index) else { return };
+        let Some(s) = self.series.get_mut(stat.index()) else { return };
         if !s.keep {
             s.points.pop();
         }
@@ -151,41 +245,45 @@ impl EeUnitsPlayerStats {
         s.points.push(EeUnitsStatPoint { value, time });
     }
 
+    /// The points in save order. A partial table may lack the series.
+    pub fn points(&self, stat: Statistic) -> &[EeUnitsStatPoint] {
+        self.series.get(stat.index()).map_or(&[], |s| s.points.as_slice())
+    }
+
     /// `GetLastValue`: the last point's value, 0 without one.
-    pub fn last(&self, index: usize) -> u32 {
-        self.series.get(index).and_then(|s| s.points.last()).map_or(0, |p| p.value)
+    pub fn last(&self, stat: Statistic) -> u32 {
+        self.points(stat).last().map_or(0, |p| p.value)
     }
 
     /// `Reset(series, amount)`: the last value raised by `amount`.
-    pub fn raise(&mut self, index: usize, amount: u32, time: u32, recording: Recording) {
-        let value = self.last(index).wrapping_add(amount);
-        self.set(index, value, time, recording);
+    pub fn raise(&mut self, stat: Statistic, amount: u32, time: u32, recording: Recording) {
+        let value = self.last(stat).wrapping_add(amount);
+        self.set(stat, value, time, recording);
     }
 
     /// `Lower(series, amount)`: the last value lowered by `amount` unless it is smaller.
-    pub fn lower(&mut self, index: usize, amount: u32, time: u32, recording: Recording) {
-        let value = self.last(index);
+    pub fn lower(&mut self, stat: Statistic, amount: u32, time: u32, recording: Recording) {
+        let value = self.last(stat);
         if value >= amount {
-            self.set(index, value - amount, time, recording);
+            self.set(stat, value - amount, time, recording);
         }
     }
 
     /// `GetValue`: the series' maximum.
-    pub fn max(&self, index: usize) -> u32 {
-        self.series.get(index).map_or(0, |s| s.max)
+    pub fn max(&self, stat: Statistic) -> u32 {
+        self.series.get(stat.index()).map_or(0, |s| s.max)
     }
 
     /// `CountIncreases`: the points whose next point is larger.
-    pub fn count_increases(&self, index: usize) -> u32 {
-        let Some(s) = self.series.get(index) else { return 0 };
-        s.points.windows(2).filter(|w| w[0].value < w[1].value).count() as u32
+    pub fn count_increases(&self, stat: Statistic) -> u32 {
+        self.points(stat).windows(2).filter(|w| w[0].value < w[1].value).count() as u32
     }
 
     /// `CompactEpochHistory`: the epoch series (12) without its repeats and zeros; a point is kept when it is not 0
     /// and differs from the next one, the last one when it differs from the kept series' last value; a kept point
     /// at time 0 replaces a kept one at time 0 once there are two.
     pub fn compact_epochs(&mut self) {
-        let old = &self.series[12];
+        let Some(old) = self.series.get(Statistic::Epoch.index()) else { return };
         if old.points.len() <= 1 {
             return;
         }
@@ -211,7 +309,7 @@ impl EeUnitsPlayerStats {
                 new.max = point.value;
             }
         }
-        self.series[12] = new;
+        self.series[Statistic::Epoch.index()] = new;
     }
 }
 
@@ -262,7 +360,7 @@ pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl 
 pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -> i32 {
     let mut result = prim.write_ulong(end_time);
     if result == 0 {
-        result = prim.write_ulong(EE_UNITS_STATS_SERIES as u32);
+        result = prim.write_ulong(Statistic::COUNT as u32);
     }
     for s in &stats.series {
         if result != 0 {
@@ -320,8 +418,8 @@ impl Tribute {
     /// Update the lifetime total even when gameplay statistics are suppressed.
     pub(crate) fn record_in(self, world: &mut crate::World, player: Option<PlayerHandle>, received: bool) {
         use super::player::PlayerMutation;
-        Record { series: series(player, 0x11 + i32::from(received)), change: SeriesChange::Tribute(self, received) }
-            .apply_in(world);
+        let stat = if received { Statistic::TributeReceived } else { Statistic::TributeSent };
+        Record { series: series(player, stat), change: SeriesChange::Tribute(self, received) }.apply_in(world);
     }
 }
 
@@ -333,7 +431,7 @@ enum SeriesChange {
 }
 
 impl SeriesChange {
-    fn record(self, pl: &mut crate::world::Player, index: usize, time: u32, recording: Recording) {
+    fn record(self, pl: &mut crate::world::Player, index: Statistic, time: u32, recording: Recording) {
         let stats = &mut pl.stats_store;
         match self {
             Self::Set(value) => stats.set(index, value, time, recording),
@@ -349,11 +447,11 @@ impl SeriesChange {
 
 pub struct PlayerSeries {
     player: super::player_units::Roster,
-    index: usize,
+    stat: Statistic,
 }
 
-pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> PlayerSeries {
-    PlayerSeries { player: player.into(), index: index as usize }
+pub fn series(player: impl Into<super::player_units::Roster>, stat: Statistic) -> PlayerSeries {
+    PlayerSeries { player: player.into(), stat }
 }
 
 impl PlayerSeries {
@@ -374,15 +472,15 @@ impl PlayerSeries {
 
 /// Both report counters belong to the same message and simulation time.
 pub fn report(world: &mut crate::World, player: Option<PlayerHandle>, first: i32, second: i32) {
-    series(player, 0x14).set_in(world, first);
-    series(player, 0x15).set_in(world, second);
+    series(player, Statistic::HotKeys).set_in(world, first);
+    series(player, Statistic::MouseClicks).set_in(world, second);
 }
 
 pub fn record_hotkey(world: &mut crate::World) {
     if let Some(player) =
         crate::world::WorldView::from_world(world).and_then(|view| view.current_player().map(|p| p.key()))
     {
-        series(player, 0x14).raise_in(world, 1);
+        series(player, Statistic::HotKeys).raise_in(world, 1);
     }
 }
 
@@ -406,7 +504,7 @@ impl super::player::PlayerMutation for Record {
         .recording();
         let time = world.game_time_ms();
         if let Some(pl) = world.player_by_handle_mut(player) {
-            self.change.record(pl, self.series.index, time, recording);
+            self.change.record(pl, self.series.stat, time, recording);
         }
     }
 }
