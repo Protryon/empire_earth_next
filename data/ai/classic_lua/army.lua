@@ -1657,6 +1657,28 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     return first
 end
 
+-- Group updates run after recruitment and can skip a busy step. Read
+-- current owners before counting a release or issuing a march. An
+-- upgrade forwards the old ID, and a conversion can still be visible.
+local function muster(g)
+    if #g.units == 0 then return 0 end
+    local cols = ai.get(g.units, {"id", "player", "inside"})
+    local me, keep, seen, ready = ai.me(), {}, {}, 0
+    for k, old in ipairs(g.units) do
+        local id = cols.id[k]
+        if not id or cols.player[k] ~= me then
+            g.lost = (g.lost or 0) + 1
+        elseif not seen[id] then
+            seen[id] = true
+            keep[#keep + 1] = id
+            if cols.inside[k] == nil then ready = ready + 1 end
+        end
+        if id ~= old or cols.player[k] ~= me then g.aims[old] = nil end
+    end
+    g.units = keep
+    return ready
+end
+
 -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
 -- deadline drops the open slots (Cancel)
 local function fill_requests(view, memory)
@@ -1671,6 +1693,7 @@ local function fill_requests(view, memory)
                 and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+                and muster(g) >= 12
             if release then
                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
             end
@@ -1713,39 +1736,50 @@ local function fill_requests(view, memory)
     end
 end
 
--- the population the army groups take (their units, their open slots): one ai.get over every unit (a record per
--- unit through ai.unit blew the step's budget with a large army)
-local function groups_pop(memory)
-    do
-        local ids, n = {}, 0
-        for _, g in ipairs(G.all(army(memory))) do
-            if g.role == "army" then
-                for _, id in ipairs(g.units) do
-                    ids[#ids + 1] = id
-                end
-                for _, sl in ipairs(g.slots or {}) do
-                    n = n + (cls(sl.c).pop or 1)
-                end
-            end
+-- Count live owners once, even when an upgrade forwards two IDs to
+-- one unit. A single batch read keeps large armies within the budget.
+-- The minute report also covers raids and other groups, which do not
+-- spend the army commander's defensive allowance.
+local function groups_pop(memory, report)
+    local ids, pop, slots = {}, 0, 0
+    local groups = G.all(army(memory))
+    for _, g in ipairs(groups) do
+        if g.role == "army" then
+            for _, id in ipairs(g.units) do ids[#ids + 1] = id end
+            for _, sl in ipairs(g.slots or {}) do pop = pop + (cls(sl.c).pop or 1) end
         end
-        if #ids > 0 then
-            local cols = ai.get(ids, {"type"})
-            for k = 1, #ids do
-                local t = cols.type[k]
-                n = n + (t ~= nil and (cls(t).pop or 1) or 1)
-            end
-        end
-        return n
     end
+    local soldiers, count = #ids, 0
+    if report then
+        for _, g in ipairs(groups) do
+            slots = slots + #(g.slots or {})
+            if g.role ~= "army" then
+                for _, id in ipairs(g.units) do ids[#ids + 1] = id end
+            end
+        end
+    end
+    if #ids > 0 then
+        local cols = ai.get(ids, {"id", "player", "type"})
+        local seen = {}
+        for k = 1, #ids do
+            local id = cols.id[k]
+            if id and cols.player[k] == memory.me and not seen[id] then
+                seen[id] = true
+                count = count + 1
+                if k <= soldiers then pop = pop + (cls(cols.type[k]).pop or 1) end
+            end
+        end
+    end
+    return pop, #groups, count, slots
 end
 
 -- GetUnitAllowance: (defensive_unit_cap - the groups' population / the unit limit) x the limit
-local function unit_allowance(view, memory)
+local function unit_allowance(view, memory, used)
     local total = unit_limit(view, memory)
     if total <= 0 then
         return 0
     end
-    local used = groups_pop(memory)
+    used = used or groups_pop(memory)
     local cap = memory.t.behavior.defensive_unit_cap_k
     local frac = used * 1000 // total
     if frac >= cap then
@@ -2679,7 +2713,7 @@ local function update_groups(view, memory)
                         all = false
                     end
                 end
-                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
+                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
                     g.phase = "task"
                     assign_task(view, memory, g)
                     -- A small force can die defending home before its first
@@ -5016,14 +5050,9 @@ function M.step(view, memory)
                 #ai.units{type = "sp15_space_corvette"}, #ai.units{type = "sp15_space_fighter"},
                 #ai.units{type = "sp15_capital_ship"}))
         end
-        local n, units, slots = 0, 0, 0
-        for _, g in ipairs(G.all(a)) do
-            n = n + 1
-            units = units + #g.units
-            slots = slots + #(g.slots or {})
-        end
+        local used, n, units, slots = groups_pop(memory, true)
         print(string.format("classic_lua army groups=%d units=%d slots=%d packages=%d allowance=%d room=%d", n, units,
-            slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+            slots, #ai.keys(a.packages), unit_allowance(view, memory, used), units_available(view, memory)))
     end
     guard_rest(view, memory, a)
 end

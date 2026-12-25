@@ -58,6 +58,10 @@ the remaining guns on one wall after the escort thinned raised rear
 Barracks kills from 21 to 61. Military losses matched in every pair.
 Keep the immediate result alongside the later position in full games.
 
+The [departure count check](CLASSIC_MUSTER.md) found four dead
+soldiers still listed on attack orders. Rechecking current owners
+and IDs corrected the counts. All 16 games repeated exactly.
+
 ### Defending the town against artillery
 
 Classic can [buy two riders from the age reserve](CLASSIC_SIEGE_RELIEF.md)

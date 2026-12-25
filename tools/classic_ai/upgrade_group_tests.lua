@@ -73,3 +73,87 @@ assert(#current == 2 and g.units[1] == 11 and not g.lost)
 local old = {units = {1, 15}, aims = {}}
 assert(#members(old) == 1 and old.lost == 1)
 print("Classic upgraded group members passed")
+
+-- A soldier can die after the last group step but before a release or
+-- march. Army.step decides both before lib.groups updates the roster.
+local fill = upvalue(Army.step, "fill_requests")
+local update = upvalue(Army.step, "update_groups")
+local pop = upvalue(upvalue(Army.step, "unit_allowance"), "groups_pop")
+local function replace(fn, key, value)
+    for i = 1, math.huge do
+        local name = debug.getupvalue(fn, i)
+        assert(name, key)
+        if name == key then debug.setupvalue(fn, i, value) return end
+    end
+end
+replace(fill, "free_pool", function() return {}, {} end)
+local launched = 0
+replace(update, "assign_task", function(_, _, group)
+    group.task, group.x, group.y = "attack", 9, 10
+    launched = launched + 1
+end)
+local ERA = require("lib.era")
+view.era, view.town_x, view.town_y = ERA.bronze, 3, 6
+view.time = 300000
+ai.class = function(name) return {pop=name == "gun" and 3 or 1} end
+ai.seen = function() return {} end
+local inside = {}
+ai.get = function(ids, fields)
+    local cols = {}
+    for _, name in ipairs(fields) do cols[name] = {} end
+    for k, old in ipairs(ids) do
+        local u = resolve(old)
+        if u then
+            u.inside = inside[u.id]
+            u.type = u.id == 13 and "gun" or "soldier"
+            for _, name in ipairs(fields) do cols[name][k] = u[name] end
+        end
+    end
+    return cols
+end
+local function waiting(ids)
+    local group = {id=8, units=ids, mission=2, phase="wait", phase_t=0, deadline=600000,
+                   role="army", state="arrived", slots={{c="soldier"}}, aims={}}
+    memory.army = {groups={[8]=group}}
+    return group
+end
+local U = require("classic_lua.units")
+local ordered = 0
+U.request = function() ordered = ordered + 1 end
+local team = waiting({1, 2, 3, 4, 11, 15})
+assert(pop(memory) == 6, "one active upgrade, one gun, one soldier, one unfilled slot")
+local muster = upvalue(fill, "muster")
+assert(muster(team) == 3 and team.lost == 2 and #team.units == 3)
+assert(team.units[1] == 11 and team.units[2] == 13 and team.units[3] == 15)
+assert(muster(team) == 3 and team.lost == 2)
+local squad = {}
+for i = 21, 32 do squad[#squad+1] = i; owner[i] = 1 end
+team = waiting(squad)
+owner[26] = nil
+fill(view, memory)
+assert(#team.units == 11 and team.lost == 1 and #team.slots == 1 and ordered == 1)
+owner[26] = 1
+team = waiting(squad)
+inside[26] = 50
+fill(view, memory)
+assert(#team.units == 12 and #team.slots == 1 and ordered == 2)
+inside[26] = nil
+team = waiting(squad)
+fill(view, memory)
+assert(#team.units == 12 and #team.slots == 0 and ordered == 2)
+team = waiting({2, 4})
+team.phase, team.slots = "gather", {}
+update(view, memory)
+assert(launched == 0 and #team.units == 0 and team.lost == 2, "no phantom march")
+team = waiting({1, 2, 4, 15})
+team.phase, team.slots = "gather", {}
+update(view, memory)
+assert(launched == 1 and #team.units == 2 and team.units[1] == 11 and team.units[2] == 15)
+assert(team.lost == 2 and team.phase == "task")
+local extra = waiting({1, 2, 3, 4, 11, 15})
+memory.army.groups[7] = {role="raid", units={11, 21, 2, 4}}
+memory.army.groups[9] = {role="army", units={3, 15}}
+local used, groups, live, slots = pop(memory, true)
+assert(used == 6 and groups == 3 and live == 4 and slots == 1)
+assert(pop(memory) == 6 and #extra.units == 6)
+print("Classic live release and departure counts passed")
