@@ -270,7 +270,7 @@ fn the_kept_objects_members_and_records() {
     let graphics = w.session.graphics.active();
     let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
     let loaded = media.loaded().take();
-    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
+    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::None));
     *media.loaded() = loaded;
     let graphic = Gobj::of(graphics, w.graphic).unwrap();
     let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
@@ -350,10 +350,10 @@ fn the_unit_reads_its_physical_model() {
     assert_eq!(a.unit_frame(sim_world), EeGfxUnitFrame { frame: 7, animation: 2 });
     assert_eq!(a.beam_unit(sim_world), EeGfxBeamUnit { complex: true, animation: 2, frame: 7 });
     assert_eq!(ask(&w, &r, 1).beam_unit(sim_world), EeGfxBeamUnit::default());
-    let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world);
-    assert!(s.has_unit && !s.has_tag_points);
+    let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world).unwrap();
+    assert_eq!(s.tag_points, None);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
-    assert_eq!(s.command, 6003);
+    assert!(s.dead);
 }
 
 #[test]
@@ -406,8 +406,8 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
     let w = world(&owner, GraphicKind::MARCHING_LINE);
     let r = refs(&w);
     let sim_world = &mut *owner.0.lock().unwrap();
-    let icon = ask(&w, &r, 0).icon_unit(sim_world);
-    assert!(icon.has_unit && icon.land_building);
+    let icon = ask(&w, &r, 0).icon_unit(sim_world).unwrap();
+    assert!(icon.land_building);
     assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, PlayerId::new(3), 10.0, 20.0));
     let z = |x: f32, y: f32| x + y;
     let set_up = ask(&w, &r, 1).glow_set_up(&z, sim_world);

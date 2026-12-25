@@ -8,7 +8,6 @@ use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effect_parts::EeGfx2DPart;
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S};
-use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
@@ -20,6 +19,7 @@ use crate::gfx::{
 };
 use crate::renderer::scene_pass::ScenePass;
 use crate::renderer::scene_state::ShadingSource;
+use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 /// Where in the frame a queue's effects are drawn.
@@ -125,7 +125,7 @@ pub trait EffectPictures {
     fn part_frames(&self, index: u32) -> EeGfxFrames;
     fn part_texture(&self, index: u32) -> EeGfxTexture;
     /// the ground under each of the marching icons shown
-    fn grounds(&self) -> &[EeGfx2DPoint];
+    fn grounds(&self) -> &[Option<Ge3DPoint>];
     /// whether the player wants to see blood
     fn blood(&self) -> bool;
     /// a command confirmation's picture, one of the units' (`x` has their media)
@@ -192,7 +192,7 @@ pub struct TestPictures {
     pub frames: EeGfxFrames,
     pub parts: Vec<EeGfx2DPart>,
     pub part_frames: EeGfxFrames,
-    pub grounds: Vec<EeGfx2DPoint>,
+    pub grounds: Vec<Option<Ge3DPoint>>,
     pub blood: bool,
     pub command_textures: Vec<EeGfxTexture>,
     /// what the draws asked for, in order
@@ -261,7 +261,7 @@ impl EffectPictures for TestPictures {
     fn part_texture(&self, _index: u32) -> EeGfxTexture {
         self.texture
     }
-    fn grounds(&self) -> &[EeGfx2DPoint] {
+    fn grounds(&self) -> &[Option<Ge3DPoint>] {
         &self.grounds
     }
     fn blood(&self) -> bool {

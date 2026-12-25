@@ -1,13 +1,11 @@
-//! The goal markers (`EEGraphicalGoalManager.cpp`, the class pair `EEGraphicalGoal` / `EEGraphicalGoalManager`): the
-//! "go here" lines and icons of the current player's selected units' queued goals, as a whole Rust object. The markers
-//! by player, then by type (a `BTreeMap` of `BTreeMap`s of vectors, walked in key order as the original's
-//! `std::map`s), `Rebuild`'s walk over the selection, its queues and goals (which marker types a unit's kind shows for
-//! which queue, the icons' spacing, the ground points), `AddGoal`, `TrimGoals`, `Update` and the destructor.
+//! The goal markers: the "go here" lines and icons of the current player's selected units' queued goals. The markers
+//! are kept by player, then by type, walked in key order. Rebuilding them walks the selection, its queues and goals:
+//! which marker types a unit's kind shows for which queue, the icons' spacing, the ground points.
 //!
-//! `goal_reads.rs` reads the player's and the selected units' facts, the goals' locations and targets from the World; the
-//! markers' effects are made, moved and destroyed through the game's effect manager.
-//! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
-//! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
+//! `goal_reads.rs` reads the player's and the selected units' facts, the goals' locations and targets from the World;
+//! the markers' effects are made, moved and destroyed through the game's effect manager. Every marker effect is local
+//! only and unsaved, so this is the player's view, not the simulation's state; it runs in the simulation tick. Selected
+//! buildings with a common rally point share its flag.
 
 use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
@@ -19,9 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::{PlayerId, UnitId};
 
-/// `kGoalSpacing` (0x441294): the icons' spacing across the queues.
+/// `kGoalSpacing`: the icons' spacing across the queues.
 const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
-/// `kGoalHeight` (0x441298): the markers' height above the ground.
+/// `kGoalHeight`: the markers' height above the ground.
 const EE_GFX_MARKER_GOAL_HEIGHT: f32 = 0.02;
 /// What a marker shows, in the order in which a goal's markers are made.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,6 +143,16 @@ pub struct EeGfxGoalUnit {
     pub queue_count: u32,
 }
 
+/// What a queued goal aims at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum StepTarget {
+    /// The goal says nothing of it.
+    #[default]
+    Unsaid,
+    /// The unit, or none when it is no more.
+    Unit(Option<UnitId>),
+}
+
 /// A queued goal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGoalStep {
@@ -152,11 +160,19 @@ pub struct EeGfxGoalStep {
     pub kind: GoalKind,
     /// a location goal's automatic waypoint (no marker)
     pub auto_waypoint: bool,
-    /// a garrison's container or an attack's target was found (`target` then: None when it names no live unit)
-    pub has_target: bool,
-    pub target: Option<UnitId>,
+    pub target: StepTarget,
     /// `GetGoalLocation`
     pub to: Ge3DPoint,
+}
+
+impl EeGfxGoalStep {
+    /// The unit that the goal aims at, if it says one that still exists.
+    fn unit(&self) -> Option<UnitId> {
+        match self.target {
+            StepTarget::Unit(unit) => unit,
+            StepTarget::Unsaid => None,
+        }
+    }
 }
 
 /// Re-read both endpoints at the start of a segment. A previous marker's
@@ -176,13 +192,10 @@ impl GoalSegment {
     /// attack and garrison orders. An explicitly empty target clears it.
     pub fn target(self, step: &EeGfxGoalStep) -> Option<UnitId> {
         match step.kind {
-            GoalKind::LoadGarrison | GoalKind::AttackUnit => {
-                if step.has_target {
-                    step.target
-                } else {
-                    self.previous_target
-                }
-            }
+            GoalKind::LoadGarrison | GoalKind::AttackUnit => match step.target {
+                StepTarget::Unit(target) => target,
+                StepTarget::Unsaid => self.previous_target,
+            },
             _ => None,
         }
     }
@@ -376,7 +389,7 @@ impl EeGfxGoalMarkers {
                     }
                     let from = step.from;
                     let to = step.to;
-                    target = step.target;
+                    target = step.unit();
                     for t in MarkerType::ALL {
                         // The original checked the untrimmed list here. It included both the previous tick's
                         // orders and any extra ones already visited this tick.
@@ -525,8 +538,8 @@ mod tests {
                 None if segment.on_tile => pt(1.0, 1.0, 0.5),
                 None => pt(2.0, 2.0, 0.5),
             };
-            step.target = segment.target(&step);
-            if step.target.is_some() {
+            step.target = StepTarget::Unit(segment.target(&step));
+            if step.unit().is_some() {
                 step.to.x += 100.0;
             }
             step
@@ -662,8 +675,7 @@ mod tests {
         let mut w = World { players: 2, ..Default::default() };
         w.player = EeGfxGoalPlayer { late_epoch: true, shift_mode: false, unit_count: 1 };
         let mut attack = goal(GoalKind::AttackUnit, pt(1.0, 1.0, 0.0));
-        attack.has_target = true;
-        attack.target = UnitId::from_raw(1 << 32 | 9);
+        attack.target = StepTarget::Unit(UnitId::from_raw(1 << 32 | 9));
         // a garrison goal with no container found keeps the attack's target
         let garrison = goal(GoalKind::LoadGarrison, pt(2.0, 2.0, 0.0));
         let queues =

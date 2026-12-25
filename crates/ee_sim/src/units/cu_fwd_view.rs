@@ -15,6 +15,7 @@ use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::rec;
 use crate::units::step::UnitStep;
+use crate::world::camera_targets::CameraSlot;
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref_in(
@@ -401,16 +402,15 @@ impl UnitLife for OwnedLiveUnit<'_> {
             Done(bool),
         }
         let mut stage = Stage::Begin;
-        let mut slots = 0..2;
+        let mut slots = CameraSlot::ALL.into_iter();
         loop {
             let pause = self.owner.update_in(sim_world, |world| {
                 let mut step = UnitStep::for_tick(world, unit);
-                let camera =
-                    |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| match step.release_camera(slots) {
-                        Some(last) => Pause::Release(complex, last),
-                        None => Pause::Done(complex),
-                    };
-                let leave = |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| {
+                let camera = |step: UnitStep<'_>, complex, slots: &mut CameraSlots| match step.release_camera(slots) {
+                    Some(last) => Pause::Release(complex, last),
+                    None => Pause::Done(complex),
+                };
+                let leave = |step: UnitStep<'_>, complex, slots: &mut CameraSlots| {
                     if let Some(dot) =
                         rec::unit_in(step.world, unit).and_then(|record| departing_dot(step.world, record))
                     {
@@ -519,7 +519,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 Pause::Release(complex, pending) => {
                     finish_release(self.owner, pending.unit, pending.release, sim_world);
                     pending.camera.finish_release(pending.slot, pending.id);
-                    if slots.is_empty() {
+                    if slots.len() == 0 {
                         return !complex;
                     }
                     Stage::Camera(complex)

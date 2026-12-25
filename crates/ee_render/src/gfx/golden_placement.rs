@@ -75,8 +75,7 @@ fn placement_matches_the_cpp_golden() {
     let mut log = Log::default();
     let mut vp = GeViewport::default();
     let mut heights = [[0.0f32; 12]; 12];
-    let mut cells = [[0u8; 12]; 12];
-    let mut lines = [EeGfxPlacementLine::default(); 320];
+    let mut usable = [[false; 12]; 12];
     let mut n = 0i64;
     for _ in 0..40 {
         viewport(&mut g, &mut log, &mut vp);
@@ -93,10 +92,10 @@ fn placement_matches_the_cpp_golden() {
             for x in 0..12 {
                 for y in 0..12 {
                     heights[x][y] = g.f(-1.0, 8.0);
-                    cells[x][y] = match mode {
-                        0 => 0,
-                        1 => 1,
-                        _ => g.b(if mode == 2 { 30 } else { 70 }) as u8,
+                    usable[x][y] = match mode {
+                        0 => false,
+                        1 => true,
+                        _ => g.b(if mode == 2 { 30 } else { 70 }),
                     };
                 }
             }
@@ -110,10 +109,9 @@ fn placement_matches_the_cpp_golden() {
             log.t("K21");
             if land {
                 log.t("white fogoff R59 1 0 R62 p 0 R64 2 0 R65 1 0");
-                let count = placement_lines(&vp, ortho, size, tile_x, tile_y, &heights, &cells, &mut lines);
                 let mut batch = 0usize;
-                for l in &lines[..count] {
-                    let colour = if l.back != 0 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+                for l in placement_lines(&vp, ortho, size, tile_x, tile_y, &heights, &usable) {
+                    let colour = if l.blocked { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
                     vertex(&mut log, "T", batch, 0, &[u, 0.0]);
                     vertex(&mut log, "T", batch, 1, &[u + 3.0, 0.0]);
                     vertex(&mut log, "C", batch, 0, &colour);
@@ -283,13 +281,13 @@ fn labels_match_the_cpp_golden() {
                     log.i(1);
                     log.i(text_len as i64);
                 };
-                if targets & 1 != 0 {
+                if matches!(targets, LabelTargets::View | LabelTargets::ViewAndStrip) {
                     draw(&mut log, 10, &clip.view);
                 }
-                if targets & 2 != 0 {
+                if matches!(targets, LabelTargets::Strip | LabelTargets::ViewAndStrip) {
                     draw(&mut log, 10, &clip.strip);
                 }
-                if targets & 4 != 0 {
+                if targets == LabelTargets::Editor {
                     draw(&mut log, 11, &clip.view);
                 }
             }

@@ -653,7 +653,7 @@ impl World {
         c.fraction = s.fraction;
         c.waited = s.waited;
         c.changed = s.changed;
-        if action == CAMERA_STEP_NEXT_KEY {
+        if action == CameraAction::NextKey {
             // NextKey
             c.path_index += 1;
             if c.path_index < c.keys.len() as i32 {
@@ -667,7 +667,7 @@ impl World {
             }
             return;
         }
-        if action == CAMERA_STEP_DONE {
+        if action == CameraAction::Stay {
             return;
         }
         if !self.g.ortho {

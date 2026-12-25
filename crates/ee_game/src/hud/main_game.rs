@@ -180,27 +180,7 @@ pub enum MainGameMessage {
     SetBehavior(Behavior),
 }
 
-/// How a building that hides a unit is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HiddenUnits {
-    /// Always opaque.
-    Opaque = 0,
-    /// See-through while a unit is behind it.
-    Normal = 1,
-    /// Always see-through.
-    Transparent = 2,
-}
-
-impl HiddenUnits {
-    /// The setting's number. The game goes from any other to the first, as from the last.
-    pub fn from_number(number: u32) -> Self {
-        match number {
-            0 => Self::Opaque,
-            1 => Self::Normal,
-            _ => Self::Transparent,
-        }
-    }
-}
+pub use ee_render::frame::fill::HiddenUnits;
 
 /// The camera's zoom mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

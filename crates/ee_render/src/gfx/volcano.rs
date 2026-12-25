@@ -1,13 +1,9 @@
-//! The volcano's mesh (`EEE3DVolcano::BuildModel`, `src/Empire Earth/Graphics Thread/EEE3DVolcano.cpp`): each tile of
-//! its area split 3 x 3 on the terrain's heights, coloured by the terrain's colours and light and blended into the
-//! volcano image's colours near the centre, faded out towards the edges; the cone's heights from the image's alpha,
-//! blended into the terrain away from the middle. The caller keeps the image's surface (its creation, load and lock),
-//! the model (its creation, material, normals, bounds and texture), the placement and the bounding radius; it hands
-//! over the locked pixels and the terrain's questions, and stores the mesh.
+//! The volcano's mesh: each tile of its area split 3 x 3 on the terrain's heights, coloured by the terrain's colours
+//! and light and blended into the volcano image's colours near the centre, faded out towards the edges; the cone's
+//! heights from the image's alpha, blended into the terrain away from the middle.
 //!
-//! This is the renderer's except for the centre's z: the original leaves `center` at the last vertex's height, and
-//! `center` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
-//! order.
+//! This is the renderer's except for the centre's z: `center` is left at the last vertex's height and is saved, so the
+//! build returns it and the f32 operations keep their order (RUST_PLAN 2.1).
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um;
@@ -17,7 +13,7 @@ use ee_data::pixel::PixelFormatId::A8R8G8B8;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::mesh::Mesh;
 
-/// The image's pixel scale (0x43f7dc, 1 / 255).
+/// The image's pixel scale (1 / 255).
 const PIXEL_SCALE: f32 = 1.0 / 255.0;
 /// The terrain colour blend.
 const COLOR_SCALE: f32 = 0.65;

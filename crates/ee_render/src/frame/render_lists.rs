@@ -8,7 +8,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::ids::ClassId;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 /// A map object of the frame (`EERenderShadow`).
 #[derive(Clone, Debug, Default)]
@@ -62,7 +62,7 @@ pub struct RenderUnit {
     pub air: bool,
     pub category: EEUnitCategory,
     pub unit_class_index: ClassId,
-    pub command_type: i32,
+    pub command: EEUnitActionID,
     pub animation: i32,
     pub grid_size: i32,
     pub current_frame: u32,
@@ -110,7 +110,7 @@ impl Default for RenderUnit {
             air: false,
             category: EEUnitCategory::default(),
             unit_class_index: ClassId::default(),
-            command_type: 0,
+            command: EEUnitActionID::kActionInvalid,
             animation: 0,
             grid_size: 0,
             current_frame: 0,
@@ -134,13 +134,13 @@ impl Default for RenderUnit {
     }
 }
 
-/// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and cells (0:
-/// the cell's edges are drawn) and its tile.
+/// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and
+/// which of its cells can be built on, and its tile.
 #[derive(Clone, Debug)]
 pub struct RenderGhost {
     pub unit: RenderUnit,
     pub heights: [[f32; 12]; 12],
-    pub cells: [[u8; 12]; 12],
+    pub usable: [[bool; 12]; 12],
     pub tile_x: i32,
     pub tile_y: i32,
     pub land_building: bool,

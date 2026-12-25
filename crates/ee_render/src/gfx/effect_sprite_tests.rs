@@ -71,9 +71,9 @@ impl SpriteHost for Host {
         self.calls.push(format!("tags {}", kind.0));
         self.tags
     }
-    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> Option<Ge3DPoint> {
         self.calls.push(format!("tag {} {index}", kind.0));
-        EeGfx2DPoint { has: self.complex, point: Ge3DPoint { x: index as f32, y: 1.0, z: 2.0 } }
+        self.complex.then_some(Ge3DPoint { x: index as f32, y: 1.0, z: 2.0 })
     }
     fn weapon_point(&mut self) -> Ge3DPoint {
         self.calls.push("weapon".into());
@@ -107,7 +107,6 @@ fn facts() -> EeGfxGraphicFacts {
         duration: 1000,
         tick_seconds: 0.25,
         tick_time: 250.0,
-        has_object: true,
         alpha_ref: 0.5,
         has_unit: true,
         unit_hit_points: 10,
@@ -219,7 +218,7 @@ fn impact_queues_and_draws() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "frame 3",
@@ -299,7 +298,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "texture",

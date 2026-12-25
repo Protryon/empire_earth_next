@@ -1,18 +1,13 @@
-//! The 3D effects with orbiting parts whole in Rust: the linear projectile (kind 0x25, `EEE3DLinearProjectile`,
-//! deleted): a model flying straight from one point to another in about the effect's duration (+-12.5% at random),
-//! drawn among the units alpha blended with its orbiting parts turned and fading over the last fifth of its path; the
-//! disease (0x23, `EEE3DDisease`) and the virus (0x42, `EEE3DVirus`), both deleted: the graphic's model on a unit
-//! playing its animation 13 over the effect's duration with the animation's sound (the host's), the disease at the
-//! unit's location, the virus at its first tag point with its texture scrolled in u, drawn among the units alpha
-//! blended with z writes, unit lit, their orbitals turned, fading over the last tenth of their life.
+//! The effects with orbiting parts. The linear projectile (kind 0x25) is a model flying straight from one point to
+//! another in about the effect's duration (+-12.5% at random), drawn among the units alpha blended, fading over the
+//! last fifth of its path. The disease (0x23) and the virus (0x42) are the graphic's model on a unit playing its
+//! animation 13 over the effect's duration with the animation's sound, the disease at the unit's location, the virus at
+//! its first tag point with its texture scrolled in u; both are drawn among the units alpha blended with z writes, unit
+//! lit, fading over the last tenth of their life.
 //!
-//! The hurricane (`effect_hurricane.rs`) shares the orbitals and the animation.
-//!
-//! The orbitals (`EEOrbital`) are copies of the graphic object's (the host's `orbital`): each a part model of the
-//! graphic's model, turning at its speed (radians a second, `EEOrbital::Update`), set as that model's pre-model
-//! transformation (`SetOrientationYPR(angle, 0, 0)`) before the draw. They are owned by the record
-//! (`EeGfxEffectOrbit::orbitals`, made on first use, freed with it). `EEE3DRust` holds the graphic object and answers
-//! the world (`effect_live.rs`); the draws go through the rasterizer table (`raster.rs`).
+//! The orbiting parts are copies of the graphic object's: each a part of the graphic's model, turning at its speed
+//! (radians a second), set as that part's turn in the draw. The record owns them (`EeGfxEffectOrbit::orbitals`, made on
+//! first use). The hurricane (`effect_hurricane.rs`) shares them and the animation.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
@@ -327,7 +322,7 @@ fn sick<H: OrbitHost>(op: EffectOp, r: &mut EffectOf<'_, OrbitState>, g: &EeGfxG
     }
 }
 
-/// The disease's and the virus's step: 7 once the unit is dead or the duration is over.
+/// The disease's and the virus's step: ends once the unit is dead or the duration is over.
 fn step_sick<H: OrbitHost>(
     r: &mut EffectOf<'_, OrbitState>,
     g: &EeGfxGraphicFacts,
@@ -429,8 +424,6 @@ fn save_sick<F: FileIo>(r: &EffectOf<'_, OrbitState>, f: &mut F) -> Result<()> {
     }
     Ok(())
 }
-
-// ---- EEOrbital's members (EEOrbital.cpp 0x208c9b..0x208e6b, the Graphics + LLE cluster's round 1)
 
 /// The projectile, the disease or the virus.
 pub(crate) fn draw(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {

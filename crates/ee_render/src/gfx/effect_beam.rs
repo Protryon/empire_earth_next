@@ -1,8 +1,6 @@
-//! The citizen beam (kind 0x33) whole in Rust (`EEE3DCitizenBeam`, deleted): a model from the unit's first tag point
-//! towards a point (the constructor's, raised by param 1), shown while the unit plays the effect's animation between
-//! its frames (int params 1-3) unless it is a cloaked enemy's, flickering its scale with the game time. Aimed when it
-//! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
-//! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
+//! The citizen beam (kind 0x33): a model from the unit's first tag point towards a point, raised by param 1, shown
+//! while the unit plays the effect's animation between its frames (int params 1 to 3) unless it is a cloaked enemy's,
+//! flickering its scale with the game time. It is aimed when it turns on, and places the linked effect half way.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
