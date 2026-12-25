@@ -13,6 +13,11 @@ pub fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
     if pattern == b"*.*" || pattern == b"*" {
         return true;
     }
+    // "*." names what has no extension, and the dot entries
+    if let Some(stem) = pattern.strip_suffix(b".").filter(|stem| stem.ends_with(b"*")) {
+        let extension = name.contains(&b'.') && name != b"." && name != b"..";
+        return !extension && wildcard_match(stem, name);
+    }
     let at = |s: &[u8], i: usize| s.get(i).copied().unwrap_or(0);
     let mut star: Option<usize> = None;
     let mut resume = 0;
@@ -50,7 +55,8 @@ pub fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    // Golden results of PlatPosix::WildcardMatch (src/Platform/Posix/PlatPath.cpp).
+    // Golden results of PlatPosix::WildcardMatch (src/Platform/Posix/PlatPath.cpp), but for "*.": that one took every
+    // name, and Windows' own search (fs/golden_spec.txt) takes those without an extension.
     #[test]
     fn wildcard_golden() {
         for (pattern, name, expected) in [
@@ -65,6 +71,11 @@ mod tests {
             ("name.*", "name", true),
             ("name.*", "name.txt", true),
             ("name.", "name", true),
+            ("*.", "name", true),
+            ("*.", "c.dat", false),
+            ("*.", "..", true),
+            ("n*.", "name", true),
+            ("n*.", "name.txt", false),
             ("na*e", "name", true),
             ("na*e", "nam", false),
             ("*a*b", "xxaxxb", true),
