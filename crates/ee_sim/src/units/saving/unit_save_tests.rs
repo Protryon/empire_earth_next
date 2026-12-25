@@ -129,13 +129,13 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
 fn fail(n: usize) -> Mock {
     Mock { tape: Tape { fail_at: Some(n), ..Default::default() }, ..Default::default() }
 }
-const NOW: EeUnitsUnitSaveIn = EeUnitsUnitSaveIn { major: 0, minor: 0x118, live_state: 1, running_state: 1 };
+const RUNNING: SaveVersion = SaveVersion::minor(280);
 
 #[test]
 fn base_unit_and_fraction_record_widths_and_order() {
     let (rts, unit, _) = records();
     let mut m = Mock::default();
-    assert_eq!(unit_save(&mut m, &rts, &unit, &NOW), 0);
+    assert_eq!(unit_save(&mut m, &rts, &unit, RUNNING), 0);
     assert_eq!(
         m.tape.log,
         [
@@ -152,10 +152,10 @@ fn base_unit_and_fraction_record_widths_and_order() {
         ]
     );
     let mut old = Mock::default();
-    assert_eq!(rts_save(&mut old, &rts, &EeUnitsUnitSaveIn { major: 0, minor: 6, ..Default::default() }), 0);
+    assert_eq!(rts_save(&mut old, &rts, SaveVersion::minor(6)), 0);
     assert_eq!(old.tape.log, [U32(0x02000031), I32(12), I32(-10000)]);
     let mut m = fail(2);
-    assert_eq!(rts_save(&mut m, &rts, &NOW), 1);
+    assert_eq!(rts_save(&mut m, &rts, RUNNING), 1);
     assert_eq!(m.tape.log.len(), 2);
 }
 
@@ -163,14 +163,14 @@ fn base_unit_and_fraction_record_widths_and_order() {
 fn a_unit_off_the_map_writes_its_old_number_twice() {
     let rts = EeUnitsRtsUnitFields { tile_xy: None, ..records().0 };
     let mut m = Mock::default();
-    assert_eq!(rts_save(&mut m, &rts, &NOW), 0);
+    assert_eq!(rts_save(&mut m, &rts, RUNNING), 0);
     assert_eq!(m.tape.log[..2], [I32(-10000), I32(-10000)]);
 }
 #[test]
 fn complex_unit_writes_every_section_in_order() {
     let (_, _, cx) = records();
     let mut m = Mock::default();
-    assert_eq!(complex_save_rest(&mut m, &cx, &NOW), 0);
+    assert_eq!(complex_save_rest(&mut m, &cx, RUNNING), 0);
     let parts: Vec<_> = m.tape.log.iter().filter_map(|p| if let Part(name) = p { Some(*name) } else { None }).collect();
     assert_eq!(
         parts,
@@ -230,26 +230,26 @@ fn complex_unit_writes_every_section_in_order() {
 #[test]
 fn failures_resume_at_the_original_labels() {
     let (_, _, cx) = records();
-    let old = EeUnitsUnitSaveIn { live_state: 0, running_state: 0, ..NOW };
+    let old = SaveVersion::minor(253);
     let mut full = Mock::default();
-    complex_save_rest(&mut full, &cx, &old);
+    complex_save_rest(&mut full, &cx, old);
     assert_eq!(full.tape.log.last(), Some(&U32(77)));
     let mut m = fail(4);
-    assert_eq!(complex_save_rest(&mut m, &cx, &old), 0);
+    assert_eq!(complex_save_rest(&mut m, &cx, old), 0);
     assert_eq!(m.tape.log[4], Part("goal_queues"));
     let tile = full.tape.log.windows(2).position(|w| w == [I32(7), I32(8)]).unwrap() + 1;
     for n in [1, tile] {
         let mut m = fail(n);
-        assert_eq!(complex_save_rest(&mut m, &cx, &old), 0);
+        assert_eq!(complex_save_rest(&mut m, &cx, old), 0);
         assert_eq!(m.tape.log, full.tape.log);
     }
     let index = |p| full.tape.log.iter().position(|x| *x == Part(p)).unwrap() + 1;
     let held = index("held_units");
     let mut m = fail(held);
-    complex_save_rest(&mut m, &cx, &old);
+    complex_save_rest(&mut m, &cx, old);
     assert_eq!(m.tape.log[held], Part("unit_variables"));
     let mut m = fail(index("unit_variables"));
-    assert_eq!(complex_save_rest(&mut m, &cx, &old), 1);
+    assert_eq!(complex_save_rest(&mut m, &cx, old), 1);
     assert_eq!(m.tape.log.last(), Some(&Part("unit_variables")));
 }
 
@@ -274,15 +274,15 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
         u.complex.collision_tile.x = -2;
         let mut expected = Mock::default();
         if !depth.is_unit() {
-            assert_eq!(rts_save(&mut expected, &rts, &NOW), 0);
+            assert_eq!(rts_save(&mut expected, &rts, RUNNING), 0);
         } else {
-            assert_eq!(unit_save(&mut expected, &rts, &unit, &NOW), 0);
+            assert_eq!(unit_save(&mut expected, &rts, &unit, RUNNING), 0);
         }
         if depth.is_complex() {
-            assert_eq!(complex_save_rest(&mut expected, &complex, &NOW), 0);
+            assert_eq!(complex_save_rest(&mut expected, &complex, RUNNING), 0);
         }
         let mut file = Mock::default();
-        assert_eq!(snapshot.write(&mut file, &NOW), 0);
+        assert_eq!(snapshot.write(&mut file, RUNNING), 0);
         assert_eq!(file.tape.log, expected.tape.log);
     }
 }
@@ -294,18 +294,18 @@ fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_error
     let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
     let mut first = Mock::default();
     let cx = snapshot.complex.as_ref().unwrap();
-    let SaveAction::Goals(3) = SavePhase::Begin(&snapshot).advance(&mut first, &NOW) else {
+    let SaveAction::Goals(3) = SavePhase::Begin(&snapshot).advance(&mut first, RUNNING) else {
         panic!("expected goal queues")
     };
     assert!(!first.ids.contains(&SavedId::Herd));
     let mut after_goals = Mock::default();
-    let SaveAction::Path = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, &NOW) else {
+    let SaveAction::Path = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, RUNNING) else {
         panic!("expected path")
     };
     assert_eq!(after_goals.ids, [SavedId::Herd, SavedId::Holder]);
     assert_eq!(after_goals.tape.log.last(), Some(&Part("fire_effect")));
     let mut after_path = Mock::default();
-    assert!(matches!(SavePhase::AfterPath(cx, 7).advance(&mut after_path, &NOW), SaveAction::Done(0)));
+    assert!(matches!(SavePhase::AfterPath(cx, 7).advance(&mut after_path, RUNNING), SaveAction::Done(0)));
     assert_eq!(after_path.tape.log.first(), Some(&Part("unit_variables")));
     assert!(!after_path.ids.contains(&SavedId::Behavior));
 }
