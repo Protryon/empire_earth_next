@@ -264,6 +264,7 @@ impl Pending {
             Self::PlayerRules(rows) => PlayerRules::restore(&rows, world),
             // (its game takes it before the first tick: `ModState::install`)
             Self::Mods(saved) => world.mods.stage(saved),
+            Self::SharedMessages(saved) => world.scenario_mut().stage_messages(saved),
             Self::SharedFormations(state) => {
                 if !state.restore(world) {
                     warnings.push_str(

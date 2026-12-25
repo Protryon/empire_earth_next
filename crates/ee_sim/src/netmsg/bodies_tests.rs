@@ -1800,3 +1800,21 @@ fn the_server_starts_when_every_slot_answered() {
     assert_eq!(h.replies.main_count, 0);
     assert_eq!(replacement.replies.main_count, 1);
 }
+
+#[test]
+fn only_complete_voice_lengths_from_the_host_take_effect() {
+    use crate::ids::NetSlot;
+    let host = NetSlot::Host.raw();
+    let mut buffer = [0; EE_NETMSG_RECORD_BYTES];
+    let record = Record::new(Kind::VoiceLengths, &mut buffer);
+    let accept = |slot, bytes: &[u8]| accepted_edit(slot, &record, bytes, || panic!("no selection"));
+    let voices = [Voice { effect: 0x12345678, ms: 456 }];
+    let bytes = Voice::write_all(&voices);
+    assert_eq!(bytes, [0x78, 0x56, 0x34, 0x12, 0xc8, 1, 0, 0]);
+    assert!(matches!(accept(host, &bytes), Some(AcceptedEdit::Voices(v)) if v == voices));
+    assert!(accept(NetSlot::Client(0).raw(), &bytes).is_none());
+    assert!(accept(u8::MAX, &bytes).is_none());
+    assert!(accept(host, &[]).is_none());
+    assert!(accept(host, &bytes[..7]).is_none());
+    assert!(accept(host, &bytes.repeat(Voice::PER_ORDER + 1)).is_none());
+}

@@ -133,6 +133,14 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, skip_game_media: bool,
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
+        #[cfg(not(test))]
+        if net.is_multiplayer() && net.is_server() {
+            // Associate the measurements with the server that initiated this load.
+            if let Some(server) = crate::gamecpp::session_objs::current() {
+                let voices = crate::gamecpp::scenario_host::measure_voices(owner);
+                crate::gamecpp::session_objs::with_replies(server, |replies| replies.voices = voices);
+            }
+        }
         // StartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
             // (with a client that is gone the response has no session to go through anyway)

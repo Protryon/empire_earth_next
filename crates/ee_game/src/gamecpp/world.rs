@@ -709,6 +709,10 @@ pub(crate) fn start_game(
     super::drop_world_scenario(sim_world);
     let state = sim_world.staged_game.fields;
     sim_world.world_record.scenario_manager = state.scenario_manager;
+    sim_world.begin_scenario_messages(
+        super::net::global().is_multiplayer(),
+        matches!(launch.start, Start::Loaded(ee_sim::save_versions::LoadSource::SavedGame)),
+    );
     delete_environment(owner, sim_world);
     sim_world.world_record.environment_manager = state.environment_manager;
     if let Some(manager) = state.environment_manager {

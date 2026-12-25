@@ -789,15 +789,33 @@ impl SavedPose {
     }
 }
 
-impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
+pub(super) struct PoseTarget {
+    pub unit: UnitHandle,
+    pub source: LoadSource,
+    pub version: (u32, u32),
+}
+
+impl RecordUpdate<PoseTarget> for SavedPose {
     type Output = Option<EEUnitActionID>;
-    fn apply(self, world: &mut crate::World, (unit, source): (UnitHandle, LoadSource)) -> Self::Output {
+    fn apply(self, world: &mut crate::World, target: PoseTarget) -> Self::Output {
+        let PoseTarget { unit, source, version: (major, minor) } = target;
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
             RecordEdit::LauncherClass(index).apply(world, unit);
         }
-        self.install(crate::units::rec::unit_mut_in(world, unit)?);
+        let record = crate::units::rec::unit_mut_in(world, unit)?;
+        self.install(record);
         let action = self.action?;
+        // SavedId::Command writes zero for a unit between commands. A running game can
+        // resume there. Scenarios and older saves still initialize such a unit to idle.
+        if action == EEUnitActionID::kActionInvalid as u32
+            && source == LoadSource::SavedGame
+            && crate::save_versions::EESaveHasRunningState(major, minor)
+        {
+            record.complex.command = None;
+            record.pending_load_refs_mut().no_command = true;
+            return None;
+        }
         let view = crate::world::view::UnitView::from_world_handle(world, unit)?;
         let class = view.class_in(world)?;
         saved_action(action, |action| crate::units::script::class_action(world, class.unit_class(), action).is_some())
@@ -1078,7 +1096,7 @@ pub(super) fn saved_scale(saved: f32, scenario: bool, class: impl FnOnce() -> Op
         saved
     }
 }
-/// The action a saved unit starts again, if its class still has it. A unit saved without one idles.
+/// Resolve an action to start. A legacy invalid action falls back to idle if the class offers it.
 pub(super) fn saved_action(saved: u32, find: impl FnOnce(EEUnitActionID) -> bool) -> Option<EEUnitActionID> {
     match EEUnitActionID::from_id(saved).filter(|&action| find(action))? {
         EEUnitActionID::kActionInvalid => Some(EEUnitActionID::kActionIdle),

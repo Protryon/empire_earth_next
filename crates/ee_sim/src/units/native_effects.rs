@@ -22,6 +22,7 @@ impl NativeSetup {
         if trims.next().is_some() {
             return Err("unmatched native waypoint trim");
         }
-        Ok(())
+        // Cast areas follow class effects in each owner's generated list.
+        crate::tech::calamity_record::ActiveCasts::stage_cloaks(&mut self.world)
     }
 }

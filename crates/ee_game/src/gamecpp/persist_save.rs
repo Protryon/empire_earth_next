@@ -16,7 +16,7 @@ use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::game_ids::EEPersistentTag;
 use ee_sim::ids::NetSlot;
-use ee_sim::save_versions::LoadSource;
+use ee_sim::save_versions::{LoadSource, CURRENT};
 use ee_sim::world::restore::Restorable;
 
 use super::persistent::{SaveChunk, SavedObject};
@@ -27,12 +27,13 @@ struct Muted {
     music: f32,
 }
 
-fn major() -> i64 {
-    super::global_objects::SAVE_MAJOR_VERSION as i64
-}
-
-fn minor() -> i64 {
-    super::global_objects::SAVE_MINOR_VERSION as i64
+/// The only addition in 0.304 is the shared dialogue clock. Keep ordinary
+/// saves byte-for-byte unchanged. This exception ends at the next format.
+pub(crate) fn game_version(world: &ee_sim::World) -> (u32, u32) {
+    match CURRENT {
+        (0, 304) if !world.scenario().shares_messages() => (0, 303),
+        version => version,
+    }
 }
 
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
@@ -83,8 +84,7 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     let f = &mut header.fields;
     f.name.assign_bytes(name);
     f.description.assign_bytes(b"No game description provided.");
-    f.major_version = major() as u32;
-    f.minor_version = minor() as u32;
+    (f.major_version, f.minor_version) = game_version(sim_world);
     f.player_names.assign_bytes(&player_names_text(&names));
     f.date.assign_bytes(&date);
     f.rows = sim_world.tech().rows().clone();
@@ -160,10 +160,11 @@ impl Chunk {
     pub(crate) fn write_persistent(
         &mut self,
         item: &SaveChunk,
+        version: (u32, u32),
         file: &mut GameFile,
         sim_world: &mut ee_sim::World,
     ) -> fs::Result<()> {
-        super::persistent::save_chunk(&mut self.0, major() as u32, minor() as u32, item, sim_world)?;
+        super::persistent::save_chunk(&mut self.0, version.0, version.1, item, sim_world)?;
         self.0.save_to_file(file)
     }
 
@@ -186,9 +187,14 @@ impl Drop for SaveChunks<'_> {
     }
 }
 
-fn write_chunks(list: &[SaveChunk], file: &mut GameFile, sim_world: &mut ee_sim::World) -> fs::Result<()> {
+fn write_chunks(
+    list: &[SaveChunk],
+    version: (u32, u32),
+    file: &mut GameFile,
+    sim_world: &mut ee_sim::World,
+) -> fs::Result<()> {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
-    chunks.iter_mut().zip(list).try_for_each(|(chunk, item)| chunk.write_persistent(item, file, sim_world))
+    chunks.iter_mut().zip(list).try_for_each(|(chunk, item)| chunk.write_persistent(item, version, file, sim_world))
 }
 
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
@@ -206,7 +212,8 @@ pub(crate) fn write_save(
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &mut header, &list.0, list.1);
     header.fields.checksum = time;
-    let written = super::persist_parts::save_header(&header, file).and_then(|()| write_chunks(&list.0, file, list.1));
+    let written = super::persist_parts::save_header(&header, file)
+        .and_then(|()| write_chunks(&list.0, header.version(), file, list.1));
     drop(list);
     sim_world.mods.after_save(kept);
     written
@@ -626,7 +633,7 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
         return Err(SaveError::Corrupt);
     }
     let (hmaj, hmin) = header.version();
-    if hmaj > major() as u32 || hmin > minor() as u32 {
+    if hmaj > CURRENT.0 || hmin > CURRENT.1 {
         return Err(SaveError::Incompatible);
     }
     let misplaced = misplaced_rows(&header, sim_world);
@@ -791,6 +798,7 @@ fn restore_persistents(
     let session = owner.shared();
     let destination = super::persistent::LoadDestination { owner, session: &session, source };
     let mut tile_types = None;
+    sim_world.scenario_mut().stage_messages(Default::default());
     let n = tags.len();
     for i in 0..n {
         crate::ui_runtime::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
@@ -829,6 +837,7 @@ fn restore_persistents(
         }
     }
     let staged = sim_world.staged_game.fields;
+    sim_world.scenario_mut().install_staged_messages(staged.scenario_manager).map_err(|_| Error::Failed)?;
     if let Some(types) = tile_types {
         super::persist_world::install_tile_types(sim_world, staged.map, types);
     }
@@ -1134,7 +1143,7 @@ mod tests {
             assert_eq!(load_save_header(&mut loaded, &mut memory, &world), Ok(()));
             loaded
         };
-        let loaded = round_trip(minor() as u32);
+        let loaded = round_trip(CURRENT.1);
         assert_eq!(loaded.fields.rows, *world.tech().rows());
         assert!(misplaced_rows(&loaded, &world).is_empty());
         // (an older file holds no ids: it loads as it did)
@@ -1144,6 +1153,18 @@ mod tests {
         assert!(misplaced_rows(&old, &world).is_empty());
         let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
         assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
+    }
+
+    #[test]
+    fn the_shared_clock_chooses_the_save_format_even_with_an_empty_queue() {
+        let mut world = ee_sim::World::new();
+        let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
+        world.world_record.scenario_manager = Some(manager);
+        assert_eq!(game_version(&world), (0, 303));
+        world.begin_scenario_messages(true, false);
+        assert_eq!(game_version(&world), CURRENT);
+        world.begin_scenario_messages(false, false);
+        assert_eq!(game_version(&world), (0, 303));
     }
 
     #[test]
@@ -1228,7 +1249,7 @@ mod tests {
             let chunks = SaveChunks(vec![SaveChunk::Seed(1), borrowed, owned], &mut world);
             let mut file = persistent::MemFile::new(32, 1);
             assert_eq!(file.file().delete(), Ok(()));
-            assert_eq!(write_chunks(&chunks.0, file.file(), chunks.1), Err(Error::NotOpen));
+            assert_eq!(write_chunks(&chunks.0, CURRENT, file.file(), chunks.1), Err(Error::NotOpen));
         }
         assert_eq!(Arc::strong_count(env), before);
         assert!(Arc::ptr_eq(&weather::owner(live, sim_world).unwrap(), env));

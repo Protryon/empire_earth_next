@@ -804,7 +804,8 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
     u.pending_load_refs_mut().next_part = 555;
     let pose = read(&[7, -2, 3, 0, 42], sim_world);
     assert_eq!(pose.action, None);
-    assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
+    let target = PoseTarget { unit, source: LoadSource::SavedGame, version: crate::save_versions::CURRENT };
+    assert_eq!(pose.apply(&mut world, target), None);
     let u = world.units().get_by_handle(unit).unwrap();
     assert_eq!((u.physical_model.scale, u.physical_model.frame), (2., 7));
     assert_eq!((u.complex.collision_tile.x, u.complex.collision_tile.y), (-2, 3));
@@ -815,4 +816,29 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
     let failed_frame = read(&[], sim_world);
     assert_eq!(failed_frame.frame, 13);
     assert_eq!(failed_frame.collision, None);
+}
+
+#[test]
+fn only_a_running_game_marks_an_explicitly_empty_command() {
+    use crate::units::kinds::ObjectKind;
+    use LoadSource::{SavedGame, Scenario};
+
+    for (source, version, action, idle) in [
+        (SavedGame, (0, 256), 0, false),
+        (SavedGame, crate::save_versions::CURRENT, 0, false),
+        (SavedGame, (0, 255), 0, true),
+        (Scenario, crate::save_versions::CURRENT, 0, true),
+        (SavedGame, crate::save_versions::CURRENT, 7, true),
+    ] {
+        let mut world = crate::World::new();
+        let mut record = Box::new(Unit::new(true));
+        record.rts.object_kind = ObjectKind::ComplexUnit;
+        record.unit.unit_class = Some(crate::ids::ClassId::new(1));
+        let (_, unit) = world.units_mut().insert(record, true);
+        let pose =
+            SavedPose { scale: 1., frame: 0, collision: None, launcher: None, links: [None; 5], action: Some(action) };
+        assert_eq!(pose.apply(&mut world, PoseTarget { unit, source, version }), None);
+        let saved = world.units().get_by_handle(unit).unwrap().pending_load_refs();
+        assert_eq!(saved.is_some_and(|refs| refs.no_command), !idle, "{source:?} {version:?} {action}");
+    }
 }

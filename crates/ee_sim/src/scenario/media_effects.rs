@@ -30,10 +30,20 @@ impl MediaAction {
     }
 }
 
+/// Whether an effect sends a dialogue message.
+pub(super) fn speaks(effect: &super::fields::EeScenarioEffectFields) -> bool {
+    use super::kinds::{EffectAction, MediaKind};
+    matches!(effect.action(), Some(EffectAction::Media(MediaKind::SendDialogue)))
+}
+
 /// Deliver the expanded text to one selected player. Duration is resolved
 /// only after player choice and token expansion have finished.
 pub enum MessageTarget {
-    Dialogue { cinematic: bool },
+    /// `recipients`: a set of players, in a game with several people
+    Dialogue {
+        cinematic: bool,
+        recipients: Option<u32>,
+    },
     Log,
 }
 
@@ -108,7 +118,7 @@ impl<T: super::host::Host> MediaEffects for T {
     }
     fn deliver_message(&mut self, target: MessageTarget, _sim_world: &mut crate::World) {
         match target {
-            MessageTarget::Dialogue { cinematic } => self.record(Trace::Dialogue, &[i64::from(cinematic)]),
+            MessageTarget::Dialogue { cinematic, .. } => self.record(Trace::Dialogue, &[i64::from(cinematic)]),
             MessageTarget::Log => self.record(Trace::ChatLog, &[]),
         };
     }
@@ -174,6 +184,7 @@ impl<T: super::host::Host> MediaEffects for T {
 use super::{
     elements::{EESMDialogMessage, EESMMediaStrings},
     objeval::Start,
+    shared_messages::{self, Shared},
     store::{ScenarioCameraKey, ScenarioLists},
 };
 use crate::ids::{ClassId, ScenarioElementId};
@@ -252,6 +263,8 @@ struct Dialogue {
     speed: i32,
     duration: u32,
     cinematic: bool,
+    /// the effect's own number in the scenario
+    number: u32,
 }
 
 impl Dialogue {
@@ -265,7 +278,7 @@ impl Dialogue {
         let duration = fields.duration.wrapping_mul(1000);
         let start = Start::at(&lists, fields.object, seed).expect("live dialogue object");
         let object = start.id;
-        (start, Self { effect, object, speed: fields.int_value1, duration, cinematic })
+        (start, Self { effect, object, speed: fields.int_value1, duration, cinematic, number: fields.id })
     }
 }
 
@@ -317,6 +330,7 @@ fn queue_dialogue(
     edit: super::world_views::ScenarioEdit<'_, '_>,
     mut message: EESMDialogMessage,
     request: Dialogue,
+    recipients: Option<u32>,
 ) {
     message.fields.duration = request.duration;
     message.fields.is_cinematic = request.cinematic;
@@ -326,6 +340,10 @@ fn queue_dialogue(
     path.extend_from_slice(&file);
     message.sound.assign_bytes(&path);
     if let Some(manager) = scene.manager(edit.world()).and_then(|id| edit.manager(id)) {
+        message.shared = recipients.map(|recipients| Shared {
+            recipients,
+            length_ms: shared_messages::length(&manager.voices, request.number, request.duration),
+        });
         manager.messages.items.push(message);
     }
 }
@@ -394,7 +412,7 @@ mod live {
             let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
             let effect = run.effect;
-            let MessageTarget::Dialogue { cinematic } = target else {
+            let MessageTarget::Dialogue { cinematic, recipients } = target else {
                 scene.edit(|edit| edit.chat_log(effect, run.text.bytes()), sim_world);
                 return;
             };
@@ -404,7 +422,7 @@ mod live {
                 false,
                 |records, seed| Some(Dialogue::prepare(records.current_lists(), effect, cinematic, seed)),
                 Some(|edit: super::super::world_views::ScenarioEdit<'_, '_>, request| {
-                    queue_dialogue(scene, edit, text, request)
+                    queue_dialogue(scene, edit, text, request, recipients)
                 }),
                 sim_world,
             )
@@ -605,11 +623,13 @@ mod tests {
             });
             let inner = prepare(false).1;
             scene.owner().update(|sim_world| {
-                scene.edit(|edit| queue_dialogue(scene, edit, dialogue_text(b"inner"), inner), sim_world)
+                scene.edit(|edit| queue_dialogue(scene, edit, dialogue_text(b"inner"), inner, None), sim_world)
             });
             request
         };
-        scene.owner().update(|sim_world| scene.edit(|edit| queue_dialogue(scene, edit, outer, request), sim_world));
+        scene
+            .owner()
+            .update(|sim_world| scene.edit(|edit| queue_dialogue(scene, edit, outer, request, None), sim_world));
         owner.inspect(|world| {
             let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };

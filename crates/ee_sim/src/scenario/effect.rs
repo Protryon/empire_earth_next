@@ -420,9 +420,16 @@ fn media_effect<H: EffectHost>(
         MediaAction::Dialogue { recipients, message } => {
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
+            if sim_world.scenario().shares_messages() {
+                if !list.is_empty() {
+                    let recipients = Some(super::shared_messages::recipients(&list));
+                    h.deliver_message(MessageTarget::Dialogue { cinematic, recipients }, sim_world);
+                }
+                return;
+            }
             for &p in &list {
                 if Some(p) == h.current_player(sim_world) {
-                    h.deliver_message(MessageTarget::Dialogue { cinematic }, sim_world);
+                    h.deliver_message(MessageTarget::Dialogue { cinematic, recipients: None }, sim_world);
                 } else {
                     h.display_empty(sim_world);
                 }

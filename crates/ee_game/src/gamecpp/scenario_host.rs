@@ -192,6 +192,14 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
     sim_world: &mut ee_sim::World,
 ) {
+    if sim_world.scenario().shares_messages() {
+        // A late dismissal cannot clear the next message or stop its audio.
+        if sim_world.scenario().manager(manager).is_none_or(|m| m.fields.showing_dialog != Some(id)) {
+            return;
+        }
+        retire_dialog(owner);
+        return;
+    }
     if id.complete(sim_world, manager) {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
@@ -204,13 +212,25 @@ fn dialog_paused() -> bool {
     !crate::gamecpp::net::present() || crate::gamecpp::net::global().is_paused()
 }
 
+/// Retire the last local line once, even if the next line arrives on the
+/// same tick. A player outside its audience has no sound or text to stop.
+fn retire_dialog(owner: &crate::sim_world::WorldCell) {
+    if owner.retire_dialog() {
+        present_cinematic(owner, CinematicCue::HideMessages);
+        present_cinematic(owner, CinematicCue::StopOneShots);
+    }
+}
+
 fn present_dialog(
     owner: &crate::sim_world::WorldCell,
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::scenario::round::{Dialog, DialogAction::*};
-    if dialog_paused() {
+    let shared = sim_world.scenario().shares_messages();
+    if shared {
+        retire_dialog(owner);
+    } else if dialog_paused() {
         return;
     }
     let header = sim_world.published().expect("active scenario");
@@ -236,10 +256,13 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
-                present_cinematic(owner, CinematicCue::HideMessages);
-                present_cinematic(owner, CinematicCue::StopOneShots);
+                if !shared {
+                    present_cinematic(owner, CinematicCue::HideMessages);
+                    present_cinematic(owner, CinematicCue::StopOneShots);
+                }
                 break;
             }
+            Elsewhere => {}
             Finish(_) => break,
         }
     }
@@ -335,6 +358,18 @@ fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     } else {
         Vec::new()
     }
+}
+
+/// How long the voices of the scenario are. The names are read first: no file is opened while the World is held.
+pub(crate) fn measure_voices(owner: &crate::sim_world::WorldCell) -> Vec<ee_sim::scenario::shared_messages::Voice> {
+    let (prefix, effects) = owner.command(|world| (sound_prefix(&world.game_options), world.speaking_effects()));
+    let mut lengths = std::collections::HashMap::new();
+    let voices = effects.into_iter().filter_map(|(effect, file)| {
+        let name = [b"Sounds\\".as_slice(), &prefix, &file].concat();
+        let ms = *lengths.entry(name).or_insert_with_key(|name| super::startup::sound_length_ms(name));
+        Some(ee_sim::scenario::shared_messages::Voice { effect, ms: ms? })
+    });
+    voices.collect()
 }
 
 pub(crate) fn present_graphic(

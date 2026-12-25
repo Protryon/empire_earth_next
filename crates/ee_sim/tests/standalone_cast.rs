@@ -917,6 +917,51 @@ fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_gen
 }
 
 #[test]
+fn restored_cloaking_rebuilds_only_missing_areas_and_never_renews_the_timer() {
+    use ee_sim::tech::area_records::AreaVariant;
+    use ee_sim::world::heads::CalamityHead;
+    for existing in 0..=2 {
+        let session = Session::with_cloaking();
+        let [id, ..] = session.ids;
+        session.store.update(|world| {
+            let caster = world.units().get(id).unwrap().key().unwrap();
+            for _ in 0..existing {
+                let variant = AreaVariant::capture(world, CLOAK_TEMPLATE);
+                session.store.shared().areas.install_generated(&session.store, caster, variant, world).unwrap();
+            }
+            let class = world.calamity_classes.class(ClassKey::Index(CalamityId::new(0))).unwrap();
+            let mut rows = Vec::new();
+            for age in [9., 7.] {
+                let mut head = CalamityHead::empty();
+                head.fields.initialized = true;
+                head.fields.time_alive = age;
+                head.fields.originating_unit_id = CASTER;
+                head.fields.player_number = 1;
+                head.links.class = class.handle;
+                rows.push(world.calamity_classes.stage_restore(head, (0, 30)));
+            }
+            let mut restored = RepairedCasts::repair(&session.store, rows, world);
+            restored.install(&session.store, &session.store.shared().environment.calamities, world);
+            assert!(world.take_outputs().unwrap_or_default().is_empty());
+        });
+        let check = |count| {
+            session.store.inspect(|world| {
+                let unit = world.units().get(id).unwrap();
+                assert_eq!(unit.complex.cloaked, 0);
+                assert_eq!(unit.complex.area_effects.items().len(), count);
+                assert_eq!(world.active_casts.active_count(), count);
+                assert_eq!(world.units().holders(id).unwrap() as usize, 1 + 2 * count);
+            })
+        };
+        check(2);
+        session.advance_casts(1.);
+        check(1);
+        session.advance_casts(2.);
+        check(0);
+    }
+}
+
+#[test]
 fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     use ee_sim::tech::area_records::AreaVariant;
 

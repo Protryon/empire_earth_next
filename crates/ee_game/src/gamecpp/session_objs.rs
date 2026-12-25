@@ -326,7 +326,7 @@ pub(crate) fn with_server_tail<R>(server: SessionId, f: impl FnOnce(&mut EeGamec
     f(fields)
 }
 
-pub(super) fn with_replies<R>(server: SessionId, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+pub(crate) fn with_replies<R>(server: SessionId, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
     let mut table = sessions();
     let Role::Server(_, replies, _) = &mut table.live.get_mut(&server)?.role else { return None };
     Some(edit(replies))
