@@ -87,7 +87,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
                 w,
                 &player.ai_session().recording,
                 player.handle(),
-                ops::plce::COUNT_OWN,
+                super::place_capture::PlacementCall::CountOwn,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
             let count = first.map_or(0, |first| super::placement::count_living(placements, first));

@@ -11,25 +11,13 @@
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use super::file::{SaveFile, OK};
+use super::place_capture::PlacementCall;
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
 use crate::ids::{CenterHandle, ClassId, KeyIssuer, UnitHandle};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
-
-// the PLCE methods of the centres (ee/EECPPlaceCapture.h)
-pub const EE_CP_PLCE_CENTER_ADD_UNIT: u32 = 60;
-pub const EE_CP_PLCE_CENTER_CONTAINS: u32 = 61;
-pub const EE_CP_PLCE_CENTER_ADOPT_DROP_SITE: u32 = 62;
-pub const EE_CP_PLCE_CENTER_LOAD: u32 = 68;
-pub const EE_CP_PLCE_CENTER_RESTORE: u32 = 69;
-pub const EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS: u32 = 70;
-pub const EE_CP_PLCE_CENTER_SAVE: u32 = 71;
-pub const EE_CP_PLCE_CENTER_SET_UNIT: u32 = 72;
-pub const EE_CP_PLCE_CENTER_SET_ACTIVE: u32 = 73;
-pub const EE_CP_PLCE_CENTER_RELEASE_UNIT: u32 = 74;
-pub const EE_CP_PLCE_CENTER_GET_CENTER: u32 = 75;
 
 /// A resource centre (`EECPResourceCenter`): its resource units (handles, in order; referenced), its main unit (a
 /// handle; referenced), whether it is active.
@@ -226,8 +214,8 @@ impl EeCpLists {
 
 struct Scope(u64);
 
-fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32, unit: Option<UnitHandle>) -> Scope {
-    Scope(h.scope_open(method, unit))
+fn open<H: PlaceHost + ?Sized>(h: &mut H, call: PlacementCall, unit: Option<UnitHandle>) -> Scope {
+    Scope(h.scope_open(call, unit))
 }
 
 fn word<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, w: i64) {
@@ -265,7 +253,7 @@ fn close<H: PlaceHost + ?Sized>(h: &mut H, s: Scope) {
 
 /// `AddUnit`: the unit referenced and listed.
 pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
+    let s = open(h, PlacementCall::CenterAddUnit, Some(unit));
     h.unit_reference(unit);
     let handle = h.unit_handle(unit);
     with_center(h, c, |cc| cc.units.push(handle));
@@ -277,7 +265,7 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHan
 pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> CpCenter {
     let mut c = new_center();
     if let Some(unit) = unit {
-        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
+        let s = open(h, PlacementCall::CenterAddUnit, Some(unit));
         h.unit_reference(unit);
         let handle = h.unit_handle(unit);
         c.units.push(handle);
@@ -289,7 +277,7 @@ pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> CpC
 
 /// `Contains`.
 pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_CONTAINS, Some(unit));
+    let s = open(h, PlacementCall::CenterContains, Some(unit));
     let r = rc::contains(h, c, unit);
     word(h, &s, i64::from(r));
     close(h, s);
@@ -299,7 +287,7 @@ pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHan
 /// `AdoptDropSite`: the drop site becomes the main building of a centre with none within the drop-off distance of
 /// one of its units.
 pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE, Some(unit));
+    let s = open(h, PlacementCall::CenterAdoptDropSite, Some(unit));
     state(h, &s, c);
     if rc::adopt_drop_site(h, c, unit) {
         let handle = h.unit_handle(unit);
@@ -312,7 +300,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
 
 /// `GetCenter` (`tile` in and out).
 pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, tile: &mut Tile) {
-    let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER, None);
+    let s = open(h, PlacementCall::CenterGetCenter, None);
     state(h, &s, c);
     let (has_units, main) = with_center(h, c, |cc| (!cc.units.is_empty(), cc.main));
     let set = has_units || h.resolve(main).is_some();
@@ -324,7 +312,7 @@ pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, tile: &mut 
 
 /// `IsWithinRadius`.
 pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS, Some(unit));
+    let s = open(h, PlacementCall::CenterIsWithinRadius, Some(unit));
     state(h, &s, c);
     let r = rc::is_within_radius(h, c, unit);
     word(h, &s, i64::from(r));
@@ -335,7 +323,7 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit:
 /// Regroup installs a capitol only on a freshly created centre. There
 /// is no previous main building to release at this point.
 pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT, Some(unit));
+    let s = open(h, PlacementCall::CenterSetUnit, Some(unit));
     assert_eq!(with_center(h, c, |cc| cc.main), EE_CP_LISTS_NONE);
     let handle = h.unit_handle(unit);
     with_center(h, c, |cc| cc.main = handle);
@@ -346,7 +334,7 @@ pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit:
 
 /// `SetActive`: activating a centre also works its centre out (the result unused).
 pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, active: bool, arg: i32) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE, None);
+    let s = open(h, PlacementCall::CenterSetActive, None);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
     with_center(h, c, |cc| cc.active = active);
