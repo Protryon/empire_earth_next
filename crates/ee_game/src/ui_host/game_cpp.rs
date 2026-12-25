@@ -8,6 +8,7 @@ use crate::hud::main_form_fields::PanelKey;
 use crate::hud::resource::Resource;
 use crate::iced_ui::hud::Control;
 use crate::iced_ui::ScreenId;
+use crate::input::hud_shortcuts::Chord;
 use crate::menu::campaign_model::Directory;
 use crate::menu::debug_sound::Slider;
 use crate::rts::mouse::PointerShape;
@@ -358,6 +359,7 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(
+    Chord,
     LobbySeat,
     IntroFlag,
     MouseMode,
@@ -1296,7 +1298,7 @@ shims! {
     fn mf_lasso_new(rec: &FormCallHead) = hud_controls::mf_lasso_new;
     fn mf_build_new(rec: &FormCallHead) = hud_controls::mf_build_new;
     fn mf_calamity_new(rec: &FormCallHead) = hud_controls::mf_calamity_new;
-    fn mf_add_hot_key(rec: &FormCallHead, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, events: [Option<UiEvent>; 4], id: u32, flag: bool) = tk_direct::mf_add_hot_key;
+    fn mf_add_hot_key(rec: &FormCallHead, chord: Chord, events: [Option<UiEvent>; 4], always: bool) = tk_direct::mf_add_hot_key;
     @sim_world: &ee_sim::World; fn mf_unit_load(rec: &mut FormCallHead, unit: u32) = uit_direct::mf_unit_load;
     @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> Option<UnitHandle> = uit_direct::mf_unit;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_node(rec: &FormCallHead) = screen_actions::mf_ghost_of_node;

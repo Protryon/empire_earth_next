@@ -513,9 +513,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
-        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as u32);
-        // (every one of the form's own keys is in the first group)
-        self.c.mf_add_hot_key(self.rec, key.key as u32, m1, m2, KeyCode::NoKey as u32, events, 0, key.always);
+        let chord = crate::input::hud_shortcuts::Chord::new(key.key, key.modifiers);
+        self.c.mf_add_hot_key(self.rec, chord, events, key.always);
     }
     #[cfg_attr(test, allow(unused_variables))]
     fn enable_hot_keys(&mut self, group: usize, enabled: bool) {

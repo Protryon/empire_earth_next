@@ -155,25 +155,14 @@ pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
 pub(crate) fn md_entity_enabled(_rec: &FormCallHead, group: crate::hud::main_form::ControlGroup) -> bool {
     crate::iced_ui::hud_model::group_enabled(group)
 }
-/// `AddHotKey(key, modifiers, the four events, group, always fire)`.
-#[allow(clippy::too_many_arguments)]
+/// The main form puts its own keys in the first (permanent) group.
 pub(crate) fn mf_add_hot_key(
     rec: &FormCallHead,
-    key: u32,
-    m1: u32,
-    m2: u32,
-    m3: u32,
+    chord: crate::input::hud_shortcuts::Chord,
     events: [Option<UiEvent>; 4],
-    group: u32,
     always: bool,
 ) {
-    crate::input::hud_shortcuts::live::Shortcuts::for_owner(rec_form(rec)).bind(
-        group,
-        key,
-        [m1, m2, m3],
-        events,
-        always,
-    );
+    crate::input::hud_shortcuts::live::Shortcuts::for_owner(rec_form(rec)).bind(0, chord, events, always);
 }
 
 pub(crate) fn mg_hide(control: Control) {
