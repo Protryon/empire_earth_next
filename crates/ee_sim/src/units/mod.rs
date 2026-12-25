@@ -22,9 +22,13 @@
 //! geometry) and `uu` over its host.
 
 pub mod actions;
+#[path = "groups/ag/mod.rs"]
 pub mod ag;
+#[path = "groups/ag_destinations.rs"]
 mod ag_destinations;
+#[path = "groups/ag_fields.rs"]
 pub mod ag_fields;
+#[path = "groups/ag_host.rs"]
 pub mod ag_host;
 pub mod ag_sweep;
 pub mod ai;
@@ -117,12 +121,17 @@ pub(crate) mod goal_view;
 #[path = "goals/goals/mod.rs"]
 pub mod goals;
 pub mod graphics_needed;
+#[path = "groups/group.rs"]
 pub mod group;
+#[path = "groups/group_host.rs"]
 pub mod group_host;
+#[path = "groups/group_obj/mod.rs"]
 pub mod group_obj;
 #[cfg(test)]
+#[path = "groups/group_obj_tests.rs"]
 mod group_obj_tests;
 pub mod group_sweep;
+#[path = "groups/grp_fwd_view.rs"]
 mod grp_fwd_view;
 pub mod hack;
 mod header_consts;
@@ -150,6 +159,7 @@ pub mod order;
 pub mod order_log;
 #[path = "goals/patrol.rs"]
 pub mod patrol;
+#[path = "groups/patrol_group.rs"]
 pub mod patrol_group;
 pub mod physics;
 pub mod physics_save;
@@ -254,6 +264,7 @@ pub mod unit_geom;
 pub mod unit_load;
 pub(crate) mod unit_queries;
 pub use unit_queries::UnitMembership;
+#[path = "groups/shared_formations.rs"]
 pub mod shared_formations;
 pub mod unit_save;
 pub mod unit_save_views;
