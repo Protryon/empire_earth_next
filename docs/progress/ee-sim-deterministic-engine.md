@@ -419,7 +419,7 @@ first-tick seed. The earlier RTS and clock reads may still partially apply
 on a short read. Reset and load cancellation clear a pending seed.
 
 Only diagnostic dumps cross to the game. The simulation now applies
-[world links](../../crates/ee_sim/src/units/world_save.rs) and active areas in
+[world links](../../crates/ee_sim/src/units/saving/world_save/mod.rs) and active areas in
 their original queue positions.
 
 * World records need destination roster, map and continent lookups.

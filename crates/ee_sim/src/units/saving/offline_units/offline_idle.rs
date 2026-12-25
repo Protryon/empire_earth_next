@@ -7,7 +7,7 @@ use crate::ids::{CalamityId, TechnologyId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
-#[path = "offline_units/scalars.rs"]
+#[path = "scalars.rs"]
 mod scalars;
 use scalars::Scalars;
 

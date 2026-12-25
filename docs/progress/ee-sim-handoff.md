@@ -444,7 +444,7 @@ The oracle save at 1,900 seconds lost the scale of dead animal 723. Citizen
 the original scale of 1.228499293 in the debugger fixed all remaining 914
 ticks. Save 0.285 appends one f32 to each complex ghost. Simple ghosts
 and earlier versions keep their old layouts. The old format cannot
-reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/world_save_tests.rs).
+reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/saving/world_save/world_save_tests.rs).
 
 ## Round 75 store access and contagion decisions
 

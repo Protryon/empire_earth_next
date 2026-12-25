@@ -36,6 +36,7 @@ pub mod ai;
 #[path = "classes/animate.rs"]
 pub mod animate;
 pub mod atc;
+#[path = "saving/atc_save.rs"]
 pub mod atc_save;
 pub mod atc_views;
 pub mod audio;
@@ -174,11 +175,13 @@ pub mod landing;
 pub mod load;
 #[path = "goals/location.rs"]
 pub mod location;
+#[path = "saving/map_save.rs"]
 pub mod map_save;
 pub mod motion;
 pub mod msvc_sort;
 pub mod notes;
 pub mod obj_fields;
+#[path = "saving/offline_units/mod.rs"]
 pub(crate) mod offline_units;
 pub mod order;
 #[path = "orders/order_log.rs"]
@@ -188,6 +191,7 @@ pub mod patrol;
 #[path = "groups/patrol_group.rs"]
 pub mod patrol_group;
 pub mod physics;
+#[path = "saving/physics_save.rs"]
 pub mod physics_save;
 pub mod physics_tick;
 pub mod pick_sweep;
@@ -253,6 +257,7 @@ pub mod research;
 pub mod rts_player_save;
 #[path = "goals/rust_goal/mod.rs"]
 pub mod rust_goal;
+#[path = "saving/save_prim.rs"]
 pub mod save_prim;
 #[path = "classes/script.rs"]
 pub mod script;
@@ -267,6 +272,7 @@ pub mod stats;
 pub mod step;
 pub mod store;
 pub mod sweep_game;
+#[path = "saving/sync_checksum.rs"]
 pub mod sync_checksum;
 #[path = "players/tech_cases.rs"]
 pub mod tech_cases;
@@ -275,6 +281,7 @@ pub mod tick;
 pub mod tick_driver;
 pub mod tile_sight;
 pub mod tile_sight_host;
+#[path = "saving/town_save.rs"]
 pub mod town_save;
 #[path = "players/town_split.rs"]
 pub mod town_split;
@@ -340,14 +347,18 @@ pub mod unit_calls;
 pub mod unit_class_fields;
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
+#[path = "saving/unit_file.rs"]
 pub mod unit_file;
 pub mod unit_geom;
+#[path = "saving/unit_load.rs"]
 pub mod unit_load;
 pub(crate) mod unit_queries;
 pub use unit_queries::UnitMembership;
 #[path = "groups/shared_formations.rs"]
 pub mod shared_formations;
+#[path = "saving/unit_save.rs"]
 pub mod unit_save;
+#[path = "saving/unit_save_views.rs"]
 pub mod unit_save_views;
 pub mod unit_sweep;
 #[path = "goals/unload.rs"]
@@ -362,7 +373,9 @@ mod update_steps;
 pub mod update_views;
 #[path = "players/upgrade_media.rs"]
 pub mod upgrade_media;
+#[path = "saving/us_check.rs"]
 pub mod us_check;
+#[path = "saving/us_fill.rs"]
 pub mod us_fill;
 pub mod uu;
 pub mod uu_adapt;
@@ -391,4 +404,5 @@ mod uu_world_tests;
 pub mod waypoints;
 #[path = "goals/world.rs"]
 pub mod world;
+#[path = "saving/world_save/mod.rs"]
 pub mod world_save;

@@ -574,7 +574,7 @@ post a follow-up request.
 
 ## Save errors (batch 38)
 
-[`SaveIo`](../../crates/ee_sim/src/units/save_prim.rs) returns `fs::Result<()>` for a field and a
+[`SaveIo`](../../crates/ee_sim/src/units/saving/save_prim.rs) returns `fs::Result<()>` for a field and a
 typed result for a byte count. The sections that use it propagate the file error directly. Older game
 interfaces still convert a result to the numeric status at the boundary. A malformed record and a failed
 file operation keep their distinct errors.

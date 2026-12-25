@@ -6,7 +6,7 @@ Baseline `fdd72fbdd4`, December 18, 2026. This work covers simulation data used 
 
 *December 22, 2026: the copies described below are gone. The store holds only which units are in the players' lists ([store.rs](../../crates/ee_sim/src/units/store.rs)), and every reader takes a unit's state from the arena.*
 
-[Unit snapshots](../../crates/ee_sim/src/units/us_fill.rs) now record an optional arena `UnitId` alongside the existing object identity. [Store refresh](../../crates/ee_sim/src/units/store.rs) resolves the ID in the supplied world's arena, checks that the object matches, then borrows the typed RTS, unit and complex fields appropriate for its kind. Detached records retain their supplied values. Location and map linkage still update separately. Class, goal and command lookups use the same world's tables.
+[Unit snapshots](../../crates/ee_sim/src/units/saving/us_fill.rs) now record an optional arena `UnitId` alongside the existing object identity. [Store refresh](../../crates/ee_sim/src/units/store.rs) resolves the ID in the supplied world's arena, checks that the object matches, then borrows the typed RTS, unit and complex fields appropriate for its kind. Detached records retain their supplied values. Location and map linkage still update separately. Class, goal and command lookups use the same world's tables.
 
 This removes three stored subobject addresses and the volatile pointer dereference macro. A regression test removes a unit, reinserts the very same box under a fresh generation, and checks that the stale record cannot read its replacement. The public `EeUnitRecord` fields `rts_fields`, `unit_fields` and `complex_fields` were replaced by `source`. External Rust callers constructing records should migrate those fields.
 
