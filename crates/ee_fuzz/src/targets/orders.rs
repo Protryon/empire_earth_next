@@ -2,6 +2,7 @@
 //! are another machine's word.
 
 use ee_base::net_slot::NetSlot;
+use ee_game::civilization::civ_init;
 use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
 use ee_sim::astar::continent_grid::TilePoint;
 use ee_sim::astar::kinds::{ContinentCategory, TileKind};
@@ -18,6 +19,8 @@ use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
 use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::player::{refs_of, with_ref};
+use ee_sim::units::player_objects::CivilizationFile;
+use ee_sim::wide_text::WideText;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Map, Player, Unit, UnitClass};
 use ee_sim::World;
@@ -61,6 +64,12 @@ pub fn small_world() -> WorldStore {
         player.rts.slot = id.raw();
         player.lists = Some(Box::default());
         player.saved.resource_caps = [1000; _];
+        // the texts that every player of a game has, if only empty: a record holds them
+        player.names.name = WideText::new();
+        player.names.human_name = WideText::new();
+        player.names.civilization_file = CivilizationFile::allocated();
+        player.statistics.name = WideText::new();
+        civ_init(&mut player.civilization);
         let tree = world.tech_mut().new_tree();
         player.objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
