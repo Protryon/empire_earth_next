@@ -26,6 +26,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
              "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
              "clearHire": ("units.lua",), "oreSingle": ("units.lua",),
+             "visibleFree": ("units.lua",),
              "steadyIron": ("econ.lua",),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
@@ -304,7 +305,64 @@ def passive_marker(baseline, trial, modules):
             return "defense.thin"
         if baseline == "clearHire" and trial in ("clearIdle", "clearSingle"):
             return "defense.thin"
+        if baseline == "oreSingle" and trial in ("copperSync", "copperForce"):
+            return "defense.copper"
     return None
+
+
+def pending_trainer(reference, trial, seat, *, barracks_only=False):
+    """Reconcile earlier unpaid requests, one per trainer, until the reference catches up."""
+    prefix = rf"EE-AI \d+ p{seat} next next\.print classic_lua "
+    queue = re.compile(prefix + r"build\.queue (b_barracks|b_stable|b_archery_range|b_siege_factory) e=\d+ \| .+")
+    wood = re.compile(prefix + r"(?:demand t1=|t=\d+ .* need=)-?\d+/(-?\d+)/")
+    starts = re.compile(prefix + r"build\.start (\S+) ")
+    pending = {}
+    matched = set()
+    i = 0
+    for line in trial:
+        while pending and i < len(reference):
+            other = queue.fullmatch(reference[i].rstrip("\r\n"))
+            if not other or other[1] not in pending:
+                break
+            del pending[other[1]]
+            matched.add(other[1])
+            i += 1
+        start = starts.match(line)
+        if start:
+            if start[1] in pending:
+                return False
+            matched.discard(start[1])
+        if i < len(reference) and line == reference[i] and not (pending and wood.match(line)):
+            i += 1
+            continue
+        request = queue.fullmatch(line.rstrip("\r\n"))
+        if request:
+            trainer = request[1]
+            if trainer in pending or trainer in matched or (barracks_only and trainer != "b_barracks"):
+                return False
+            cost = list_price = escort.exchange.prices(components=(3,))[trainer]
+            if not cost or cost != escort.exchange.prices()[trainer]:
+                return False
+            # The buildings discount in dbcivilization.yaml applies to
+            # construction demand as well as the eventual payment.
+            if any(item.startswith("EE-GAME ") and f" p{seat} civ " in item
+                   and "civ_bldgs_walls_towers.cost" in audit.LOG.kv(item).get("upgrades", "").split(",")
+                   for item in reference[:i]):
+                cost = cost * 85 // 100
+            pending[trainer] = (list_price, cost)
+            continue
+        demand = wood.match(line)
+        if not pending or not demand or i == len(reference):
+            return False
+        # build.queue adds units.ledger_cost to needs, while t1 records
+        # units.cost, including the player's building discount.
+        index = 0 if " classic_lua t=" in line else 1
+        wood_debt = sum(prices[index] for prices in pending.values())
+        before = line[:demand.start(1)] + str(int(demand[1])-wood_debt) + line[demand.end(1):]
+        if before != reference[i]:
+            return False
+        i += 1
+    return i == len(reference)
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
@@ -327,6 +385,12 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes() or
                     logs[0] != [old_group_line(line, seat) for line in logs[1]]):
                 raise ValueError("army control failed to repeat")
+        elif (tuple(modules) == ("units.lua",) and (
+                baseline == "oreSingle" and trial in ("landTrainers", "backTrainers", "lineBarracks", "trainFoot")
+                or baseline == "visibleFree" and trial in ("freeTrainers", "freeFoot"))):
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes() or
+                    not pending_trainer(*logs, seat, barracks_only=trial in ("lineBarracks", "trainFoot", "freeFoot"))):
+                raise ValueError("different game before the replacement building was started")
         else:
             # An unaffordable order may not have started even without
             # the hold. Keep all commands and simulation checks exact.

@@ -1,0 +1,35 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -977,6 +977,22 @@
+     end
+ end
+
++-- A soldier request can outlive its barracks. A pagoda can train
++-- some of the same units, so check all producers before rebuilding.
++local function restore_barracks(view, memory, t)
++    local needed = false
++    for _, producer in ipairs(t.producers or {}) do
++        if M.count(producer) > 0 then return end
++        if producer == C.barracks then needed = true end
++    end
++    if not needed then return end
++    local tech = M.class_tech(view, C.barracks)
++    if tech and tech.available and not tech.obsolete and tech.epoch <= view.epoch then
++        -- The normal queue accounts for existing orders and foundations.
++        require("classic_lua.build").queue(view, memory, C.barracks, false, false)
++    end
++end
++
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+@@ -1038,6 +1054,9 @@
+             elseif hold then
+                 k = k + 1
+             else
++                if view.era >= ERA.copper and M.hire_for_jobs(memory) then
++                    restore_barracks(view, memory, t)
++                end
+                 local cost = M.cost(q.class)
+                 local all = room >= q.n * size
+                 if not all then

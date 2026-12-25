@@ -1,0 +1,32 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -957,6 +957,19 @@
+     end
+ end
+
++-- If the last barracks falls, unpaid infantry requests survive.
++-- Ask for a replacement without reordering the construction queue.
++local function restore_barracks(view, memory, t)
++    local sites = t.producers
++    if not sites or #sites ~= 1 or sites[1] ~= C.barracks or M.count(C.barracks) > 0 then return end
++    local B = require("classic_lua.build")
++    if B.is_queued(memory, C.barracks) then return end
++    local tech = M.class_tech(view, C.barracks)
++    if tech and tech.available and not tech.obsolete and tech.epoch <= view.epoch then
++        B.queue(view, memory, C.barracks, false, false)
++    end
++end
++
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+@@ -1018,6 +1031,9 @@
+             elseif hold then
+                 k = k + 1
+             else
++                if view.era >= ERA.copper and M.hire_for_jobs(memory) then
++                    restore_barracks(view, memory, t)
++                end
+                 local cost = M.cost(q.class)
+                 local all = room >= q.n * size
+                 if not all then
