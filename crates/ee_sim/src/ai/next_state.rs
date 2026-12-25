@@ -207,6 +207,48 @@ impl Default for NextState {
     }
 }
 
+/// A single visibility pass. Only the observations and the last known
+/// positions survive it. The sums used to locate an army belong to this pass.
+pub(super) struct EnemyScan<'a> {
+    state: &'a mut NextState,
+    now: i32,
+    armies: [ArmyCenter; PLAYERS],
+}
+
+#[derive(Clone, Copy, Default)]
+struct ArmyCenter {
+    x_sum: i64,
+    y_sum: i64,
+    soldiers: i32,
+}
+
+impl EnemyScan<'_> {
+    pub(super) fn observe(&mut self, seen: Seen) {
+        let Some(army) = self.armies.get_mut(seen.player as usize) else { return };
+        self.state.seen.push(seen);
+        match seen.kind {
+            SeenKind::Soldier => {
+                army.x_sum += i64::from(seen.x);
+                army.y_sum += i64::from(seen.y);
+                army.soldiers += 1;
+            }
+            SeenKind::Citizen | SeenKind::Boat => self.state.note_gatherer(seen, self.now),
+            SeenKind::Tower => self.state.note_tower(seen, self.now),
+            SeenKind::Building | SeenKind::Ship => {}
+        }
+    }
+
+    pub(super) fn finish(self, visible: impl FnMut(Tile) -> bool) {
+        for (p, army) in self.armies.iter().enumerate() {
+            if army.soldiers > 0 {
+                self.state.army_x[p] = (army.x_sum / i64::from(army.soldiers)) as i32;
+                self.state.army_y[p] = (army.y_sum / i64::from(army.soldiers)) as i32;
+            }
+        }
+        self.state.forget_missing(self.now, visible);
+    }
+}
+
 /// The squared distance (`EECPNextDistance2`: the differences in `long`, the squares in `long long`).
 pub(super) fn distance_squared([x, y]: Tile, [x2, y2]: Tile) -> i64 {
     let dx = x.wrapping_sub(x2) as i64;
@@ -470,15 +512,17 @@ impl NextState {
         self.home.sort();
     }
 
-    /// The scan's start: the units seen and the citizens in sight are rebuilt
-    pub fn scan_begin(&mut self) {
+    /// Rebuild the list of sightings and counts, keeping earlier locations
+    /// for players whose army is now out of sight.
+    pub(super) fn begin_scan(&mut self, now: i32) -> EnemyScan<'_> {
         self.seen.clear();
         self.seen_citizens = [0; PLAYERS];
+        EnemyScan { state: self, now, armies: [ArmyCenter::default(); PLAYERS] }
     }
 
     /// A citizen or fishing boat seen: a gather spot (one within `SPOT_RANGE` is the same spot, its time renewed;
     /// at most `SPOTS_PER_PLAYER` a player, the oldest replaced)
-    pub fn note_gatherer(&mut self, p: i32, x: i32, y: i32, now: i32) {
+    fn note_gatherer(&mut self, Seen { player: p, x, y, .. }: Seen, now: i32) {
         self.seen_citizens[p as usize] = self.seen_citizens[p as usize].wrapping_add(1);
         for s in self.spots.iter_mut() {
             if s.player == p && near([s.x, s.y], [x, y], SPOT_RANGE) {
@@ -505,7 +549,7 @@ impl NextState {
     }
 
     /// A tower seen: remembered (its time renewed), at most `TOWERS_PER_PLAYER` a player
-    pub fn note_tower(&mut self, p: i32, x: i32, y: i32, now: i32, unit: i32) {
+    fn note_tower(&mut self, Seen { player: p, x, y, unit, .. }: Seen, now: i32) {
         let mut known = false;
         let mut count = 0;
         for t in self.towers.iter_mut() {
@@ -522,22 +566,9 @@ impl NextState {
         }
     }
 
-    /// The scan's end: the armies' mean places; forgotten: a tower whose tile is in sight with the tower gone, a
-    /// gather spot in sight with no gatherer near for a minute (`seen_tile(x, y)`: no such tile, or the player sees
-    /// it)
-    pub fn scan_end(
-        &mut self,
-        now: i32,
-        army: &[(i64, i64, i32); PLAYERS],
-        seen_tile: &mut dyn FnMut(i32, i32) -> bool,
-    ) {
-        for p in 0..PLAYERS {
-            let (sx, sy, n) = army[p];
-            if n > 0 {
-                self.army_x[p] = (sx / n as i64) as i32;
-                self.army_y[p] = (sy / n as i64) as i32;
-            }
-        }
+    /// Forget missing towers immediately and gathering spots after one
+    /// minute. Check both lists in reverse order, as in the original scan.
+    fn forget_missing(&mut self, now: i32, mut visible: impl FnMut(Tile) -> bool) {
         let mut t = self.towers.len();
         while t > 0 {
             t -= 1;
@@ -545,7 +576,7 @@ impl NextState {
             if s.time == now {
                 continue;
             }
-            if seen_tile(s.x, s.y) {
+            if visible([s.x, s.y]) {
                 self.towers.remove(t);
             }
         }
@@ -556,7 +587,7 @@ impl NextState {
             if now.wrapping_sub(s.time) < 60000 {
                 continue;
             }
-            if seen_tile(s.x, s.y) {
+            if visible([s.x, s.y]) {
                 self.spots.remove(k);
             }
         }
@@ -975,27 +1006,62 @@ mod tests {
     #[test]
     fn spots_and_scan() {
         let mut s = NextState::default();
-        s.scan_begin();
-        s.note_gatherer(2, 10, 10, 100);
-        s.note_gatherer(2, 14, 10, 200); // the same spot
+        s.note_gatherer(Seen::at(SeenKind::Citizen, 17, 2, [10, 10]), 100);
+        s.note_gatherer(Seen::at(SeenKind::Boat, 29, 2, [14, 10]), 200); // the same spot
         assert_eq!(s.spots.len(), 1);
         assert_eq!(s.spots[0].time, 200);
         for k in 1..9 {
-            s.note_gatherer(2, 10 + 20 * k, 10, 300 + k);
+            s.note_gatherer(Seen::at(SeenKind::Citizen, k, 2, [10 + 20 * k, 10]), 300 + k);
         }
         assert_eq!(s.spots.len(), 8); // the oldest (time 200) replaced
         assert!(s.spots.iter().all(|p| p.time != 200));
         assert_eq!(s.seen_citizens[2], 10);
-        s.note_tower(3, 5, 5, 100, 77);
-        s.note_tower(3, 5, 5, 150, 77);
+        s.note_tower(Seen::at(SeenKind::Tower, 77, 3, [5, 5]), 100);
+        s.note_tower(Seen::at(SeenKind::Tower, 77, 3, [5, 5]), 150);
         assert_eq!(s.towers, vec![Spot { player: 3, x: 5, y: 5, time: 150, unit: 77 }]);
-        let mut army = [(0i64, 0i64, 0_i32); PLAYERS];
-        army[3] = (30, 41, 2);
-        s.scan_end(70000, &army, &mut |_, _| true);
+        let mut scan = s.begin_scan(70_000);
+        scan.observe(Seen::at(SeenKind::Soldier, 78, 3, [11, 21]));
+        scan.observe(Seen::at(SeenKind::Soldier, 79, 3, [19, 20]));
+        scan.finish(|_| true);
         assert_eq!((s.army_x[3], s.army_y[3]), (15, 20));
         assert!(s.towers.is_empty()); // seen and gone
         assert!(s.spots.is_empty()); // a minute old and seen
         assert_eq!(s.best_spot(2, None), None);
+    }
+
+    #[test]
+    fn a_scan_keeps_its_sightings_in_order_and_each_army_separate() {
+        let mut state = NextState::default();
+        let last = PLAYERS - 1;
+        let soldier = Seen::at(SeenKind::Soldier, 4, last as i32, [i32::MAX, -9]);
+        let boat = Seen::at(SeenKind::Boat, 6, 2, [5, 17]);
+        let tower = Seen::at(SeenKind::Tower, 7, 2, [15, 19]);
+        let others = Seen::at(SeenKind::Soldier, 9, 2, [8, 13]);
+        let sightings = [soldier, boat, tower, others, Seen { unit: 5, y: -4, ..soldier }];
+        let mut scan = state.begin_scan(21);
+        scan.observe(Seen { player: -1, ..boat });
+        for seen in sightings {
+            scan.observe(seen);
+        }
+        scan.observe(Seen { player: PLAYERS as i32, ..tower });
+        scan.finish(|_| panic!("every remembered tile was seen this turn"));
+        assert_eq!(state.seen, sightings);
+        assert_eq!((state.army_x[last], state.army_y[last]), (i32::MAX, -6));
+        assert_eq!((state.army_x[2], state.army_y[2]), (8, 13));
+        assert_eq!(state.seen_citizens[2], 1);
+        assert_eq!(state.spots, [Spot { unit: 0, player: 2, x: 5, y: 17, time: 21 }]);
+        assert_eq!(state.towers, [Spot { unit: 7, player: 2, x: 15, y: 19, time: 21 }]);
+
+        let mut visits = Vec::new();
+        state.begin_scan(60_021).finish(|tile| {
+            visits.push(tile);
+            false
+        });
+        assert_eq!(visits, [[15, 19], [5, 17]]);
+        assert!(state.seen.is_empty());
+        assert_eq!(state.seen_citizens[2], 0);
+        assert_eq!((state.army_x[2], state.army_y[2]), (8, 13));
+        assert_eq!((state.spots.len(), state.towers.len()), (1, 1));
     }
 
     #[test]

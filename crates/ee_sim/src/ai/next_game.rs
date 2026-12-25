@@ -812,9 +812,8 @@ fn wood_target<'t>(
 fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
     let me = g.me;
     let seen = |tile: crate::world::TileView<'_>| tile.visibility(me.player_id().index()) > 1 || me.sees_all();
-    s.scan_begin();
-    let mut army = [(0i64, 0i64, 0_i32); 64];
-    for p in 1..g.players(world).min(64) {
+    let mut scan = s.begin_scan(now);
+    for p in 1..g.players(world).min(next_save::PLAYERS as u64) {
         let Some(o) = g.player_in(world, p) else { continue };
         if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
@@ -867,21 +866,10 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                     0
                 },
             };
-            s.seen.push(seen);
-            match kind {
-                SeenKind::Soldier => {
-                    let a = &mut army[p as usize];
-                    a.0 += x as i64;
-                    a.1 += y as i64;
-                    a.2 += 1;
-                }
-                SeenKind::Citizen | SeenKind::Boat => s.note_gatherer(p as i32, x, y, now),
-                SeenKind::Tower => s.note_tower(p as i32, x, y, now, seen.unit),
-                SeenKind::Building | SeenKind::Ship => {}
-            }
+            scan.observe(seen);
         }
     }
-    s.scan_end(now, &army, &mut |x, y| g.map_in(world).and_then(|m| m.tile(x as i64, y as i64)).is_none_or(seen));
+    scan.finish(|[x, y]| g.map_in(world).and_then(|m| m.tile(x as i64, y as i64)).is_none_or(seen));
 }
 
 /// `EECPNextArmyView`: the free soldiers and the enemies' army fields
@@ -903,7 +891,7 @@ fn army_view(world: &crate::World, me: PlayerView<'_>, s: &NextState, v: &mut Vi
     for e in v.enemies.iter_mut() {
         let p = e.player;
         e.towers = s.towers_of(p);
-        let in_range = p > 0 && p < 64;
+        let in_range = (1..next_save::PLAYERS as i32).contains(&p);
         e.citizens_seen = if in_range { s.seen_citizens[p as usize] } else { 0 };
         e.citizen_x = -1;
         e.citizen_y = -1;
@@ -1054,7 +1042,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let mut threats: BTreeMap<i32, Threat> = BTreeMap::new();
     let mut enemy_soldiers = Vec::new();
     let range = v.claim_range;
-    for p in 1..g.players(world).min(64) {
+    for p in 1..g.players(world).min(next_save::PLAYERS as u64) {
         let Some(o) = g.player_in(world, p) else { continue };
         if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
@@ -1751,7 +1739,7 @@ fn around(
     let mut defenders = Defenders::default();
     let (mut tower, mut drop) = (-1_i32, -1_i32);
     let r2 = i64::from(RAID_RADIUS).pow(2);
-    for p in 0..roster.num_players().min(64) {
+    for p in 0..roster.num_players().min(next_save::PLAYERS as u64) {
         let Some(o) = roster.player(p as usize) else { continue };
         let is_own = me.key() == o.key();
         if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
