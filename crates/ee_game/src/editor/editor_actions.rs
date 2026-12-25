@@ -277,12 +277,38 @@ pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: Pain
     }
 }
 
-/// `EESEAPaintArea::SetCorner`'s rectangle: the drag's start and new end corners -> (left, top, right, bottom), the
-/// smaller coordinate first on each axis.
-pub fn area_rectangle(start_x: i32, start_y: i32, end_x: i32, end_y: i32) -> (i32, i32, i32, i32) {
-    let (left, right) = if start_x > end_x { (end_x, start_x) } else { (start_x, end_x) };
-    let (top, bottom) = if start_y > end_y { (end_y, start_y) } else { (start_y, end_y) };
-    (left, top, right, bottom)
+/// The initial and current tile of a trigger area. Moving back across
+/// the first corner reverses the drag without moving the anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaDrag {
+    start: [i32; 2],
+    end: [i32; 2],
+}
+
+impl AreaDrag {
+    pub(crate) fn new(start: [i32; 2]) -> Self {
+        Self { start, end: start }
+    }
+
+    /// An unchanged corner needs neither a post nor a new preview.
+    pub(crate) fn update(&mut self, end: [i32; 2]) -> bool {
+        if end == self.end {
+            return false;
+        }
+        self.end = end;
+        true
+    }
+
+    /// The trigger's top edge has the smaller y, opposite to a terrain brush.
+    pub(crate) fn rectangle(self) -> [i32; 4] {
+        let [x, y] = self.start;
+        let [u, v] = self.end;
+        [x.min(u), y.min(v), x.max(u), y.max(v)]
+    }
+
+    pub(crate) fn bounds(self) -> [f32; 4] {
+        self.rectangle().map(|n| n as f32)
+    }
 }
 
 /// Configure the save once, before the editor or the action queue can reference it.
@@ -756,10 +782,18 @@ mod tests {
     }
 
     #[test]
-    fn the_area_rectangle_orders_its_corners() {
-        assert_eq!(area_rectangle(3, 4, 9, 12), (3, 4, 9, 12));
-        assert_eq!(area_rectangle(9, 12, 3, 4), (3, 4, 9, 12));
-        assert_eq!(area_rectangle(9, 4, 3, 12), (3, 4, 9, 12));
+    fn area_drag_keeps_the_anchor_when_crossing_axes() {
+        let mut drag = AreaDrag::new([3, 4]);
+        assert!(!drag.update([3, 4]));
+        assert!(drag.update([9, 12]));
+        assert_eq!(drag.rectangle(), [3, 4, 9, 12]);
+        assert!(drag.update([-1, 12]));
+        assert_eq!(drag.bounds(), [-1., 4., 3., 12.]);
+        assert!(!drag.update([-1, 12]));
+        assert!(drag.update([i32::MAX, i32::MIN]));
+        assert_eq!(drag.rectangle(), [3, i32::MIN, i32::MAX, 4]);
+        assert!(drag.update([1, 2]));
+        assert_eq!(drag.rectangle(), [1, 2, 3, 4]);
     }
 
     #[test]

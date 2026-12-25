@@ -322,7 +322,35 @@ pub enum RadioAction {
     Message,
     Place,
     Scenario,
-    Camera,
+    Camera(CameraTarget),
+}
+
+/// A camera moves to a location and can face a second point. A flare
+/// uses only the location controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraTarget {
+    Location,
+    Facing,
+}
+
+impl CameraTarget {
+    pub(crate) fn radio(self) -> usize {
+        match self {
+            Self::Location => 0,
+            Self::Facing => 2,
+        }
+    }
+
+    pub(crate) fn choice(self) -> u32 {
+        match self {
+            Self::Location => 1,
+            Self::Facing => 2,
+        }
+    }
+
+    pub(crate) fn label(self) -> u32 {
+        self.choice() + 2
+    }
 }
 
 /// Where a caption's text stands in its rectangle.

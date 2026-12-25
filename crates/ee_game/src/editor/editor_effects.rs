@@ -296,10 +296,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
                 self.fill_scenario(3, 1, first, sim_world);
                 self.select_target(1, 0);
             }
-            RadioAction::Camera => {
-                let pair = (k / 2) as u32;
-                self.fill_area_object(3 + pair, 1 + pair, first, sim_world);
-            }
+            RadioAction::Camera(target) => self.fill_area_object(target, first, sim_world),
         }
     }
     pub(crate) fn effect_check(&self, index: usize) -> bool {
@@ -336,9 +333,9 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
             self.fire_range(k, sim_world);
         }
     }
-    pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32, sim_world: &mut ee_sim::World) {
+    pub(crate) fn range(&mut self, k: u32, limits: std::ops::RangeInclusive<i32>, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
-        self.model.edit().trigger_draft.effect_sliders[k as usize].range(lo, hi);
+        self.model.edit().trigger_draft.effect_sliders[k as usize].range(limits);
         if previous != self.slider(k) {
             self.fire_range(k, sim_world);
         }
@@ -436,9 +433,12 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn select_target(&self, k: u32, line: u32) {
         self.model.edit().trigger_draft.effect_targets.choices[k as usize].select(line);
     }
-    pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
-        self.fill_scenario(label, scen, areas, sim_world);
-        self.select_target(scen, 0);
+    pub(crate) fn bind_camera(&self, target: CameraTarget) {
+        self.bind_pair(target.radio(), RadioAction::Camera(target));
+    }
+    pub(crate) fn fill_area_object(&mut self, target: CameraTarget, areas: bool, sim_world: &mut ee_sim::World) {
+        self.fill_scenario(target.label(), target.choice(), areas, sim_world);
+        self.select_target(target.choice(), 0);
     }
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
         let (title, page, kind) = if areas {
@@ -541,7 +541,7 @@ pub(crate) fn label<H: DetailHost + ?Sized, F>(
     c.show(Caption, k);
 }
 
-pub(crate) use crate::editor::editor_tscreen::RadioAction;
+pub(crate) use crate::editor::editor_tscreen::{CameraTarget, RadioAction};
 
 /// A radio button of the effect screen at (x, y): its text, yellow, located, shown.
 pub(crate) fn radio<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
@@ -721,18 +721,17 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
 }
 
 /// The family's title (`mLabels[0]` at (4, 616), `title_w` wide), its "Action" label and the action combo box
-/// (10, 666) filled with the strings `first..=last`.
+/// (10, 666) filled from the action's inclusive range of string IDs.
 pub(crate) fn show_actions<H: DetailHost + ?Sized>(
     c: &mut Fx<H>,
     title: u32,
     title_w: f32,
-    first: u32,
-    last: u32,
+    actions: std::ops::RangeInclusive<u32>,
     sim_world: &mut ee_sim::World,
 ) {
     label(c, 0, title, 4.0, 616.0, title_w, 20.0, sim_world);
     label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0, sim_world);
-    c.show_choice_ids(0, [10.0, 666.0], 200, first..=last, sim_world);
+    c.show_choice_ids(0, [10.0, 666.0], 200, actions, sim_world);
 }
 
 /// The combo row to scenario identifier mapping. Return copies so that a host

@@ -24,7 +24,12 @@ impl PairStance {
     }
 }
 
-pub(super) const PAIRS: usize = 120;
+const LAST_PLAYER: u32 = PlayerId::MAX_SLOTS as u32 - 1;
+pub(super) const PAIRS: usize = (LAST_PLAYER * (LAST_PLAYER - 1) / 2) as usize;
+
+const LEFT: u32 = 274;
+const TOP: u32 = 125;
+const PITCH: u32 = 25;
 
 /// The two players of a button of the diplomacy grid, from 1: the button's row and its column, a later player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,7 +44,7 @@ impl PlayerPair {
 
     /// The pairs of 16 players in the order of their buttons.
     pub fn all() -> impl Iterator<Item = Self> {
-        (1..16).flat_map(|row| (row + 1..=16).map(move |col| Self { row, col }))
+        (1..LAST_PLAYER).flat_map(|row| (row + 1..=LAST_PLAYER).map(move |col| Self { row, col }))
     }
 
     /// The pair of a player and one that comes after it.
@@ -69,7 +74,7 @@ impl PlayerPair {
 
     /// The top left of the pair's 23 x 23 button on the options page.
     pub(crate) fn origin(self) -> [u32; 2] {
-        [274 + (self.col - 1) * 25, 125 + (self.row - 1) * 25]
+        [DiplomacyGrid::column_x(self.col), DiplomacyGrid::row_y(self.row)]
     }
 }
 
@@ -88,6 +93,18 @@ impl Default for DiplomacyGrid {
 }
 
 impl DiplomacyGrid {
+    pub(crate) const SIDE: u32 = 23;
+    pub(crate) const ROW_LABEL_X: u32 = LEFT - PITCH;
+    pub(crate) const COLUMN_LABEL_Y: u32 = TOP - PITCH;
+
+    pub(crate) fn column_x(player: u32) -> u32 {
+        LEFT + (player - 1) * PITCH
+    }
+
+    pub(crate) fn row_y(player: u32) -> u32 {
+        TOP + (player - 1) * PITCH
+    }
+
     pub(crate) fn label_at(&self, slot: u32) -> Option<u32> {
         let index = slot.checked_sub(self.first_slot?.checked_sub(45)?)?;
         (index < 45).then(|| 1200 + index)
@@ -97,17 +114,19 @@ impl DiplomacyGrid {
         match id {
             1200..=1214 => {
                 let column = id - 1200;
-                let x = 299 + 25 * column;
-                Some(((column + 2).to_string(), column + 1 < count, [x, 100, x + 22, 122]))
+                let x = Self::column_x(column + 2);
+                let y = Self::COLUMN_LABEL_Y;
+                Some(((column + 2).to_string(), column + 1 < count, [x, y, x + Self::SIDE - 1, y + Self::SIDE - 1]))
             }
             1215..=1244 => {
                 let row = (id - 1215) / 2;
-                let y = 125 + 25 * row;
+                let y = Self::row_y(row + 1);
+                let x = Self::ROW_LABEL_X;
                 let shown = row + 1 < count;
                 Some(if id % 2 == 1 {
-                    ((row + 1).to_string(), shown, [249, y, 271, y + 22])
+                    ((row + 1).to_string(), shown, [x, y, x + Self::SIDE - 1, y + Self::SIDE - 1])
                 } else {
-                    (self.names[row as usize].clone(), shown, [7, y, 131, y + 22])
+                    (self.names[row as usize].clone(), shown, [7, y, 131, y + Self::SIDE - 1])
                 })
             }
             _ => None,
@@ -136,10 +155,13 @@ impl DiplomacyGrid {
         *stance
     }
 
-    pub(crate) fn hit(x: i32, y: i32, count: u32) -> Option<PlayerPair> {
-        let x = (x as u32).checked_sub(274)?;
-        let y = (y as u32).checked_sub(125)?;
-        let (row, col) = (1 + y / 25, 1 + x / 25);
-        (x % 25 < 23 && y % 25 < 23 && row < col && col <= count.min(16)).then_some(PlayerPair { row, col })
+    pub(crate) fn hit([x, y]: [i32; 2], count: u32) -> Option<PlayerPair> {
+        let player = |cursor, start| {
+            let offset = u32::try_from(cursor).ok()?.checked_sub(start)?;
+            (offset % PITCH < Self::SIDE).then_some(1 + offset / PITCH)
+        };
+        let row = player(y, TOP)?;
+        let col = player(x, LEFT)?;
+        (row < col && col <= count.min(LAST_PLAYER)).then_some(PlayerPair { row, col })
     }
 }

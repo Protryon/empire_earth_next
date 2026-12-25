@@ -53,7 +53,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
 }
 
 /// Loads the bitmap, shows it in a centred popup window and pumps messages until told to quit, then frees it.
-pub fn thread_main(quit: &AtomicBool, origin: fn(i32, i32, i32, i32) -> (i32, i32), configure_thread: fn()) {
+pub fn thread_main(quit: &AtomicBool, origin: impl FnOnce([i32; 2], [i32; 2]) -> (i32, i32), configure_thread: fn()) {
     let instance = super::executable_module() as *mut core::ffi::c_void;
     // SAFETY: the bitmap, the window and both DCs are made, used and freed on this thread; resource ids stand for
     // names as `MAKEINTRESOURCE` does; the zeroed structures are plain data, passed with their own sizes. The window
@@ -85,7 +85,8 @@ pub fn thread_main(quit: &AtomicBool, origin: fn(i32, i32, i32, i32) -> (i32, i3
         RegisterClassExA(&class);
         let mut desktop: RECT = std::mem::zeroed();
         GetWindowRect(GetDesktopWindow(), &mut desktop);
-        let (x, y) = origin(desktop.right - desktop.left, desktop.bottom - desktop.top, info.bmWidth, info.bmHeight);
+        let (x, y) =
+            origin([desktop.right - desktop.left, desktop.bottom - desktop.top], [info.bmWidth, info.bmHeight]);
         // the title: the original's never-written 4-byte buffer
         let window = CreateWindowExA(
             WS_EX_TOOLWINDOW,

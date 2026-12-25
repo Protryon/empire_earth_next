@@ -941,7 +941,8 @@ fn toolbar_control(
             } else {
                 "EEScreenEvent"
             };
-            ("UIButton", button.x, button.y, button.help, format!(" fg=none e8={event}"))
+            let [x, y] = button.origin();
+            ("UIButton", x, y, button.help, format!(" fg=none e8={event}"))
         }
         ToolbarRow::HideUi => {
             let checked = u8::from(!state.viewport.hide_requested);
@@ -1370,12 +1371,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if let Some(pair) = snapshot.diplomacy.pair_at(i) {
             if group < 0 || group == 8 {
                 let [x, y] = pair.origin();
+                let last = crate::editor::editor_players::DiplomacyGrid::SIDE - 1;
                 out.push(format!(
                     "  c{i} EESEUIBDiplomacy id=0x{:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h={} fg=none",
                     pair.id(),
                     player_groups[2],
-                    x + 22,
-                    y + 22,
+                    x + last,
+                    y + last,
                     u8::from(pair.col() <= snapshot.player_counts.count()),
                     snapshot.diplomacy.stance(pair).help()
                 ));
