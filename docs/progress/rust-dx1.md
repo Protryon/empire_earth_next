@@ -538,6 +538,16 @@ effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/
   nuclear cloud's texture and what is carried by a unit move on in each drawn frame, so without it a run's pictures
   depend on how many frames the machine drew.
 
+### Rain and snow
+
+`tools/render_compare.py run --set weather` plays the same game three times. At PT 60 it creates rain (row 84),
+snow (172) or neither. The camera and the five capture ticks match across the games. The hurricane in the
+effects set can hide both kinds of precipitation.
+
+On Linux at 1024×768, 25 December, the first three snow pictures matched clear skies exactly. After 330 and
+600 ticks of the effect, snow changed 975 and 1,297 pixels respectively. Rain was visible in all five pictures.
+All fifteen captures matched their immediate repeats. These counts describe this run and impose no new limits.
+
 ### Steps 5 to 9 against the old way
 
 Paced, the same scripts and data, both programs on the same base (753d0f9e15), compared byte for byte:
