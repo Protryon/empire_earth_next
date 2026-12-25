@@ -120,7 +120,7 @@ pub struct TileRequest {
     pub to: (i32, i32),
     pub kind: MachineType,
     /// Accepted request's unit id and time, sampled before cancellation.
-    pub history: Option<(u32, u32)>,
+    pub history: Option<crate::astar::pm_record::RequestStamp>,
 }
 
 /// Saved requests name the walker in the player bucket. A live route can

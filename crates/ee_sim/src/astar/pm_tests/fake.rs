@@ -223,7 +223,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             UnitSearch::Tile(TileRequest {
                 to,
                 kind: MachineType::LAND,
-                history: Some((id, self.time as u32)),
+                history: Some(crate::astar::pm_record::RequestStamp::from_record(id, self.time as u32)),
                 walker: Some(id),
                 waypoint_count,
             })

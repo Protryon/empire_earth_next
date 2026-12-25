@@ -345,8 +345,8 @@ impl PathManager {
         };
         let to = request.to;
         let kind = request.kind;
-        if let Some((id, time)) = request.history {
-            self.record.add_history(id as i32, input.raw_to.0, input.raw_to.1, time);
+        if let Some(stamp) = request.history {
+            self.record.add_history(stamp, input.raw_to);
         }
         // Only a dequeue can release the walker and change the route since admission.
         let cancelled = self.cancel_tile(host, unit, request.walker, sim_world);

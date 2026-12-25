@@ -128,7 +128,7 @@ fn saved_layouts() {
 
     let mut rs =
         RunningState { lcc: 3, next_request_id: 7, next_region_time: 9, updating_regions: true, ..Default::default() };
-    rs.record.add_history(1, 2, 3, 4);
+    rs.record.add_history(crate::astar::pm_record::RequestStamp::from_record(1, 4), (2, 3));
     let mut w: Vec<Item> = Vec::new();
     rs.write(&mut w);
     let mut r: VecDeque<Item> = w.into_iter().collect();

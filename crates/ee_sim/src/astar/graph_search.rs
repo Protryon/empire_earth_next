@@ -19,7 +19,7 @@ use crate::astar::pm::*;
 use crate::astar::pm_host::{neighbors, sector};
 use crate::astar::pm_record::PathRecord;
 use crate::astar::search_note::*;
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{PathRequestId, SavedUnitId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use std::ops::ControlFlow;
 
@@ -620,16 +620,16 @@ impl GraphSearch {
         let kind = world.areas().sub(destination).and_then(|s| s.kind);
         let citizen = crate::world::UnitView::from_world_handle(world, self.goal.unit)
             .filter(|u| u.player_in(world).is_some_and(|p| p.has_computer_player()) && u.complex_fields().is_citizen)
-            .map_or(EE_PATH_NO_UNIT, |u| u.id());
+            .and_then(|u| SavedUnitId::from_record(u.id() as i32));
         let allowed = self.goal.path_flags[mask_index(kind)];
-        if citizen == EE_PATH_NO_UNIT {
+        let Some(citizen) = citizen else {
             return GraphBudget::Fixed(crate::astar::path_splice::graph_revs(distance, allowed, false));
-        }
+        };
         let mut since = world.game_time_ms();
         if since > 4000 {
             since -= 4000;
         }
-        GraphBudget::History { distance, allowed, citizen: citizen as i32, since }
+        GraphBudget::History { distance, allowed, citizen, since }
     }
 
     fn start(&mut self, args: GraphStart, [start, end]: [GraphEnd; 2]) -> [Tile; 2] {
@@ -878,7 +878,7 @@ pub struct GraphSpec {
 /// from callbacks that can modify it.
 pub enum GraphBudget {
     Fixed(i32),
-    History { distance: i32, allowed: bool, citizen: i32, since: u32 },
+    History { distance: i32, allowed: bool, citizen: SavedUnitId, since: u32 },
 }
 
 impl GraphBudget {
@@ -886,7 +886,7 @@ impl GraphBudget {
         match self {
             Self::Fixed(revs) => revs,
             Self::History { distance, allowed, citizen, since } => {
-                let repeated = record.repeated(citizen, to.0, to.1, since);
+                let repeated = record.repeated(citizen, to, since);
                 crate::astar::path_splice::graph_revs(distance, allowed, repeated)
             }
         }
@@ -1302,14 +1302,16 @@ pub(super) mod tests {
 
     #[test]
     fn citizen_budget_uses_the_latest_matching_request_after_start_callbacks() {
-        let budget = || GraphBudget::History { distance: 12, allowed: true, citizen: 4, since: 6000 };
+        let citizen = SavedUnitId::new(4);
+        let stamp = |time| crate::astar::pm_record::RequestStamp { unit: Some(citizen), time };
+        let budget = || GraphBudget::History { distance: 12, allowed: true, citizen, since: 6000 };
         let mut record = PathRecord::default();
-        record.add_history(4, 3, 2, 5999);
+        record.add_history(stamp(5999), (3, 2));
         assert_eq!(budget().limit((3, 2), &record), 3000);
         let ready = budget();
-        record.add_history(4, 3, 2, 6000);
+        record.add_history(stamp(6000), (3, 2));
         assert_eq!(ready.limit((3, 2), &record), 36);
-        record.add_history(4, 9, 3, 6001);
+        record.add_history(stamp(6001), (9, 3));
         assert_eq!(budget().limit((3, 2), &record), 3000);
     }
 

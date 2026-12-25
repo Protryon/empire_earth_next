@@ -12,6 +12,7 @@ use crate::astar::kinds::MachineType;
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
+use crate::astar::pm_record::RequestStamp;
 use crate::astar::world_view::search_terrain;
 use crate::game_ids::TerrainType;
 use crate::ids::{GroupId, MapHandle, UnitHandle};
@@ -383,7 +384,7 @@ impl TileRequest {
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
             let time = PathClock::read(w).time;
-            (id, time)
+            RequestStamp::from_record(id, time)
         });
         Some(Self { to, kind, history, walker, waypoint_count })
     }
@@ -398,7 +399,7 @@ impl TileRequest {
         let id = u.rts.unit_id;
         let owner = u.rts.player;
         let player = owner.and_then(|id| w.player_by_handle(w.player_key(id)));
-        player.is_none_or(|p| !p.is_human() || p.raw_id() == 0).then_some(id)
+        player.is_none_or(|p| !p.is_human() || p.player_id() == crate::ids::PlayerId::GAIA).then_some(id)
     }
 }
 
@@ -456,7 +457,7 @@ impl TileRequest {
         let request = Self::prepare(step.world, step.key, to, graph)?;
         let missing = MissingUnit::record(
             step.world,
-            matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then(|| step.handle).flatten(),
+            matches!(request.history, Some(RequestStamp { unit: None, .. })).then(|| step.handle).flatten(),
         );
         Some((request, missing))
     }
@@ -701,7 +702,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 0);
         let next = TileRequest::prepare(&mut world, Some(id), (8, 9), GraphAttempt::Skipped).unwrap();
         assert_eq!(next.to, (8, 9));
-        assert_eq!(next.history, Some((310, 0)));
+        assert_eq!(next.history, Some(RequestStamp::from_record(310, 0)));
         assert_eq!((next.walker, next.waypoint_count), (Some(310), 1));
         assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 1);
         world.units_mut().remove(id).unwrap();
