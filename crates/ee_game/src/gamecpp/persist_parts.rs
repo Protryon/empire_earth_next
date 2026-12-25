@@ -898,7 +898,7 @@ mod tests {
             crate::gamecpp::mem_file_rewind(file);
             let source = ee_sim::save_versions::LoadSource::SavedGame;
             let destination = crate::gamecpp::persistent::LoadDestination { owner, session, source };
-            assert!(load_player(destination, 0, file, 0, 302, sim_world).is_err(), "{kind}");
+            assert!(load_player(destination, PlayerId::GAIA, file, 0, 302, sim_world).is_err(), "{kind}");
         }
     }
 
