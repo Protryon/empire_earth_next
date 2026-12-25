@@ -15,6 +15,59 @@ const CIV_BUILDER: ScreenId = ScreenId::CivBuilder;
 const EDITOR: ScreenId = ScreenId::ScenarioEditor;
 
 #[test]
+fn only_the_save_form_that_submitted_its_name_blocks_another_save() {
+    use crate::menu::save_load::NAME_BOX;
+    let mut nav = Nav::default();
+    nav.push(ScreenId::SaveGame, &[]);
+    let first = nav.model_of(ScreenId::SaveGame).unwrap();
+    assert_eq!(first.pending_save_name(), Some(Vec::new()));
+    first.set_edit_text(NAME_BOX, b"islands");
+    first.set_save_submitted(true);
+
+    nav.push(ScreenId::SaveGame, &[]);
+    let second = nav.model_of(ScreenId::SaveGame).unwrap();
+    second.set_edit_text(NAME_BOX, b"plains");
+    assert_eq!(second.pending_save_name(), Some(b"plains".to_vec()));
+    assert_eq!(nav.pop(&[]), Some(ScreenId::SaveGame));
+    let first = nav.model_of(ScreenId::SaveGame).unwrap();
+    assert_eq!(first.pending_save_name(), None);
+    first.set_save_submitted(false);
+    assert_eq!(first.pending_save_name(), Some(b"islands".to_vec()));
+}
+
+#[test]
+fn posting_play_scenario_only_changes_the_active_pause_menu() {
+    let mut nav = Nav::default();
+    let pause = ScreenId::PauseMenu;
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    assert_eq!(nav.pop(&[]), Some(pause));
+    assert!(nav.model_of(pause).unwrap().replace_scenario_posted(false));
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    assert_eq!(nav.pop(&[]), Some(pause));
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+}
+
+#[test]
+fn a_popped_intro_keeps_its_own_briefing_sound() {
+    use ee_audio::sound::managerobj::InstanceId;
+    let mut nav = Nav::default();
+    let intro = ScreenId::ScenarioIntro;
+    for id in [7, 23] {
+        nav.push(intro, &[]);
+        let model = nav.model_of(intro).unwrap();
+        assert_eq!(model.briefing_sound, None);
+        model.briefing_sound = InstanceId::from_raw(id);
+    }
+    let popped = nav.pop_entry(&[]).unwrap();
+    assert_eq!(popped.model.briefing_sound, InstanceId::from_raw(23));
+    assert_eq!(nav.model_of(intro).unwrap().briefing_sound, InstanceId::from_raw(7));
+}
+
+#[test]
 fn the_main_menu_is_the_root_under_every_form() {
     // pushed on an empty toolkit stack: every form the menus open lies over it, and it is up again when they close
     let mut nav = Nav::default();

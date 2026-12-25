@@ -7,7 +7,7 @@ use crate::menu::{chat::ChatLogEvent, main_game_options::OptionsEvent};
 /// An in-game screen's action, run by `bridge::hud::run_in_game_action` on the sender's form.
 #[derive(Debug, PartialEq)]
 pub(crate) enum InGameAction {
-    /// The pause menu's event (`menu::main_game_options_ffi::dispatch`).
+    /// The pause menu's event (`menu::main_game_options::dispatch`).
     PauseMenuEvent(OptionsEvent),
     ChatLog(ChatLogEvent),
     Hud(hud::Action),

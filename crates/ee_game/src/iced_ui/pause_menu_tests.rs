@@ -39,9 +39,8 @@ struct FakeOptionsHost {
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
-        let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
         let open = crate::menu::main_game_options::OptionsEvent::Open;
-        crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world);
+        crate::menu::main_game_options::dispatch(&mut self, open, sim_world);
         assert!(self.paused_on_open);
         let model = self.model.clone();
         (Texts::read(&mut self, &model, sim_world), model)
@@ -69,6 +68,9 @@ impl OptionsHost for FakeOptionsHost {
     }
     fn exit_game(&mut self, _world: &mut ee_sim::World) {
         unreachable!("opening the options form cannot invoke exit_game");
+    }
+    fn replace_scenario_posted(&mut self, posted: bool) -> bool {
+        self.model.replace_scenario_posted(posted)
     }
     fn post_event(&mut self, _event: crate::menu::menu_event::MenuEvent) {
         unreachable!("opening the options form cannot invoke post_event");

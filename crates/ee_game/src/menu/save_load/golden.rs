@@ -10,9 +10,6 @@
 //! print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same
 //! on seeds 2-4 at ten times the size.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use super::*;
 use ee_base::plat_core::utf8;
 
@@ -27,8 +24,7 @@ struct List {
 
 #[derive(Default)]
 struct Driver {
-    /// The screens' own state; an event the driver sends itself reads it too.
-    state: Rc<RefCell<SaveLoad>>,
+    submitted: bool,
     out: Vec<Vec<u8>>,
     // the case's inputs
     free: bool,
@@ -129,15 +125,13 @@ impl Driver {
     }
     fn send(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("sendall #{} 15000 12", self.pending.0));
-        let state = self.state.clone();
-        dispatch(self, &state, SaveLoadEvent::Saved, sim_world);
+        dispatch(self, SaveLoadEvent::Saved, sim_world);
     }
     fn post(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("postaction #{}", self.pending.0));
         self.pending.1 += 1;
         self.release_pending();
-        let state = self.state.clone();
-        dispatch(self, &state, SaveLoadEvent::Saved, sim_world);
+        dispatch(self, SaveLoadEvent::Saved, sim_world);
     }
 }
 
@@ -166,8 +160,7 @@ impl SaveLoadHost for Driver {
     }
     fn post_event(&mut self, event: SaveLoadEvent, world: &mut ee_sim::World) {
         self.line(&format!("postevent {} 999", event_name(event)));
-        let state = self.state.clone();
-        dispatch(self, &state, event, world);
+        dispatch(self, event, world);
     }
 
     fn cancel_load(&mut self, _: &World) {
@@ -194,8 +187,11 @@ impl SaveLoadHost for Driver {
     fn message(&mut self, text: &[u8]) {
         self.bytes(&[b"display '", text, b"' 1 999 0 1"]);
     }
-    fn typed(&mut self) -> Vec<u8> {
-        self.edit.clone()
+    fn pending_save_name(&mut self) -> Option<Vec<u8>> {
+        (!self.submitted).then(|| self.edit.clone())
+    }
+    fn set_save_submitted(&mut self, submitted: bool) {
+        self.submitted = submitted;
     }
     fn show_name(&mut self, text: &[u8]) {
         self.bytes(&[b"settext 5 '", text, b"'"]);
@@ -386,6 +382,20 @@ fn parse_list(part: &[u8]) -> List {
 }
 
 #[test]
+fn a_repeated_save_waits_for_activation_even_after_editing_the_name() {
+    let mut world = ee_sim::World::new();
+    let mut driver = Driver { edit: b"first".to_vec(), ..Default::default() };
+    dispatch(&mut driver, SaveLoadEvent::Saved, &mut world);
+    driver.edit = b"second".to_vec();
+    for kind in [FileKind::SavedGame, FileKind::Scenario] {
+        dispatch(&mut driver, SaveLoadEvent::Save(kind), &mut world);
+    }
+    assert!(driver.out.is_empty());
+    dispatch(&mut driver, SaveLoadEvent::Activate, &mut world);
+    assert_eq!(driver.pending_save_name(), Some(b"second".to_vec()));
+}
+
+#[test]
 fn replays_the_cpp_golden() {
     let sim_world = &mut ee_sim::World::new();
     // the driver's text-mode stdout ends its lines CR LF
@@ -480,8 +490,7 @@ fn replays_the_cpp_golden() {
         } else {
             let event = event.unwrap();
             d.line(&format!("event {}", event_name(event)));
-            let state = d.state.clone();
-            dispatch(&mut d, &state, event, sim_world);
+            dispatch(&mut d, event, sim_world);
         }
         for i in 0..2 {
             for e in std::mem::take(&mut d.extensions[i]) {
