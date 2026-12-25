@@ -436,3 +436,14 @@ members. Ranking a nearby unit emits its angle to that recording without
 asking the owner for another read. In contrast, the combat store read
 moved to `Stored`. Removing that forwarding function alone saved no
 acquisition. Preserve these distinctions in the handoff.
+
+### The compiler probe after the split (25 December 2026)
+
+`tools/port/sim_owner_calls.py` now checks all the inherent impls of a type. Since 94d88b2cbc the direct owner
+methods and the fixture methods occupy different blocks. The remaining `World::prepare_update` already has the
+borrow. It is counted as a helper. The probe follows the clock reads into `World`, the player queries and unit hosts
+into their new files, and the default target of `RecordUpdate` from a number to `UnitHandle`.
+
+On 7315e4da1a the default scan found ten direct calls, all `draw_phase`. The 625 helper locations from
+`--boundaries` and the direct locations matched `--all` exactly. The same tool on 94d88b2cbc found the same ten
+direct calls and 599 helper locations. Several of those methods have changed since, so compare like labels only.
