@@ -148,18 +148,22 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
         hash.f32(unit.physical_model.location.m[i][3]);
     }
     let stats = world.upgrade(unit.unit.stats);
-    // Keep land fingerprints byte-compatible. Plain surface ships also
-    // depend on the region grid, water state and epoch for blocker costs.
+    // Both ships and fishing boats use the surface machine. They depend on
+    // the region grid, water state and epoch for blocker costs. The class
+    // category above still separates their route fingerprints.
     // Submerged, air and mixed-domain walkers require different checks.
     let machine = match row.domains {
         Domains::LAND => MachineType::LAND,
         Domains::SEA
-            if row.category == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
-                && crate::units::cls_answers::can_move_on_terrain(
-                    row,
-                    stats.map(|s| &s.fields),
-                    TerrainType::DEEP_WATER,
-                ) =>
+            if matches!(
+                row.category,
+                crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
+                    | crate::unit_ids::EEUnitCategory::kUnitCategoryNavalCitizen
+            ) && crate::units::cls_answers::can_move_on_terrain(
+                row,
+                stats.map(|s| &s.fields),
+                TerrainType::DEEP_WATER,
+            ) =>
         {
             let regions = world.map()?.unit_regions_ref()?;
             if regions.size() <= 0 {
