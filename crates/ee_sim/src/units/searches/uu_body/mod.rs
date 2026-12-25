@@ -277,7 +277,7 @@ pub enum TargetSearch {
 #[derive(Default, Clone, Copy)]
 pub struct TargetProfile {
     tile: [i32; 2],
-    player_id: u32,
+    player_id: Option<PlayerId>,
     range: f32,
     sight: f32,
     attacks: bool,
@@ -290,7 +290,7 @@ impl TargetProfile {
         let player = crate::units::rec::player_key_in(w, u.rts.player);
         Self {
             tile: u.rts.tile_or_far(),
-            player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
+            player_id: w.player_by_handle(player).map(|p| p.player_id()),
             range: stats.map_or(0., |s| s.fields.range),
             // Unlike the subsequent search walk, a missing upgrade gives no sight bonus here.
             sight: stats.map_or(0., |s| s.fields.line_of_sight + u.complex.sight),
@@ -320,7 +320,7 @@ impl TargetProfile {
         self,
         tile: Option<[i32; 2]>,
         scale: f32,
-        influence: impl FnOnce(u32, [i32; 4]) -> bool,
+        influence: impl FnOnce(PlayerId, [i32; 4]) -> bool,
     ) -> Option<TargetSearch> {
         if tile.is_none() && self.anti_air {
             return Some(TargetSearch::AlongList(self.tile));
@@ -332,7 +332,7 @@ impl TargetProfile {
         let range = self.range * scale;
         let radius = ceil(if range > self.sight { range } else { self.sight });
         let area = [y.wrapping_add(radius), x.wrapping_sub(radius), x.wrapping_add(radius), y.wrapping_sub(radius)];
-        (self.anti_air || influence(self.player_id, area)).then_some(TargetSearch::Regions {
+        (self.anti_air || influence(self.player_id.unwrap_or(PlayerId::GAIA), area)).then_some(TargetSearch::Regions {
             tile: [x, y],
             area,
             scale,

@@ -666,9 +666,10 @@ fn airport_health_notifications_resume_at_the_live_next_part() {
 
 #[test]
 fn find_target_near_searches_the_ceiling_radius_when_enemies_are_near() {
-    let profile = TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() };
+    let profile =
+        TargetProfile { range: 2.2, sight: 1.5, player_id: PlayerId::new(7), attacks: true, ..Default::default() };
     let plan = profile.search(Some([10, 20]), 1., |player, area| {
-        assert_eq!((player, area), (7, [23, 7, 13, 17]));
+        assert_eq!((player, area), (PlayerId::new(7).unwrap(), [23, 7, 13, 17]));
         true
     });
     assert_eq!(plan, Some(TargetSearch::Regions { tile: [10, 20], area: [23, 7, 13, 17], scale: 1. }));
@@ -1177,7 +1178,8 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
     world.install_map(map);
 
-    let profile = TargetProfile { tile: [3, 2], player_id: 1, range: 2., attacks: true, ..Default::default() };
+    let profile =
+        TargetProfile { tile: [3, 2], player_id: PlayerId::new(1), range: 2., attacks: true, ..Default::default() };
     assert_eq!(profile.search_in(&mut world, None, 1.), None);
     world.set_standalone_rate(2, 1.);
     let air = TargetProfile { anti_air: true, ..profile };
@@ -1187,10 +1189,10 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
         profile.search_in(&mut world, None, 1.),
         Some(TargetSearch::Regions { tile: [3, 2], area: [4, 1, 5, 0], scale: 1. })
     );
-    let own = TargetProfile { player_id: 5, ..profile };
+    let own = TargetProfile { player_id: PlayerId::new(5), ..profile };
     assert_eq!(own.search_in(&mut world, None, 1.), None);
     assert!(InfluenceChange::Leave.apply_in(&mut world, handle));
-    assert!(InfluenceChange::Enter(11, 2).apply_in(&mut world, handle));
+    assert!(InfluenceChange::Enter([11, 2]).apply_in(&mut world, handle));
     assert_eq!(profile.search_in(&mut world, None, 1.), None);
     assert!(profile.search_in(&mut world, Some([11, 2]), 1.).is_some());
 }

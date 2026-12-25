@@ -332,7 +332,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             self.owner,
             class,
             self.unit,
-            crate::cp::influence::InfluenceChange::Enter(at.0 as i32, at.1 as i32),
+            crate::cp::influence::InfluenceChange::Enter([at.0 as i32, at.1 as i32]),
             sim_world,
         );
     }
