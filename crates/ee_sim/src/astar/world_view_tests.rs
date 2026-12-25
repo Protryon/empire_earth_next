@@ -206,11 +206,11 @@ fn the_step_blockers_at_sea_and_in_space() {
 fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
     let mut quiet = EeAStarWorldView { map: None, quiet: true, ..Default::default() };
     let mut loud = EeAStarWorldView { map: None, quiet: false, ..Default::default() };
-    assert_eq!(note(&mut quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
-    assert_eq!(note(&mut loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
+    assert_eq!(note(&mut quiet, Question::Terrain, 1, 2, 5, 0, 0), 5);
+    assert_eq!(note(&mut loud, Question::FirstBlocker, 3, 4, 1, 9, 2), 1);
     assert!(quiet.notes.take().is_empty());
     let notes = loud.notes.take();
-    assert_eq!(notes, vec![(EV_VIEW, [Q_FIRST_BLOCKER, 3, 4, 9, 2], 1)]);
+    assert_eq!(notes, vec![(NoteKind::View, [Question::FirstBlocker as i32, 3, 4, 9, 2], 1)]);
 }
 
 #[test]
@@ -254,9 +254,9 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
     assert_eq!(
         search.notes.take(),
         vec![
-            (EV_VIEW, [Q_CAN_ENTER, 3, 4, 1, 0], 0),
-            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 2, 3], 14),
-            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 1, 2], 14),
+            (NoteKind::View, [Question::CanEnter as i32, 3, 4, 1, 0], 0),
+            (NoteKind::View, [Question::ModifierCost as i32, 3, 4, 2, 3], 14),
+            (NoteKind::View, [Question::ModifierCost as i32, 3, 4, 1, 2], 14),
         ]
     );
 }

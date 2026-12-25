@@ -4,7 +4,7 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
-use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
+use crate::ai::trace_stats::{counters, with_stats, Purchase, MAX_TRACED};
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -680,15 +680,13 @@ impl Activity {
         );
         if trace_spending {
             // TEST ONLY: what was bought since the last line
-            const KINDS: [&str; 8] =
-                ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
             let spend = host.edit(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
             let mut line = String::new();
-            for k in 0..8 {
+            for (k, bought) in Purchase::ALL.into_iter().enumerate() {
                 if line.len() >= 900 {
                     break;
                 }
-                line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
+                line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, bought.word(), five(&spend[k])));
             }
             truncate(&mut line, 1023);
             trace_line(sample(host, me), None, "spend", line.as_bytes());
