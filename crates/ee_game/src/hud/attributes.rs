@@ -243,6 +243,15 @@ pub fn fill_bars(unit: &EeScreensHudUnit) -> EeScreensHudFillBars {
     out
 }
 
+/// A citizen shows its capacity as well as its load. An unknown
+/// resource changes the text but leaves the existing icon alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarriedResource {
+    pub cell: Option<usize>,
+    pub amount: i32,
+    pub capacity: Option<i32>,
+}
+
 /// What `Refresh` shows: each text's numbers (the C++ formats them: "%ld/%ld", "+ %ld", "%ld+%ld", "%ld") and
 /// each bar's range and current value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -262,12 +271,7 @@ pub struct EeScreensHudRefresh {
     pub garrison_text: [i32; 2],
     pub garrison_max: i32,
     pub garrison_current: i32,
-    /// The carried resource: shown, its icon's bitmap (-1: the icon left as it is), "%ld/%ld" of the amount and
-    /// the capacity (a citizen) or "%ld" of the amount.
-    pub resource: bool,
-    pub resource_bitmap: i32,
-    pub resource_pair: bool,
-    pub resource_text: [i32; 2],
+    pub resource: Option<CarriedResource>,
 }
 
 /// `(long)((float)v + 0.5f)`.
@@ -300,7 +304,7 @@ fn nudge(below: bool) -> f32 {
 /// `Refresh`'s texts and bars.
 pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
     let u = unit;
-    let mut out = EeScreensHudRefresh { resource_bitmap: -1, ..Default::default() };
+    let mut out = EeScreensHudRefresh::default();
     if u.class_hit_points > 0 {
         out.hit_points = true;
         out.hit_points_text = [rounded(u.hit_points), rounded(u.max_hit_points)];
@@ -341,24 +345,22 @@ pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
         }
     }
     if u.resource_type != ResourceType::NONE && u.resource_type != ResourceType::ANY && u.resource_amount > 0 {
-        out.resource = true;
-        out.resource_bitmap = match u.resource_type {
-            ResourceType::FOOD => 34,
-            ResourceType::WOOD if u.using_carbon => 48,
-            ResourceType::WOOD => 32,
-            ResourceType::STONE => 28,
-            ResourceType::GOLD => 30,
-            ResourceType::IRON => 36,
-            _ => -1,
+        let cell = match u.resource_type {
+            ResourceType::FOOD => Some(34),
+            ResourceType::WOOD if u.using_carbon => Some(48),
+            ResourceType::WOOD => Some(32),
+            ResourceType::STONE => Some(28),
+            ResourceType::GOLD => Some(30),
+            ResourceType::IRON => Some(36),
+            _ => None,
         };
-        if u.category == EEUnitCategory::kUnitCategoryLandCitizen
-            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen
-        {
-            out.resource_pair = true;
-            out.resource_text = [rounded(u.resource_amount), rounded(u.carry_amount)];
-        } else {
-            out.resource_text = [u.resource_amount, 0];
-        }
+        let (amount, capacity) = match u.category {
+            EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen => {
+                (rounded(u.resource_amount), Some(rounded(u.carry_amount)))
+            }
+            _ => (u.resource_amount, None),
+        };
+        out.resource = Some(CarriedResource { cell, amount, capacity });
     }
     out
 }
@@ -481,8 +483,29 @@ mod tests {
         assert_eq!((plan.hit_points_text, plan.hit_points_bonus), ([37, 120], 20));
         // the cargo is an unsigned long: a negative amount wraps
         assert_eq!(plan.cargo[0], float_to_long((-2i64 as u32) as f32 + 0.5));
-        assert_eq!((plan.resource_bitmap, plan.resource_pair, plan.resource_text), (48, true, [9, 10]));
+        assert_eq!(plan.resource, Some(CarriedResource { cell: Some(48), amount: 9, capacity: Some(10) }));
         let none = refresh(&EeScreensHudUnit { resource_type: ResourceType::ANY, resource_amount: 9, ..unit });
-        assert!(!none.resource);
+        assert_eq!(none.resource, None);
+    }
+
+    #[test]
+    fn carried_resource_text_is_independent_of_the_icon_and_capacity() {
+        let mut unit = EeScreensHudUnit {
+            resource_type: ResourceType::new(123),
+            resource_amount: 16_777_217,
+            carry_amount: 0,
+            ..Default::default()
+        };
+        assert_eq!(refresh(&unit).resource, Some(CarriedResource { cell: None, amount: 16_777_217, capacity: None }));
+        unit.category = EEUnitCategory::kUnitCategoryNavalCitizen;
+        assert_eq!(
+            refresh(&unit).resource,
+            Some(CarriedResource { cell: None, amount: 16_777_216, capacity: Some(0) })
+        );
+        unit.resource_type = ResourceType::NONE;
+        assert_eq!(refresh(&unit).resource, None);
+        unit.resource_type = ResourceType::WOOD;
+        unit.resource_amount = 0;
+        assert_eq!(refresh(&unit).resource, None);
     }
 }

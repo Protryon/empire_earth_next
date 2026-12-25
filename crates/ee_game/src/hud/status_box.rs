@@ -400,7 +400,7 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
             bar_texts(h, BoxBar::Middle, plan.garrison_text, BoxText::Empty, max, current);
         }
     }
-    if plan.resource {
+    if let Some(resource) = plan.resource {
         // the icon after the attributes'
         let icon = h.count(IconCount::All);
         let control = BoxControl::Icon(icon);
@@ -411,11 +411,13 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
             h.show(BoxControl::Label(icon), true);
             h.set_resource_shown(true);
         }
-        if let Ok(cell) = usize::try_from(plan.resource_bitmap) {
+        if let Some(cell) = resource.cell {
             h.update_face(icon, cell);
         }
-        let [amount, capacity] = plan.resource_text;
-        let text = if plan.resource_pair { BoxText::Pair(amount, capacity) } else { BoxText::One(amount) };
+        let text = match resource.capacity {
+            Some(capacity) => BoxText::Pair(resource.amount, capacity),
+            None => BoxText::One(resource.amount),
+        };
         h.set_cost(control, text);
     } else if h.resource_shown() {
         let icon = h.count(IconCount::All);

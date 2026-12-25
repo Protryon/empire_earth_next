@@ -383,7 +383,7 @@ impl Model {
         }
         let n = self.count as usize;
         let control = 10 + n as u32;
-        if plan.resource {
+        if let Some(resource) = plan.resource {
             if !self.resource_shown {
                 self.icons[n].attribute = 15;
                 self.icons[n].cost_label = 20 + n as u32;
@@ -391,8 +391,8 @@ impl Model {
                 self.mode(control + 10, 1);
                 self.resource_shown = true;
             }
-            if plan.resource_bitmap != -1 {
-                let b = plan.resource_bitmap as u32;
+            if let Some(cell) = resource.cell {
+                let b = cell as u32;
                 self.stretch(b, n as i32, control);
                 self.stretch(b + 1, n as i32, control);
                 if self.icons[n].normal != b {
@@ -404,10 +404,9 @@ impl Model {
                     self.dirty(control);
                 }
             }
-            let t = if plan.resource_pair {
-                format!("{}/{}", plan.resource_text[0], plan.resource_text[1])
-            } else {
-                format!("{}", plan.resource_text[0])
+            let t = match resource.capacity {
+                Some(capacity) => format!("{}/{capacity}", resource.amount),
+                None => resource.amount.to_string(),
             };
             self.cost(control, &t);
         } else if self.resource_shown {
