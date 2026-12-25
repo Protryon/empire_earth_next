@@ -856,3 +856,16 @@ December 25, on `rust-sim-ai-events`, on top of the thirty-second round.
 - Each queue has a `Recorded` fallback for values its variants cannot express, including data in unused words.
   Tests round-trip those records exactly. See the [batch checks](modernization-passes.md#batch-35).
 - Still numbers beside it: `code` and `reason` of `next_save::OrderResult`. Every order that a strategy returns is refused now, so they are only 2 and 6 in a new save.
+
+## Scenario text (batch 49)
+
+The editor accepts the legacy effect tags in version 0 and the tagged format in version 1.
+A script recording still selects the tagged form for any nonzero value.
+
+The import can pause to ask for a translated validation message. `TransferStep::Localize`
+releases the current world borrow before that lookup. `TransferStep::Finished` carries a
+result for the operation as a whole. A failed write, an unmatched line, a failed validation
+and a rejected entry stay distinct. The editor replay converts the result to 0 or 9.
+
+The 18 simulation tests and 19 game tests passed, including the two import formats, a retry
+without validation and a transfer with multiple validation messages.

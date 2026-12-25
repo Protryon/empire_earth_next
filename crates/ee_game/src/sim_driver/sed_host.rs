@@ -526,6 +526,7 @@ pub fn transfer_text(
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
+    // The editor replay records the original transfer status.
     gc::scenario_text::transfer_text(
         owner,
         sim_world.published(),
@@ -533,7 +534,8 @@ pub fn transfer_text(
         file,
         action,
         sim_world,
-    ) as i64
+    )
+    .map_or(9, |()| 0)
 }
 
 #[cfg(test)]

@@ -248,7 +248,7 @@ enum Text {
     Close,
     WriteHeader,
     Export,
-    Import(u32, bool),
+    Import(TextFormat, bool),
     SetExportName,
     StoreGroup,
     ResumeGroup,
@@ -306,8 +306,8 @@ impl TextHost for Files {
     fn export_text(&mut self, _: &mut TempSpec) -> bool {
         self.step(Text::Export)
     }
-    fn import_text(&mut self, _: &mut TempSpec, version: u32, validate: bool) -> bool {
-        self.step(Text::Import(version, validate))
+    fn import_text(&mut self, _: &mut TempSpec, format: TextFormat, validate: bool) -> bool {
+        self.step(Text::Import(format, validate))
     }
     fn import_errors(&mut self) -> Vec<Vec<u8>> {
         self.errors.clone()
@@ -418,7 +418,7 @@ fn import_checks_the_version() {
         job_steps(&mut h, job(true)),
         [
             Text::Open(OpenMode::Read),
-            Text::Import(1, true),
+            Text::Import(TextFormat::Tagged, true),
             message(string_ids::IDS_FILE_IMPORTED_SUCCESSFULLY),
             Text::ResumeGroup,
             Text::Close,
@@ -427,14 +427,14 @@ fn import_checks_the_version() {
     // a validation run with errors: the question with the whole error list
     let error = "\u{e9}chec\0\u{30a8}\u{30e9}\u{30fc}".repeat(80).into_bytes();
     h.errors = vec![error.clone(), b"line 2".to_vec()];
-    h.fails = vec![Text::Import(1, true), Text::Import(1, false)];
+    h.fails = vec![Text::Import(TextFormat::Tagged, true), Text::Import(TextFormat::Tagged, false)];
     let head = resource_string(i64::from(string_ids::IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING)).unwrap();
     let list = [head, b"\n\n", &error, b"\n\nline 2\n\n"].concat();
     let steps = job_steps(&mut h, job(true));
     assert_eq!(steps[2..], [Text::Ask(job(false), list), Text::ResumeGroup, Text::Close]);
     // the retry does not validate and offers no other retry
     let steps = job_steps(&mut h, job(false));
-    assert_eq!(steps[1..], [Text::Import(1, false), Text::ResumeGroup, Text::Close]);
+    assert_eq!(steps[1..], [Text::Import(TextFormat::Tagged, false), Text::ResumeGroup, Text::Close]);
     // a newer version or no line: the invalid version message after the close
     for line in [Some(b"{Version_2}".to_vec()), None] {
         h.line = line;

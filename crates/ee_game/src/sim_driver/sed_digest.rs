@@ -596,9 +596,11 @@ pub fn scenario_text_step(
     }
     let mut result = -1;
     if spec.0.as_file_mut().fopen(c"r").is_ok() {
-        let kind = super::options::c_atol(&w[3]) as u32;
+        use ee_sim::scenario::text::TextFormat;
+        // This command skips the editor's header check. Every nonzero value selects tagged effects.
+        let format = if super::options::c_atol(&w[3]) as u32 == 0 { TextFormat::Legacy } else { TextFormat::Tagged };
         let validate = super::options::c_atol(&w[4]) != 0;
-        let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
+        let action = ee_sim::scenario::text_file::Action::Import { format, validate };
         result = x::transfer_text(owner, &mut spec.0, action, sim_world);
     }
     let _ = spec.0.close();
