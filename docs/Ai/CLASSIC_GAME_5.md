@@ -89,10 +89,10 @@ the extra fields reproduced every tick and every other byte of the logs.
    Gathering riders improved mixed defenses. A lone rider could
    waste the wait. In full games even four riders released at once
    could fail to reach the gun. Trace their movement across town.
-2. Test how early workers get pulled into melee. In Stone the AI
-   mobilized 24 citizens against eight soldiers, then later sent
-   eleven and seven during fighting near a hostile tower. Check
-   pursuit distance, tower exposure and time back to work.
+2. [Followed the 24 citizens who fought eight spearmen](CLASSIC_WORKER_PURSUIT.md).
+   The later groups of eleven and seven came from the same workers.
+   Ten died at least 25 tiles from home. Citizens now break off a
+   distant chase in Prehistoric and Stone too.
 3. Check replacement training at threatened sites, metal access,
    and tower coverage of staffed farm clusters. Test these separately
    from changing the retreat orders.
