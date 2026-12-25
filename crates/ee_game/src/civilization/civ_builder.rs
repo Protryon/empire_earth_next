@@ -32,10 +32,23 @@ screen_events! {
     }
 }
 
-const ERROR_NOT_FOUND: i32 = 3;
-const ERROR_NOT_ALLOWED: i32 = 0xd;
+/// A failed builder command. A file error retains the reason returned by the loader.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum BuilderError {
+    NotFound,
+    NotAllowed,
+    ReservedName,
+    MissingText,
+    Pause,
+    File(ee_base::fs::Error),
+    /// Status drawn by the original event driver for an injected helper failure.
+    #[cfg(test)]
+    Recorded(i32),
+}
 
-/// The builder form's buttons that its open event shows or hides.
+pub type BuilderResult<T = ()> = Result<T, BuilderError>;
+
+/// The buttons that the builder shows or hides when it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuilderButton {
     Accept,
@@ -62,40 +75,40 @@ pub enum NoFile {
     NoSelection,
 }
 
-/// The builder's helpers (`CivBuilder*`), on the event's form. An `i32` is the helper's result code, 0 for success.
+/// The builder's helpers (`CivBuilder*`), on the event's form.
 pub trait CivBuilderHost {
     /// The event's form.
     fn form(&self) -> BuilderForm;
     fn is_multiplayer(&mut self) -> bool;
-    fn show_name_dialog(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    fn show_name_dialog(&mut self, sim_world: &mut ee_sim::World) -> BuilderResult;
     /// `CivBuilderGetTypedName`, `CivBuilderGetTypedFileName`.
-    fn typed_name(&mut self, field: NameField) -> Result<Vec<u8>, i32>;
-    fn accept_name(&mut self) -> i32;
+    fn typed_name(&mut self, field: NameField) -> BuilderResult<Vec<u8>>;
+    fn accept_name(&mut self) -> BuilderResult;
     /// The builder closed, the edits applied when `apply`.
-    fn close(&mut self, apply: bool, sim_world: &mut ee_sim::World) -> i32;
-    fn save_as(&mut self, sim_world: &mut ee_sim::World) -> i32;
-    fn show_load(&mut self, sim_world: &mut ee_sim::World) -> i32;
-    fn show_save(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    fn close(&mut self, apply: bool, sim_world: &mut ee_sim::World) -> BuilderResult;
+    fn save_as(&mut self, sim_world: &mut ee_sim::World) -> BuilderResult;
+    fn show_load(&mut self, sim_world: &mut ee_sim::World) -> BuilderResult;
+    fn show_save(&mut self, sim_world: &mut ee_sim::World) -> BuilderResult;
     /// The file selected in the load dialog's list (`CivBuilderGetLoadFileList`), or in the event's form's save list.
     fn selected_file(&mut self, dialog: FileDialog) -> Result<Vec<u8>, NoFile>;
     /// The builder's title set to the edited civilization's name.
-    fn set_name_from_civilization(&mut self) -> i32;
-    fn close_form(&mut self) -> i32;
+    fn set_name_from_civilization(&mut self) -> BuilderResult;
+    fn close_form(&mut self) -> BuilderResult;
     fn is_unchanged(&mut self, sim_world: &ee_sim::World) -> bool;
-    fn save_name_selected(&mut self) -> i32;
+    fn save_name_selected(&mut self) -> BuilderResult;
     fn can_change(&mut self, sim_world: &ee_sim::World) -> bool;
     /// `CivBuilderResetAvailableSelection`, `CivBuilderResetBoughtSelection`.
-    fn reset_selection(&mut self, list: UpgradeList) -> i32;
+    fn reset_selection(&mut self, list: UpgradeList) -> BuilderResult;
     /// Whether the upgrade lists are read-only (gB565566).
     fn is_locked(&mut self) -> bool;
     /// The selected available upgrade bought.
-    fn buy(&mut self, sim_world: &ee_sim::World) -> i32;
+    fn buy(&mut self, sim_world: &ee_sim::World) -> BuilderResult;
     /// The selected bought upgrade returned.
-    fn return_upgrade(&mut self, sim_world: &ee_sim::World) -> i32;
+    fn return_upgrade(&mut self, sim_world: &ee_sim::World) -> BuilderResult;
     fn points_left(&mut self) -> u32;
-    fn ask_accept(&mut self) -> i32;
+    fn ask_accept(&mut self) -> BuilderResult;
     fn accept_changes(&mut self, sim_world: &mut ee_sim::World);
-    fn ask_delete(&mut self, dialog: FileDialog) -> i32;
+    fn ask_delete(&mut self, dialog: FileDialog) -> BuilderResult;
     /// The edited civilization deleted.
     fn clean_up(&mut self);
     fn show_button(&mut self, button: BuilderButton, shown: bool);
@@ -106,22 +119,16 @@ pub trait CivBuilderHost {
     /// `CivBuilderSetCivilizationName`: the edited civilization's name.
     fn set_civilization_name(&mut self, name: &[u8]);
     /// `CivBuilderSetName`: the builder's title.
-    fn set_name(&mut self, name: &[u8]) -> i32;
-    fn load_civilization(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> i32;
+    fn set_name(&mut self, name: &[u8]) -> BuilderResult;
+    fn load_civilization(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> BuilderResult;
 }
 
 /// `EEUIECBAcceptChangeName`: the typed name the civilization's, the edits applied and the builder closed; after an
 /// unchanged civilization's save the file saved instead.
-fn accept_change_name<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let name = match h.typed_name(NameField::Civilization) {
-        Ok(name) => name,
-        Err(error) => return error,
-    };
+fn accept_change_name<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> BuilderResult {
+    let name = h.typed_name(NameField::Civilization)?;
     h.set_civilization_name(&name);
-    let r = h.accept_name();
-    if r != 0 {
-        return r;
-    }
+    h.accept_name()?;
     if h.set_naming_a_save(false) {
         h.save_as(sim_world)
     } else {
@@ -130,40 +137,29 @@ fn accept_change_name<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::Worl
 }
 
 /// `EEUIECBAcceptLoadCivilization`: the load list's selected file loaded, its name shown, the dialog closed.
-fn accept_load<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let file = match h.selected_file(FileDialog::Load) {
-        Ok(file) => file,
-        Err(NoFile::NoList) => return ERROR_NOT_FOUND,
-        Err(NoFile::NoSelection) => return ERROR_NOT_ALLOWED,
-    };
-    let mut r = h.load_civilization(&file, sim_world);
-    if r == 0 {
-        r = h.set_name_from_civilization();
-        if r == 0 {
-            r = h.close_form();
-        }
-    }
-    r
+fn accept_load<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> BuilderResult {
+    let file = h.selected_file(FileDialog::Load).map_err(|reason| match reason {
+        NoFile::NoList => BuilderError::NotFound,
+        NoFile::NoSelection => BuilderError::NotAllowed,
+    })?;
+    h.load_civilization(&file, sim_world)?;
+    h.set_name_from_civilization()?;
+    h.close_form()
 }
 
 /// `EEUIECBAcceptSaveCivilization`: the civilization saved; an unchanged one first takes the typed file name as its
 /// name.
-fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> BuilderResult {
     if !h.is_unchanged(sim_world) {
         return h.save_as(sim_world);
     }
-    let name = match h.typed_name(NameField::File) {
-        Ok(name) => name,
-        Err(error) => return error,
-    };
+    let name = h.typed_name(NameField::File)?;
     h.set_civilization_name(&name);
-    let r = h.set_name(&name);
+    let title = h.set_name(&name);
+    // Even a failed title update leaves the next accepted name in save mode.
     h.set_naming_a_save(true);
-    if r == 0 {
-        h.save_as(sim_world)
-    } else {
-        r
-    }
+    title?;
+    h.save_as(sim_world)
 }
 
 /// The builder opened: its accept, exit, load and save buttons and the points left shown or hidden.
@@ -177,28 +173,28 @@ pub fn opened<H: CivBuilderHost>(h: &mut H, shown: OpenButtons) {
 }
 
 /// `EEUIECBAcceptChanges`: in multiplayer with points left over the player is asked first.
-fn accept_changes<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+fn accept_changes<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> BuilderResult {
     let can_change = h.can_change(sim_world);
     if h.is_multiplayer() && can_change && h.points_left() > 0 {
         h.ask_accept()
     } else {
         h.accept_changes(sim_world);
-        0
+        Ok(())
     }
 }
 
 /// `EEUIECBDelete`: the load or save dialog's selected file, when there is one, deleted if the player says so.
-fn delete<H: CivBuilderHost>(h: &mut H) -> i32 {
+fn delete<H: CivBuilderHost>(h: &mut H) -> BuilderResult {
     let dialog = if h.form() == BuilderForm::Load { FileDialog::Load } else { FileDialog::Save };
     if h.selected_file(dialog).is_ok() {
         h.ask_delete(dialog)
     } else {
-        0
+        Ok(())
     }
 }
 
-/// Runs one of the builder's events -> its result code, 0 for success.
-pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: CivBuilderEvent, sim_world: &mut ee_sim::World) -> i32 {
+/// Run one builder event, stopping at the first failed step.
+pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: CivBuilderEvent, sim_world: &mut ee_sim::World) -> BuilderResult {
     use CivBuilderEvent as E;
     match event {
         E::ShowChangeName => h.show_name_dialog(sim_world),
@@ -213,7 +209,7 @@ pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: CivBuilderEvent, sim_world:
         E::PotentialSelected => h.reset_selection(UpgradeList::Bought),
         E::Purchase if !h.is_locked() => h.buy(sim_world),
         E::Returned if !h.is_locked() => h.return_upgrade(sim_world),
-        E::PurchasedSelected | E::Purchase | E::Returned | E::UpdateControls => 0,
+        E::PurchasedSelected | E::Purchase | E::Returned | E::UpdateControls => Ok(()),
         E::CancelChanges => h.close(false, sim_world),
         E::AcceptChanges => accept_changes(h, sim_world),
         E::Delete => delete(h),

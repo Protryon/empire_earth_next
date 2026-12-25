@@ -1450,7 +1450,7 @@ shims! {
     fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
     fn ev_open_form(form: Option<FormKey>) -> i32 = ui14a_direct::ev_open_form;
-    @sim_world: &mut ee_sim::World; fn ev_timer_expired() -> i32 = crate::civilization::civ_whole_ffi::civ_builder_timer_expired;
+    @sim_world: &mut ee_sim::World; fn ev_timer_expired() = crate::civilization::civ_whole_ffi::civ_builder_timer_expired;
     @sim_world: &ee_sim::World; fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
     @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: UnitHandle) = ui14a_direct::mg_remove_cloak;
@@ -1805,7 +1805,7 @@ shims! {
     @sim_world: &ee_sim::World; fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
-    fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
+    fn cbh_close_form() = civ_direct2::cbh_close_form;
     fn cbh_string(id: u32, out: EeScreensShimOut) -> i32 = str_direct::language_string;
     fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) = civ_direct2::cbh_quote;
     @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
@@ -1814,9 +1814,9 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<CivUpgrade>) = civ_direct::cbh_civ_purchased;
     @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
-    @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
+    @sim_world: &ee_sim::World; fn cbh_has_game_result() -> bool = civ_direct::cbh_has_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
-    fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
+    fn cbh_unpause() = civ_direct::cbh_unpause;
     @sim_world: &ee_sim::World; fn cbh_current_player() -> Option<PlayerHandle> = civ_direct::cbh_current_player;
     @sim_world: &ee_sim::World; fn cbh_player_id() -> PlayerId = civ_direct::cbh_player_id;
     @sim_world: &ee_sim::World; fn cbh_civ_chosen() -> bool = civ_direct::cbh_civ_chosen;

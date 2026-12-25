@@ -83,9 +83,9 @@ impl CivCatalog for Tables {
             21 => "Romans",
             102 => "Cat 2",
             203 => "Lvl 3",
-            _ => return LangString { error: 3, text: Vec::new() },
+            _ => return LangString { missing: true, text: Vec::new() },
         };
-        LangString { error: 0, text: text.into() }
+        LangString { missing: false, text: text.into() }
     }
     fn percent(&mut self, _: f32) -> Vec<u8> {
         b"25%".to_vec()

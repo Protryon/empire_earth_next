@@ -5,11 +5,12 @@ use crate::civilization::civ_builder_model::BuilderForm;
 use crate::civilization::civ_whole::BuilderEvent;
 use crate::civilization::civ_whole_ffi::Host;
 
-/// Runs an event of the builder screen that is on top -> its result code; 0 without one.
-pub(crate) fn dispatch(event: CivBuilderEvent, sim_world: &mut ee_sim::World) -> i32 {
+/// The event dispatcher handles its own dialogs. UI events have no return value.
+pub(crate) fn dispatch(event: CivBuilderEvent, sim_world: &mut ee_sim::World) {
     let form = crate::iced_ui::nav_top().and_then(BuilderForm::of_screen);
-    let Some(mut builder) = form.and_then(|form| builder(form, sim_world)) else { return 0 };
-    civ_builder::dispatch(&mut builder, event, sim_world)
+    if let Some(mut builder) = form.and_then(|form| builder(form, sim_world)) {
+        let _ = civ_builder::dispatch(&mut builder, event, sim_world);
+    }
 }
 
 fn builder(form: BuilderForm, sim_world: &ee_sim::World) -> Option<BuilderEvent<Host>> {

@@ -9,6 +9,7 @@ use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 use ee_sim::tech::civ_file::Civilization;
 
+use crate::civilization::civ_builder::{BuilderError, BuilderResult};
 use crate::civilization::civ_load::load_with_fallback;
 use crate::civilization::civ_whole::*;
 use crate::civilization::saved_file::{self, SaveError};
@@ -80,7 +81,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn string(&mut self, id: u32) -> LangString {
         let mut text = Vec::new();
         let error = self.io.cbh_string(id, EeScreensShimOut::of(&mut text));
-        LangString { error, text }
+        LangString { missing: error != 0, text }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
         let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G).text;
@@ -161,11 +162,17 @@ impl<C: Cpp> CivGame for Host<C> {
     fn is_multiplayer(&mut self) -> bool {
         self.io.cbh_multiplayer()
     }
-    fn game_result(&mut self, sim_world: &ee_sim::World) -> i32 {
-        self.io.cbh_game_result(sim_world)
+    fn has_game_result(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_has_game_result(sim_world)
     }
-    fn pause(&mut self) -> i32 {
-        self.io.cbh_pause()
+    fn pause(&mut self) -> BuilderResult<bool> {
+        // The original permits opening with an existing pause or a refused pause,
+        // but the builder must not unpause the game on either path.
+        match self.io.cbh_pause() {
+            0 => Ok(true),
+            2 | 9 => Ok(false),
+            _ => Err(BuilderError::Pause),
+        }
     }
     fn unpause(&mut self) {
         self.io.cbh_unpause();
@@ -300,6 +307,17 @@ mod tests {
         let mut h = host(fake);
         h.reload_players(b"a.civ", sim_world);
         assert!(h.io.calls().ends_with("cbh_player_civ_file_is(PlayerId(1), \"a.civ\")"));
+    }
+
+    #[test]
+    fn only_a_successful_pause_needs_an_unpause() {
+        let mut fake = Fake::default();
+        fake.answer("cbh_pause", &[0, 2, 9, 6]);
+        let mut h = host(fake);
+        assert_eq!(h.pause(), Ok(true));
+        assert_eq!(h.pause(), Ok(false));
+        assert_eq!(h.pause(), Ok(false));
+        assert_eq!(h.pause(), Err(BuilderError::Pause));
     }
 
     #[test]

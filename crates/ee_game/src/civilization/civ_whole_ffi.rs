@@ -39,7 +39,7 @@ impl CbHost for Host {
     fn push_choice(&mut self, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_choice_ffi::push(sim_world);
     }
-    fn close_top_form(&mut self) -> i32 {
+    fn close_top_form(&mut self) {
         Ffi.cbh_close_form()
     }
     /// `UIFileListBox::CreateEntries(1)`: the civilization files listed, sorted.
@@ -113,9 +113,10 @@ pub(crate) fn apply_player_civilization(
 // ---- the builder's entry points
 
 /// `EEProcessTimerExpired`.
-pub fn civ_builder_timer_expired(sim_world: &mut ee_sim::World) -> i32 {
-    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return 0 };
-    civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.owner.camera, sim_world)
+pub fn civ_builder_timer_expired(sim_world: &mut ee_sim::World) {
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        let _ = civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.owner.camera, sim_world);
+    }
 }
 
 /// The builder's host outside a game session (nothing it does here purchases upgrades).
