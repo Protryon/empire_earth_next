@@ -5,8 +5,6 @@ pub mod campaign_editor;
 pub(crate) mod campaign_editor_ffi;
 pub mod campaign_model;
 pub(crate) mod campaign_model_calls;
-#[cfg(not(test))]
-pub(crate) mod campaign_model_ffi;
 pub mod chat;
 #[cfg(not(test))]
 pub(crate) mod chat_ffi;

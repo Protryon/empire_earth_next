@@ -2,14 +2,18 @@
 //! Keep calls into the game and its dialogs outside the navigation model lock.
 
 use crate::iced_ui::nav::Model;
+use crate::iced_ui::with_campaign_editor as with_model;
 use crate::iced_ui::ScreenId;
 use crate::menu::campaign_editor::*;
 use crate::menu::campaign_model::{CampaignList, Field};
 use crate::menu::campaign_model_calls::CampaignFiles;
-use crate::menu::campaign_model_ffi::{self, with_model};
 use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::string_ids;
+
+pub(crate) fn unlocked() -> bool {
+    with_model(|model| model.unlocked(&mut CampaignFiles(Ffi)))
+}
 
 struct Editor;
 
@@ -101,7 +105,7 @@ impl CampaignEditorHost for Editor {
         with_model(|m| m.new_campaign(&mut CampaignFiles(Ffi))) == 0
     }
     fn unlocked(&mut self) -> bool {
-        campaign_model_ffi::unlocked()
+        unlocked()
     }
     fn password_entered(&mut self) -> bool {
         with_model(|m| m.password_entered)
