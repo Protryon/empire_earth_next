@@ -106,7 +106,7 @@ the play frame: the game view must be lit and varied, the mini map must show ter
 `EE-GAME <ms> p<n> order verb=<verb> units=<n> classes=<class>:<n>,... ids=<id>,... [target=<id>:<class>:p<owner>
 @<x>,<y>] [at=<x>,<y>] [class=|tech=<name>] [queued=1] [forced=1]` line per human order as it executes in the
 lockstep (the same in multiplayer and replays), and `EE-GAME <ms> p<n> select units=...` when a
-human's selection changes. The verbs and fields are in `crates/ee_sim/src/units/order_log.rs`. It only reads; the sim (no game
+human's selection changes. The verbs and fields are in `crates/ee_sim/src/units/orders/order_log.rs`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
 **AI decision trace** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the

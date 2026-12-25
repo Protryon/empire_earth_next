@@ -43,7 +43,7 @@ pub mod rmap;
 /// The save versions' predicates (EESaveHas*), under their C++ names.
 pub mod save_versions;
 // G14 (docs/MODERNIZATION_PLAN.md, clippy.toml): the units and scenario modules are being rewritten by the port
-// lanes; their uses (units/boarding.rs `sort_unstable` of ids, units/step.rs `partial_cmp`, scenario/lists.rs
+// lanes; their uses (units/orders/boarding.rs `sort_unstable` of ids, units/step.rs `partial_cmp`, scenario/lists.rs
 // `binary_search_by_key` on unique ids) move to crate::order when those lanes are done
 /// The crate ee_scenario before the restructure.
 #[allow(clippy::disallowed_methods, clippy::disallowed_types)]

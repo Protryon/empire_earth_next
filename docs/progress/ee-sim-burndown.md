@@ -193,7 +193,7 @@ was removed before the ten parallel trials.
 | `units/ucp_people.rs` | 0 | 1 |
 
 Start the next compiler pass with `research_technology` in
-[research.rs](../../crates/ee_sim/src/units/research.rs). Check whether
+[research.rs](../../crates/ee_sim/src/units/orders/research.rs). Check whether
 the building, technology node and selected IDs can share the initial
 read. Preserve the dead-building early exit and the first-on-tie rule.
 An interruption can run an action, so recheck the affected unit after it.

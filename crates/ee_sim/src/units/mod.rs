@@ -31,6 +31,7 @@ pub mod ag_fields;
 #[path = "groups/ag_host.rs"]
 pub mod ag_host;
 pub mod ag_sweep;
+#[path = "orders/ai.rs"]
 pub mod ai;
 #[path = "classes/animate.rs"]
 pub mod animate;
@@ -38,6 +39,7 @@ pub mod atc;
 pub mod atc_save;
 pub mod atc_views;
 pub mod audio;
+#[path = "orders/boarding.rs"]
 pub mod boarding;
 #[path = "goals/build.rs"]
 pub mod build;
@@ -77,6 +79,7 @@ pub mod cls_status;
 pub mod cls_status_host;
 #[path = "classes/cls_transport.rs"]
 pub mod cls_transport;
+#[path = "orders/commands.rs"]
 pub mod commands;
 pub mod cu_body;
 pub mod cu_cargo;
@@ -112,6 +115,7 @@ pub mod eu_hit;
 pub mod eu_more;
 #[path = "goals/explore/mod.rs"]
 pub mod explore;
+#[path = "orders/ffi.rs"]
 pub mod ffi;
 #[path = "players/game_over.rs"]
 pub mod game_over;
@@ -150,6 +154,7 @@ mod group_obj_tests;
 pub mod group_sweep;
 #[path = "groups/grp_fwd_view.rs"]
 mod grp_fwd_view;
+#[path = "orders/hack.rs"]
 pub mod hack;
 mod header_consts;
 pub mod hidden;
@@ -176,6 +181,7 @@ pub mod notes;
 pub mod obj_fields;
 pub(crate) mod offline_units;
 pub mod order;
+#[path = "orders/order_log.rs"]
 pub mod order_log;
 #[path = "goals/patrol.rs"]
 pub mod patrol;
@@ -238,8 +244,10 @@ pub mod pm_host;
 pub mod pm_note;
 #[cfg(test)]
 mod pm_tests;
+#[path = "orders/rally.rs"]
 pub mod rally;
 pub mod rec;
+#[path = "orders/research.rs"]
 pub mod research;
 #[path = "players/rts_player_save.rs"]
 pub mod rts_player_save;
@@ -248,7 +256,9 @@ pub mod rust_goal;
 pub mod save_prim;
 #[path = "classes/script.rs"]
 pub mod script;
+#[path = "orders/select.rs"]
 pub mod select;
+#[path = "orders/selection.rs"]
 pub mod selection;
 pub mod sight;
 pub mod sight_host;
@@ -270,7 +280,9 @@ pub mod town_save;
 pub mod town_split;
 pub mod turret;
 pub mod u12a_small;
+#[path = "orders/uai_cond.rs"]
 pub mod uai_cond;
+#[path = "orders/uai_fwd_view.rs"]
 mod uai_fwd_view;
 #[path = "classes/uc_anim.rs"]
 pub mod uc_anim;
