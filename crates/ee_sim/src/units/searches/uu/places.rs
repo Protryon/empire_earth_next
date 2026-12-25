@@ -26,41 +26,40 @@ impl PlacementActor {
     }
 }
 
-/// `EEFindPlaceOnTile` (0x240ddb): a free spot for a unit (`obj`, or one of `class`) on tile (`to_x`, `to_y`), the
-/// spots of [`sub_tile_steps`] tried in turn (entering from (`x`, `y`)); a spot is free of the tile's living units
-/// (but farms and buildings) by the two collision spheres, of the units that do not let it pass, and of the unit's
-/// active group's reserved spots. The spot found (or the last tried) goes to `out`'s x and y.
-#[allow(clippy::too_many_arguments)]
+/// A placement can cover the whole destination tile or enter from a
+/// footprint. Entering from the same tile still uses the approach pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubTileSearch {
+    Whole(TileSquare),
+    Approach { from: TileSquare, to: Tile },
+}
+
+/// `EEFindPlaceOnTile` (0x240ddb). Test living occupants, collision spheres
+/// and active group reservations in sub-tile order. Keep the last attempted
+/// x and y on failure and preserve z for every reservation check.
 pub fn find_place_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     obj: Option<UnitHandle>,
     class: Option<UnitClassHandle>,
-    x: i32,
-    y: i32,
-    size: i32,
-    to_x: i32,
-    to_y: i32,
-    square: i32,
+    search: SubTileSearch,
     out: &mut [f32; 3],
-    sim_world: &crate::World,
 ) -> bool {
     h.search_terrain(|reader| {
         let actor = PlacementActor::read(reader, obj, class);
-        place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, out, sim_world)
+        place_on_tile(reader, actor, search, out)
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::units) fn place_on_tile(
     h: &mut dyn SearchTerrain,
     actor: PlacementActor,
-    [x, y]: Tile,
-    size: i32,
-    [to_x, to_y]: Tile,
-    square: i32,
+    search: SubTileSearch,
     out: &mut [f32; 3],
-    _sim_world: &crate::World,
 ) -> bool {
+    let (from, [to_x, to_y], whole) = match search {
+        SubTileSearch::Whole(area) => (area, area.origin, true),
+        SubTileSearch::Approach { from, to } => (from, to, false),
+    };
     let PlacementActor { handle: obj, unit: me, class: cls } = actor;
     let class_obj = cls.1;
     let own_size = cls.inner();
@@ -70,7 +69,7 @@ pub(in crate::units) fn place_on_tile(
     }
     let mut units = Vec::new();
     units_on_in(h, &[[to_x, to_y]], &mut units);
-    let steps = sub_tile_steps(clamped, size, [to_x - x, to_y - y], square != 0);
+    let steps = sub_tile_steps(clamped, from.side, [to_x - from.origin[0], to_y - from.origin[1]], whole);
     let mut sx = steps.start_x;
     let mut sy = steps.start_y;
     let mut found = false;
@@ -257,7 +256,7 @@ pub(in crate::units) fn pick_near<H: SearchHost + ?Sized>(
                     return false;
                 }
                 let actor = PlacementActor::read(reader, me.0.complex, None);
-                place_on_tile(reader, actor, box_.tile(), box_.class().tile_size(), t, 0, out, sim_world)
+                place_on_tile(reader, actor, SubTileSearch::Approach { from: box_.square(), to: t }, out)
             })
         });
         let Some(tile) = next else { return false };
@@ -418,20 +417,12 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             if !corners && rings > 1 && h.line_blocked([tx, ty], [to_x, to_y], sim_world) {
                 continue;
             }
-            let (from_x, from_y) = if include_center { (tx, ty) } else { (x as i32, y as i32) };
-            if find_place_on_tile(
-                h,
-                obj,
-                class_obj,
-                from_x,
-                from_y,
-                size,
-                tx,
-                ty,
-                i32::from(include_center),
-                &mut location,
-                sim_world,
-            ) {
+            let search = if include_center {
+                SubTileSearch::Whole(TileSquare::new([tx, ty], size))
+            } else {
+                SubTileSearch::Approach { from: square, to: [tx, ty] }
+            };
+            if find_place_on_tile(h, obj, class_obj, search, &mut location) {
                 searching = false;
             }
         }

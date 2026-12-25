@@ -822,12 +822,24 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
-    assert!(find_place_on_tile(&mut m, Some(me), None, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(find_place_on_tile(
+        &mut m,
+        Some(me),
+        None,
+        SubTileSearch::Approach { from: TileSquare::new([2, 2], 1), to: [5, 5] },
+        &mut at
+    ));
     assert_eq!(at, [5.25, 5.25, 7.0]);
     // a collidable unit in the middle of the tile takes every spot of a big unit
     m.add(5, 5, ClassId::new(52), 2, |c| c.is_collidable = true);
     m.units[0].class.inner_collision_sphere = 1.0;
-    assert!(!find_place_on_tile(&mut m, Some(me), None, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(!find_place_on_tile(
+        &mut m,
+        Some(me),
+        None,
+        SubTileSearch::Approach { from: TileSquare::new([5, 5], 1), to: [5, 5] },
+        &mut at
+    ));
 }
 
 #[test]

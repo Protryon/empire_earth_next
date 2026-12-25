@@ -267,7 +267,7 @@ pub fn place_on_tile(
 ) -> bool {
     game!({
         let mut at = [0.; 3];
-        ffi::find_place_on_tile_in(world, (unit, class), [x, y], 1, [x, y], 1, &mut at)
+        ffi::find_place_on_tile_in(world, (unit, class), [x, y], &mut at)
     })
 }
 

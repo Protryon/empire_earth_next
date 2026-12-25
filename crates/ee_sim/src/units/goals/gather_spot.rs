@@ -218,15 +218,7 @@ mod game {
             tiles
         }
         fn place_on_tile(&mut self, unit: UnitHandle, site: &Placement, io: &mut [f32; 3]) -> bool {
-            crate::units::uu_ffi::find_place_on_tile_in(
-                self.0,
-                (Some(unit), site.class),
-                site.tile,
-                1,
-                site.tile,
-                1,
-                io,
-            )
+            crate::units::uu_ffi::find_place_on_tile_in(self.0, (Some(unit), site.class), site.tile, io)
         }
     }
 

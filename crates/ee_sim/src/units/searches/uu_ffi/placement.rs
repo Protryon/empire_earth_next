@@ -2,32 +2,28 @@
 
 use super::*;
 
-/// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
+/// UUTL 4. Gatherers search the entire requested tile, with a one-tile
+/// footprint based at that same tile. The record includes both coordinates.
 pub fn find_place_on_tile_in(
     world: &crate::World,
     (unit, unit_class): (Option<UnitHandle>, Option<UnitClassHandle>),
-    [x, y]: Tile,
-    size: i32,
-    [to_x, to_y]: Tile,
-    square: i32,
+    tile @ [x, y]: Tile,
     io: &mut [f32; 3],
 ) -> bool {
     let reader = &mut super::super::uu_cases::View(world);
     let actor = uu::PlacementActor::read(reader, unit, unit_class);
     let n = Note::begin(world, 4);
     let class_id = if unit_class.is_none() { -2 } else { actor.class.unit_type().raw().into() };
+    let area = uu_tiles::TileSquare::new(tile, 1);
     n.i(actor.unit.as_ref().map_or(-2, recorded_id))
         .i(class_id)
         .i(x.into())
         .i(y.into())
-        .i(size.into())
-        .i(to_x.into())
-        .i(to_y.into())
-        .i(square.into());
-    let mut p = *io;
-    let found = uu::place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, &mut p, world);
-    io[0] = p[0];
-    io[1] = p[1];
+        .i(area.side.into())
+        .i(x.into())
+        .i(y.into())
+        .b(true);
+    let found = uu::place_on_tile(reader, actor, uu::SubTileSearch::Whole(area), io);
     n.b(found).p(*io);
     found
 }
