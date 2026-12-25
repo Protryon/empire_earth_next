@@ -2,9 +2,8 @@
 //! round 3): the tick after the computer player's own bookkeeping, the army's scan and its scouting memory, the
 //! view, the gather safety's tests, the strategy step on the script's Lua state, the orders, the save of the state
 //! block, the micro step and the citizens' losses trace.
-//!
+
 #![cfg(not(test))]
-#![allow(clippy::too_many_arguments)]
 
 use super::next_scan::{living, Scan};
 use super::units_bind::{CommandSeat, Seat};

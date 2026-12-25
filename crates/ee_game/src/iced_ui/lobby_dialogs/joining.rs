@@ -9,7 +9,6 @@ impl LobbyDialogsScreen {
     // =================================================================================================================
 
     /// CreateGameDialog.cfg uses two columns of exclusive access choices and a skill combo.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn push_create_game<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,

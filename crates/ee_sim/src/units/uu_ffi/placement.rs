@@ -3,7 +3,6 @@
 use super::*;
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
-#[allow(clippy::too_many_arguments)]
 pub fn find_place_on_tile_in(
     world: &crate::World,
     (unit, unit_class): (Option<UnitHandle>, Option<UnitClassHandle>),

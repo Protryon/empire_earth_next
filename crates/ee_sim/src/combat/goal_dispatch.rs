@@ -352,7 +352,6 @@ fn heal_text<H: GoalHost + ?Sized>(
 }
 
 /// One operation of a heal goal (see [`body`]).
-#[allow(clippy::too_many_arguments)]
 fn heal_body<H: GoalHost>(
     op: GoalAction,
     goal: Option<GoalId>,

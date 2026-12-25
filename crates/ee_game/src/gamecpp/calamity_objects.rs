@@ -7,8 +7,7 @@
     clippy::approx_constant,
     clippy::neg_multiply,
     clippy::assign_op_pattern,
-    clippy::needless_range_loop,
-    clippy::too_many_arguments
+    clippy::needless_range_loop
 )]
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]

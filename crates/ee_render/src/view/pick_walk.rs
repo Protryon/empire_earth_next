@@ -266,7 +266,6 @@ fn is_shot(u: &PickBoxUnit, torpedoes: bool) -> bool {
 /// `PickUnitsOfType`: a player's (any player's for None) living pickable complex units of a type (any for None) inside
 /// the frustum, their outermost carriers' ids; with no type the units, or failing those one land building; with a
 /// type the units, then the land buildings.
-#[allow(clippy::too_many_arguments)]
 pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
@@ -316,7 +315,6 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
 }
 
 /// `PickUnits`: either citizen type selects both (the male ones first).
-#[allow(clippy::too_many_arguments)]
 pub fn pick_units<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,

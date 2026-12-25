@@ -2,7 +2,6 @@
 //! simulation's typed records and return owned values to the search.
 
 #![cfg(not(test))]
-#![allow(clippy::too_many_arguments)]
 
 use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;

@@ -176,7 +176,6 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
 
 impl TileQuery<'_> {
     /// The tile modifier's `GetCost` (slot +0x04).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
         match self.modifier.kind {
             Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),

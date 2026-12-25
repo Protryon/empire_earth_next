@@ -113,7 +113,6 @@ pub fn default_cost<V: PathView + ?Sized>(
 }
 
 /// 0x19528 / 0xede4 (`GetCost`): the modifier's cost (given the current node's parent, or -10000s), else the default.
-#[allow(clippy::too_many_arguments)]
 pub fn get_cost<V: PathView + ?Sized>(
     goal: &EeAStarPathGoal,
     view: &mut V,

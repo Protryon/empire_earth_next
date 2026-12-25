@@ -773,7 +773,6 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
 
 /// `FindBestShoreTile`: the shore tile between the start's and destination's continents nearest the target (else
 /// the first shore tile).
-#[allow(clippy::too_many_arguments)] // the C++'s inputs
 pub fn best_shore_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     transport: Option<UnitHandle>,

@@ -217,7 +217,6 @@ pub fn wall<H: EnergyWallHost>(
 
 /// The energy wall's `Load` (after the base's, whose result is ignored: the media's result, then the wall's reads,
 /// the files before 0.250 through `load_wall_old`) and `Save` (the base's error stops it).
-#[allow(clippy::too_many_arguments)]
 pub fn wall_file<H: EnergyWallHost, F: FileIo>(
     load: bool,
     base: Result<()>,

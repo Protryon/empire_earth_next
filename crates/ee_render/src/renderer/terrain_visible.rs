@@ -544,7 +544,6 @@ impl Builder<'_> {
     /// then builds the skirt out to the camera's rear clip depth (three vertices per edge point, four triangles per
     /// step). `plane` is the map edge's plane, (`sx`, `sy`) the skirt's direction, (`ex`, `ey`) the strip's step
     /// from its first to its last tile, `order` the four triangles' vertex indices.
-    #[allow(clippy::too_many_arguments)]
     fn generate_edge(
         &mut self,
         edge: &mut Strip,
@@ -586,7 +585,6 @@ impl Builder<'_> {
 
     /// The lone-strip half of a corner: when the strip does not reach the map's corner tile the skirt is extended
     /// 1000 tiles past its end point (x, y) along (`fx`, `fy`), with the skirt direction (`sx`, `sy`) and depth.
-    #[allow(clippy::too_many_arguments)]
     fn corner_extension(&mut self, (x, y): (i32, i32), (fx, fy): (i32, i32), (sx, sy): (i32, i32), depth: i32) {
         let z = self.mesh.z(x, y);
         self.new_edge_vertex(x, y, z);
@@ -606,7 +604,6 @@ impl Builder<'_> {
     /// The seven-vertex fan joining two strips at a map corner point (x, y): the second skirt direction (`ax`, `ay`)
     /// with its depth moves the far pair, the first (`bx`, `by`) with its depth gives the near vertices, the middle
     /// vertex is at `mid` (the back corners take the left or right strip first, the front corners the front strip).
-    #[allow(clippy::too_many_arguments)]
     fn corner_fan(
         &mut self,
         (x, y): (i32, i32),
