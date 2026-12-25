@@ -1,0 +1,21 @@
+escort,guard,games,seeds,replays,clear,clear_mean,clear_median,lost_fight,lost_fight_mean,lost_fight_median,military_net,military_net_mean,military_net_median
+inf04_phalanx*28,inf04_phalanx*28,12,3,6,6,0.5,0.5,6,0.5,0.5,0,0,0.0
+arch03_simple_bowman*24,inf04_phalanx*28,12,3,12,12,1,1.0,0,0,0.0,13860,1155,1120.0
+inf04_javelin*24,inf04_phalanx*28,12,3,12,11,0.917,1.0,0,0,0.0,11350,945.833,945.0
+inf04_phalanx*14 arch03_simple_bowman*12,inf04_phalanx*28,12,3,12,12,1,1.0,0,0,0.0,11230,935.833,985.0
+inf04_phalanx*14 inf04_javelin*12,inf04_phalanx*28,12,3,12,9,0.75,1.0,3,0.25,0.0,5080,423.333,560.0
+inf04_phalanx*28,inf04_phalanx*14 inf04_short_sword*14,12,3,12,12,1,1.0,0,0,0.0,11640,970,990.0
+arch03_simple_bowman*24,inf04_phalanx*14 inf04_short_sword*14,12,3,12,0,0,0.0,12,1,1.0,-11220,-935,-930.0
+inf04_javelin*24,inf04_phalanx*14 inf04_short_sword*14,12,3,12,12,1,1.0,0,0,0.0,16450,1370.833,1365.0
+inf04_phalanx*14 arch03_simple_bowman*12,inf04_phalanx*14 inf04_short_sword*14,12,3,12,4,0.333,0.0,8,0.667,1.0,-1880,-156.667,-210.0
+inf04_phalanx*14 inf04_javelin*12,inf04_phalanx*14 inf04_short_sword*14,12,3,12,12,1,1.0,0,0,0.0,11190,932.5,925.0
+inf04_phalanx*28,inf04_phalanx*14 cav03_horseman*7,12,3,12,12,1,1.0,0,0,0.0,13740,1145,1170.0
+arch03_simple_bowman*24,inf04_phalanx*14 cav03_horseman*7,12,3,12,0,0,0.0,12,1,1.0,-15720,-1310,-1320.0
+inf04_javelin*24,inf04_phalanx*14 cav03_horseman*7,12,3,12,12,1,1.0,0,0,0.0,16590,1382.5,1365.0
+inf04_phalanx*14 arch03_simple_bowman*12,inf04_phalanx*14 cav03_horseman*7,12,3,12,11,0.917,1.0,1,0.083,0.0,11280,940,1045.0
+inf04_phalanx*14 inf04_javelin*12,inf04_phalanx*14 cav03_horseman*7,12,3,12,12,1,1.0,0,0,0.0,14020,1168.333,1140.0
+inf04_phalanx*28,inf04_phalanx*14 arch03_simple_bowman*12,12,3,12,0,0,0.0,12,1,1.0,-11230,-935.833,-985.0
+arch03_simple_bowman*24,inf04_phalanx*14 arch03_simple_bowman*12,12,3,12,12,1,1.0,0,0,0.0,12670,1055.833,1050.0
+inf04_javelin*24,inf04_phalanx*14 arch03_simple_bowman*12,12,3,12,0,0,0.0,12,1,1.0,-10610,-884.167,-900.0
+inf04_phalanx*14 arch03_simple_bowman*12,inf04_phalanx*14 arch03_simple_bowman*12,12,3,6,6,0.5,0.5,6,0.5,0.5,0,0,0.0
+inf04_phalanx*14 inf04_javelin*12,inf04_phalanx*14 arch03_simple_bowman*12,12,3,12,0,0,0.0,12,1,1.0,-9740,-811.667,-800.0

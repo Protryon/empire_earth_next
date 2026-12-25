@@ -1,0 +1,188 @@
+"""Check the observation and rejection paths using small, fully specified fight records."""
+from dataclasses import asdict, replace
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import scenarios as s
+import score
+
+
+def example():
+    case = s.Battle("duel", 1, (s.PIKE,), (s.HORSE,), response="classic")
+    token = case.settings()["token"]
+    rows = ["EE-AI 50 p0 sim hash pt=15 units=2/ab rng=cd"]
+    for p in (1, 2):
+        rows.extend((f"EE-AI 50 p{p} next next.script name=match0",
+                     f"EE-AI 50 p{p} cp start cheats=none cheating=0 cost100=100 engine=match0 "
+                     f"difficulty=1 personality=balanced",
+                     f"EE-AI 50 p{p} next next.print battle.site x=40 y=50 dx=1 dy=0 token={token}"))
+    live = {}
+    for p, u, x, y in case.slots():
+        cls = s.objects()[u]
+        hp, reach = int(cls["mHitPoints"]), round(100*float(cls["mRange"]))
+        rows.append(f"EE-AI 2000 p{p} next next.print battle.unit id={p}0 type={u} x={40+x} y={50+y} "
+                    f"hp={hp} max={hp} range={reach} attack={cls['mAttack']}")
+        live[p] = f"p{p} next next.print battle.live total=1 units={p}0:{hp}:{40+x}:{50+y}"
+    for p in (1, 2):
+        rows.extend((f"EE-AI 3300 p{p} next next.print battle.go policy=classic", f"EE-AI 3300 {live[p]}"))
+    rows.extend(("debugstring EE-AI 3400 p1 next next.cmd attack n=1 a=20 result=ok | f=500",
+                 "EE-AI 4000 p1 combat hit source=10 victim=20 owner=2 hp=70",
+                 f"EE-AI 4100 p2 cp unit.death id=20 unit={s.HORSE} last=10",
+                 f"EE-AI 8500 {live[1]}", "EE-AI 8500 p2 next next.print battle.live total=0 units=",
+                 "EE-AI 10100 p0 sim hash pt=40 units=1/ab rng=cd"))
+    return case, rows
+
+
+class Encounter(unittest.TestCase):
+    def test_beyond_wall_counts_unique_attackers_in_both_directions_only_during_fight(self):
+        for facing in (1,-1):
+            b = s.Battle("wall", 2, (s.PIKE, s.GUN), (s.WALL, s.BOW), seat=2, facing=facing)
+            line = 50 + facing*9
+            roster = {1:(2,s.PIKE,39,50), 2:(2,s.GUN,41,50), 3:(1,s.WALL,40,line), 4:(1,s.BOW,42,50)}
+            samples = [(10,[(1,80,40,line), (4,80,42,line+facing)]),
+                       (20,[(1,50,41,line+facing)]), (25,[(1,50,41,line+facing)]),
+                       (31,[(2,20,39,line+facing)])]
+            result = score.crossings(b,(40,50,0,1),roster,samples,30)
+            self.assertEqual(result,dict(beyond_wall=1, beyond_count=1, beyond_guns=0, beyond_ms=20))
+            self.assertEqual(score.crossings(b,(40,50,0,1),roster,samples,31)["beyond_guns"],1)
+            del roster[3]
+            self.assertEqual(score.crossings(b,(40,50,0,1),roster,samples,31)["beyond_wall"],0)
+
+    def test_herds_must_not_spawn_even_if_they_never_attack(self):
+        case, lines = example()
+        lines[0] = lines[0].replace("units=2/", "units=4/")
+        with self.assertRaisesRegex(ValueError, "two capitals"):
+            score.trace(lines, case, "match0", 11000)
+
+    def test_animal_damage_or_outside_kill_invalidates_the_engagement(self):
+        case, lines = example()
+        for attack in ("EE-AI 4050 p0 combat hit source=14 victim=20 owner=2 hp=10",
+                       "EE-AI 4050 p2 combat hit source=20 victim=14 owner=0 hp=10"):
+            with self.assertRaisesRegex(ValueError, "other units"):
+                score.trace(lines[:-4] + [attack] + lines[-4:], case, "match0", 11000)
+        for killer, reason in (("last=14", "outside killer"),
+                               ("last=14 killer=0:res_tiger:a", "other units")):
+            with self.assertRaisesRegex(ValueError, reason):
+                score.trace([s.replace("last=10", killer) for s in lines], case, "match0", 11000)
+
+    def test_only_roster_losses_and_actual_damage_count(self):
+        case, lines = example()
+        r = score.trace(lines, case, "match0", 11000)
+        self.assertEqual((r["first_order"], r["first_hit"], r["clear_ms"]), (3400, 4000, 4100))
+        self.assertEqual((r["outcome"], r["dealt"], r["military_net"]), ("clear", 70, 120))
+        self.assertEqual((r["stopped"], r["riders_hit"], r["checks"]), (1, 0, 2))
+        self.assertEqual(r, score.trace(iter(lines), case, "match0", 11000))
+
+    def test_bad_records_fail(self):
+        case, rows = example()
+        text = "\n".join(rows)
+        for old, new in (("token=", "token=bad"), ("x=40", "x=41"), ("x=33", "x=34"), ("name=match0","name=match1"),
+                         ("cost100=100", "cost100=80"), ("attack=", "attack=9"), ("range=", "range=4"),
+                         ("id=20 type=", "id=10 type="), ("policy=classic","policy=rush"), ("3300 p1","2600 p1"),
+                         ("total=1","total=2"), ("total=0 units=", "total=1 units=20:20:47:50"),
+                         ("p2 cp unit.death", "p1 cp unit.death"), ("owner=2", "owner=1"),
+                         ("victim=20","victim=30"), ("source=10", "source=22"), ("hp=70", "hp=0"),
+                         ("8500 p1", "9950 p1"), ("10100 p0", "21000 p0")):
+            self.assertIn(old, text)
+            with self.subTest(mutation=old), self.assertRaises(ValueError):
+                score.trace(text.replace(old, new, 1).splitlines(), case, "match0", 11000)
+        for corrupt in (rows[1], rows[-4], "next.error test", "budget exceeded", "EE-AI 9900 p1 next next.print battle.skip"):
+            with self.subTest(corrupt=corrupt), self.assertRaises(ValueError):
+                score.trace(rows+[corrupt], case, "match0", 11000)
+        with self.assertRaisesRegex(ValueError, "pulse"):
+            score.trace(rows[:-3], case, "match0", 11000)
+
+    def test_wrong_side_or_unapproved_siege_call_fails(self):
+        case, lines = example()
+        with self.assertRaisesRegex(ValueError,"militia activation"):
+            score.trace(lines+["EE-AI 10900 p1 next next.print classic_lua siege.respond cavalry=2"],
+                        case, "match0", 11000)
+
+    def test_formation_needs_live_mounted_orders_and_relaunch_counts_once(self):
+        base, rows = example()
+        case = replace(base, response="trial")
+        rows = [line.replace(base.settings()["token"], case.settings()["token"])
+                .replace("policy=classic", "policy=trial") if " p2 " in line
+                else line.replace(base.settings()["token"], case.settings()["token"]) for line in rows]
+        prefix = "EE-AI 3500 p2 next "
+        move = prefix+"next.cmd move n=1 first=20 result=ok"
+        form = prefix+"next.print classic_lua siege.form enemy=3 guard=5 sent=1"
+        i = rows.index("EE-AI 4000 p1 combat hit source=10 victim=20 owner=2 hp=70")
+
+        def record(*markers):
+            return score.trace(rows[:i]+list(markers)+rows[i:], case, "match0", 11000)
+
+        r = record(move, form, move.replace("3500","3800"), form.replace("3500","3800"))
+        self.assertEqual((r["formations"],r["formation_orders"],r["launched"],r["sides_used"]), (2,2,1,0))
+        for orders in ((form,), (move,form,form), (move.replace("20","10"),form),
+                       (move,move,form.replace("sent=1","sent=2")), (move.replace("ok","failed"),form)):
+            with self.subTest(orders=orders), self.assertRaisesRegex(ValueError, "matching rider"):
+                record(*orders)
+
+    def test_pulse_accounts_for_all_units_once_even_across_chunks(self):
+        roster = {k:(2, s.BOW, 1, k) for k in range(13)}
+        def parts(a):
+            def batch(ids):
+                return ",".join(f"{k}:1:2:3" for k in ids)
+            return [batch(range(10)), batch(a)]
+        score.heartbeat(12, parts([10,11]), 2, roster, {12}, 3)
+        for other in ([10], [9,10], [10,12], [10,10]):
+            with self.assertRaises(ValueError):
+                score.heartbeat(12, parts(other), 2, roster, {12}, 3)
+
+    def test_walls_are_not_a_goal_and_rear_damage_is_separate(self):
+        case = s.Battle("siege", 2, (s.GUN,), (s.TOWER,s.WALL,s.BARRACKS))
+        roster = {1:(1,s.GUN), 2:(2,s.TOWER), 3:(2,s.WALL), 4:(2,s.BARRACKS)}
+        hits = [(5000,1,2,25), (6000,1,3,10), (7000,1,4,20)]
+        deaths = {2:(5000,1), 3:(6000,1)}
+        r = score.summarize(case, roster, hits, deaths, [], 8000)
+        self.assertEqual((r["outcome"], r["clear_ms"], r["breach_ms"], r["rear_ms"]), ("clear",5000,6000,None))
+        self.assertEqual((r["gun_to_tower"],r["gun_to_wall"],r["rear_damage"]), (25,10,20))
+        self.assertEqual((r["total_net"], r["military_net"]), (185,0))
+        with self.assertRaisesRegex(ValueError, "other units"):
+            score.summarize(case, roster, hits, deaths, [6500], 8000)
+
+    def test_in_flight_projectile_can_make_a_mutual_loss_but_a_later_town_cannot(self):
+        case, _ = example()
+        roster = {1:(1,s.PIKE), 2:(2,s.HORSE)}
+        def check(killer):
+            return score.summarize(case, roster, [], {1:(6000,killer), 2:(5000,1)}, [5600], 8000)
+        self.assertEqual(check(2)["outcome"], "mutual")
+        self.assertEqual(check(2)["military_net"], 60)
+        self.assertEqual(check(99)["outcome"], "clear")
+        self.assertEqual(check(99)["military_net"], 120)
+
+    def test_rider_contact_is_unique_and_interception_is_time_ordered(self):
+        case = s.Battle("test", 1, (s.GUN, s.PIKE), (s.HORSE,)*3)
+        roster = {1:(1,s.GUN), 2:(1,s.PIKE), **{k:(2,s.HORSE) for k in (3,4,5)}}
+        hits = [(4,2,3,1), (6,3,1,2), (7,3,1,1), (8,4,1,1), (9,2,4,1)]
+        r = score.rider_metrics(case, roster, hits, {5:(10,2)}, {3:(5,1), 4:(5,-1)})
+        self.assertEqual((r["riders_hit"],r["wing_hit"],r["stopped"],r["hit_first"]), (2,2,1,1))
+        self.assertEqual((r["first_gun_hit_ms"],r["sides_used"],r["already_hit"]), (6,2,1))
+        self.assertEqual(score.rider_metrics(case, roster, hits, {}, {3:(9,None)})["wing_hit"], 0)
+        with self.assertRaises(ValueError):
+            score.rider_metrics(case, roster, hits, {}, {2:(3,1)})
+
+    def test_repeated_and_control_treatment_cases_have_checks(self):
+        case, _ = example()
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            arena = {"Plains.rmv": "abc", "Plains Small.rmv": "def", "Tourney Common Initial Units.rmv": "ghi"}
+            (root/"setup.json").write_text(json.dumps(dict(seconds=30, arena=arena)))
+            (root/"elapsed.json").write_text('{"games":2}')
+            first = dict(initial="a", replay="b")
+            for twin, other, reason in ((case, dict(initial="a", replay="c"), "non-repeatable"),
+                                        (replace(case,order="rush"), dict(initial="z", replay="b"), "different initial")):
+                (root/"cases.json").write_text(json.dumps([asdict(case), asdict(twin)]))
+                with patch.object(score, "score_one", side_effect=[first,other]), self.assertRaisesRegex(ValueError,reason):
+                    score.score(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

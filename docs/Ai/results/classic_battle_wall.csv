@@ -1,0 +1,17 @@
+order,start,escort,games,seeds,replays,clear,clear_mean,clear_median,guns_lost,guns_lost_mean,guns_lost_median,rear_kill,rear_kill_mean,rear_kill_median,breached,breached_mean,breached_median,beyond_wall,beyond_wall_mean,beyond_wall_median,total_net,total_net_mean,total_net_median
+classic,3000,gun_siege04_catapult*2 inf04_phalanx*40,6,3,6,6,1,1.0,0,0,0.0,2,0.333,0.0,6,1,1.0,6,1,1.0,7980,1330,1417.5
+rush,3000,gun_siege04_catapult*2 inf04_phalanx*40,6,3,6,3,0.5,0.5,0,0,0.0,0,0,0.0,2,0.333,0.0,1,0.167,0.0,-1125,-187.5,-192.5
+classic,3000,gun_siege04_catapult*4 inf04_phalanx*30,6,3,6,6,1,1.0,0,0,0.0,6,1,1.0,6,1,1.0,6,1,1.0,7920,1320,1320.0
+rush,3000,gun_siege04_catapult*4 inf04_phalanx*30,6,3,6,0,0,0.0,8,1.333,1.0,0,0,0.0,1,0.167,0.0,3,0.5,0.5,-1640,-273.333,10.0
+classic,3000,gun_siege04_catapult*5 inf04_phalanx*25,6,3,6,4,0.667,1.0,0,0,0.0,2,0.333,0.0,5,0.833,1.0,2,0.333,0.0,5540,923.333,815.0
+rush,3000,gun_siege04_catapult*5 inf04_phalanx*25,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,0,0,0.0,0,0,0.0,-13040,-2173.333,-2200.0
+classic,3000,gun_siege04_catapult*6 inf04_phalanx*20,6,3,6,6,1,1.0,2,0.333,0.0,0,0,0.0,0,0,0.0,0,0,0.0,5910,985,1085.0
+rush,3000,gun_siege04_catapult*6 inf04_phalanx*20,6,3,6,0,0,0.0,36,6,6.0,0,0,0.0,0,0,0.0,0,0,0.0,-12820,-2136.667,-2070.0
+classic,3000,gun_siege04_catapult*8 inf04_phalanx*10,6,3,6,0,0,0.0,48,8,8.0,0,0,0.0,0,0,0.0,0,0,0.0,-14010,-2335,-2310.0
+rush,3000,gun_siege04_catapult*8 inf04_phalanx*10,6,3,6,0,0,0.0,48,8,8.0,0,0,0.0,0,0,0.0,0,0,0.0,-15960,-2660,-2670.0
+classic,3000,gun_siege04_catapult*10,6,3,6,0,0,0.0,60,10,10.0,0,0,0.0,0,0,0.0,0,0,0.0,-16860,-2810,-2820.0
+rush,3000,gun_siege04_catapult*10,6,3,6,0,0,0.0,60,10,10.0,0,0,0.0,0,0,0.0,0,0,0.0,-16860,-2810,-2820.0
+classic,2400,gun_siege04_catapult*4 inf04_phalanx*20,6,3,6,1,0.167,0.0,9,1.5,0.5,0,0,0.0,2,0.333,0.0,0,0,0.0,695,115.833,760.0
+rush,2400,gun_siege04_catapult*4 inf04_phalanx*20,6,3,6,0,0,0.0,24,4,4.0,0,0,0.0,0,0,0.0,0,0,0.0,-11880,-1980,-2100.0
+classic,2700,gun_siege04_catapult*5 inf04_phalanx*20,6,3,6,5,0.833,1.0,14,2.333,2.0,0,0,0.0,1,0.167,0.0,0,0,0.0,1535,255.833,485.0
+rush,2700,gun_siege04_catapult*5 inf04_phalanx*20,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,0,0,0.0,0,0,0.0,-12300,-2050,-2100.0

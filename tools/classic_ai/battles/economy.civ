@@ -1,0 +1,4 @@
+eedata: civ
+format: 3
+name: "Battle fixture"
+upgrades: [civ_economy.gather_slot_1]

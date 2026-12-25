@@ -1,0 +1,369 @@
+"""Validate the two deployments, then score only the ordered encounter roster."""
+import argparse
+from collections import Counter
+import csv
+from dataclasses import asdict
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from scenarios import Battle, BARRACKS, BUILDINGS, EARLY, GUN, TOWER, WALL, WINGS, cost, matchup, objects, WEAPONS
+
+
+def csv_file(path, rows):
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def require(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
+def fields(line):
+    return dict(w.split("=", 1) for w in line.split() if "=" in w)
+
+
+def fingerprint(values):
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def enlist(battle, sites, roster):
+    require(set(sites) == {1, 2} and sites[1] == sites[2], "different or missing staging sites")
+    x, y, dx, dy = sites[1]
+    require((dx, dy) in ((0, 1), (1, 0)), "unexpected direction")
+    expected = Counter((seat, name, x+i*dx-j*dy, y+i*dy+j*dx) for seat, name, i, j in battle.slots())
+    require(Counter(roster.values()) == expected, "wrong deployment, ownership or starting position")
+
+
+def max_hp(name, epoch):
+    # A Dark Age start includes Bronze Pully (pully_researched ->
+    # concrete_researched_1). The rear Barracks is in buildings_epoch_1_7_a.
+    hp = int(objects()[name]["mHitPoints"])
+    return hp*3//2 if name == BARRACKS and epoch == 4 else hp
+
+
+def heartbeat(total, parts, seat, roster, dead, epoch):
+    live = {i for i, u in roster.items() if u[0] == seat and i not in dead}
+    units = [tuple(map(int, item.split(":"))) for part in parts for item in part.split(",") if item]
+    require(len(units) == total == len(live) and {u[0] for u in units} == live, "death log and roster disagree")
+    require(all(len(u) == 4 and 0 < u[1] <= max_hp(roster[u[0]][1], epoch) for u in units),
+            "invalid survivor state")
+    return units
+
+
+def crossings(battle, site, roster, samples, until):
+    """Measure the original wall line. A unit can also round the end of a wall."""
+    x, y, dx, dy = site
+    def forward(px, py):
+        return ((px-x)*dx + (py-y)*dy)*battle.facing
+
+    line = {forward(px, py) for _, name, px, py in roster.values() if name == WALL}
+    require(len(line) <= 1, "walls in multiple ranks")
+    crossed = {}
+    if line:
+        plane, = line
+        for t, units in sorted(samples):
+            if t > until:
+                break
+            for i, _, px, py in units:
+                if roster[i][0] == battle.seat and forward(px, py) > plane:
+                    crossed.setdefault(i, t)
+    return dict(beyond_wall=int(bool(crossed)), beyond_count=len(crossed),
+                beyond_guns=sum(roster[i][1] == GUN for i in crossed), beyond_ms=min(crossed.values(), default=None))
+
+
+def trace(lines, battle, engine, end):
+    settings = battle.settings()
+    scripts, starts, sites, orders, roster, deaths, pulses = {}, {}, {}, {}, {}, {}, {}
+    chunks, live_before, releases = {}, {}, {}
+    hits, checks, events = [], [], []
+    costs = Counter()
+    riders, moves = {}, {}
+    first_order, contact, unrelated = None, None, []
+    for raw in lines:
+        line = raw.removeprefix("debugstring ").partition(" |")[0].rstrip()
+        require("next.error" not in line and "budget exceeded" not in line, "script error")
+        if not line.startswith("EE-AI ") or line.startswith("EE-AI engine "):
+            continue
+        _, stamp, player, group, code, *words = line.split()
+        t, seat = int(stamp), int(player[1:])
+        if group == "sim" and code == "hash":
+            require(seat == 0 and (not checks or 9000 <= t - checks[-1][0] <= 11000), "dropped simulation check")
+            if not checks:
+                require(not roster and fields(line).get("units", "").startswith("2/"),
+                        "arena must start with just two capitals")
+            checks.append((t, words))
+            continue
+        if seat not in (1, 2) and (group, code) != ("combat", "hit"):
+            continue
+        data = fields(line)
+        if code == "next.script":
+            require(seat not in scripts, "duplicate script")
+            scripts[seat] = data["name"]
+        elif code == "start" and group == "cp":
+            require(seat not in starts and data["cheats"] == "none" and data["cheating"] == "0"
+                    and data["cost100"] == "100" and data["difficulty"] == "1" and data["personality"] == "balanced",
+                    "nonstandard cost or cheats")
+            starts[seat] = data["engine"]
+        elif code == "next.print" and words and words[0].startswith("battle."):
+            tag = words[0]
+            if tag == "battle.site":
+                require(data["token"] == settings["token"] and seat not in sites, "wrong scenario token or reload")
+                sites[seat] = tuple(int(data[k]) for k in ("x", "y", "dx", "dy"))
+            elif tag == "battle.unit":
+                i, name = int(data["id"]), data["type"]
+                require(not orders and i not in roster and i > 0, "late or duplicate unit")
+                base = objects()[name]
+                require(int(data["hp"]) == int(data["max"]) == max_hp(name, battle.epoch) and
+                        int(data["attack"]) == int(base["mAttack"]) and
+                        int(data["range"]) == round(100*float(base["mRange"])), "unexpected health, attack or range")
+                roster[i] = (seat, name, int(data["x"]), int(data["y"]))
+            elif tag == "battle.go":
+                require(seat not in orders and 3000 <= t < 4500, "invalid start")
+                enlist(battle, sites, roster)
+                orders[seat] = data["policy"]
+                releases[seat] = t
+            elif tag == "battle.rider":
+                i, target, side = (int(data[k]) for k in ("id", "target", "side"))
+                require(seat != battle.seat and orders[seat] in WINGS and i not in riders and i not in deaths
+                        and roster[i][0] == seat and (target == 0 if orders[seat] in EARLY else
+                                                      roster[target][:2] == (battle.seat, GUN))
+                        and side in (-1, 0, 1), "invalid mounted sortie")
+                riders[i] = (t, side)
+                events.append(line)
+            elif tag == "battle.live":
+                require(seat in orders and t >= pulses.get(seat, 0), "out-of-order pulse")
+                if seat not in pulses:
+                    require(t == releases[seat], "dropped initial pulse")
+                elif t != pulses[seat]:
+                    require(5000 <= t - pulses[seat] < 6500, "dropped pulse")
+                pulses[seat] = t
+                key = t, seat
+                live_before.setdefault(key, set(deaths))
+                n, items = chunks.setdefault(key, (int(data["total"]), []))
+                require(int(data["total"]) == n, "inconsistent roster chunks")
+                items.append(data["units"])
+            else:
+                raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words and words[0] in ("attack", "move"):
+            require(seat in orders, "order before deployment")
+            if (seat != battle.seat and words[0] == "move" and data["result"] == "ok" and
+                    data.get("n") == "1"):
+                moves.setdefault(t, []).append(int(data["first"]))
+            if data["result"] == "ok" and seat == battle.seat:
+                if first_order is None:
+                    first_order = t
+                costs["orders"] += 1
+            events.append(line)
+        elif code == "next.print" and words[:1] == ["classic_lua"]:
+            if seat == battle.seat and len(words) > 1 and words[1].startswith("fort."):
+                costs[words[1]] += 1
+            if words[1:2] in (["siege.respond"], ["siege.form"]):
+                require(seat != battle.seat and battle.response in ("hunt", "trial"), "unexpected militia activation")
+            if words[1:2] == ["siege.respond"]:
+                require(0 <= int(data["cavalry"]) <= int(data["sent"]), "bad counter count")
+                costs["counter_orders"] += 1
+                costs["mounted_orders"] += int(data["cavalry"]) > 0
+            elif words[1:2] == ["siege.form"]:
+                # The live militia issues individual moves immediately before
+                # reporting a formation. Count each rider only on its first
+                # sortie, including when it is later recalled and sent again.
+                n = int(data["sent"])
+                sent = moves.pop(t, [])[-n:]
+                require(0 < n <= int(data["guard"]) and n == len(sent) == len(set(sent)) and
+                        all(i in roster and roster[i][0] == seat and i not in deaths for i in sent),
+                        "formation without matching rider moves")
+                for i in sent:
+                    riders.setdefault(i, (t, None))
+                costs["formations"] += 1
+                costs["sent"] += n
+            events.append(line)
+        elif code == "hit" and group == "combat":
+            a, b, hp = int(data["source"]), int(data["victim"]), int(data["hp"])
+            if a not in roster or b not in roster:
+                if a in roster or b in roster:
+                    unrelated.append(t)
+                continue
+            require(len(orders) == 2 and roster[a][0] == seat and roster[b][0] == int(data["owner"]),
+                    "damage before release or inconsistent hit owner")
+            require(hp > 0 and b not in deaths, "invalid hit")
+            hits.append((t, a, b, hp))
+            if seat != roster[b][0] and contact is None:
+                contact = t
+            events.append(line)
+        elif code in ("unit.death", "building.lost"):
+            i = int(data["id"])
+            if i not in roster:
+                continue
+            require(len(orders) == 2 and i not in deaths and roster[i][:2] == (seat, data["unit"]),
+                    "premature, duplicate or mismatched loss")
+            require((code == "building.lost") == (roster[i][1] in BUILDINGS), "wrong loss category")
+            deaths[i] = (t, int(data["last"]))
+            if data.get("killer", "").startswith("0:"):
+                unrelated.append(t)
+            events.append(line)
+    require(scripts == starts == {1: engine, 2: engine}, "wrong battle scripts")
+    require(orders == dict(enumerate(settings["orders"], 1)), "wrong policy in battle")
+    require(len(pulses) == 2 and all(0 <= end-t < 6500 for t in pulses.values()), "missing final pulse")
+    sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch))
+              for key, (count, items) in chunks.items()]
+    require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
+    row = summarize(battle, roster, hits, deaths, unrelated, end)
+    row.update(crossings(battle, sites[1], roster, sample, row["engagement_ms"]))
+    row.update(rider_metrics(battle, roster, hits, deaths, riders))
+    row.update(attacker_ms=releases[battle.seat], defender_ms=releases[3-battle.seat],
+               first_order=first_order, first_hit=contact, orders=costs["orders"], volleys=costs["fort.volley"],
+               recalls=costs["fort.withdraw"], counter_orders=costs["counter_orders"],
+               formations=costs["formations"], formation_orders=costs["sent"],
+               mounted_orders=costs["mounted_orders"], checks=len(checks), initial=fingerprint([sites[1], roster, checks[0]]),
+               replay=fingerprint([checks, events, chunks_as_rows(chunks)]))
+    return row
+
+
+def chunks_as_rows(chunks):
+    return [[t, seat, n, items] for (t, seat), (n, items) in chunks.items()]
+
+
+def rider_metrics(b, roster, hits, deaths, riders):
+    """Count unique actual hits. Being ordered close to a gun is not contact."""
+    guns = {i for i, u in roster.items() if u[:2] == (b.seat, GUN)}
+    guard = {i for i, u in roster.items() if u[0] == b.seat} - guns
+    families = {"mounted_archer", "lancer", "curiassier", "mounted_spear"}
+    mounted = {i for i, u in roster.items() if u[0] != b.seat and objects()[u[1]]["mFamily"] in families}
+    require(set(riders) <= mounted, "non-rider on sortie")
+    struck, intercepted, after_launch = {}, {}, set()
+    for t, a, v, _ in hits:
+        if a in mounted and v in guns:
+            struck.setdefault(a, t)
+            if a in riders and t >= riders[a][0]:
+                after_launch.add(a)
+        if a in guard and v in mounted:
+            intercepted.setdefault(v, t)
+    return dict(mounted=len(mounted), launched=len(riders), detoured=sum(bool(side) for _, side in riders.values()),
+                sides_used=len({side for _, side in riders.values() if side}),
+                already_hit=sum(intercepted.get(i, t) < t for i, (t, _) in riders.items()),
+                launch_ms=min((t for t, _ in riders.values()), default=None),
+                first_gun_hit_ms=min(struck.values(), default=None), riders_hit=len(struck),
+                wing_hit=len(after_launch),
+                stopped=sum(i in deaths and i not in struck for i in mounted),
+                hit_first=sum(i in struck and (i not in intercepted or struck[i] < intercepted[i]) for i in mounted),
+                rider_losses=len(mounted & deaths.keys()))
+
+
+def summarize(b, roster, hits, deaths, unrelated, end):
+    own = {i for i, u in roster.items() if u[0] == b.seat}
+    enemy = set(roster) - own
+    by_type = {i: u[1] for i, u in roster.items()}
+    guns = {i for i in own if by_type[i] == GUN}
+    towers = {i for i in enemy if by_type[i] == TOWER}
+    walls = {i for i in enemy if by_type[i] == WALL}
+    back = {i for i in enemy if by_type[i] == BARRACKS}
+    guards = enemy - towers - walls - back
+    fallen = set(deaths)
+
+    def last(ids):
+        return max(deaths[i][0] for i in ids) if ids and ids <= fallen else None
+
+    def loss(ids):
+        return cost([by_type[i] for i in ids & fallen])
+
+    # Once either force has no combatants, a surviving group can wander
+    # towards an unrelated town. Keep damage between roster IDs only.
+    captured, wiped = last(guards | towers | back), last(own)
+    until = min(t for t in (captured, wiped, end) if t is not None)
+    require(not any(t <= until for t in unrelated), "other units involved during engagement")
+    require(all(source in roster for t, source in deaths.values() if t <= until),
+            "outside killer during engagement")
+    dead_at = {i for i, (t, _) in deaths.items() if t <= until}
+    # Losses from shells already in flight still count if both IDs belong
+    # to the engagement. Discard later deaths to the unrelated towns.
+    fallen = dead_at | {i for i, (_, source) in deaths.items() if source in roster}
+    first_tower = min((deaths[i][0] for i in towers & fallen), default=None)
+    breach = min((deaths[i][0] for i in walls & fallen), default=None)
+    cleared = last(towers)
+    held = last(own)
+    target = last(guards | towers)
+    outcome = "mutual" if target and held else "clear" if target else "lost" if held else "time"
+    own_cost, foe_cost = loss(own), loss(guards)
+    vs = matchup(b.attack[0], b.defense[0])
+    built = towers | walls | back
+    def formation(side):
+        return " ".join(f"{k}*{n}" for k,n in Counter(side).items())
+
+    return dict(label=b.label, seed=b.seed, epoch=b.epoch, seat=b.seat, facing=b.facing, gap=b.gap, width=b.width,
+                order=b.order, response=b.response, unit=b.attack[0], opposing=b.defense[0],
+                attacking=formation(b.attack), defending=formation(b.defense),
+                weight=vs["counter_weight"], percent=vs["family_pct"], start=cost(b.attack),
+                defense=cost(b.defense), men=len(own), guns=len(guns), guards=len(guards), towers=len(towers),
+                walls=len(walls), outcome=outcome, end_ms=end, clear_ms=target, wiped_ms=held,
+                first_tower_ms=first_tower, towers_ms=cleared, breach_ms=breach,
+                engagement_ms=until, breached=int(breach is not None), rear=len(back), rear_ms=last(back),
+                rear_hit=int(any(a in own and v in back for _, a, v, _ in hits)), rear_kill=int(last(back) is not None),
+                rear_damage=sum(h for _, a, v, h in hits if a in own and v in back),
+                towers_down=len(towers & fallen), walls_down=len(walls & fallen), lost=len(own & fallen),
+                guns_lost=len(guns & fallen), guards_lost=len(guards & fallen), own_cost=own_cost,
+                guards_cost=foe_cost, structures_cost=loss(built),
+                military_net=foe_cost-own_cost, total_net=foe_cost+loss(built)-own_cost,
+                tower_to_escort=sum(h for _, a, v, h in hits if a in towers and v in own-guns),
+                tower_to_gun=sum(h for _, a, v, h in hits if a in towers and v in guns),
+                guards_to_gun=sum(h for _, a, v, h in hits if a in guards and v in guns),
+                gun_to_tower=sum(h for _, a, v, h in hits if a in guns and v in towers),
+                gun_to_wall=sum(h for _, a, v, h in hits if a in guns and v in walls),
+                gun_to_guard=sum(h for _, a, v, h in hits if a in guns and v in guards),
+                tower_kills=sum(deaths[i][1] in towers for i in own & fallen),
+                dealt=sum(h for _, a, v, h in hits if a in own and v in enemy),
+                received=sum(h for _, a, v, h in hits if a in enemy and v in own))
+
+
+def score_one(path, battle, seconds):
+    require(json.loads((path / "case.json").read_text()) == json.loads(json.dumps(asdict(battle))), "case mismatch")
+    engine = json.loads((path / "run.json").read_text())["engine"]
+    report = json.loads((path / "report.json").read_text())
+    setup = report["setup"]
+    require(report["exit_code"] == 0 and report["outcome"] == "time-cap" and
+            seconds*1000 <= report["game_ms"] < seconds*1000+1000, "incomplete simulation")
+    require(setup["seed"] == battle.seed and setup["engine"] == setup["local_ai"] == engine and
+            Path(setup["local_civ"]).name == "economy.civ" and setup["opponent_civ"] == "Germany" and
+            setup["game_seconds"] == seconds and setup["cheats"] == "none" and setup["pt_rate"] == 44 and
+            setup["computers"] == 1 and setup["personality"] == "balanced" and
+            {p["index"]: p["epoch"] for p in report["players"]} == {1: battle.epoch, 2: battle.epoch},
+            "wrong battle settings")
+    with (path / "trace").open() as lines:
+        return trace(lines, battle, engine, report["game_ms"])
+
+
+def score(root, *, quiet=False):
+    setup = json.loads((root / "setup.json").read_text())
+    require(set(setup.get("arena", {})) == {"Plains.rmv", "Plains Small.rmv", "Tourney Common Initial Units.rmv"},
+            "missing arena metadata")
+    games = [Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
+    require(games and len(games) == json.loads((root / "elapsed.json").read_text())["games"], "incomplete schedule")
+    rows, starts, repeats = [], {}, {}
+    for i, battle in enumerate(games):
+        folder = root / f"{i:05}"
+        try:
+            row = score_one(folder, battle, setup["seconds"])
+            start = (battle.seed, battle.seat, tuple(battle.slots()))
+            require(starts.setdefault(start, row["initial"]) == row["initial"], "different initial states")
+            require(repeats.setdefault(battle.encounter(), row["replay"]) == row["replay"], "non-repeatable engagement")
+        except (ValueError, KeyError, OSError) as exc:
+            raise ValueError(f"{folder}: {exc}") from exc
+        rows.append(dict(index=i) | row)
+    csv_file(root / "engagements.csv", rows)
+    csv_file(root / "matchups.csv", [matchup(a, b) for a in WEAPONS for b in WEAPONS])
+    if not quiet:
+        print(f"{len(games)} verified encounters, {len(starts)} starting positions, "
+              f"{len(games)-len(repeats)} exact repeats")
+    return rows
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root", type=Path)
+    score(p.parse_args().root)

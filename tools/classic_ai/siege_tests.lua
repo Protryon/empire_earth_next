@@ -286,6 +286,50 @@ assert(S.battery(g, army, view) == "hold" and not next(orders) and not g.opening
 next_step(26000)
 assert(not S.battery(g, army, view) and not next(orders))
 
+-- A pair of surviving guns can finish the same wall without a
+-- screen. The second gun stays on its target while the first joins.
+local function survivors()
+    reset()
+    army[2].type, army[2].range, army[2].x = army[1].type, 800, 10
+    g.units, g.cx = {1,2}, 10
+    army = {army[1],army[2]}
+    enemy(30, 16, "building", "b_wall_bronze", 0)
+    enemy(31, 16, "building", "b_wall_bronze", 0).y = 12
+end
+survivors()
+army[2].action, army[2].target = "attack", 30
+assert(S.battery(g, army, view) == "hold" and orders[1].target == 30 and not orders[2])
+next_step(1000)
+actors[30].hp = 100
+army[1].action, army[1].target = "attack", 30
+assert(S.battery(g, army, view) == "hold" and not next(orders))
+next_step(1000)
+actors[30], seen = nil, {31}
+assert(S.battery(g, army, view) == "hold" and g.opening)
+assert(orders[1].forced and orders[2].forced and S.passed(g, actors[31], view.time))
+
+-- Even a weak or distant visible sortie hands control back to
+-- ordinary combat. Never borrow a committed gun to complete a pair.
+for _, change in ipairs({
+    function() tower(20, 17) end,
+    function() enemy(20, 22, "soldier", "cav03_horseman", 100) end,
+    function() enemy(20, 14, "soldier", "inf02_spearman", 100) end,
+    function() G.committed[2] = true end,
+    function() army[2] = nil end,
+    function() army[2].type = "inf02_spearman" end,
+    function() g.cx = 18 end,
+    function() g.task = "defend" end
+}) do
+    survivors()
+    change()
+    assert(not S.battery(g, army, view) and not next(orders))
+end
+survivors()
+assert(S.battery(g, army, view) == "hold")
+next_step(1000)
+enemy(20, 21, "soldier", "cav03_horseman", 100)
+assert(not S.battery(g, army, view) and not next(orders))
+
 -- A wall along the march is a target. After a visible breach the
 -- party must stop peeling neighboring pieces off the same wall.
 reset()

@@ -50,6 +50,14 @@ of tower fire, cover the guns and use the opening. The first full
 match to use them finished 23 minutes 44 seconds earlier.
 Both versions won it. Six other matchups never used the orders.
 
+### Test the engagement directly
+
+The [battle runner](CLASSIC_BATTLES.md) tests both seats against
+the same deployments in EE-SIM. In 112 paired sieges, concentrating
+the remaining guns on one wall after the escort thinned raised rear
+Barracks kills from 21 to 61. Military losses matched in every pair.
+Keep the immediate result alongside the later position in full games.
+
 ### Defending the town against artillery
 
 Classic can [buy two riders from the age reserve](CLASSIC_SIEGE_RELIEF.md)

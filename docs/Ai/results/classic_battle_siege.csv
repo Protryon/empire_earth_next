@@ -1,0 +1,15 @@
+label,control,trial,metric,pairs,control_total,trial_total,mean_delta,median_delta,lower,same,higher
+open,rush,classic,clear,48,42,42,0,0.0,0,48,0
+open,rush,classic,guns_lost,48,61,60,-0.021,0.0,1,47,0
+open,rush,classic,towers_down,48,84,84,0,0.0,0,48,0
+open,rush,classic,breached,48,0,0,0,0.0,0,48,0
+open,rush,classic,tower_to_escort,48,65054,38436,-554.542,-691.5,40,6,2
+open,rush,classic,military_net,48,-4860,14220,397.5,420.0,2,9,37
+open,rush,classic,total_net,48,9840,28920,397.5,420.0,2,9,37
+walled,rush,classic,clear,48,9,28,0.396,0.0,1,27,20
+walled,rush,classic,guns_lost,48,233,145,-1.833,0.0,22,26,0
+walled,rush,classic,towers_down,48,33,88,1.146,0.0,1,26,21
+walled,rush,classic,breached,48,1,3,0.042,0.0,1,44,3
+walled,rush,classic,tower_to_escort,48,57943,30637,-568.875,-578.5,42,6,0
+walled,rush,classic,military_net,48,-88740,-30600,1211.25,1020.0,0,7,41
+walled,rush,classic,total_net,48,-82955,-15160,1412.396,967.5,0,7,41

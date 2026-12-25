@@ -218,7 +218,7 @@ local function choose(g, recs, view, sx, sy, range)
         end
     end
     if threat > g.strength or (threat > 0 and not tower and not wall) then return end
-    return true, tower, wall, blocked
+    return true, tower, wall, blocked, threat
 end
 
 -- Resist a sortie at the gun line. Avoid chasing a defender under
@@ -266,7 +266,7 @@ function M.battery(g, recs, view)
     local now = view.time
     if not offensive(g) then return end
     check_opening(g, now)
-    if #recs < 4 then return end
+    if #recs < 2 then return end
     local line = g.line
     if line and (not same_goal(g, line) or now-line.last > 25000) then
         g.line, line = nil, nil
@@ -289,9 +289,13 @@ function M.battery(g, recs, view)
             escorts = escorts + 1
         end
     end
-    if escorts < 3 then return end
-    local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+    if escorts < 3 and #guns < 2 then return end
+    local ok, tower, wall, blocked, threat = choose(g, recs, view, sx, sy, range)
     if not ok then return end
+    -- Once the defenders are gone, keep the battery together to
+    -- open one passage. Do not relax the guard against a sortie.
+    local alone = #guns >= 2 and not tower and threat == 0
+    if escorts < 3 and not alone then return end
     if line and not blocked and not ai.unit(line.id) then
         local tile = ai.tile(line.x, line.y)
         -- Pulling the forward spotter out can hide a tower before the
@@ -331,7 +335,7 @@ function M.battery(g, recs, view)
     -- If the party is already past the obstacle, do not call it
     -- back to a slow gun. A tower still warrants a withdrawal.
     if not tower and not line and (d2(g.cx, g.cy, g.x, g.y) < d2(wall.x, wall.y, g.x, g.y)
-            or escorts*3 < #recs) then return end
+            or (escorts*3 < #recs and not alone)) then return end
     local t = tower or wall
     if not t or not ai.can_hurt(guns[1].type, t.type) then return end
     local fresh = not line or line.id ~= t.id

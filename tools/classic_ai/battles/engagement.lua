@@ -1,0 +1,162 @@
+-- A test-only, two-seat fight. Only deployment can see the map or spawn
+-- units. Tactics have the normal fogged view and own-unit events.
+local G = require("lib.groups")
+local A = require("classic_lua.army")
+local S = require("classic_lua.siege")
+local Militia = require("classic_lua.militia")
+local R = require("classic_lua.resource")
+local spec
+local M = {}
+
+-- Each seat has its own Lua state. The batch manifest gives each case
+-- a separate entry point because loaded modules are cached by the host.
+function M.configure(settings)
+    spec = settings
+    return M
+end
+
+function M.init()
+    ai.reflex{militia = false, danger = false}
+end
+
+local function land(x, y)
+    local t = ai.test_tile(x, y)
+    return t and t.continent > 0 and t.terrain ~= 1 and t.terrain ~= 9
+        and t.terrain ~= 10 and t.terrain ~= 12 and t.continent
+end
+
+-- Both deployments, the lane between them, and breathing room from
+-- unrelated towns. Try a translation before changing the orientation.
+local function site()
+    local a, b = ai.test_town(1)
+    local c, d = ai.test_town(2)
+    local map = ai.map()
+    local function valid(x, y, dx, dy)
+        local region = land(x, y)
+        if not region then return false end
+        local function check(i, j)
+            local u, v = x+i*dx-j*dy, y+i*dy+j*dx
+            return (a-u)^2+(b-v)^2 >= 18^2 and (c-u)^2+(d-v)^2 >= 18^2 and land(u,v) == region
+        end
+        for i = -spec.gap//2, (spec.gap+1)//2 do
+            if not check(i, 0) then return false end
+        end
+        for _, p in ipairs(spec.units) do
+            if not check(p[3], p[4]) then return false end
+        end
+        return true
+    end
+    for _, axis in ipairs({{1,0}, {0,1}}) do
+        for _, delta in ipairs({{0,0}, {0,7}, {0,-7}, {7,0}, {-7,0}, {8,8}, {-8,-8},
+                {-8,8}, {8,-8}, {0,15}, {0,-15}, {15,0}, {-15,0}, {16,16}, {-16,-16}}) do
+            local x, y = map.width//2+delta[1], map.height//2+delta[2]
+            if valid(x,y,axis[1],axis[2]) then return x,y,axis[1],axis[2] end
+        end
+    end
+end
+
+local function deploy(m)
+    local x, y, dx, dy = site()
+    if not x then
+        print("battle.skip reason=terrain")
+        m.skip = true
+        return
+    end
+    m.x,m.y,m.dx,m.dy = x,y,dx,dy
+    print(string.format("battle.site x=%d y=%d dx=%d dy=%d token=%s", x,y,dx,dy,spec.token))
+    if m.me == 1 then
+        for _, p in ipairs(spec.units) do
+            local u, v = x+p[3]*dx-p[4]*dy, y+p[3]*dy+p[4]*dx
+            assert(ai.test_spawn(p[2], u, v, p[1]), "failed to spawn " .. p[2])
+        end
+    end
+end
+
+local function enlist(m)
+    local army = {}
+    local all = {}
+    for _, id in ipairs(ai.units{type=spec.types}) do
+        local u = assert(ai.unit(id))
+        assert(u.player == m.me and u.built, "incomplete deployment")
+        print(string.format("battle.unit id=%d type=%s x=%d y=%d hp=%d max=%d range=%d attack=%d", id,u.type,
+            u.x,u.y,u.hp,u.hp_max,u.range,u.attack or 0))
+        all[#all+1] = id
+        if u.category ~= "building" then army[#army+1] = id end
+    end
+    if #army > 0 then ai.take(army) end
+    m.ids, m.all = army, all
+    m.sign = (m.me == spec.attacker and 1 or -1) * spec.facing
+    m.along = m.sign * (spec.gap//2)
+    m.gx, m.gy = m.x + m.dx*m.along, m.y + m.dy*m.along
+    m.hx, m.hy = m.x - m.dx*m.along, m.y - m.dy*m.along
+    if m.me == spec.attacker then
+        m.gx, m.gy = m.gx+m.dx*m.sign*spec.behind, m.gy+m.dy*m.sign*spec.behind
+    end
+end
+
+local function group(view, m, policy)
+    if not m.group then
+        local hold = policy ~= "classic" and policy ~= "rush" and policy ~= "pilot"
+        local g = G.create(m.army, {role="army", task=hold and "defend" or "attack",
+            x=hold and m.hx or m.gx, y=hold and m.hy or m.gy, radius=10, target=3-m.me,
+            home_x=m.hx, home_y=m.hy})
+        g.mission, g.phase, g.state = hold and 1 or 2, "task", "moving"
+        G.add(m.army, g, m.ids)
+        m.group = g.id
+    end
+    G.committed = {}
+    if policy == "hunt" or policy == "trial" then
+        -- Use Classic's real anti-siege orders at the outpost. This
+        -- fixture has no reinforcements, so offer no recruitment options.
+        R.begin_step(view)
+        local guard = policy == "hunt" and Militia or require("trial_militia")
+        guard.counter_siege({time=view.time, epoch=view.epoch, era=view.era, town_x=m.hx, town_y=m.hy, costs={}}, m)
+        local fighting = m.militia and m.militia.fight or {}
+        for _, id in ipairs(ai.keys(fighting)) do
+            if view.time < fighting[id] then G.committed[id] = true end
+        end
+    elseif policy ~= "classic" and policy ~= "rush" and policy ~= "pilot" and policy ~= "defend" then
+        R.begin_step(view)
+        require("wings").step(view, m, policy, G.committed)
+    end
+    local siege = policy == "pilot" and require("trial_siege") or S
+    G.step(view, m.army, 0, true, policy ~= "rush" and siege)
+end
+
+function M.step(view, m)
+    if not m.me then
+        m.me = ai.me()
+        deploy(m)
+        return {}
+    end
+    if m.skip then return {} end
+    if not m.ids then enlist(m) end
+    A.on_events(view, m, ai.events())
+    if view.time < 3000 then return {} end
+    local policy = spec.orders[m.me]
+    if not m.active then
+        print("battle.go policy=" .. policy)
+        m.active = true
+    end
+    if #m.ids > 0 then group(view, m, policy) end
+    if not m.pulse or view.time >= m.pulse then
+        local alive = {}
+        for _, id in ipairs(m.all) do
+            local u = ai.unit(id)
+            if u and u.hp > 0 then
+                alive[#alive+1] = string.format("%d:%d:%d:%d", id,u.hp,u.x,u.y)
+            end
+        end
+        -- The host limits each print to 400 bytes. Include the number of
+        -- survivors so a lost or truncated line invalidates the observation.
+        for i = 1, math.max(1, #alive), 10 do
+            print(string.format("battle.live total=%d units=%s", #alive,
+                table.concat(alive, ",", i, math.min(i+9, #alive))))
+        end
+        m.pulse = view.time + 5000
+    end
+    return {}
+end
+
+function M.micro() return {} end
+return M
