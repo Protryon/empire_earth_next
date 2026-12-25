@@ -81,6 +81,12 @@ can stage to the side of an approaching column and turn on visible guns.
 
 ### Getting siege to the battle
 
+The [longer retreat tests](CLASSIC_ESCORT_REACH.md) saved individual
+soldiers in the first minute. Other soldiers took more of the tower
+fire, and both variants lost more guns. [Following the recruitment
+orders](CLASSIC_BATTERY_ESCORTS.md) found an earlier problem. In one
+case a request for 39 units led to twelve Catapults leaving alone.
+
 In [matched town attacks](CLASSIC_TOWN_BATTERIES.md), four engines
 were the best of three sizes at a fixed budget. Six worked better
 when the attack could afford to keep the same infantry.

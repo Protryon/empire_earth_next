@@ -1,0 +1,16 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -278,9 +278,11 @@
+             escorts = escorts + 1
+         end
+     end
+-    if escorts < 3 then return end
++    -- If only a battery is left, it can still outrange a tower.
++    -- Keep the normal fight when a sortie threatens the guns.
++    if escorts < 3 and #guns < 2 then return end
+     local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+-    if not ok then return end
++    if not ok or (escorts < 3 and not tower) then return end
+     if line and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
+         -- Pulling the forward spotter out can hide a tower before the

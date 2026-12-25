@@ -1,0 +1,46 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1627,6 +1627,35 @@
+     return first
+ end
+
++-- Leave the release date alone. If the entire attack consists
++-- of siege, take spare soldiers when it is ready to march.
++local function escort_at_release(view, memory, g, list, used)
++    if view.era < ERA.bronze or not U.hire_for_jobs(memory) or g.role ~= "army"
++            or g.mission ~= 2 or g.air or g.sea or #g.units < 3 then return end
++    for _, id in ipairs(g.units) do
++        local u = ai.unit(id)
++        if not u or not TAC.SIEGE[u.type] then return end
++    end
++    local free = {}
++    for _, u in ipairs(list) do
++        if not used[u.id] and domain_of(cls(u.type)) == "land" and not TAC.SIEGE[u.type]
++                and favorite_land_ok(u.type) then
++            free[#free+1] = u.id
++        end
++    end
++    local n = math.min(12, #g.units*2, #free-6)
++    if n < 3 then return end
++    local ids = {}
++    for i = 1,n do
++        ids[i] = free[i]
++        used[free[i]] = true
++    end
++    local guns = #g.units
++    G.add(army(memory), g, ids)
++    print(string.format("classic_lua fort.depart group=%d guns=%d free=%d join=%d",
++        g.id,guns,#free,#ids))
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+ local function fill_requests(view, memory)
+@@ -1645,6 +1674,7 @@
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+             end
+             if expired or release then
++                escort_at_release(view, memory, g, list, used)
+                 -- Cancel: the open slots go, and one production order each with them
+                 for _, sl in ipairs(g.slots) do
+                     if sl.asked then
