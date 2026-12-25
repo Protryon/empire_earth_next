@@ -146,25 +146,24 @@ impl Model {
         self.queued_zero(control, &mut q);
         self.bars[control as usize].queued = q;
     }
-    fn show_icon(&mut self, e: &EeScreensHudIcon) {
-        self.attributes[e.slot as usize] = e.icon;
-        if e.icon == -1 {
-            return;
-        }
-        let control = 10 + e.icon as u32;
-        self.stretch(e.bitmap, e.rect_icon, control);
-        self.stretch(e.bitmap + 1, e.rect_icon, control);
-        let i = e.icon as usize;
-        self.icons[i].normal = e.bitmap;
+    fn show_icon(&mut self, e: &AttributeIcon) {
+        self.attributes[e.slot] = e.face.map_or(-1, |face| face.icon as i32);
+        let Some(IconFace { icon, sized_as, cell }) = e.face else { return };
+        let control = 10 + icon;
+        let cell = cell as u32;
+        self.stretch(cell, sized_as as i32, control);
+        self.stretch(cell + 1, sized_as as i32, control);
+        let i = icon as usize;
+        self.icons[i].normal = cell;
         self.dirty(control);
-        self.icons[i].pressed = e.bitmap + 1;
+        self.icons[i].pressed = cell + 1;
         self.dirty(control);
         self.icons[i].attribute = e.improvement as i32;
         let mut q = self.icons[i].queued;
         self.queued_zero(control, &mut q);
         self.icons[i].queued = q;
         self.mode(control, 1);
-        self.icons[i].cost_label = 20 + e.icon as u32;
+        self.icons[i].cost_label = 20 + icon;
     }
     fn set_icon_bitmap(&mut self, bar: u32, bitmap: u32) {
         self.bars[bar as usize].icon = bitmap;
@@ -198,11 +197,11 @@ impl Model {
         let start = self.count;
         self.armor = start;
         if let Some(c) = c {
-            let icons = armor_icons(start, c.unit.upgrades_armor);
+            let icons = armor_icons(start as u32, c.unit.upgrades_armor);
             for e in &icons.icons {
                 self.show_icon(e);
             }
-            self.armor = icons.next;
+            self.armor = icons.next as i32;
         }
         self.count = self.armor;
         if self.count as u32 > 9 {
@@ -252,12 +251,12 @@ impl Model {
             for e in &icons.icons {
                 self.show_icon(e);
             }
-            self.count = icons.next;
+            self.count = icons.next as i32;
             self.attributes[11] = -1;
             self.fill_armor(Some(c));
-            let icons = transport_icon(self.count, u);
+            let icons = transport_icon(self.count as u32, u);
             self.show_icon(&icons.icons[0]);
-            self.count = icons.next;
+            self.count = icons.next as i32;
             self.mode(3, 1);
             self.p("  portrait 1".into());
             if bars.complex == Some(ComplexBar::FlightTime) {

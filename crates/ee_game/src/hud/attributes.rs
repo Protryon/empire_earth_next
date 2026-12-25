@@ -97,23 +97,27 @@ pub struct EeScreensHudUnit {
     pub using_carbon: bool,
 }
 
-/// One attribute icon `Fill` shows: `attributes[slot] = icon` (-1: not shown, nothing else done), the icon's
-/// bitmaps `bitmap` and `bitmap + 1` (`sIconBitmaps`) stretched over the icon rectangle of `rect_icon` (the armor
-/// icons all take the first armor icon's, as the original), and its improvement.
+/// One visible icon. The normal and pressed cells are adjacent.
+/// All armor icons use the first armor icon's rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeScreensHudIcon {
-    pub slot: u32,
-    pub icon: i32,
-    pub rect_icon: i32,
-    pub bitmap: u32,
+pub struct IconFace {
+    pub icon: u32,
+    pub sized_as: u32,
+    pub cell: usize,
+}
+
+/// A hidden attribute still clears its slot when the selection changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttributeIcon {
+    pub slot: usize,
+    pub face: Option<IconFace>,
     pub improvement: EEImprovementKind,
 }
 
-/// A group of attribute icons in the order the C++ shows them; `next` the next free icon after them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EeScreensHudIcons {
-    pub next: i32,
-    pub icons: Vec<EeScreensHudIcon>,
+pub struct AttributeIcons<const N: usize> {
+    pub next: u32,
+    pub icons: [AttributeIcon; N],
 }
 
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
@@ -125,26 +129,29 @@ const FLAMING_TYPES: [ClassId; 4] = [
     known::unit::CAV07_ROYAL_CUIRASSIER_SWORD,
 ];
 
-fn group(start: i32, entries: &[(u32, bool, u32, EEImprovementKind)], armor: bool) -> EeScreensHudIcons {
-    let mut icons = Vec::with_capacity(entries.len());
+fn group<const N: usize>(
+    start: u32,
+    entries: [(usize, bool, usize, EEImprovementKind); N],
+    armor: bool,
+) -> AttributeIcons<N> {
     let mut next = start;
-    for &(slot, shown, bitmap, improvement) in entries {
-        let icon = if shown { next } else { -1 };
-        let rect_icon = if armor { start } else { icon };
-        icons.push(EeScreensHudIcon { slot, icon, rect_icon, bitmap, improvement });
-        if shown {
+    let icons = entries.map(|(slot, shown, cell, improvement)| {
+        let face = shown.then(|| {
+            let icon = next;
             next += 1;
-        }
-    }
-    EeScreensHudIcons { next, icons }
+            IconFace { icon, sized_as: if armor { start } else { icon }, cell }
+        });
+        AttributeIcon { slot, face, improvement }
+    });
+    AttributeIcons { next, icons }
 }
 
 /// `Fill`'s first attribute icons, from icon 0: attack (a class attack, not a naval citizen), range, speed (a
 /// moving class), area effect, repair.
-pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
+pub fn fill_icons(unit: &EeScreensHudUnit) -> AttributeIcons<5> {
     group(
         0,
-        &[
+        [
             (
                 0,
                 unit.class_attack > 0 && unit.category != EEUnitCategory::kUnitCategoryNavalCitizen,
@@ -161,21 +168,17 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
 }
 
 /// `FillArmorAttributes`' icons from icon `start`: the armor kinds the class upgrades.
-pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
-    let entries = std::array::from_fn::<_, 6, _>(|k| {
-        let slot = 4 + k as u32;
+pub fn armor_icons(start: u32, upgrades: [bool; 6]) -> AttributeIcons<6> {
+    let entries = std::array::from_fn(|k| {
+        let slot = 4 + k;
         (slot, upgrades[k], 2 * slot, ARMOR_KINDS[k].improvement())
     });
-    group(start, &entries, true)
+    group(start, entries, true)
 }
 
 /// `Fill`'s transport icon at icon `start`: a carrying class whose owner is friendly.
-pub fn transport_icon(start: i32, unit: &EeScreensHudUnit) -> EeScreensHudIcons {
-    group(
-        start,
-        &[(12, unit.class_transport > 0 && unit.friendly, 46, EEImprovementKind::kImprovementTransport)],
-        false,
-    )
+pub fn transport_icon(start: u32, unit: &EeScreensHudUnit) -> AttributeIcons<1> {
+    group(start, [(12, unit.class_transport > 0 && unit.friendly, 46, EEImprovementKind::kImprovementTransport)], false)
 }
 
 /// What a complex unit's first bar measures.
@@ -402,7 +405,8 @@ mod tests {
         ];
         for (k, expected) in improvements.into_iter().enumerate() {
             let icon = all.icons[k];
-            assert_eq!((icon.improvement, icon.bitmap, icon.rect_icon), (expected, 8 + 2 * k as u32, 2));
+            assert_eq!(icon.improvement, expected);
+            assert_eq!(icon.face, Some(IconFace { icon: 2 + k as u32, sized_as: 2, cell: 8 + 2 * k }));
         }
     }
 
@@ -418,16 +422,17 @@ mod tests {
             ..Default::default()
         };
         let first = fill_icons(&unit);
-        let shown: Vec<_> = first.icons[..5].iter().map(|e| (e.slot, e.icon)).collect();
-        assert_eq!(shown, [(0, 0), (1, -1), (2, 1), (3, -1), (10, 2)]);
+        let shown = first.icons.map(|e| (e.slot, e.face.map(|f| (f.icon, f.sized_as))));
+        assert_eq!(shown, [(0, Some((0, 0))), (1, None), (2, Some((1, 1))), (3, None), (10, Some((2, 2)))]);
         assert_eq!(first.next, 3);
         let armor = armor_icons(first.next, unit.upgrades_armor);
-        let shown: Vec<_> = armor.icons[..6].iter().map(|e| (e.icon, e.rect_icon, e.bitmap)).collect();
-        assert_eq!(shown, [(3, 3, 8), (-1, 3, 10), (4, 3, 12), (-1, 3, 14), (-1, 3, 16), (5, 3, 18)]);
+        let shown = armor.icons.map(|e| e.face.map(|f| (f.icon, f.sized_as, f.cell)));
+        assert_eq!(shown, [Some((3, 3, 8)), None, Some((4, 3, 12)), None, None, Some((5, 3, 18))]);
         let transport = transport_icon(armor.next, &unit);
-        assert_eq!((transport.icons[0].slot, transport.icons[0].icon, transport.next), (12, 6, 7));
+        assert_eq!((transport.icons[0].slot, transport.next), (12, 7));
+        assert_eq!(transport.icons[0].face, Some(IconFace { icon: 6, sized_as: 6, cell: 46 }));
         let naval = EeScreensHudUnit { category: EEUnitCategory::kUnitCategoryNavalCitizen, ..unit };
-        assert_eq!(fill_icons(&naval).icons[0].icon, -1);
+        assert_eq!(fill_icons(&naval).icons[0].face, None);
     }
 
     #[test]

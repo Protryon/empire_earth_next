@@ -5,7 +5,7 @@ use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
 use ee_sim::ids::ClassId;
 use ee_sim::World;
 
-use crate::hud::attributes::EeScreensHudUnit;
+use crate::hud::attributes::{EeScreensHudUnit, IconFace};
 use crate::hud::hud_direct::BoxCallHead;
 use crate::hud::status_box::{
     self, ArmorValues, BarFace, BarLine, BoxBar, BoxControl, BoxText, IconCount, StatusBoxHost,
@@ -123,8 +123,8 @@ impl StatusBoxHost for Host<'_> {
         }
     }
     /// The HUD lays the icons out itself.
-    fn set_face(&mut self, icon: u32, _: u32, cell: usize) {
-        self.update_face(icon, cell);
+    fn set_face(&mut self, face: IconFace) {
+        self.update_face(face.icon, face.cell);
     }
     fn update_face(&mut self, icon: u32, cell: usize) {
         for (pressed, cell) in [(false, cell), (true, cell + 1)] {

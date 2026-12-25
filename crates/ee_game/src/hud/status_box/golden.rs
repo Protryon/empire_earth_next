@@ -160,7 +160,9 @@ trait Numbered {
         };
         self.op(OP_FORMAT, format, a.into(), b.into());
     }
-    fn stretch(&mut self, icon: u32, sized_as: u32, cell: i64) {
+    fn stretch(&mut self, face: IconFace) {
+        let IconFace { icon, sized_as, cell } = face;
+        let cell = cell as i64;
         for cell in [cell, cell + 1] {
             self.op(OP_STRETCH, cell, number(BoxControl::Icon(sized_as)), number(BoxControl::Icon(icon)));
         }
@@ -281,16 +283,16 @@ impl<T: Numbered> StatusBoxHost for T {
         self.a(OP_UPDATE_COST, number(control));
         *self.held() = None;
     }
-    fn set_face(&mut self, icon: u32, sized_as: u32, cell: usize) {
-        let cell = cell as i64;
-        self.stretch(icon, sized_as, cell);
+    fn set_face(&mut self, face: IconFace) {
+        self.stretch(face);
+        let (icon, cell) = (face.icon, face.cell as i64);
         for pressed in [0, 1] {
             self.op(OP_SET_BITMAP, number(BoxControl::Icon(icon)), pressed, cell + pressed);
         }
     }
     fn update_face(&mut self, icon: u32, cell: usize) {
+        self.stretch(IconFace { icon, sized_as: icon, cell });
         let (cell, control) = (cell as i64, number(BoxControl::Icon(icon)));
-        self.stretch(icon, icon, cell);
         for pressed in [0, 1] {
             if self.op(OP_BITMAP_IS, control, pressed, cell + pressed) == 0 {
                 self.op(OP_SET_BITMAP, control, pressed, cell + pressed);
