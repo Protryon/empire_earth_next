@@ -3,8 +3,10 @@
 // the negated float tests are the C++'s (a NaN takes the same branch)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::terrain::ColorSetId;
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
+use ee_base::sparse::TilePoint;
 
 use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
@@ -49,11 +51,11 @@ pub trait MapHost {
     /// `GetTile(x, y)->SetTerrainType(t, (x, y), this)` (the tile exists)
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType);
     /// `SetTileTerrain(x, y, set, unload)`
-    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool);
+    fn set_tile_terrain(&mut self, tile: TilePoint, texture_set: i32, unload: bool);
     /// `EETerrainTable::Get(id)`'s numbers (the row exists, as the C++ assumed)
     fn terrain(&mut self, id: i32) -> Terrain;
     /// `EETerrainTypeTable::Get(color_type)->mColorSetID`
-    fn color_set(&mut self, color_type: i32) -> u32;
+    fn color_set(&mut self, color_type: i32) -> ColorSetId;
     /// `EETerrainTable::sCliffTable[id]`'s first and last terrains
     fn cliff(&mut self, id: i32) -> (i32, i32);
     // the terrain mesh
@@ -63,7 +65,7 @@ pub trait MapHost {
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
     fn valid_point(&mut self, x: u32, y: u32) -> bool;
     fn space_tile(&mut self, x: u32, y: u32) -> bool;
-    fn set_color_set(&mut self, x: u32, y: u32, set: u32);
+    fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId);
     fn set_water_color_set(&mut self, x: u32, y: u32);
 }
 
@@ -147,7 +149,7 @@ pub fn fill_base_terrain(h: &mut impl MapHost, d: &EeAppMapDims) {
             if !h.valid_tile(x, y) {
                 continue;
             }
-            h.set_tile_terrain(x as i32, y as i32, base.texture_set, false);
+            h.set_tile_terrain(TilePoint { x: x as i32, y: y as i32 }, base.texture_set, false);
             h.set_terrain_type(x as i32, y as i32, base.terrain_type);
         }
     }
@@ -342,7 +344,7 @@ pub fn paint_terrain_rect(
     let t = h.terrain(terrain);
     for [x, y] in area.tiles() {
         if h.tile(x, y) && !left_out.contains(&[x, y]) {
-            h.set_tile_terrain(x, y, t.texture_set, true);
+            h.set_tile_terrain(TilePoint { x, y }, t.texture_set, true);
             h.set_terrain_type(x, y, t.terrain_type);
         }
     }
@@ -351,7 +353,7 @@ pub fn paint_terrain_rect(
 
 /// `PaintTerrain(x, y, terrain)`: the tile's terrain type, its and its lower-left neighbours' textures, their
 /// vertices' colours.
-pub fn paint_terrain(h: &mut impl MapHost, d: &EeAppMapDims, x: i32, y: i32, terrain: i32) {
+pub fn paint_terrain(h: &mut impl MapHost, d: &EeAppMapDims, TilePoint { x, y }: TilePoint, terrain: i32) {
     let t = h.terrain(terrain);
     if !h.tile(x, y) {
         return;
@@ -360,7 +362,7 @@ pub fn paint_terrain(h: &mut impl MapHost, d: &EeAppMapDims, x: i32, y: i32, ter
     for tx in x - 1..x + 1 {
         for ty in y - 1..y + 1 {
             if h.tile(tx, ty) {
-                h.set_tile_terrain(tx, ty, t.texture_set, true);
+                h.set_tile_terrain(TilePoint { x: tx, y: ty }, t.texture_set, true);
             }
         }
     }
@@ -468,7 +470,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, area: CliffBounds) 
                         table[(tx % 32) as usize][(ty % 32) as usize]
                     };
                     let set = h.terrain(terrain).texture_set;
-                    h.set_tile_terrain(tx, ty, set, true);
+                    h.set_tile_terrain(TilePoint { x: tx, y: ty }, set, true);
                 }
             }
             let color_type = h.terrain(first).color_type;
@@ -516,7 +518,7 @@ pub fn remove_flat_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, area: CliffBou
             if !(max - min < flat) || h.terrain_type(x as i32, y as i32) != TerrainType::CLIFF {
                 continue;
             }
-            paint_terrain(h, d, x as i32, y as i32, d.base_terrain);
+            paint_terrain(h, d, TilePoint { x: x as i32, y: y as i32 }, d.base_terrain);
             let terrain_type = h.terrain(d.base_terrain).terrain_type;
             h.set_terrain_type(x as i32, y as i32, terrain_type);
         }

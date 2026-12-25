@@ -2,8 +2,10 @@
 
 use crate::app::map::{self, CliffBounds, EeAppMapDims, MapHost, PaintRect, Terrain};
 use crate::game_ids::TerrainType;
+use crate::terrain::ColorSetId;
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
+use ee_base::sparse::TilePoint;
 use std::collections::BTreeMap;
 
 const N: i32 = 6;
@@ -64,7 +66,7 @@ impl MapHost for Mock {
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         self.terrain_type[Self::t(x, y)] = terrain_type;
     }
-    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
+    fn set_tile_terrain(&mut self, TilePoint { x, y }: TilePoint, texture_set: i32, unload: bool) {
         self.texture[Self::t(x, y)] = texture_set as u32;
         self.log.push(format!("tex {x} {y} {texture_set} {unload}"));
     }
@@ -72,8 +74,8 @@ impl MapHost for Mock {
         // terrain i: texture set 10 + i, type 20 + i, colour type 30 + i
         Terrain { texture_set: 10 + id, terrain_type: TerrainType::new(20 + id), color_type: 30 + id }
     }
-    fn color_set(&mut self, color_type: i32) -> u32 {
-        (color_type + 100) as u32
+    fn color_set(&mut self, color_type: i32) -> ColorSetId {
+        ColorSetId((color_type + 100) as u32)
     }
     fn cliff(&mut self, _id: i32) -> (i32, i32) {
         (2, 5)
@@ -96,8 +98,8 @@ impl MapHost for Mock {
     fn space_tile(&mut self, _x: u32, _y: u32) -> bool {
         false
     }
-    fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        self.colors.insert((x, y), set);
+    fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
+        self.colors.insert((x, y), set.0);
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         self.colors.insert((x, y), 999);
@@ -185,12 +187,12 @@ fn set_cliff_color_sets_skips_the_outer_corners_and_the_water() {
 #[test]
 fn paint_terrain_types_the_tile_and_paints_its_lower_left_neighbours() {
     let mut m = Mock::new();
-    map::paint_terrain(&mut m, &dims(), 3, 3, 2);
+    map::paint_terrain(&mut m, &dims(), TilePoint { x: 3, y: 3 }, 2);
     assert_eq!(m.terrain_type[Mock::t(3, 3)], TerrainType::new(22));
     assert_eq!(m.log, vec!["tex 2 2 12 true", "tex 2 3 12 true", "tex 3 2 12 true", "tex 3 3 12 true"]);
     // off the map: nothing
     m.log.clear();
-    map::paint_terrain(&mut m, &dims(), -1, 3, 2);
+    map::paint_terrain(&mut m, &dims(), TilePoint { x: -1, y: 3 }, 2);
     assert!(m.log.is_empty());
 }
 

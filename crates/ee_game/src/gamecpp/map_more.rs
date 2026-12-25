@@ -106,7 +106,14 @@ pub fn paint(
         MapEdit::PaintTerrain,
         a,
         [x - 1, x, y - 1, y],
-        |sim_world| edit(owner, map, |h, d| terrain::paint_terrain(h, d, x, y, terrain), sim_world),
+        |sim_world| {
+            edit(
+                owner,
+                map,
+                |h, d| terrain::paint_terrain(h, d, ee_base::sparse::TilePoint { x, y }, terrain),
+                sim_world,
+            )
+        },
         sim_world,
     );
 }
