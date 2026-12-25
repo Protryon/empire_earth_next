@@ -253,7 +253,7 @@ other. In `ee_net` three queues had two locks each, one inside the other; they h
 | Lock | Where | Under it | Verdict |
 |---|---|---|---|
 | the screens' music | `sound/managerobj.rs` `menu_music` | the manager | stays. The track is decoded outside it |
-| the manager | `sound/managerobj.rs` `state` | the path, the nodes, the mixer's channels | stays. A sound that is loaded (`load`) is read and decoded under it, so a sound that starts meanwhile waits for the disk. It ends, but the waiter can be a physics tick with the World in hand. The screens' music shows the way out: decode first |
+| the manager | `sound/managerobj.rs` `state` | the path, the nodes, the mixer's channels | stays. A sound's file was read and decoded under it, so a sound that started meanwhile waited for the disk, perhaps in a tick with the World in hand. A load asks under the lock whether the file is needed, decodes it with the lock free, and takes the lock again for the rest |
 | the conductor | `sound/conductorobj.rs` `playback` | the mixer's music source, the performance | stays |
 | the mixer's `sources`, then the performance; its `state`, `stats` | `mixer/mixer.rs`, `dmusic/seam.rs` | nothing else | stay: the device's thread takes them for each buffer |
 | the mixers, managers and nodes of the engine; the path; the device | `sound/engine.rs`, `managerobj.rs`, `mixer/plugin.rs` | nothing | stay. The device's thread is waited for outside all of them |

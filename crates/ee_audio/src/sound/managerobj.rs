@@ -152,11 +152,16 @@ impl SoundManagerId {
 struct Objects<'a> {
     mixer: &'a dyn MixerPlugin,
     path: &'a Mutex<SoundPath>,
-    /// The sample of the file that is being loaded, when it was decoded before.
+    /// The file that is being loaded and its sample, when they were read before ([`Manager::decode`]).
+    file: Option<FileSpec>,
     decoded: Option<Sample>,
 }
 
-impl Objects<'_> {
+impl<'a> Objects<'a> {
+    fn of(manager: &'a Manager) -> Self {
+        Self { mixer: &*manager.mixer, path: &manager.path, file: None, decoded: None }
+    }
+
     /// Reads the sample (`missing` for a deleted one).
     fn sample<R>(&self, s: Sample, missing: R, read: impl FnOnce(SampleState) -> R) -> R {
         self.mixer.sample(s).map_or(missing, read)
@@ -225,6 +230,9 @@ impl Host for Objects<'_> {
         self.mixer.delete_sample(s)
     }
     fn find_file(&mut self, name: &[u8]) -> Option<FileSpec> {
+        if let Some(file) = self.file.take() {
+            return Some(file);
+        }
         let name = std::str::from_utf8(name).ok()?;
         let find = self.path.lock().clone()?;
         find(name)
@@ -268,7 +276,37 @@ impl Manager {
     /// The decisions under the manager's lock.
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
         let mut state = self.state.lock();
-        f(&mut state, &mut Objects { mixer: &*self.mixer, path: &self.path, decoded: None })
+        f(&mut state, &mut Objects::of(self))
+    }
+
+    /// Finds the file `name` and decodes it, without the manager's lock: whoever plays a sound meanwhile (the
+    /// simulation, with the World in hand) does not wait for the disk.
+    fn decode(&self, name: &[u8]) -> Objects<'_> {
+        let mut objects = Objects::of(self);
+        objects.file = objects.find_file(name);
+        objects.decoded = objects.file.as_ref().map(|file| self.mixer.load_sample(file));
+        objects
+    }
+
+    /// The sample that [`Self::decode`] made and no load took goes.
+    fn drop_unused(&self, objects: Objects<'_>) {
+        if let Some(sample) = objects.decoded {
+            self.mixer.delete_sample(sample);
+        }
+    }
+
+    fn load(&self, name: &[u8], category: CategoryId, max_instances: u32) -> Option<SampleId> {
+        let known = self.locked(|s, h| {
+            (!s.needs_file(name, category, max_instances)).then(|| s.load(h, name, category, max_instances))
+        });
+        if let Some(loaded) = known {
+            return loaded;
+        }
+        let mut objects = self.decode(name);
+        objects.file.as_ref()?;
+        let loaded = self.locked(|s, _| s.load(&mut objects, name, category, max_instances));
+        self.drop_unused(objects); // another thread loaded it meanwhile
+        loaded
     }
 
     /// The scavenger's pass, once a second: it retires finished or silent channels, detaches the samples of silent
@@ -285,15 +323,11 @@ impl Manager {
     /// mutex nor the manager's lock is held meanwhile.
     fn load_music(&self, me: SoundManagerId) {
         let Some(name) = self.menu_music.lock().wanted().map(<[u8]>::to_vec) else { return };
-        let mut objects = Objects { mixer: &*self.mixer, path: &self.path, decoded: None };
-        objects.decoded = objects.find_file(&name).map(|file| self.mixer.load_sample(&file));
+        let mut objects = self.decode(&name);
         super::menu_music::loaded(&mut self.menu_music.lock(), me, &name, || {
             self.locked(|s, _| s.load(&mut objects, &name, CategoryId(0), 1))
         });
-        // the screen changed its mind, or the track was there already
-        if let Some(sample) = objects.decoded {
-            self.mixer.delete_sample(sample);
-        }
+        self.drop_unused(objects); // the screen changed its mind, or the track was there already
     }
 
     fn update_one_shots(&self) {
@@ -489,7 +523,7 @@ impl SoundManagerId {
     pub(super) fn find_untraced(self, id: InstanceId) -> Option<Node> {
         let me = self.get()?;
         let state = me.state.untraced();
-        state.find_instance(&Objects { mixer: &*me.mixer, path: &me.path, decoded: None }, id)
+        state.find_instance(&Objects::of(&me), id)
     }
 
     /// The manager's mixer (`None`: no such manager).
@@ -589,7 +623,7 @@ impl SoundManagerId {
 
     /// `Load(name, category, maxInstances)`: the sample id (`None`: not loaded).
     pub fn load(self, name: &[u8], category: CategoryId, max_instances: u32) -> Option<SampleId> {
-        self.locked(|s, h| s.load(h, name, category, max_instances)).flatten()
+        self.get()?.load(name, category, max_instances)
     }
 
     /// `PlayAndReturnReferencedNode`: the new instance's node, referenced for the caller (`None`: not played).

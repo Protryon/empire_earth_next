@@ -858,7 +858,11 @@ impl Replay {
                 dump_samples();
                 format!("{}", w(|w| w.samples.len()))
             }
-            "load" => format!("{}", sample_text(m.and_then(|m| m.load(a[1].as_bytes(), CategoryId(u(2)), u(3))))),
+            "load" => {
+                let id = m.and_then(|m| m.load(a[1].as_bytes(), CategoryId(u(2)), u(3)));
+                w(|w| w.line = decoded_under_the_lock(&w.line));
+                sample_text(id).to_string()
+            }
             "play" => {
                 let play = |m: SoundManagerId, id| Some(m.play(id, h(a[2]), h(a[3]), h(a[4]), a[5] == "1"));
                 format!("{}", instance_text(by_id(m, sample(1), None, play).flatten()))
@@ -1211,6 +1215,24 @@ impl Replay {
             op => panic!("unknown conductor op {op}"),
         }
     }
+}
+
+/// The original looked for a sound's file and decoded it under the manager's lock. We look under the lock whether the file
+/// is needed, let the lock go for the rest, and take it again. The trace of a load as the original's.
+fn decoded_under_the_lock(line: &str) -> String {
+    let mut calls: Vec<&str> = line.split(' ').collect();
+    let Some(find) = calls.iter().position(|call| call.starts_with("find:")) else { return line.into() };
+    let Some(lock) = calls[find - 1].strip_prefix('L') else {
+        assert!(!line.contains(" loadwave:"), "decoded under the lock: {line}");
+        return line.into();
+    };
+    let freed = calls.remove(find - 1);
+    let again = format!("E{lock}");
+    match calls[find..].iter().position(|call| *call == again) {
+        Some(i) => drop(calls.remove(find + i)),
+        None => calls.push(freed), // no such file: nothing to do under the lock
+    }
+    calls.join(" ")
 }
 
 /// Replays the golden text; panics at the first line that differs. Returns the number of lines.
