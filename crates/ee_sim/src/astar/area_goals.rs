@@ -6,7 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::flood::EeAStarFlood;
-use crate::astar::kinds::{ContinentCategory, TileKind};
+use crate::astar::kinds::{ContinentCategory, ForestKind, TileKind};
 use crate::astar::modifiers::{contains, ModView};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
@@ -69,7 +69,7 @@ pub trait AreaView: ModView {
     /// the path area fill's id grid (`storage`: that fill's `EEAIAStarPathAreaStorage`)
     fn stored_path_area_id(&mut self, storage: Option<&EeAStarFlood>, x: i32, y: i32) -> u16;
     /// `EEAIHasResourceUnit`: 0, or the resource kind 1..3
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32;
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind>;
     fn has_blocker(&mut self, x: i32, y: i32) -> bool;
     fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId>;
     fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker>;
@@ -85,12 +85,9 @@ fn point(x: i32, y: i32) -> AStarRect {
     AStarRect { bottom: y, left: x, right: x, top: y }
 }
 
-/// Counts a resource tile of kind 1..3.
-fn count_resource(resources: &mut [i32; 3], kind: i32) {
-    if (1..=3).contains(&kind) {
-        let r = &mut resources[(kind - 1) as usize];
-        *r = r.wrapping_add(1);
-    }
+fn count_resource(resources: &mut [i32; 3], kind: ForestKind) {
+    let count = kind.count_mut(resources);
+    *count = count.wrapping_add(1);
 }
 
 /// The shore kinds of a tile value: below 0 `shore`, above 0 `near`, else `flat`.
@@ -172,7 +169,7 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 && terrain != TerrainType::SPACE
                 && !view.is_edge(x, y)
             {
-                view.resource_kind(x, y) == 0
+                view.resource_kind(x, y).is_none()
             } else {
                 false
             }
@@ -236,7 +233,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
         if fill.continent_id != 0 {
             if fill.continent_kind == continent.category && fill.continent_id == continent.id {
                 // land and the shallows: no resource, then no blocker
-                let open = |view: &mut V| view.resource_kind(x, y) == 0 && !view.has_blocker(x, y);
+                let open = |view: &mut V| view.resource_kind(x, y).is_none() && !view.has_blocker(x, y);
                 match fill.kind {
                     Some(TileKind::Land) => {
                         if terrain != TerrainType::SHALLOW_WATER && terrain != TerrainType::SPACE {
@@ -247,14 +244,13 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     Some(TileKind::Space) => result = terrain == TerrainType::SPACE && view.tile_value(x, y) == 0,
                     Some(TileKind::Cliff) => result = terrain == TerrainType::CLIFF,
                     Some(TileKind::Forest) => {
-                        let resource = view.resource_kind(x, y);
-                        result = resource != 0;
-                        if result {
+                        if let Some(resource) = view.resource_kind(x, y) {
+                            result = true;
                             count_resource(&mut fill.resources, resource);
                         }
                     }
                     Some(TileKind::GaiaObstacle) => {
-                        if view.resource_kind(x, y) == 0 {
+                        if view.resource_kind(x, y).is_none() {
                             result = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
@@ -283,17 +279,17 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                             && view.tile_value(x, y) > 0
                     }
                     Some(TileKind::UnitObstacle) => {
-                        if view.resource_kind(x, y) == 0 {
+                        if view.resource_kind(x, y).is_none() {
                             result = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
                     Some(TileKind::Wall) => {
-                        if view.resource_kind(x, y) == 0 {
+                        if view.resource_kind(x, y).is_none() {
                             result = view.own_wall_first(x, y, blocking_player(fill.blocker));
                         }
                     }
                     Some(TileKind::Gate) => {
-                        if view.resource_kind(x, y) == 0 {
+                        if view.resource_kind(x, y).is_none() {
                             result = view.area_gate_owner(x, y, blocking_player(fill.blocker))
                                 == blocking_unit(fill.blocker);
                         }
@@ -318,8 +314,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     } else {
                         TileKind::Land
                     });
-                    let resource = view.resource_kind(x, y);
-                    if resource != 0 {
+                    if let Some(resource) = view.resource_kind(x, y) {
                         fill.forest_id = fill.next_forest_id;
                         fill.kind = Some(TileKind::Forest);
                         fill.check_corners = 0;
@@ -413,7 +408,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         let matched;
         match fill.kind {
             Some(TileKind::Land) => {
-                if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y) != 0 {
+                if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
@@ -430,9 +425,9 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 }
                 matched = true;
             }
-            Some(TileKind::Forest) => matched = view.resource_kind(x, y) != 0,
+            Some(TileKind::Forest) => matched = view.resource_kind(x, y).is_some(),
             Some(TileKind::GaiaObstacle) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
@@ -448,7 +443,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                     Some(TileKind::ShallowsShore) => flag >= 0,
                     _ => flag <= 0,
                 };
-                if wrong || view.resource_kind(x, y) != 0 {
+                if wrong || view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
@@ -466,19 +461,19 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 matched = true;
             }
             Some(TileKind::UnitObstacle) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
             }
             Some(TileKind::Wall) => {
-                if view.resource_kind(x, y) != 0 || !view.own_wall_first(x, y, blocking_player(fill.blocker)) {
+                if view.resource_kind(x, y).is_some() || !view.own_wall_first(x, y, blocking_player(fill.blocker)) {
                     return false;
                 }
                 matched = true;
             }
             Some(TileKind::Gate) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = view.sector_gate_owner(x, y, blocking_player(fill.blocker)) == blocking_unit(fill.blocker);
@@ -512,7 +507,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 } else {
                     TileKind::Land
                 });
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     fill.wa0 = fill.wa2;
                     fill.kind = Some(TileKind::Forest);
                 } else {

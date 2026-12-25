@@ -83,13 +83,10 @@ impl PathAreaFill {
     fn forest_geometry(&self, p: &Pass) -> PathGeometry {
         let st = &self.fill.state_ref().path_area;
         let mut forest = Box::<objects::EeAStarForestObj>::default();
-        let resources = st.resources;
         forest.rec.id = st.next_forest_id;
         forest.rec.continent_id = st.continent_id;
         create_area(&mut forest.base, AreaType::Forest, self.fill.f.tiles(), p);
-        forest.rec.num_resources1 = resources[0];
-        forest.rec.num_resources3 = resources[2];
-        forest.rec.num_resources2 = resources[1];
+        forest.rec.resources = st.resources;
         forest.rec.update_resource_kind();
         PathGeometry::Forest(forest)
     }

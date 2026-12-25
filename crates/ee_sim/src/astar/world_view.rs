@@ -6,6 +6,7 @@
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
+use crate::astar::kinds::ForestKind;
 use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
@@ -230,13 +231,17 @@ impl TileUnit {
     }
 }
 
-/// `EEAIGetResourceKind`: the wood kind of a tree type (1 maples, spruces and cacti; 3 the palms and late trees; 2
-/// others).
-pub(crate) fn resource_kind(unit_type: ClassId) -> i32 {
-    match unit_type.raw() {
-        0xee | 0xef | 0x151..=0x158 => 1,
-        0x159 | 0x15a | 0x15e..=0x161 => 3,
-        _ => 2,
+/// Classify the tree by its class, even if the terrain has a different climate.
+pub(crate) fn resource_kind(unit_type: ClassId) -> ForestKind {
+    use known::unit::{
+        TREE_01_MAPLE, TREE_02_MAPLE, TREE_03_SPRUCE, TREE_07_SPRUCE, TREE_09_SPRUCE, TREE_10_SPRUCE, TREE_11_SPRUCE,
+        TREE_12_SPRUCE, TREE_15_CACTUS, TREE_16_CACTUS, TREE_18, TREE_19, TREE_20, TREE_21_PALM, TREE_24, TREE_25,
+    };
+    match unit_type {
+        TREE_01_MAPLE | TREE_02_MAPLE | TREE_03_SPRUCE | TREE_07_SPRUCE | TREE_09_SPRUCE | TREE_10_SPRUCE
+        | TREE_11_SPRUCE | TREE_12_SPRUCE | TREE_15_CACTUS | TREE_16_CACTUS => ForestKind::NewEngland,
+        TREE_18 | TREE_19 | TREE_20 | TREE_21_PALM | TREE_24 | TREE_25 => ForestKind::Desert,
+        _ => ForestKind::Jungle,
     }
 }
 
@@ -561,19 +566,19 @@ fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: TerrainT
     )
 }
 
-/// `EEAIHasResourceUnit`: the wood kind of the first wood unit on a tile not in deep water, 0 if none.
-pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> i32 {
-    let Some(tl) = tl else { return 0 };
-    if tl.terrain_type() == TerrainType::DEEP_WATER {
-        return 0;
+/// The first tree on this tile, skipping units that have no live class.
+pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> Option<ForestKind> {
+    let tile = tl?;
+    if tile.terrain_type() == TerrainType::DEEP_WATER {
+        return None;
     }
-    for u in tl.units_in(world).flatten() {
+    for u in tile.units_in(world).flatten() {
         let Some(c) = u.class_in(world) else { continue };
         if c.unit_class().fields.resource_type == ResourceType::WOOD {
-            return resource_kind(c.unit_type());
+            return Some(resource_kind(c.unit_type()));
         }
     }
-    0
+    None
 }
 
 /// The manager's inline `GetContinentID(x, y)`.
@@ -911,9 +916,10 @@ impl AreaView for SearchView<'_> {
         note(self, Question::StoredPathAreaId, x, y, a as i32, 0, 0) as u16
     }
 
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind> {
         let answer = tile_resource_kind_in(self.world, tile_in(self.world, self, x, y));
-        note(self, Question::ResourceKind, x, y, answer, 0, 0)
+        note(self, Question::ResourceKind, x, y, answer.map_or(0, |kind| kind as i32), 0, 0);
+        answer
     }
 
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {

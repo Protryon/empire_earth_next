@@ -192,7 +192,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     let (id, x, y) = unit_facts_in(world, unit);
     let tile = crate::world::MapView::from_world(world).and_then(|m| m.tile(i64::from(x), i64::from(y)));
     let remaining = tile.is_some_and(|tl| {
-        crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
+        crate::astar::world_view::tile_resource_kind_in(world, Some(tl)).is_some()
             && tl.units_in(world).flatten().any(|u| {
                 u.class_in(world).is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD)
                     && u.resource_amount() > 0

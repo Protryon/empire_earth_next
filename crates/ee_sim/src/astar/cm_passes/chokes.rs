@@ -19,7 +19,7 @@ pub(super) fn choke_tile_info(
         info.continent_serial = c.base.area.serial;
     }
     if matches!(info.category, Some(ContinentCategory::Land) | Some(ContinentCategory::Cliff)) {
-        info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0;
+        info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)).is_some();
     }
     info
 }

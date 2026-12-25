@@ -1013,3 +1013,13 @@ the blocker with its `PlayerId`.
 The area record and the view capture keep the original signed field. All ones means no saved
 number. Zero and the other values with the high bit set round-trip unchanged. The Linux path
 and identity tests passed all 465 cases, including the last player slot and resetting a fill.
+
+## Trees and ambient sounds (batch 55)
+
+The path fill, removal of a tree and the choice of ambient sound share `ForestKind`. The names
+come from `dbambientsounds.csv`. The last group with a positive count supplies the sound. A forest
+that loses its last tree keeps its previous group.
+
+Saves keep the signed group number and the three counts in their original order. A saved zero
+lets the search continue to the next visible forest. An unknown nonzero number selects the first
+sound and stays intact until the counts are evaluated again.
