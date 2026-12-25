@@ -217,6 +217,8 @@ pub struct ScenarioManager {
     pub timed: EeScenarioTimedQueue,
     pub data: EeScenarioManagerData,
     pub messages: EeScenarioMessages,
+    /// how long the voices are, as the host measured them (`shared_messages`)
+    pub(super) voices: Vec<super::shared_messages::Voice>,
     pub media_strings: EESMMediaStrings,
 }
 
@@ -244,6 +246,7 @@ impl ScenarioManager {
                 import_errors: EeScenarioStrings { items: Vec::new() },
             },
             messages: EeScenarioMessages { items: Vec::new() },
+            voices: Vec::new(),
             media_strings: EESMMediaStrings::new(),
         }
     }
@@ -270,6 +273,9 @@ pub struct ScenarioStore {
     capture_rounds: u32,
     /// Presentation order across manager replacements and scenario resets.
     pub(super) dialog_serial: u64,
+    pub(super) shares_messages: bool,
+    /// a loaded save's, until its game begins
+    pub(super) saved_messages: super::shared_messages::SavedMessages,
     managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,

@@ -117,6 +117,10 @@ impl NativeWorldTail {
             let layers = save_versions::EESaveHasTextureLayers(version.0, version.1);
             mods = crate::mods::SavedMods::load(input, layers).map_err(|_| "invalid native mod state")?;
         }
+        if save_versions::EESaveHasSharedMessages(version.0, version.1) {
+            // (a standalone round is played by one person: its messages wait for an answer)
+            crate::scenario::shared_messages::SavedMessages::load(input).map_err(|_| "invalid native messages")?;
+        }
         Ok(Self { searches, groups, graphs, disabled_techs, rules, formations, mods })
     }
 }

@@ -193,6 +193,13 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
     sim_world: &mut ee_sim::World,
 ) {
+    if sim_world.scenario().shares_messages() {
+        // The ticks end the message, for everybody. Here it only leaves this screen, once.
+        owner.route_dialog(None, id);
+        present_cinematic(owner, CinematicCue::HideMessages);
+        present_cinematic(owner, CinematicCue::StopOneShots);
+        return;
+    }
     if id.complete(sim_world, manager) {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
@@ -211,7 +218,8 @@ fn present_dialog(
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::scenario::round::{Dialog, DialogAction::*};
-    if dialog_paused() {
+    // (a tick that runs is one of every machine's)
+    if dialog_paused() && !sim_world.scenario().shares_messages() {
         return;
     }
     let header = sim_world.published().expect("active scenario");
@@ -240,6 +248,10 @@ fn present_dialog(
                 present_cinematic(owner, CinematicCue::HideMessages);
                 present_cinematic(owner, CinematicCue::StopOneShots);
                 break;
+            }
+            Elsewhere => {
+                present_cinematic(owner, CinematicCue::HideMessages);
+                present_cinematic(owner, CinematicCue::StopOneShots);
             }
             Finish(_) => break,
         }
@@ -336,6 +348,16 @@ fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     } else {
         Vec::new()
     }
+}
+
+/// How long the voices of the scenario are. The names are read first: no file is opened while the World is held.
+pub(crate) fn measure_voices(owner: &crate::sim_world::WorldCell) -> Vec<ee_sim::scenario::shared_messages::Voice> {
+    let (prefix, effects) = owner.command(|world| (sound_prefix(&world.game_options), world.speaking_effects()));
+    let voices = effects.into_iter().filter_map(|(effect, file)| {
+        let name = [b"Sounds\\".as_slice(), &prefix, &file].concat();
+        Some(ee_sim::scenario::shared_messages::Voice { effect, ms: super::startup::sound_length_ms(&name)? })
+    });
+    voices.collect()
 }
 
 pub(crate) fn present_graphic(

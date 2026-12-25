@@ -200,6 +200,7 @@ impl Network<'_> {
                 }
             }
             Some(AcceptedEdit::Mod(command)) => command.apply(sim_world),
+            Some(AcceptedEdit::Voices(voices)) => sim_world.set_voices(voices),
             Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner, sim_world),
             Some(AcceptedEdit::Resign(input)) => {
                 if let Some(result) = {

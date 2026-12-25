@@ -15,6 +15,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::record_member;
 use crate::netmsg::units;
+use crate::scenario::shared_messages::Voice;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
 use ee_data::known;
@@ -540,6 +541,11 @@ fn accepted_edit<'r>(
     }
     if message_type == Kind::ModCommand {
         return Some(AcceptedEdit::Mod(AcceptedModCommand { slot, bytes: list.to_vec() }));
+    }
+    if message_type == Kind::VoiceLengths {
+        // (the server stamps its clients' orders with their own slots)
+        let voices = if slot == NetSlot::Host.raw() { Voice::read_all(list) } else { Vec::new() };
+        return Some(AcceptedEdit::Voices(voices));
     }
     if message_type == Kind::Resign {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
@@ -1169,6 +1175,8 @@ pub enum AcceptedEdit<'r> {
     Cheat(AcceptedCheat),
     /// port: a mod's command, for the mods' handlers
     Mod(AcceptedModCommand),
+    /// port: how long the scenario's voices are, from the host
+    Voices(Vec<Voice>),
 }
 
 /// A mod's command. The slot is the one the message came from; what the bytes say is checked when it runs.

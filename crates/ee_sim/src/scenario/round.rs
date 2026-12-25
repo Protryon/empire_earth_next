@@ -454,13 +454,16 @@ impl Update {
             Roster::Published(header) => header.of(world).in_cinematic(),
             Roster::Installed { cinematic } => cinematic,
         };
+        let ended = matches!(self, Self::Start | Self::OfflineStart)
+            && world.scenario_mut().manager_mut(id).expect("live manager").pass_message(tick_ms / speed);
         if matches!(self, Self::OfflineStart) {
             offline_dialog(world, id, cinematic);
             *self = Self::AfterDialog;
         }
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
-            if !manager.messages.items.is_empty() && manager.fields.showing_dialog.is_none() {
+            // (a message that ends without another one leaves the screen)
+            if ended || (!manager.messages.items.is_empty() && manager.fields.showing_dialog.is_none()) {
                 *self = Self::AfterDialog;
                 return Selection::Dialog;
             }
@@ -644,7 +647,10 @@ fn commit_dialog(
 ) -> DialogId {
     store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
     let id = DialogId(store.dialog_serial);
-    finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
+    let left = store.manager(manager).and_then(|m| store.shown_ms(&m.messages.items[index]));
+    let shown = store.manager_mut(manager).expect("live manager");
+    finish_dialog(shown, index, id);
+    shown.fields.message_left_ms = left;
     id
 }
 
@@ -676,8 +682,14 @@ pub enum DialogAction {
     Hide,
     Stop,
     Post(super::elements::EESMDialogMessage),
+    /// The message is for other players: nothing of it is shown here.
+    Elsewhere,
     ClearCamera,
-    Move { unit: Option<crate::ids::UnitHandle>, speed: i32, facing: bool },
+    Move {
+        unit: Option<crate::ids::UnitHandle>,
+        speed: i32,
+        facing: bool,
+    },
     Finish(usize),
 }
 
@@ -690,6 +702,12 @@ impl Dialog {
         cinematic: bool,
     ) -> DialogAction {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
+        if let (Self::Choose, Some((index, _))) = (&*self, dialog(m, cinematic)) {
+            if !world.scenario().shows(&m.messages.items[index], world.world_record.current_player.into()) {
+                *self = Self::Moved(index);
+                return DialogAction::Elsewhere;
+            }
+        }
         let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
         if let DialogAction::Finish(index) = action {
             commit_dialog(world.scenario_mut(), manager, index);

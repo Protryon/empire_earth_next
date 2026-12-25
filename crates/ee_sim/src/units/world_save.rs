@@ -23,6 +23,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use crate::scenario::shared_messages::SavedMessages;
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -126,6 +127,7 @@ pub enum SaveFeature {
     ImprovedStats,
     TextureLayers,
     Mods,
+    SharedMessages,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +206,8 @@ pub enum Pending {
     SharedFormations(SharedFormations),
     /// what the mods kept in the game
     Mods(crate::mods::SavedMods),
+    /// what the machines of several people agree on about the scenario's messages
+    SharedMessages(SavedMessages),
 }
 
 /// The players a save lists. A headerless world can have gaps: its list goes through the last installed player.
@@ -964,6 +968,12 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
             Err(_) => return,
         }
     }
+    if h.has(SaveFeature::SharedMessages) {
+        match SavedMessages::load(h) {
+            Ok(state) => h.after_load(Pending::SharedMessages(state), sim_world),
+            Err(_) => return,
+        }
+    }
     if h.has(SaveFeature::TileTypes) {
         h.load_part(WorldPart::TileTypes, false, sim_world);
     }
@@ -1272,6 +1282,9 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     if h.has(SaveFeature::Mods) {
         crate::mods::SavedMods::capture(sim_world).save(h);
     }
+    if h.has(SaveFeature::SharedMessages) {
+        SavedMessages::capture(sim_world).save(h);
+    }
     if h.has(SaveFeature::TileTypes) {
         h.save_part(WorldPart::TileTypes, sim_world);
     }
@@ -1553,6 +1566,7 @@ impl Pending {
             Self::PlayerRules(rows) => PlayerRules::restore(&rows, world),
             // (its game takes it before the first tick: `ModState::install`)
             Self::Mods(saved) => world.mods.stage(saved),
+            Self::SharedMessages(saved) => world.scenario_mut().stage_messages(saved),
             Self::SharedFormations(state) => {
                 if !state.restore(world) {
                     warnings.push_str(

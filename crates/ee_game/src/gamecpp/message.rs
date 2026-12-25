@@ -342,6 +342,16 @@ pub(super) fn announce_stance(player: PlayerHandle, m: &NetMessage, sim_world: &
     wstr::add_chat_player_line(Some(player), &text, sim_world);
 }
 
+/// The host's lengths of the scenario's voices, to every machine and before the first tick.
+fn send_voices(voices: &[ee_sim::scenario::shared_messages::Voice]) {
+    // (a message must fit in one packet)
+    for part in voices.chunks(100) {
+        let mut message = super::mrecord::new_record(ee_sim::message_ids::GameMessageKind::VoiceLengths, &[]);
+        super::mrecord::list_assign_slice(&mut message, &ee_sim::scenario::shared_messages::Voice::write_all(part));
+        super::net::global().local_input(message, None).ok();
+    }
+}
+
 /// Seed the game that received the record, including the local interface
 /// when it still belongs to this session. Zero is a valid protocol seed.
 fn apply_start_seed(
@@ -587,6 +597,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
             super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
             with_host_tail(|t| t.load_state = 2);
+            send_voices(sim_world.voices());
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::GameMessageKind::LoadMainScreen,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],

@@ -1294,6 +1294,20 @@ fn start_sample(
     Some((sample, instance))
 }
 
+/// How long a sound file plays, without playing it. None: no sound here, or no such file.
+pub(crate) fn sound_length_ms(name: &[u8]) -> Option<u32> {
+    let sm = ee_audio::sound::managerobj::current()?;
+    try_sound_names(name, |path| {
+        let sample = sm.load(path, INTERFACE, 1)?;
+        let time = sm.total_play_time(sample);
+        let _ = sm.unload(sample);
+        match time? {
+            ee_audio::sound::manager::PlayTime::Milliseconds(ms) => u32::try_from(ms).ok(),
+            ee_audio::sound::manager::PlayTime::Endless => None,
+        }
+    })
+}
+
 /// UI, session and scenario effects share one sound category. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played). It is unloaded when it ends.
 pub(crate) fn load_sound(name: &[u8]) -> Option<(SampleId, InstanceId)> {

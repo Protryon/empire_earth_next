@@ -418,9 +418,17 @@ fn media_effect<H: EffectHost>(
         MediaAction::Dialogue { recipients, message } => {
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
+            // every machine has the message in its queue then, whoever it is for
+            let shared = sim_world.scenario().shares_messages();
+            if shared && !list.is_empty() {
+                let recipients = Some(super::shared_messages::recipients(&list));
+                h.deliver_message(MessageTarget::Dialogue { cinematic, recipients }, sim_world);
+            }
             for &p in &list {
                 if p == h.current_player(sim_world) {
-                    h.deliver_message(MessageTarget::Dialogue { cinematic }, sim_world);
+                    if !shared {
+                        h.deliver_message(MessageTarget::Dialogue { cinematic, recipients: None }, sim_world);
+                    }
                 } else {
                     h.display_empty(sim_world);
                 }

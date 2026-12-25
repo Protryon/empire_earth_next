@@ -288,6 +288,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::ImprovedStats => EESaveHasImprovedStats,
         SaveFeature::TextureLayers => EESaveHasTextureLayers,
         SaveFeature::Mods => EESaveHasModState,
+        SaveFeature::SharedMessages => EESaveHasSharedMessages,
     }
 }
 
@@ -498,12 +499,18 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false, sim_world);
     }
     fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
-        if matches!(pending, Pending::PlayerRules(_) | Pending::Mods(_)) && !self.saved_game {
+        if matches!(pending, Pending::PlayerRules(_) | Pending::Mods(_) | Pending::SharedMessages(_))
+            && !self.saved_game
+        {
             return;
         }
         // The game that goes on from the save takes it as it begins, before its first tick.
         if let Pending::Mods(saved) = pending {
             sim_world.mods.stage(saved);
+            return;
+        }
+        if let Pending::SharedMessages(saved) = pending {
+            sim_world.scenario_mut().stage_messages(saved);
             return;
         }
         ({

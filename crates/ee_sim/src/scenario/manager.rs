@@ -33,6 +33,8 @@ pub struct EeScenarioManagerFields {
     pub show_debug_ids: bool,
     /// In-flight presentation, transient like the original showing flag.
     pub showing_dialog: Option<super::round::DialogId>,
+    /// How long it is still shown, in a game with several people (`shared_messages`).
+    pub message_left_ms: Option<f32>,
     /// Transient request consumed after the round capture, cleared on reset.
     pub is_ending_cinematic: bool,
 }
@@ -159,6 +161,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     q.entries.clear();
     f.show_debug_ids = false;
     f.showing_dialog = None;
+    f.message_left_ms = None;
     f.is_ending_cinematic = false;
     f.b234 = true;
 }
