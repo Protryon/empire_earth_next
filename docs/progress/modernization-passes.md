@@ -3,8 +3,8 @@
 Surveyed on 2026-12-21 at `5ddfb5eebf`. The counts are text matches and approximate. They show where a pattern
 lives, not how many defects there are.
 
-`ee_sim`, `ee_game`, `ee_render`, `ee_net`, `ee_audio` and `ee_data` have no unsafe blocks. The 62 that remain are in
-`ee_base` (38), `ee_game_platform` (19) and `ee_lua` (5, accepted). The larger remaining problem is identity:
+`ee_sim`, `ee_game`, `ee_render`, `ee_net`, `ee_audio` and `ee_data` have no unsafe blocks. At the first survey, 62 were in
+`ee_base` (38), `ee_game_platform` (19) and `ee_lua` (5, accepted). The larger problem was identity, with
 addresses and ids passed around as plain integers.
 
 ## Wave 1 (started 2026-12-21, each branch from `5ddfb5eebf`)
@@ -230,3 +230,37 @@ replay, eight live exercises and 27 render views also passed.
 The Stone defender analysis at `99c7cc8ad2` changed only documentation and the Classic
 research tools. The 46 tests in its six changed suites passed, as did workspace Clippy after
 the merge. The engine and the scripts loaded by the game were unchanged.
+
+## Batches 70 through 77
+
+- The [unit folders](sim-split.md#folders-inside-units) group 547 files across 13 subjects.
+  All 546 modules kept their Rust paths and test configuration. Mapping file names back gave
+  the same 635 simulation owner calls, 33 global declarations and 617 handle constructors
+  (17 in production, 600 in tests). The move alone left all 13 survey rows unchanged.
+- The [combat and placement searches](typed-interfaces.md#combat-lines-and-search-bounds-batches-7173)
+  share inclusive bounds and retain their three ways of rounding. The [path search](rust-paths1.md#storing-a-tile-and-restoring-the-goal-batches-74-and-75)
+  keeps both coordinates of each node and the destination together.
+- [Diplomacy and influence](typed-handles.md#diplomacy-and-influence-batches-76-and-77)
+  check the player's slot against the table being read or written. A malformed player number
+  cannot select another player's stance or change the total influence.
+
+At `6cb13b2a94`, functions with at least three plain integer parameters fell from 357 at the
+handoff to 221. The [workspace survey](../idiomatic.md#comparing-modernization-passes) also
+found 166 numeric dispatch matches, down from 175. Global locks stayed at 65 and explicit
+unsafe blocks stayed at 40.
+
+The Linux gate passed 10,705 Rust tests with 10 ignored. Both game profiles linked and Clippy
+passed on Linux and for the Windows and macOS targets. The integrated build matched batch 69
+on 18,516 ticks, 30,508 AI trace lines and both late games (2,744 ticks). The editor matched
+all 9,358 lines. All 28 scenario cases, 32 save continuations, the sea and space crossings, the
+run without weather, eight live exercises and 27 core render views passed.
+
+The four simulation recordings matched their Rust comparisons on 2,578 digests.
+The older C++ comparisons still differed. Repeating the build, Rust gate, two replay comparisons,
+scenario and editor runs, live exercises and core render checks with the university timing change
+at `5fcd0c5805` gave the same totals.
+
+With the later Classic defender change at `1b44254261` on both sides, the six games
+matched on 18,516 ticks and 30,508 AI lines. The two late games, editor replay, scenario
+suite, eight live exercises, 27 core render views and Linux gate passed again. The reserve
+checks ran with Lua 5.5.1 and all 17 Python tests for the new analysis tools passed.

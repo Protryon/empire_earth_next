@@ -1,0 +1,7 @@
+seed,seat,policy,order_ms,end_ms,train,citizens,normal_soldier_orders,observed,engaged,dealt,dead,dead_without_hit,died_same_tile,first_dealt_ms,hits,damage,attackers,same_tile_hits,same_tile_damage,same_tile_attackers,new_workers,deliveries,lost_workers
+1956,1,home,7651340,9000017,188,121,28,31,31,12,31,19,1,12882,189,5686,45,3,155,3,121,2420,93
+1956,1,oreSlot,7651340,9000017,162,129,14,21,21,15,21,6,2,12882,139,4912,43,8,285,8,123,1799,121
+1971,1,home,8911268,9000017,24,21,2,5,5,5,1,0,0,44631,6,317,3,0,0,0,21,0,0
+1971,1,oreSlot,8911268,9000017,33,27,4,8,6,6,2,0,0,44631,17,1048,11,0,0,0,27,0,0
+1977,1,home,7189640,8430017,145,96,41,44,44,12,43,32,5,21831,389,9075,84,24,930,16,96,405,95
+1977,1,oreSlot,7189640,8430017,148,91,42,45,45,10,45,35,1,21831,317,8632,80,3,186,3,91,799,91

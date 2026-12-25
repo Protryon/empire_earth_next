@@ -15,9 +15,11 @@ OBSERVERS = {"lightTower": ("sightNew", "sightNew"), "oreStand": ("sightStand", 
 WINDOW = 300_000
 
 
-def exact(original, observed, seat, *, places=False):
+def exact(original, observed, seat, *, places=False, workers=False):
     """Keep every byte of the history except the tested seat's declared reports."""
     reports = ("seen", "paid", "places") if places else ("seen", "paid")
+    if workers:
+        reports += ("worker",)
     markers = tuple(f" p{seat} next next.print classic_lua recruits.{k} ".encode() for k in reports)
     if (original/"ticks").read_bytes() != (observed/"ticks").read_bytes():
         raise ValueError("observer changed ticks")
