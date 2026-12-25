@@ -165,9 +165,9 @@ impl crate::ui_runtime::game_event::Event for StepDone {
         _: Option<crate::ui_runtime::world_form::FormKey>,
         _: Option<crate::input::hotkeyobj::HotKey>,
         _sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) {
         let outcome = self.outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let Some((reply, result)) = outcome else { return 0 };
+        let Some((reply, result)) = outcome else { return };
         match done_step(self.rounds) {
             Some(rounds) => post(Act::Marker { left: 3, rounds, reply, result }),
             None => {
@@ -175,7 +175,6 @@ impl crate::ui_runtime::game_event::Event for StepDone {
                 let _ = reply.send(result);
             }
         }
-        0
     }
 }
 

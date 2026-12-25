@@ -37,21 +37,20 @@ use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput,
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
+pub use crate::editor::editor_form::ToolbarAction;
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::editor::editor_map::{MapChoice, MapEdit, MapMode, MapRow};
 use crate::editor::editor_mods::{ControlChange, ModPanel};
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette};
 use crate::editor::scenario_editor::ScenarioEvent;
-use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
+use crate::gamecpp::startup::{FONT_ARIAL10, FONT_ARIAL12};
 
 use chrome::{combo_button_el, place_rect, press_el, scrolled};
 pub use chrome::{
     editor_x_scale, view_editor_icon_strip, view_editor_minimap, view_panel_tiles, EditorChromeAssets,
     EditorMinimapInput,
 };
-pub use kinds::{
-    toolbar_call, EditorCombo, EditorList, EditorTab, TerrainList, ToolbarAction, ToolbarCall, ToolbarCommand,
-};
+pub use kinds::{toolbar_call, EditorCombo, EditorList, EditorTab, TerrainList, ToolbarCall, ToolbarCommand};
 pub use snapshot::Snapshot;
 
 /// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`

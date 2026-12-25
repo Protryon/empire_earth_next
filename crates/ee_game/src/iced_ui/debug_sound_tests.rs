@@ -100,11 +100,12 @@ fn only_selected_sounds_change_their_value_labels() {
         let command = panel.update(Message::Adjust { slot, range }).unwrap().command().unwrap();
         host.selected = false;
         let before = host.values;
-        assert!(!debug_sound::execute(&mut host, command, sim_world));
-        assert_eq!(host.values, before);
+        host.volume = None;
+        debug_sound::execute(&mut host, command, sim_world);
+        assert_eq!((host.values, host.volume), (before, None));
         assert_eq!(panel.ranges[slot], range);
         host.selected = true;
-        assert!(debug_sound::execute(&mut host, command, sim_world));
+        debug_sound::execute(&mut host, command, sim_world);
         assert_eq!(host.volume, Some((100 - range) as f32 * 0.01));
         panel.show_values(host.values);
         assert_eq!(panel.values.0[slot], Some((100 - range) as u8));

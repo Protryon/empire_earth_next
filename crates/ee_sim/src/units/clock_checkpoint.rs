@@ -89,12 +89,7 @@ impl ClockState {
 
 impl StandaloneTiming {
     fn checked(saved: EeUnitsPhysicsSaved, speed: f32) -> Result<Self, &'static str> {
-        let s = &saved;
-        if ![speed, s.ticks_per_game_second, s.tick_seconds, s.tick_time].into_iter().all(|x| x.is_finite() && x > 0.)
-            || ![s.game_clock, s.time_of_day_step, s.area_effects_clock, s.shift_mode_clock]
-                .into_iter()
-                .all(f32::is_finite)
-        {
+        if !(speed.is_finite() && speed > 0. && saved.goes_on()) {
             return Err("invalid standalone timing");
         }
         Ok(Self { saved, speed })

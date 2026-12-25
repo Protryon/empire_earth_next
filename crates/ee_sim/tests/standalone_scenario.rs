@@ -20,6 +20,10 @@ use ee_sim::{
 };
 use std::rc::Rc;
 
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 #[derive(Default)]
 struct Header {
     rts: EeRtsWorldFields,
@@ -197,7 +201,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             player.saved.end_of_game_count = 1;
             header.rts.players[slot as usize] = Some(world.name_player(&mut player));
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
-            teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
+            teams_ffi::set_team_in(&mut world, slot as usize - 1, &[seat_id(slot)]);
         }
         world.rts_record = header.rts;
         let owner = WorldStore::new(world);
@@ -979,7 +983,7 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
         p.rts.save_vis_map = false;
         p.saved.enemies[other] = 1;
         world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
-        teams_ffi::set_team_in(&mut world, id as usize - 1, &[id]);
+        teams_ffi::set_team_in(&mut world, id as usize - 1, &[seat_id(id)]);
     }
     let manager = world.scenario_mut().new_manager();
     let id = world.scenario_mut().new_element(Effects);

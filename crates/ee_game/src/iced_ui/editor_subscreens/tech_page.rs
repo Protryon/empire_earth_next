@@ -31,7 +31,7 @@ impl EditorSubscreensScreen {
             designed_height: theme::DESIGN.height,
         };
         // `editor_players.rs:691-733` + `editor_sefmx.rs`: the Tech page's `gSeplScreenFont = gU531938` (Arial 14)
-        let large_font = ControlFont::global(FONT_U531938);
+        let large_font = ControlFont::global(FONT_ARIAL14);
 
         let make_hdr = |label: &'a str, w: f32, h: f32, centered: bool| -> Element<'a, Message, R> {
             let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };

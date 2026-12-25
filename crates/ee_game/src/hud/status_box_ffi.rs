@@ -10,6 +10,7 @@ use crate::hud::hud_direct::BoxCallHead;
 use crate::hud::status_box::{
     self, ArmorValues, BarFace, BarLine, BoxBar, BoxControl, BoxText, IconCount, StatusBoxHost,
 };
+use crate::iced_ui::hud::{Background, Control};
 use crate::iced_ui::hud_model::{self as hud, BarWrite, BoxWrite, HudModel};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 
@@ -97,21 +98,19 @@ impl StatusBoxHost for Host<'_> {
         self.editor.is_none() || !game_only
     }
     fn shown(&mut self, control: BoxControl) -> bool {
-        hud::box_index(control).is_some_and(|index| self.model(|m| m.box_shown(index)))
+        self.model(|m| m.box_shown(control))
     }
     fn show(&mut self, control: BoxControl, shown: bool) {
         self.write(control, BoxWrite::Visible(shown));
     }
     fn text_differs(&mut self, control: BoxControl, text: &str) -> bool {
-        hud::box_index(control).is_some_and(|index| self.model(|m| m.label(index).unwrap_or_default() != text))
+        self.model(|m| m.label(Control::Box(control)).unwrap_or_default() != text)
     }
     fn set_text(&mut self, control: BoxControl, text: &str) {
-        if let Some(index) = hud::box_index(control) {
-            self.model(|m| m.set_label(index, text.to_owned()));
-        }
+        self.model(|m| m.set_label(Control::Box(control), text.to_owned()));
     }
     fn improvement(&mut self, control: BoxControl) -> Option<EEImprovementKind> {
-        hud::box_index(control).and_then(|index| self.model(|m| m.box_attribute(index)))
+        self.model(|m| m.box_attribute(control))
     }
     fn set_improvement(&mut self, control: BoxControl, improvement: EEImprovementKind) {
         self.write(control, BoxWrite::Improvement(improvement));
@@ -158,8 +157,8 @@ impl StatusBoxHost for Host<'_> {
         self.write_bar(bar, BarWrite::Enabled(enabled));
     }
     fn bar_line_differs(&mut self, bar: BoxBar, line: BarLine, text: BoxText) -> bool {
-        let (index, text) = (hud::bar_index(bar), text.to_string());
-        self.model(|m| m.bar_line_changed(index, line == BarLine::Bonus, text.as_bytes()))
+        let text = text.to_string();
+        self.model(|m| m.bar_line_changed(bar, line == BarLine::Bonus, text.as_bytes()))
     }
     fn set_bar_line(&mut self, bar: BoxBar, line: BarLine, text: BoxText) {
         self.write_bar(bar, BarWrite::Line { top: line == BarLine::Bonus, text: text.to_string() });
@@ -176,9 +175,9 @@ impl StatusBoxHost for Host<'_> {
         self.write(BoxControl::Portrait, BoxWrite::Reset);
         self.set_portrait(None, world);
     }
-    fn show_background(&mut self, id: u32, shown: bool) {
+    fn show_background(&mut self, background: Background, shown: bool) {
         if self.editor.is_none() {
-            hud::record_background(id, shown);
+            hud::record_background(background, shown);
         }
     }
     fn report_too_many(&mut self, which: IconCount) {

@@ -53,10 +53,10 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     fn set_scenarios(&mut self, lines: &[Vec<u8>]) {
         self.0.cem_set_scenarios(lines);
     }
-    fn load(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> (bool, Vec<u8>) {
+    fn load(&mut self, name: &[u8]) -> (bool, Vec<u8>) {
         let mut file = b"Campaigns\\".to_vec();
         file.extend_from_slice(name);
-        self.with_text(|c, why| c.cem_load(EeScreensShimText::of(&file), why, sim_world) != 0)
+        self.with_text(|c, why| c.cem_load(EeScreensShimText::of(&file), why))
     }
     fn save(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>) {
         self.with_text(|c, why| c.cem_save(why, sim_world) != 0)
@@ -83,8 +83,8 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         }
         out
     }
-    fn built_in(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
-        self.0.cem_built_in(EeScreensShimText::of(name), sim_world) != 0
+    fn built_in(&mut self, name: &[u8]) -> bool {
+        self.0.cem_built_in(EeScreensShimText::of(name)) != 0
     }
 
     /// Show at most one checksum warning during a reset.

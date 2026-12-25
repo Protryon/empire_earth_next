@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_base::random::float_to_long;
+use ee_data::known;
 
 use super::fields::EeCpFields;
 
@@ -37,10 +38,10 @@ pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_
     *p = EeCpFields::default();
     p.difficulty = difficulty as u32; // EEDifficultyAILevel(the lobby's difficulty): gameoptions.yaml ai_level
     p.lbd4 = 0;
-    p.favorite_land_type = 20;
-    p.favorite_sea_type = 242;
-    p.favorite_air_type = 72;
-    p.favorite_space_type = 730;
+    p.favorite_land_type = known::unit::INF01_CLUBMAN;
+    p.favorite_sea_type = known::unit::S02_STONE_FRIGATE_WAR_RAFT;
+    p.favorite_air_type = known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1;
+    p.favorite_space_type = known::unit::SP15_CAPITAL_SHIP;
     p.seed = (player_id % 10) as i32;
     p.next_attack_time = 0;
     p.can_attack = true;

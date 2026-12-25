@@ -4,6 +4,7 @@
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::{CalamityId, ClassId, TechNodeId};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
@@ -64,8 +65,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn node_present(&mut self, world: &World) -> bool {
         self.node(world).is_some()
     }
-    fn node_kind(&mut self, world: &World) -> i32 {
-        self.node(world).map_or(0, |node| uit_direct::sbt_node_kind(node, world) as i32)
+    fn node_kind(&mut self, world: &World) -> Option<EETechKind> {
+        self.node(world).and_then(|node| uit_direct::sbt_node_kind(node, world))
     }
     fn node_class(&mut self, world: &World) -> Option<ClassId> {
         uit_direct::sbt_node_class(self.node(world)?, world)
@@ -240,7 +241,7 @@ impl ButtonHost for LiveHost<'_, '_> {
         self.form(|form| form.switch_ui_state(mode, world));
     }
     fn show_cancel(&mut self) {
-        hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
+        hud_model::record_visible(crate::iced_ui::hud::Control::CancelMode, true);
     }
     fn start_targeting(&mut self, mode: MouseMode, world: &mut World) {
         self.form(|form| main_form::start_targeting(form, mode, world));

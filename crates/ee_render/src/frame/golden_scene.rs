@@ -17,10 +17,9 @@ use ee_base::math::types::GeVector;
 
 use crate::frame::capture::{ground_circle, object_place, object_scale, sway_fraction, GroundHeights, SwayClock};
 use crate::frame::scene::{
-    daylight, letterbox, start_fade, start_letterbox, step, step_clocks, EeGfxDaylightTables, EeGfxSceneClocks,
-    EeGfxSceneFade,
+    daylight, letterbox, start_fade, start_letterbox, step, step_clocks, DaylightTables, SceneClocks, SceneFade,
 };
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 const GOLDEN: &str = include_str!("golden_scene.txt");
 
@@ -36,15 +35,15 @@ fn b(v: f32) -> String {
     format!("{:08x}", v.to_bits())
 }
 
-fn state(s: &EeGfxSceneFade, zoom: f32) -> String {
+fn state(s: &SceneFade, zoom: f32) -> String {
     format!(
         "{} {} {} {} {} {} {} {} {} {} {}",
         b(s.light_fade),
         b(s.light_fade_start),
-        s.fade_down,
+        s.fade_down as i32,
         b(s.fade_rate),
         b(s.fade_time),
-        s.letterbox_direction,
+        s.letterbox_opens as i32,
         b(s.letterbox_start),
         b(s.letterbox_rate),
         b(s.letterbox_time),
@@ -71,11 +70,11 @@ impl GroundHeights for Stub {
 
 #[test]
 fn scene_replays_the_cpp() {
-    let mut s = EeGfxSceneFade::default();
-    let mut clocks = EeGfxSceneClocks::default();
+    let mut s = SceneFade::default();
+    let mut clocks = SceneClocks::default();
     let mut zoom: f32 = 1.0;
     let mut first_step = true;
-    let mut tables = EeGfxDaylightTables::default();
+    let mut tables = DaylightTables::default();
     let (mut steps, mut lights, mut objects, mut ticks, mut rings) = (0, 0, 0, 0, 0);
     let mut sway = SwayClock::default();
     for (n, line) in GOLDEN.lines().enumerate() {
@@ -133,13 +132,13 @@ fn scene_replays_the_cpp() {
                 let v: Vec<f32> = w[1..].iter().map(|x| f(x)).collect();
                 for k in 0..17 {
                     let e = &v[k * 6..k * 6 + 6];
-                    tables.colors[k] = EeGfxColor { red: e[0], green: e[1], blue: e[2] };
+                    tables.colors[k] = GeColor { red: e[0], green: e[1], blue: e[2] };
                     tables.light[k] = e[3];
                     tables.ambient[k] = e[4];
                     tables.unit_ambient[k] = e[5];
                 }
                 let v = &v[102..];
-                tables.ambient_color = EeGfxColor { red: v[0], green: v[1], blue: v[2] };
+                tables.ambient_color = GeColor { red: v[0], green: v[1], blue: v[2] };
                 let vec = |i: usize| GeVector { x: v[3 + i * 3], y: v[4 + i * 3], z: v[5 + i * 3] };
                 tables.fill = [vec(0), vec(1), vec(2)];
                 tables.sun = vec(3);

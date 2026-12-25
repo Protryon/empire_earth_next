@@ -47,6 +47,8 @@ def parse_telemetry(text):
             if p[:2] == ['game', 'ms'] and len(p) >= 13:
                 t.update(game_ms=int(p[2]), ticks=int(p[4]), over=int(p[6]), world_players=int(p[8]), map=int(p[10]),
                          local=int(p[12]))
+            elif p[:1] == ['cinematic'] and len(p) == 2:
+                t.update(cinematic=int(p[1]))
             elif p[:2] == ['comm', 'ct'] and len(p) >= 9:
                 t.update(ct=int(p[2]), last_tick=int(p[4]), paused=int(p[6]), multiplayer=int(p[8]))
             elif p[:2] == ['pace', 'tick_ms'] and len(p) >= 9:
@@ -1063,7 +1065,7 @@ def orders(g, form, names=tuple(ORDER_KINDS)):
                 skipped={r['step']: r['skipped'] for r in steps if r['skipped']})
 
 
-DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A)   # ']' zooms in, '[' out
+DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A, escape=0x01)   # ']' zooms in, '[' out
 
 
 def camera(g):

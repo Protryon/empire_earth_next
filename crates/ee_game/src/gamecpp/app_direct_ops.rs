@@ -86,7 +86,6 @@ mod imp {
                 let mut path = startup_path(false).to_vec();
                 path.extend_from_slice(startup_path(true));
                 path.extend_from_slice(b"data\\data");
-                // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
                 path.extend_from_slice(b".ssa");
                 ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
             }
@@ -132,7 +131,7 @@ mod imp {
         }
     }
     pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        crate::preload::preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
+        crate::preload::preload_construct(owner, sim_world);
     }
     pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
@@ -163,6 +162,6 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        crate::rts::graphics::construct_direct(owner, shared.clone(), ee_base::ts::ThreadPriority::Normal);
+        crate::rts::graphics::construct_direct(owner, shared.clone());
     }
 }

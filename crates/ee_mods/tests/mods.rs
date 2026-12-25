@@ -129,6 +129,22 @@ fn things_are_made_changed_and_linked() {
     assert!(made.is_new && made.text == "Test Tank");
 }
 
+/// The game takes the number of an effect's area effect as it is (`ee_sim`'s an_effect_may_name_an_area_effect_that_the_
+/// data_lacks): a mod may leave it out.
+#[test]
+fn an_effect_may_name_no_area_effect() {
+    let loaded = run_one(
+        "no_area_effect",
+        r#"
+        local temple = effect "@ancestor_worship_researched_2"
+        assert(temple.area_effect ~= -1)
+        temple.area_effect = -1
+        assert(temple.area_effect == -1)
+        "#,
+    );
+    compiles(&loaded);
+}
+
 /// The computer players' lines of units are the table's numbers: a mod may give a unit one that the game has no name
 /// for (`ee_sim::unit_ids::AiKind`).
 #[test]

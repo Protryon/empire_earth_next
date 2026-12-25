@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::ClassId;
+use crate::ids::{AreaEffectId, ClassId};
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
@@ -288,11 +288,15 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     record.unit.unit_class = Some(id);
     record.complex.is_built = false;
     let (uid, unit) = world.units_mut().insert(record, true);
-    let index = (Insurance::POWER - crate::tech::civ::POWER_FIRST) as usize;
+    let index = Insurance::POWER.row() as usize;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None);
     world.tech_mut().civ_mut().powers.resize(index + 1, Default::default());
-    world.tech_mut().civ_mut().powers[index] =
-        crate::tech::civ::EeTechCivPower { id: Insurance::POWER, unit_set: 0, amount: 0.375, ..Default::default() };
+    world.tech_mut().civ_mut().powers[index] = crate::tech::civ::EeTechCivPower {
+        id: Insurance::POWER.raw(),
+        unit_set: 0,
+        amount: 0.375,
+        ..Default::default()
+    };
     assert_eq!(Insurance.resolve(&world, Some(unit)), None);
     world.units_mut().get_mut(uid).unwrap().complex.is_built = true;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None, "without the purchased power");
@@ -817,13 +821,13 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     world.install_data(data(2));
     world.set_game_variant(1);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.area_effect_templates = [-1, 0, 2, 3];
+    stats.fields.area_effect_templates = [-1, 0, 2, 3].map(AreaEffectId::new);
     let key = world.register_upgrade(stats);
     assert!(AreaTemplate::read(&world, Some(key), 0).is_none());
     assert!(AreaTemplate::read(&world, Some(key), 1).is_none());
     let first = AreaTemplate::read(&world, Some(key), 2).unwrap();
     world.install_data(data(5));
-    world.upgrade_mut(key).unwrap().fields.area_effect_templates[3] = 9;
+    world.upgrade_mut(key).unwrap().fields.area_effect_templates[3] = AreaEffectId::new(9);
     let second = AreaTemplate::read(&world, Some(key), 3).unwrap();
     world.set_game_variant(0);
     assert_eq!((first.index, second.index), (2, 9));

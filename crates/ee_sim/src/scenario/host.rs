@@ -2,6 +2,7 @@
 //! Keep each query in the same order as its caller's decision.
 
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
@@ -12,21 +13,21 @@ use crate::world::graphic_effects::GraphicEffectId;
 pub enum ScenarioRead {
     #[cfg(test)]
     NumPlayers,
-    PlayerExists(i32),
+    PlayerExists(PlayerId),
     #[cfg(test)]
-    PlayerHuman(i32),
-    PlayerComputer(i32),
+    PlayerHuman(PlayerId),
+    PlayerComputer(PlayerId),
     Random(i32, i32),
-    Enemy(i32, i32),
-    Resource(i32, ResourceType),
-    Population(i32),
-    PopulationLimit(i32),
-    UnitCount(i32),
-    ComputerDifficulty(i32),
-    Variable(i32, i32),
-    Tribute(i32, i32),
-    Statistic(i32, i32),
-    MiningLimit(i32),
+    Enemy(PlayerId, PlayerId),
+    Resource(PlayerId, ResourceType),
+    Population(PlayerId),
+    PopulationLimit(PlayerId),
+    UnitCount(PlayerId),
+    ComputerDifficulty(PlayerId),
+    Variable(PlayerId, i32),
+    Tribute(PlayerId, i32),
+    Statistic(PlayerId, i32),
+    MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),
     ClassCount,
@@ -42,7 +43,7 @@ pub enum ScenarioRead {
     UnitSetHas(i32, i32),
     ObjectExists(i32),
     CaptureSeed,
-    PlayerId(i32),
+    PlayerId(PlayerId),
     EvaluateObject(i32, i32),
     AreaOffMap(u32),
     AreaContainsUnit(i32, i32),
@@ -128,7 +129,7 @@ pub trait Host {
         kind: super::condition::PlayerSelector,
         single: bool,
         sim_world: &mut crate::World,
-    ) -> (i32, Vec<i32>);
+    ) -> (Option<PlayerId>, Vec<PlayerId>);
 
     #[cfg(test)]
     fn select_players(
@@ -136,7 +137,7 @@ pub trait Host {
         kind: super::condition::PlayerSelector,
         single: bool,
         sim_world: &mut crate::World,
-    ) -> (i32, Vec<i32>) {
+    ) -> (Option<PlayerId>, Vec<PlayerId>) {
         let count = self.read(ScenarioRead::NumPlayers, sim_world) as u32;
         let choices = super::condition::PlayerChoice::read(kind, count, |slot, human| {
             let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
@@ -150,15 +151,15 @@ pub trait Host {
         &mut self,
         _kind: i32,
         _single: bool,
-        _result: i32,
-        _players: Option<&[i32]>,
+        _result: Option<PlayerId>,
+        _players: Option<&[PlayerId]>,
         _seed: u32,
         _sim_world: &crate::World,
     ) {
     }
     /// A read of two arguments.
-    fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute, _sim_world: &mut crate::World) {}
-    fn create_unit(&mut self, _player: i32, _unit_type: ClassId, _sim_world: &mut crate::World) {}
+    fn set_player_attribute(&mut self, _player: PlayerId, _change: SetAttribute, _sim_world: &mut crate::World) {}
+    fn create_unit(&mut self, _player: PlayerId, _unit_type: ClassId, _sim_world: &mut crate::World) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery, _sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         Vec::new()
@@ -314,7 +315,7 @@ impl Host for EeScenarioHost<'_> {
         kind: super::condition::PlayerSelector,
         single: bool,
         sim_world: &mut crate::World,
-    ) -> (i32, Vec<i32>) {
+    ) -> (Option<PlayerId>, Vec<PlayerId>) {
         self.scene.player_choice(kind, sim_world).resolve(single, |low, high| self.scene.draw(low, high, sim_world))
     }
 
@@ -329,17 +330,17 @@ impl Host for EeScenarioHost<'_> {
         &mut self,
         kind: i32,
         single: bool,
-        result: i32,
-        players: Option<&[i32]>,
+        result: Option<PlayerId>,
+        players: Option<&[PlayerId]>,
         seed: u32,
         sim_world: &crate::World,
     ) {
         crate::scenario::sm_capture_game::capture_players(self.scene, kind, single, result, players, seed, sim_world)
     }
-    fn create_unit(&mut self, player: i32, unit_type: ClassId, sim_world: &mut crate::World) {
+    fn create_unit(&mut self, player: PlayerId, unit_type: ClassId, sim_world: &mut crate::World) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);
     }
-    fn set_player_attribute(&mut self, player: i32, request: SetAttribute, sim_world: &mut crate::World) {
+    fn set_player_attribute(&mut self, player: PlayerId, request: SetAttribute, sim_world: &mut crate::World) {
         crate::scenario::entry::set_player_attribute(self.scene, self.ctx.effect(), player, request, sim_world)
     }
     fn tiles(&mut self, op: TileQuery, sim_world: &mut crate::World) -> Vec<(i32, i32)> {

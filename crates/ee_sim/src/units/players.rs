@@ -8,7 +8,7 @@
 //!
 //! Determinism: a `BTreeMap` by the player's handle, read by key only; plain stores of the C++ values.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId};
 use std::collections::BTreeMap;
 
 /// The player ids (`gWorld.players`, `enemies`: 17 entries).
@@ -74,11 +74,9 @@ impl Players {
 
 /// Publish while the same player and its saved record are still owned by
 /// the same World. No call into the selection or sight systems occurs here.
-pub(super) fn set_stance(world: &mut crate::World, player: PlayerHandle, target: usize, stance: u32) {
+pub(super) fn set_stance(world: &mut crate::World, player: PlayerHandle, target: PlayerId, stance: u32) {
     let p = world.player_by_handle_mut(player).expect("player handle not in World");
-    if let Some(slot) = p.saved.enemies.get_mut(target) {
-        *slot = stance;
-    }
+    p.saved.enemies[target.index()] = stance;
     super::us_fill::publish_player(world, player);
 }
 
@@ -144,8 +142,7 @@ mod tests {
         assert_eq!(w.unit_players.enemy(staged, 1), Some(0));
         assert_eq!(w.unit_players.enemy(staged, 2), Some(1));
         load_stances(&mut w, staged, [9; 17], [false; 17]);
-        set_stance(&mut w, staged, 2, 7);
-        set_stance(&mut w, staged, 17, 99);
+        set_stance(&mut w, staged, PlayerId::new(2).unwrap(), 7);
         assert_eq!(w.unit_players.enemy(staged, 2), Some(7));
         assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
         assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.enemies);

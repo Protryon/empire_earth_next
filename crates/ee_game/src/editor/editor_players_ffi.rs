@@ -7,6 +7,7 @@ use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::records::player_in;
 use crate::ui_host::sgvw::{EditorOp, TracedPlayer, TracedWorld};
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
@@ -117,7 +118,7 @@ impl PlayersHost for Host {
     }
 
     fn engine_count(&mut self) -> u32 {
-        crate::cp_engine::engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count()
     }
 
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
@@ -186,7 +187,7 @@ impl PlayersHost for Host {
     fn set_enemy(&mut self, player: PlayerId, other: PlayerId, enemy: bool, sim_world: &mut ee_sim::World) {
         let stance = i32::from(enemy);
         traced(sim_world, EditorOp::SetStance, [slot(player), slot(other), stance, 0], |world| {
-            crate::gamecpp::world::set_stance(self.0, player.raw().into(), slot(other), stance, world);
+            crate::gamecpp::world::set_stance(self.0, [player, other], enemy.into(), world);
         });
     }
 
@@ -291,16 +292,16 @@ impl PlayersHost for Host {
         });
     }
 
-    fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
-        read(sim_world, player, (TracedPlayer::OptionsEngine, 0), |world| {
-            world.game_options.player(player.index().max(1)).expect("clamped editor player").fields.engine
-        })
+    fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> ComputerEngine {
+        ComputerEngine::from_number(read(sim_world, player, (TracedPlayer::OptionsEngine, 0), |world| {
+            world.game_options.player(player.index().max(1)).expect("clamped editor player").fields.engine.number()
+        }))
     }
 
-    fn set_option_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World) {
-        change(sim_world, player, (TracedPlayer::OptionsEngine, 0, engine as i32), |world| {
+    fn set_option_engine(&mut self, player: PlayerId, engine: ComputerEngine, sim_world: &mut ee_sim::World) {
+        change(sim_world, player, (TracedPlayer::OptionsEngine, 0, engine.number() as i32), |world| {
             world.game_options.player_mut(player.index().max(1)).expect("clamped editor player").fields.engine = engine;
-            engine
+            engine.number()
         });
     }
 
@@ -344,12 +345,12 @@ impl PlayersHost for Host {
         traced(&*sim_world, EditorOp::PlayerGet, args, |world| records::citizens(player, world));
     }
 
-    fn apply_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World) {
+    fn apply_engine(&mut self, player: PlayerId, engine: ComputerEngine, sim_world: &mut ee_sim::World) {
         if player.index() == 0 {
             return;
         }
         if let Some(cp) = computer(player, sim_world) {
-            crate::ai_host::engine_set(self.0, cp, u64::from(engine), sim_world);
+            crate::ai_host::engine_set(self.0, cp, engine, sim_world);
         }
     }
 

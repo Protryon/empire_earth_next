@@ -961,7 +961,7 @@ pub(crate) mod game {
                     class?
                         .fields
                         .is_paratrooper_bomber
-                        .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
+                        .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, None))
                 },
                 sim_world,
             );

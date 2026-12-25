@@ -8,6 +8,7 @@ pub mod network;
 pub mod orders;
 pub mod players;
 pub mod saves;
+pub mod scenarios;
 
 use crate::{seeds, Target};
 
@@ -119,6 +120,7 @@ pub static TARGETS: &[Target] = &[
     // (the small world is some 6 MiB)
     target!("save_player", players::save_player, seeds::save_player, &[], 4096, 32 << 20),
     target!("save_calamities", players::save_calamities, seeds::save_calamities, &[], 4096, 32 << 20),
+    target!("save_scenario", scenarios::save_scenario, seeds::save_scenario, &[], 4096, 32 << 20),
     target!("save_terrain", saves::terrain, seeds::save_terrain, &[], 8192),
     target!("save_regions", saves::regions, seeds::save_regions, &[], 1024),
     target!("path_storage", saves::path_storage, seeds::path_storage, &[], 1024),

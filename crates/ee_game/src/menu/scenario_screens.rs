@@ -146,7 +146,7 @@ pub(crate) trait CampaignView {
     fn all_open(&mut self, world: &World) -> bool;
     fn scenarios(&mut self, world: &mut World) -> Vec<Vec<u8>>;
     /// The scenarios the player has completed, none when the progress does not load.
-    fn completed(&mut self, world: &mut World) -> Vec<Vec<u8>>;
+    fn completed(&mut self) -> Vec<Vec<u8>>;
     /// "`completed` of `scenarios`".
     fn progress(&mut self, completed: usize, scenarios: usize) -> Vec<u8>;
     fn description(&mut self, world: &mut World) -> Vec<u8>;
@@ -188,13 +188,13 @@ pub(crate) trait CampaignHost: CampaignView {
     fn campaign_name(&mut self, world: &mut World) -> Vec<u8>;
     fn set_campaign_name(&mut self, name: &[u8]);
     fn set_scenario_name(&mut self, name: &[u8]);
-    fn campaign_extension(&mut self, world: &mut World) -> Vec<u8>;
+    fn campaign_extension(&mut self) -> Vec<u8>;
     /// The checksum a built-in campaign must have, `None` for another campaign.
-    fn built_in(&mut self, name: &[u8], world: &mut World) -> Option<u32>;
+    fn built_in(&mut self, name: &[u8]) -> Option<u32>;
     /// The campaign loaded, or the error's text.
-    fn load_campaign(&mut self, name: &[u8], world: &mut World) -> Result<(), Vec<u8>>;
-    fn update_checksum(&mut self, world: &mut World);
-    fn checksum(&mut self, world: &World) -> u32;
+    fn load_campaign(&mut self, name: &[u8]) -> Result<(), Vec<u8>>;
+    fn update_checksum(&mut self);
+    fn checksum(&mut self) -> u32;
     /// The campaign's file found and, when it is `valid`, its archive added to the data path: whether it was added.
     fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool;
     fn set_difficulty(&mut self, level: i32, world: &mut World);
@@ -341,15 +341,15 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
     }
     host.remove_map();
     let name = host.campaign_name(world);
-    let file = [b"Campaigns\\".as_slice(), &name, &host.campaign_extension(world)].concat();
-    if let Err(error) = host.load_campaign(&name, world) {
+    let file = [b"Campaigns\\".as_slice(), &name, &host.campaign_extension()].concat();
+    if let Err(error) = host.load_campaign(&name) {
         close_campaign_message(host, &error, &file);
         return;
     }
     let mut valid = true;
     if let Some(expected) = built_in {
-        host.update_checksum(world);
-        valid = expected == ANY_CHECKSUM || expected == host.checksum(world);
+        host.update_checksum();
+        valid = expected == ANY_CHECKSUM || expected == host.checksum();
     }
     if !host.add_archive(valid, &file) {
         let error = host.string(string_ids::IDS_FILE_COULDNT_BE_OPENED, world);
@@ -360,8 +360,8 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
         host.show_map();
     }
     let scenarios = host.scenarios(world);
-    host.update_checksum(world);
-    let completed = host.completed(world);
+    host.update_checksum();
+    let completed = host.completed();
     let suffix = completed_suffix(host, world);
     let marked = |scenario: &[u8]| [scenario, &suffix].concat();
     if !host.all_open(world) {
@@ -439,7 +439,7 @@ pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent,
     match event {
         CampaignEvent::Open => {
             let name = host.campaign_name(world);
-            let built_in = host.built_in(&name, world);
+            let built_in = host.built_in(&name);
             host.show_difficulty();
             for (control, trigger, code) in [
                 (CampaignControl::Campaigns, CampaignTrigger::SelectionChanged, CampaignEvent::SelectCampaign),

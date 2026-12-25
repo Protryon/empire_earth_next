@@ -1,7 +1,7 @@
 //! Full progression keeps the destination's class and media bindings while
 //! restoring the live upgrade records before unit installation.
 use ee_sim::{
-    ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
+    ids::{AreaEffectId, ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
         kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
@@ -127,7 +127,7 @@ fn upgrade_records_rebind_shared_slots() {
         terrain_mask: 0xffff_4000,
         max_hit_points: 115,
         gather_times: [7, 6, 5, 4, 3, 2, 1],
-        area_effect_templates: [-1, 5, 3, -1],
+        area_effect_templates: [-1, 5, 3, -1].map(AreaEffectId::new),
         is_initialized: true,
         can_fire_over_walls: true,
         ..Fields::default()
@@ -149,7 +149,7 @@ fn upgrade_records_rebind_shared_slots() {
     assert_eq!(upgrade.fields.max_hit_points, 115);
     assert_eq!(upgrade.fields.armor, [0., 1., 2., 3., 4., 5.]);
     assert_eq!(upgrade.fields.gather_times, [7, 6, 5, 4, 3, 2, 1]);
-    assert_eq!(upgrade.fields.area_effect_templates, [-1, 5, 3, -1]);
+    assert_eq!(upgrade.fields.area_effect_templates, [-1, 5, 3, -1].map(AreaEffectId::new));
     assert_eq!(upgrade.fields.terrain_mask, 0xffff_4000);
     assert!(upgrade.fields.is_initialized && upgrade.fields.can_fire_over_walls);
     assert_eq!(upgrade.name().bytes(), b"Siege \xff");

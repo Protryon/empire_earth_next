@@ -526,4 +526,25 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The game summary no longer carries the original's form beside the new screen. Its recording is compared with the
   screen itself (`iced_ui/post_game_recording_tests.rs`); the head of `golden_post_game.txt` says which lines were left
   out and why.
-- Left: `iced_ui/hud/ids.rs` (the controls and backgrounds of the game's main form) and `app/camera.rs`.
+- The game's main form has one `Control` and one `Background` (`iced_ui/hud/controls.rs`): the panels, the HUD's model
+  and the screen all take them. A mod's button is `Control::Mod(index)`. The number of a control the tables have and no
+  code uses is kept in `Control::Unused`.
+- What plays a computer's seat is a `ComputerEngine` (`ee_sim::ai::seat`): `Classic`, `Random` or `Listed(entry)`, in the
+  options, the lobby, the menus and the editor. Its number is made where it is saved, sent or read by EE-SIM and the live tests.
+- Left: `app/camera.rs`.
+
+## Results, not status numbers (ee_game, batch 33)
+
+- A campaign's progress is one list of completed scenarios (`CampaignProgress`), its functions return a `Result`, and
+  the host of numbered operations behind them is gone.
+- A map tile's load, save and dump work on the `World`'s tile; the trait with one implementation is gone.
+- The preloader says whether it took a message, and the loads of the db tables, the media tables, the ambient sounds,
+  the calamities and the tech tree return `Result`.
+- An event of the interface returns nothing. Its number went back through every dispatcher, and nobody read it. The
+  recorded cases of the original's screens still have their `result` lines; the replays skip them.
+- The original's own box selection, right drag, frame and minimap drawing, which only their recordings ran, are gone.
+- The scenario editor's first rows and tool bar buttons are `FirstRow` and `ToolbarAction`.
+- Next step: a type `Statistic` for a player's 31 statistics series, which are plain numbers in about 25 files of `ee_sim`
+  and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
+- Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
+  `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).

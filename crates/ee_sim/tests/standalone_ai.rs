@@ -13,6 +13,7 @@ use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::world::unit_fields::TurnOrder;
 use ee_sim::{
     ai::{
         llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
@@ -38,6 +39,10 @@ use ee_sim::{
 };
 use std::rc::Rc;
 use std::sync::Arc;
+
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
 
 #[derive(Default)]
 struct Header {
@@ -734,7 +739,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         p.rts.save_vis_map = true;
         p.lists = Some(Box::default());
         if wonder_with_rules.is_some() {
-            p.fields.wonder_state.powers.push(4);
+            p.fields.wonder_state.powers.push(ee_sim::unit_ids::WonderPower::Population);
         }
         p.saved.enemies[1] = 1;
         p.saved.resource_caps[2] = 0;
@@ -1100,13 +1105,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         }
         let saved = script_save(&restored, other);
         assert_eq!(saved, script_save(&live, player));
-        let limits = units_save::EeAiUnitsLimits {
-            max_events: 0,
-            max_remembered: 1,
-            max_trades: 0,
-            event_kind_min: 0,
-            event_kind_max: 0,
-        };
+        let limits = units_save::EeAiUnitsLimits { max_events: 0, max_remembered: 1, max_trades: 0 };
         let units = units_save::decode(&saved.units, &limits).unwrap();
         assert_eq!(units.memory_ms, 31_000);
         assert_eq!(units.reflex_danger, tick == 3);
@@ -1640,12 +1639,12 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let store = WorldStore::new(world);
     store.update(|world| world.restore_gameplay_seed(123));
-    for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
+    for (x, side) in [(0, Some(TurnOrder::Left)), (11, Some(TurnOrder::Right)), (5, None)] {
         store.update(|world| {
             let plane = world.units_mut().get_mut(key).unwrap();
             plane.rts.tile_xy.get_or_insert_default()[0] = x;
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
-            plane.complex.current_physics_order = 99;
+            plane.complex.current_physics_order = TurnOrder::Ahead;
         });
         store.update(|sim_world| airplane_circle_side(&store, Some(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.current_physics_order);
@@ -1653,7 +1652,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             assert_eq!(order, chosen);
             assert_eq!(store.inspect(|world| world.gameplay_seed()), 123);
         } else {
-            assert!(order <= 1);
+            assert_ne!(order, TurnOrder::Ahead);
             assert_ne!(store.inspect(|world| world.gameplay_seed()), 123);
         }
     }
@@ -3044,7 +3043,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
-        assert_eq!(formation.kind, 5);
+        assert_eq!(formation.kind, ee_sim::formations::FormationKind::ShallowWedge);
         assert!(formation.b5c);
         let ee_sim::world::GoalKind::Location(location) = &world.goals().get(group.goal).unwrap().state else {
             panic!("missing location order")
@@ -4792,8 +4791,8 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
         let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         store.update(|world| {
             world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 7;
-            ee_sim::app::teams_ffi::set_team_in(world, 0, &[1]);
-            ee_sim::app::teams_ffi::set_team_in(world, 1, &[2]);
+            ee_sim::app::teams_ffi::set_team_in(world, 0, &[seat_id(1)]);
+            ee_sim::app::teams_ffi::set_team_in(world, 1, &[seat_id(2)]);
         });
         let (end, ai) = turn(&store, 1000);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -4803,7 +4802,7 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
             assert_eq!(seat.saved.game_result, 2, "published={published}");
             assert!(seat.rts.observer_mode);
             assert_eq!(seat.rts.slot, 7);
-            assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![2]]);
+            assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![seat_id(2)]]);
         });
         let outputs = store.update(World::take_outputs).unwrap_or_default();
         assert_eq!(outputs.iter().filter(|o| matches!(o, Output::ResultAnnouncement { won: false, .. })).count(), 1);

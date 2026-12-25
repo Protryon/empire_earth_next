@@ -3,6 +3,7 @@
 //! for replay when the effect is pending.
 
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::scenario::aivar::lrintf;
 use crate::scenario::effect_types::AttributeChange;
 use crate::scenario::ftol;
@@ -75,18 +76,19 @@ impl Adjustment {
     }
 }
 
-/// `EEModifyUnitAttribute(attribute, percent, player, its upgrade of unit_type, amount, mode)`: `player` -1 for none,
+/// `EEModifyUnitAttribute(attribute, percent, player, its upgrade of unit_type, amount, mode)`: `player` none for no
+/// player,
 /// `unit_type` None for no upgrade (nothing changes, no pending effect).
 pub fn modify_unit_attribute<H: Host + super::class_effects::ClassEffects>(
     h: &mut H,
-    player: i32,
+    player: Option<PlayerId>,
     unit_type: Option<ClassId>,
     change: AttributeChange,
     sim_world: &mut crate::World,
 ) {
     let seed = h.read(ScenarioRead::CaptureSeed, sim_world);
     let seed = (seed >= 0).then_some(seed as u32);
-    let unit_type = unit_type.filter(|_| player >= 0);
+    let unit_type = unit_type.filter(|_| player.is_some());
     if unit_type.is_some() || seed.is_some() {
         h.change_class(player, unit_type, change, seed, sim_world);
     }
@@ -154,7 +156,7 @@ mod tests {
         let mut w = World::default();
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: true, amount: 10, mode: 0 },
             sim_world,
@@ -163,7 +165,7 @@ mod tests {
         let mut w = World::default();
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 5, percent: false, amount: 1, mode: 0 },
             sim_world,
@@ -172,14 +174,14 @@ mod tests {
         let mut w = World { no_upgrade: true, ..Default::default() };
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
             sim_world,
         );
         modify_unit_attribute(
             &mut w,
-            -1,
+            None,
             Some(ClassId::new(7)),
             AttributeChange { attribute: 26, percent: false, amount: 1, mode: 0 },
             sim_world,
@@ -193,7 +195,7 @@ mod tests {
         let mut w = World { seed: Some(u32::MAX), ..Default::default() };
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
             sim_world,
@@ -201,7 +203,7 @@ mod tests {
         w.no_upgrade = true;
         modify_unit_attribute(
             &mut w,
-            2,
+            PlayerId::new(2),
             Some(ClassId::new(7)),
             AttributeChange { attribute: 27, percent: true, amount: -15, mode: 2 },
             sim_world,

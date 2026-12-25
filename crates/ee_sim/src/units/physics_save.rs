@@ -436,6 +436,16 @@ impl crate::World {
     }
 }
 
+impl EeUnitsPhysicsSaved {
+    /// Whether a game can go on from here: its ticks take time, and each clock is a number.
+    pub(super) fn goes_on(&self) -> bool {
+        [self.ticks_per_game_second, self.tick_seconds, self.tick_time].into_iter().all(|x| x.is_finite() && x > 0.)
+            && [self.game_clock, self.time_of_day_step, self.area_effects_clock, self.shift_mode_clock]
+                .into_iter()
+                .all(f32::is_finite)
+    }
+}
+
 /// `RTSPhysics::Load` (the base's part, first) and `RTSPhysics::Save`.
 pub trait PhysicsSave: SaveIo {
     fn load_rts(&mut self) -> i32;
@@ -465,9 +475,11 @@ macro_rules! read {
 /// `EEPhysics::Load`: the base's part, then the members in order while every read succeeds; up to 0.206 (minor
 /// 0xce of major 0) the game-over flag is not saved and is cleared, later it is read, and from minor 0xfa the resource
 /// timer follows. After the tick time its milliseconds are rounded (`UMFloatToLong`, as `UpdateTiming` does), after
-/// the game clock the game time is its truncation; the two averages go through one carried `unsigned long`.
+/// the game clock the game time is its truncation; the two averages go through one carried `unsigned long`. A record that
+/// no game can go on from is an error and leaves the members as they were.
 pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, minor: u32) -> i32 {
     let old = major == 0 && minor <= 0xce;
+    let before = *r;
     let mut value: u32 = 0;
     let mut result = h.load_rts();
     if result != OK {
@@ -522,6 +534,10 @@ pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, m
         if minor >= 0xfa {
             next!(read!(h, r, resource_timer_pending, read_bool));
         }
+    }
+    if result == OK && !r.goes_on() {
+        *r = before;
+        result = ee_base::fs::Error::Failed.code();
     }
     result
 }
@@ -922,6 +938,28 @@ mod tests {
         want.shift_mode_clock = 8.0;
         want.auto_save_clock = 3;
         assert_eq!(back, want);
+    }
+
+    #[test]
+    fn a_saved_clock_that_stands_still_or_is_no_number_is_an_error() {
+        let edits: [fn(&mut EeUnitsPhysicsSaved); 6] = [
+            |s| s.tick_seconds = 0.0,
+            |s| s.ticks_per_game_second = -5.0,
+            |s| s.tick_time = f32::INFINITY,
+            |s| s.game_clock = f32::NAN,
+            |s| s.time_of_day_step = f32::NAN,
+            |s| s.area_effects_clock = f32::NEG_INFINITY,
+        ];
+        for (n, edit) in edits.into_iter().enumerate() {
+            let mut saved = sample();
+            edit(&mut saved);
+            let mut f = File::default();
+            assert_eq!(save(&mut f, &saved), 0);
+            let before = EeUnitsPhysicsSaved { current_tick: 7, ..Default::default() };
+            let mut back = before;
+            assert_ne!(load(&mut f, &mut back, 0, 0x110), 0, "edit {n}");
+            assert_eq!(back, before);
+        }
     }
 
     #[test]

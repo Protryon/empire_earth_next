@@ -21,12 +21,12 @@ pub struct GameMedia {
     /// Whether a scene has started and not ended yet. The threads that start and end one, or wait for its end, share it.
     pub scene_started: Arc<AtomicBool>,
     /// The effects alive, their map regions and render queues.
-    pub effects: Arc<crate::gfx::effect_arena::LiveEffects>,
+    pub effects: Arc<crate::effects::arena::LiveEffects>,
 }
 
 impl GameMedia {
     /// Empty media whose effects ask the game that made `effects` and whose textures are in `pictures`.
-    pub fn new(effects: crate::gfx::effect_arena::LiveEffects, pictures: Box<dyn TextureSource>) -> GameMedia {
+    pub fn new(effects: crate::effects::arena::LiveEffects, pictures: Box<dyn TextureSource>) -> GameMedia {
         GameMedia {
             effects: Arc::new(effects),
             textures: Arc::new(TextureLibrary::new(pictures)),

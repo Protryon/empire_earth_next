@@ -934,7 +934,7 @@ fn toolbar_control(
         }
         ToolbarRow::Button(i) => {
             let button = TOOLBAR_BUTTONS[i];
-            let event = if matches!(button.id, TOOLBAR_QUICK_LOAD | TOOLBAR_QUICK_SAVE) {
+            let event = if matches!(button.action, ToolbarAction::QuickLoad | ToolbarAction::QuickSave) {
                 "EESEERust"
             } else {
                 "EEScreenEvent"
@@ -1098,10 +1098,10 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let map_group = label(MapRow::GROUP as u32);
     let elevation_group = label(ElevationRow::GROUP as u32);
     let brush_groups = BrushRow::GROUPS.map(|group| label(group as u32)).join(",");
-    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::{FirstRow, ToolbarRow};
     // The toolbar is reserved last. Its end is the logical form length, including
     // model-owned entries that never have native control objects.
-    let count = snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS);
+    let count = snapshot.toolbar_start.map_or(0, |i| i + ToolbarRow::COUNT);
     let mut i = first;
     while i <= last && i < count {
         i += 1;
@@ -1145,7 +1145,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::PLAYER_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Player) {
             if group <= 0 {
                 let selector = snapshot.player_selector;
                 let [left, top] = selector.origin;
@@ -1162,12 +1162,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::MINIMAP_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::MiniMap) {
             if group <= 0 {
-                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_RECT};
                 let rect = rect_text(MINIMAP_RECT);
                 let mode = u8::from(snapshot.minimap_visible);
-                out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
+                out.push(format!("  c{i} EEUIMiniMap id=0x8 ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
             }
             continue;
         }
@@ -1204,7 +1204,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_engines[player];
                     let y = 130 + 26 * (player - 1);
-                    let sel = selection_text(row.highlight);
+                    let sel = selection_text(row.highlight.map(|engine| engine.number()));
                     // The toolkit stored empty strings in these slots. The live UI resolves
                     // localized and manifest labels separately from the raw selection.
                     let mut line = format!("  c{i} UIComboBox id=0x{id:x} ix={i} g={} r=605,{y},779,{} m={} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '' n={} sel={sel}",player_groups[0],y+19,u8::from(row.shown),row.count);
@@ -1443,7 +1443,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::HELP_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Help) {
             if group <= 0 {
                 let help = &snapshot.help;
                 let rect = rect_text(help.rect.map(|v| v as f32));
@@ -1458,7 +1458,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         // The status content and fitted bounds are load-thread timing dependent in a full form dump.
-        if i == crate::editor::editor_form::STATUS_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Status) {
             if group <= 0 {
                 out.push(format!("  c{i} the load text g={toolbar_group}"));
             }
@@ -1782,7 +1782,8 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>, sim_world: &mut ee_sim
     if setup {
         Setup::Report.run(sim_world);
     }
-    out.push(format!("  result {}", x::save_triggers(sim_world)));
+    // (0 when saved, as the script's expected output has it)
+    out.push(format!("  result {}", i32::from(!x::save_triggers(sim_world))));
     let startup =
         [ee_base::ustring::startup_path(false).bytes(), ee_base::ustring::startup_path(true).bytes()].concat();
     let game_path = String::from_utf8_lossy(&startup).into_owned() + "ScenarioTriggers.txt";

@@ -797,6 +797,72 @@ A calamity's number is its row in the table of calamities. `CalamityId` names it
 
 The game's own data has none of these. Row 0 of the table, "Undefined", still answers as a class, but no technology and no scenario names it: 0 is "none" there.
 
+### The scenario's players
+
+A player in a scenario's conditions and effects is a `PlayerId`. The numbers that stay are the ones a scenario file holds (`condition.player`, the owner of an object, the fields in `fields.rs`), the numbers written to a capture, and the player's index of an event.
+
+- The file's choice of a player is `PlayerSelector`. A seat in it is `Seat(Option<PlayerId>)`: a choice that names no seat is `None`.
+- `choose_player` returns `(Option<PlayerId>, Vec<PlayerId>)`. `None` is no player or a group; it was -1. A capture still gets -1.
+- `ScenarioRead`'s twelve questions about a player, the effect hosts, the orders to a group, the filters over objects (selected, visible, owners), the areas' towns, and the names in a scenario's text take a `PlayerId`.
+- The local player is `current_player() -> Option<PlayerId>`.
+
+`git grep -hE "\b(player|player_index|player_id|slot|owner|other)s?: &?\[?(Option<|Vec<|&\[)?(i32|u32|usize|i64)\b" -- crates/ee_sim/src/scenario | wc -l` went from 146 to 30. What is left are the fields above, counts of players, and slots that are not players.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A condition or effect whose choice of a player is below 0 | The player "choice - 6" was asked. It did not exist, so its attributes read as 0, and "attribute equals 0" was true | No player is asked, and the condition is false, as it was for a seat that the game does not have |
+| An effect on a unit class with a player number past the 17 seats | Ran without a player | Does nothing |
+
+The editor writes no such number.
+
+### The teams and the diplomacy orders
+
+A team is a list of `PlayerId` (`app/teams.rs`), and so is a player in everything that reads the teams: alliances made and broken, the wonders' countdown and its winner, a computer player's rivals, the allies in `ai.players()`.
+
+- An order to change a stance (`WorldStance`, the network's message, the script's `ai.diplomacy`, the editor, a scenario's effect) names its two players by `PlayerId`. The numbers of a message, of a script's argument and of a saved game are checked where they come in.
+- `Player::player_id()` took the low byte of the number, so 256 was player 0. It is none now.
+- `players::set_stance` takes a `PlayerId`, so its test with seat 17 is gone: that call cannot be written.
+- The header of an original save (`native_header.rs`) keeps its numbers. `native_limits::install` checks them as before.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A saved team with a member past the 17 seats | The number stayed in the team for the whole game | Left out of the team |
+| `ai.diplomacy` for a player past the 17 seats | An order that found no player, and `bad_argument` | `bad_argument`, no order |
+
+### The players of civilizations, towns and patrols
+
+- `Roster::Slot` and `order_player` take a `PlayerId`. So do the effects of a bought civilization upgrade (`CivHost`, `PreparedUpgrade`, the replay after a load), the towns that a load keeps for each player (`PendingTowns`), a carrier's own fighters, and who a new point of a patrol route belongs to.
+- "No player there" was read as player 0 in patrols and carriers. It is `PlayerId::GAIA` by name now, with the same result.
+- The creation of a unit (`create_unit` and the functions under it) still takes a number.
+
+| Integers for a player, files of the change | Before | After |
+|---|---:|---:|
+| `app/teams.rs`, `app/teams_ffi.rs`, `gamecpp/teams.rs` | 9 | 0 |
+| `tech/civ_{apply,session,replay}.rs` | 28 | 0 |
+| `units/town_{save,split}.rs` (what is left counts towns) | 20 | 8 |
+| `units/patrol_group.rs` | 8 | 2 |
+
+```
+git grep -hE '\b(player|player_index|player_id|other|index|slot|sender|target)s?: (Option<|Vec<|&\[)?(i32|u32|usize|i64)\b' <commit> -- <files> | wc -l
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A saved list of towns for a player past the 17 seats | Kept until the first tick, for a player who does not exist. A native save was refused | Read and left out |
+| A purchase by a player whose own number is no seat | Paid for, with no effect | Refused |
+
+### The lands of a random map
+
+- The generator called three numbers a player. A land mass's place in the map's list is a `LandId`. The game's player who starts there is a `PlayerId`. `LandOwner` says whose a land is: `Player(PlayerId)`, or `Neutral(n)` with a count over the lands without a player.
+- `LandOwner::tile_mark` gives the mark of an owner's cells. Before, each place that wrote or tested a mark added 1 or 0x400 itself, chosen by a separate flag.
+- `Map::players` is `Map::lands`, since most entries of a planets map are neutral islands and moons. `player_order`, the order of the neutral lands, is `neutral_order`.
+- The game passes make their units for a `PlayerId`; what stands on nobody's land is `PlayerId::GAIA`'s. A land's player is an `Option<PlayerId>` there, in place of a number and `is_neutral`.
+- One declared change: an "Age of AI" map with more than 1,023 neutral lands marked land 1,024 like land 0. The borrowed script has far fewer.
+
+| Integers for a player, a land or its mark, `rmap/{clumps,game,generator,grid,map,object,resources}.rs`, `rmap_host.rs`, `editor_whole.rs` | Before | After |
+|---|---:|---:|
+| `git grep -hE '\b(player\|owner\|index\|number\|local\|tile_index)s?: (Option<\|Vec<\|&\[)?(i32\|u32\|usize\|i64)\b' <commit> -- <files>` | 42 | 11 |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

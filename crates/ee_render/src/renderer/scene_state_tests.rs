@@ -60,11 +60,11 @@ fn a_draw_takes_the_state_as_the_device_did() {
 
 #[test]
 fn a_set_up_lights_until_the_next_one_clears_the_light() {
-    let inputs = EeGfxLightingInputs {
+    let inputs = LightingInputs {
         light_fade: 1.0,
         unit_lighting: true,
         unit_ambient_intensity: 0.5,
-        unit_light: crate::gfx::effects::EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
+        unit_light: crate::scene::quads::GeColor { red: 1.0, green: 0.5, blue: 0.0 },
         unit_light_intensity: 0.75,
         sun: ee_base::math::types::GeVector { x: 0.0, y: 0.0, z: -1.0 },
         ..Default::default()
@@ -72,15 +72,15 @@ fn a_set_up_lights_until_the_next_one_clears_the_light() {
     let mut s = SceneState::default();
     let diffuse =
         |s: &SceneState| s.model_state().lighting.map(|l| l.lights.iter().map(|l| l.diffuse).collect::<Vec<_>>());
-    s.set_lighting(EeGfxLighting::DimUnit, &inputs);
+    s.set_lighting(SceneLighting::DimUnit, &inputs);
     assert_eq!(diffuse(&s), None);
-    s.set_lighting(EeGfxLighting::Unit, &inputs);
+    s.set_lighting(SceneLighting::Unit, &inputs);
     assert_eq!(diffuse(&s), Some(vec![[0.75, 0.375, 0.0]]));
-    s.set_lighting(EeGfxLighting::DimUnit, &inputs);
+    s.set_lighting(SceneLighting::DimUnit, &inputs);
     assert_eq!(diffuse(&s), Some(vec![[0.375, 0.1875, 0.0]]));
-    s.set_lighting(EeGfxLighting::White, &inputs);
+    s.set_lighting(SceneLighting::White, &inputs);
     assert_eq!(diffuse(&s), Some(vec![]));
-    s.set_lighting(EeGfxLighting::RestoreUnit, &inputs);
+    s.set_lighting(SceneLighting::RestoreUnit, &inputs);
     assert_eq!(diffuse(&s), Some(vec![]), "changed, not turned on");
 }
 

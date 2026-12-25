@@ -96,12 +96,10 @@ pub trait OptionsHost {
     fn restart(&mut self);
     fn post_event(&mut self, event: MenuEvent);
 
-    /// Both answer an error code, 0 for none.
-    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World) -> i32;
-    fn close_screen(&mut self, world: &mut ee_sim::World) -> i32;
-    /// The event the settings screen runs when it opens.
+    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World);
+    fn close_screen(&mut self, world: &mut ee_sim::World);
     /// The settings opened over the game.
-    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32;
+    fn open_settings(&mut self, world: &mut ee_sim::World);
 
     fn is_server(&mut self, world: &ee_sim::World) -> bool;
     fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool;
@@ -198,17 +196,15 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
     }
 }
 
-/// One of the menu's events -> its result (Return to Game's and Pause's: `CloseForm`'s; Game Settings': `OpenForm`'s;
-/// the rest 0).
+/// Runs one of the menu's events.
 pub fn dispatch<H: OptionsHost + ?Sized>(
     h: &mut H,
     s: &RefCell<MainGameOptions>,
     event: OptionsEvent,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    let mut result: i32 = 0;
+) {
     match event {
-        OptionsEvent::ReturnToGame => result = h.close_screen(sim_world),
+        OptionsEvent::ReturnToGame => h.close_screen(sim_world),
         OptionsEvent::Resign => ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESIGN, OptionsEvent::ResignYes, sim_world),
         OptionsEvent::ResignYes => {
             h.resign();
@@ -241,7 +237,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
                     h.request_pause();
                 }
             }
-            result = h.close_screen(sim_world);
+            h.close_screen(sim_world);
         }
         OptionsEvent::PreviousMessages => {
             h.open_screen(ScreenId::ChatLog, sim_world);
@@ -260,7 +256,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
             h.show_briefing(sim_world);
         }
         OptionsEvent::Settings => {
-            result = h.open_settings(sim_world);
+            h.open_settings(sim_world);
         }
         OptionsEvent::Exit => ask(h, string_ids::IDS_DO_YOU_WISH_TO_QUIT, OptionsEvent::ExitYes, sim_world),
         OptionsEvent::ExitYes => {
@@ -274,7 +270,6 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         OptionsEvent::Open => open(h, s, sim_world),
         OptionsEvent::Close => {}
     }
-    result
 }
 
 #[cfg(test)]

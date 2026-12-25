@@ -7,8 +7,6 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-pub const DEAD: i32 = 0x1773;
-
 /// `EEE3DSmokeGenerator`'s state (and the destruction smoke's radius, kind 0x1e).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Smoke {
@@ -20,21 +18,28 @@ pub struct Smoke {
     pub radius: f32,
 }
 
-/// What a smoke generator's tick reads (the C++ fills it from the world; the unit's fields only with a unit).
+/// The unit that smokes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SmokeUnit {
+    /// its physical model's position
+    pub position: Ge3DPoint,
+    /// it is dying: that is its command
+    pub dead: bool,
+    /// the damage smoke's: its hit points and its stats' maximum
+    pub hit_points: i32,
+    pub max_hit_points: i32,
+    /// the damage smoke's: how many smoke points its model has (None: no list of them)
+    pub tag_points: Option<u32>,
+}
+
+/// What a smoke generator's tick reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SmokeTick {
     /// `gPhysics->GetTickSeconds()`
     pub tick_seconds: f32,
     /// `gPhysics->GetTickTime()`
     pub tick_time: f32,
-    pub has_unit: bool,
-    /// the unit's position (its physical model's location)
-    pub unit_position: Ge3DPoint,
-    /// the unit's command type (`GetCommandType()`; the damage smoke's: its command's `kind`, 0 without one)
-    pub unit_command: i32,
-    /// the unit's hit points and its stats' maximum (the damage smoke)
-    pub hit_points: i32,
-    pub max_hit_points: i32,
+    pub unit: Option<SmokeUnit>,
     /// the graphic effect's
     pub duration: u32,
     /// ms between two puffs; the damage smoke's goes up to the longest while its unit is hardly damaged
@@ -43,10 +48,6 @@ pub struct SmokeTick {
     pub spread: f32,
     /// the health share below which the damage smoke shows
     pub health_limit: f32,
-    /// the damage smoke's tag points of kind 0 (in the unit's frame and scaled location): whether the list exists
-    /// and its size
-    pub has_tag_points: bool,
-    pub tag_point_count: u32,
 }
 
 /// What the destruction smoke's set-up reads from its graphic effect: how fast its lines fly, and how many there are
@@ -93,11 +94,8 @@ impl Smoke {
         let delta = t.tick_seconds * 1000.0;
         self.time += delta;
         self.since_emit += delta;
-        let (center, expired) = if t.has_unit {
-            (t.unit_position, t.unit_command == DEAD)
-        } else {
-            (origin, self.time > t.duration as f32)
-        };
+        let (center, expired) =
+            t.unit.map_or((origin, self.time > t.duration as f32), |unit| (unit.position, unit.dead));
         let mut step = SmokeStep { expired, emission: Emission::None, interval: None };
         let interval = t.shortest_interval as f32;
         if self.since_emit >= interval {
@@ -116,20 +114,17 @@ impl Smoke {
     }
 
     fn damage_step(&mut self, t: &SmokeTick) -> SmokeStep {
-        let health = t.hit_points as f32 / t.max_hit_points as f32;
         self.since_emit += t.tick_time;
         let mut step = SmokeStep { expired: true, emission: Emission::None, interval: None };
-        if t.unit_command != DEAD && health < t.health_limit {
+        let Some(unit) = &t.unit else { return step };
+        let health = unit.hit_points as f32 / unit.max_hit_points as f32;
+        if !unit.dead && health < t.health_limit {
             step.expired = false;
             // Mixed signed/unsigned subtraction in the original wraps at 32 bits.
             let span = (t.longest_interval as u32).wrapping_sub(t.shortest_interval) as f32;
             let interval = um::lrintf(span * (health / t.health_limit) + t.shortest_interval as f32) as u32;
             if self.since_emit >= interval as f32 {
-                step.emission = if t.has_tag_points {
-                    Emission::DamageAtTags(t.tag_point_count)
-                } else {
-                    Emission::DamageAtUnit(t.unit_position)
-                };
+                step.emission = unit.tag_points.map_or(Emission::DamageAtUnit(unit.position), Emission::DamageAtTags);
                 step.interval = Some(interval as f32);
             }
         }
@@ -201,25 +196,25 @@ mod tests {
     fn damage_smoke_distinguishes_missing_and_empty_tags() {
         let rng = EffectRandom::default();
         let mut smoke = Smoke::default();
+        let unit = SmokeUnit { hit_points: 25, max_hit_points: 100, ..Default::default() };
         let tick = SmokeTick {
             tick_time: 300.0,
-            hit_points: 25,
-            max_hit_points: 100,
+            unit: Some(unit),
             health_limit: 0.5,
             shortest_interval: 100,
             longest_interval: 500,
             ..Default::default()
         };
         let step = smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &tick, &rng);
-        assert_eq!(step.emission, Emission::DamageAtUnit(tick.unit_position));
+        assert_eq!(step.emission, Emission::DamageAtUnit(unit.position));
         step.complete(&mut smoke);
         assert_eq!(smoke.since_emit, 0.0);
-        let empty = SmokeTick { has_tag_points: true, ..tick };
+        let empty = SmokeTick { unit: Some(SmokeUnit { tag_points: Some(0), ..unit }), ..tick };
         assert_eq!(
             smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &empty, &rng).emission,
             Emission::DamageAtTags(0)
         );
-        let healed = SmokeTick { hit_points: 50, ..tick };
+        let healed = SmokeTick { unit: Some(SmokeUnit { hit_points: 50, ..unit }), ..tick };
         assert!(smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &healed, &rng).expired);
     }
 }

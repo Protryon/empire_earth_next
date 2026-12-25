@@ -52,7 +52,7 @@ fn replays_the_golden() {
                     &mut h,
                     unit(handle),
                     Command::from_button(b as u32),
-                    (b >> 32) as u32,
+                    Control::from_number((b >> 32) as u32),
                     sim_world,
                 ),
                 'P' => show_special_buttons(&mut h, unit(handle).unwrap(), sim_world),
@@ -223,8 +223,8 @@ impl<T: Numbered> GroupHost for T {
     fn in_cinematic(&mut self, _: &World) -> bool {
         self.record(op::IN_CINEMATIC, 0, 0, 0) != 0
     }
-    fn show_control(&mut self, control: u32, shown: bool) {
-        self.record(op::SET_MODE, control.into(), shown.into(), 0);
+    fn show_control(&mut self, control: Control, shown: bool) {
+        self.record(op::SET_MODE, control.number().into(), shown.into(), 0);
     }
     fn close_unit_panels(&mut self) {
         self.record(op::PANELS_OFF, 0, 0, 0);
@@ -301,14 +301,14 @@ impl<T: Numbered> GroupHost for T {
     fn cloak(&mut self, unit: PanelUnit, on: bool, _: &mut World) {
         self.record(op::CLOAK, on.into(), word(unit), 0);
     }
-    fn formation(&mut self, _: &World) -> i32 {
-        self.record(op::FORMATION, 0, 0, 0) as i32
+    fn formation(&mut self, _: &World) -> Option<FormationKind> {
+        FormationKind::from_id(self.record(op::FORMATION, 0, 0, 0) as u32)
     }
     fn hide_status_box(&mut self, _: &World) {
         self.record(op::BOX, 2, 0, 0);
     }
-    fn bind_box_control(&mut self, index: usize, control: u32) {
-        self.record(op::BOX_BIND, index as i64, control.into(), 0);
+    fn bind_box_control(&mut self, index: usize, control: BoxControl) {
+        self.record(op::BOX_BIND, index as i64, Control::Box(control).number().into(), 0);
     }
     fn bind_box_icon(&mut self, index: u32) {
         self.record(op::BOX_PAIR, index.into(), 0, 0);
@@ -331,11 +331,11 @@ impl<T: Numbered> GroupHost for T {
     fn button_exists(&mut self, command: Command) -> bool {
         self.record(op::BUTTON_OBJECT, command.button().into(), 0, 0) != 0
     }
-    fn set_command(&mut self, control: u32, command: Command) {
-        self.record(op::SET_COMMAND, control.into(), command.button().into(), 0);
+    fn set_command(&mut self, control: Control, command: Command) {
+        self.record(op::SET_COMMAND, control.number().into(), command.button().into(), 0);
     }
-    fn copy_face(&mut self, control: u32, source: u32) {
-        self.record(op::COPY_BITMAPS, control.into(), source.into(), 0);
+    fn copy_face(&mut self, control: Control, source: Control) {
+        self.record(op::COPY_BITMAPS, control.number().into(), source.number().into(), 0);
     }
     fn missing_face(&mut self, face: MissingFace) {
         let line = match face {
@@ -350,25 +350,25 @@ impl<T: Numbered> GroupHost for T {
     fn has_hot_key(&mut self, command: Command) -> bool {
         self.record(op::HAS_HOT_KEY, command.button().into(), 0, 0) != 0
     }
-    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32) {
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: Control) {
         let step = match step {
             HotKeyStep::Press => 0,
             HotKeyStep::Add => 1,
             HotKeyStep::AddShifted => 2,
         };
-        self.record(op::HOT_KEY, command.button().into(), step, control.into());
+        self.record(op::HOT_KEY, command.button().into(), step, control.number().into());
     }
-    fn show_timer(&mut self, control: u32, time: u32, _: &World) {
-        self.record(op::TIMER_TEXT, control.into(), time.into(), 0);
+    fn show_timer(&mut self, control: Control, time: u32, _: &World) {
+        self.record(op::TIMER_TEXT, control.number().into(), time.into(), 0);
     }
-    fn reset_queued(&mut self, control: u32) {
-        self.record(op::RESET_COUNT, control.into(), 0, 0);
+    fn reset_queued(&mut self, control: Control) {
+        self.record(op::RESET_COUNT, control.number().into(), 0, 0);
     }
-    fn add_queued(&mut self, control: u32, count: i32) {
-        self.record(op::ADD_COUNT, control.into(), count.into(), 0);
+    fn add_queued(&mut self, control: Control, count: i32) {
+        self.record(op::ADD_COUNT, control.number().into(), count.into(), 0);
     }
-    fn research_technology(&mut self, control: u32) -> Option<TechnologyId> {
-        let answer = self.record(op::BUTTON_TECH, control.into(), 0, 0);
+    fn research_technology(&mut self, control: Control) -> Option<TechnologyId> {
+        let answer = self.record(op::BUTTON_TECH, control.number().into(), 0, 0);
         (answer != NO_TECHNOLOGY).then_some(TechnologyId::new(answer as i32))
     }
 }

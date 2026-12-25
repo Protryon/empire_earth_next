@@ -1,16 +1,17 @@
 //! The units' render object's own bodies (was EEROUnits.cpp): the media's load and release (the bar rhombi, the line
-//! batch, then ee_gfx ro_units.rs' textures and models), the frame's draws over the render lists' view (the models
+//! batch, then ee_gfx scene/units.rs' textures and models), the frame's draws over the render lists' view (the models
 //! and rings, then the labels), and the opacity host. Each C++ call or member is
-//! a case of EEROUnits.cpp's `EERoUnitsOp`; the passes themselves are ee_gfx's (ro_units.rs).
+//! a case of EEROUnits.cpp's `EERoUnitsOp`; the passes themselves are ee_gfx's (scene/units.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 use ee_base::math::types::Ge3DPoint;
 use ee_render::frame::fill::OpacityHost;
 use ee_render::frame::render_lists::FrameLists;
-use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
+use ee_render::scene::rings::ModelDetail;
+use ee_render::scene::units::{self, UnitsScene};
 use ee_sim::ids::UnitId;
 
 use super::ro_views::Snapshot;
@@ -25,10 +26,10 @@ struct Opacity<'a> {
 
 impl Opacity<'_> {
     /// `unit->GetModel()`.
-    fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_reads::Gobj> {
+    fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::effects::reads::Gobj> {
         let unit = sim_world.units().get(unit).expect("a unit").key();
         let object = ee_sim::units::uu_body::unit_graphic(sim_world, unit);
-        ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
+        ee_render::effects::reads::Gobj::of(self.owner.shared().graphics.active(), object)
     }
 }
 
@@ -53,14 +54,14 @@ pub(super) fn unit_opacity(
     camera: &ee_render::camera::GameCamera,
     unit: UnitId,
     stats_scale: f32,
-    show_hidden: i32,
+    hidden_units: ee_render::frame::fill::HiddenUnits,
     sim_world: &ee_sim::World,
 ) -> ee_render::frame::fill::UnitOpacity {
     let (viewport, orthographic) = camera.projection();
     let cinematic = sim_world.world_record.in_cinematic;
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
-        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
+        |world, unit| Some(ee_render::frame::fill::UnitOpacityFacts::of(world, unit, hidden_units, stats_scale)),
         sim_world,
     )
     .expect("a unit");
@@ -88,7 +89,7 @@ fn scene_models(g: &mut System, on: bool) {
 fn ru_units_effects(g: &mut System) {
     // the bars recorded before the effects go under them
     g.flush_world2d();
-    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Units);
+    super::effect_queues_draw_in(g, ee_render::effects::draw::EffectQueue::Units);
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
@@ -106,13 +107,13 @@ pub fn render_units_draw(
         let scene = g.renderer().game_scene();
         (scene.clocks.grid_phase, scene.environment.env.camera_yaw)
     };
-    let scene = EeGfxUnitsScene {
+    let scene = UnitsScene {
         viewport: &camera.frame,
         orthographic: camera.orthographic(),
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
-        model_detail: super::global_objects::with_settings(|p| p.model_detail),
+        model_detail: ModelDetail::from_setting(super::global_objects::with_settings(|p| p.model_detail)),
         free_camera: camera.free(),
         panel_active: frame.unit_panel,
         grid_phase,
@@ -124,9 +125,9 @@ pub fn render_units_draw(
         models: scene_models,
     };
     if labels {
-        g.drawn(|l| ro_units::draw_labels(l, &scene));
+        g.drawn(|l| units::draw_labels(l, &scene));
     } else {
-        ro_units::draw_scene(g, &scene);
+        units::draw_scene(g, &scene);
     }
 }
 
@@ -144,7 +145,7 @@ pub fn render_units_frame_done(
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
-pub fn render_units_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
+pub fn render_units_load_media(l: &mut ee_render::scene::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.model_detail);
-    ro_units::load_media(l, detail);
+    units::load_media(l, ModelDetail::from_setting(detail));
 }

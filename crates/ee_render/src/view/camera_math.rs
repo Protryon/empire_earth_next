@@ -62,7 +62,7 @@ pub trait Ground {
 
 /// The terrain mesh's four edge planes (`GetFrontPlane` .. `GetRightPlane`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEdgePlanes {
+pub struct EdgePlanes {
     pub front: Ge3DPlane,
     pub back: Ge3DPlane,
     pub left: Ge3DPlane,
@@ -135,7 +135,7 @@ pub fn lerp(start: Ge3DPoint, end: Ge3DPoint, step: f32) -> Ge3DPoint {
 /// What `GoTo` sets after the new key is taken: the move's rate, and whether the start offset and focus jump to the
 /// end (a move shorter than 0.001).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxCameraGoTo {
+pub struct CameraGoTo {
     pub speed: f32,
     pub snap_offset: bool,
     pub snap_focus: bool,
@@ -152,8 +152,8 @@ pub fn go_to_speed(
     key_rate: f32,
     following: bool,
     follow_rate: f32,
-) -> EeGfxCameraGoTo {
-    let mut out = EeGfxCameraGoTo::default();
+) -> CameraGoTo {
+    let mut out = CameraGoTo::default();
     let mut speed = 0.0f32;
     let distance = start_offset.distance_to(end_offset);
     if distance > 0.001 {
@@ -225,7 +225,7 @@ pub fn clamp_height(t: &mut GeTransformation, mode: i32, front_clipping: f32, pl
 
 /// The camera's pose at a step of the move (`BuildView`'s inputs).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxCameraPose {
+pub struct CameraPose {
     /// `mQ014`, `mQ04C`: the view turn's start and end.
     pub view_start: GeQuaternion,
     pub view_end: GeQuaternion,
@@ -241,7 +241,7 @@ pub struct EeGfxCameraPose {
 /// `BuildView`: the interpolated offset turned by the offset turn, moved to the interpolated focus and clamped above
 /// the ground, then turned to the view turn's yaw and pitch at that point.
 pub fn build_view(
-    pose: &EeGfxCameraPose,
+    pose: &CameraPose,
     step: f32,
     mode: i32,
     front_clipping: f32,
@@ -313,7 +313,7 @@ pub fn ray_distance(screen_line: &Ge3DLine, camera: Ge3DPoint, z: f32, distance:
 
 /// The view rays through the screen's top, centre and bottom (`SetClippingDistances`' three screen lines).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxCameraRays {
+pub struct CameraRays {
     pub top: Ge3DLine,
     pub center: Ge3DLine,
     pub bottom: Ge3DLine,
@@ -321,7 +321,7 @@ pub struct EeGfxCameraRays {
 
 /// The front and rear clipping distances `SetClippingDistances` gives the viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxClipping {
+pub struct Clipping {
     pub front: f32,
     pub rear: f32,
 }
@@ -330,16 +330,16 @@ pub struct EeGfxClipping {
 /// height 10 (at least 0.1, at most the rear one, 0.1 in free camera) and the rear one `rear_normal` ([`REAR_NORMAL`], or a mod's) times the zoom past 1 (58
 /// in free camera or with the far rear clipping); orthographic views get 0.1 and 85.
 pub fn clipping_distances(
-    rays: Option<&EeGfxCameraRays>,
+    rays: Option<&CameraRays>,
     camera: Ge3DPoint,
     mode: i32,
     zoom: f32,
     free_camera: bool,
     far_rear_clipping: bool,
     rear_normal: f32,
-) -> EeGfxClipping {
+) -> Clipping {
     let Some(rays) = rays else {
-        return EeGfxClipping { front: FRONT_MINIMUM, rear: REAR_MAXIMUM };
+        return Clipping { front: FRONT_MINIMUM, rear: REAR_MAXIMUM };
     };
     let mut rear = ray_distance(&rays.center, camera, REAR_Z, REAR_MAXIMUM);
     let d = ray_distance(&rays.top, camera, REAR_Z, REAR_MAXIMUM);
@@ -376,12 +376,12 @@ pub fn clipping_distances(
     } else {
         REAR_FREE
     };
-    EeGfxClipping { front, rear }
+    Clipping { front, rear }
 }
 
 /// `ClipToEdges`: moves `point` back to where `line` first crosses (0 <= t < 1) one of the map's edge planes, in the
 /// order front, back, left, right, nudged 0.0001 inside.
-pub fn clip_to_edges(line: &Ge3DLine, planes: &EeGfxEdgePlanes, point: Ge3DPoint) -> Ge3DPoint {
+pub fn clip_to_edges(line: &Ge3DLine, planes: &EdgePlanes, point: Ge3DPoint) -> Ge3DPoint {
     let mut point = point;
     let mut nearest = 1.0f32;
     let nudges: [(&Ge3DPlane, f32, f32); 4] = [
@@ -407,7 +407,7 @@ pub fn clip_to_edges(line: &Ge3DLine, planes: &EeGfxEdgePlanes, point: Ge3DPoint
 /// is close (its offset at `offset` within 10) or the point is below 0 and on the map, else at `min`.
 pub fn ground_point(
     line: &Ge3DLine,
-    planes: &EeGfxEdgePlanes,
+    planes: &EdgePlanes,
     offset: Ge3DPoint,
     mode: i32,
     ground: &mut dyn Ground,
@@ -463,7 +463,7 @@ fn onto_plane(target: Ge3DPoint, plane: &Ge3DPlane) -> Ge3DPoint {
 
 /// `Scroll`'s clamp: a target past the left (else the right) edge plane, then past the front (else the back) one,
 /// moved back onto it.
-pub fn clamp_to_map(target: Ge3DPoint, planes: &EeGfxEdgePlanes) -> Ge3DPoint {
+pub fn clamp_to_map(target: Ge3DPoint, planes: &EdgePlanes) -> Ge3DPoint {
     let mut target = target;
     if planes.left.is_point_on_or_below(target) {
         target = onto_plane(target, &planes.left);
@@ -480,7 +480,7 @@ pub fn clamp_to_map(target: Ge3DPoint, planes: &EeGfxEdgePlanes) -> Ge3DPoint {
 
 /// The move's state `Update` steps.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxCameraStep {
+pub struct CameraStep {
     pub fraction: f32,
     pub rate: f32,
     pub wait: f32,
@@ -489,47 +489,53 @@ pub struct EeGfxCameraStep {
     pub locked: bool,
 }
 
-/// What `Update` does after stepping: nothing more, the path's next key, or the view.
-pub const CAMERA_STEP_DONE: i32 = 0;
-pub const CAMERA_STEP_NEXT_KEY: i32 = 1;
-pub const CAMERA_STEP_VIEW: i32 = 2;
+/// What comes after a [`step`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraAction {
+    /// Nothing: the camera rests.
+    Stay,
+    /// The path's next key.
+    NextKey,
+    /// The view at the new place.
+    Show,
+}
 
 /// `Update`'s step of the move: a finished move waits out a playing path's key (then its next key), a changed one
 /// jumps to its end, a running one advances by `elapsed * rate` up to 1; the last two then apply the view.
-pub fn step(state: &mut EeGfxCameraStep, elapsed: f32) -> i32 {
+pub fn step(state: &mut CameraStep, elapsed: f32) -> CameraAction {
     if state.fraction == 1.0 {
         if !state.changed {
             if !state.locked {
-                return CAMERA_STEP_DONE;
+                return CameraAction::Stay;
             }
             if state.waited >= state.wait {
-                return CAMERA_STEP_NEXT_KEY;
+                return CameraAction::NextKey;
             }
             state.waited += elapsed;
-            return CAMERA_STEP_DONE;
+            return CameraAction::Stay;
         }
     } else if !state.changed {
         state.fraction += elapsed * state.rate;
         if state.fraction > 1.0 {
             state.fraction = 1.0;
         }
-        return CAMERA_STEP_VIEW;
+        return CameraAction::Show;
     }
     state.fraction = 1.0;
     state.changed = false;
-    CAMERA_STEP_VIEW
+    CameraAction::Show
 }
 
 /// The orthographic view and its rectangle's half size (`Update`'s orthographic branch).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxOrthoView {
+pub struct OrthoView {
     pub view: GeTransformation,
     pub size: f32,
 }
 
 /// `Update`'s orthographic view: 40 back, turned to the fixed yaw and pitch, at the focus; its rectangle's half size
 /// from the offset's distance (`offset_y`) between the near and far limits.
-pub fn ortho_view(focus: Ge3DPoint, offset_y: f32) -> EeGfxOrthoView {
+pub fn ortho_view(focus: Ge3DPoint, offset_y: f32) -> OrthoView {
     let mut back = GeTransformation::IDENTITY;
     back.m[0][3] = 0.0;
     back.m[1][3] = ORTHO_HEIGHT;
@@ -545,7 +551,7 @@ pub fn ortho_view(focus: Ge3DPoint, offset_y: f32) -> EeGfxOrthoView {
         ratio = ratio + ratio;
     }
     let size = (ORTHO_WIDTH * ratio) * ORTHO_SCALE;
-    EeGfxOrthoView { view, size }
+    OrthoView { view, size }
 }
 
 #[cfg(test)]

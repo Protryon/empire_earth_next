@@ -4,7 +4,7 @@
 
 use ee_audio::sound::managerobj::SampleId;
 use ee_base::string_ids;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CivUpgrade, PlayerId};
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 use ee_sim::tech::civ_file::Civilization;
@@ -60,11 +60,11 @@ fn shim(text: &[u8]) -> EeScreensShimText<'_> {
     EeScreensShimText::of(c_str(text))
 }
 
-fn main_control(control: MainControl) -> u32 {
-    use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
+fn main_control(control: MainControl) -> crate::iced_ui::hud::Control {
+    use crate::iced_ui::hud::Control;
     match control {
-        MainControl::BuilderButton => CTL_CIV_BUILDER,
-        MainControl::LargeAlert => CTL_LARGE_CIV_BUILDER_ALERT,
+        MainControl::BuilderButton => Control::CivBuilder,
+        MainControl::LargeAlert => Control::CivBuilderAlert,
     }
 }
 
@@ -86,14 +86,14 @@ impl<C: Cpp> CivCatalog for Host<C> {
         let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G).text;
         format_label(&format, LabelValue::Percent(value))
     }
-    fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues> {
-        let level = self.tables(sim_world).category_level(upgrade >> 16, upgrade & 0xffff)?;
+    fn level(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> Option<LevelValues> {
+        let level = self.tables(sim_world).lookup_level(upgrade)?;
         Some(LevelValues { value: level.value, bonus: level.bonus })
     }
-    fn extra_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+    fn extra_cost(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32 {
         self.tables(sim_world).extra_cost(upgrade)
     }
-    fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+    fn base_cost(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32 {
         ee_sim::tech::civilization::civ_base_cost(self.tables(sim_world), upgrade)
     }
     fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32> {
@@ -102,10 +102,10 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32 {
         civ::level_name_id(self.files(sim_world).rules(), level) as u32
     }
-    fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
+    fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<CivUpgrade> {
         self.tables(sim_world).upgrades()
     }
-    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<CivUpgrade> {
         let mut upgrades = Vec::new();
         self.io.cbh_civ_purchased(civ, &mut upgrades, sim_world);
         upgrades
@@ -124,7 +124,7 @@ impl<C: Cpp> CivGame for Host<C> {
             format_label(&format, LabelValue::FileName(name))
         })
     }
-    fn upgrade_key(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+    fn upgrade_key(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
         self.tables(sim_world).upgrade_key(self.files(sim_world).rules(), upgrade)
     }
     fn quote(&mut self, text: &[u8]) -> Vec<u8> {
@@ -143,7 +143,13 @@ impl<C: Cpp> CivGame for Host<C> {
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
-    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
+    fn request_upgrades(
+        &mut self,
+        player: PlayerId,
+        name: &[u8],
+        upgrades: &[CivUpgrade],
+        sim_world: &mut ee_sim::World,
+    ) {
         if self.io.cbh_multiplayer() {
             self.io.civ_request_send(player, shim(name), upgrades);
         } else {
@@ -275,7 +281,12 @@ mod tests {
             let mut fake = Fake::default();
             fake.answer("cbh_multiplayer", &[multiplayer]);
             let mut h = host(fake);
-            h.request_upgrades(PlayerId::new(2).unwrap(), b"Rome", &[7, 5], sim_world);
+            h.request_upgrades(
+                PlayerId::new(2).unwrap(),
+                b"Rome",
+                &[7, 5].map(|level| CivUpgrade::new(0, level)),
+                sim_world,
+            );
             assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(PlayerId(2), \"Rome\", [7, 5])"));
         }
     }
@@ -324,7 +335,8 @@ mod tests {
         fake.text("civl_file", &bytes);
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
-        assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));
+        let upgrades = vec![CivUpgrade::new(0, 9), CivUpgrade::new(0, 7)];
+        assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades }));
         assert!(!h.io.calls().contains("civl_directory(true, out)"), "the game's own file is enough");
     }
 
@@ -337,7 +349,7 @@ mod tests {
         h.set_main_control_blinking(MainControl::BuilderButton, true);
         h.set_main_control_shown(MainControl::LargeAlert, false);
         h.set_main_control_blinking(MainControl::LargeAlert, false);
-        assert_eq!(h.io.calls(), "sci_main_form()\nhud_blink(5, true)\nhud_visible(234, false)\nhud_blink(234, false)");
+        assert_eq!(h.io.calls(), "sci_main_form()\nhud_blink(CivBuilder, true)\nhud_visible(CivBuilderAlert, false)\nhud_blink(CivBuilderAlert, false)");
     }
 
     #[test]

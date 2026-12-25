@@ -6,6 +6,7 @@
 
 use crate::ids::{PlayerHandle, TileHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::WonderPower;
 
 /// A unit as the body reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -24,8 +25,8 @@ pub struct EeUnitsSightUnit {
     /// the class's `IsLandBuilding()`; the unit's `IsFoundation()` (asked only of a land building)
     pub land_building: u8,
     pub tile_size: i32,
-    /// the class's `wonder_bonus`
-    pub wonder_bonus: i32,
+    /// what the class does as a wonder
+    pub wonder_power: Option<WonderPower>,
     /// what the unit's technology is
     pub node_kind: Option<EETechKind>,
 }
@@ -189,7 +190,7 @@ pub fn sight<H: SightHost + ?Sized>(
         let (fx, fy) = (x as i32 as f32 + offset, y as i32 as f32 + offset);
         h.circle(on, fx, fy, s.line_of_sight, player, sim_world);
         if s.land_building != 0 {
-            let mut building = BuildingSight::new(player, s.wonder_bonus == 3);
+            let mut building = BuildingSight::new(player, s.wonder_power == Some(WonderPower::FarSight));
             while building.source.is_some() || !building.pending.as_slice().is_empty() {
                 let Some((sharer, visible)) = h.next_sharer(&mut building, sim_world) else { break };
                 h.footprint(area, Recipients::Sharer { player: sharer, visible }, sim_world);
@@ -375,7 +376,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mobile();
         m.unit.land_building = 1;
-        m.unit.wonder_bonus = 3;
+        m.unit.wonder_power = Some(WonderPower::FarSight);
         m.sharers = [7, 8].map(PlayerHandle::fixture).to_vec();
         m.shared = true;
         sight(m.unit, &mut m, 2, 2, false, sim_world);

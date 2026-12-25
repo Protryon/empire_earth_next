@@ -52,9 +52,9 @@ impl MouseSignals {
     pub fn set_sensitivity(&self, sensitivity: f32) {
         self.motion.lock().unwrap().sensitivity = sensitivity;
     }
-    pub fn move_by(&self, desktop: [u32; 2], axes: [i32; 2], smallest: mouse::SmallestMove) -> mouse::EeGfxMouseMove {
+    pub fn move_by(&self, desktop: [u32; 2], axes: [i32; 2], smallest: mouse::SmallestMove) -> mouse::MouseMove {
         let mut motion = self.motion.lock().unwrap();
-        let input = mouse::EeGfxMouseInput {
+        let input = mouse::MouseReading {
             position: motion.position,
             bounds: motion.bounds,
             sensitivity: motion.sensitivity,

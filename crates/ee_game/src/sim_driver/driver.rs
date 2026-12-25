@@ -331,6 +331,16 @@ impl StandingMessage {
     }
 }
 
+/// The screens that pause a running game until a player has chosen. A new game's idle human has its civilization, but a
+/// loaded one's may have none yet (a map saved in the scenario editor): after five minutes the choice opens.
+pub fn screen_for_a_player(screen: ScreenId) -> Option<&'static str> {
+    match screen {
+        ScreenId::CivChoice => Some("the choice of a civilization"),
+        ScreenId::CivBuilder => Some("the civilization builder"),
+        _ => None,
+    }
+}
+
 impl Driver {
     fn opt(&self) -> MutexGuard<'_, Options> {
         lock(&self.options)
@@ -529,9 +539,9 @@ impl Driver {
     }
 
     /// Keep the local slot in the lobby and in map generation. Only its controller changes.
-    pub(crate) fn local_engine(&self) -> Option<i32> {
+    pub(crate) fn local_engine(&self) -> Option<ee_sim::ai::seat::ComputerEngine> {
         let name = self.opt().local_ai.clone();
-        (!name.is_empty()).then(|| self.game.engine_choice(&name))
+        (!name.is_empty()).then(|| self.game.engine_choice(&name).unwrap_or_default())
     }
 
     /// The driver starts before the game installs its World. Apply the hold to

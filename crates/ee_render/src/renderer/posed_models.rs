@@ -10,17 +10,17 @@ use ee_sim::geom::model_handle::ModelHandle;
 use super::model_store::ModelDrawState;
 use super::models::ModelState;
 use super::textures::MaterialTexture;
-use crate::gfx::beam::{self, EeGfxBeamVertex};
-use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::raster::EeGfxModel;
+use crate::effects::beam_stretch::{self, BeamVertex};
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
+use crate::scene::draw_names::DrawnModel;
+use crate::scene::quads::TexCoord;
 
 /// One draw of a model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PosedModel {
     /// a loaded model (its root) or one built in Rust
-    pub model: EeGfxModel,
+    pub model: DrawnModel,
     pub pose: ModelDrawState,
     /// how much of the model's detail is asked for (1: all)
     pub detail: f32,
@@ -115,7 +115,7 @@ impl<'a> Pose<'a> {
 
     /// The draw of the pose.
     pub fn drawn(self, detail: f32, state: ModelState) -> PosedModel {
-        PosedModel { model: EeGfxModel::Loaded(self.model), pose: self.draw, detail, state }
+        PosedModel { model: DrawnModel::Loaded(self.model), pose: self.draw, detail, state }
     }
 }
 
@@ -126,7 +126,7 @@ type PointsAndCoords = (Vec<[f32; 3]>, Vec<[f32; 2]>);
 pub(crate) struct PosedPart<'a> {
     pub models: &'a ModelCache,
     /// the node: the model itself or a sub-model
-    pub model: EeGfxModel,
+    pub model: DrawnModel,
     /// its place in the model
     pub path: &'a [u32],
     pub pose: &'a mut ModelDrawState,
@@ -140,9 +140,9 @@ impl PosedPart<'_> {
     /// `texture` on every material of the node and its sub-models.
     pub fn texture(&mut self, texture: Option<MaterialTexture>) {
         let counts = match self.model {
-            EeGfxModel::None => return,
-            EeGfxModel::Loaded(h) => material_counts(&self.info(h), self.path.to_vec()),
-            EeGfxModel::Built(_) => vec![(Vec::new(), 1)],
+            DrawnModel::None => return,
+            DrawnModel::Loaded(h) => material_counts(&self.info(h), self.path.to_vec()),
+            DrawnModel::Built(_) => vec![(Vec::new(), 1)],
         };
         for (path, count) in counts {
             for i in 0..count {
@@ -154,7 +154,7 @@ impl PosedPart<'_> {
     /// The node's frame-0 points and texture coordinates as the pose shows them. None but for a loaded model: only
     /// these are edited.
     fn vertices(&self) -> Option<PointsAndCoords> {
-        let EeGfxModel::Loaded(h) = self.model else { return None };
+        let DrawnModel::Loaded(h) = self.model else { return None };
         let (mut points, mut uvs) = self.models.mesh(h).map(|mesh| mesh.frame0_vertices()).unwrap_or_default();
         if let Some(edit) = self.pose.vertex_edit(self.path) {
             points = edit.shown.points.clone().unwrap_or(points);
@@ -172,26 +172,23 @@ impl PosedPart<'_> {
         self.pose.edit_vertices(self.path, None, uvs);
     }
 
-    /// A tracer beam's stretch (EEE3DTracerBeam::DrawPass6, 0xfca9b): the vertices as beam.rs stretches them, the
+    /// A tracer beam's stretch (EEE3DTracerBeam::DrawPass6): the vertices as beam.rs stretches them, the
     /// sub-models moved along with them.
     pub fn stretch(&mut self, length: f32, width: f32, scroll: f32) {
-        let (EeGfxModel::Loaded(h), Some((points, uvs))) = (self.model, self.vertices()) else { return };
-        let mut stretched: Vec<EeGfxBeamVertex> = points
+        let (DrawnModel::Loaded(h), Some((points, uvs))) = (self.model, self.vertices()) else { return };
+        let mut stretched: Vec<BeamVertex> = points
             .iter()
             .zip(&uvs)
-            .map(|(&[x, y, z], &[u, v])| EeGfxBeamVertex {
-                point: Ge3DPoint { x, y, z },
-                coord: EeGfxTexCoord { u, v },
-            })
+            .map(|(&[x, y, z], &[u, v])| BeamVertex { point: Ge3DPoint { x, y, z }, coord: TexCoord { u, v } })
             .collect();
-        beam::stretch(&mut stretched, length, width, scroll);
+        beam_stretch::stretch(&mut stretched, length, width, scroll);
         let points = stretched.iter().map(|v| [v.point.x, v.point.y, v.point.z]).collect();
         let uvs = stretched.iter().map(|v| [v.coord.u, v.coord.v]).collect();
         self.pose.edit_vertices(self.path, Some(points), uvs);
         let info = self.info(h);
         for j in 0..info.sub_models.len() {
             let mut t = info.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
-            t.m[1][3] = beam::stretch_y(t.y(), length);
+            t.m[1][3] = beam_stretch::stretch_y(t.y(), length);
             let path = [self.path, &[j as u32]].concat();
             self.pose.set_internal_frame0(&path, t.m);
         }

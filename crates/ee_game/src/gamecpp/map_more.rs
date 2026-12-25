@@ -467,8 +467,8 @@ impl MapIo for MapTransfer<'_> {
         };
         super::global_objects::edit_map(self.map, |m| m.set_grid_slot(x as usize, y as usize, idx), sim_world);
     }
-    fn save_tile(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> i32 {
-        map_save_tile(self.owner, self.map, self.file, x, y, sim_world)
+    fn save_tile(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> ee_base::fs::Result<()> {
+        map_save_tile(self.map, self.file, x, y, sim_world)
     }
     fn load_mesh(&mut self, sim_world: &mut ee_sim::World) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.map).valid_texture_sets();

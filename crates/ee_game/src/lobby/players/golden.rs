@@ -9,6 +9,7 @@
 //! inputs, preserving the call sequence of the recorded C++ forwarders.
 
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 
 const GOLDEN: &str = include_str!("../golden_lobby.txt");
 const IDS_OPEN: u32 = 30240;
@@ -140,7 +141,7 @@ fn show_player(r: &mut Row, c: &Case, flags: i32) {
         r.select(126, p.citizens as i64 - 1);
     }
     if flags == 0 || flags == 6 || flags == 8 {
-        let engine = engine_line(p.engine, &[0, 1, 2, 3]);
+        let engine = engine_line(p.engine, &[0, 1, 2, 3].map(ComputerEngine::from_number));
         let name = |k: u32| format!("S{}", ENGINE_STRINGS + (k == 1) as u32);
         for k in 0..ENGINE_COUNT {
             r.push(format!("  append {} {}", 275 + r.s, name(k)));
@@ -168,7 +169,7 @@ fn run_case(lines: &[&str]) -> Vec<String> {
             b36: n(21) != 0,
             team: n(23) as u32,
             citizens: n(25) as u32,
-            engine: n(27) as u32,
+            engine: ComputerEngine::from_number(n(27) as u32),
             ..Default::default()
         },
         name: h[29].to_string(),

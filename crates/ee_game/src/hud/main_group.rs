@@ -3,8 +3,11 @@
 //! State reads and writes resolve the registered group independently. Units are transient handles.
 
 use crate::hud::command_panel::{Command, PanelMode};
-use crate::iced_ui::hud;
+use crate::hud::main_game::RallyTimer;
+use crate::hud::status_box::{BoxBar, BoxControl};
+use crate::iced_ui::hud::Control;
 use crate::input::mouse_modes::MouseMode;
+use ee_sim::formations::FormationKind;
 use ee_sim::ids::{TechnologyId, UnitHandle};
 use ee_sim::World;
 
@@ -35,13 +38,8 @@ pub enum Behavior {
 
 impl Behavior {
     /// The button of its face in the menu of behaviors.
-    pub(super) fn button(self) -> u32 {
-        match self {
-            Self::Scout => hud::CTL_BEHAVIOR_SCOUT,
-            Self::StandGround => hud::CTL_BEHAVIOR_STAND_GROUND,
-            Self::Guard => hud::CTL_BEHAVIOR_GUARD,
-            Self::Aggressive => hud::CTL_BEHAVIOR_AGGRESSIVE,
-        }
+    pub(super) fn button(self) -> Control {
+        Control::Behavior(self)
     }
 
     /// The number units and messages carry.
@@ -81,11 +79,18 @@ pub enum BuildQueue {
     Citizen,
 }
 
-/// The research buttons.
-pub(super) const RESEARCH_BUTTONS: std::ops::Range<u32> = hud::CTL_RESEARCH_FIRST..0xce;
 /// The status box's control slots' controls, in `Open`'s order: the portrait, the civilization's name, the unit's
 /// name, the left and middle status, the armour title, the small and middle status bars.
-const BOX_CONTROLS: [u32; 8] = [42, 100, 43, 30, 31, 41, 50, 51];
+const BOX_CONTROLS: [BoxControl; 8] = [
+    BoxControl::Portrait,
+    BoxControl::Civilization,
+    BoxControl::Name,
+    BoxControl::Bar(BoxBar::HitPoints),
+    BoxControl::Bar(BoxBar::Middle),
+    BoxControl::ArmorTitle,
+    BoxControl::Bar(BoxBar::Fourth),
+    BoxControl::Bar(BoxBar::Third),
+];
 
 /// The panel's own state, the status box, the HUD's buttons and the reads of the selection. Controls are slots of the
 /// main game form.
@@ -108,7 +113,7 @@ pub trait GroupHost {
     /// The form's interface state (`ui_state`).
     fn ui_state(&mut self) -> MouseMode;
     fn in_cinematic(&mut self, world: &World) -> bool;
-    fn show_control(&mut self, control: u32, shown: bool);
+    fn show_control(&mut self, control: Control, shown: bool);
     /// The behaviors' and the formations' panels closed, with their backgrounds.
     fn close_unit_panels(&mut self);
 
@@ -152,12 +157,12 @@ pub trait GroupHost {
     ) -> Option<TechnologyId>;
     /// The market's cloak effect added or removed.
     fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World);
-    /// The formation type of the current player's selected group.
-    fn formation(&mut self, world: &World) -> i32;
+    /// The formation of the current player's selected group.
+    fn formation(&mut self, world: &World) -> Option<FormationKind>;
 
     fn hide_status_box(&mut self, world: &World);
     /// One of the status box's own controls, in its order.
-    fn bind_box_control(&mut self, index: usize, control: u32);
+    fn bind_box_control(&mut self, index: usize, control: BoxControl);
     /// One of the status box's nine icons with its label.
     fn bind_box_icon(&mut self, index: u32);
     fn fill_status_box(&mut self, unit: Option<PanelUnit>, world: &World);
@@ -168,23 +173,23 @@ pub trait GroupHost {
 
     fn show_commands(&mut self, unit: Option<PanelUnit>, world: &mut World);
     fn button_exists(&mut self, command: Command) -> bool;
-    fn set_command(&mut self, control: u32, command: Command);
+    fn set_command(&mut self, control: Control, command: Command);
     /// The control takes the normal and pressed pictures of the control `source`.
-    fn copy_face(&mut self, control: u32, source: u32);
+    fn copy_face(&mut self, control: Control, source: Control);
     fn missing_face(&mut self, face: MissingFace);
     /// The form's hot keys for commands (its group 2) removed.
     fn remove_command_hot_keys(&mut self);
     fn has_hot_key(&mut self, command: Command) -> bool;
-    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32);
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: Control);
     /// An airport's countdown shown as "m:ss".
-    fn show_timer(&mut self, control: u32, time: u32, world: &World);
+    fn show_timer(&mut self, control: Control, time: u32, world: &World);
 
-    fn reset_queued(&mut self, control: u32);
-    fn add_queued(&mut self, control: u32, count: i32);
+    fn reset_queued(&mut self, control: Control);
+    fn add_queued(&mut self, control: Control, count: i32);
     /// The mods may give the research buttons other numbers than their counts.
     fn number_buttons(&mut self, _unit: PanelUnit, _world: &World) {}
     /// The technology a control researches, `None` for a command.
-    fn research_technology(&mut self, control: u32) -> Option<TechnologyId>;
+    fn research_technology(&mut self, control: Control) -> Option<TechnologyId>;
 }
 
 /// `GetSelectedUnit` (0x268162): the first living selected unit (the last one when none lives), else none, else the
@@ -225,7 +230,7 @@ pub fn wants_refresh(h: &mut impl GroupHost, world: &World) -> bool {
 pub fn refresh(h: &mut impl GroupHost, world: &mut World) {
     let selected = selected_unit(h, world);
     let shown = h.ui_state() != MouseMode::Normal && !h.in_cinematic(world);
-    h.show_control(hud::CTL_CANCEL_UI_MODE, shown);
+    h.show_control(Control::CancelMode, shown);
     let Some(unit) = selected else {
         if h.has_unit() {
             h.set_has_unit(false);
@@ -312,7 +317,7 @@ pub fn show_command_button(
     h: &mut impl GroupHost,
     unit: Option<PanelUnit>,
     command: Command,
-    control: u32,
+    control: Control,
     world: &World,
 ) {
     if !h.button_exists(command) {
@@ -325,9 +330,9 @@ pub fn show_command_button(
             None => h.missing_face(MissingFace::Behavior),
         }
     } else if command == Command::Formations {
-        match u32::try_from(h.formation(world)) {
-            Ok(formation @ 0..8) => h.copy_face(control, hud::CTL_FORMATION_FIRST + formation),
-            _ => h.missing_face(MissingFace::Formation),
+        match h.formation(world) {
+            Some(formation) => h.copy_face(control, Control::Formation(formation)),
+            None => h.missing_face(MissingFace::Formation),
         }
     }
     h.show_control(control, true);
@@ -347,7 +352,9 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
     if !h.is_airport(unit, world) {
         return;
     }
-    for (control, queue) in (hud::CTL_RALLY_FIGHTER..).zip(1..4) {
+    for (control, queue) in
+        [RallyTimer::Fighter, RallyTimer::Bomber, RallyTimer::Atomic].map(Control::Rally).into_iter().zip(1..4)
+    {
         let left = h.goal_time_left(unit, queue, world);
         if left > 0 {
             h.show_timer(control, left, world);
@@ -358,7 +365,7 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
     if !h.is_local(unit, world) {
         return;
     }
-    for (control, index) in (hud::CTL_ACTION_FIRST..).zip(0..9) {
+    for (control, index) in Control::actions().zip(0..) {
         if h.class_command(unit, index, world) == Command::AtomicBomberRally && h.before_ww2(unit, world) {
             h.show_control(control, false);
         }
@@ -369,7 +376,7 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
 /// unit just died, else for the local player's unit on the map each run of equal queued technologies counted on its
 /// research button, the airport's timers, the status box's queued counts; then the status box refreshed.
 pub fn update(h: &mut impl GroupHost, unit: PanelUnit, world: &mut World) {
-    for control in RESEARCH_BUTTONS {
+    for control in Control::researches() {
         h.reset_queued(control);
     }
     if h.unit_hit_points(unit, world) == 0 && h.hit_points() != 0 {
@@ -392,7 +399,7 @@ pub fn update(h: &mut impl GroupHost, unit: PanelUnit, world: &mut World) {
                 k += 1;
             }
             // a button without a technology is a command: nothing queued is counted on it
-            let button = key.and_then(|_| RESEARCH_BUTTONS.into_iter().find(|&at| h.research_technology(at) == key));
+            let button = key.and_then(|_| Control::researches().find(|&at| h.research_technology(at) == key));
             if let Some(control) = button {
                 h.add_queued(control, run);
             }

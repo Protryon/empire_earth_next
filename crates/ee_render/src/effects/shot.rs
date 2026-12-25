@@ -1,0 +1,290 @@
+//! The shots: the pulse cannon ball (kind 0x43), the tracers (0x21) and the shells (0x26). A model flies along a line
+//! from the shooter's weapon point to its end, facing along it, at the effect's duration value over the path's length
+//! per millisecond. The ball pulses its scale every tenth of the way and grows as an explosion with its glow model past
+//! the end, up to 1.5. A tracer places its impact effect and reports the hit at the end; a shell draws as a tracer.
+
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
+use ee_base::math::um::{um_arccos, um_arctan2};
+use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
+use ee_sim::world::graphic_effects::GraphicKind;
+
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::quads::GeColor;
+
+/// A shot's state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EffectShot {
+    /// `mPath`: from the weapon point to the end (saved)
+    pub path: Ge3DLine,
+    /// `location`: the place the draw uses (`Queue` copies it); the end while constructing
+    pub location: Ge3DPoint,
+    /// `color`: the shooter's player colour (the tracers')
+    pub color: GeColor,
+    /// the ball's `scale` and its glow's `mGlowScale` (saved) and the draw's copies
+    pub scale: f32,
+    pub draw_scale: f32,
+    pub glow_scale: f32,
+    pub draw_glow_scale: f32,
+    /// `position`: 0..1 along the path (saved; the ball goes on to 1.5) and the draw's copy
+    pub position: f32,
+    pub draw_position: f32,
+    /// `speed`: path per millisecond (saved)
+    pub speed: f32,
+    /// the citizen beam's (`beam.rs`): `end` (saved), `mMiddle` (saved), `mF9C` (saved, never set),
+    /// `active` (saved) and the draw's copy
+    pub end: Ge3DPoint,
+    pub middle: Ge3DPoint,
+    pub unused: f32,
+    pub active: bool,
+    pub draw_active: bool,
+}
+
+/// Whether `kind` is a shot.
+pub fn is_shot(kind: GraphicKind) -> bool {
+    matches!(kind, GraphicKind::TRACERS | GraphicKind::SHELLS | GraphicKind::PULSE_CANNON_BALL)
+}
+
+/// The shots' virtuals.
+pub(crate) fn shot<H: EffectHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, EffectShot>,
+    g: &GraphicFacts,
+    h: &mut H,
+) -> OpResult {
+    let kind = r.base.kind;
+    let ball = kind == GraphicKind::PULSE_CANNON_BALL;
+    match op {
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::Between { .. }) => {
+            // A shot's native save must use the simulation's exact line
+            // and flight speed. Only the visual pulse ball uses two points.
+            if let EffectOp::Start(EffectStart::Between { from, to }) = op {
+                let direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+                r.own.path = Ge3DLine { start: from, direction };
+            }
+            let start = r.own.path.start;
+            r.own.location = Ge3DPoint::default();
+            r.own.position = 0.0;
+            r.own.draw_position = 0.0;
+            let mut direction = r.own.path.direction;
+            direction.normalize();
+            let yaw = um_arctan2(-direction.x, direction.y);
+            let mut pitch = um_arccos(-direction.z);
+            pitch -= 1.5707964;
+            let mut t = identity();
+            t.m[0][3] = start.x;
+            t.m[1][3] = start.y;
+            t.m[2][3] = start.z;
+            t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
+            r.base.transformation = t;
+            h.move_to_transformation(r.base);
+            {
+                r.base.bounding_radius = g.size;
+                let s = &mut *r.own;
+                if ball {
+                    s.speed = ShotFlight::launch(&s.path, g.duration).speed;
+                    s.glow_scale = 0.1;
+                    s.scale = 1.0;
+                }
+            }
+            Ok(())
+        }
+        EffectOp::SetUp => Ok(h.load_media()?),
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
+            {
+                let t = r.base.transformation;
+                let s = &mut *r.own;
+                s.draw_position = s.position;
+                if ball {
+                    s.draw_scale = s.scale;
+                    s.draw_glow_scale = s.glow_scale;
+                }
+                s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+            }
+            h.queue(EffectQueue::of(r.base.kind));
+            Ok(())
+        }
+        EffectOp::Step => {
+            let s = &mut *r.own;
+            let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
+                s.position = frame.position;
+                frame.project(&s.path)
+            } else {
+                // Pulse balls and direct operations outside manager traversal.
+                let mut flight = ShotFlight { position: s.position, speed: s.speed };
+                let step = flight.step(&s.path, g.tick_time, ball);
+                s.position = flight.position;
+                step
+            };
+            match step {
+                ShotStep::Travel(point) => {
+                    r.base.transformation.m[0][3] = point.x;
+                    r.base.transformation.m[1][3] = point.y;
+                    r.base.transformation.m[2][3] = point.z;
+                    h.move_to_transformation(r.base);
+                    if ball {
+                        pulse(r.own);
+                    }
+                    Ok(())
+                }
+                ShotStep::Expand => {
+                    explode(r.own);
+                    Ok(())
+                }
+                ShotStep::Hit(_) | ShotStep::Finished => Err(Stop::Ended),
+            }
+        }
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
+    }
+}
+
+/// The ball's pulse along the way: 1.25 in the odd tenths past the first, 1 in the even ones (the glow back to 0.1
+/// in the second tenth).
+fn pulse(s: &mut EffectShot) {
+    let p = s.position;
+    if p > 0.9 {
+        s.scale = 1.25;
+    } else if p > 0.8 {
+        s.scale = 1.0;
+    } else if p > 0.7 {
+        s.scale = 1.25;
+    } else if p > 0.6 {
+        s.scale = 1.0;
+    } else if p > 0.5 {
+        s.scale = 1.25;
+    } else if p > 0.4 {
+        s.scale = 1.0;
+    } else if p > 0.3 {
+        s.scale = 1.25;
+    } else if p > 0.2 {
+        s.scale = 1.0;
+    } else if p > 0.1 {
+        s.scale = 1.25;
+        s.glow_scale = 0.1;
+    }
+}
+
+/// The ball's explosion past the end: growing to 32 by 1.4, its glow up to 1.5 and back to 0.1.
+fn explode(s: &mut EffectShot) {
+    let p = s.position;
+    if p > 1.4 {
+        s.scale = 32.0;
+        s.glow_scale = 0.1;
+    } else if p > 1.3 {
+        s.scale = 16.0;
+        s.glow_scale = 0.5;
+    } else if p > 1.2 {
+        s.scale = 8.0;
+        s.glow_scale = 1.0;
+    } else if p > 1.1 {
+        s.scale = 4.0;
+        s.glow_scale = 1.5;
+    } else {
+        s.scale = 2.0;
+        s.glow_scale = 2.0;
+    }
+}
+
+/// `GE3DLine::Load`: the start, then the direction (`GEVector::Load`, the same reads).
+pub(crate) fn load_line<F: FileIo>(f: &mut F, line: &mut Ge3DLine) -> Result<()> {
+    line.start = load_point(f)?;
+    let p = load_point(f)?;
+    line.direction = GeVector { x: p.x, y: p.y, z: p.z };
+    Ok(())
+}
+
+/// `GE3DLine::Save`.
+pub(crate) fn save_line<F: FileIo>(f: &mut F, line: &Ge3DLine) -> Result<()> {
+    save_point(f, &line.start)?;
+    let d = line.direction;
+    save_point(f, &Ge3DPoint { x: d.x, y: d.y, z: d.z })
+}
+
+/// A shot's own Load after the base's and the media load (both ignored): the position, speed, path and, the ball's,
+/// both scales; the first error.
+pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
+    let s = &mut *r.own;
+    s.position = f.read_f32()?;
+    s.speed = f.read_f32()?;
+    load_line(f, &mut s.path)?;
+    if r.base.kind == GraphicKind::PULSE_CANNON_BALL {
+        s.scale = f.read_f32()?;
+        s.glow_scale = f.read_f32()?;
+    }
+    Ok(())
+}
+
+/// A shot's own Save after the base's (ignored).
+pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
+    let s = &*r.own;
+    f.write_f32(s.position)?;
+    f.write_f32(s.speed)?;
+    save_line(f, &s.path)?;
+    if r.base.kind == GraphicKind::PULSE_CANNON_BALL {
+        f.write_f32(s.scale)?;
+        f.write_f32(s.glow_scale)?;
+    }
+    Ok(())
+}
+
+/// A shot, additive and lit by the fog at its place: the ball with its glow, a tracer or a shell in its colour (flag 1)
+/// or textured, dimming over the second half of its way.
+pub(crate) fn draw(r: Shown<'_, EffectShot>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let (mut t, s) = (r.base.transformation, *r.own);
+    let mut glow_t = t;
+    let ball = r.base.kind == GraphicKind::PULSE_CANNON_BALL;
+    let model = pictures.model();
+    let glow = if ball { pictures.model_at(1) } else { crate::scene::draw_names::DrawnModel::None };
+    let scale = g.size;
+    x.look(Look::ADDED, g);
+    if ball || !g.flag1 {
+        let texture = pictures.texture(0);
+        x.model_texture(model, texture);
+    } else {
+        x.model_color(model, s.color);
+    }
+    let location = s.location;
+    let value = x.fog_factor(&location);
+    t.place(&location);
+    x.model_transform(model, &t);
+    if ball {
+        x.model_scale(model, scale * s.draw_scale);
+        x.light(value);
+        x.model_draw(model, 1.0);
+        glow_t.place(&location);
+        x.model_transform(glow, &glow_t);
+        x.model_scale(glow, scale * s.draw_glow_scale);
+        let texture = pictures.texture(0);
+        x.model_texture(glow, texture);
+        x.model_draw(glow, 1.0);
+    } else {
+        x.model_scale(model, scale);
+        let light = if s.draw_position >= 0.5 { (1.0 - s.draw_position) * value * 2.0 } else { value };
+        x.light(light);
+        x.model_draw(model, 1.0);
+    }
+}
+
+#[cfg(test)]
+#[path = "shot_tests.rs"]
+mod tests;
+
+/// `Load` or `Save`; the base's and the media's results are ignored.
+pub(crate) fn shot_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, EffectShot>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        let _ = h.load_media();
+        load_shot(r, f)
+    } else {
+        save_shot(r, f)
+    }
+}

@@ -12,8 +12,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::ids::ClassId;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerId, TechnologyId};
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::generated::rules_gen::*;
@@ -224,26 +223,26 @@ pub struct StatBatch<'a> {
 }
 
 pub trait CivHost {
-    fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>, sim_world: &mut crate::World);
+    fn apply_stats(&mut self, player: PlayerId, stats: StatBatch<'_>, sim_world: &mut crate::World);
     fn checked_value(
         &mut self,
-        player: i32,
+        player: PlayerId,
         unit_type: ClassId,
         value: LevelValue,
         sim_world: &crate::World,
     ) -> Option<f32>;
-    fn sight(&mut self, player: i32, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World);
-    fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
-    fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World);
+    fn sight(&mut self, player: PlayerId, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World);
+    fn change_player(&mut self, player: PlayerId, change: PlayerChange, sim_world: &mut crate::World);
+    fn research(&mut self, player: PlayerId, tech: TechnologyId, sim_world: &mut crate::World);
     fn research_if(
         &mut self,
-        player: i32,
+        player: PlayerId,
         prerequisite: TechnologyId,
         tech: TechnologyId,
         sim_world: &mut crate::World,
     );
-    fn pulse_sight(&mut self, player: i32, unit_type: ClassId, radius: f32, sim_world: &mut crate::World);
-    fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
+    fn pulse_sight(&mut self, player: PlayerId, unit_type: ClassId, radius: f32, sim_world: &mut crate::World);
+    fn camouflage(&mut self, player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// `(long)value` as the x86-64 build compiles it: toward zero, the conversion's "indefinite" value (the type's
@@ -303,7 +302,7 @@ fn share_f32_at_least_one(base: f32, value: f32) -> f32 {
 /// `EECivilizationManager::ApplyUpgrade`: the upgrade's level for the player on every unit class of its category's
 /// unit set; false without a level value.
 impl civ::UpgradePlan {
-    pub fn apply<H: CivHost>(&self, h: &mut H, player: i32, sim_world: &mut crate::World) -> bool {
+    pub fn apply<H: CivHost>(&self, h: &mut H, player: PlayerId, sim_world: &mut crate::World) -> bool {
         let Some(targets) = &self.targets else {
             return false;
         };
@@ -331,7 +330,7 @@ pub(super) fn apply_level<H: CivHost>(
     effect: &LevelEffect,
     unit_type: ClassId,
     value: f32,
-    player: i32,
+    player: PlayerId,
     sim_world: &mut crate::World,
 ) {
     let (changes, sight) = match effect {
@@ -524,7 +523,7 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
-fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world: &mut crate::World) {
+fn grant_power<H: CivHost>(h: &mut H, player: PlayerId, power: &PowerGrant, sim_world: &mut crate::World) {
     h.research(player, TechnologyId::new(power.technology), sim_world);
     let Some(rule) = &power.rule else {
         return;

@@ -1,7 +1,7 @@
 //! The capture's per-frame state and arithmetic (`EERenderObject::Fn10C036` and the fades' starts, `src/Empire
 //! Earth/Graphics Thread/EERenderObject.cpp`): the grid, water and cloud clocks, the light fade, the letterbox's zoom
 //! with its view band and cleared bars, and the time-of-day light blend (the 17 key frames, the three fill lights, the
-//! prelit colour). The state's storage (one `EeGfxSceneFade`), the rasterizer's clears and viewport, the UI's
+//! prelit colour). The state's storage (one `SceneFade`), the rasterizer's clears and viewport, the UI's
 //! backgrounds and the render environment that takes these values are the caller's.
 //!
 //! Drawn only (the renderer's thread): EE-SIM never runs it. The fade's and letterbox's progress is `f64`, as the
@@ -11,16 +11,16 @@
 use ee_base::math::types::GeVector;
 use ee_base::math::um;
 
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::GeColor;
 
-/// The grid's texture scroll per millisecond times 1000 (0x441348).
+/// The grid's texture scroll per millisecond times 1000.
 const GRID_SPEED: f32 = 0.8;
-/// The water's phase per millisecond, in turns (0x4413c4).
+/// The water's phase per millisecond, in turns.
 const WATER_SPEED: f32 = 5.0e-05;
 const TWO_PI: f32 = 6.2831855;
 /// A fade or letterbox "at once" (0 frames).
 const AT_ONCE: f32 = 3.4028235e+38;
-/// The game view's band in the 1600 x 1200 layout (0x441334.., 0x441360) and its letterboxed top and bottom.
+/// The game view's band in the 1600 x 1200 layout and its letterboxed top and bottom.
 const VIEW_LEFT: f32 = 0.0;
 const VIEW_RIGHT: f32 = 1600.0;
 const VIEW_TOP: f32 = 35.0;
@@ -28,25 +28,25 @@ const VIEW_BOTTOM: f32 = 1085.0;
 const VIEW_HEIGHT: f32 = 1200.0;
 const LETTERBOX_ASPECT: f32 = 0.42553192;
 const VIEW_SCALE_Y: f32 = 1.0 / 1200.0;
-/// The moon lights the night between these times of day (0x4413b8, 0x4413b4).
+/// The moon lights the night between these times of day.
 const MOON_FROM: f32 = 0.5625;
 const MOON_TO: f32 = 0.9375;
-/// A fill light's share of the prelit colour (0x4413b0).
+/// A fill light's share of the prelit colour.
 const FILL_SHARE: f32 = 0.333333;
 
-/// The light fade's and the letterbox's state (the C++'s statics `sLightFade` 0x4be368, `sLightFadeStart`,
-/// `sL529070`, `sF529074`, `sF529078`, `sLetterboxDirection` 0x4be370, `sLetterboxStart`, `sF52907C`, `sF529080`,
+/// The light fade's and the letterbox's state (the C++'s statics `sLightFade`, `sLightFadeStart`,
+/// `sL529070`, `sF529074`, `sF529078`, `sLetterboxDirection`, `sLetterboxStart`, `sF52907C`, `sF529080`,
 /// `sB529088`); the zoom itself is the C++'s `gF4BE374`, which the scenario manager reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxSceneFade {
+pub struct SceneFade {
     pub light_fade: f32,
     pub light_fade_start: f32,
-    /// 1: fading down to black, 0: up to full
-    pub fade_down: i32,
+    /// fading down to black, not up to full
+    pub fade_down: bool,
     pub fade_rate: f32,
     pub fade_time: f32,
-    /// 1: the bars opening towards the full view (zoom to 1), 0: closing (zoom to 0)
-    pub letterbox_direction: i32,
+    /// the bars open towards the full view (zoom to 1), or close (zoom to 0)
+    pub letterbox_opens: bool,
     pub letterbox_start: f32,
     pub letterbox_rate: f32,
     pub letterbox_time: f32,
@@ -54,16 +54,16 @@ pub struct EeGfxSceneFade {
     pub bars_cleared: bool,
 }
 
-impl Default for EeGfxSceneFade {
+impl Default for SceneFade {
     /// `EEInitialiseScene`'s values (and the statics' initial ones).
-    fn default() -> EeGfxSceneFade {
-        EeGfxSceneFade {
+    fn default() -> SceneFade {
+        SceneFade {
             light_fade: 1.0,
             light_fade_start: 1.0,
-            fade_down: 0,
+            fade_down: false,
             fade_rate: 0.0,
             fade_time: 0.0,
-            letterbox_direction: 1,
+            letterbox_opens: true,
             letterbox_start: 1.0,
             letterbox_rate: 0.0,
             letterbox_time: 0.0,
@@ -81,30 +81,30 @@ fn rate(frames: u32) -> f32 {
 }
 
 /// `EEInitialiseScene`'s reset (the bars' flag is left as it was, as the original's).
-pub fn reset(s: &mut EeGfxSceneFade) {
+pub fn reset(s: &mut SceneFade) {
     let bars = s.bars_cleared;
-    *s = EeGfxSceneFade { bars_cleared: bars, ..EeGfxSceneFade::default() };
+    *s = SceneFade { bars_cleared: bars, ..SceneFade::default() };
 }
 
 /// `EEStartLightFadeIn` / `EEStartLightFadeOut`: from the current fade over `frames` (0: at once).
-pub fn start_fade(s: &mut EeGfxSceneFade, down: bool, frames: u32) {
-    s.fade_down = down as i32;
+pub fn start_fade(s: &mut SceneFade, down: bool, frames: u32) {
+    s.fade_down = down;
     s.fade_time = 0.0;
     s.light_fade_start = s.light_fade;
     s.fade_rate = rate(frames);
 }
 
-/// `EEStartLetterboxOut` (direction 1) / `EEStartLetterboxIn` (0): from the current zoom over `frames`.
-pub fn start_letterbox(s: &mut EeGfxSceneFade, out: bool, frames: u32, zoom: f32) {
+/// `EEStartLetterboxOut` / `EEStartLetterboxIn`: from the current zoom over `frames`.
+pub fn start_letterbox(s: &mut SceneFade, out: bool, frames: u32, zoom: f32) {
     s.letterbox_start = zoom;
     s.letterbox_time = 0.0;
-    s.letterbox_direction = out as i32;
+    s.letterbox_opens = out;
     s.letterbox_rate = rate(frames);
 }
 
 /// The render environment's clocks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSceneClocks {
+pub struct SceneClocks {
     /// `gU4E9330`: the grid's and the area rings' texture scroll, in [0, 1)
     pub grid_phase: f32,
     pub water_phase: f32,
@@ -112,7 +112,7 @@ pub struct EeGfxSceneClocks {
 }
 
 /// The clocks after `elapsed` milliseconds in a wind of `wind`.
-pub fn step_clocks(c: &mut EeGfxSceneClocks, elapsed: f32, wind: f32) {
+pub fn step_clocks(c: &mut SceneClocks, elapsed: f32, wind: f32) {
     c.grid_phase += elapsed * GRID_SPEED / 1000.0;
     if c.grid_phase >= 1.0 {
         c.grid_phase -= 1.0;
@@ -123,7 +123,7 @@ pub fn step_clocks(c: &mut EeGfxSceneClocks, elapsed: f32, wind: f32) {
 
 /// The letterboxed view band at a zoom, and the screen rows of the bars at a window height.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxLetterbox {
+pub struct Letterbox {
     pub left: f32,
     pub right: f32,
     pub top: f32,
@@ -135,12 +135,12 @@ pub struct EeGfxLetterbox {
 }
 
 /// The view band at `zoom` (0: the letterbox's 0.4255 band in the middle, 1: the full view's 35 to 1085).
-pub fn letterbox(zoom: f32, height: f32) -> EeGfxLetterbox {
+pub fn letterbox(zoom: f32, height: f32) -> Letterbox {
     let half = (VIEW_HEIGHT - (VIEW_RIGHT - VIEW_LEFT) * LETTERBOX_ASPECT) * 0.5;
     let inverse = 1.0 - zoom;
     let top = inverse * half + VIEW_TOP * zoom;
     let bottom = (VIEW_HEIGHT - half) * inverse + VIEW_BOTTOM * zoom;
-    EeGfxLetterbox {
+    Letterbox {
         left: VIEW_LEFT,
         right: VIEW_RIGHT,
         top,
@@ -152,7 +152,7 @@ pub fn letterbox(zoom: f32, height: f32) -> EeGfxLetterbox {
 
 /// What a frame's fade and letterbox step asks the caller to do.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSceneStep {
+pub struct SceneStep {
     /// the light fade moved (the terrain is lit again)
     pub fade_changed: bool,
     /// the new zoom (`gF4BE374`)
@@ -180,24 +180,20 @@ fn clamp_unit(v: f32) -> f32 {
 }
 
 /// `Fn10C036`'s fade and letterbox for `elapsed` milliseconds, from the zoom `zoom`.
-pub fn step(s: &mut EeGfxSceneFade, elapsed: f32, zoom: f32) -> EeGfxSceneStep {
-    let mut r = EeGfxSceneStep::default();
+pub fn step(s: &mut SceneFade, elapsed: f32, zoom: f32) -> SceneStep {
+    let mut r = SceneStep::default();
     s.fade_time += elapsed;
     let progress = s.fade_rate as f64 * s.fade_time as f64;
     let start = s.light_fade_start as f64;
-    let fade =
-        if s.fade_down == 0 { (start + (1.0 - start) * progress) as f32 } else { ((1.0 - progress) * start) as f32 };
+    let fade = if s.fade_down { ((1.0 - progress) * start) as f32 } else { (start + (1.0 - start) * progress) as f32 };
     let fade = clamp_unit(fade);
     r.fade_changed = fade != s.light_fade;
     s.light_fade = fade;
     s.letterbox_time += elapsed;
     let progress = s.letterbox_rate as f64 * s.letterbox_time as f64;
     let start = s.letterbox_start as f64;
-    let next = if s.letterbox_direction == 1 {
-        (start + (1.0 - start) * progress) as f32
-    } else {
-        ((1.0 - progress) * start) as f32
-    };
+    let next =
+        if s.letterbox_opens { (start + (1.0 - start) * progress) as f32 } else { ((1.0 - progress) * start) as f32 };
     let next = clamp_unit(next);
     if s.bars_cleared || next == 0.0 {
         r.clear_bars = true;
@@ -219,24 +215,24 @@ pub fn step(s: &mut EeGfxSceneFade, elapsed: f32, zoom: f32) -> EeGfxSceneStep {
 /// intensity, `gU4E92A8` the terrain's ambient intensity, `gU4E9264` the units'; `gU4E9338` the ambient colour,
 /// `gU4E9240` the three fill lights) and the sun's and moon's directions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxDaylightTables {
-    pub colors: [EeGfxColor; 17],
+pub struct DaylightTables {
+    pub colors: [GeColor; 17],
     pub light: [f32; 17],
     pub ambient: [f32; 17],
     pub unit_ambient: [f32; 17],
-    pub ambient_color: EeGfxColor,
+    pub ambient_color: GeColor,
     pub fill: [GeVector; 3],
     pub sun: GeVector,
     pub moon: GeVector,
 }
 
-/// `EEInitialiseScene` (0x50ae74)'s key frames: the light colours (`gU4E9348`), the light's intensity (`gU4E92EC`),
+/// `EEInitialiseScene`'s key frames: the light colours (`gU4E9348`), the light's intensity (`gU4E92EC`),
 /// the terrain's ambient intensity (`gU4E92A8`), the units' (`gU4E9264`) and the three fill lights (`gU4E9240`,
 /// normalised as `GEVector::Normalize`). The ambient colour and the sun's and moon's directions are the caller's.
-pub fn initial_tables() -> EeGfxDaylightTables {
-    let c = |red, green, blue| EeGfxColor { red, green, blue };
+pub fn initial_tables() -> DaylightTables {
+    let c = |red, green, blue| GeColor { red, green, blue };
     let (dawn, white, dusk, night) = (c(1.0, 0.4, 0.0), c(1.0, 1.0, 1.0), c(0.775, 0.475, 0.5), c(0.549, 0.549, 1.0));
-    let mut t = EeGfxDaylightTables {
+    let mut t = DaylightTables {
         colors: [
             dawn, white, white, white, white, white, white, white, dawn, dusk, night, night, night, night, night, dusk,
             dawn,
@@ -249,7 +245,7 @@ pub fn initial_tables() -> EeGfxDaylightTables {
             GeVector { x: 1.0, y: 1.0, z: -1.0 },
             GeVector { x: -1.0, y: -1.0, z: -1.0 },
         ],
-        ..EeGfxDaylightTables::default()
+        ..DaylightTables::default()
     };
     for f in t.fill.iter_mut() {
         f.normalize();
@@ -259,17 +255,17 @@ pub fn initial_tables() -> EeGfxDaylightTables {
 
 /// The lights at a time of day.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxDaylight {
+pub struct Daylight {
     /// the lit direction (`gU4E9210`): the moon's at night
     pub direction: GeVector,
     /// the terrain's and units' light colour
-    pub light: EeGfxColor,
+    pub light: GeColor,
     pub light_intensity: f32,
     pub ambient_intensity: f32,
     pub unit_ambient_intensity: f32,
     /// the prelit colour (and `mColor54`), clamped; its half
-    pub prelit: EeGfxColor,
-    pub dim_prelit: EeGfxColor,
+    pub prelit: GeColor,
+    pub dim_prelit: GeColor,
 }
 
 fn dot(a: GeVector, b: GeVector) -> f32 {
@@ -279,7 +275,7 @@ fn dot(a: GeVector, b: GeVector) -> f32 {
 
 // the C++'s comparisons (a NaN passes through)
 #[allow(clippy::manual_clamp)]
-fn clamp_color(c: EeGfxColor) -> EeGfxColor {
+fn clamp_color(c: GeColor) -> GeColor {
     // GEColor::Normalize
     let one = |v: f32| {
         if v > 1.0 {
@@ -290,12 +286,12 @@ fn clamp_color(c: EeGfxColor) -> EeGfxColor {
             v
         }
     };
-    EeGfxColor { red: one(c.red), green: one(c.green), blue: one(c.blue) }
+    GeColor { red: one(c.red), green: one(c.green), blue: one(c.blue) }
 }
 
 /// `Fn10C036`'s blend of the key frames around `time_of_day` (in [0, 1]; past 17/16 the original read past its
 /// tables: the index is held at 16 here).
-pub fn daylight(t: &EeGfxDaylightTables, time_of_day: f32) -> EeGfxDaylight {
+pub fn daylight(t: &DaylightTables, time_of_day: f32) -> Daylight {
     let direction = if (MOON_FROM..=MOON_TO).contains(&time_of_day) { t.moon } else { t.sun };
     let time = time_of_day * 16.0;
     let fraction = time - um::floor(time) as f32;
@@ -303,7 +299,7 @@ pub fn daylight(t: &EeGfxDaylightTables, time_of_day: f32) -> EeGfxDaylight {
     let next = (index + 1).min(16);
     let rest = 1.0 - fraction;
     let (a, b) = (t.colors[next], t.colors[index]);
-    let blend = EeGfxColor {
+    let blend = GeColor {
         red: a.red * fraction + b.red * rest,
         green: a.green * fraction + b.green * rest,
         blue: a.blue * fraction + b.blue * rest,
@@ -311,7 +307,7 @@ pub fn daylight(t: &EeGfxDaylightTables, time_of_day: f32) -> EeGfxDaylight {
     let light_intensity = fraction * t.light[next] + rest * t.light[index];
     let ambient_intensity = fraction * t.ambient[next] + rest * t.ambient[index];
     let scale = fraction * t.unit_ambient[next] + rest * t.unit_ambient[index];
-    let mut color = EeGfxColor {
+    let mut color = GeColor {
         red: t.ambient_color.red * scale,
         green: t.ambient_color.green * scale,
         blue: t.ambient_color.blue * scale,
@@ -325,14 +321,14 @@ pub fn daylight(t: &EeGfxDaylightTables, time_of_day: f32) -> EeGfxDaylight {
         }
     }
     let prelit = clamp_color(color);
-    EeGfxDaylight {
+    Daylight {
         direction,
         light: blend,
         light_intensity,
         ambient_intensity,
         unit_ambient_intensity: scale,
         prelit,
-        dim_prelit: EeGfxColor { red: prelit.red * 0.5, green: prelit.green * 0.5, blue: prelit.blue * 0.5 },
+        dim_prelit: GeColor { red: prelit.red * 0.5, green: prelit.green * 0.5, blue: prelit.blue * 0.5 },
     }
 }
 
@@ -343,8 +339,8 @@ mod tests {
     #[test]
     fn the_initial_tables_are_the_scenes_key_frames() {
         let t = initial_tables();
-        assert_eq!(t.colors[9], EeGfxColor { red: 0.775, green: 0.475, blue: 0.5 });
-        assert_eq!(t.colors[12], EeGfxColor { red: 0.549, green: 0.549, blue: 1.0 });
+        assert_eq!(t.colors[9], GeColor { red: 0.775, green: 0.475, blue: 0.5 });
+        assert_eq!(t.colors[12], GeColor { red: 0.549, green: 0.549, blue: 1.0 });
         assert_eq!((t.light[9], t.ambient[10], t.unit_ambient[0], t.unit_ambient[11]), (0.0, 0.3, 0.7, 0.6));
         assert_eq!(t.fill[0], GeVector { x: 0.0, y: 0.0, z: -1.0 });
         assert!(
@@ -354,9 +350,9 @@ mod tests {
 
     #[test]
     fn fades_start_from_the_current_value() {
-        let mut s = EeGfxSceneFade::default();
+        let mut s = SceneFade::default();
         start_fade(&mut s, true, 4);
-        assert_eq!((s.fade_down, s.fade_rate, s.light_fade_start), (1, 0.25, 1.0));
+        assert_eq!((s.fade_down, s.fade_rate, s.light_fade_start), (true, 0.25, 1.0));
         let r = step(&mut s, 2.0, 1.0);
         assert!(r.fade_changed);
         assert_eq!(s.light_fade, 0.5);
@@ -368,15 +364,15 @@ mod tests {
         assert!(!r.fade_changed);
         s.bars_cleared = true;
         reset(&mut s);
-        assert_eq!(s, EeGfxSceneFade { bars_cleared: true, ..EeGfxSceneFade::default() });
+        assert_eq!(s, SceneFade { bars_cleared: true, ..SceneFade::default() });
     }
 
     #[test]
     fn the_letterbox_closes_clears_and_reopens() {
-        let mut s = EeGfxSceneFade::default();
+        let mut s = SceneFade::default();
         start_letterbox(&mut s, false, 0, 1.0);
         let r = step(&mut s, 10.0, 1.0);
-        assert_eq!(r, EeGfxSceneStep { zoom: 0.0, clear_bars: true, set_view: true, hide_backgrounds: true, ..r });
+        assert_eq!(r, SceneStep { zoom: 0.0, clear_bars: true, set_view: true, hide_backgrounds: true, ..r });
         assert!(s.bars_cleared && !r.show_backgrounds);
         // at zoom 0 the bars are cleared every frame
         let r = step(&mut s, 10.0, 0.0);
@@ -394,7 +390,7 @@ mod tests {
 
     #[test]
     fn clocks_wrap_the_grid() {
-        let mut c = EeGfxSceneClocks { grid_phase: 0.9, ..Default::default() };
+        let mut c = SceneClocks { grid_phase: 0.9, ..Default::default() };
         step_clocks(&mut c, 250.0, 2.0);
         assert!((c.grid_phase - 0.1).abs() < 1e-6);
         assert_eq!(c.cloud_offset, 500.0);
@@ -403,14 +399,14 @@ mod tests {
 
     #[test]
     fn daylight_blends_neighbouring_key_frames() {
-        let mut t = EeGfxDaylightTables::default();
+        let mut t = DaylightTables::default();
         for i in 0..17 {
-            t.colors[i] = EeGfxColor { red: i as f32 / 16.0, green: 0.5, blue: 1.0 };
+            t.colors[i] = GeColor { red: i as f32 / 16.0, green: 0.5, blue: 1.0 };
             t.light[i] = i as f32;
             t.ambient[i] = 2.0 * i as f32;
             t.unit_ambient[i] = 1.0;
         }
-        t.ambient_color = EeGfxColor { red: 0.25, green: 0.25, blue: 0.25 };
+        t.ambient_color = GeColor { red: 0.25, green: 0.25, blue: 0.25 };
         t.fill = [GeVector { x: 0.0, y: 0.0, z: 1.0 }, GeVector { x: 0.0, y: 0.0, z: -1.0 }, GeVector::default()];
         t.sun = GeVector { x: 0.0, y: 0.0, z: 1.0 };
         t.moon = GeVector { x: 1.0, y: 0.0, z: 0.0 };

@@ -2,7 +2,8 @@
 
 use crate::app::camera::*;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
-use ee_render::view::camera_math::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EdgePlanes;
+use ee_sim::ids::SavedUnitId;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Default)]
@@ -19,17 +20,24 @@ struct Unit {
 #[derive(Default)]
 struct World {
     units: BTreeMap<u32, Unit>,
-    slots: [u32; 2],
+    slots: [Option<SavedUnitId>; 2],
     refs: BTreeMap<u32, i32>,
     keys: Vec<EeAppCameraKey>,
-    flags: u32,
+    switches: CameraSwitches,
     clipping: Option<(f32, f32)>,
     log: Vec<String>,
 }
 
+const HAS_MAP: CameraSwitches =
+    CameraSwitches { free: false, far_rear: false, cinematic: false, orthographic: false, has_map: true };
+
+fn unit(id: u32) -> Option<SavedUnitId> {
+    Some(SavedUnitId::new(id))
+}
+
 impl World {
     fn new() -> Self {
-        World { slots: [EE_APP_CAMERA_NO_UNIT; 2], flags: EE_APP_CAMERA_HAS_MAP, ..Default::default() }
+        World { switches: HAS_MAP, ..Default::default() }
     }
     fn add(&mut self, id: u32, point: Ge3DPoint) {
         self.units.insert(id, Unit { alive: true, on_map: true, point, ..Default::default() });
@@ -37,49 +45,37 @@ impl World {
 }
 
 impl CameraHost for World {
-    fn unit(&mut self, slot: u32, _sim_world: &ee_sim::World) -> u32 {
-        let id = self.slots[slot as usize];
-        if self.units.contains_key(&id) {
-            id
-        } else {
-            EE_APP_CAMERA_NO_UNIT
-        }
+    fn unit(&mut self, slot: CameraSlot, _sim_world: &ee_sim::World) -> Option<SavedUnitId> {
+        self.slots[slot as usize].filter(|id| self.units.contains_key(&id.raw()))
     }
-    fn set_unit(&mut self, slot: u32, id: u32) {
+    fn set_unit(&mut self, slot: CameraSlot, id: Option<SavedUnitId>) {
         self.slots[slot as usize] = id;
     }
-    fn reference(&mut self, id: u32, _sim_world: &mut ee_sim::World) {
-        *self.refs.entry(id).or_default() += 1;
-        self.log.push(format!("ref {id}"));
+    fn reference(&mut self, id: SavedUnitId, _sim_world: &mut ee_sim::World) {
+        *self.refs.entry(id.raw()).or_default() += 1;
+        self.log.push(format!("ref {}", id.raw()));
     }
-    fn dereference(&mut self, id: u32, _sim_world: &mut ee_sim::World) {
-        *self.refs.entry(id).or_default() -= 1;
-        self.log.push(format!("deref {id}"));
+    fn dereference(&mut self, id: SavedUnitId, _sim_world: &mut ee_sim::World) {
+        *self.refs.entry(id.raw()).or_default() -= 1;
+        self.log.push(format!("deref {}", id.raw()));
     }
-    fn unit_state(&mut self, id: u32, _sim_world: &ee_sim::World) -> u32 {
-        match self.units.get(&id) {
-            None => 0,
-            Some(u) => {
-                EE_APP_CAMERA_EXISTS
-                    | if u.alive { EE_APP_CAMERA_ALIVE } else { 0 }
-                    | if u.on_map { EE_APP_CAMERA_ON_MAP } else { 0 }
-            }
-        }
+    fn unit_state(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> Option<CameraUnit> {
+        self.units.get(&id.raw()).map(|u| CameraUnit { alive: u.alive, on_map: u.on_map })
     }
-    fn container(&mut self, id: u32, _sim_world: &ee_sim::World) -> u32 {
-        self.units.get(&id).and_then(|u| u.container).unwrap_or(id)
+    fn container(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> SavedUnitId {
+        self.units.get(&id.raw()).and_then(|u| u.container).map_or(id, SavedUnitId::new)
     }
-    fn unit_point(&mut self, id: u32, _sim_world: &ee_sim::World) -> Ge3DPoint {
-        self.units[&id].point
+    fn unit_point(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> Ge3DPoint {
+        self.units[&id.raw()].point
     }
-    fn unit_location(&mut self, id: u32, _sim_world: &ee_sim::World) -> Option<GeTransformation> {
-        self.units[&id].location
+    fn unit_location(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> Option<GeTransformation> {
+        self.units[&id.raw()].location
     }
-    fn follow_rate(&mut self, id: u32, _sim_world: &ee_sim::World) -> Option<f32> {
-        self.units.get(&id).and_then(|u| u.follow)
+    fn follow_rate(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> Option<f32> {
+        self.units.get(&id.raw()).and_then(|u| u.follow)
     }
-    fn hidden(&mut self, id: u32, _sim_world: &ee_sim::World) -> bool {
-        self.units.get(&id).is_some_and(|u| u.hidden)
+    fn hidden(&mut self, id: SavedUnitId, _sim_world: &ee_sim::World) -> bool {
+        self.units.get(&id.raw()).is_some_and(|u| u.hidden)
     }
     fn key_count(&mut self) -> usize {
         self.keys.len()
@@ -90,8 +86,8 @@ impl CameraHost for World {
     fn clear_keys(&mut self) {
         self.keys.clear();
     }
-    fn flags(&mut self, _: &ee_sim::World) -> u32 {
-        self.flags
+    fn switches(&mut self, _: &ee_sim::World) -> CameraSwitches {
+        self.switches
     }
     fn world_transformation(&mut self, _: &ee_sim::World) -> GeTransformation {
         GeTransformation::IDENTITY
@@ -108,10 +104,10 @@ impl CameraHost for World {
     fn mesh_z(&mut self, _x: f32, _y: f32, _sim_world: &ee_sim::World) -> f32 {
         1.0
     }
-    fn edge_planes(&mut self, _sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+    fn edge_planes(&mut self, _sim_world: &ee_sim::World) -> EdgePlanes {
         let plane =
             |px, py, nx, ny| Ge3DPlane { point: Ge3DPoint::new(px, py, 0.0), normal: GeVector::new(nx, ny, 0.0) };
-        EeGfxEdgePlanes {
+        EdgePlanes {
             front: plane(0.0, 0.0, 0.0, 1.0),
             back: plane(0.0, 10.0, 0.0, -1.0),
             left: plane(0.0, 0.0, 1.0, 0.0),
@@ -172,17 +168,17 @@ fn follow_references_the_unit_and_drops_the_old_one() {
     let mut w = World::new();
     w.add(7, Ge3DPoint::new(2.0, 2.0, 1.0));
     w.add(8, Ge3DPoint::new(6.0, 6.0, 1.0));
-    follow(&mut c, &mut w, 7, false, 1.0, 0.0, 0.0, sim_world);
-    assert_eq!(w.slots, [7, EE_APP_CAMERA_NO_UNIT]);
+    follow(&mut c, &mut w, unit(7), false, 1.0, 0.0, 0.0, sim_world);
+    assert_eq!(w.slots, [unit(7), None]);
     assert_eq!(c.end_focus, Ge3DPoint::new(2.0, 2.0, 1.0));
-    follow(&mut c, &mut w, 8, true, 1.0, 0.0, 0.0, sim_world);
-    assert_eq!(w.slots, [8, 8]);
+    follow(&mut c, &mut w, unit(8), true, 1.0, 0.0, 0.0, sim_world);
+    assert_eq!(w.slots, [unit(8); 2]);
     assert!(c.follows_unit_b);
     assert_eq!((w.refs[&7], w.refs[&8]), (0, 2));
     // a hidden unit is refused
     w.units.get_mut(&7).unwrap().hidden = true;
-    follow(&mut c, &mut w, 7, false, 1.0, 0.0, 0.0, sim_world);
-    assert_eq!(w.slots, [8, 8]);
+    follow(&mut c, &mut w, unit(7), false, 1.0, 0.0, 0.0, sim_world);
+    assert_eq!(w.slots, [unit(8); 2]);
 }
 
 #[test]
@@ -193,8 +189,8 @@ fn a_contained_unit_is_followed_through_its_container() {
     w.add(3, Ge3DPoint::new(1.0, 1.0, 1.0));
     w.add(4, Ge3DPoint::new(5.0, 5.0, 1.0));
     w.units.get_mut(&3).unwrap().container = Some(4);
-    follow(&mut c, &mut w, 3, false, 0.0, 0.0, 0.0, sim_world);
-    assert_eq!(w.slots[0], 4);
+    follow(&mut c, &mut w, unit(3), false, 0.0, 0.0, 0.0, sim_world);
+    assert_eq!(w.slots[0], unit(4));
     assert_eq!(c.end_focus, Ge3DPoint::new(5.0, 5.0, 1.0));
     // a zero duration jumps
     assert!(c.changed);
@@ -206,23 +202,21 @@ fn update_drops_lost_units_and_steps_the_move() {
     let mut c = EeAppCameraFields::default();
     let mut w = World::new();
     w.add(5, Ge3DPoint::new(4.0, 4.0, 1.0));
-    follow(&mut c, &mut w, 5, false, 1.0, 0.0, 0.0, sim_world);
-    let mut size = 0.0;
-    let r = update(&mut c, &mut w, 0.01, &mut size, sim_world);
-    assert_eq!(r, EE_APP_CAMERA_UPDATE_VIEW);
+    follow(&mut c, &mut w, unit(5), false, 1.0, 0.0, 0.0, sim_world);
+    let r = update(&mut c, &mut w, 0.01, sim_world);
+    assert_eq!(r, CameraUpdate::View);
     assert!(c.fraction > 0.0 && c.fraction <= 1.0);
     w.units.get_mut(&5).unwrap().alive = false;
-    update(&mut c, &mut w, 0.01, &mut size, sim_world);
-    assert_eq!(w.slots[0], EE_APP_CAMERA_NO_UNIT);
+    update(&mut c, &mut w, 0.01, sim_world);
+    assert_eq!(w.slots[0], None);
     assert_eq!(w.log.last().unwrap(), "deref 5");
     // no map: nothing more
-    w.flags = 0;
-    assert_eq!(update(&mut c, &mut w, 0.01, &mut size, sim_world), EE_APP_CAMERA_UPDATE_DONE);
+    w.switches = CameraSwitches::default();
+    assert_eq!(update(&mut c, &mut w, 0.01, sim_world), CameraUpdate::Same);
     // orthographic: the rectangle's size
-    w.flags = EE_APP_CAMERA_HAS_MAP | EE_APP_CAMERA_ORTHOGRAPHIC;
+    w.switches = CameraSwitches { orthographic: true, ..HAS_MAP };
     set_changed(&mut c);
-    assert_eq!(update(&mut c, &mut w, 0.01, &mut size, sim_world), EE_APP_CAMERA_UPDATE_ORTHO);
-    assert!(size > 0.0);
+    assert!(matches!(update(&mut c, &mut w, 0.01, sim_world), CameraUpdate::Flat(size) if size > 0.0));
 }
 
 #[test]
@@ -242,11 +236,10 @@ fn a_path_plays_its_keys_and_waits_out_each() {
     start_path(&mut c, &mut w, sim_world);
     assert!(c.locked);
     assert_eq!((c.path_index, c.end_focus.x), (0, 1.0));
-    let mut size = 0.0;
-    update(&mut c, &mut w, 0.1, &mut size, sim_world); // the jump
+    update(&mut c, &mut w, 0.1, sim_world); // the jump
     assert_eq!(c.fraction, 1.0);
     for _ in 0..6 {
-        update(&mut c, &mut w, 0.1, &mut size, sim_world);
+        update(&mut c, &mut w, 0.1, sim_world);
     }
     assert_eq!((c.path_index, c.end_focus.x), (1, 2.0));
     // a locked camera refuses moves
@@ -254,7 +247,7 @@ fn a_path_plays_its_keys_and_waits_out_each() {
     scroll(&mut c, &mut w, 1.0, 0.0, sim_world);
     assert_eq!(c, before);
     for _ in 0..8 {
-        update(&mut c, &mut w, 0.1, &mut size, sim_world);
+        update(&mut c, &mut w, 0.1, sim_world);
     }
     assert!(!c.locked);
     assert!(w.keys.is_empty());
@@ -274,7 +267,7 @@ fn scroll_leaves_the_free_camera_and_stays_on_the_map() {
     assert!(c.changed);
     // in a cinematic the free camera stays
     c.mode = 3;
-    w.flags |= EE_APP_CAMERA_CINEMATIC;
+    w.switches.cinematic = true;
     scroll(&mut c, &mut w, 0.5, 0.0, sim_world);
     assert_eq!(c.mode, 3);
 }
@@ -287,7 +280,8 @@ fn the_clipping_distances_reach_the_viewport() {
     set_clipping_distances(&c, &mut w, &sim_world);
     let (front, rear) = w.clipping.unwrap();
     assert!(front >= 0.1 && rear == 35.0);
-    w.flags |= EE_APP_CAMERA_ORTHOGRAPHIC | EE_APP_CAMERA_FREE;
+    w.switches.orthographic = true;
+    w.switches.free = true;
     set_clipping_distances(&c, &mut w, &sim_world);
     assert_eq!(w.clipping.unwrap(), (0.1, 85.0));
 }
@@ -313,7 +307,7 @@ fn set_zoom_moves_the_offset_and_set_mode_keeps_the_zoom() {
     let mut w = World::new();
     set_zoom(&mut c, &mut w, 1.0, sim_world);
     assert!((c.end_offset.y - -20.5).abs() < 1e-5);
-    w.flags |= EE_APP_CAMERA_FAR_REAR;
+    w.switches.far_rear = true;
     set_mode(&mut c, &mut w, 1, sim_world);
     assert_eq!((c.mode, c.zoom), (1, 1.0));
     assert!((c.end_offset.y - -42.0).abs() < 1e-5);
@@ -330,37 +324,37 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         on_deref: Option<DerefHook>,
     }
     impl CameraHost for CallbackWorld {
-        fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
+        fn unit(&mut self, slot: CameraSlot, sim_world: &ee_sim::World) -> Option<SavedUnitId> {
             self.inner.unit(slot, sim_world)
         }
-        fn set_unit(&mut self, slot: u32, id: u32) {
+        fn set_unit(&mut self, slot: CameraSlot, id: Option<SavedUnitId>) {
             self.inner.set_unit(slot, id);
         }
-        fn reference(&mut self, id: u32, sim_world: &mut ee_sim::World) {
+        fn reference(&mut self, id: SavedUnitId, sim_world: &mut ee_sim::World) {
             self.inner.reference(id, sim_world);
         }
-        fn dereference(&mut self, id: u32, sim_world: &mut ee_sim::World) {
+        fn dereference(&mut self, id: SavedUnitId, sim_world: &mut ee_sim::World) {
             self.inner.dereference(id, sim_world);
             if let Some(cb) = self.on_deref.take() {
                 cb(self, sim_world);
             }
         }
-        fn unit_state(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
+        fn unit_state(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> Option<CameraUnit> {
             self.inner.unit_state(id, sim_world)
         }
-        fn container(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
+        fn container(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> SavedUnitId {
             self.inner.container(id, sim_world)
         }
-        fn unit_point(&mut self, id: u32, sim_world: &ee_sim::World) -> Ge3DPoint {
+        fn unit_point(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> Ge3DPoint {
             self.inner.unit_point(id, sim_world)
         }
-        fn unit_location(&mut self, id: u32, sim_world: &ee_sim::World) -> Option<GeTransformation> {
+        fn unit_location(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> Option<GeTransformation> {
             self.inner.unit_location(id, sim_world)
         }
-        fn follow_rate(&mut self, id: u32, sim_world: &ee_sim::World) -> Option<f32> {
+        fn follow_rate(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> Option<f32> {
             self.inner.follow_rate(id, sim_world)
         }
-        fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
+        fn hidden(&mut self, id: SavedUnitId, sim_world: &ee_sim::World) -> bool {
             self.inner.hidden(id, sim_world)
         }
         fn key_count(&mut self) -> usize {
@@ -372,8 +366,8 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         fn clear_keys(&mut self) {
             self.inner.clear_keys();
         }
-        fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
-            self.inner.flags(sim_world)
+        fn switches(&mut self, sim_world: &ee_sim::World) -> CameraSwitches {
+            self.inner.switches(sim_world)
         }
         fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
             self.inner.world_transformation(sim_world)
@@ -390,7 +384,7 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32 {
             self.inner.mesh_z(x, y, sim_world)
         }
-        fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+        fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EdgePlanes {
             self.inner.edge_planes(sim_world)
         }
         fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
@@ -420,28 +414,28 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
     w.inner.add(3, Ge3DPoint::new(5.0, 5.0, 1.0));
 
     // Reentrant clear + follow during clear_unit_a keeps the replacement target and drops 1 once.
-    follow(&mut c, &mut w, 1, true, 1.0, 0.0, 0.0, sim_world);
-    assert_eq!((w.inner.slots, w.inner.refs[&1]), ([1, 1], 2));
+    follow(&mut c, &mut w, unit(1), true, 1.0, 0.0, 0.0, sim_world);
+    assert_eq!((w.inner.slots, w.inner.refs[&1]), ([unit(1); 2], 2));
     w.on_deref = Some(Box::new(|host, sim_world| {
         clear_unit_a(host, sim_world);
         let mut nested = EeAppCameraFields::default();
-        follow(&mut nested, host, 2, true, 1.0, 0.0, 0.0, sim_world);
+        follow(&mut nested, host, unit(2), true, 1.0, 0.0, 0.0, sim_world);
     }));
     clear_unit_a(&mut w, sim_world);
-    assert_eq!(w.inner.slots, [2, 2]);
+    assert_eq!(w.inner.slots, [unit(2); 2]);
     assert_eq!((w.inner.refs[&1], w.inner.refs[&2]), (0, 2));
 
     // Reentrant target switch during follow/move_to releases the intermediate target once too.
     w.on_deref = Some(Box::new(|host, sim_world| {
         let mut nested = EeAppCameraFields::default();
-        follow(&mut nested, host, 1, true, 1.0, 0.0, 0.0, sim_world);
+        follow(&mut nested, host, unit(1), true, 1.0, 0.0, 0.0, sim_world);
     }));
-    follow(&mut c, &mut w, 3, true, 1.0, 0.0, 0.0, sim_world);
-    assert_eq!(w.inner.slots, [3, 3]);
+    follow(&mut c, &mut w, unit(3), true, 1.0, 0.0, 0.0, sim_world);
+    assert_eq!(w.inner.slots, [unit(3); 2]);
     assert_eq!((w.inner.refs[&1], w.inner.refs[&2], w.inner.refs[&3]), (0, 0, 2));
 
     clear_unit_a(&mut w, sim_world);
     clear_unit_b(&mut c, &mut w, sim_world);
-    assert_eq!(w.inner.slots, [EE_APP_CAMERA_NO_UNIT; 2]);
+    assert_eq!(w.inner.slots, [None; 2]);
     assert_eq!((w.inner.refs[&1], w.inner.refs[&2], w.inner.refs[&3]), (0, 0, 0));
 }

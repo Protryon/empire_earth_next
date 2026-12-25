@@ -157,7 +157,7 @@ impl PlayerHost for World {
     fn obsolete(&mut self, _: TechnologyId) -> bool {
         self.obsolete
     }
-    fn civ_power(&mut self, _: i32) -> bool {
+    fn civ_power(&mut self, _: crate::ids::CivPower) -> bool {
         false
     }
     fn allow(&mut self, tech: TechnologyId, on: bool) {
@@ -539,7 +539,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { players: 4, me: 1, ..Default::default() };
     let mut sight = complex(1, unit(ClassId::new(0x80)));
-    sight.wonder_bonus = 5;
+    sight.wonder_power = Some(WonderPower::EnemySight);
     let sight2 = complex(2, sight);
     w.units = vec![sight, sight2];
     let mut r = Records::new();
@@ -549,7 +549,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
         p.add_wonder(owner, h(1), false, sim_world);
         p.add_wonder(owner, h(2), true, sim_world);
     });
-    assert_eq!(r.fields.wonder_state.powers, [5]);
+    assert_eq!(r.fields.wonder_state.powers, [WonderPower::EnemySight]);
     assert_eq!(r.fields.wonder_state.counts.get(&ClassId::new(0x80)), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
@@ -574,29 +574,30 @@ fn wonder_powers_set_their_members() {
     let mut u = complex(1, unit(ClassId::new(0x81)));
     w.units = vec![u];
     let mut r = Records::new();
-    for bonus in 1..=6 {
-        u.wonder_bonus = bonus;
+    // 0 and 7 name no power
+    for bonus in 0..=7 {
+        u.wonder_power = WonderPower::from_record(bonus);
         w.units[0] = u;
         r.run(&mut w, |p| p.add_wonder_power(owner, h(1), sim_world));
     }
-    assert_eq!(r.fields.wonder_state.powers, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(r.fields.wonder_state.powers, [1, 2, 3, 4, 5, 6].map(|n| WonderPower::from_record(n).unwrap()));
     assert!(r.fields.area_conversion && r.fields.heals_units);
     assert_eq!(r.saved.heal_timer, EE_UNITS_PLAYER_HEAL_INTERVAL);
     assert_eq!(w.log, ["hp 0 150", "hp 3 150", "share true", "share false", "heal_set Some(0)"]);
     w.log.clear();
     for bonus in [2, 4, 6, 1] {
-        u.wonder_bonus = bonus;
+        u.wonder_power = WonderPower::from_record(bonus);
         w.units[0] = u;
         r.run(&mut w, |p| p.remove_wonder_power(owner, h(1), sim_world));
     }
-    assert_eq!(r.fields.wonder_state.powers, [3, 5]);
+    assert_eq!(r.fields.wonder_state.powers, [WonderPower::FarSight, WonderPower::EnemySight]);
     assert!(!r.fields.area_conversion && !r.fields.heals_units);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
     // a power not held: nothing to take
-    u.wonder_bonus = 1;
+    u.wonder_power = Some(WonderPower::AreaConversion);
     w.units[0] = u;
     r.run(&mut w, |p| p.remove_wonder_power(owner, h(1), sim_world));
-    assert_eq!(r.fields.wonder_state.powers, [3, 5]);
+    assert_eq!(r.fields.wonder_state.powers, [WonderPower::FarSight, WonderPower::EnemySight]);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }
 
@@ -642,7 +643,7 @@ fn share_change_truncates_the_products() {
 fn the_share_bonus_entry_changes_every_present_player() {
     let mut a = Records::new();
     let mut b = Records::new();
-    a.fields.wonder_state.powers.push(4);
+    a.fields.wonder_state.powers.push(WonderPower::Population);
     a.saved.enemies[2] = 0;
     b.saved.enemies[1] = 0;
     a.fields.share_bonus = 1;
@@ -652,7 +653,7 @@ fn the_share_bonus_entry_changes_every_present_player() {
     let mut players = [None, Some((&*a.saved, &mut *a.fields)), Some((&*b.saved, &mut *b.fields))];
     share_bonus_records(&mut players, true, 0.25, 0.5, 100);
     assert_eq!((a.fields.share_bonus, b.fields.share_bonus), (1, 0));
-    assert_eq!(wonders_count(&a.fields.wonder_state, 4), 1);
+    assert_eq!(a.fields.wonder_state.count(WonderPower::Population), 1);
 }
 
 #[test]
@@ -739,7 +740,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.free_unit_counter, 0);
-    crate::units::player_civ::grant_for_test(&mut world, player, POWER_SLAVERY);
+    crate::units::player_civ::grant_for_test(&mut world, player, known::civ_power::SLAVERY);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.free_unit_counter, 1);
     use std::ops::ControlFlow::{Break, Continue};

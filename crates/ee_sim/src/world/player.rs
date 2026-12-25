@@ -118,7 +118,7 @@ impl Player {
 
     /// The player's slot id (`player_id`), if within the valid `0..17` range.
     pub fn player_id(&self) -> Option<PlayerId> {
-        PlayerId::new(self.rts.player_id as u8)
+        PlayerId::from_index(self.rts.player_id as usize)
     }
 
     /// The player's handle, once the player has been named.

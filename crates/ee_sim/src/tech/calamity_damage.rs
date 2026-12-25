@@ -97,7 +97,7 @@ impl StormTarget {
         Some(Self {
             id: target.rts.unit_id,
             complex: complex.key()?,
-            nature: player == Roster::Slot(0).resolve_key(world),
+            nature: player == Roster::Slot(crate::ids::PlayerId::GAIA).resolve_key(world),
         })
     }
 

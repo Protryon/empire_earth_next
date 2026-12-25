@@ -9,6 +9,7 @@ use ee_data::known;
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::{CalamityId, ClassId, TechnologyId};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
@@ -115,7 +116,8 @@ pub trait ButtonHost {
 
     // the node
     fn node_present(&mut self, world: &World) -> bool;
-    fn node_kind(&mut self, world: &World) -> i32;
+    /// `None` for a number of the table that names no kind.
+    fn node_kind(&mut self, world: &World) -> Option<EETechKind>;
     /// The class the node makes, if it makes one. The table may have none under it.
     fn node_class(&mut self, world: &World) -> Option<ClassId>;
     fn node_makes_unit(&mut self, world: &World) -> bool;
@@ -359,7 +361,7 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
         }
         let kind = h.node_kind(world);
         let calamity = h.node_calamity(world);
-        let calamity = calamity.filter(|_| kind == command_panel::KIND_CALAMITY);
+        let calamity = calamity.filter(|_| kind == Some(EETechKind::kTechKindCalamity));
         if let Some(calamity) = calamity {
             facts.calamity_cost = h.calamity_cost(calamity, world);
         }
@@ -420,7 +422,7 @@ pub fn button_up_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifie
 
 fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
     let kind = h.node_kind(world);
-    if kind == 5 {
+    if kind == Some(EETechKind::kTechKindCalamity) {
         let cost = h.node_calamity_cost(world);
         let count = h.group_count(world).unwrap_or(0);
         let found = (0..count).any(|i| {
@@ -462,34 +464,28 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
     }
 }
 
-fn place_building(h: &mut impl ButtonHost, kind: i32, class: ClassId, world: &mut World) {
-    if kind == 6 {
+fn place_building(h: &mut impl ButtonHost, kind: Option<EETechKind>, class: ClassId, world: &mut World) {
+    if kind == Some(EETechKind::kTechKindWall) {
         h.start_wall(world);
         return;
     }
-    if !makes_gate(h, class, world) {
-        h.build_unit(world);
-    } else if makes_gate(h, class, world) {
+    if h.node_makes_unit(world) && h.class_is_gate(class, world) {
         h.start_gate(world);
-    } else if kind == 10 {
-        h.start_targeting(MouseMode::Heal, world);
+    } else {
+        h.build_unit(world);
     }
-}
-
-fn makes_gate(h: &mut impl ButtonHost, class: ClassId, world: &World) -> bool {
-    h.node_makes_unit(world) && h.class_is_gate(class, world)
 }
 
 /// A right press on a tech node cancels one queued item (Shift: five, for units only).
 fn cancel_tech(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
     let kind = h.node_kind(world);
-    if kind != 5 {
+    if kind != Some(EETechKind::kTechKindCalamity) {
         let unit = h.node_class(world).is_some_and(|class| {
             h.class_present(class, world)
                 && !h.class_is_land_building(class, world)
-                && kind != 6
+                && kind != Some(EETechKind::kTechKindWall)
                 && !h.class_is_gate(class, world)
-                && kind != 10
+                && kind.is_some()
         });
         let five = unit && shift_pressed(h, modifiers);
         h.send(ButtonMessage::CancelResearch { five }, world);
@@ -585,10 +581,11 @@ fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let (named, population) =
         class.map_or((false, 0), |class| (h.class_upgrade_named(class, world), h.class_population(class, world)));
     let kind = h.node_kind(world);
-    let calamity_cost = if kind == 5 { h.node_calamity_cost(world) as i32 } else { 0 };
+    let calamity_cost =
+        if kind == Some(EETechKind::kTechKindCalamity) { h.node_calamity_cost(world) as i32 } else { 0 };
     let makes_unit = h.node_makes_unit(world);
     let name_id = h.node_name_id(world);
-    let plan = command_panel::tech_help(class.is_some(), named, population, kind, calamity_cost, makes_unit, name_id);
+    let plan = command_panel::tech_help(class.is_some(), named, population, calamity_cost, makes_unit, name_id);
     let mut out = match (plan.name, class) {
         (TechName::Upgrade, Some(class)) => h.help_text(HelpText::UpgradeName(class), world).unwrap_or_default(),
         (TechName::Class, Some(class)) => {

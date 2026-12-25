@@ -4,7 +4,7 @@
 //! slots in first-use order, including effects held solely by the manager.
 
 use super::{ae, AreaEffectHandle};
-use crate::ids::SavedUnitId;
+use crate::ids::{AreaEffectId, SavedUnitId};
 use crate::tech::area_effect_save::EeAreaEffectSavedOwn;
 use crate::tech_consts::EEAreaEffectKind;
 use crate::world::unit::{SavedUnitError, UnitsById};
@@ -223,7 +223,8 @@ impl AreaCheckpoint {
             let count = counts.entry(key).or_insert_with(|| world.units().holders(key).unwrap());
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
             owners.push(key);
-            let template = world.area_template(e.template).ok_or(Error::InvalidTemplate)?;
+            let template =
+                world.area_template(AreaEffectId::new(e.template.cast_signed())).ok_or(Error::InvalidTemplate)?;
             let fields = template.fields;
             let start = u32::try_from(Arc::strong_count(template)).map_err(|_| Error::HolderOverflow)?;
             if ae::kind_number(fields.kind) != e.kind || fields.id != e.template_id || start == 0 {
@@ -234,7 +235,7 @@ impl AreaCheckpoint {
         }
         let mut handles = Vec::new();
         for ((e, owner), count) in self.effects.iter().zip(owners).zip(refs) {
-            let template = world.area_template(e.template).cloned();
+            let template = world.area_template(AreaEffectId::new(e.template.cast_signed())).cloned();
             let handle = world.area_effects.construct(template, || 0).expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
             let unit = world.units().key_of(owner);

@@ -20,7 +20,7 @@ pub struct TeamSnapshot {
 }
 
 impl TeamSnapshot {
-    pub fn sole_team(&self) -> Option<&[u32]> {
+    pub fn sole_team(&self) -> Option<&[PlayerId]> {
         match self.teams.as_slice() {
             [team] => Some(team),
             _ => None,
@@ -39,7 +39,7 @@ pub fn snapshot_with_wonders(world: &crate::World, needed: u32) -> TeamSnapshot 
 }
 
 /// Player slots for this team, empty when absent.
-pub fn players_in(world: &crate::World, team: usize) -> &[u32] {
+pub fn players_in(world: &crate::World, team: usize) -> &[PlayerId] {
     world.teams.get(team).map_or(&[], Vec::as_slice)
 }
 
@@ -48,13 +48,11 @@ pub fn players_in(world: &crate::World, team: usize) -> &[u32] {
 pub struct Standing {
     /// Index in the matching TeamSnapshot, even when previous teams are ineligible.
     pub team_index: usize,
-    pub wonders: Vec<(u32, u32)>,
+    pub wonders: Vec<(u32, PlayerId)>,
 }
 
-fn wonders(world: &crate::World, slot: u32) -> &[UnitHandle] {
-    let lists = crate::ids::PlayerId::from_index(slot as usize)
-        .and_then(|id| world.player(id))
-        .and_then(|player| player.lists.as_deref());
+fn wonders(world: &crate::World, player: PlayerId) -> &[UnitHandle] {
+    let lists = world.player(player).and_then(|player| player.lists.as_deref());
     lists.map_or(&[][..], |l| l.wonders.as_slice())
 }
 
@@ -103,21 +101,21 @@ pub(crate) struct Allies {
 }
 
 impl Allies {
-    pub fn read(teams: &Teams, player: u32, present: &[bool; PLAYERS], skip: usize) -> Self {
+    pub fn read(teams: &Teams, player: PlayerId, present: &[bool; PLAYERS], skip: usize) -> Self {
         let mut members = teams
             .iter()
             .filter(|team| team.contains(&player))
             .flatten()
             .copied()
-            .filter(|&id| id != player && id != 0 && present.get(id as usize) == Some(&true))
+            .filter(|&id| id != player && id != PlayerId::GAIA && present[id.index()])
             .skip(skip);
-        let slots = std::array::from_fn(|_| members.next().unwrap_or(0) as u8);
+        let slots = std::array::from_fn(|_| members.next().map_or(0, PlayerId::raw));
         Self { slots, more: members.next().is_some() }
     }
 }
 
 /// Test membership in a specific team.
-pub fn contains_in(world: &crate::World, team: usize, player: u32) -> bool {
+pub fn contains_in(world: &crate::World, team: usize, player: PlayerId) -> bool {
     world.teams.get(team).is_some_and(|p| p.contains(&player))
 }
 
@@ -150,22 +148,22 @@ impl Stances {
         s
     }
 
-    fn present(&self, p: u32) -> bool {
-        self.present.get(p as usize).copied().unwrap_or(false)
+    fn present(&self, p: PlayerId) -> bool {
+        self.present[p.index()]
     }
-    fn enemy(&self, a: u32, b: u32) -> bool {
-        self.enemy.get(a as usize).and_then(|r| r.get(b as usize)).copied().unwrap_or(false)
+    fn enemy(&self, a: PlayerId, b: PlayerId) -> bool {
+        self.enemy[a.index()][b.index()]
     }
 }
 
 /// `EEWorld::AddAlliance`.
-pub fn ally_in(world: &mut crate::World, pair: (u32, u32)) {
+pub fn ally_in(world: &mut crate::World, pair: (PlayerId, PlayerId)) {
     let s = Stances::from_world(world);
     teams::add_alliance(Arc::make_mut(&mut world.teams), pair.0, pair.1, &|x, y| s.enemy(x, y));
 }
 
 /// `EEWorld::BreakAlliance`.
-pub fn break_alliance_in(world: &mut crate::World, pair: (u32, u32)) {
+pub fn break_alliance_in(world: &mut crate::World, pair: (PlayerId, PlayerId)) {
     let s = Stances::from_world(world);
     teams::break_alliance(Arc::make_mut(&mut world.teams), pair.0, pair.1, &|p| s.present(p), &|x, y| s.enemy(x, y));
 }
@@ -173,18 +171,13 @@ pub fn break_alliance_in(world: &mut crate::World, pair: (u32, u32)) {
 /// `EEWorld::RemovePlayerFromTeams`.
 pub fn remove_player_in(world: &mut crate::World, player: PlayerId) {
     let s = Stances::from_world(world);
-    teams::remove_player(Arc::make_mut(&mut world.teams), player.raw().into(), &|p| s.present(p), &|x, y| {
-        s.enemy(x, y)
-    });
+    teams::remove_player(Arc::make_mut(&mut world.teams), player, &|p| s.present(p), &|x, y| s.enemy(x, y));
 }
 
 /// Regroup the active players using their current stances.
-pub fn rebuild_in(world: &mut crate::World, player_count: u32) {
+pub fn rebuild_in(world: &mut crate::World, player_count: usize) {
     let s = Stances::from_world(world);
-    world.teams =
-        Arc::new(teams::rebuild(player_count, &|i| s.observer.get(i as usize).copied().unwrap_or(false), &|a, b| {
-            s.enemy(a, b)
-        }));
+    world.teams = Arc::new(teams::rebuild(player_count, &|i| s.observer[i.index()], &|a, b| s.enemy(a, b)));
 }
 
 /// Preserve the order of loaded teams, including empty slots.
@@ -202,7 +195,7 @@ pub fn clear_in(world: &mut crate::World) {
 }
 
 /// Replace a team in the supplied world, allowing empty slots before it.
-pub fn set_team_in(world: &mut crate::World, team: usize, players: &[u32]) {
+pub fn set_team_in(world: &mut crate::World, team: usize, players: &[PlayerId]) {
     let teams = Arc::make_mut(&mut world.teams);
     if team >= teams.len() {
         teams.resize(team + 1, Vec::new());
@@ -214,18 +207,26 @@ pub fn set_team_in(world: &mut crate::World, team: usize, players: &[u32]) {
 mod tests {
     use super::*;
 
+    fn seat(number: u8) -> PlayerId {
+        PlayerId::new(number).unwrap()
+    }
+
+    fn seats<const N: usize>(numbers: [u8; N]) -> Vec<PlayerId> {
+        numbers.map(seat).to_vec()
+    }
+
     #[test]
     fn player_allies_follow_team_order_across_pages_and_skip_missing_slots() {
         let mut world = crate::World::new();
         let mut present = [false; PLAYERS];
         present[1..=3].fill(true);
-        world.teams = Arc::new(vec![vec![2, 3], vec![1, 0, 4, 3, u32::MAX], vec![1, 2, 3, 2]]);
-        Arc::make_mut(&mut world.teams).extend((0..29).map(|_| vec![2, 1]));
-        let page = Allies::read(&world.teams, 1, &present, 0);
+        world.teams = Arc::new(vec![seats([2, 3]), seats([1, 0, 4, 3]), seats([1, 2, 3, 2])]);
+        Arc::make_mut(&mut world.teams).extend((0..29).map(|_| seats([2, 1])));
+        let page = Allies::read(&world.teams, seat(1), &present, 0);
         assert!(page.more);
         assert_eq!(&page.slots[..4], &[3, 2, 3, 2]);
         assert!(page.slots[4..].iter().all(|&x| x == 2));
-        let next = Allies::read(&world.teams, 1, &present, page.slots.len());
+        let next = Allies::read(&world.teams, seat(1), &present, page.slots.len());
         assert!(!next.more);
         assert_eq!(&next.slots[..2], &[2, 0]);
     }
@@ -234,31 +235,31 @@ mod tests {
     fn team_snapshots_are_bound_to_the_supplied_world() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
-        set_team_in(&mut first, 0, &[1, 3]);
-        set_team_in(&mut second, 0, &[4]);
+        set_team_in(&mut first, 0, &seats([1, 3]));
+        set_team_in(&mut second, 0, &seats([4]));
         first.area_ids.town = 11;
         second.area_ids.town = 22;
         let saved = snapshot_with_wonders(&first, 0);
         let other = snapshot_with_wonders(&second, 0);
         clear_in(&mut first);
-        assert_eq!(saved.sole_team(), Some([1, 3].as_slice()));
+        assert_eq!(saved.sole_team(), Some(seats([1, 3]).as_slice()));
         assert_eq!(saved.area_ids.town, 11);
-        assert_eq!(other.sole_team(), Some([4].as_slice()));
+        assert_eq!(other.sole_team(), Some(seats([4]).as_slice()));
         assert_eq!(other.area_ids.town, 22);
     }
 
     #[test]
     fn the_store_answers_count_players_and_membership() {
         let mut w = crate::World::new();
-        append_in(&mut w, vec![vec![1, 3], vec![2]]);
+        append_in(&mut w, vec![seats([1, 3]), seats([2])]);
         let saved = snapshot_with_wonders(&w, 0);
         assert_eq!(saved.teams.len(), 2);
         assert_eq!(saved.sole_team(), None);
         assert!(saved.standings.is_empty());
-        assert!(contains_in(&w, 0, 3) && !contains_in(&w, 1, 3) && !contains_in(&w, 9, 1));
+        assert!(contains_in(&w, 0, seat(3)) && !contains_in(&w, 1, seat(3)) && !contains_in(&w, 9, seat(1)));
         clear_in(&mut w);
         assert!(all_in(&w).is_empty());
-        assert_eq!(*saved.teams, vec![vec![1, 3], vec![2]]);
+        assert_eq!(*saved.teams, vec![seats([1, 3]), seats([2])]);
         append_in(&mut w, vec![vec![]]);
         assert_eq!(snapshot_with_wonders(&w, 0).sole_team(), Some([].as_slice()));
     }
@@ -266,7 +267,7 @@ mod tests {
     #[test]
     fn standing_bounds_each_players_wonders_and_uses_unsigned_times() {
         let mut world = crate::World::new();
-        set_team_in(&mut world, 0, &[3, 2]);
+        set_team_in(&mut world, 0, &seats([3, 2]));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.cloaked = u32::MAX;
         let (_, handle) = world.units_mut().insert(unit, false);
@@ -276,19 +277,19 @@ mod tests {
             p.lists.get_or_insert_with(Default::default).wonders = values;
             world.set_player(crate::ids::PlayerId::new(index).unwrap(), p);
         }
-        set_team_in(&mut world, 1, &[1]);
-        set_team_in(&mut world, 2, &[2]);
+        set_team_in(&mut world, 1, &seats([1]));
+        set_team_in(&mut world, 2, &seats([2]));
         let teams = standings_in(&world, 1);
         assert_eq!(teams.len(), 2);
-        assert_eq!(world.teams[teams[0].team_index], [3, 2]);
-        assert_eq!(teams[0].wonders, [(u32::MAX, 3), (0, 2)]);
+        assert_eq!(world.teams[teams[0].team_index], seats([3, 2]));
+        assert_eq!(teams[0].wonders, [(u32::MAX, seat(3)), (0, seat(2))]);
         assert_eq!(teams[1].team_index, 2);
-        assert_eq!(world.teams[teams[1].team_index], [2]);
-        assert_eq!(teams[1].wonders, [(0, 2)]);
+        assert_eq!(world.teams[teams[1].team_index], seats([2]));
+        assert_eq!(teams[1].wonders, [(0, seat(2))]);
         let two = standings_in(&world, 2);
         assert_eq!(two.len(), 1);
         assert_eq!(two[0].team_index, 0);
-        assert_eq!(two[0].wonders, [(u32::MAX, 3), (0, 3), (0, 2)]);
+        assert_eq!(two[0].wonders, [(u32::MAX, seat(3)), (0, seat(3)), (0, seat(2))]);
         assert!(standings_in(&world, 0).is_empty());
         assert!(standings_in(&world, 4).is_empty());
     }
@@ -296,9 +297,9 @@ mod tests {
     #[test]
     fn setting_a_team_in_an_explicit_world_keeps_empty_slots() {
         let mut world = crate::World::default();
-        set_team_in(&mut world, 2, &[3]);
-        set_team_in(&mut world, 0, &[1, 2]);
-        assert_eq!(all_in(&world), &[vec![1, 2], vec![], vec![3]]);
+        set_team_in(&mut world, 2, &seats([3]));
+        set_team_in(&mut world, 0, &seats([1, 2]));
+        assert_eq!(all_in(&world), &[seats([1, 2]), vec![], seats([3])]);
     }
 
     #[test]
@@ -315,19 +316,19 @@ mod tests {
             world.set_player(PlayerId::from_index(i).unwrap(), pl);
         }
         rebuild_in(&mut world, 5);
-        let expected = teams::rebuild(5, &|p| p == 4, &|a, b| (a == 3) != (b == 3));
+        let expected = teams::rebuild(5, &|p| p == seat(4), &|a, b| (a == seat(3)) != (b == seat(3)));
         assert_eq!(*world.teams, expected);
-        assert_eq!(*world.teams, [vec![3], vec![1, 2]]);
+        assert_eq!(*world.teams, [seats([3]), seats([1, 2])]);
         let one = PlayerId::new(1).unwrap();
         world.player_mut(one).unwrap().saved.enemies[2] = 1;
-        break_alliance_in(&mut world, (1, 2));
-        assert_eq!(*world.teams, [vec![3], vec![2], vec![1]]);
+        break_alliance_in(&mut world, (seat(1), seat(2)));
+        assert_eq!(*world.teams, [seats([3]), seats([2]), seats([1])]);
         world.player_mut(one).unwrap().saved.enemies[2] = 0;
-        ally_in(&mut world, (1, 2));
+        ally_in(&mut world, (seat(1), seat(2)));
         assert_eq!(*world.teams, expected);
         remove_player_in(&mut world, PlayerId::new(3).unwrap());
-        assert_eq!(*world.teams, [vec![1, 2]]);
+        assert_eq!(*world.teams, [seats([1, 2])]);
         let stances = Stances::from_world(&world);
-        assert!(!stances.present(0) && !stances.present(17) && !stances.present(400));
+        assert!(!stances.present(seat(0)) && !stances.present(seat(16)));
     }
 }

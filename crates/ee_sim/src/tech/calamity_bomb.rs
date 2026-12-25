@@ -252,7 +252,7 @@ mod tests {
         let mut definition = UnitClass::new();
         definition.fields.technology = Some(TechnologyId::new(0));
         definition.fields.unit_type = ClassId::new(77);
-        definition.fields.wonder_bonus = 1;
+        definition.fields.wonder_power = Some(crate::unit_ids::WonderPower::AreaConversion);
         world.unit_classes_mut().insert(class, definition);
         let [(original, _), (replacement, handle)] = [(); 2].map(|_| {
             let mut unit = Box::new(Unit::new(true));

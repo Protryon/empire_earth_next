@@ -111,7 +111,8 @@ fn every_retail_hud_slot_is_owned_by_the_model() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let mut count = 0;
     for control in db.controls_of(crate::iced_ui::ScreenId::Hud.number()) {
-        assert!(crate::iced_ui::hud_model::owns_control(control.form_index), "unmapped HUD slot {control:?}");
+        let slot = crate::iced_ui::hud::Control::from_number(control.form_index);
+        assert!(crate::iced_ui::hud_model::owns_control(slot), "unmapped HUD slot {control:?}");
         count += 1;
     }
     assert!(count > 0);

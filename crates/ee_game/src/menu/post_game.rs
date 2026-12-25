@@ -194,7 +194,7 @@ pub trait PostGameHost {
     /// The history's campaign.
     fn campaign_name(&mut self) -> Vec<u8>;
     /// False when `Campaigns\NAME.ext` does not load.
-    fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
+    fn load_campaign(&mut self, name: &[u8]) -> bool;
     fn set_campaign_name(&mut self, name: &[u8]);
     /// The loaded campaign's first scenario and description; the demo's and the learning campaign's scenarios open.
     fn prepare_campaign(&mut self);
@@ -382,7 +382,7 @@ fn send_reports<H: PostGameHost + ?Sized>(
 fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let campaign = h.campaign_name();
     if h.history(sim_world).is_campaign {
-        if h.load_campaign(&campaign, sim_world) {
+        if h.load_campaign(&campaign) {
             // the scenario selector shows it
             h.set_campaign_name(&campaign);
             h.prepare_campaign();

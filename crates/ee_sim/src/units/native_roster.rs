@@ -75,7 +75,9 @@ impl NativeWorldTail {
         }
         let groups = group_obj::load_all(input).map_err(|_| "invalid native active groups")?;
         for group in groups.iter().flatten() {
-            if group.formation_kind > 8 || !group.values.iter().all(|v| v.is_finite()) {
+            if group.formation.is_some_and(|formation| formation.kind.is_none())
+                || !group.values.iter().all(|v| v.is_finite())
+            {
                 return Err("invalid native group state");
             }
         }
@@ -347,7 +349,7 @@ mod tests {
             assert_eq!(roster.tiles, Pending::TileOrder(vec![(22, vec![9])]));
             assert_eq!(roster.regions, Pending::RegionOrder(vec![(3, vec![9])]));
             assert_eq!(roster.timers.boats[0], 77);
-            assert_eq!(roster.towns.players[&1][0].area, b"CMRG");
+            assert_eq!(roster.towns.players[&crate::ids::PlayerId::new(1).unwrap()][0].area, b"CMRG");
             assert_eq!(roster.ghosts[0].model_scale, (version >= 285).then_some(2.));
             assert_eq!(roster.continents, b"CMRG!");
             assert_eq!(roster.timers.claim_last[0], 250);

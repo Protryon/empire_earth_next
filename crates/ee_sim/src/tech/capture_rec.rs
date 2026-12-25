@@ -6,8 +6,8 @@
 
 use crate::app::capture;
 use crate::ids::TechnologyId;
-use crate::ids::{ClassId, PlayerHandle};
-use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
+use crate::ids::{CivPower, CivUpgrade, ClassId, PlayerHandle, PlayerId};
+use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
 /// The bytes of a node's state ([`capture_node`])
@@ -143,23 +143,23 @@ pub enum UpgradePhase {
 /// resolve the published player again after the upgrade's effects run.
 pub(super) struct UpgradeRecord {
     record: Bytes,
-    upgrade: u32,
+    upgrade: CivUpgrade,
     types: Vec<ClassId>,
 }
 
 impl UpgradeRecord {
-    pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &[ClassId]) -> Self {
-        let handle = crate::units::player_units::Roster::Slot(player as usize).resolve_key(world);
+    pub(super) fn begin(world: &crate::World, upgrade: CivUpgrade, player: PlayerId, types: &[ClassId]) -> Self {
+        let handle = crate::units::player_units::Roster::Slot(player).resolve_key(world);
         let types = if handle.is_none() { &[] } else { types };
         let mut record = Bytes::default();
-        record.u32(upgrade).i32(player.into());
+        record.u32(upgrade.to_record()).i32(player.raw().into());
         record.0.extend(civilization_upgrades(world, handle, types, UpgradePhase::Before));
         Self { record, upgrade, types: types.to_vec() }
     }
 
     pub(super) fn finish(mut self, world: &crate::World, handle: Option<PlayerHandle>, result: bool) -> Vec<u8> {
         self.record.u32(u32::from(result));
-        let phase = if civ::is_power_level(&world.data.rules, self.upgrade & civ::LEVEL_MASK) {
+        let phase = if civ::is_power_level(&world.data.rules, self.upgrade.level()) {
             UpgradePhase::AfterPower
         } else {
             UpgradePhase::After
@@ -200,7 +200,7 @@ pub fn civilization_upgrades(
         let purchased = p.civilization.purchased_upgrades.as_slice();
         // Flaming Arrows through the two IDs after Just In Time Manufacturing.
         for id in 0x26..=0x3c + 2 {
-            r.u32(civ::has_power(&world.data.rules, purchased, id) as u32);
+            r.u32(civ::has_power(&world.data.rules, purchased, CivPower::new(id)) as u32);
         }
         r.0.extend(civilization_tree(world, player));
     }
@@ -360,10 +360,10 @@ fn text(r: &mut Bytes, t: &[u8]) {
     r.0.extend_from_slice(t);
 }
 
-fn find_key(t: &civ::CivTables, rules: &ee_data::rules::Rules, key: &[u8]) -> (bool, EeTechCivUpgrade) {
+fn find_key(t: &civ::CivTables, rules: &ee_data::rules::Rules, key: &[u8]) -> (bool, CivUpgrade) {
     match t.find_upgrade_key(rules, key) {
         Some(u) => (true, u),
-        None => (false, 0xdeadbeef),
+        None => (false, CivUpgrade::from_record(0xdead_beef)),
     }
 }
 
@@ -409,17 +409,17 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
     let upgrades = t.upgrades();
     r.u32(upgrades.len() as u32);
     for &u in &upgrades {
-        r.u32(u);
+        r.u32(u.to_record());
     }
-    let mut some: Vec<EeTechCivUpgrade> = Vec::new();
+    let mut some: Vec<CivUpgrade> = Vec::new();
     for &u in &upgrades {
-        let (ok, v, b) = match t.category_level(u >> 16, u & 0xffff) {
+        let (ok, v, b) = match t.category_level(u.category(), u.level()) {
             Some(l) => (true, l.value, l.bonus),
             None => (false, -7.0f32, -7.0f32),
         };
         r.u32(ok as u32).f32(v).f32(b);
         r.i32(t.extra_cost(u) as i64);
-        r.i32(some.iter().filter(|&&x| x >> 16 == u >> 16).count() as i64);
+        r.i32(civ::civ_count_in_category(u, &some) as i64);
         some.push(u);
         let (keyed, key) = match t.upgrade_key(rules, u) {
             Some(k) => (true, k),
@@ -428,27 +428,27 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
         r.u32(keyed as u32);
         text(&mut r, &key);
         let (ok, back) = find_key(t, rules, &key);
-        r.u32(ok as u32).u32(back);
-        let (fits, legacy) = civ::to_legacy(u);
-        r.u32(fits as u32).u32(legacy).u32(civ::from_legacy(legacy));
+        r.u32(ok as u32).u32(back.to_record());
+        let file = u.to_file();
+        r.u32(u.fits_file() as u32).u32(file).u32(CivUpgrade::from_file(file).to_record());
     }
     // keys that are not upgrades
     for key in [&b""[..], b".", b"nokey", b"special_powers.", b".attack", b"x.attack", b"special_powers.x"] {
         let (ok, back) = find_key(t, rules, key);
-        r.u32(ok as u32).u32(back);
+        r.u32(ok as u32).u32(back.to_record());
     }
     // the levels: names, powers
     for level in 0..=0x50u32 {
         r.i32(civ::level_name_id(rules, level) as i64);
         r.u32(civ::is_power_level(rules, level) as u32);
-        r.u32(civ::power_level(rules, level));
-        r.u32(t.power_upgrade(level));
-        r.u32(((level & 7) << 16).wrapping_add(level & 0xffff));
+        r.u32(civ::power_level(rules, CivPower::new(level as i32)));
+        r.u32(t.power_upgrade(level).to_record());
+        r.u32(CivUpgrade::new(level & 7, level).to_record());
     }
     // the powers
     r.u32(t.powers.len() as u32);
     for id in 0x20..=0x42 {
-        let (ok, power) = match t.power(id) {
+        let (ok, power) = match t.power(CivPower::new(id)) {
             Some(p) => (true, *p),
             None => (false, EeTechCivPower::default()),
         };
@@ -504,11 +504,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_apply_halves_of_a_player_outside_the_table() {
+    fn the_apply_halves_of_a_player_who_does_not_play() {
         let world = crate::World::new();
-        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[ClassId::new(2), ClassId::new(3)]);
+        let before = UpgradeRecord::begin(
+            &world,
+            CivUpgrade::new(1, 2),
+            PlayerId::new(16).unwrap(),
+            &[ClassId::new(2), ClassId::new(3)],
+        );
         let bytes = before.finish(&world, None, true);
-        assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
+        assert_eq!(bytes, [2, 0, 1, 0, 16, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
     }
 
     fn words(b: &[u8]) -> Vec<i32> {
@@ -522,12 +527,12 @@ mod tests {
         let owner = world.shared.recording.clone();
         world.tech_mut().civ_mut().eras.push(44);
         std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.clear();
-        let upgrades = [civ::make_upgrade(2, 49)];
-        assert!(civ::has_power(files.rules(), &upgrades, 0x31));
+        let upgrades = [CivUpgrade::new(2, 49)];
+        assert!(civ::has_power(files.rules(), &upgrades, ee_data::known::civ_power::CAMOUFLAGE));
         assert!(files.tables().eras.is_empty());
         let changed = CivilizationFiles::from_world(&world);
         assert_eq!(changed.tables().eras, [44]);
-        assert!(!civ::has_power(changed.rules(), &upgrades, 0x31));
+        assert!(!civ::has_power(changed.rules(), &upgrades, ee_data::known::civ_power::CAMOUFLAGE));
         drop(world);
         assert!(std::ptr::eq(files.recording(), owner.as_ref()));
         assert!(std::ptr::eq(changed.recording(), files.recording()));
@@ -672,7 +677,10 @@ mod tests {
         let mut b = Bytes::default();
         text(&mut b, b"ab\0cd");
         assert_eq!(b.0, [2, 0, 0, 0, b'a', b'b']);
-        assert_eq!(find_key(&civ::catalog(), &ee_data::rules::Rules::default(), b"nokey"), (false, 0xdeadbeef));
+        assert_eq!(
+            find_key(&civ::catalog(), &ee_data::rules::Rules::default(), b"nokey"),
+            (false, CivUpgrade::from_record(0xdeadbeef))
+        );
         let (Bytes(p), premade) = civ_manager_bytes(&civ::catalog(), &ee_data::rules::Rules::default());
         assert!(premade.is_empty());
         assert!(empty());

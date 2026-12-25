@@ -167,7 +167,7 @@ impl NativeSetup {
         Ok(self)
     }
 
-    pub fn teams(&self) -> &[Vec<u32>] {
+    pub fn teams(&self) -> &[Vec<PlayerId>] {
         crate::app::teams_ffi::all_in(&self.world)
     }
 

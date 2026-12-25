@@ -3,9 +3,9 @@
 
 use ee_audio::sound::managerobj::{self as sound_manager, Node};
 use ee_base::math::types::Ge3DPoint;
-use ee_render::gfx::effect_game::{EffectGame, EffectVisibility, NoMedia};
-use ee_render::gfx::effect_obj::SoundNode;
-use ee_render::gfx::effects::EeGfxColor;
+use ee_render::effects::effect::SoundNode;
+use ee_render::effects::game::{EffectGame, EffectVisibility, NoMedia};
+use ee_render::scene::quads::GeColor;
 use ee_sim::ids::GraphicObjectHandle;
 
 use super::{db_media, global_objects, rast};
@@ -78,19 +78,19 @@ impl EffectGame for GameAroundEffects {
 
     fn volcano_picture(&self, side: usize) -> Result<Vec<u32>, i32> {
         let picture = db_media::data_picture("textures\\Volcano.png", side);
-        super::gameops_direct::verify(picture != Err(ee_base::fs::Error::NotFound.code()), 238);
-        picture
+        super::gameops_direct::verify(picture != Err(ee_base::fs::Error::NotFound), 238);
+        picture.map_err(ee_base::fs::Error::code)
     }
 
-    fn terrain_color(&self, texture_set: u32) -> EeGfxColor {
+    fn terrain_color(&self, texture_set: u32) -> GeColor {
         let color = db_media::terrain_color(texture_set as i32);
-        EeGfxColor { red: color.red, green: color.green, blue: color.blue }
+        GeColor { red: color.red, green: color.green, blue: color.blue }
     }
 
-    fn terrain_light(&self, index: u32) -> EeGfxColor {
+    fn terrain_light(&self, index: u32) -> GeColor {
         let [red, green, blue] =
             if db_media::terrain_color_exists(index) { db_media::terrain_color_at(index) } else { [1.0; 3] };
-        EeGfxColor { red, green, blue }
+        GeColor { red, green, blue }
     }
 }
 
@@ -121,7 +121,7 @@ mod tests {
         with_an_effect(kind, |cell, made, world| {
             let manager = fx_world::current(cell, world).unwrap();
             for _ in 0..2 {
-                let tick = ee_render::gfx::effect_world::shown(world.effect_tick(), world);
+                let tick = ee_render::effects::world::shown(world.effect_tick(), world);
                 crate::sim_world::WorldScope::outputs(world).apply(|scope| manager.update(scope.token(), tick, world));
             }
             assert!(manager.find(made).is_some());
@@ -161,7 +161,7 @@ mod tests {
     ) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
-        use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
+        use ee_render::scene::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
         use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
 

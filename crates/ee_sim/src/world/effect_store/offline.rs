@@ -116,7 +116,7 @@ impl Attachment {
 }
 
 #[derive(Debug, Default)]
-struct Binding {
+pub(super) struct Binding {
     keeps_unit: bool,
     attachment: Option<Attachment>,
 }

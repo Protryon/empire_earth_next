@@ -141,7 +141,7 @@ pub(crate) fn emit_unit_effect(
 
 pub(super) use super::uu_cases::linked_tail_in;
 
-const POWER_CAMOUFLAGE: i32 = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+const POWER_CAMOUFLAGE: crate::ids::CivPower = known::civ_power::CAMOUFLAGE;
 
 /// Scan until the next minimap callback. The unit can change during that
 /// callback, so only carry the next effect index across the boundary.
@@ -356,7 +356,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: P
             return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
-    let player = super::rec::order_player(world, player.index());
+    let player = super::rec::order_player(world, player);
     let class = world.unit_classes().at(unit_type.index());
     let slot = class.map_or(0, |k| k.fields.unit_type.index());
     let upgrade = player

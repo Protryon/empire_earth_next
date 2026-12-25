@@ -9,7 +9,7 @@ use ee_data::generated::specs_gen::TABLES;
 use ee_data::spec::{Table, Type};
 use ee_sim::ai::lua_value::{self, OwnedKey, Value};
 use ee_sim::ai::next_save;
-use ee_sim::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
+use ee_sim::ai::units_save::{self, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave};
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
@@ -52,18 +52,14 @@ fn message(kind: MessageKind, inputs: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The game's types that come from the network.
-fn received() -> impl Iterator<Item = GameMessageKind> {
-    GameMessageKind::ALL.into_iter().filter(|kind| kind.is_received())
-}
-
 /// Every message type once; the ticks with inputs, one of them a tick itself.
 pub fn netmsg() -> Vec<Vec<u8>> {
     use EngineMessageKind::{
         AddPlayerResponse, ClientDisconnectionNotification, CommunicationsTick, CommunicationsTickResponse,
     };
     let plain = vec![vec![0, AddPlayerResponse.byte(), 0xff, 1]];
-    let types = received().map(MessageKind::from).chain(EngineMessageKind::ALL.map(MessageKind::from));
+    let types =
+        GameMessageKind::ALL.map(MessageKind::from).into_iter().chain(EngineMessageKind::ALL.map(MessageKind::from));
     let mut seeds: Vec<Vec<u8>> = types.map(|kind| message(kind, &[])).collect();
     let nested: [MessageKind; 3] =
         [GameMessageKind::AttackUnit.into(), ClientDisconnectionNotification.into(), CommunicationsTick.into()];
@@ -152,9 +148,16 @@ pub fn save_calamities() -> Vec<Vec<u8>> {
     vec![crate::targets::players::saved_calamities()]
 }
 
-/// A new human player's record and a computer player's.
+/// A scenario for every action of an effect and every kind of condition.
+pub fn save_scenario() -> Vec<Vec<u8>> {
+    crate::targets::scenarios::saved_scenarios()
+}
+
+/// A new human player's record and a computer player's, then those of a player with units.
 pub fn save_player() -> Vec<Vec<u8>> {
-    [false, true].map(|computer| [&[computer.into()], &crate::targets::players::saved(computer)[..]].concat()).to_vec()
+    use crate::targets::players::{saved, saved_with_units};
+    let new = [false, true].map(|computer| [&[computer.into()], &saved(computer)[..]].concat());
+    new.into_iter().chain(saved_with_units().iter().map(|record| [&[0], &record[..]].concat())).collect()
 }
 
 /// Every message of the game that a player who joined sends, with that player's units selected. Its members are filled
@@ -177,7 +180,7 @@ fn messages_of(sent: fn(MessageKind) -> bool) -> Vec<Vec<u8>> {
     let select = filled(select, [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();
-    for kind in received().filter(|&kind| sent(kind.into())) {
+    for kind in GameMessageKind::ALL.into_iter().filter(|&kind| sent(kind.into())) {
         for filling in fillings {
             let order = filled(kind, filling.to_le_bytes(), &mine);
             seeds.push(wire(&[(1, &select), (1, &order), (2, &order)]));
@@ -566,7 +569,7 @@ pub fn ai_blocks() -> Vec<Vec<u8>> {
     };
     let units = UnitsSave {
         held: vec![3, 9],
-        events: vec![EeAiUnitsEvent { kind: 2, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
+        events: vec![UnitsEvent { kind: UnitEventKind::Died, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
         forward: vec![[4, 8, 600]],
         memory: vec![EeAiUnitsRemembered { id: 40, player: 2, unit_type: 3, building: 1, ..Default::default() }],
         hurt: vec![[65537, 99]],

@@ -1,0 +1,110 @@
+//! The 2D shockwave (kind 0x12): an additive camera-facing sprite on a unit (at a random one of its kind 4 tag points,
+//! or at the unit) or at a point, swelling from the effect's start size to its size over the duration (eased in under
+//! flag 1, else out) and fading over its second half. Its state is its age (`aged.rs`).
+
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::transform::RotationOrder;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+
+use crate::effects::aged::{aged_step, load_aged, save_aged, EffectAged};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::reads::TagKind;
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use ee_sim::world::effect_store::lifetime::AgeStep;
+
+/// What the shockwave asks.
+pub trait ShockwaveHost: EffectHost {
+    fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint;
+}
+
+/// The shockwave's virtuals.
+pub fn shockwave<H: ShockwaveHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, EffectAged>,
+    g: &GraphicFacts,
+    h: &mut H,
+) -> OpResult {
+    match op {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
+            r.own.draw_age = 0.0;
+            Ok(())
+        }
+        EffectOp::Start(EffectStart::At(at)) => {
+            {
+                r.own.draw_age = 0.0;
+                r.base.position = at;
+            }
+            h.move_to_position(r.base);
+            Ok(())
+        }
+        // a unit's at one of its kind 4 tag points; the radius; the media
+        EffectOp::SetUp => {
+            if g.has_unit {
+                let p = h.spawn_point(TagKind::SHOCKWAVE);
+                r.base.position = p;
+                h.move_to_position(r.base);
+            }
+            r.base.bounding_radius = g.size;
+            Ok(h.load_media()?)
+        }
+        // the age for the draw, the water's queue
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
+            r.own.draw_age = r.own.age;
+            h.queue(EffectQueue::of(r.base.kind));
+            Ok(())
+        }
+        EffectOp::Step => {
+            if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
+                return Err(Stop::Ended);
+            }
+            Ok(())
+        }
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
+    }
+}
+
+/// `Load` (the media again, its result ignored) and `Save` after `EEEffect2D`'s, whose result both
+/// ignore: the age.
+pub fn shockwave_file<H: ShockwaveHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, EffectAged>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        let _ = h.load_media();
+        load_aged(r, f)
+    } else {
+        save_aged(r, f)
+    }
+}
+
+/// The shockwave: additive, facing the camera, dimming over the second half of its age.
+pub(crate) fn draw(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.plane();
+    let age = r.own.draw_age;
+    let fade = (1.0 - age) * (1.0 - age);
+    let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
+    x.look(Look::ADDED, g);
+    let texture = pictures.texture(0);
+    x.model_texture(model, texture);
+    let mut t = GeTransformation::default();
+    t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
+    let p: Ge3DPoint = r.base.position;
+    t.place(&p);
+    t.m[3] = [0.0, 0.0, 0.0, 1.0];
+    x.model_transform(model, &t);
+    x.model_scale(model, (g.size - g.start_size) * factor + g.start_size);
+    let value = x.fog_factor(&p);
+    let light = if age < 0.5 { value } else { (1.0 - age) * value * 2.0 };
+    x.light(light);
+    x.model_draw(model, 1.0);
+}
+
+#[cfg(test)]
+#[path = "shockwave_tests.rs"]
+mod tests;

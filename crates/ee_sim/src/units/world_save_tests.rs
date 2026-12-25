@@ -228,7 +228,7 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     let mut w = sample();
     save_live(&mut w, sim_world);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut l, sim_world);
+    assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
     let pending = &l.after;
@@ -258,7 +258,7 @@ fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_r
         saved.has_upto = Some(feature);
         save_live(&mut saved, sim_world);
         let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
-        load_live(&mut loaded, sim_world);
+        assert_eq!(load_live(&mut loaded, sim_world), Ok(()));
         assert!(loaded.file.is_empty());
         let ghost = loaded.ghost_find(40).unwrap();
         assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
@@ -309,11 +309,11 @@ fn the_tech_flags_follow_the_graph_searches_from_0_282_only() {
     save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::GraphSearches), ..Default::default() };
-    load_live(&mut l, sim_world);
+    assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     // 0.282: the tech flags last, after the graph searches
     let mut n = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut n, sim_world);
+    assert_eq!(load_live(&mut n, sim_world), Ok(()));
     assert_eq!(n.parts.len(), 10);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TechAllowed)));
 }
@@ -327,7 +327,7 @@ fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
     save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut l, sim_world);
+    assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     // 0.283: the tile types last, after the tech flags
     let mut s = sample();
@@ -335,7 +335,7 @@ fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
     save_live(&mut s, sim_world);
     assert_eq!(s.parts.last(), Some(&(false, WorldPart::TileTypes)));
     let mut n = World { file: s.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut n, sim_world);
+    assert_eq!(load_live(&mut n, sim_world), Ok(()));
     assert_eq!(n.parts.len(), 11);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TileTypes)));
 }
@@ -372,7 +372,7 @@ fn a_failed_read_stops_the_parts_after_it() {
         fail_read: Some(17),
         ..Default::default()
     };
-    load_live(&mut l, sim_world);
+    assert!(load_live(&mut l, sim_world).is_err());
     assert_eq!(l.after.len(), 1);
     assert!(l.parts.is_empty());
     // a save without the running state: the order and the forests only
@@ -381,7 +381,7 @@ fn a_failed_read_stops_the_parts_after_it() {
     save_live(&mut v, sim_world);
     assert_eq!(v.file.len(), 21);
     let mut l = World { file: v.file.clone(), has_upto: None, ..Default::default() };
-    load_live(&mut l, sim_world);
+    assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.after.len(), 2);
 }
 
@@ -492,6 +492,10 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     let warnings = Pending::UnitOrder(vec![9, 5, 2], [vec![5, 9, 77], vec![], vec![2]]).apply(&mut w).unwrap().warnings;
     assert!(warnings.contains("loaded units are not the saved ones"));
     assert!(warnings.contains("saved stepped unit 77"));
+    assert_eq!(chain_ids(&w), [2, 5, 9]);
+    // A unit named twice leaves the chain as it is, too.
+    let warnings = Pending::UnitOrder(vec![2, 2, 9], [vec![5, 9], vec![], vec![2]]).apply(&mut w).unwrap().warnings;
+    assert!(warnings.contains("loaded units are not the saved ones"));
     assert_eq!(chain_ids(&w), [2, 5, 9]);
 }
 
@@ -822,8 +826,9 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
 #[test]
 fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     use crate::formations::units::{formation_dereference_in, formation_new_in};
+    use crate::formations::FormationKind;
     let mut world = crate::World::new();
-    let old = formation_new_in(&mut world, 1);
+    let old = formation_new_in(&mut world, FormationKind::LongLine);
     world.executing_local_selection = true;
     world.sight_updates_enabled = false;
     world.dop_contacts_loaded.push((UnitHandle::fixture(12), 42, vec![34]));
@@ -836,9 +841,9 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     assert!(world.world_save_ghosts.records.is_empty());
     assert!(take_ghost_references(&mut world).is_empty());
     assert!(world.formations.is_empty());
-    let new = formation_new_in(&mut world, 1);
+    let new = formation_new_in(&mut world, FormationKind::LongLine);
     formation_dereference_in(&mut world, old);
-    assert_eq!(world.formations.snapshot(new.unwrap()).unwrap().1, 1);
+    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
 }
 
 #[test]
@@ -1045,7 +1050,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
         let mut file = sample();
         file.has_upto = Some(feature);
         save_live(&mut file, &mut w);
-        load_live(&mut file, &mut w);
+        assert_eq!(load_live(&mut file, &mut w), Ok(()));
         assert!(file.file.is_empty());
         for slot in [1, 3] {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
@@ -1124,7 +1129,7 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
         save_live(&mut file, &mut played);
         let (mut loaded, key) = build(false);
         assert_ne!(original, key);
-        load_live(&mut file, &mut loaded);
+        assert_eq!(load_live(&mut file, &mut loaded), Ok(()));
         assert!(file.file.is_empty());
         assert_eq!(hit(loaded.upgrade(key).unwrap().fields.attack), 14);
         for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
@@ -1178,7 +1183,7 @@ fn technology_speed_without_bought_levels_survives_research_replay() {
     file.has_upto = Some(SaveFeature::ImprovedStats);
     save_live(&mut file, &mut played);
     let (mut loaded, key) = build(0.65);
-    load_live(&mut file, &mut loaded);
+    assert_eq!(load_live(&mut file, &mut loaded), Ok(()));
     assert!(file.file.is_empty());
     assert_ne!(loaded.upgrade(key).unwrap().fields.acceleration, original.acceleration);
     for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
@@ -1215,6 +1220,7 @@ fn improved_stats_reject_unknown_class_numbers_nonfinite_values_and_short_record
 #[test]
 fn groups_that_shared_a_formation_share_it_after_a_load() {
     use crate::formations::units::{formation_fields_in, formation_fields_mut_in, replace_group_in, FormationSource};
+    use crate::formations::FormationKind;
     use crate::units::group_obj::EeUnitsPlayerGroups;
     use crate::{ids::PlayerId, world::group::GroupKind, world::Group, world::Player};
     let seat = PlayerId::from_index(2).unwrap();
@@ -1225,7 +1231,7 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         let ids: [_; 5] = std::array::from_fn(|i| {
             let kind = [GroupKind::Selected, GroupKind::Saved, GroupKind::Active][i.min(2)];
             let id = w.groups_mut().alloc(Group { kind, ..Default::default() });
-            replace_group_in(&mut w, id, FormationSource::New(3));
+            replace_group_in(&mut w, id, FormationSource::New(FormationKind::StaggeredLine));
             id
         });
         player.objects.active_group = Some(ids[0]);
@@ -1250,7 +1256,7 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         file.has_upto = Some(feature);
         save_live(&mut file, &mut played);
         let (mut loaded, ids) = build();
-        load_live(&mut file, &mut loaded);
+        assert_eq!(load_live(&mut file, &mut loaded), Ok(()));
         assert!(file.file.is_empty());
         for pending in file.after.drain(..).filter(|p| matches!(p, Pending::SharedFormations(_))) {
             assert!(pending.apply(&mut loaded).is_none());

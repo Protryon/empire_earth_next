@@ -7,7 +7,7 @@
 use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
-use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
 #[cfg(not(test))]
 use ee_data::known;
 
@@ -547,11 +547,11 @@ fn append_after(world: &mut crate::World, group: PatrolGroupId, at: [i32; 2]) ->
 enum RouteAction {
     Delete(UnitHandle),
     Detach { after: Option<UnitHandle>, unit: UnitHandle, retire: Release, points: Vec<UnitHandle> },
-    Create { at: [i32; 2], after: Option<UnitHandle>, player: u32 },
+    Create { at: [i32; 2], after: Option<UnitHandle>, player: PlayerId },
 }
 enum Resume {
     Start,
-    Append { at: [i32; 2], player: u32 },
+    Append { at: [i32; 2], player: PlayerId },
     Deleted,
     Created { after: Option<UnitHandle>, unit: Option<UnitHandle> },
     Detached { after: Option<UnitHandle>, unit: UnitHandle, retire: Release },
@@ -601,7 +601,8 @@ impl RouteEdit<'_> {
         } else {
             edit.points.clone_from(&w.patrol_groups().get(group).expect("live patrol group").points);
             if starting {
-                edit.player = w.player_by_handle(edit.owner).map_or(0, crate::world::Player::raw_id);
+                edit.player =
+                    w.player_by_handle(edit.owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
             } else {
                 edit.remove = edit.points.len();
             }
@@ -615,14 +616,14 @@ impl RouteEdit<'_> {
 struct TownEdit<'a> {
     tiles: &'a [(i64, i64)],
     owner: PlayerHandle,
-    player: u32,
+    player: PlayerId,
     points: Vec<UnitHandle>,
     remove: usize,
     add: usize,
 }
 impl<'a> TownEdit<'a> {
     fn new(owner: PlayerHandle, tiles: &'a [(i64, i64)]) -> Self {
-        Self { tiles, owner, player: 0, points: Vec::new(), remove: 0, add: 0 }
+        Self { tiles, owner, player: PlayerId::GAIA, points: Vec::new(), remove: 0, add: 0 }
     }
     fn next_action(&mut self, w: &mut crate::World, group: PatrolGroupId) -> Option<RouteAction> {
         while let Some(&unit) = self.points.get(self.remove) {
@@ -668,17 +669,25 @@ impl<'a> Ffi<'a> {
     fn file(&mut self) -> &mut ee_base::fs::GameFile {
         self.file.as_deref_mut().expect("a route's load or save has a file")
     }
-    fn create_point(&mut self, tile: [i32; 2], player: u32, sim_world: &mut crate::World) -> Option<UnitHandle> {
+    fn create_point(&mut self, tile: [i32; 2], player: PlayerId, sim_world: &mut crate::World) -> Option<UnitHandle> {
         let owner = self.owner;
         crate::units::uck_dispatch::game::create_from_slot(
             owner,
             known::unit::PATHPOINT,
             tile,
-            player as i32,
+            player.raw().into(),
             sim_world,
         )
         .unwrap_or_else(|| {
-            crate::units::uck_dispatch::game::create_unit(owner, None, None, tile, player as i32, false, sim_world)
+            crate::units::uck_dispatch::game::create_unit(
+                owner,
+                None,
+                None,
+                tile,
+                player.raw().into(),
+                false,
+                sim_world,
+            )
         })
     }
 }
@@ -752,12 +761,14 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
         let (group, resume) = match cursor {
             RouteCursor::Lone { owner, at } => {
                 let group = new_group_in(world.patrol_groups_mut());
-                let player = world.player_by_handle(owner).map_or(0, crate::world::Player::raw_id);
+                let player =
+                    world.player_by_handle(owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
                 (Some(group), Resume::Append { at, player })
             }
             RouteCursor::Goal { owner, goal, at } => {
                 let group = super::patrol::group_in(world, goal);
-                let player = world.player_by_handle(owner).map_or(0, |p| p.rts.player_id);
+                let player =
+                    world.player_by_handle(owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Ordered { player, command } => {
@@ -769,7 +780,9 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
                         (group, [x as f32 as i32, y as f32 as i32])
                     }
                 };
-                let player = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
+                let player = crate::world::PlayerView::from_world_handle(world, player)
+                    .and_then(|p| p.player_id())
+                    .unwrap_or(PlayerId::GAIA);
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Existing(group, resume) => (Some(group), resume),
@@ -918,7 +931,7 @@ pub fn game_add_point(
     group: PatrolGroupId,
     x: f32,
     y: f32,
-    player: u32,
+    player: PlayerId,
     sim_world: &mut crate::World,
 ) {
     let at = [x as i32, y as i32];
@@ -932,7 +945,7 @@ pub fn game_insert_at(
     group: PatrolGroupId,
     x: f32,
     y: f32,
-    player: u32,
+    player: PlayerId,
     after: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {

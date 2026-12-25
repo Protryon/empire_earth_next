@@ -1,7 +1,7 @@
 //! Exercise production spell payment and effects without a connected output sink.
 use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
+use ee_sim::ids::{AreaEffectId, CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -772,7 +772,7 @@ fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
     }
 }
 
-const CLOAK_TEMPLATE: u32 = 0x2e;
+const CLOAK_TEMPLATE: AreaEffectId = AreaEffectId::new(0x2e);
 
 impl Session {
     fn with_cloaking() -> Self {
@@ -790,8 +790,8 @@ impl Session {
             },
             Default::default(),
         );
-        let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
-        templates[CLOAK_TEMPLATE as usize] = Some(template);
+        let mut templates = vec![None; CLOAK_TEMPLATE.raw() as usize + 1];
+        templates[CLOAK_TEMPLATE.raw() as usize] = Some(template);
         session.store.update(|w| w.area_templates = templates);
         session
     }

@@ -204,10 +204,14 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     // it (a plan from the stale view would make Bob's slot a reserved seat, refused)
 
     // the host's saved game: shared, named in the settings, its players seated, fetched by Bob
-    use crate::lobby::game_files::SavedPlayer;
+    use crate::lobby::game_files::{SavedPlayer, SavedSeat};
     let player = |kind, name: &str, team, color| SavedPlayer { kind, name: name.into(), team, color };
-    let mut players = vec![player(1, "Bob", 2, 5), player(1, "Max", 1, 3), player(0, "", 2, 0)];
-    players.resize(8, player(4, "", 0, 0));
+    let mut players = vec![
+        player(SavedSeat::Human, "Bob", 2, 5),
+        player(SavedSeat::Human, "Max", 1, 3),
+        player(SavedSeat::Computer, "", 2, 0),
+    ];
+    players.resize(8, player(SavedSeat::Closed, "", 0, 0));
     let seats = crate::lobby::game_files::FileSeats::Saved(players);
     host.share_file(ee_lobby_api::GameMode::SavedGame, "Friday.ees", b"saved".to_vec(), Some(&seats));
     wait(&mut [&mut host, &mut bob], &mut launches, "the saved game at Bob", |l, _| {

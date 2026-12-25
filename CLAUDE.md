@@ -36,7 +36,7 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 | `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; `ee_game::mods` loads them) | base, data, lua, models |
 | `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
 | `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
-| `ee_render` | The wgpu renderer (`renderer/`), the older effects and draw lists it has not replaced yet (`gfx/`), the search for model and texture files (`openformats/`) | base, data, models, sim |
+| `ee_render` | The wgpu renderer (`renderer/`), what a frame shows (`frame/`), the draws of the 3D scene (`scene/`), the effects (`effects/`), the search for model and texture files (`openformats/`) | base, data, models, sim |
 | `ee_audio` | Sound manager, mixer, music | base |
 | `ee_iced` | The iced UI shell | base |
 | `ee_lobby_api`, `_rooms`, `_client`, `_pocket`, `_server`, `_bot` | The lobby protocol's types; its room rules; the client; the LAN host's in-process lobby; the Internet server (axum, PostgreSQL); a headless player for the gates | only each other |

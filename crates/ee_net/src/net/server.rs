@@ -53,10 +53,6 @@ pub enum SvEvent {
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 4;
 
-/// The thread kinds this object starts (`QHost::thread_new`; 0 to 5 are the queues' and the client's)
-pub const THREAD_SV_MAIN: u32 = 7;
-pub const THREAD_SV_SEND: u32 = 8;
-
 /// How far the server's game is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GameState {
@@ -127,8 +123,8 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(TimeCritical)`
-    fn thread_priority(&self, t: &Self::Thread);
+    /// The calling thread runs at time-critical priority.
+    fn time_critical(&self);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
     /// `SIM_MODE` (TEST ONLY: the headless simulation's physics thread sends the ticks)
@@ -1272,22 +1268,23 @@ impl<H: ServerHost> Server<H> {
         let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> [&H::Event; 2]| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
             thread_body(
-                move || run(&me),
+                move || {
+                    me.host.time_critical();
+                    run(&me);
+                },
                 move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
             )
         };
         let main: fn(&Events<H::Event>) -> [&H::Event; 2] = |e| [&e.main_started, &e.main_finished];
         let send: fn(&Events<H::Event>) -> [&H::Event; 2] = |e| [&e.send_started, &e.send_finished];
-        for (kind, name, run, waited_for, slot, line) in [
-            (THREAD_SV_MAIN, "CommMain", Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
-            (THREAD_SV_SEND, "CommSend", Self::send_thread, send, &self.send_thread, 1585),
+        for (thread, run, waited_for, slot, line) in [
+            (CommThread::ServerMain, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
+            (CommThread::ServerSend, Self::send_thread, send, &self.send_thread, 1585),
         ] {
-            let t = self.host.thread_new(kind, name, body(run, waited_for));
+            let t = self.host.thread_new(thread, body(run, waited_for));
             self.verify(t.is_some(), line);
             slot.put(t);
         }
-        self.main_thread.with(|t| self.host.thread_priority(t));
-        self.send_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(&self.events.main_started, None);
         self.host.event_wait(&self.events.send_started, None);
     }

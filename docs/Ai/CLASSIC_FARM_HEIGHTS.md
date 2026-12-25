@@ -61,7 +61,7 @@ only fixes horizontal motion.
 
 ## What the save retains
 
-Version **0.293** extends the [existing farm effect record](../../crates/ee_render/src/gfx/effect_farm.rs).
+Version **0.293** extends the [existing farm effect record](../../crates/ee_render/src/effects/farm.rs).
 It stores the ground and crop elevations separately. The ground
 is built when work starts and the crops can be added later.
 Each surface has a 32-bit vertex count, one origin height and
@@ -164,12 +164,12 @@ done
 The expected errors are `differs (8615, 147, ['rng', 'oos', 'units'])`
 and `differs (8790, 655, ['rng', 'oos', 'units'])`. Use the actual
 save time from the `SAVE` message to compare against the uninterrupted
-run. For a shorter regression, the [render tests](../../crates/ee_render/src/gfx/effect_farm_tests.rs)
+run. For a shorter regression, the [render tests](../../crates/ee_render/src/effects/farm_tests.rs)
 build a farm on a slope, change the slope before growing the crops,
 then flatten the map. They cover incomplete and finished fields,
 movement after repair, a subsequent rebuild, and malformed records.
 
 ```bash
-cargo test --locked -p ee_render --lib gfx::effect_farm::tests
+cargo test --locked -p ee_render --lib effects::farm::tests
 cargo test --locked -p ee_sim --test standalone_projectiles native_farms
 ```

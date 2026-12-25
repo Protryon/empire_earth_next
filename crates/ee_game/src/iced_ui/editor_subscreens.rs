@@ -37,7 +37,7 @@ use crate::editor::editor_players::{
     SliderField, TechArrow, TechFilter, CAPPED_RESOURCES, EE_SCREENS_SEPL_AI_COUNT,
 };
 use crate::editor::scenario_editor::ScenarioEvent;
-use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
+use crate::gamecpp::startup::{FONT_ARIAL10, FONT_ARIAL12, FONT_ARIAL14, FONT_ARIAL18};
 use help::HelpPopup;
 
 use kinds::page_key;

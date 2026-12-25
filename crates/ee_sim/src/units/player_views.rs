@@ -33,7 +33,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
         r.population = population(&c);
         r.category = Some(c.category());
         r.ai_kind = c.ai_kind();
-        r.wonder_bonus = c.unit_class().fields.wonder_bonus;
+        r.wonder_power = c.unit_class().fields.wonder_power;
         r.wonder_unit_set = c.unit_class().fields.wonder_unit_set;
         r.land_building = land_building(&c);
         r.vital = c.vital();

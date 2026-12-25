@@ -1,6 +1,7 @@
 //! The staging room as the game's options and players.
 
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 use serde_json::{json, Value};
 
 fn user(id: &str, name: &str) -> Value {
@@ -206,8 +207,12 @@ fn a_computer_s_ai_and_own_difficulty_and_the_lock_are_carried_a_civilization_is
     assert!(plan.options.lock_difficulty);
     let computer = &plan.players[1];
     assert_eq!((computer.kind, computer.team, computer.color), (PlayerKind::Computer, Some(2), None));
-    assert_eq!((computer.engine, computer.computer_difficulty), (2, Some(3)));
+    assert_eq!((computer.engine, computer.computer_difficulty), (ComputerEngine::Listed(0), Some(3)));
     let plain = &plan.players[2];
-    assert_eq!((plain.engine, plain.computer_difficulty), (0, None), "the classic at the game's difficulty");
+    assert_eq!(
+        (plain.engine, plain.computer_difficulty),
+        (ComputerEngine::Classic, None),
+        "the classic at the game's difficulty"
+    );
     assert!(!options(&ee_lobby_api::GameSettings::default()).lock_difficulty, "no lock unless the room sets it");
 }

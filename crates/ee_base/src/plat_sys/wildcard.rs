@@ -1,5 +1,5 @@
 //! ASCII case-insensitive compares for the directory search: `PlatPosix::CompareNoCase` / `WildcardMatch` of the C++
-//! (NTFS orders names close to an upper-case ordinal compare). Used on POSIX only; tested on every system.
+//! (NTFS orders names close to an upper-case ordinal compare). Used on every system.
 
 use std::cmp::Ordering;
 

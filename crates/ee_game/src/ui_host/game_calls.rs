@@ -11,6 +11,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::InstanceId;
 use ee_sim::app::options_fields::LobbyOption;
+use ee_sim::formations::FormationKind;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -251,16 +252,11 @@ pub(crate) fn mg_dump_media<C: Cpp + ?Sized>(
     leaks: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
-) -> u32 {
+) {
     // Replace or append the startup media log, optionally including leaks.
-    let mut file = match c.media_dump_open(replace) {
-        Ok(file) => file,
-        // (the event's result: the open's status code)
-        Err(e) => return e.code() as u32,
-    };
+    let Ok(mut file) = c.media_dump_open(replace) else { return };
     c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
     c.world_dump_media(&mut file, leaks, sim_world, world_cell);
-    0
 }
 
 pub(crate) fn mg_shift<C: Cpp + ?Sized>(c: &mut C, pressed: bool, sim_world: &mut ee_sim::World) {
@@ -276,15 +272,14 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     form: Option<FormKey>,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
-) -> u32 {
+) {
     // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
     // simulation stopped, the editor switch and the pause posted
     c.sc_mg_clear_ghosts(form, sim_world);
     c.world_move_player_to_editor(sim_world);
     c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
-    let r = c.post_enter_scenario_editor();
+    c.post_enter_scenario_editor();
     c.post_pause_information(true);
-    r as u32
 }
 
 pub(crate) fn mg_quick_save<C: Cpp + ?Sized>(c: &mut C) {
@@ -332,9 +327,9 @@ pub(crate) fn mg_selected_command<C: Cpp + ?Sized>(c: &mut C, command: u32, sim_
     }
 }
 
-pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, kind: FormationKind, sim_world: &mut ee_sim::World) {
     // the selected group's formation, posted; the formation menu closed
-    let formation = ee_sim::formations::units::Formation::new(formation_id).expect("valid menu formation");
+    let formation = ee_sim::formations::units::Formation::new(kind);
     c.send_change_formation(&formation);
     c.main_form_close_menu(UnitMenu::Formations);
     c.selected_group_take_formation(formation, sim_world);
@@ -402,8 +397,8 @@ pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape, owne
     c.sc_mg_pointer(pointer, owner);
 }
 
-pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    c.sc_mg_show_dialog()
+pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) {
+    c.sc_mg_show_dialog();
 }
 
 pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(
@@ -434,10 +429,6 @@ pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
-}
-
-pub(crate) fn pgs_save<C: Cpp + ?Sized>(c: &mut C) {
-    c.sc_preferences_save();
 }
 
 pub(crate) fn le_player_info<C: Cpp + ?Sized>(c: &mut C, info: PlayerInformation) {
@@ -496,8 +487,8 @@ pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool, owner: &crate::
     c.rc_ambient(enabled, owner);
 }
 
-pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    c.sc_preferences_save() as u32
+pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) {
+    c.preferences_save();
 }
 
 pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {
@@ -532,13 +523,13 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
 
 /// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
 pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
-    use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
+    use crate::iced_ui::hud::Control;
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
     if form.is_some() {
-        c.hud_blink(CTL_BRIEFING, blinking);
-        c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
-        c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
+        c.hud_blink(Control::Briefing, blinking);
+        c.hud_visible(Control::BriefingAlert, blinking);
+        c.hud_blink(Control::BriefingAlert, blinking);
     }
 }
 
@@ -548,10 +539,6 @@ pub(crate) fn si_get_scenario<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 
 pub(crate) fn si_post_load<C: Cpp + ?Sized>(c: &mut C) {
     c.rc_si_post_load();
-}
-
-pub(crate) fn campaign_update_checksum<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_campaign_update_checksum(sim_world);
 }
 
 pub(crate) fn le_set_option<C: Cpp + ?Sized>(

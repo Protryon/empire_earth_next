@@ -2,7 +2,7 @@
 //! player), as a record, in the original's order (+0x84 `area_effect_scale` .. +0x168 `is_initialized` in the
 //! original), without the two busy flags. `Init` and the readers are ee_sim::units::stats'.
 
-use crate::ids::{ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle};
+use crate::ids::{AreaEffectId, ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle};
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,7 +35,7 @@ pub struct EeUnitsUnitClassUpgradeFields {
     /// per weapon kind
     pub armor: [f32; 6],
     pub camera_focus: f32,
-    pub area_effect_templates: [i32; 4],
+    pub area_effect_templates: [AreaEffectId; 4],
     pub wonder_unit_set: i32,
     pub gather_times: [i32; 7],
     pub power_regeneration: i32,

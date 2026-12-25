@@ -1,7 +1,7 @@
 //! The chunks of a saved game and their typed I/O. File tags and scalar widths follow the existing save format. A save
 //! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
-use ee_render::gfx::effect_state::SaveVersion;
+use ee_render::effects::state::SaveVersion;
 use ee_sim::ids::{EffectManagerHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -563,7 +563,7 @@ mod tests {
         let mut destination = ee_sim::World::new();
         let mut chunks = Vec::new();
         // The former address table discarded the first snapshot on the ninth insertion.
-        for player in 1..=12 {
+        for player in (1..=12).filter_map(ee_sim::ids::PlayerId::new) {
             teams::clear_in(&mut source);
             teams::append_in(&mut source, vec![vec![player]]);
             let mut chunk = WorldChunk::default();
@@ -574,7 +574,7 @@ mod tests {
         teams::clear_in(&mut source);
         for (index, chunk) in chunks.into_iter().enumerate() {
             let launch = Arc::unwrap_or_clone(chunk.snapshot.teams);
-            assert_eq!(launch, [vec![index as u32 + 1]]);
+            assert_eq!(launch, [vec![ee_sim::ids::PlayerId::from_index(index + 1).unwrap()]]);
             teams::append_in(&mut destination, launch);
         }
         assert!(teams::all_in(&source).is_empty());

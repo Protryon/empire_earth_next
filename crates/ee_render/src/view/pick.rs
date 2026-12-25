@@ -32,7 +32,7 @@ pub const TREE_PICK_SCALE: f32 = 0.9;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPickRay {
+pub struct PickRay {
     /// on the near (front) clipping plane
     pub front: Ge3DPoint,
     /// on the far (rear) one
@@ -41,38 +41,54 @@ pub struct EeGfxPickRay {
 
 /// `FindUnit`'s (and `ProjectToGround`'s) ray: the point normalised against the view's centre and half width, then
 /// denormalised on the near (z 0) and far (z 1) planes, perspective or orthographic.
-pub fn screen_ray(vp: &GeViewport, orthographic: bool, point: Ge2DPoint) -> EeGfxPickRay {
+pub fn screen_ray(vp: &GeViewport, orthographic: bool, point: Ge2DPoint) -> PickRay {
     let scale = 1.0 / vp.half_width;
     let x = (point.x - vp.x_center) * scale;
     let y = -((point.y - vp.y_center) * scale);
     let near = Ge3DPoint { x, y, z: 0.0 };
     let far = Ge3DPoint { x, y, z: 1.0 };
     if !orthographic {
-        EeGfxPickRay {
+        PickRay {
             front: vp.denormalize_perspective_point(near, vp.front_clipping_distance),
             rear: vp.denormalize_perspective_point(far, vp.rear_clipping_distance),
         }
     } else {
-        EeGfxPickRay { front: vp.denormalize_orthographic_point(near), rear: vp.denormalize_orthographic_point(far) }
+        PickRay { front: vp.denormalize_orthographic_point(near), rear: vp.denormalize_orthographic_point(far) }
     }
 }
 
 /// `FindUnit`'s depth tolerance and one pixel's share of the window it picks against.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPickTolerances {
+pub struct PickTolerances {
     pub tolerance: f32,
     pub pixel: f32,
 }
 
 /// The tolerances: three over the clipping range; the window's width (1024 for the free camera).
-pub fn tolerances(vp: &GeViewport, free_camera: bool, window_width: u32) -> EeGfxPickTolerances {
+pub fn tolerances(vp: &GeViewport, free_camera: bool, window_width: u32) -> PickTolerances {
     let tolerance = PICK_TOLERANCE / (vp.rear_clipping_distance - vp.front_clipping_distance);
     let width = if free_camera { FREE_CAMERA_PICK_WIDTH } else { window_width as f32 };
-    EeGfxPickTolerances { tolerance, pixel: 1.0 / width }
+    PickTolerances { tolerance, pixel: 1.0 / width }
 }
 
-/// A tree's priority (`priority`'s 2: wood).
-pub const PRIORITY_TREE: i32 = 2;
+/// What lies under the pointer, from what a click takes last to what it takes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PickPriority {
+    #[default]
+    Nothing,
+    /// a land building or a wall
+    Building,
+    /// wood
+    Tree,
+    /// another resource, but not food
+    Resource,
+    /// a unit of the player's or of an ally's
+    Friend,
+    /// a resource that is left, when the click asks for one
+    Wanted,
+    /// an enemy's unit, an animal that fights, anyone's anti-aircraft building
+    Enemy,
+}
 
 /// The bounding test's scale of an entry (a tree's own, by its `false` priority) whose own scale is `saved`.
 pub fn pick_scale(tree: bool, saved: f32) -> f32 {
@@ -86,13 +102,13 @@ pub fn is_large(pixel_size: f32, pixel: f32, tree: bool) -> bool {
 
 /// `EEUnitPickerHit` (0x14 bytes).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPickHit {
+pub struct PickHit {
     /// along the ray
     pub distance: f32,
     /// the priority with the caller's resource preference
-    pub priority: u32,
+    pub priority: PickPriority,
     /// the priority without it
-    pub kind: i32,
+    pub kind: PickPriority,
     /// into the picker's entries
     pub index: u32,
     /// the exact (LOD 2) test hit
@@ -103,7 +119,7 @@ pub struct EeGfxPickHit {
 
 /// Whether hit `i` replaces the best of its class so far (`best`). Within the tolerance (or always, when hidden
 /// units show) a higher priority wins, and an equal one when nearer; outside it, the nearer.
-fn better(hits: &[EeGfxPickHit], i: usize, best: Option<usize>, tolerance: f32, show_hidden: bool) -> bool {
+fn better(hits: &[PickHit], i: usize, best: Option<usize>, tolerance: f32, show_hidden: bool) -> bool {
     let Some(b) = best else { return true };
     let delta = hits[i].distance - hits[b].distance;
     if (-tolerance <= delta && delta <= tolerance) || show_hidden {
@@ -123,7 +139,7 @@ fn better(hits: &[EeGfxPickHit], i: usize, best: Option<usize>, tolerance: f32, 
 
 /// `FindUnit`'s ranking: the best exact hit and the best bounding hit that is not large, walking the hits from the
 /// last (`(first, second)`, indices into `hits`).
-pub fn rank(hits: &[EeGfxPickHit], tolerance: f32, show_hidden: bool) -> (Option<usize>, Option<usize>) {
+pub fn rank(hits: &[PickHit], tolerance: f32, show_hidden: bool) -> (Option<usize>, Option<usize>) {
     let mut first = None;
     let mut second = None;
     for i in (0..hits.len()).rev() {
@@ -144,7 +160,7 @@ pub fn rank(hits: &[EeGfxPickHit], tolerance: f32, show_hidden: bool) -> (Option
 /// `FindUnit`'s choice: the exact hit, unless a selection is held (`group_nonempty`, asked only when both kinds hit)
 /// and the bounding hit's priority is higher; else whichever hit.
 pub fn choose(
-    hits: &[EeGfxPickHit],
+    hits: &[PickHit],
     first: Option<usize>,
     second: Option<usize>,
     group_nonempty: impl FnOnce() -> bool,
@@ -165,7 +181,7 @@ pub fn choose(
 /// What `GetUnitPickPriority` reads of a unit (its class's virtual `IsLandBuilding` and the current player's
 /// `IsAlly` are asked, in the C++'s order, through the questions).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPickUnit {
+pub struct PickUnit {
     /// `GetComplexUnit() != NULL`
     pub complex: bool,
     /// `player == gWorld.players[0]`
@@ -184,34 +200,33 @@ pub struct EeGfxPickUnit {
 /// A question `GetUnitPickPriority` asks the C++.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGfxPickQuestion {
+pub enum PickQuestion {
     /// `mUnitClass->IsLandBuilding()`
     LandBuilding = 0,
     /// `gWorld.GetCurrentPlayer()->IsAlly(GetPlayer())`
     Ally = 1,
 }
 
-/// `GetUnitPickPriority`: 1 land building or wall, 4 own or allied unit, 6 enemy unit or AA building, 2 wood, 3
-/// stone, gold or another resource, 5 any resource left when preferring resources (not for citizens).
+/// What a unit is to a click that may prefer resources (a citizen is never taken for one).
 ///
-/// A living gaia unit that can attack counts as an enemy. The C++ gave it 0, so a citizen it was fighting took
+/// A living gaia unit that can attack counts as an enemy. The original gave it none, so a citizen it was fighting took
 /// the click and soldiers could not be sent against it.
-pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(EeGfxPickQuestion) -> bool) -> i32 {
-    let mut result = 0;
+pub fn priority(u: &PickUnit, prefer_resources: bool, mut ask: impl FnMut(PickQuestion) -> bool) -> PickPriority {
+    let mut result = PickPriority::Nothing;
     if u.complex && u.hit_points > 0 && (!u.gaia || u.armed) {
         if u.family == known::family::AA_BUILDING {
-            result = 6;
-        } else if ask(EeGfxPickQuestion::LandBuilding) || u.wall {
-            result = 1;
-        } else if ask(EeGfxPickQuestion::Ally) {
-            result = 4;
+            result = PickPriority::Enemy;
+        } else if ask(PickQuestion::LandBuilding) || u.wall {
+            result = PickPriority::Building;
+        } else if ask(PickQuestion::Ally) {
+            result = PickPriority::Friend;
         } else {
-            result = 6;
+            result = PickPriority::Enemy;
         }
     } else if u.resource_type == ResourceType::WOOD {
-        result = 2;
+        result = PickPriority::Tree;
     } else if (ResourceType::STONE..=ResourceType::IRON).contains(&u.resource_type) {
-        result = 3;
+        result = PickPriority::Resource;
     }
     if prefer_resources
         && u.category != EEUnitCategory::kUnitCategoryLandCitizen
@@ -219,14 +234,14 @@ pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(E
         && ResourceType::STOCKED.contains(&u.resource_type)
         && u.resource_amount > 0
     {
-        result = 5;
+        result = PickPriority::Wanted;
     }
     result
 }
 
 /// What `AddUnit` reads of a unit and the picker.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPickAdd {
+pub struct PickAdd {
     pub count: u32,
     pub capacity: u32,
     pub pixel_size: f32,
@@ -240,7 +255,7 @@ pub struct EeGfxPickAdd {
 
 /// `AddUnit`'s admission: room left, at least 0.35 pixels, no path point, and (unless the camera is free) no
 /// ambient unit or projectile other than a missile of the player's.
-pub fn admits(a: &EeGfxPickAdd) -> bool {
+pub fn admits(a: &PickAdd) -> bool {
     !(!(a.count < a.capacity)
         || !(a.pixel_size >= MIN_PICK_PIXEL_SIZE)
         || a.unit_type == known::unit::PATHPOINT
@@ -309,8 +324,10 @@ pub fn entry_transform(location: &GeTransformation, internal: &GeTransformation,
 mod tests {
     use super::*;
 
-    fn hit(distance: f32, priority: u32, exact: bool) -> EeGfxPickHit {
-        EeGfxPickHit { distance, priority, kind: priority as i32, exact, ..Default::default() }
+    use PickPriority::{Building, Enemy, Friend, Nothing, Tree, Wanted};
+
+    fn hit(distance: f32, priority: PickPriority, exact: bool) -> PickHit {
+        PickHit { distance, priority, kind: priority, exact, ..Default::default() }
     }
 
     #[test]
@@ -328,7 +345,7 @@ mod tests {
 
     #[test]
     fn exact_hits_beat_bounding_ones_unless_a_selection_prefers() {
-        let hits = [hit(5.0, 6, false), hit(9.0, 4, true)];
+        let hits = [hit(5.0, Enemy, false), hit(9.0, Friend, true)];
         let (f, s) = rank(&hits, 0.1, false);
         assert_eq!((f, s), (Some(1), Some(0)));
         assert_eq!(choose(&hits, f, s, || false), Some(1));
@@ -339,10 +356,10 @@ mod tests {
 
     #[test]
     fn near_ties_go_to_the_priority() {
-        let hits = [hit(5.0, 1, false), hit(5.05, 6, false), hit(3.0, 2, false)];
+        let hits = [hit(5.0, Building, false), hit(5.05, Enemy, false), hit(3.0, Tree, false)];
         // walking from the last: 3.0 first; 5.05 is farther by more than the tolerance; 5.0 too
         assert_eq!(rank(&hits, 0.1, false).1, Some(2));
-        // a wide tolerance: 5.05's priority 6 beats 3.0's 2, and 5.0's 1 does not beat it
+        // a wide tolerance: 5.05's enemy beats 3.0's tree, and 5.0's building does not beat it
         assert_eq!(rank(&hits, 10.0, false).1, Some(1));
         let mut large = hits;
         large[1].large = true;
@@ -351,28 +368,28 @@ mod tests {
 
     #[test]
     fn priorities() {
-        let mut u = EeGfxPickUnit { complex: true, hit_points: 10, ..Default::default() };
+        let mut u = PickUnit { complex: true, hit_points: 10, ..Default::default() };
         let mut asked = vec![];
         assert_eq!(
             priority(&u, false, |q| {
                 asked.push(q);
-                q == EeGfxPickQuestion::Ally
+                q == PickQuestion::Ally
             }),
-            4
+            Friend
         );
-        assert_eq!(asked, [EeGfxPickQuestion::LandBuilding, EeGfxPickQuestion::Ally]);
+        assert_eq!(asked, [PickQuestion::LandBuilding, PickQuestion::Ally]);
         u.family = known::family::AA_BUILDING;
-        assert_eq!(priority(&u, false, |_| panic!("asked")), 6);
-        let tree = EeGfxPickUnit { resource_type: ResourceType::WOOD, resource_amount: 5, ..Default::default() };
-        assert_eq!(priority(&tree, false, |_| false), 2);
-        assert_eq!(priority(&tree, true, |_| false), 5);
+        assert_eq!(priority(&u, false, |_| panic!("asked")), Enemy);
+        let tree = PickUnit { resource_type: ResourceType::WOOD, resource_amount: 5, ..Default::default() };
+        assert_eq!(priority(&tree, false, |_| false), Tree);
+        assert_eq!(priority(&tree, true, |_| false), Wanted);
     }
 
     /// An elephant trampling our citizen: both are under the mouse, and the citizen is a little nearer.
     #[test]
     fn a_fighting_animal_beats_the_citizen_next_to_it() {
-        let citizen = EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() };
-        let animal = EeGfxPickUnit {
+        let citizen = PickUnit { complex: true, hit_points: 5, ..Default::default() };
+        let animal = PickUnit {
             complex: true,
             gaia: true,
             hit_points: 50,
@@ -380,20 +397,20 @@ mod tests {
             resource_amount: 300,
             ..Default::default()
         };
-        let picked = |animal: &EeGfxPickUnit, prefer, citizen_exact| {
-            let of = |u: &EeGfxPickUnit, ally| priority(u, prefer, |q| q == EeGfxPickQuestion::Ally && ally) as u32;
+        let picked = |animal: &PickUnit, prefer, citizen_exact| {
+            let of = |u: &PickUnit, ally| priority(u, prefer, |q| q == PickQuestion::Ally && ally);
             let hits = [hit(5.0, of(&citizen, true), citizen_exact), hit(5.05, of(animal, false), true)];
             let (f, s) = rank(&hits, 0.1, false);
             choose(&hits, f, s, || true)
         };
-        let elephant = EeGfxPickUnit { armed: true, ..animal };
+        let elephant = PickUnit { armed: true, ..animal };
         for citizen_exact in [true, false] {
             assert_eq!(picked(&elephant, false, citizen_exact), Some(1), "soldiers attack it");
             assert_eq!(picked(&elephant, true, citizen_exact), Some(1), "citizens hunt it");
             assert_eq!(picked(&animal, false, citizen_exact), Some(0), "a harmless animal yields as before");
         }
-        let dead = EeGfxPickUnit { hit_points: 0, ..elephant };
-        assert_eq!(priority(&dead, false, |_| panic!("asked")), 0);
+        let dead = PickUnit { hit_points: 0, ..elephant };
+        assert_eq!(priority(&dead, false, |_| panic!("asked")), Nothing);
     }
 
     #[test]
@@ -401,7 +418,7 @@ mod tests {
         assert_eq!(view_lod(4), 3);
         assert_eq!(view_lod(1), 0);
         assert_eq!(view_lod(2), 1);
-        let mut a = EeGfxPickAdd { count: 0, capacity: 4, pixel_size: 1.0, ..Default::default() };
+        let mut a = PickAdd { count: 0, capacity: 4, pixel_size: 1.0, ..Default::default() };
         assert!(!admits(&a));
         a.category = EEUnitCategory::kUnitCategoryAirplane;
         assert!(admits(&a));

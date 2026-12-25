@@ -128,7 +128,8 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
     }
     pub(crate) fn pick_engine(row: usize, index: u32) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row]
+            .select(ee_sim::ai::seat::ComputerEngine::from_number(index))))
     }
     pub(crate) fn pick_epoch(field: crate::editor::editor_players::epochs::EpochField, index: u32) {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| field
@@ -203,11 +204,8 @@ mod live {
     pub(crate) fn form_call(command: crate::editor::editor_form::FormCommand, sim_world: &mut ee_sim::World) {
         fwd!(crate::editor::editor_form_ffi::run_form_command(command, sim_world))
     }
-    pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> i32 {
-        fwd!(crate::editor::editor_form_ffi::deliver(
-            crate::editor::editor_events::EditorEvent::SaveTriggers,
-            sim_world
-        ))
+    pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> bool {
+        fwd!(crate::editor::editor_form_ffi::save_triggers(sim_world))
     }
 }
 
@@ -231,7 +229,7 @@ pub fn save_text_name(text: &str, keep_extension: bool) -> Vec<u8> {
 
 /// The file of the editor's own quick save.
 pub fn editor_save_name() -> Vec<u8> {
-    gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes())
+    gc::persist_text::quick_save_name(gc::global_objects::SCENARIO_EXTENSION)
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
@@ -294,12 +292,16 @@ pub(crate) fn display_epochs(word: &str) -> bool {
     }
 }
 
-pub(crate) fn player_selector(word: &str) -> bool {
-    use crate::editor::editor_form::{PLAYER_ID, PLAYER_INDEX};
+/// The row of the editor's form that a script's word names: by its place (`%1`) or its id.
+pub(crate) fn first_row(word: &str) -> Option<crate::editor::editor_form::FirstRow> {
+    use crate::editor::editor_form::FirstRow;
     use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
-        Some(n) => strtoul_0(n) == PLAYER_INDEX,
-        None => strtoul_0(word) == PLAYER_ID,
+        Some(n) => FirstRow::at(strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            FirstRow::ALL.into_iter().find(|row| row.id() == id)
+        }
     }
 }
 
@@ -350,14 +352,14 @@ pub(crate) fn player_page(word: &str) -> Option<crate::editor::editor_players::P
 }
 
 pub(crate) fn toolbar_row(word: &str) -> Option<crate::editor::editor_form::ToolbarRow> {
-    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::ToolbarRow;
     use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().toolbar_start?;
     match word.strip_prefix('%') {
         Some(n) => ToolbarRow::at(first, strtoul_0(n)),
         None => {
             let id = strtoul_0(word);
-            (0..TOOLBAR_ROWS).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
+            (0..ToolbarRow::COUNT).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
         }
     }
 }

@@ -41,9 +41,14 @@ struct Current<'a> {
 }
 
 impl SetAttribute {
-    pub(super) fn plan(self, world: &crate::World, view: Option<crate::world::WorldView<'_>>, slot: i32) -> Plan {
+    pub(super) fn plan(
+        self,
+        world: &crate::World,
+        view: Option<crate::world::WorldView<'_>>,
+        slot: crate::ids::PlayerId,
+    ) -> Plan {
         let Some(view) = view else { return Plan::Skip };
-        let Some(player) = view.in_arena(world).player(slot as usize) else { return Plan::Skip };
+        let Some(player) = view.in_arena(world).player(slot.index()) else { return Plan::Skip };
         self.for_player(player.player(), view.player_population_limit() as i32)
     }
 

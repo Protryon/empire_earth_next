@@ -1,0 +1,232 @@
+//! Tracer endpoint lookup, event delivery, queued draw data and save format.
+//! The simulation owns beam geometry and the transition for each tick.
+
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use crate::effects::record::TracerState;
+use crate::effects::state::{load_point, save_point, saved_unit, unit_to_save, EffectOf, OpResult, SaveVersion, Stop};
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::SceneLighting;
+use ee_sim::world::effect_store::tracer::{self, TracerTick};
+
+pub use ee_sim::world::effect_store::tracer::Tracer;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TracerDraw {
+    pub age: f32,
+    pub length: f32,
+    pub scroll: f32,
+    pub width: f32,
+}
+
+/// The beam's two ends as the C++ finds them on the units (`Aim` before `tracer::aim`), and whether it has a target unit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TracerEnds {
+    pub start: Ge3DPoint,
+    pub end: Ge3DPoint,
+    pub has_target: bool,
+}
+
+/// What the tracer beam asks of its weapon and its target.
+pub trait TracerHost: EffectHost {
+    fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> TracerEnds;
+    fn tracer_saved_target(&mut self, target: Option<u32>);
+    fn tracer_target_id(&mut self) -> Option<u32>;
+}
+
+/// `Aim`: the ends from the host, the beam between them at the record's age (grown by param 5, shrunk after param
+/// 6), its length and transformation (`SetTransformation`: the record's, then the host's `move_to`); whether the beam
+/// has a target unit.
+fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &GraphicFacts, h: &mut H) -> bool {
+    let &GraphicFacts { param5: reach_age, param6: leave_age, .. } = g;
+    let ends = h.tracer_ends(r.own.tracer.weapon_tag_point as u32, r.own.tracer.target_point);
+    let a = tracer::aim(ends.start, ends.end, r.own.tracer.age, reach_age, leave_age);
+    {
+        r.own.tracer.length = a.length;
+        r.base.transformation = a.transform;
+    }
+    h.move_to_transformation(r.base);
+    ends.has_target
+}
+
+/// The tracer beam's virtuals (`RepairPointers` is the C++'s: the target's saved id).
+pub fn tracer<H: TracerHost>(op: EffectOp, r: &mut EffectOf<'_, TracerState>, g: &GraphicFacts, h: &mut H) -> OpResult {
+    match op {
+        // the target point and the weapon's tag point are in the record already
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
+            r.own.tracer.restart();
+            r.own.draw.age = 0.0;
+            aim(r, g, h);
+            Ok(())
+        }
+        // the media, timed unless flag 1, the width from param 4, the radius from the size
+        EffectOp::SetUp => {
+            let media = h.load_media();
+            r.own.tracer.set_up(g.flag1, g.param4);
+            r.base.bounding_radius = g.size;
+            Ok(media?)
+        }
+        // the draw copies, the water's queue
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
+            let b = r.own.tracer;
+            r.own.draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
+            h.queue(EffectQueue::of(r.base.kind));
+            Ok(())
+        }
+        // aimed again, then `Tracer::step`'s events
+        EffectOp::Step => {
+            let has_target = aim(r, g, h);
+            let tick = TracerTick {
+                tick_time: g.tick_time,
+                scroll_rate: g.param1,
+                width_rate: g.param2,
+                restart_width: g.param3,
+                max_width: g.param4,
+                hit_age: g.param5,
+                impact_age: g.param7,
+                duration: g.duration,
+                has_impact: g.has_linked1,
+                has_target,
+            };
+            let events = if let Some(tracer::ProjectileFrame::Beam(frame)) = g.projectile {
+                r.own.tracer.project(&tick, frame)
+            } else {
+                r.own.tracer.step(&tick)
+            };
+            if events.finished {
+                Err(Stop::Ended)
+            } else {
+                Ok(())
+            }
+        }
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
+    }
+}
+
+/// `Load` and `Save` after `EEEffect3D`'s (`base`): the load ignores the base's result and stops at
+/// the media's error (the weapon tag point then 0); the read target id goes to the host. The save stops at the base's
+/// error.
+pub fn tracer_file<H: TracerHost, F: FileIo>(
+    load: bool,
+    base: Result<()>,
+    r: &mut EffectOf<'_, TracerState>,
+    f: &mut F,
+    version: SaveVersion,
+    h: &mut H,
+) -> Result<()> {
+    if !load {
+        base?;
+        return save_tracer(r, f, h.tracer_target_id());
+    }
+    r.own.tracer.weapon_tag_point = 0;
+    h.load_media()?;
+    let target = saved_unit(f.read_u32()?);
+    let result = load_tracer(r, f, version);
+    h.tracer_saved_target(target);
+    result
+}
+
+/// `EEE3DTracerBeam::Load`'s own reads after the graphic's media load and the target's saved id: the age, the timing,
+/// the length, the scroll, the width, the target point and (0.250 on) the weapon tag point, which is 0 otherwise or
+/// after an earlier error; the first error.
+pub fn load_tracer<F: FileIo>(r: &mut EffectOf<'_, TracerState>, f: &mut F, version: SaveVersion) -> Result<()> {
+    let b = &mut r.own.tracer;
+    b.weapon_tag_point = 0;
+    b.age = f.read_f32()?;
+    b.timed = f.read_bool()?;
+    b.length = f.read_f32()?;
+    b.scroll = f.read_f32()?;
+    b.width = f.read_f32()?;
+    b.target_point = load_point(f)?;
+    if version >= SaveVersion::minor(0xfa) {
+        b.weapon_tag_point = f.read_i32()?;
+    }
+    Ok(())
+}
+
+/// `EEE3DTracerBeam::Save`'s own writes after `EEEffect3D::Save`'s (`id`: the target's, -1 for none).
+pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, target: Option<u32>) -> Result<()> {
+    let b = &r.own.tracer;
+    f.write_u32(unit_to_save(target))?;
+    f.write_f32(b.age)?;
+    f.write_bool(b.timed)?;
+    f.write_f32(b.length)?;
+    f.write_f32(b.scroll)?;
+    f.write_f32(b.width)?;
+    save_point(f, &b.target_point)?;
+    f.write_i32(b.weapon_tag_point)
+}
+
+/// The beam model stretched from the weapon towards the target.
+pub(crate) fn draw(r: Shown<'_, TracerState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: SceneLighting::White, ..Look::BLENDED } }, g);
+    let texture = pictures.texture(0);
+    x.model_own_texture(model, texture);
+    let (t, b) = (r.base.transformation, r.own.draw);
+    if g.flag2 {
+        x.fog_factor(&t.position());
+    }
+    let mut scale = GeTransformation::default();
+    scale.set_scale(g.size, g.size, g.size);
+    x.model_transform(model, &t.compose(&scale));
+    x.model_stretch(model, b.length, b.width, b.scroll);
+    x.model_draw(model, 1.0);
+}
+
+#[cfg(test)]
+#[path = "tracer_tests.rs"]
+mod virtual_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own, own_mut, seen};
+    use crate::effects::state::EffectRecord;
+    use ee_base::fs::{Error, FsFile};
+    use ee_sim::world::graphic_effects::GraphicKind;
+
+    #[test]
+    fn save_and_load_with_and_without_the_weapon_tag_point() {
+        let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
+        own_mut!(r, Tracer).tracer = Tracer {
+            target_point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
+            scroll: 0.25,
+            age: 0.5,
+            length: 7.0,
+            width: 0.2,
+            timed: true,
+            impact_created: true,
+            weapon_tag_point: 3,
+        };
+        let mut m = TypedFile::default();
+        assert_eq!(save_tracer(seen!(r, Tracer), &mut m, None), Ok(()));
+        let types: String = m.items.iter().map(|x| x.0).collect();
+        assert_eq!(types, "ufbffffffi");
+        let mut back = EffectRecord::new(GraphicKind::TRACER_BEAM);
+        assert_eq!(m.read_u32(), Ok(0xffff_ffff));
+        assert_eq!(load_tracer(of!(back, Tracer), &mut m, SaveVersion::minor(0xfa)), Ok(()));
+        let mut want = own!(r, Tracer).tracer;
+        want.impact_created = false;
+        assert_eq!(own!(back, Tracer).tracer, want);
+        // before 0.250: no weapon tag point read, it is 0
+        m.at = 1;
+        let mut old = EffectRecord::new(GraphicKind::TRACER_BEAM);
+        own_mut!(old, Tracer).tracer.weapon_tag_point = 9;
+        assert_eq!(load_tracer(of!(old, Tracer), &mut m, SaveVersion::minor(0xf9)), Ok(()));
+        assert_eq!(own!(old, Tracer).tracer.weapon_tag_point, 0);
+        assert_eq!(m.at, 9);
+        // an empty file: the tag point 0
+        let mut e = TypedFile::default();
+        let mut none = EffectRecord::new(GraphicKind::TRACER_BEAM);
+        own_mut!(none, Tracer).tracer.weapon_tag_point = 9;
+        assert_eq!(load_tracer(of!(none, Tracer), &mut e, SaveVersion::new(1, 0)), Err(Error::EndOfFile));
+        assert_eq!(own!(none, Tracer).tracer.weapon_tag_point, 0);
+    }
+}

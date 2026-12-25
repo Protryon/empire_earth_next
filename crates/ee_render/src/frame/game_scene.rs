@@ -6,29 +6,29 @@
 use ee_base::math::types::GeVector;
 
 use crate::frame::capture::SwayClock;
-use crate::frame::scene::{self, EeGfxSceneFade};
-use crate::gfx::raster::EeGfxTexture;
+use crate::frame::fill::HiddenUnits;
+use crate::frame::scene::{self, SceneFade};
 use crate::renderer::textures::AnimatedTextureId;
+use crate::scene::draw_names::DrawnTexture;
 
 /// The scene's environment.
 pub struct SceneEnvironment {
     pub env: RenderEnv,
-    pub fade: EeGfxSceneFade,
+    pub fade: SceneFade,
     pub ambient: [f32; 3],
     pub fog: [f32; 3],
     pub sun: GeVector,
 }
 
-/// The original's render environment fields, in its order.
+/// The light of the scene and what moves in it.
 pub struct RenderEnv {
-    pub direction: [f32; 3],
     pub terrain_ambient_color: [f32; 3],
     pub terrain_light_color: [f32; 3],
     pub unit_ambient_color: [f32; 3],
     pub unit_light_color: [f32; 3],
     pub prelit_color: [f32; 3],
     pub dim_prelit_color: [f32; 3],
-    pub color54: [f32; 3],
+    pub cloud_color: [f32; 3],
     pub unit_ambient_intensity: f32,
     pub unit_light_intensity: f32,
     pub terrain_ambient_intensity: f32,
@@ -39,9 +39,7 @@ pub struct RenderEnv {
     pub cloud_offset: f32,
     pub wind_speed: f32,
     pub camera_yaw: f32,
-    pub show_hidden_units: i32,
-    pub b8c: bool,
-    pub time_of_day_changed: bool,
+    pub hidden_units: HiddenUnits,
 }
 
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
@@ -49,19 +47,18 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 impl Default for SceneEnvironment {
     fn default() -> Self {
         Self {
-            fade: EeGfxSceneFade::default(),
+            fade: SceneFade::default(),
             ambient: WHITE,
             fog: WHITE,
             sun: GeVector::default(),
             env: RenderEnv {
-                direction: [0.0; 3],
                 terrain_ambient_color: WHITE,
                 terrain_light_color: WHITE,
                 unit_ambient_color: WHITE,
                 unit_light_color: WHITE,
                 prelit_color: WHITE,
                 dim_prelit_color: WHITE,
-                color54: WHITE,
+                cloud_color: WHITE,
                 unit_ambient_intensity: 0.0,
                 unit_light_intensity: 0.0,
                 terrain_ambient_intensity: 0.0,
@@ -72,9 +69,7 @@ impl Default for SceneEnvironment {
                 cloud_offset: 0.0,
                 wind_speed: 1.25e-6,
                 camera_yaw: 0.0,
-                show_hidden_units: 1,
-                b8c: false,
-                time_of_day_changed: true,
+                hidden_units: HiddenUnits::Normal,
             },
         }
     }
@@ -139,7 +134,7 @@ pub struct GameScene {
     cliffs: Vec<Option<AnimatedTextureId>>,
     /// The texture of the area effects on the ground, which the ground circles and the grid runs use too (none before it
     /// is loaded and after its release).
-    pub area_effect: EeGfxTexture,
+    pub area_effect: DrawnTexture,
 }
 
 impl GameScene {
@@ -174,7 +169,6 @@ impl GameScene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::mem::{offset_of, size_of};
 
     #[test]
     fn resetting_scene_restarts_lighting_but_preserves_the_bar_clear_flag() {
@@ -193,17 +187,6 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_mirrors_the_render_environment() {
-        // ee/EERenderLists.h's offsets (the 32-bit long of the Windows build; LP64 moves the tail by four)
-        assert_eq!(offset_of!(RenderEnv, terrain_ambient_color), 0x0c);
-        assert_eq!(offset_of!(RenderEnv, color54), 0x54);
-        assert_eq!(offset_of!(RenderEnv, unit_ambient_intensity), 0x60);
-        assert_eq!(offset_of!(RenderEnv, camera_yaw), 0x84);
-        assert_eq!(offset_of!(RenderEnv, show_hidden_units), 0x88);
-        assert_eq!(offset_of!(RenderEnv, time_of_day_changed), 0x89 + size_of::<i32>());
-    }
-
-    #[test]
     fn a_new_scene_keeps_the_running_clocks_and_opens_the_view() {
         let mut scene = GameScene::default();
         scene.clocks =
@@ -219,7 +202,7 @@ mod tests {
         let mut scene = GameScene::default();
         scene.change(SceneChange::LightFade { down: true, frames: 4 });
         scene.change(SceneChange::Letterbox { out: false, frames: 4 });
-        let (mut fade, zoom) = (EeGfxSceneFade::default(), scene.clocks.letterbox_zoom);
+        let (mut fade, zoom) = (SceneFade::default(), scene.clocks.letterbox_zoom);
         scene::start_fade(&mut fade, true, 4);
         scene::start_letterbox(&mut fade, false, 4, zoom);
         assert_eq!(scene.environment.fade, fade);

@@ -2,6 +2,7 @@
 //! crate and compares every slot, floats by bits, with the slots the capture recorded. Exit 1 on any difference.
 
 use ee_sim::formations::capture::{constructed_as_preset, decode, records, replay, slots_eq};
+use ee_sim::formations::FormationKind;
 use std::collections::BTreeMap;
 
 fn main() {
@@ -24,7 +25,7 @@ fn main() {
             }
         };
         // per formation type: calls, equal calls, slots, calls whose members are not the preset's
-        let mut counts: BTreeMap<i32, [u64; 4]> = BTreeMap::new();
+        let mut counts: BTreeMap<FormationKind, [u64; 4]> = BTreeMap::new();
         for record in &records {
             let Some(call) = decode(record) else { continue };
             let call = match call {
@@ -41,7 +42,7 @@ fn main() {
             if !constructed_as_preset(&call) {
                 entry[3] += 1;
                 if entry[3] <= 3 {
-                    eprintln!("{path}: type {} members differ from the preset: {:?}", call.kind, call.shape);
+                    eprintln!("{path}: {:?} members differ from the preset: {:?}", call.kind, call.shape);
                 }
             }
             let got = replay(&call);
@@ -49,15 +50,13 @@ fn main() {
                 entry[1] += 1;
             } else if entry[0] - entry[1] <= 3 {
                 eprintln!(
-                    "{path}: type {} differs\n  input {:?}\n  C++  {:?}\n  Rust {:?}",
+                    "{path}: {:?} differs\n  input {:?}\n  C++  {:?}\n  Rust {:?}",
                     call.kind, call, call.slots, got
                 );
             }
         }
         for (kind, [calls, equal, slots, not_preset]) in &counts {
-            println!(
-                "{path}: type {kind}: {equal} of {calls} calls equal ({slots} slots), {not_preset} not the preset"
-            );
+            println!("{path}: {kind:?}: {equal} of {calls} calls equal ({slots} slots), {not_preset} not the preset");
             bad += (calls - equal) + not_preset;
         }
         if counts.is_empty() {

@@ -7,6 +7,7 @@ use crate::ids::ClassId;
 use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
+    formations::FormationKind,
     ids::{GroupId, PlayerId, SavedUnitId, UnitHandle},
     units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
     world::{
@@ -286,8 +287,7 @@ impl Selections {
                         return Err("invalid shared formation")
                     }
                     Shape::Owned(f)
-                        if !(0..8).contains(&f.kind)
-                            || f.min_radius < 0.
+                        if f.min_radius < 0.
                             || !f
                                 .orientation
                                 .iter()
@@ -510,8 +510,8 @@ impl Selections {
                 let shape = match f.read_u8()? {
                     NONE => Shape::Missing,
                     tag if tag == owned_tag(orders) => {
-                        let mut shape =
-                            EeFormationFields { kind: i32::from(f.read_u8()?), b5c: flag(f)?, ..Default::default() };
+                        let kind = FormationKind::from_id(f.read_u8()?.into()).ok_or(Error::Failed)?;
+                        let mut shape = EeFormationFields { kind, b5c: flag(f)?, ..Default::default() };
                         for v in shape
                             .orientation
                             .iter_mut()

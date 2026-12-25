@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 
 /// A table whose record k has value1 k * 10 + 1, value2 k * 10 + 2 and the float k + 0.25.
 fn table() -> Vec<EeCpBehavior> {
@@ -29,8 +30,8 @@ fn the_values_are_the_cpp_lines_over_the_table() {
     assert!(f.is_cheating && f.can_attack && f.active && f.can_build && f.is_citizen_percentage_set);
     assert!(!f.is_started && !f.ignore_others && !f.replace_on_load && !f.attack_started);
     assert_eq!(
-        (f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type),
-        (20, 242, 72, 730)
+        [f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type],
+        [20, 242, 72, 730].map(ClassId::new)
     );
     // record 4 (troops to assist allies): value1 * 60000, value2 * 60000, (long)float * 60000
     assert_eq!(

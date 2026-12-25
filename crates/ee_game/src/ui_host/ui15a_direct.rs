@@ -51,6 +51,7 @@ fn viewport_center(camera: &ee_render::camera::GameCamera) -> Ge2DPoint {
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::with_editor_campaign;
 use crate::ui_host::obj_direct::game_camera;
 
@@ -82,13 +83,13 @@ fn error_text(error: &crate::campaign::ErrorText) -> &[u8] {
 }
 
 /// The editor's campaign read from `file`; `why` says what is wrong with it.
-pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> bool {
     let mut error = None;
     let mut campaign = with_editor_campaign(|campaign| campaign.clone());
-    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true, sim_world);
+    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true);
     with_editor_campaign(|kept| *kept = campaign);
     why.0.extend_from_slice(error_text(&error));
-    loaded as u32
+    loaded
 }
 
 /// The editor's campaign written to its file; `why` says why it was not.
@@ -104,10 +105,11 @@ pub(crate) fn cem_save(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> 
 pub(crate) fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u32> {
     let mut campaign = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut campaign));
-    campaign.extend_from_slice(gobj::gCampaignExtension);
+    campaign.extend_from_slice(gobj::CAMPAIGN_EXTENSION);
     let campaign =
         str_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns).find_owned(&campaign)?.into_spec();
-    let scenario = [&b"Scenarios\\"[..], gobj::gU52A280, until_nul(text.bytes()), gobj::gScenarioExtension].concat();
+    let scenario =
+        [&b"Scenarios\\"[..], gobj::CAMPAIGN_FILE_PREFIX, until_nul(text.bytes()), gobj::SCENARIO_EXTENSION].concat();
     crate::campaign::archived_byte_sum(&campaign.0, &scenario).ok_or(ee_base::fs::Error::NotFound)
 }
 
@@ -282,10 +284,10 @@ pub(crate) fn campaign_error_reset() {
 }
 
 /// The chosen campaign read from `file`. Why it did not load is [`gt_campaign_error`].
-pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let mut error = None;
-    let loaded = es_direct::load_active_campaign(file, &mut error, sim_world);
+    let loaded = es_direct::load_active_campaign(file, &mut error);
     if error.is_some() {
         crate::iced_ui::with_campaign_manager(|manager| manager.load_error = error_text(&error).to_vec());
     }
@@ -382,9 +384,9 @@ pub(crate) fn sc_mg_entity_group(
 }
 
 /// Loads the campaign named `campaign` as the active one.
-pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> bool {
     let name = str_direct::campaign_file_name(campaign.bytes());
-    es_direct::load_active_campaign(&name, &mut None, sim_world) as u32
+    es_direct::load_active_campaign(&name, &mut None)
 }
 
 /// The lobby uses the manifest name through its first NUL.
@@ -585,9 +587,11 @@ pub(crate) fn delete_unit(unit: UnitHandle, sim_world: &mut ee_sim::World) {
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
-pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
+pub(crate) fn arrow_mesh_model(
+    graphics: &ee_render::renderer::system::Graphics,
+) -> ee_render::scene::draw_names::DrawnModel {
     use ee_render::renderer::built_models::ModelCounts;
-    let build = |x: &mut ee_render::gfx::draw_list::DrawList| {
+    let build = |x: &mut ee_render::scene::draw_list::DrawList| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
@@ -878,11 +882,8 @@ pub(crate) fn gate_preview_at_mouse(
 }
 
 fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
-    let kind = call.o.message.as_ref().map_or(0, |m| m.fields.unit_type);
-    {
-        let w = sim_world;
-        ee_sim::scenario::store::dialog_portrait_in(w, kind)
-    }
+    let speaker = call.o.message.as_ref().map(|m| m.fields.unit_type).unwrap_or_default();
+    ee_sim::scenario::store::dialog_portrait_in(sim_world, speaker)
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -974,7 +975,12 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
     }
 }
 
-pub(crate) fn mf_label_player_color(_: &FormCallHead, control: u32, player: PlayerHandle, sim_world: &ee_sim::World) {
+pub(crate) fn mf_label_player_color(
+    _: &FormCallHead,
+    control: Control,
+    player: PlayerHandle,
+    sim_world: &ee_sim::World,
+) {
     crate::iced_ui::hud_model::record_player_color(control, crate::gamecpp::pcolor(player, sim_world));
 }
 
@@ -1022,7 +1028,7 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
     call.text.assign_bytes(time.as_bytes());
 }
 
-pub(crate) fn mf_lag_color(_: &FormCallHead, control: u32, player: PlayerId, sim_world: &ee_sim::World) {
+pub(crate) fn mf_lag_color(_: &FormCallHead, control: Control, player: PlayerId, sim_world: &ee_sim::World) {
     let player = r::player_in(sim_world, player.index());
     let rgb = player.map_or([1.0; 3], |player| crate::gamecpp::pcolor(player, sim_world));
     crate::iced_ui::hud_model::record_player_color(control, rgb);
@@ -1267,7 +1273,7 @@ pub(crate) fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64, sim_world: &e
     .unwrap_or(false)
 }
 
-pub(crate) fn mg_timer_text(control: u32, text: EeScreensShimText) {
+pub(crate) fn mg_timer_text(control: Control, text: EeScreensShimText) {
     crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
 }
 
@@ -1422,7 +1428,7 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
+/// `SaveGame(UString("ScenDefault") + SCENARIO_EXTENSION, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
 /// of a failure.
 pub(crate) fn ug_save_scenario(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
@@ -1446,7 +1452,7 @@ pub(crate) fn ug_save_error(why: EeScreensShimText) {
 
 /// Whether the file's name holds the scenario extension.
 pub(crate) fn ug_file_is_scenario(name: EeScreensShimText) -> bool {
-    let extension = gobj::gScenarioExtension;
+    let extension = gobj::SCENARIO_EXTENSION;
     name.bytes().windows(extension.len()).any(|part| part == extension)
 }
 
@@ -1455,7 +1461,7 @@ pub(crate) fn ug_sim_run() -> bool {
     ee_base::plat_core::sim::SIM_RUN.get()
 }
 
-/// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
+/// `EELoadSavedGameFile(UString("ScenDefault") + SCENARIO_EXTENSION, true, true, UString("data\\Scenarios\\"), 0)`.
 pub(crate) fn ug_load_scendefault(
     world: &mut crate::sim_world::ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
@@ -1595,16 +1601,16 @@ pub(crate) fn tt_cs_scenarios(out: EeScreensShimOut) {
     put_names(out, es_direct::active_campaign().scenarios());
 }
 /// The scenarios the default user completed in the active campaign; none when the progress does not load.
-pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::World) {
+pub(crate) fn tt_cs_completed(out: EeScreensShimOut) {
     let mut name = Vec::new();
     es_direct::gt_campaign_name(EeScreensShimOut::of(&mut name));
-    let mut progress = crate::campaign::EeCampaignProgress::default();
-    if progress.load(b"default", &name, es_direct::gv_campaign_checksum(), false, sim_world) != 0 {
+    let mut progress = crate::campaign::CampaignProgress::default();
+    if progress.load(&name, es_direct::gv_campaign_checksum(), false).is_err() {
         return;
     }
     let mut names = Vec::with_capacity(progress.completed.len());
     for scenario in &progress.completed {
-        crate::campaign::list_push(&mut names, scenario);
+        crate::campaign::list_push(&mut names, &scenario.name);
     }
     put_names(out, &names);
 }

@@ -1,19 +1,20 @@
 //! Player and environment changes executed by scenario effects.
 use super::effect_types::TriggerChange;
 use super::fields::EeScenarioTriggerFields;
+use crate::ids::PlayerId;
 use crate::world::{view::Header, WorldView};
 
 pub trait PlayerEffects {
-    fn current_player(&mut self, world: &crate::World) -> i32;
-    fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool;
-    fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
-    fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
-    fn set_stance(&mut self, players: [i32; 2], stance: u32, sim_world: &mut crate::World);
+    fn current_player(&mut self, world: &crate::World) -> Option<PlayerId>;
+    fn player_observer(&mut self, player: PlayerId, sim_world: &crate::World) -> bool;
+    fn player_result(&mut self, player: PlayerId, won: bool, sim_world: &mut crate::World);
+    fn set_computer_active(&mut self, player: PlayerId, active: bool, sim_world: &mut crate::World);
+    fn set_stance(&mut self, players: [PlayerId; 2], stance: u32, sim_world: &mut crate::World);
     // The original's computer player overrode EEPlayer::NoticeTargetPlayer: its attack groups against `other` left the
     // fight. Nothing does that here yet (docs/progress/base-class-calls.md).
-    fn notice_target(&mut self, _player: i32, _other: i32) {}
+    fn notice_target(&mut self, _player: PlayerId, _other: PlayerId) {}
     fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World);
-    fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World);
+    fn change_roster(&mut self, players: &[PlayerId], change: RosterChange, sim_world: &mut crate::World);
     fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange], sim_world: &mut crate::World);
     fn set_time_of_day(&mut self, hour: f32, sim_world: &mut crate::World);
     fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World);
@@ -35,11 +36,11 @@ impl RosterChange {
         self,
         mut edit: super::world_views::ScenarioEdit<'_, '_>,
         header: Option<Header>,
-        players: &mut &[i32],
+        players: &mut &[PlayerId],
     ) -> bool {
         while let Some((&player, rest)) = players.split_first() {
             *players = rest;
-            if edit.roster_slot(player as usize).is_none() {
+            if edit.roster_slot(player).is_none() {
                 continue;
             }
             match self {
@@ -95,9 +96,9 @@ fn finish_player(
     }
 }
 
-fn is_current(view: WorldView<'_>, player: i32) -> bool {
+fn is_current(view: WorldView<'_>, player: PlayerId) -> bool {
     // The old comparison is by identity, including when both slots are empty.
-    view.player_key(player as u32 as usize) == view.current_player_key()
+    view.player_key(player.index()) == view.current_player_key()
 }
 
 /// Rotate the original light vectors in order, retaining the game's
@@ -173,22 +174,23 @@ impl super::world_views::ScenarioContext<'_> {
 
 #[cfg(not(test))]
 impl PlayerEffects for super::host::EeScenarioHost<'_> {
-    fn current_player(&mut self, world: &crate::World) -> i32 {
+    fn current_player(&mut self, world: &crate::World) -> Option<PlayerId> {
         if self.scene.offline.is_some() {
-            return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
+            return self.scene.offline_local;
         }
-        self.scene.view(world).map_or(0, |view| view.fields().get().current_player)
+        self.scene.view(world).map_or(Some(PlayerId::GAIA), |view| {
+            usize::try_from(view.fields().get().current_player).ok().and_then(PlayerId::from_index)
+        })
     }
 
-    fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool {
+    fn player_observer(&mut self, player: PlayerId, sim_world: &crate::World) -> bool {
         self.scene
             .view(sim_world)
-            .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
+            .and_then(|view| view.in_arena(sim_world).player(player.index()))
             .is_some_and(|p| p.rts().get().observer_mode)
     }
 
-    fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World) {
-        let Some(player) = crate::ids::PlayerId::from_index(player as u32 as usize) else { return };
+    fn player_result(&mut self, player: PlayerId, won: bool, sim_world: &mut crate::World) {
         let mut departure = None;
         finish_player(
             won,
@@ -214,18 +216,18 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         }
     }
 
-    fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World) {
+    fn set_computer_active(&mut self, player: PlayerId, active: bool, sim_world: &mut crate::World) {
         let computer = self
             .scene
             .view(sim_world)
-            .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
+            .and_then(|view| view.in_arena(sim_world).player(player.index()))
             .and_then(|p| p.computer_player_key())
             .expect("a computer player's seat");
         self.scene.edit(|mut edit| edit.activate_computer(computer, active), sim_world);
     }
 
-    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32, sim_world: &mut crate::World) {
-        let ids = [player as u32, other as u32];
+    fn set_stance(&mut self, [player, other]: [PlayerId; 2], stance: u32, sim_world: &mut crate::World) {
+        let ids = [player, other];
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         let order = if self.scene.offline.is_some() {
             let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance), sim_world) else {
@@ -235,7 +237,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         } else {
             let Some(view) = self.scene.view(sim_world) else { return };
             // A slot without a player has no stance.
-            let [Some(sender), Some(target)] = ids.map(|id| view.player_key(id as usize)) else { return };
+            let [Some(sender), Some(target)] = ids.map(|id| view.player_key(id.index())) else { return };
             let map = view.map_handle().is_some();
             crate::units::player_diplomacy::WorldStance { ids, players: [sender, target], stance, map }
         };
@@ -251,7 +253,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner(), sim_world);
     }
 
-    fn change_roster(&mut self, mut players: &[i32], change: RosterChange, sim_world: &mut crate::World) {
+    fn change_roster(&mut self, mut players: &[PlayerId], change: RosterChange, sim_world: &mut crate::World) {
         while !players.is_empty() {
             if self.scene.edit(|edit| change.advance(edit, self.scene.header, &mut players), sim_world) {
                 // Delivery of the blink can change the installed sound catalog.
@@ -306,38 +308,38 @@ pub(super) fn finish_weather(
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> PlayerEffects for T {
-    fn current_player(&mut self, world: &crate::World) -> i32 {
-        self.record(Trace::CurrentPlayer, &[]) as i32
+    fn current_player(&mut self, world: &crate::World) -> Option<PlayerId> {
+        PlayerId::from_index(self.record(Trace::CurrentPlayer, &[]) as usize)
     }
-    fn player_observer(&mut self, player: i32, _world: &crate::World) -> bool {
-        self.record(Trace::PlayerObserver, &[i64::from(player)]) != 0
+    fn player_observer(&mut self, player: PlayerId, _world: &crate::World) -> bool {
+        self.record(Trace::PlayerObserver, &[player.raw().into()]) != 0
     }
-    fn player_result(&mut self, player: i32, won: bool, _sim_world: &mut crate::World) {
-        self.record(Trace::PlayerResult, &[i64::from(player), i64::from(won)]);
+    fn player_result(&mut self, player: PlayerId, won: bool, _sim_world: &mut crate::World) {
+        self.record(Trace::PlayerResult, &[player.raw().into(), i64::from(won)]);
     }
-    fn set_computer_active(&mut self, player: i32, active: bool, _sim_world: &mut crate::World) {
-        self.record(Trace::ComputerSetActive, &[i64::from(player), i64::from(active)]);
+    fn set_computer_active(&mut self, player: PlayerId, active: bool, _sim_world: &mut crate::World) {
+        self.record(Trace::ComputerSetActive, &[player.raw().into(), i64::from(active)]);
     }
-    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32, _sim_world: &mut crate::World) {
-        self.record(Trace::SetStance, &[i64::from(player), i64::from(other), i64::from(stance)]);
+    fn set_stance(&mut self, [player, other]: [PlayerId; 2], stance: u32, _sim_world: &mut crate::World) {
+        self.record(Trace::SetStance, &[player.raw().into(), other.raw().into(), i64::from(stance)]);
     }
-    fn notice_target(&mut self, player: i32, other: i32) {
-        self.record(Trace::NoticeTarget, &[i64::from(player), i64::from(other)]);
+    fn notice_target(&mut self, player: PlayerId, other: PlayerId) {
+        self.record(Trace::NoticeTarget, &[player.raw().into(), other.raw().into()]);
     }
     fn fade_screen(&mut self, visible: bool, _sim_world: &mut crate::World) {
         self.record(if visible { Trace::FadeIn } else { Trace::FadeOut }, &[]);
     }
-    fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World) {
+    fn change_roster(&mut self, players: &[PlayerId], change: RosterChange, sim_world: &mut crate::World) {
         for &player in players {
             if self.read(super::host::ScenarioRead::PlayerExists(player), sim_world) == 0 {
                 continue;
             }
             match change {
                 RosterChange::Visibility(enabled) => {
-                    self.record(Trace::SeesAll, &[i64::from(player), i64::from(enabled)])
+                    self.record(Trace::SeesAll, &[player.raw().into(), i64::from(enabled)])
                 }
                 RosterChange::CivPoints(points) => {
-                    self.record(Trace::CivPoints, &[i64::from(player), i64::from(points)])
+                    self.record(Trace::CivPoints, &[player.raw().into(), i64::from(points)])
                 }
             };
         }
@@ -380,7 +382,7 @@ mod tests {
         let slot = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(slot, Box::new(crate::world::Player::new()));
         MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).queue(&mut world);
-        let mut players = &[2, 4, 2][..];
+        let mut players = &[2, 4, 2].map(|slot| PlayerId::new(slot).unwrap())[..];
         for left in [2, 0] {
             let mut edit = ScenarioEdit::new(&mut world, None);
             edit.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
@@ -418,10 +420,11 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut f = crate::world::view_tests::fixture(sim_world);
         let view = WorldView::fixture(&f.world);
-        assert!(is_current(view, 1));
-        assert!(!is_current(view, 2));
+        let [one, two] = [1, 2].map(|slot| PlayerId::new(slot).unwrap());
+        assert!(is_current(view, one));
+        assert!(!is_current(view, two));
         f.world.rts.players[2] = f.world.rts.players[1];
-        assert!(is_current(WorldView::fixture(&f.world), 2));
+        assert!(is_current(WorldView::fixture(&f.world), two));
     }
 
     #[test]
@@ -446,9 +449,9 @@ mod tests {
                 time_of_day: 0.,
                 cinematic: false,
             });
-            let mut players = &[9, 7, 7][..];
+            let mut players = &[9, 7, 7].map(|slot| PlayerId::new(slot).unwrap())[..];
             assert!(RosterChange::CivPoints(u32::MAX).advance(edit, None, &mut players));
-            assert_eq!(players, &[7]);
+            assert_eq!(players, &[slot]);
             assert_eq!(world.player(slot).unwrap().civilization.available_points, u32::MAX);
             assert_eq!(
                 world.take_outputs(),

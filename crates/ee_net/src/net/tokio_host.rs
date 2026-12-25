@@ -295,15 +295,11 @@ impl Host for TokioHost {
     }
 
     fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
-        net_info::resolve_ipv4(name).into_iter().map(|address| Ipv4Addr::from(address.to_ne_bytes())).collect()
-    }
-
-    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
-        net_info::reverse_lookup(u32::from_ne_bytes(address.octets()))
-    }
-
-    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
-        ee_net_tcp::host::parse_ipv4(text)
+        // (a dotted address may stand among spaces, which no resolver takes)
+        match ee_net_tcp::host::parse_ipv4(name) {
+            Some(address) => vec![address],
+            None => net_info::resolve_ipv4(name),
+        }
     }
 
     fn adapters(&self, max: u32) -> Vec<Adapter> {

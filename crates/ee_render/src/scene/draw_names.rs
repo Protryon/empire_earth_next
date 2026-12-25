@@ -1,0 +1,266 @@
+//! What a draw names: a model, a texture and its load, a label, a line, the fog. The draws themselves go through a
+//! [`DrawList`](crate::scene::draw_list::DrawList); the tests log one (`DrawList::log_lines` into a `LogRaster`, the
+//! tests' answers).
+//!
+//! Drawn only (the renderer's thread).
+
+#[cfg(test)]
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+#[cfg(test)]
+use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
+
+use crate::renderer::built_models::BuiltModelId;
+pub use crate::renderer::built_models::ModelCounts;
+use crate::renderer::models::AddressMode;
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
+#[cfg(test)]
+use crate::scene::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
+#[cfg(test)]
+use crate::scene::lighting::LightingInputs;
+use crate::scene::quads::GeColor;
+#[cfg(test)]
+use crate::scene::tables;
+use ee_sim::geom::model_handle::ModelHandle;
+
+/// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
+/// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DrawnModel {
+    #[default]
+    None,
+    Loaded(ModelHandle),
+    Built(BuiltModelId),
+}
+
+impl DrawnModel {
+    /// A model built in Rust, none for none.
+    pub fn built(model: Option<BuiltModelId>) -> DrawnModel {
+        model.map_or(DrawnModel::None, DrawnModel::Built)
+    }
+
+    /// The loaded model a record keeps (a graphic object's models, an orbital's, a turret's), none for none.
+    pub fn loaded(model: Option<ModelHandle>) -> DrawnModel {
+        model.map_or(DrawnModel::None, DrawnModel::Loaded)
+    }
+
+    /// Whether this is no model.
+    pub fn is_none(self) -> bool {
+        self == DrawnModel::None
+    }
+
+    /// The tests' stand-in for a loaded model (`n` its index, the log's number).
+    #[cfg(test)]
+    pub fn test_loaded(n: u32) -> DrawnModel {
+        DrawnModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
+    }
+}
+
+/// A texture a draw uses: one of the renderer's animated textures (`renderer::textures`), at a given frame, else
+/// at its first; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
+/// id into the renderer's table, never an address. Its stage is the renderer's (`texture_wrap`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawnTexture(Option<MaterialTexture>);
+
+impl DrawnTexture {
+    /// No texture.
+    pub const NONE: DrawnTexture = DrawnTexture(None);
+
+    /// The renderer's texture `texture` (none: no texture).
+    pub fn new(texture: Option<MaterialTexture>) -> DrawnTexture {
+        DrawnTexture(texture)
+    }
+
+    /// A loaded texture (a graphic object's: none, or the renderer's animated texture) at its first
+    /// frame.
+    pub fn loaded(texture: Option<AnimatedTextureId>) -> DrawnTexture {
+        DrawnTexture(texture.map(MaterialTexture::current))
+    }
+
+    /// The texture at its frame `frame`; one of a fixed frame keeps it.
+    pub fn at(self, frame: u32) -> DrawnTexture {
+        DrawnTexture(self.0.map(|t| MaterialTexture { frame: t.frame.or(Some(frame)), ..t }))
+    }
+
+    /// What a material holding this texture samples (None: untextured).
+    pub fn material(self) -> Option<MaterialTexture> {
+        self.0
+    }
+
+    /// Whether this is no texture.
+    pub fn is_none(self) -> bool {
+        self.0.is_none()
+    }
+
+    /// A test texture numbered `n` (its id's index; 0 none).
+    #[cfg(test)]
+    pub(crate) fn for_test(n: usize) -> DrawnTexture {
+        let id = crate::renderer::ids::Id::from_raw(n as u64 + 1).filter(|_| n != 0);
+        DrawnTexture(id.map(MaterialTexture::current))
+    }
+}
+
+/// A texture's load: what is asked of the texture manager, and how the texture's materials sample it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextureLoading {
+    pub request: TextureRequest,
+    pub stage: TextureStage,
+}
+
+impl TextureLoading {
+    /// The effects' common load: 16 bits, alpha and MIP maps biased by -1, modulated, `address_mode` as given.
+    pub fn effect(address_mode: AddressMode) -> TextureLoading {
+        TextureLoading {
+            request: TextureRequest {
+                pixel_depth: 16,
+                has_alpha: true,
+                mip_maps: true,
+                drop_levels: 0,
+                frame_format: 0,
+                use_pack: true,
+            },
+            stage: TextureStage { mip_map_bias: -1.0, address_mode, ..TextureStage::default() },
+        }
+    }
+}
+
+/// The labels' font, Tahoma at one of three sizes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LabelFont {
+    #[default]
+    Tahoma10,
+    Tahoma12,
+    Tahoma16,
+}
+
+impl LabelFont {
+    /// Its height in pixels.
+    pub fn height(self) -> u8 {
+        match self {
+            LabelFont::Tahoma10 => 10,
+            LabelFont::Tahoma12 => 12,
+            LabelFont::Tahoma16 => 16,
+        }
+    }
+}
+
+/// A unit's label (`EEROUnits::DrawLabels`): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
+/// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnLabel<'a> {
+    pub text: &'a [u8],
+    pub x: f32,
+    pub y: f32,
+    pub color: GeColor,
+    pub font: LabelFont,
+    pub view: &'a GeRectangle,
+    pub strip: &'a GeRectangle,
+    pub bottom: f32,
+}
+
+/// One screen line of a batch (`screen_lines`): its colour and ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawnLine {
+    pub color: GeColor,
+    pub start: Ge2DPoint,
+    pub end: Ge2DPoint,
+}
+
+/// The tests' rasterizer: its answers to a draw list's reads and the log of every item (`DrawList::log_lines`).
+#[cfg(test)]
+#[derive(Default)]
+pub struct LogRaster {
+    pub calls: Vec<String>,
+    pub fog: bool,
+    pub ambient: GeColor,
+    pub fog_value: f32,
+    pub camera: GeTransformation,
+    pub culling: CullMode,
+    /// vertex array 0's points
+    pub vertices: Vec<ee_base::math::types::Ge3DPoint>,
+    /// the alpha reference `get_alpha_ref` answers
+    pub alpha_ref: f32,
+    /// the models made (`create_model`) in the order made; they are built in `tables`
+    pub made: Vec<DrawnModel>,
+    /// the log's raster tables (the built models, the animated textures), which its draw lists share
+    pub tables: std::rc::Rc<std::cell::RefCell<tables::TestTables>>,
+    /// whether the scene has an alpha test
+    pub alpha_testing: bool,
+}
+
+#[cfg(test)]
+impl LogRaster {
+    /// The model behind a handle `create_model` gave.
+    pub fn model(&self, model: DrawnModel) -> crate::renderer::built_models::BuiltView {
+        match model {
+            DrawnModel::Built(id) => self.tables.borrow().built.view(id).expect("a live built model"),
+            DrawnModel::None | DrawnModel::Loaded(_) => panic!("not a built model"),
+        }
+    }
+    /// The names of the models made, in the order made.
+    pub fn made_names(&self) -> Vec<String> {
+        self.made.iter().map(|&m| self.model(m).name).collect()
+    }
+}
+
+/// A model's number in the log: a built one's slot + 1 (the order made, while none went), a loaded one's index (0 for
+/// none).
+#[cfg(test)]
+pub(crate) fn log_id(model: DrawnModel) -> usize {
+    match model {
+        DrawnModel::Built(id) => id.index() as usize + 1,
+        DrawnModel::Loaded(h) => h.index() as usize,
+        DrawnModel::None => 0,
+    }
+}
+
+#[cfg(test)]
+impl LogRaster {
+    /// The log's fixed answers as a draw list's (they do not follow the list's changes here either: a getter after a
+    /// change answers the list's tracked value, which a pin would show).
+    pub fn scene_reads(&self) -> SceneReads {
+        let mut state = crate::renderer::scene_state::SceneState {
+            fog_on: self.fog,
+            culling: self.culling,
+            alpha_ref: self.alpha_ref,
+            alpha_testing: self.alpha_testing,
+            blending: (BlendFactor::InvDestAlpha, BlendFactor::DestColor),
+            z_buffer: ZBufferMode::Disabled,
+            z_compare: CompareFunction::Never,
+            ..Default::default()
+        };
+        state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
+        SceneReads {
+            state,
+            camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },
+            camera_inverse: GeTransformation::IDENTITY,
+            standing_plane: DrawnModel::None,
+            lighting: LightingInputs::default(),
+            fog: FogAnswer::Fixed(self.fog_value),
+            screen: ScreenAnswer::Scaled(10.0),
+        }
+    }
+
+    /// How the tests' lists build models (the log's tables, logged only) and load textures.
+    pub fn resources(&self) -> Resources {
+        Resources::Log { tables: self.tables.clone(), vertices: self.vertices.clone() }
+    }
+
+    /// A list on the log's answers (`draws`: with reads), as the table's `list`.
+    pub fn list(&self, draws: bool) -> DrawList<'static> {
+        if draws {
+            DrawList::new(self.resources(), self.scene_reads())
+        } else {
+            DrawList::unread(self.resources())
+        }
+    }
+
+    /// `f`'s list logged (`DrawList::log_lines`); `f`'s result.
+    pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
+        let mut list = self.list(draws);
+        let result = f(&mut list);
+        list.log_lines(self);
+        result
+    }
+}

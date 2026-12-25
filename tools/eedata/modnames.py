@@ -56,9 +56,9 @@ def fields_of(name, spec):
 
 
 def members():
-    """The names in `ee`: `log`, `mods.active`, as `set_up` (ee_mods/src/script.rs) puts them there, and those in
+    """The names in `ee`: `log`, `mods.active`, as `set_up` (ee_mods/src/script/set_up.rs) puts them there, and those in
     `ee.ui` and `ee.editor_actions` (FUNCTIONS of ee_mods/src/ui/ops.rs and editor.rs, `EditorAction`)."""
-    built = source('ee_mods/src/script.rs', r'(?s)\n    l\.new_table\(\);\n    set_function\(l, c"log".*?set_field\(-2, c"ee"\);')[0]
+    built = source('ee_mods/src/script/set_up.rs', r'(?s)\n    l\.new_table\(\);\n    set_function\(l, c"log".*?set_field\(-2, c"ee"\);')[0]
     step = (r'(new_table|push_handle|raw_set|set_metatable)\(|set_function\(l, (?:c"(\w+)")?|set_field\(-2, c"(\w+)"\)'
             r'|\(c"(\w+)", \d\)')
     stack = [[]]

@@ -1,8 +1,9 @@
 //! A research command reads the selection until it can issue a queue edit.
-//! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
+//! The shortest queue wins for upgrades, technologies of no kind and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
 use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
+use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
@@ -12,8 +13,8 @@ const NO_QUEUE: usize = 10000;
 /// A technology node as the research order reads it (`player->GetTechTree()->Get(technology)`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResearchNode {
-    /// `mData->mKind`
-    pub kind: i32,
+    /// `None` for a number of the table that names no kind.
+    pub kind: Option<EETechKind>,
     /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == AiKind::HERO`
     pub hero: bool,
     /// Match rule sampled with the selected technology.
@@ -121,8 +122,9 @@ impl Research {
         if let Some((selection, id)) = self.start.take() {
             self.building = Some(view.building(id.raw())?);
             let node = view.research_node(self.player, self.technology)?;
-            self.single = matches!(node.kind, 0 | 2 | 7 | 8) || (node.hero && !node.scenario);
-            self.power = !node.hero && node.kind == 3 && node.bundeswehr;
+            self.single = matches!(node.kind, None | Some(EETechKind::kTechKindNone | EETechKind::kTechKindUpgrade))
+                || (node.hero && !node.scenario);
+            self.power = !node.hero && node.kind == Some(EETechKind::kTechKindRepeatable) && node.bundeswehr;
             self.front = node.epoch || self.power;
             self.ids = match selection {
                 Selection::Group(group) => {
@@ -224,7 +226,7 @@ mod tests {
         }
     }
 
-    fn host(kind: i32) -> MockHost {
+    fn host(kind: Option<EETechKind>) -> MockHost {
         let mut h = MockHost::default();
         h.units.insert(A, unit(A, BARRACKS));
         h.units.insert(B, unit(B, BARRACKS));
@@ -246,7 +248,7 @@ mod tests {
 
     #[test]
     fn dry_research_records_rejected_candidates_and_the_first_shortest_queue() {
-        let mut records = host(2);
+        let mut records = host(None);
         let mut dry = crate::units::dry::DryHost::new(MockHost::default(), &[B, C, A], &());
         dry.research(&mut records, r(P), SavedUnitId::new(A), TechnologyId::new(77), true, &mut crate::World::new());
         assert_eq!(dry.finish(), (vec![35, B, B, 35, C, C, 35, A, A, 94, B, 77, 0], 0));
@@ -255,7 +257,7 @@ mod tests {
 
     #[test]
     fn membership_is_frozen_but_the_next_building_is_rechecked_after_a_queue_edit() {
-        let mut records = host(1);
+        let mut records = host(Some(EETechKind::kTechKindUnit));
         let mut order = Research::new(r(P), Selection::Group(r(S)), SavedUnitId::new(A), TechnologyId::new(77), false);
         assert_eq!(order.next(&mut records, |_, _| {}).unwrap().unit, A);
         records.groups.get_mut(&S).unwrap().clear();
@@ -267,7 +269,7 @@ mod tests {
 
     #[test]
     fn candidate_checks_the_selected_object_and_the_linked_building_separately() {
-        let mut h = host(1);
+        let mut h = host(Some(EETechKind::kTechKindUnit));
         h.objects.insert(C, h.units.remove(&C).unwrap());
         h.complex_of.insert(C, B);
         h.shares_research.push(C);
@@ -283,16 +285,16 @@ mod tests {
     #[test]
     fn every_building_of_the_type_queues_it_five_times_when_asked() {
         let sim_world = &mut crate::World::new();
-        let mut h = host(1);
+        let mut h = host(Some(EETechKind::kTechKindUnit));
         h.shares_research.push(C);
         research_technology(&mut h, r(P), r(S), A, TechnologyId::new(77), false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false), (B, 77, false), (C, 77, false)]);
-        let mut h = host(1);
+        let mut h = host(Some(EETechKind::kTechKindUnit));
         h.units.get_mut(&B).unwrap().built = false;
         research_technology(&mut h, r(P), r(S), A, TechnologyId::new(77), true, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false); 5]);
         // a dead building, an unknown technology: nothing
-        let mut h = host(1);
+        let mut h = host(Some(EETechKind::kTechKindUnit));
         h.units.get_mut(&A).unwrap().hit_points = 0;
         research_technology(&mut h, r(P), r(S), A, TechnologyId::new(77), false, sim_world);
         research_technology(&mut h, r(P), r(S), B, TechnologyId::new(78), false, sim_world);
@@ -300,9 +302,9 @@ mod tests {
     }
 
     #[test]
-    fn kinds_0_2_7_8_go_to_the_shortest_queue() {
+    fn upgrades_and_technologies_of_no_kind_go_to_the_shortest_queue() {
         let sim_world = &mut crate::World::new();
-        for kind in [0, 2, 7, 8] {
+        for kind in [None, Some(EETechKind::kTechKindNone), Some(EETechKind::kTechKindUpgrade)] {
             let mut h = host(kind);
             h.research_states.insert(A, (2, None, false));
             h.research_states.insert(B, (1, Some(TechnologyId::new(5)), false));
@@ -310,7 +312,7 @@ mod tests {
             // A: 2, B: 1 + the one in progress = 2: the first wins the tie
             assert_eq!(queued(&h), vec![(A, 77, false)]);
         }
-        let mut h = host(0);
+        let mut h = host(Some(EETechKind::kTechKindNone));
         h.research_states.insert(A, (3, None, false));
         h.research_states.insert(B, (1, None, false));
         research_technology(&mut h, r(P), r(S), B, TechnologyId::new(77), false, sim_world);
@@ -320,8 +322,11 @@ mod tests {
     #[test]
     fn a_hero_goes_to_one_building_outside_a_scenario() {
         let sim_world = &mut crate::World::new();
-        let mut h = host(1);
-        h.research_nodes.insert(77, ResearchNode { kind: 1, hero: true, epoch: true, ..Default::default() });
+        let mut h = host(Some(EETechKind::kTechKindUnit));
+        h.research_nodes.insert(
+            77,
+            ResearchNode { kind: Some(EETechKind::kTechKindUnit), hero: true, epoch: true, ..Default::default() },
+        );
         research_technology(&mut h, r(P), r(S), A, TechnologyId::new(77), false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, true)]);
         h.calls.clear();
@@ -333,8 +338,11 @@ mod tests {
     #[test]
     fn the_bundeswehr_power_interrupts_unit_making_research_and_queues_first() {
         let sim_world = &mut crate::World::new();
-        let mut h = host(3);
-        h.research_nodes.insert(77, ResearchNode { kind: 3, bundeswehr: true, ..Default::default() });
+        let mut h = host(Some(EETechKind::kTechKindRepeatable));
+        h.research_nodes.insert(
+            77,
+            ResearchNode { kind: Some(EETechKind::kTechKindRepeatable), bundeswehr: true, ..Default::default() },
+        );
         h.research_nodes.insert(5, ResearchNode { makes_unit: true, ..Default::default() });
         h.research_nodes.insert(6, ResearchNode::default());
         h.research_states.insert(A, (0, Some(TechnologyId::new(5)), false));

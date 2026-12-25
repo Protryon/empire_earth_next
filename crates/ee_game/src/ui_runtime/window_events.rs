@@ -44,6 +44,9 @@ pub trait WindowHost {
     /// The pointer to the window's centre.
     fn center_mouse(&mut self);
     fn full_screen(&mut self) -> bool;
+    /// This player is in a game with other people, or in its room.
+    fn others_play(&mut self) -> bool;
+    fn post_goodbye(&mut self);
     fn minimize(&mut self);
 }
 
@@ -71,6 +74,7 @@ pub fn handle_event(h: &mut impl WindowHost, state: &WindowState, event: &Event)
         return;
     }
     match event {
+        Event::Close if h.others_play() && h.has_interface() => h.post_goodbye(),
         Event::Close => {
             // a shown lobby closes its own window (the event came through it); shut a hidden one down here
             if h.lobby_open() && !h.lobby_shown() {

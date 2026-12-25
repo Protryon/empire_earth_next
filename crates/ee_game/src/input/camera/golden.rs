@@ -14,6 +14,7 @@ use crate::hud::main_game::{
     self, Numbered, EE_SCREENS_GAME_MG_COPY_BITMAPS, EE_SCREENS_GAME_MG_SELECTED_COMMAND,
     EE_SCREENS_GAME_MG_SET_FORMATION,
 };
+use ee_sim::formations::FormationKind;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_camera.txt");
 
@@ -208,14 +209,14 @@ const VIEWS: [View; 2] = [View::Game, View::Editor];
 /// A driver's kind: a camera event, or a formation button of the main game form.
 enum Kind {
     Camera(CameraEvent),
-    Formation(u32),
+    Formation(FormationKind),
 }
 
 fn event_of(kind: &str) -> Kind {
     use ScrollDirection::*;
     let number = |prefix: &str| kind.strip_prefix(prefix).map(|n| n.parse::<usize>().unwrap());
     if let Some(formation) = number("formation") {
-        return Kind::Formation(formation as u32);
+        return Kind::Formation(FormationKind::from_id(formation as u32).unwrap());
     }
     Kind::Camera(match kind {
         "disable" => CameraEvent::Freeze(true),
@@ -272,7 +273,6 @@ fn golden_camera() {
                     event = Some(Kind::Camera(CameraEvent::Grab(VIEWS[g])));
                 } else if name != "null" {
                     w.out.push("  dummy run".into());
-                    w.out.push("  result 0".into());
                 }
             }
             "newgrab" => {
@@ -288,16 +288,12 @@ fn golden_camera() {
         }
         kinds.insert(kind.to_string());
         if let Some(event) = event {
-            let result = match event {
+            match event {
                 Kind::Formation(formation) => {
                     main_game::dispatch(&mut w, main_game::MainGameEvent::Formation(formation), sim_world)
                 }
-                Kind::Camera(event) => {
-                    dispatch(&mut w, &grabs, event, sim_world);
-                    0
-                }
-            };
-            w.out.push(format!("  result {result}"));
+                Kind::Camera(event) => dispatch(&mut w, &grabs, event, sim_world),
+            }
         }
         let mut after = format!(
             "  after mode {} zoom {:08x} frozen {} move main {} editor {} buttons",
@@ -311,7 +307,8 @@ fn golden_camera() {
             after += &format!(" {normal}/{pressed}");
         }
         w.out.push(after);
-        let expected = &case[2..];
+        // (an event has no result)
+        let expected: Vec<_> = case[2..].iter().copied().filter(|line| !line.starts_with("  result ")).collect();
         for (k, e) in expected.iter().enumerate() {
             assert!(k < w.out.len(), "case {n} ({}): missing line {k}: {e}", case[0]);
             assert_eq!(w.out[k], *e, "case {n} ({}) line {k}", case[0]);

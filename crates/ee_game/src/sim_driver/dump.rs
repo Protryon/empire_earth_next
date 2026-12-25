@@ -173,7 +173,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             TechnologyId::to_record(c.current_research),
             c.animation,
             c.current_physics_action,
-            c.current_physics_order,
+            c.current_physics_order.raw(),
             c.facing
         );
         put!(

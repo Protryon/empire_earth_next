@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::*;
 use crate::ui_runtime::world_form::FormKey;
 
@@ -95,6 +97,10 @@ enum Op {
     OwedTicks = 94,
     /// Not an op of the original's.
     TakeCapture = 1000,
+    LeaveMatch = 1001,
+    LeaveRoom = 1002,
+    InRoom = 1003,
+    End = 1004,
 }
 
 /// The recorded posts to the retired pointer thread, the thread's name, which nothing set, and the lock of the queue
@@ -442,6 +448,18 @@ impl<R: Record> LoopHost for R {
     fn update_camera(&mut self, seconds: f32, _: &mut World) {
         self.ask(Op::UpdateCamera, &[i64::from(seconds.to_bits())]);
     }
+    fn leave_match(&mut self, _: &mut World) -> bool {
+        self.ask(Op::LeaveMatch, &[]) != 0
+    }
+    fn leave_room(&mut self) {
+        self.ask(Op::LeaveRoom, &[]);
+    }
+    fn in_room(&mut self) -> bool {
+        self.ask(Op::InRoom, &[]) != 0
+    }
+    fn end(&mut self) {
+        self.ask(Op::End, &[]);
+    }
 }
 
 fn released() -> ReleasedWorld<'static> {
@@ -547,6 +565,55 @@ fn a_window_events_signal_is_handled_before_the_update() {
     assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
     let at = |wanted| h.ops.iter().position(|o| o.0 == wanted).unwrap();
     assert!(at(Op::Handle) < at(Op::UpdateInterface));
+}
+
+/// The loop from the window's close to its end, 100 ms a pass: its ops, and how long it took. `answered`: the match's
+/// removal of this player comes back; the room is there for `room` questions.
+fn closed_window(answered: bool, room: i64) -> (Vec<Op>, i64) {
+    let (time, end, asked) = (Cell::new(5000), Cell::new(0), Cell::new(0));
+    let mut h = Log::new(|op| match op {
+        Op::Time => time.get(),
+        // once a pass
+        Op::FreeCamera => {
+            time.set(time.get() + 100);
+            0
+        }
+        Op::LeaveMatch => 1,
+        Op::InRoom => {
+            asked.set(asked.get() + 1);
+            i64::from(asked.get() <= room)
+        }
+        Op::End => {
+            end.set(time.get());
+            0
+        }
+        Op::Quitting => i64::from(end.get() != 0),
+        _ => 0,
+    });
+    h.queue = [UiSignal::QuitAfterGoodbye].into();
+    if answered {
+        h.window_posts = vec![UiSignal::CancelGame, UiSignal::QuitAfterGoodbye];
+    }
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let ops = h.ops.iter().map(|o| o.0).filter(|op| *op as i64 > Op::TakeCapture as i64 || *op == Op::NewClient);
+    (ops.collect(), end.get() - 5000)
+}
+
+/// The match first, then its room; the match's end shows no summary, and a second close asks nobody again.
+#[test]
+fn a_closed_window_says_goodbye_to_the_match_and_then_to_the_room() {
+    let (ops, took) = closed_window(true, 2);
+    assert_eq!(ops, [Op::LeaveMatch, Op::LeaveRoom, Op::InRoom, Op::InRoom, Op::InRoom, Op::End]);
+    assert_eq!(took, 300);
+}
+
+#[test]
+fn a_closed_window_does_not_wait_for_those_who_do_not_answer() {
+    for (answered, room) in [(false, 0), (true, i64::MAX)] {
+        let (ops, took) = closed_window(answered, room);
+        assert_eq!((ops[0], ops.last()), (Op::LeaveMatch, Some(&Op::End)));
+        assert_eq!(took, i64::from(GOODBYE_WAIT), "answered: {answered}");
+    }
 }
 
 /// An invalid header: only the message.

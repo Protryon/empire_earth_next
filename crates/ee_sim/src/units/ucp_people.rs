@@ -505,7 +505,7 @@ struct ConversionStep {
 }
 
 fn has_adaptation(world: &crate::World, player: &crate::world::Player) -> bool {
-    let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
+    let power = known::civ_power::ADAPTATION;
     crate::tech::civ::has_power(&world.data.rules, player.civilization.purchased_upgrades.as_slice(), power)
 }
 

@@ -9,7 +9,7 @@
 pub use super::lists::ScenarioElementKind;
 use super::save;
 use super::store::ScenarioStore;
-use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::ids::{ClassId, ScenarioElementId, ScenarioManagerId};
 use crate::save_versions::LoadSource;
 use ee_base::fs::{Error, FsFile, FsWrite, GameFile, MemoryBuffer};
 
@@ -169,7 +169,7 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         let fields = self.store.manager(id).expect("live manager").messages.items[index].fields;
         let mut n = save::MessageNumbers {
             scroll_speed: fields.scroll_speed,
-            unit_type: fields.unit_type,
+            unit_type: fields.unit_type.raw().into(),
             duration: fields.duration,
             unit_id: fields.unit_id,
             cinematic: fields.is_cinematic,
@@ -185,7 +185,7 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         if !save {
             let fields = &mut self.store.manager_mut(id).expect("live manager").messages.items[index].fields;
             fields.scroll_speed = n.scroll_speed;
-            fields.unit_type = n.unit_type;
+            fields.unit_type = ClassId::from_saved(n.unit_type.cast_signed());
             fields.duration = n.duration;
             fields.unit_id = n.unit_id;
             fields.is_cinematic = n.cinematic;
@@ -449,8 +449,8 @@ impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
             self.write_ulong(count)
         } else {
             let result = self.read_ulong(&mut count);
-            // A current message has two string lengths, four numbers, and a flag.
-            if self.file.remaining_bytes().is_some_and(|bytes| count as usize > bytes.len() / 25) {
+            // A message has at least the lengths of its two strings.
+            if self.file.bytes_left().is_some_and(|left| count as usize > left / 8) {
                 return Error::EndOfFile.code();
             }
             self.store.manager_mut(id).expect("live manager").messages.resize(count as usize);
@@ -906,6 +906,50 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_with_entries_after_the_end_of_a_list_does_not_load() {
+        use super::super::fields::EeScenarioTriggerFields;
+        let e = |op| EeScenarioEntry { first: 0, op, value: 1 };
+        let load = |conditions: &[EeScenarioEntry], effects: &[EeScenarioEntry]| {
+            let mut result = -1;
+            scenario_file(false, |s, _| {
+                let id = s.store.new_element(ScenarioElementKind::Triggers);
+                {
+                    let mut stream = EeScenarioStream {
+                        store: &mut *s.store,
+                        file: &mut *s.file,
+                        target: StreamTarget::Element(id),
+                        version: s.version,
+                    };
+                    let fields = EeScenarioTriggerFields::default();
+                    assert_eq!(save::trigger_save(&mut stream, &fields, conditions, effects), 0);
+                }
+                s.store.remove_element(id);
+                assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
+                result = s.element_load(ScenarioElementKind::Triggers);
+                assert_eq!(s.element_count(ScenarioElementKind::Triggers), u32::from(result == 0));
+            });
+            result
+        };
+        assert_eq!(load(&[e(1), e(2), e(0)], &[e(7), e(0)]), 0);
+        assert_eq!(load(&[e(0)], &[e(1)]), 0);
+        let failed = Error::Failed.code();
+        assert_eq!(load(&[e(1), e(0), e(0)], &[]), failed);
+        assert_eq!(load(&[e(0)], &[e(0), e(1)]), failed);
+    }
+
+    #[test]
+    fn more_messages_than_the_file_can_hold_do_not_load() {
+        for count in [2, u32::MAX] {
+            scenario_file(false, |s, mid| {
+                assert_eq!((s.write_ulong(count), s.write_ulong(0), s.write_ulong(0)), (0, 0, 0));
+                assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
+                assert_eq!(s.messages(false), Error::EndOfFile.code());
+                assert!(s.store.manager(mid).unwrap().messages.items.is_empty());
+            });
+        }
+    }
+
+    #[test]
     fn messages_resize_first_then_stop_at_an_incomplete_record() {
         scenario_file(false, |s, mid| {
             {
@@ -913,7 +957,7 @@ mod tests {
                 m.messages.resize(1);
                 let msg = &mut m.messages.as_mut_slice()[0];
                 msg.text.assign_str("dialog");
-                msg.fields.unit_type = 97;
+                msg.fields.unit_type = ClassId::new(97);
                 msg.fields.is_cinematic = true;
             }
             assert_eq!(s.messages(true), 0);
@@ -926,7 +970,7 @@ mod tests {
             let msgs = &s.store.manager(mid).unwrap().messages.items;
             assert_eq!(msgs.len(), 3);
             assert_eq!(msgs[0].text.bytes(), b"dialog");
-            assert_eq!(msgs[0].fields.unit_type, 97);
+            assert_eq!(msgs[0].fields.unit_type, ClassId::new(97));
             assert!(msgs[0].fields.is_cinematic);
             assert_eq!(msgs[2].fields.scroll_speed, -1);
         });

@@ -10,10 +10,10 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
+use crate::ids::{AreaEffectId, TechnologyId};
 use crate::ids::{ClassId, FamilyId};
 use crate::unit_ids::EEUnitActionID;
-use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds, WonderPower};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 use ee_data::known;
 
@@ -258,7 +258,7 @@ macro_rules! fill_fields_body {
         f.mini_map_color = $i32!(mini_map_color);
         f.air_traffic_type = $i32!(air_traffic_type);
         f.is_deletable = flag($u8!(is_deletable));
-        f.wonder_bonus = $i32!(wonder_bonus);
+        f.wonder_power = WonderPower::from_record($i32!(wonder_bonus));
         f.wonder_unit_set = $i32!(wonder_unit_set);
         f.is_inactive = flag($u8!(is_inactive));
         f.is_defense_unit = flag($u8!(is_defense_unit));
@@ -305,7 +305,8 @@ macro_rules! fill_fields_body {
             $i32!(area_effect_template_1),
             $i32!(area_effect_template_2),
             $i32!(area_effect_template_3),
-        ];
+        ]
+        .map(AreaEffectId::new);
         f.overlap_unit_set = $i32!(overlap_unit_set);
         f.kind_flags = kind_flags(&f);
         f.friendly_damage_factor = $f32!(friendly_damage_factor);

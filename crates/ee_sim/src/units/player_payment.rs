@@ -365,7 +365,7 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
     }
 }
 
-const METALLURGY: i32 = crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32;
+const METALLURGY: crate::ids::CivPower = ee_data::known::civ_power::METALLURGY;
 
 impl Ledger for Account<&mut crate::World> {
     fn take(&mut self, resource: ResourceType, amount: i32) {
