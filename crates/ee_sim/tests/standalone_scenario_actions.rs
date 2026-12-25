@@ -1,6 +1,7 @@
 //! Scenario actions run with installed simulation data and no game header or presentation sink.
 use ee_sim::ids::TechnologyId;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::{
     app::storm::{new_fields, StormKind, StormState},
     ids::{PlayerId, TechNodeId},
@@ -129,7 +130,7 @@ fn technology_changes_walk_the_player_tree_and_queue_independent_copies() {
         assert!(f.is_researched && f.is_available);
         assert!(!f.is_obsolete && !f.scen_editor_obsoleted);
         assert_eq!(tech.tree_fields(f.tree.unwrap()).epochs_before_wonders, 0);
-        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x13), 1);
+        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(Statistic::Research), 1);
     });
     assert_eq!(s.pending(), [(1001, true)]);
     s.execute(technology(false)).unwrap();
@@ -173,9 +174,9 @@ fn slot_linked_tree_grants_and_accounts_for_the_correct_player_without_terrain()
     s.owner.inspect(|world| {
         assert!(world.tech().fields(node).is_researched);
         let stats = &world.player(slot).unwrap().stats_store;
-        assert_eq!((stats.last(0x13), stats.last(0xc)), (1, 1));
+        assert_eq!((stats.last(Statistic::Research), stats.last(Statistic::Epoch)), (1, 1));
         let other = &world.player(PlayerId::new(2).unwrap()).unwrap().stats_store;
-        assert_eq!((other.last(0x13), other.last(0xc)), (0, 0));
+        assert_eq!((other.last(Statistic::Research), other.last(Statistic::Epoch)), (0, 0));
     });
 }
 

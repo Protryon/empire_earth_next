@@ -6,6 +6,7 @@ use crate::ids::FamilyId;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::units::player_stats::Statistic;
 use crate::units::uc_anim::*;
 use crate::world::unit_fields::TurnOrder;
 
@@ -264,7 +265,7 @@ impl TickData for LiveTick<'_> {
     fn record_farm_food(&mut self) {
         self.timer_note(UpdateNote::SavedGroupsReset);
         let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
-        crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
+        crate::units::player_stats::series(player, Statistic::Food).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> ResourceType {
         let w = &*self.world;

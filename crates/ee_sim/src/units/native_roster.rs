@@ -18,6 +18,7 @@ use crate::{
         town_save::{self, PendingTowns},
     },
 };
+use ee_base::fs::ResultCode as _;
 use std::collections::BTreeSet;
 
 /// The three words before the first player in the native players chunk.
@@ -157,7 +158,7 @@ impl NativeRoster {
         let tiles = OrderSection::Tiles.read(&mut input).map_err(|_| "invalid tile order")?;
         let regions = OrderSection::Regions.read(&mut input).map_err(|_| "invalid region order")?;
         let mut timers = timers::load_timers(&mut SaveFile::new(&mut input)).1.ok_or("invalid AI timers")?;
-        let towns = town_save::load(&mut input, true).1.ok_or("invalid saved towns")?;
+        let towns = town_save::load(&mut input, true).map_err(|_| "invalid saved towns")?;
         let scale = save_versions::EESaveHasGhostScale(version.0, version.1);
         let ghosts = read_ghosts(&mut input, true, true, scale).map_err(|_| "invalid ghost list")?;
         let length = input.number()? as usize;
@@ -196,16 +197,16 @@ impl NativeRoster {
 
 impl crate::tech::calamity_record::CalamityIo for NativeFields<'_> {
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
-        SaveIo::read_ulong(self, out)
+        SaveIo::read_ulong(self, out).code()
     }
     fn read_long(&mut self, out: &mut i32) -> i32 {
-        SaveIo::read_long(self, out)
+        SaveIo::read_long(self, out).code()
     }
     fn read_f32(&mut self, out: &mut f32) -> i32 {
-        SaveIo::read_float(self, out)
+        SaveIo::read_float(self, out).code()
     }
     fn read_bool(&mut self, out: &mut bool) -> i32 {
-        SaveIo::read_bool(self, out)
+        SaveIo::read_bool(self, out).code()
     }
     fn write_ulong(&mut self, _: u32) -> i32 {
         1
@@ -390,6 +391,6 @@ mod tests {
         words(&mut short, &[0; 8]);
         short.extend([0, 0]);
         words(&mut short, &[1, u32::MAX]);
-        assert!(town_save::load(&mut NativeFields(&short), true).1.is_none());
+        assert!(town_save::load(&mut NativeFields(&short), true).is_err());
     }
 }

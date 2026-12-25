@@ -558,3 +558,53 @@ and the screen. The loading screen, the save form and the name box each define t
 place. EE-SIM validates the control in `--lobby` and reports an unknown number to the caller.
 
 The settings tour and both editors passed on Linux. See the [batch checks](modernization-passes.md#batch-35).
+
+## Player statistics and worker messages (batch 37)
+
+A player's 31 series now have one type, [`Statistic`](../../crates/ee_sim/src/units/player_stats.rs).
+The simulation, scenario conditions and match reports use the same names. The file and script interfaces
+keep the original numbers. Series zero is a real variable. A unit or a resource with no corresponding
+statistic maps to `None`. Tests check the reserved series and the stock order separately.
+
+[`MessageThread<M>`](../../crates/ee_base/src/ts/thread.rs) owns the requests it queues. The loader and
+physics worker each accept their own messages. Removing a request returns `None` when the queue is
+empty. A producer may post between publication and startup. The worker keeps those requests in order,
+including a barrier or a request to quit. Dispatch runs outside the queue lock so an event handler can
+post a follow-up request.
+
+## Save errors (batch 38)
+
+[`SaveIo`](../../crates/ee_sim/src/units/save_prim.rs) returns `fs::Result<()>` for a field and a
+typed result for a byte count. The sections that use it propagate the file error directly. Older game
+interfaces still convert a result to the numeric status at the boundary. A malformed record and a failed
+file operation keep their distinct errors.
+
+A read into an existing field can change only the first few bytes. It must leave the rest of that field
+alone. Use `read_word` only when the whole value will be discarded on error. Tests cover a partial
+level, a group member or destination in progress, the three reads of a rule header, and the map sections
+that finish writing after the first error. The order and widths of the fields on disk are unchanged.
+
+## Physics timing and save errors (batch 40)
+
+[Physics](../../crates/ee_game/src/rts/physics.rs) distinguishes a signalled event from a timeout.
+A start returns the timer or the thread it created. A timeout stops the old timer, tries to start a
+new one and waits for a signal before running another tick. A zero millisecond system interval still
+uses the platform minimum. It stays zero in the file.
+
+The physics record and the multiplayer counters return file errors directly. Loading a running game
+always tries to restart the timer. A failed read wins over that attempt, including when the timer
+also fails. The test for a truncated record used to report success after a successful restart.
+The ticker now also rejects a nonpositive or nonfinite duration and a zero tick rate. Timing fields
+are checked together before publishing the rate. The order and widths on disk are unchanged.
+
+## Civilization file and builder errors (batch 41)
+
+The campaign, builder and player choice use the [same file loader](../../crates/ee_game/src/civilization/civ_load.rs).
+It tries the game directory before the user's. Each attempt keeps the legacy handling of partially
+read upgrades. If both attempts fail the original error survives. Test recordings keep the numbers
+from the original file operations.
+
+[Builder events](../../crates/ee_game/src/civilization/civ_builder.rs) distinguish a missing file,
+an unavailable selection, a reserved name, missing text and a pause failure. A failed load leaves the
+current edit, upgrades and points alone. A failed save title update leaves the next accepted name in
+save mode. A builder that finds the game already paused leaves that pause in place on close.

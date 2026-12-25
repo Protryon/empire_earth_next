@@ -9,41 +9,14 @@ pub(crate) enum PhysicsTimer {
     Stop,
 }
 
-/// The scheduler transports an integer and two words. Game physics only
-/// consumes the first word, and only for a dialog.
+/// Local requests to the simulation worker, delivered between ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WorkerMessage {
+pub(crate) enum WorkerMessage {
     Timer(PhysicsTimer),
     Daylight(DaylightCommand),
     Dialog(usize),
     AutoSave,
-    Rts(u32),
-}
-
-impl WorkerMessage {
-    pub(super) fn decode(id: u32, payload: usize) -> Self {
-        match id {
-            0x402 => Self::Timer(PhysicsTimer::Stop),
-            0x404 => Self::Timer(PhysicsTimer::Start),
-            0x502 => Self::Daylight(DaylightCommand::Toggle),
-            0x503 => Self::Daylight(DaylightCommand::Snap),
-            0x508 => Self::Dialog(payload),
-            0x50a => Self::AutoSave,
-            other => Self::Rts(other),
-        }
-    }
-
-    pub(super) fn encode(self) -> (u32, usize) {
-        match self {
-            Self::Timer(PhysicsTimer::Stop) => (0x402, 0),
-            Self::Timer(PhysicsTimer::Start) => (0x404, 0),
-            Self::Daylight(DaylightCommand::Toggle) => (0x502, 0),
-            Self::Daylight(DaylightCommand::Snap) => (0x503, 0),
-            Self::Dialog(key) => (0x508, key),
-            Self::AutoSave => (0x50a, 0),
-            Self::Rts(id) => (id, 0),
-        }
-    }
+    Quit,
 }
 
 impl Physics {
@@ -76,16 +49,14 @@ fn apply_daylight(p: &EePhysicsObject, command: DaylightCommand) {
 }
 
 impl Physics {
-    /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog
-    /// and autosave. Other messages go to the base.
-    pub(crate) fn handle_message(&self, message: u32, parameter1: usize) {
+    pub(crate) fn handle_message(&self, message: WorkerMessage) {
         let p = self.worker();
-        match WorkerMessage::decode(message, parameter1) {
+        match message {
             WorkerMessage::Timer(timer) => {
                 if timer == PhysicsTimer::Start {
                     p.members.restart.submit(time());
                 }
-                rts_handle_message(p, message);
+                sys::physics_timer(p, timer);
             }
             WorkerMessage::Daylight(command) => apply_daylight(p, command),
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
@@ -102,9 +73,7 @@ impl Physics {
                 })
             }),
             WorkerMessage::AutoSave => auto_save(),
-            WorkerMessage::Rts(id) => {
-                rts_handle_message(p, id);
-            }
+            WorkerMessage::Quit => p.rts.stop_thread.store(true, Ordering::Release),
         }
     }
 

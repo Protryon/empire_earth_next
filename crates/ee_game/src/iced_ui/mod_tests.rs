@@ -7,6 +7,7 @@ use super::*;
 use crate::editor::editor_groups::EditorPage;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
 use ee_base::string_ids;
+use ee_sim::units::player_stats::Statistic;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -1083,7 +1084,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
-        fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
+        fn series(&mut self, _: u32, _: Statistic) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
             unreachable!("records == 0")
         }
         fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {

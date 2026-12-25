@@ -6,6 +6,7 @@ use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
+use crate::units::player_stats::Statistic;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// The inputs to a single scenario query. No query holds a world borrow.
@@ -26,7 +27,7 @@ pub enum ScenarioRead {
     ComputerDifficulty(PlayerId),
     Variable(PlayerId, i32),
     Tribute(PlayerId, i32),
-    Statistic(PlayerId, i32),
+    Statistic(PlayerId, Statistic),
     MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),

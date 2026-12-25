@@ -190,6 +190,13 @@ SETS = {
             dict(shot='pm-farm-mid', abs=(41, 39), zoom=MID),
         ]),
     ],
+    # The hurricane in effects-late covers the precipitation. Same terrain, ticks and camera in each game here,
+    # including the clear view. Give the rain time to reach full strength and the snow time to reach the ground.
+    'weather': [
+        dict(name=name, paced=True, lobby={}, lobby_check={215: 1}, ai_players=1,
+             steps=effect_steps(name, 60, [(row, WEATHER, 0, 0)] if row else [], ages=(10, 60, 160, 330, 600), zoom=MID))
+        for name, row in [('clear', None), ('rain', 84), ('snow', 172)]
+    ],
     # every kind of graphic effect the fixture can make, each at least once (docs/progress/rust-dx1.md has the list, and
     # the kinds that are missing): rows of dbgfxeffects.csv
     'effects': [

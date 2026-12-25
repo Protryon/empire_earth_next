@@ -3,6 +3,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::scenario::kinds::{AmountMode, PlayerValue};
+use crate::units::player_stats::Statistic;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 
 #[derive(Clone, Copy, Debug)]
@@ -17,10 +18,10 @@ pub(super) enum Change {
     Population { bonus: i32, pending_player: u32, amount: u32 },
     Difficulty(u32),
     Variable(usize, u32),
-    Tribute { index: usize, series: i32, delta: i32, value: u32 },
+    Tribute { index: usize, series: Statistic, delta: i32, value: u32 },
     AddTribute { received: bool, resource: ResourceType, amount: i32 },
-    StatisticAdd(i32, i32),
-    StatisticSet(i32, i32),
+    StatisticAdd(Statistic, i32),
+    StatisticSet(Statistic, i32),
     MiningLimit(i32),
 }
 
@@ -101,7 +102,7 @@ impl SetAttribute {
                     let index = usize::from(received) * 5 + resource.stock_index() as usize;
                     Tribute {
                         index,
-                        series: 0x11 + i32::from(received),
+                        series: if received { Statistic::TributeReceived } else { Statistic::TributeSent },
                         delta: amount.wrapping_sub(player.saved.tributes[index] as i32),
                         value: amount as u32,
                     }
@@ -110,7 +111,6 @@ impl SetAttribute {
                 }
             }
             PlayerValue::Statistic(series) => {
-                let series = series as i32;
                 if exact {
                     StatisticSet(series, amount)
                 } else {
@@ -224,7 +224,7 @@ mod tests {
                 Change::Difficulty(value) => self.computer = Some(value),
                 Change::Variable(index, value) => self.saved.scenario_variables[index] = value,
                 Change::Tribute { index, series, delta, value } => {
-                    write!(self.log, " StatAdd({series},{delta})").unwrap();
+                    write!(self.log, " StatAdd({},{delta})", series.index()).unwrap();
                     self.saved.tributes[index] = value;
                 }
                 Change::AddTribute { received, resource, amount } => {
@@ -233,8 +233,8 @@ mod tests {
                     self.saved.tributes[index] = self.saved.tributes[index].wrapping_add(amount as u32);
                     write!(self.log, " AddTribute({direction},{},{amount})", resource.raw()).unwrap();
                 }
-                Change::StatisticAdd(b, c) => write!(self.log, " StatAdd({b},{c})").unwrap(),
-                Change::StatisticSet(b, c) => write!(self.log, " StatSet({b},{c})").unwrap(),
+                Change::StatisticAdd(b, c) => write!(self.log, " StatAdd({},{c})", b.index()).unwrap(),
+                Change::StatisticSet(b, c) => write!(self.log, " StatSet({},{c})", b.index()).unwrap(),
                 Change::MiningLimit(value) => self.mining = value,
             }
         }

@@ -20,6 +20,7 @@ use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{CalamityId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
+use ee_sim::units::player_stats::Statistic;
 
 use crate::commands::game_actions::ActionKind;
 use crate::commands::runtime::post;
@@ -1136,12 +1137,12 @@ pub(crate) fn md_preview(call: &FormCallHead, sim_world: &mut ee_sim::World) {
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
-/// Latest value of the local player’s statistics series 5.
+/// Latest conversion count for the local player.
 pub(crate) fn group_conversions(sim_world: &ee_sim::World) -> i32 {
     crate::gamecpp::world_stats::player_last(
         crate::gamecpp::records::user_interface().owner,
         r::current_player_in(sim_world),
-        [5],
+        [Statistic::Conversions],
         sim_world,
     )[0] as i32
 }

@@ -1,7 +1,11 @@
 //! Save sections use fixed-width fields and byte runs from the open FSFile.
 //! Reads update seeded values directly, including partial reads.
 
-use ee_base::fs::{GameFile, ResultCode as _};
+use ee_base::fs::{self, GameFile};
+
+/// The save handlers report -1 for an invalid record, distinct from
+/// the error of an individual file call.
+pub(crate) const INVALID_RECORD: fs::Error = fs::Error::Other(-1);
 
 /// A single field of the original stream. Reads borrow their destination so a
 /// short read or failure preserves exactly the bytes left untouched by the file.
@@ -25,35 +29,42 @@ pub trait SaveIo {
         None
     }
 
-    fn transfer(&mut self, field: Primitive<'_>) -> i32;
-    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()>;
+    /// A fresh word in a record that is discarded on error. For an
+    /// existing field that keeps a partial read, use read_ulong instead.
+    fn read_word(&mut self) -> fs::Result<u32> {
+        let mut word = 0;
+        self.read_ulong(&mut word)?;
+        Ok(word)
+    }
+    fn read_ulong(&mut self, v: &mut u32) -> fs::Result<()> {
         self.transfer(Primitive::ReadU32(v))
     }
-    fn read_long(&mut self, v: &mut i32) -> i32 {
+    fn read_long(&mut self, v: &mut i32) -> fs::Result<()> {
         self.transfer(Primitive::ReadI32(v))
     }
-    fn read_float(&mut self, v: &mut f32) -> i32 {
+    fn read_float(&mut self, v: &mut f32) -> fs::Result<()> {
         self.transfer(Primitive::ReadF32(v))
     }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
+    fn read_bool(&mut self, v: &mut bool) -> fs::Result<()> {
         self.transfer(Primitive::ReadBool(v))
     }
-    fn read_ushort(&mut self, v: &mut u16) -> i32 {
+    fn read_ushort(&mut self, v: &mut u16) -> fs::Result<()> {
         self.transfer(Primitive::ReadU16(v))
     }
-    fn write_ulong(&mut self, v: u32) -> i32 {
+    fn write_ulong(&mut self, v: u32) -> fs::Result<()> {
         self.transfer(Primitive::WriteU32(v))
     }
-    fn write_long(&mut self, v: i32) -> i32 {
+    fn write_long(&mut self, v: i32) -> fs::Result<()> {
         self.transfer(Primitive::WriteI32(v))
     }
-    fn write_float(&mut self, v: f32) -> i32 {
+    fn write_float(&mut self, v: f32) -> fs::Result<()> {
         self.transfer(Primitive::WriteF32(v))
     }
-    fn write_bool(&mut self, v: bool) -> i32 {
+    fn write_bool(&mut self, v: bool) -> fs::Result<()> {
         self.transfer(Primitive::WriteBool(v))
     }
-    fn write_ushort(&mut self, v: u16) -> i32 {
+    fn write_ushort(&mut self, v: u16) -> fs::Result<()> {
         self.transfer(Primitive::WriteU16(v))
     }
 }
@@ -115,8 +126,8 @@ impl SaveIo for NativeFields<'_> {
         Some(self.0.len())
     }
 
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        i32::from(self.read(field).is_none())
+    fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
+        self.read(field).ok_or(fs::Error::Native)
     }
 }
 
@@ -126,91 +137,72 @@ impl SaveIo for GameFile {
         ee_base::fs::FsFile::bytes_left(self)
     }
 
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
         use ee_base::fs::{FsFile, FsWrite};
         let f = self;
         match field {
-            Primitive::ReadU32(v) => f.read_u32().store_in(v),
-            Primitive::ReadI32(v) => f.read_i32().store_in(v),
-            Primitive::ReadF32(v) => f.read_f32().store_in(v),
-            Primitive::ReadBool(v) => FsFile::read_bool(f).store_in(v),
-            Primitive::ReadU16(v) => f.read_u16().store_in(v),
-            Primitive::WriteU32(v) => f.write_u32(v).code(),
-            Primitive::WriteI32(v) => f.write_i32(v).code(),
-            Primitive::WriteF32(v) => f.write_f32(v).code(),
-            Primitive::WriteBool(v) => FsWrite::write_bool(f, v).code(),
-            Primitive::WriteU16(v) => f.write_u16(v).code(),
+            Primitive::ReadU32(v) => f.read_u32().map(|value| *v = value),
+            Primitive::ReadI32(v) => f.read_i32().map(|value| *v = value),
+            Primitive::ReadF32(v) => f.read_f32().map(|value| *v = value),
+            Primitive::ReadBool(v) => FsFile::read_bool(f).map(|value| *v = value),
+            Primitive::ReadU16(v) => f.read_u16().map(|value| *v = value),
+            Primitive::WriteU32(v) => f.write_u32(v),
+            Primitive::WriteI32(v) => f.write_i32(v),
+            Primitive::WriteF32(v) => f.write_f32(v),
+            Primitive::WriteBool(v) => FsWrite::write_bool(f, v),
+            Primitive::WriteU16(v) => f.write_u16(v),
         }
     }
 }
 
-/// Byte runs used by improvement levels and town areas.
+/// Byte runs used by improvement levels and town areas. A successful
+/// short read still reports the transferred count.
 pub trait FilePrims {
-    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
-    fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
+    fn read_bytes(&mut self, data: &mut [u8]) -> fs::Result<usize>;
+    fn write_bytes(&mut self, data: &[u8]) -> fs::Result<usize>;
 }
 impl FilePrims for NativeFields<'_> {
-    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
+    fn read_bytes(&mut self, data: &mut [u8]) -> fs::Result<usize> {
+        let (bytes, rest) = self.0.split_at_checked(data.len()).ok_or(fs::Error::Native)?;
         data.copy_from_slice(bytes);
         self.0 = rest;
-        *read = bytes.len() as u32;
-        0
+        Ok(bytes.len())
     }
 
-    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
-        1
+    fn write_bytes(&mut self, _: &[u8]) -> fs::Result<usize> {
+        Err(fs::Error::Native)
     }
 }
 
 impl FilePrims for GameFile {
-    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        match self.read_text(data) {
-            Ok(n) => {
-                *read = n as u32;
-                0
-            }
-            Err(e) => {
-                *read = 0;
-                e.code()
-            }
-        }
+    fn read_bytes(&mut self, data: &mut [u8]) -> fs::Result<usize> {
+        self.read_text(data)
     }
-    fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        match self.write_text(data) {
-            Ok(n) => {
-                *written = n as u32;
-                0
-            }
-            Err(e) => {
-                *written = 0;
-                e.code()
-            }
-        }
+    fn write_bytes(&mut self, data: &[u8]) -> fs::Result<usize> {
+        self.write_text(data)
     }
 }
 /// Reads 16 improvement levels as 0x40 raw native-endian bytes (`FSFile::Read(char*, 0x40, read)`).
-pub fn read_levels<F: FilePrims + ?Sized>(f: &mut F, levels: &mut [i32; 16]) -> i32 {
+pub fn read_levels<F: FilePrims + ?Sized>(f: &mut F, levels: &mut [i32; 16]) -> fs::Result<()> {
     let mut buf = [0u8; 0x40];
     for (chunk, &v) in buf.as_chunks_mut::<4>().0.iter_mut().zip(levels.iter()) {
         *chunk = v.to_ne_bytes();
     }
-    let mut read: u32 = 0;
-    let r = f.read_bytes(&mut buf, &mut read);
+    // Unpack the transferred prefix even on a failed read.
+    let result = f.read_bytes(&mut buf);
     for (dst, &chunk) in levels.iter_mut().zip(buf.as_chunks::<4>().0.iter()) {
         *dst = i32::from_ne_bytes(chunk);
     }
-    r
+    result.map(|_| ())
 }
 
 /// Writes 16 improvement levels as 0x40 raw native-endian bytes (`FSFile::Write(const char*, 0x40, written)`).
-pub fn write_levels<F: FilePrims + ?Sized>(f: &mut F, levels: &[i32; 16]) -> i32 {
+pub fn write_levels<F: FilePrims + ?Sized>(f: &mut F, levels: &[i32; 16]) -> fs::Result<()> {
     let mut buf = [0u8; 0x40];
     for (chunk, &v) in buf.as_chunks_mut::<4>().0.iter_mut().zip(levels.iter()) {
         *chunk = v.to_ne_bytes();
     }
-    let mut written: u32 = 0;
-    f.write_bytes(&buf, &mut written)
+    f.write_bytes(&buf).map(|_| ())
 }
 #[cfg(test)]
 #[path = "save_prim_tests.rs"]
@@ -225,7 +217,7 @@ pub(crate) struct WordFile {
 }
 #[cfg(test)]
 impl SaveIo for WordFile {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
         use Primitive::*;
         match field {
             WriteU32(v) => self.words.push(v.into()),
@@ -234,7 +226,7 @@ impl SaveIo for WordFile {
             WriteF32(v) => self.words.push(v.to_bits().into()),
             WriteU16(v) => self.words.push(v.into()),
             _ => {
-                let Some(&word) = self.words.get(self.at) else { return 5 };
+                let Some(&word) = self.words.get(self.at) else { return fs::Error::check(5) };
                 self.at += 1;
                 match field {
                     ReadU32(v) => *v = word as u32,
@@ -246,6 +238,6 @@ impl SaveIo for WordFile {
                 }
             }
         }
-        0
+        Ok(())
     }
 }

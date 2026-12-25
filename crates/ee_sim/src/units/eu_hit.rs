@@ -4,6 +4,7 @@
 use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::units::player_stats::Statistic;
 use ee_data::known;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -47,7 +48,7 @@ impl Loss {
         }
     }
 
-    fn credit(self, attacker: u32, complex: bool) -> Option<(Option<PlayerHandle>, i32)> {
+    fn credit(self, attacker: u32, complex: bool) -> Option<(Option<PlayerHandle>, Statistic)> {
         if self.depleted() || !complex || self.owner == self.first || self.owner == attacker {
             return None;
         }
@@ -60,7 +61,7 @@ impl Loss {
                     | EEUnitCategory::kUnitCategoryMiningBuilding
             )
         );
-        Some((self.credited_player, if building { 2 } else { 3 }))
+        Some((self.credited_player, if building { Statistic::BuildingsRazed } else { Statistic::UnitsKilled }))
     }
 }
 

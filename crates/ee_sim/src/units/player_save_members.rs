@@ -8,7 +8,7 @@
 use crate::ids::PlayerHandle;
 use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{rts_player_load, rts_player_save};
-use ee_base::fs::GameFile;
+use ee_base::fs::{self, GameFile, ResultCode as _};
 
 /// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` / `stats` over `file`: the name, then the series and
 /// the end time; the first error.
@@ -17,14 +17,12 @@ pub fn statistics_file(
     stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
     file: &mut GameFile,
     save: bool,
-) -> i32 {
-    let name = if save { s.name.save(file) } else { s.name.load(file) };
-    if let Err(e) = name {
-        // the name's error joins the series' status numbers
-        e.code()
-    } else if save {
+) -> fs::Result<()> {
+    if save {
+        s.name.save(file)?;
         crate::units::player_stats::save(stats, s.end_time, file)
     } else {
+        s.name.load(file)?;
         crate::units::player_stats::load(stats, &mut s.end_time, file)
     }
 }
@@ -67,15 +65,15 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
                 pl.objects.active_group.expect("active group")
             };
             if save {
-                super::group_obj::save(w, w, group, file)
+                super::group_obj::save(w, w, group, file).code()
             } else {
-                super::group_obj::load(w, group, file)
+                super::group_obj::load(w, group, file).code()
             }
         }
         Section::Air(index) => {
             if save {
                 use super::player::PlayerQuery;
-                super::atc_save::AirTraffic(index as usize).read(w, Some(p)).save(file)
+                super::atc_save::AirTraffic(index as usize).read(w, Some(p)).save(file).code()
             } else {
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
                 let rc = crate::units::atc_save::load(&mut loaded, file);
@@ -87,14 +85,14 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
                     .and_then(|pl| pl.objects.air_traffic[index as usize])
                     .expect("player air traffic");
                 super::atc::RestoreControl(id, loaded).apply_in(w);
-                rc
+                rc.code()
             }
         }
         _ => {
             let Some(pl) = w.player_by_handle_mut(p) else { return 0 };
             match section {
                 Section::Statistics => {
-                    statistics_file(&mut pl.statistics, &mut pl.stats_store, file, save);
+                    let _ = statistics_file(&mut pl.statistics, &mut pl.stats_store, file, save);
                     0
                 }
                 Section::Civilization | Section::CivilizationFile => {
@@ -107,7 +105,7 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
                     // the player archive keeps the file's status as a number
                     result.err().map_or(0, ee_base::fs::Error::code)
                 }
-                Section::Events => crate::units::player_events::events_file(&mut pl.events, file, save),
+                Section::Events => crate::units::player_events::events_file(&mut pl.events, file, save).code(),
                 _ => unreachable!(),
             }
         }

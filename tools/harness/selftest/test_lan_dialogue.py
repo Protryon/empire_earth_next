@@ -27,6 +27,20 @@ class Dialogue(unittest.TestCase):
         self.assertEqual(len(speech), 130)
         self.assertEqual(triggers[0]['effs'][1][2], speech[-1]['mID'])
 
+    def test_losing_the_host_cannot_discard_the_second_cinematic(self):
+        triggers, effects = dialogue.script('migration')
+        scenes = [t for t in triggers if t['mIsInCinematic']]
+        self.assertEqual(len(scenes), 2)
+        self.assertEqual(scenes[0]['mConditionDuration'], 0)
+        # EndCinematic drops all scheduled cinematic actions. A delay on
+        # the second scene's effects alone would lose the next start.
+        self.assertEqual(scenes[1]['mConditionDuration'], dialogue.SECOND_SCENE)
+        for scene in scenes:
+            start, line, end = [effects[i - 1] for _, _, i in scene['effs']]
+            self.assertEqual((start['mGameAction'], end['mGameAction']), (4, 5))
+            self.assertEqual(line['mMessagePlayer'], dialogue.EVERYONE)
+            self.assertGreater(line['mDuration'], dialogue.SECOND_SCENE)
+
     def test_host_only_recording_leaves_existing_files_intact(self):
         with TemporaryDirectory() as temp:
             host, guest = Path(temp) / 'host', Path(temp) / 'guest'

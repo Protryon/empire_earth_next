@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::iced_ui::ScreenId;
-use crate::menu::post_game::{dispatch, StatsServer, UNITS_KILLED, UNITS_LOST};
+use crate::menu::post_game::{dispatch, StatsServer};
 use crate::ui_host::golden_record::field;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use std::collections::BTreeMap;
@@ -111,7 +111,7 @@ impl PostGameHost for Recorded {
         if message.starts_with(&1001_i32.to_le_bytes()) {
             self.reports += 1;
             let killed = std::mem::take(message[12..].first_chunk_mut::<4>().unwrap());
-            assert_eq!(u32::from_le_bytes(killed), self.records[&self.reports].values[UNITS_KILLED as usize]);
+            assert_eq!(u32::from_le_bytes(killed), self.records[&self.reports].value(Statistic::UnitsKilled));
         }
         self.did(format!("send {} {} {}", hex(&server.host), server.port, hex(&message)));
     }
@@ -154,11 +154,11 @@ impl PostGameHost for Recorded {
         self.names.get(&index).cloned().unwrap_or_default()
     }
     /// The two counts of a report, each a single point as in a game. The recording has no points for the graphs.
-    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
-        if !matches!(index, UNITS_KILLED | UNITS_LOST) {
+    fn series(&mut self, record: u32, index: Statistic) -> &[EeUnitsStatPoint] {
+        if !matches!(index, Statistic::UnitsKilled | Statistic::UnitsLost) {
             return &[];
         }
-        let value = self.records.get(&record).map_or(0, |record| record.values[index as usize]);
+        let value = self.records.get(&record).map_or(0, |record| record.value(index));
         self.point = [EeUnitsStatPoint { value, time: 0 }];
         &self.point
     }
@@ -246,7 +246,7 @@ fn the_summary_shows_and_does_what_the_original_did() {
             ["exit"] => screen.update(Message::Exit).unwrap(),
             ["next-graph"] => {
                 let event = screen.update(Message::NextGraph).unwrap();
-                host.did(format!("graph {}", TIMELINE_GRAPH_IDS[screen.graph_index()]));
+                host.did(format!("graph {}", TIMELINE_GRAPH_IDS[screen.graph_index()] as u32));
                 event
             }
             ["page", page] => PostGameEvent::Page(Tab::ALL[page.parse::<usize>().unwrap() - 1]),

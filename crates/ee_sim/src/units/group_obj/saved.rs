@@ -1,34 +1,31 @@
 //! The groups in a saved game.
 
 use super::*;
+use ee_base::fs;
 
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
-pub(in crate::units) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut F) -> i32 {
+pub(in crate::units) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut F) -> fs::Result<()> {
     let mut kind: u32 = NO_FORMATION;
-    file.read_ulong(&mut kind);
+    // The count read supersedes the formation read, even if it failed.
+    let _ = file.read_ulong(&mut kind);
     if let Some(kind) = FormationKind::from_id(kind) {
         GroupSetup::Assign { group: g, source: FormationSource::New(kind) }.apply_in(world);
     }
-    let mut count: u32 = 0;
-    let mut result = file.read_ulong(&mut count);
-    if result == OK {
-        let mut i: u32 = 0;
-        while i < count && result == OK {
-            let mut id: u32 = 0;
-            result = file.read_ulong(&mut id);
-            // A short read still stores the partially decoded member.
-            live_group(world, g).saved_units.push(id);
-            i += 1;
-        }
+    for _ in 0..file.read_word()? {
+        // A short read still stores the partially decoded member.
+        let mut id = 0;
+        let result = file.read_ulong(&mut id);
+        live_group(world, g).saved_units.push(id);
+        result?;
     }
-    if group_in(world, g).kind != GroupKind::Selected || result != OK {
-        return result;
+    if group_in(world, g).kind == GroupKind::Selected {
+        let mut index = 0;
+        let result = file.read_ulong(&mut index);
+        SelectionChange { group: g, saved: Some(HotKeyLink::Slot(index as i32)), stamp: false }.apply_in(world);
+        result?;
     }
-    let mut index: u32 = 0;
-    result = file.read_ulong(&mut index);
-    SelectionChange { group: g, saved: Some(HotKeyLink::Slot(index as i32)), stamp: false }.apply_in(world);
-    result
+    Ok(())
 }
 
 fn formation_number(kind: Option<FormationKind>) -> u32 {
@@ -42,24 +39,19 @@ pub(in crate::units) fn save<F: SaveIo + ?Sized>(
     records: &impl GroupRecords,
     g: GroupId,
     file: &mut F,
-) -> i32 {
+) -> fs::Result<()> {
     let group = group_in(world, g);
     let kind = group.formation.map(|formation| formations::formation_fields_in(world, formation).kind);
-    let mut result = file.write_ulong(formation_number(kind));
-    if result == OK {
-        result = file.write_ulong(group.units.len() as u32);
-    }
+    file.write_ulong(formation_number(kind))?;
+    file.write_ulong(group.units.len() as u32)?;
     for &unit in &group.units {
-        if result != OK {
-            return result;
-        }
-        result = file.write_ulong(records.snapshot(unit).id as u32);
+        file.write_ulong(records.snapshot(unit).id as u32)?;
     }
-    if group.kind == GroupKind::Selected && result == OK {
+    if group.kind == GroupKind::Selected {
         let index = records.player_group_slots(group.player).saved_index(group.saved_group);
-        result = file.write_ulong(index);
+        file.write_ulong(index)?;
     }
-    result
+    Ok(())
 }
 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
@@ -146,19 +138,12 @@ pub trait SavedPaths {
 
 fn write_point<F: SaveIo + ?Sized>(file: &mut F, p: &[f32; 3]) {
     for &v in p {
-        file.write_float(v);
+        let _ = file.write_float(v);
     }
 }
 
-fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
-    let mut result = file.read_float(&mut p[0]);
-    if result == OK {
-        result = file.read_float(&mut p[1]);
-    }
-    if result == OK {
-        result = file.read_float(&mut p[2]);
-    }
-    result
+fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> fs::Result<()> {
+    p.iter_mut().try_for_each(|value| file.read_float(value))
 }
 
 /// A single group is frozen before any file or path callbacks.
@@ -213,205 +198,136 @@ impl ActiveSave {
     }
 
     fn write<F: SaveIo + SavedPaths + ?Sized>(self, file: &mut F) {
-        file.write_ulong(self.units.len() as u32);
+        let _ = file.write_ulong(self.units.len() as u32);
         for (id, member) in self.units {
-            file.write_long(id);
-            file.write_bool(member);
+            let _ = file.write_long(id);
+            let _ = file.write_bool(member);
         }
-        file.write_ulong(formation_number(self.formation.and_then(|f| f.kind)));
+        let _ = file.write_ulong(formation_number(self.formation.and_then(|f| f.kind)));
         if let Some(s) = self.formation {
             for &v in &s.orientation {
-                file.write_float(v);
+                let _ = file.write_float(v);
             }
             write_point(file, &s.center);
-            file.write_float(s.heading);
-            file.write_bool(s.b5c);
+            let _ = file.write_float(s.heading);
+            let _ = file.write_bool(s.b5c);
         }
         let counts = self.counts;
-        file.write_ulong(counts.len() as u32);
+        let _ = file.write_ulong(counts.len() as u32);
         for (k, v) in counts {
-            file.write_long(k.raw().into());
-            file.write_long(v as i32);
+            let _ = file.write_long(k.raw().into());
+            let _ = file.write_long(v as i32);
         }
         let f = self.fields;
-        file.write_long(self.kind_flags.bits() as i32);
-        file.write_long(f.action as i32);
+        let _ = file.write_long(self.kind_flags.bits() as i32);
+        let _ = file.write_long(f.action as i32);
         let destinations = self.destinations;
-        file.write_ulong(destinations.len() as u32);
+        let _ = file.write_ulong(destinations.len() as u32);
         for (id, p) in &destinations {
-            file.write_ulong(*id);
+            let _ = file.write_ulong(*id);
             write_point(file, p);
         }
         for list in [self.u48, self.u58] {
-            file.write_ulong(list.len() as u32);
+            let _ = file.write_ulong(list.len() as u32);
             for p in &list {
                 write_point(file, p);
             }
         }
         for v in f.values() {
-            file.write_float(v);
+            let _ = file.write_float(v);
         }
-        file.write_bool(f.is_finished);
-        file.write_bool(f.is_queued);
-        file.write_bool(f.moves_together);
-        file.write_bool(f.is_special_attack);
-        file.write_ulong(self.requests.len() as u32);
+        let _ = file.write_bool(f.is_finished);
+        let _ = file.write_bool(f.is_queued);
+        let _ = file.write_bool(f.moves_together);
+        let _ = file.write_bool(f.is_special_attack);
+        let _ = file.write_ulong(self.requests.len() as u32);
         for (key, r, path) in &self.requests {
-            file.write_long(*key as i32);
-            file.write_ulong(r.unit_ids.len() as u32);
+            let _ = file.write_long(*key as i32);
+            let _ = file.write_ulong(r.unit_ids.len() as u32);
             for &id in &r.unit_ids {
-                file.write_long(id);
+                let _ = file.write_long(id);
             }
-            file.write_long(r.flags_player);
+            let _ = file.write_long(r.flags_player);
             for &b in &r.flags {
-                file.write_bool(b != 0);
+                let _ = file.write_bool(b != 0);
             }
-            file.write_long(r.l30);
+            let _ = file.write_long(r.l30);
             file.save_path(path);
         }
     }
 }
 
 /// One active group from the saved game (`EELoadActiveGroup`): the first read error.
-pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedGroup) -> i32 {
-    let mut count: u32 = 0;
-    let mut result = file.read_ulong(&mut count);
-    let mut i = 0;
-    while i < count && result == OK {
-        let mut id: i32 = 0;
-        let mut member = false;
-        result = file.read_long(&mut id);
-        if result == OK {
-            result = file.read_bool(&mut member);
-        }
-        g.units.push((id, member));
-        i += 1;
+pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedGroup) -> fs::Result<()> {
+    // The count word carries over between lists. Append the destination
+    // before reading it so an interrupted load keeps the partial entry.
+    let mut count = file.read_word()?;
+    for _ in 0..count {
+        let (id, member) = g.units.push_mut((0, false));
+        file.read_long(id)?;
+        file.read_bool(member)?;
     }
     let mut kind = NO_FORMATION;
-    if result == OK {
-        result = file.read_ulong(&mut kind);
-    }
-    if result == OK && kind != NO_FORMATION {
+    file.read_ulong(&mut kind)?;
+    if kind != NO_FORMATION {
         let kind = FormationKind::from_id(kind);
         let formation = g.formation.insert(SavedFormation { kind, b5c: true, ..Default::default() });
-        let mut f = 0;
-        while f < 16 && result == OK {
-            result = file.read_float(&mut formation.orientation[f]);
-            f += 1;
+        for value in &mut formation.orientation {
+            file.read_float(value)?;
         }
-        if result == OK {
-            result = read_point(file, &mut formation.center);
-        }
-        if result == OK {
-            result = file.read_float(&mut formation.heading);
-        }
-        if result == OK {
-            result = file.read_bool(&mut formation.b5c);
-        }
+        read_point(file, &mut formation.center)?;
+        file.read_float(&mut formation.heading)?;
+        file.read_bool(&mut formation.b5c)?;
     }
-    if result == OK {
-        result = file.read_ulong(&mut count);
-    }
-    let mut i = 0;
-    while i < count && result == OK {
-        let (mut k, mut v): (i32, i32) = (0, 0);
-        result = file.read_long(&mut k);
-        if result == OK {
-            result = file.read_long(&mut v);
-        }
-        // a count of a number that names no type counts nothing
+    file.read_ulong(&mut count)?;
+    for _ in 0..count {
+        let (mut k, mut v) = (0, 0);
+        let result = file.read_long(&mut k).and_then(|()| file.read_long(&mut v));
+        // A count of a number that names no type counts nothing.
         g.type_counts.extend(ClassId::from_record(k).map(|k| (k, v)));
-        i += 1;
+        result?;
     }
-    if result == OK {
-        let mut kinds = 0;
-        result = file.read_long(&mut kinds);
-        g.kind_flags = UnitKinds::from_bits(kinds as u32);
+    let mut kinds = 0;
+    let result = file.read_long(&mut kinds);
+    g.kind_flags = UnitKinds::from_bits(kinds as u32);
+    result?;
+    let mut action = 0;
+    let result = file.read_long(&mut action);
+    g.action = EEUnitActionID::from_id(action as u32).unwrap_or_default();
+    result?;
+    file.read_ulong(&mut count)?;
+    for _ in 0..count {
+        let (id, point) = g.destinations.push_mut((0, [0.0; 3]));
+        file.read_ulong(id)?;
+        read_point(file, point)?;
     }
-    if result == OK {
-        let mut action = 0;
-        result = file.read_long(&mut action);
-        g.action = EEUnitActionID::from_id(action as u32).unwrap_or_default();
-    }
-    if result == OK {
-        result = file.read_ulong(&mut count);
-    }
-    let mut i = 0;
-    while i < count && result == OK {
-        let mut id: u32 = 0;
-        let mut p = [0.0f32; 3];
-        result = file.read_ulong(&mut id);
-        if result == OK {
-            result = read_point(file, &mut p);
-        }
-        g.destinations.push((id as u32, p));
-        i += 1;
-    }
-    for list in 0..2 {
-        if result == OK {
-            result = file.read_ulong(&mut count);
-        }
-        let mut i = 0;
-        while i < count && result == OK {
-            let mut p = [0.0f32; 3];
-            result = read_point(file, &mut p);
-            if list == 0 {
-                g.u48.push(p);
-            } else {
-                g.u58.push(p);
-            }
-            i += 1;
+    for list in [&mut g.u48, &mut g.u58] {
+        file.read_ulong(&mut count)?;
+        for _ in 0..count {
+            read_point(file, list.push_mut([0.0; 3]))?;
         }
     }
-    let mut v = 0;
-    while v < 17 && result == OK {
-        result = file.read_float(&mut g.values[v]);
-        v += 1;
+    for value in &mut g.values {
+        file.read_float(value)?;
     }
-    let mut f = 0;
-    while f < 4 && result == OK {
-        result = file.read_bool(&mut g.flags[f]);
-        f += 1;
+    for flag in &mut g.flags {
+        file.read_bool(flag)?;
     }
-    if result == OK {
-        result = file.read_ulong(&mut count);
+    file.read_ulong(&mut count)?;
+    for _ in 0..count {
+        let r = g.requests.push_mut(SavedRequest::default());
+        file.read_long(&mut r.key)?;
+        for _ in 0..file.read_word()? {
+            file.read_long(r.unit_ids.push_mut(0))?;
+        }
+        file.read_long(&mut r.flags_player)?;
+        for flag in &mut r.flags {
+            file.read_bool(flag)?;
+        }
+        file.read_long(&mut r.l30)?;
+        r.request = file.load_path().map_err(fs::Error::Other)?;
     }
-    let mut i = 0;
-    while i < count && result == OK {
-        g.requests.push(SavedRequest::default());
-        let r = g.requests.last_mut().expect("pushed");
-        let mut ids: u32 = 0;
-        result = file.read_long(&mut r.key);
-        if result == OK {
-            result = file.read_ulong(&mut ids);
-        }
-        let mut u = 0;
-        while u < ids && result == OK {
-            let mut id: i32 = 0;
-            result = file.read_long(&mut id);
-            r.unit_ids.push(id);
-            u += 1;
-        }
-        if result == OK {
-            result = file.read_long(&mut r.flags_player);
-        }
-        let mut f = 0;
-        while f < 17 && result == OK {
-            result = file.read_bool(&mut r.flags[f]);
-            f += 1;
-        }
-        if result == OK {
-            result = file.read_long(&mut r.l30);
-        }
-        if result == OK {
-            match file.load_path() {
-                Ok(request) => r.request = request,
-                Err(error) => return error,
-            }
-        }
-        i += 1;
-    }
-    result
+    Ok(())
 }
 
 /// The player slots are sampled on the first tick. Keep only saved data and
@@ -582,7 +498,7 @@ pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: 
     {
         match entry {
             Entry::Count(len) => {
-                file.write_ulong(len as u32);
+                let _ = file.write_ulong(len as u32);
             }
             Entry::Group(group) => {
                 #[cfg(test)]
@@ -595,26 +511,15 @@ pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: 
 
 /// Read running and pending lists without publishing any arena references.
 /// Only groups with a live destination player install paths at restore.
-pub fn load_all<F: SaveIo + SavedPaths + ?Sized>(file: &mut F) -> Result<Vec<Vec<SavedGroup>>, i32> {
-    let mut lists: Vec<Vec<SavedGroup>> = Vec::new();
-    let mut count: u32 = 0;
-    let mut result = file.read_ulong(&mut count);
-    let mut p: u32 = 0;
-    while p < count.wrapping_mul(2) && result == OK {
-        lists.push(Vec::new());
-        let mut groups: u32 = 0;
-        result = file.read_ulong(&mut groups);
-        let mut i = 0;
-        while i < groups && result == OK {
-            let list = lists.last_mut().expect("pushed");
-            list.push(SavedGroup::default());
-            result = load_active(file, list.last_mut().expect("pushed"));
-            i += 1;
+pub fn load_all<F: SaveIo + SavedPaths + ?Sized>(file: &mut F) -> fs::Result<Vec<Vec<SavedGroup>>> {
+    let mut lists = Vec::new();
+    let count = file.read_word()?;
+    for _ in 0..count.wrapping_mul(2) {
+        let mut list = Vec::new();
+        for _ in 0..file.read_word()? {
+            load_active(file, list.push_mut(SavedGroup::default()))?;
         }
-        p += 1;
-    }
-    if result != OK {
-        return Err(result);
+        lists.push(list);
     }
     Ok(lists)
 }

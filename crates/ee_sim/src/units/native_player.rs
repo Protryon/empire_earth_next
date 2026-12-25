@@ -159,7 +159,7 @@ impl NativePlayer {
             }
             let name = file.text()?.to_vec();
             let mut levels = [0; LEVELS];
-            if save_prim::read_levels(&mut file, &mut levels) != 0 {
+            if save_prim::read_levels(&mut file, &mut levels).is_err() {
                 return Err("truncated upgrade levels");
             }
             for level in &mut levels {

@@ -8,7 +8,7 @@ struct Mock {
     ids: Vec<SavedId>,
 }
 impl SaveIo for Mock {
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         self.tape.transfer(field)
     }
 }

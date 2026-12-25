@@ -8,10 +8,8 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::capture_record::Record;
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
-
-/// The series of a player's statistics.
-const SERIES: usize = 31;
 
 /// The history's flags: teams locked, victory, scenario, campaign.
 pub fn history_flags(h: &EeUnitsStatsHistoryTail) -> u32 {
@@ -29,11 +27,11 @@ fn text(r: &mut Record, t: &[u8]) {
 
 /// A player's statistics: each series' largest and last value, its count of increases and of points, the end time.
 fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
-    for k in 0..SERIES {
+    for k in Statistic::ALL {
         r.u32(s.max(k) as u32);
         r.u32(s.last(k) as u32);
         r.u32(s.count_increases(k) as u32);
-        r.u32(s.series.get(k).map_or(0, |x| x.points.len()) as u32);
+        r.u32(s.points(k).len() as u32);
     }
     r.u32(end_time as u32);
 }

@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::TechnologyId;
 use crate::ids::{CivUpgrade, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::units::player_stats::Statistic;
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -240,10 +241,10 @@ impl SiteEdit for Mock {
         self.vitals.entry(unit).or_default().current = value;
         self.notifications.remove(&unit).map(|next| (unit, next))
     }
-    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
-        self.stats.push((player, series))
+    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: Statistic) {
+        self.stats.push((player, series as i32))
     }
-    fn lower_death_stat(&mut self, _unit: Option<UnitHandle>) -> Option<i32> {
+    fn lower_death_stat(&mut self, _unit: Option<UnitHandle>) -> Option<Statistic> {
         None
     }
     fn replant(&mut self, unit: Option<UnitHandle>) {
@@ -1311,7 +1312,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let owner = PlayerId::new(1).unwrap();
     let recipient = PlayerId::new(2).unwrap();
     let mut original = Box::new(Player::new());
-    original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
+    original.stats_store.set(Statistic::Citizens, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
     let destination = world.player_key(recipient);
@@ -1328,8 +1329,8 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     record_conversion(&mut world, Some(handle), destination);
     let previous = &world.player(owner).unwrap().stats_store;
     let next = &world.player(recipient).unwrap().stats_store;
-    assert_eq!((previous.last(14), previous.last(4)), (2, 1));
-    assert_eq!((next.last(14), next.last(5)), (1, 1));
+    assert_eq!((previous.last(Statistic::Citizens), previous.last(Statistic::UnitsLost)), (2, 1));
+    assert_eq!((next.last(Statistic::Citizens), next.last(Statistic::Conversions)), (1, 1));
 }
 
 #[test]

@@ -6,6 +6,7 @@
 
 use crate::netmsg::bodies::DaylightCommand;
 use crate::units::save_prim::SaveIo;
+use ee_base::fs;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc,
@@ -448,10 +449,9 @@ impl EeUnitsPhysicsSaved {
 
 /// `RTSPhysics::Load` (the base's part, first) and `RTSPhysics::Save`.
 pub trait PhysicsSave: SaveIo {
-    fn load_rts(&mut self) -> i32;
-    fn save_rts(&mut self) -> i32;
+    fn load_rts(&mut self) -> fs::Result<()>;
+    fn save_rts(&mut self) -> fs::Result<()>;
 }
-const OK: i32 = 0;
 
 /// `(long)` of a float as the x86 conversion does it (truncation; out of range or NaN: the integer indefinite).
 fn truncate_long(value: f32) -> i32 {
@@ -462,122 +462,92 @@ fn truncate_long(value: f32) -> i32 {
     }
 }
 
-/// A primitive read into a field (the field's value in, the read value out).
-macro_rules! read {
-    ($h:expr, $r:expr, $f:ident, $read:ident) => {{
-        let mut v = $r.$f;
-        let result = $h.$read(&mut v);
-        $r.$f = v;
-        result
-    }};
-}
-
 /// `EEPhysics::Load`: the base's part, then the members in order while every read succeeds; up to 0.206 (minor
 /// 0xce of major 0) the game-over flag is not saved and is cleared, later it is read, and from minor 0xfa the resource
 /// timer follows. After the tick time its milliseconds are rounded (`UMFloatToLong`, as `UpdateTiming` does), after
 /// the game clock the game time is its truncation; the two averages go through one carried `unsigned long`. A record that
 /// no game can go on from is an error and leaves the members as they were.
-pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, minor: u32) -> i32 {
-    let old = major == 0 && minor <= 0xce;
+pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, minor: u32) -> fs::Result<()> {
     let before = *r;
-    let mut value: u32 = 0;
-    let mut result = h.load_rts();
-    if result != OK {
-        return result;
-    }
-    // the chain: each read only after the one before succeeded
-    macro_rules! next {
-        ($e:expr) => {
-            if result == OK {
-                result = $e;
-            }
-        };
-    }
-    next!(read!(h, r, current_tick, read_ulong));
-    next!(read!(h, r, f84, read_float));
-    next!(read!(h, r, ticks_per_game_second, read_float));
-    next!(read!(h, r, tick_seconds, read_float));
-    next!(read!(h, r, time_of_day_step, read_float));
-    if result == OK {
-        result = read!(h, r, tick_time, read_float);
-        r.tick_time_ms = ee_base::math::um::lrintf(r.tick_time) as i32;
-    }
-    next!(read!(h, r, tick_start_time, read_long));
-    next!(read!(h, r, previous_tick_start_time, read_long));
-    next!(read!(h, r, num_ticks_done, read_ulong));
-    next!(read!(h, r, ticks_to_process, read_ulong));
-    next!(read!(h, r, tick_gap_sum, read_ulong));
-    next!(read!(h, r, tick_gap_count, read_ulong));
-    next!(read!(h, r, tick_work_sum, read_ulong));
-    next!(read!(h, r, tick_work_count, read_ulong));
-    if result == OK {
-        result = read!(h, r, game_clock, read_float);
-        r.game_time = truncate_long(r.game_clock);
-    }
-    if result == OK {
-        result = h.read_ulong(&mut value);
-        r.average_physics_update_time = value as i32;
-    }
-    if result == OK {
-        result = h.read_ulong(&mut value);
-        r.average_time_between_physics_ticks = value as i32;
-    }
-    next!(read!(h, r, time_of_day_runs, read_bool));
-    next!(read!(h, r, area_effects_clock, read_float));
-    next!(read!(h, r, civ_timer_runs, read_bool));
-    next!(read!(h, r, civ_timer_first_warning, read_bool));
-    next!(read!(h, r, civ_timer_second_warning, read_bool));
+    h.load_rts()?;
+    let old = major == 0 && minor <= 0xce;
+    // Old records clear the flag even when one of the following fields
+    // fails to load. A failed base load, above, leaves it alone.
     if old {
         r.game_over = false;
-    } else {
-        next!(read!(h, r, game_over, read_bool));
+    }
+    h.read_ulong(&mut r.current_tick)?;
+    h.read_float(&mut r.f84)?;
+    h.read_float(&mut r.ticks_per_game_second)?;
+    h.read_float(&mut r.tick_seconds)?;
+    h.read_float(&mut r.time_of_day_step)?;
+    let tick = h.read_float(&mut r.tick_time);
+    r.tick_time_ms = ee_base::math::um::lrintf(r.tick_time) as i32;
+    tick?;
+    h.read_long(&mut r.tick_start_time)?;
+    h.read_long(&mut r.previous_tick_start_time)?;
+    h.read_ulong(&mut r.num_ticks_done)?;
+    h.read_ulong(&mut r.ticks_to_process)?;
+    h.read_ulong(&mut r.tick_gap_sum)?;
+    h.read_ulong(&mut r.tick_gap_count)?;
+    h.read_ulong(&mut r.tick_work_sum)?;
+    h.read_ulong(&mut r.tick_work_count)?;
+    let clock = h.read_float(&mut r.game_clock);
+    r.game_time = truncate_long(r.game_clock);
+    clock?;
+    let mut value = 0;
+    let update = h.read_ulong(&mut value);
+    r.average_physics_update_time = value as i32;
+    update?;
+    let gap = h.read_ulong(&mut value);
+    r.average_time_between_physics_ticks = value as i32;
+    gap?;
+    h.read_bool(&mut r.time_of_day_runs)?;
+    h.read_float(&mut r.area_effects_clock)?;
+    h.read_bool(&mut r.civ_timer_runs)?;
+    h.read_bool(&mut r.civ_timer_first_warning)?;
+    h.read_bool(&mut r.civ_timer_second_warning)?;
+    if !old {
+        h.read_bool(&mut r.game_over)?;
         if minor >= 0xfa {
-            next!(read!(h, r, resource_timer_pending, read_bool));
+            h.read_bool(&mut r.resource_timer_pending)?;
         }
     }
-    if result == OK && !r.goes_on() {
+    if !r.goes_on() {
         *r = before;
-        result = ee_base::fs::Error::Failed.code();
+        return Err(fs::Error::Failed);
     }
-    result
+    Ok(())
 }
 
 /// `EEPhysics::Save`: the base's part, then the members in the load's order while every write succeeds (the two
 /// averages as `unsigned long`s, the game-over flag and the resource timer always).
-pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
-    let mut result = h.save_rts();
-    macro_rules! next {
-        ($e:expr) => {
-            if result == OK {
-                result = $e;
-            }
-        };
-    }
-    next!(h.write_ulong(r.current_tick));
-    next!(h.write_float(r.f84));
-    next!(h.write_float(r.ticks_per_game_second));
-    next!(h.write_float(r.tick_seconds));
-    next!(h.write_float(r.time_of_day_step));
-    next!(h.write_float(r.tick_time));
-    next!(h.write_long(r.tick_start_time));
-    next!(h.write_long(r.previous_tick_start_time));
-    next!(h.write_ulong(r.num_ticks_done));
-    next!(h.write_ulong(r.ticks_to_process));
-    next!(h.write_ulong(r.tick_gap_sum));
-    next!(h.write_ulong(r.tick_gap_count));
-    next!(h.write_ulong(r.tick_work_sum));
-    next!(h.write_ulong(r.tick_work_count));
-    next!(h.write_float(r.game_clock));
-    next!(h.write_ulong(r.average_physics_update_time as u32));
-    next!(h.write_ulong(r.average_time_between_physics_ticks as u32));
-    next!(h.write_bool(r.time_of_day_runs));
-    next!(h.write_float(r.area_effects_clock));
-    next!(h.write_bool(r.civ_timer_runs));
-    next!(h.write_bool(r.civ_timer_first_warning));
-    next!(h.write_bool(r.civ_timer_second_warning));
-    next!(h.write_bool(r.game_over));
-    next!(h.write_bool(r.resource_timer_pending));
-    result
+pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> fs::Result<()> {
+    h.save_rts()?;
+    h.write_ulong(r.current_tick)?;
+    h.write_float(r.f84)?;
+    h.write_float(r.ticks_per_game_second)?;
+    h.write_float(r.tick_seconds)?;
+    h.write_float(r.time_of_day_step)?;
+    h.write_float(r.tick_time)?;
+    h.write_long(r.tick_start_time)?;
+    h.write_long(r.previous_tick_start_time)?;
+    h.write_ulong(r.num_ticks_done)?;
+    h.write_ulong(r.ticks_to_process)?;
+    h.write_ulong(r.tick_gap_sum)?;
+    h.write_ulong(r.tick_gap_count)?;
+    h.write_ulong(r.tick_work_sum)?;
+    h.write_ulong(r.tick_work_count)?;
+    h.write_float(r.game_clock)?;
+    h.write_ulong(r.average_physics_update_time as u32)?;
+    h.write_ulong(r.average_time_between_physics_ticks as u32)?;
+    h.write_bool(r.time_of_day_runs)?;
+    h.write_float(r.area_effects_clock)?;
+    h.write_bool(r.civ_timer_runs)?;
+    h.write_bool(r.civ_timer_first_warning)?;
+    h.write_bool(r.civ_timer_second_warning)?;
+    h.write_bool(r.game_over)?;
+    h.write_bool(r.resource_timer_pending)
 }
 
 #[cfg(test)]
@@ -673,11 +643,11 @@ mod tests {
 
         let mut partial = world.physics_snapshot(None);
         let mut file = File::default();
-        assert_eq!(save(&mut file, &sample()), 0);
+        assert_eq!(save(&mut file, &sample()), Ok(()));
         file.primitives = 0;
         file.fail_at = Some(3);
         assert_eq!(clock.deliver_daylight(Snap), Some(0.35));
-        assert_eq!(load(&mut file, &mut partial, 0, 0x110), 7);
+        assert_eq!(load(&mut file, &mut partial, 0, 0x110), Err(fs::Error::NoMoreFiles));
         assert!(!world.saved_physics().time_of_day_runs);
         // The short read keeps the flag sampled before I/O. Its install
         // supersedes a snap during transfer, but not a subsequent toggle.
@@ -858,21 +828,21 @@ mod tests {
         base_saved: bool,
     }
     impl PhysicsSave for File {
-        fn load_rts(&mut self) -> i32 {
+        fn load_rts(&mut self) -> fs::Result<()> {
             assert_eq!(self.at, 0);
-            0
+            Ok(())
         }
-        fn save_rts(&mut self) -> i32 {
+        fn save_rts(&mut self) -> fs::Result<()> {
             assert_eq!(self.primitives, 0);
             self.base_saved = true;
-            0
+            Ok(())
         }
     }
     impl SaveIo for File {
-        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
             self.primitives += 1;
             if self.fail_at == Some(self.primitives) {
-                return 7;
+                return fs::Error::check(7);
             }
             match field {
                 Primitive::WriteU32(v) => self.values.push(Value::U32(v)),
@@ -890,7 +860,7 @@ mod tests {
                     self.at += 1;
                 }
             }
-            0
+            Ok(())
         }
     }
     fn sample() -> EeUnitsPhysicsSaved {
@@ -925,11 +895,11 @@ mod tests {
     fn save_then_load_gives_the_saved_members() {
         let saved = sample();
         let mut f = File::default();
-        assert_eq!(save(&mut f, &saved), 0);
+        assert_eq!(save(&mut f, &saved), Ok(()));
         assert!(f.base_saved);
         assert_eq!(f.values.len(), 24);
         let mut back = EeUnitsPhysicsSaved { shift_mode_clock: 8.0, auto_save_clock: 3, ..Default::default() };
-        assert_eq!(load(&mut f, &mut back, 0, 0x110), 0);
+        assert_eq!(load(&mut f, &mut back, 0, 0x110), Ok(()));
         assert_eq!(f.at, 24);
         let mut want = saved;
         // the derived members; the unsaved ones keep their values
@@ -954,10 +924,10 @@ mod tests {
             let mut saved = sample();
             edit(&mut saved);
             let mut f = File::default();
-            assert_eq!(save(&mut f, &saved), 0);
+            assert_eq!(save(&mut f, &saved), Ok(()));
             let before = EeUnitsPhysicsSaved { current_tick: 7, ..Default::default() };
             let mut back = before;
-            assert_ne!(load(&mut f, &mut back, 0, 0x110), 0, "edit {n}");
+            assert_eq!(load(&mut f, &mut back, 0, 0x110), Err(fs::Error::Failed), "edit {n}");
             assert_eq!(back, before);
         }
     }
@@ -966,45 +936,45 @@ mod tests {
     fn the_eras_and_failures() {
         let saved = sample();
         let mut f = File::default();
-        save(&mut f, &saved);
+        save(&mut f, &saved).unwrap();
         // before 0.250 (minor 0xfa) no resource timer: one value left
         let mut back = EeUnitsPhysicsSaved::default();
-        assert_eq!(load(&mut f, &mut back, 0, 0xf9), 0);
+        assert_eq!(load(&mut f, &mut back, 0, 0xf9), Ok(()));
         assert_eq!(f.at, 23);
         assert!(back.game_over && !back.resource_timer_pending);
         // up to 0.206 the game-over flag is not read and is cleared (here the next value is read as a bool anyway)
         let mut f2 = File { values: f.values[..22].to_vec(), ..Default::default() };
         let mut back = EeUnitsPhysicsSaved { game_over: true, ..Default::default() };
-        assert_eq!(load(&mut f2, &mut back, 0, 0xce), 0);
+        assert_eq!(load(&mut f2, &mut back, 0, 0xce), Ok(()));
         assert_eq!(f2.at, 22);
         assert!(!back.game_over);
         // a failed read stops the chain and is the result; the game-over flag still cleared in the old era
         let mut f3 = File { values: f.values.clone(), fail_at: Some(3), ..Default::default() };
         let mut back = EeUnitsPhysicsSaved { game_over: true, tick_seconds: 9.0, ..Default::default() };
-        assert_eq!(load(&mut f3, &mut back, 0, 0xce), 7);
+        assert_eq!(load(&mut f3, &mut back, 0, 0xce), Err(fs::Error::NoMoreFiles));
         assert_eq!((f3.primitives, back.f84, back.ticks_per_game_second, back.tick_seconds), (3, 0.25, 0.0, 9.0));
         assert!(!back.game_over);
         // a failed base load returns before anything
         struct Fails;
         impl SaveIo for Fails {
-            fn transfer(&mut self, _: Primitive<'_>) -> i32 {
-                5
+            fn transfer(&mut self, _: Primitive<'_>) -> fs::Result<()> {
+                fs::Error::check(5)
             }
         }
         impl PhysicsSave for Fails {
-            fn load_rts(&mut self) -> i32 {
-                5
+            fn load_rts(&mut self) -> fs::Result<()> {
+                Err(fs::Error::AlreadyOpen)
             }
-            fn save_rts(&mut self) -> i32 {
-                5
+            fn save_rts(&mut self) -> fs::Result<()> {
+                Err(fs::Error::AlreadyOpen)
             }
         }
         let mut back = EeUnitsPhysicsSaved { game_over: true, ..Default::default() };
-        assert_eq!(load(&mut Fails, &mut back, 0, 0xce), 5);
+        assert_eq!(load(&mut Fails, &mut back, 0, 0xce), Err(fs::Error::AlreadyOpen));
         assert!(back.game_over);
         // a failed write: the rest are not written
         let mut f4 = File { fail_at: Some(2), ..Default::default() };
-        assert_eq!(save(&mut f4, &saved), 7);
+        assert_eq!(save(&mut f4, &saved), Err(fs::Error::NoMoreFiles));
         assert_eq!(f4.primitives, 2);
     }
 

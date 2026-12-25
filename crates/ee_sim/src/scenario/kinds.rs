@@ -4,6 +4,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::CalamityId;
 use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
+use crate::units::player_stats::Statistic;
 
 /// A closed set stored as a number from 0 up in the order of its names.
 macro_rules! stored {
@@ -522,7 +523,7 @@ pub enum PlayerValue {
     Sent(ResourceType),
     Received(ResourceType),
     /// A line of the statistics, from 1 on.
-    Statistic(u32),
+    Statistic(Statistic),
     MiningLimit,
 }
 
@@ -548,7 +549,7 @@ impl PlayerValue {
                     Self::Received(resource)
                 }
             }
-            31..=60 => Self::Statistic(number - 30),
+            31..=60 => Self::Statistic(Statistic::ALL[(number - 30) as usize]),
             61 => Self::MiningLimit,
             _ => return None,
         })
@@ -558,6 +559,18 @@ impl PlayerValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scenario_addresses_series_one_through_thirty() {
+        for number in 31..=60 {
+            let Some(PlayerValue::Statistic(series)) = PlayerValue::from_number(number) else {
+                panic!("missing scenario statistic {number}");
+            };
+            assert_eq!(series.index(), number as usize - 30);
+        }
+        assert!(matches!(PlayerValue::from_number(30), Some(PlayerValue::Received(ResourceType::IRON))));
+        assert!(matches!(PlayerValue::from_number(61), Some(PlayerValue::MiningLimit)));
+    }
 
     /// The files' numbers: a new name in the middle of a list would change what every saved scenario does.
     #[test]

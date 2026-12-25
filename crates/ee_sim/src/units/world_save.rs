@@ -29,9 +29,10 @@ use crate::ids::{ClassId, MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, 
 use crate::scenario::shared_messages::SavedMessages;
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
-use crate::units::save_prim::SaveIo;
+use crate::units::save_prim::{SaveIo, INVALID_RECORD};
 use crate::units::shared_formations::SharedFormations;
 use crate::world::unit::Before;
+use ee_base::fs;
 use std::fmt::Write as _;
 
 #[cfg(test)]
@@ -112,8 +113,6 @@ pub use native_roster::{NativeRoster, NativeSeats};
 mod native_ghosts;
 pub(super) use native_ghosts::native_target;
 
-const OK: i32 = 0;
-
 /// Feature flags in the order checked by the save and restore passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SaveFeature {
@@ -161,7 +160,7 @@ pub enum WorldPart {
 /// ordered lists can include null entries. No list borrows a live arena.
 pub trait WorldHost: SaveIo {
     fn has(&self, feature: SaveFeature) -> bool;
-    fn load_part(&mut self, part: WorldPart, town_areas: bool, sim_world: &mut crate::World) -> i32;
+    fn load_part(&mut self, part: WorldPart, town_areas: bool, sim_world: &mut crate::World) -> fs::Result<()>;
     fn save_part(&mut self, part: WorldPart, sim_world: &mut crate::World);
     fn after_load(&mut self, pending: Pending, sim_world: &mut crate::World);
     fn order(&self, section: OrderSection, sim_world: &crate::World) -> SavedOrder;
@@ -278,13 +277,13 @@ impl ImprovedStats {
         Some(Self { class, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
     }
 
-    fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
-        let class = crate::ids::ClassId::new(u16::try_from(read_word(file)?).map_err(|_| -1)?);
+    fn load<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<Self> {
+        let class = crate::ids::ClassId::new(u16::try_from(file.read_word()?).map_err(|_| INVALID_RECORD)?);
         let mut stats = Self { class, values: [0; 6], armor: [0; 6] };
         for value in stats.values.iter_mut().chain(&mut stats.armor) {
-            *value = read_word(file)?;
+            *value = file.read_word()?;
             if !f32::from_bits(*value).is_finite() {
-                return Err(-1);
+                return Err(INVALID_RECORD);
             }
         }
         Ok(stats)
@@ -384,66 +383,51 @@ impl PlayerRules {
             .collect()
     }
 
-    fn save<F: SaveIo + ?Sized>(rows: &[Self], file: &mut F, improved_stats: bool) -> i32 {
-        let mut result = file.write_ulong(rows.len() as u32);
+    fn save<F: SaveIo + ?Sized>(rows: &[Self], file: &mut F, improved_stats: bool) -> fs::Result<()> {
+        file.write_ulong(rows.len() as u32)?;
         for row in rows {
-            if result == OK {
-                result = file.write_long(row.population_bonus);
-            }
-            if result == OK {
-                result = file.write_long(row.gatherer_limit);
-            }
-            if result == OK {
-                result = file.write_bool(row.instant_build);
-            }
-            if result == OK {
-                result = file.write_ulong(row.technologies.len() as u32);
-            }
+            file.write_long(row.population_bonus)?;
+            file.write_long(row.gatherer_limit)?;
+            file.write_bool(row.instant_build)?;
+            file.write_ulong(row.technologies.len() as u32)?;
             for technology in &row.technologies {
-                if result == OK {
-                    result = file.write_long(technology.id.raw());
-                }
-                if result == OK {
-                    result = file.write_ulong(technology.flags());
-                }
+                file.write_long(technology.id.raw())?;
+                file.write_ulong(technology.flags())?;
             }
-            if improved_stats && result == OK {
-                result = file.write_ulong(row.improvements.len() as u32);
+            if improved_stats {
+                file.write_ulong(row.improvements.len() as u32)?;
                 for stats in &row.improvements {
                     let class = std::iter::once(u32::from(stats.class.raw()));
                     for word in class.chain(stats.values).chain(stats.armor) {
-                        if result != OK {
-                            return result;
-                        }
-                        result = file.write_ulong(word);
+                        file.write_ulong(word)?;
                     }
                 }
             }
         }
-        result
+        Ok(())
     }
 
-    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F, improved_stats: bool) -> Result<Vec<Self>, i32> {
+    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F, improved_stats: bool) -> fs::Result<Vec<Self>> {
         let mut rows = Vec::new();
-        for _ in 0..read_word(file)? {
+        for _ in 0..file.read_word()? {
             let mut row = Self::default();
-            for status in [
+            // The three fields were read as one run. Even on a short
+            // read the cursor moves past all three before the first error returns.
+            for field in [
                 file.read_long(&mut row.population_bonus),
                 file.read_long(&mut row.gatherer_limit),
                 file.read_bool(&mut row.instant_build),
             ] {
-                if status != OK {
-                    return Err(status);
-                }
+                field?;
             }
-            for _ in 0..read_word(file)? {
-                let id = read_word(file)? as i32;
-                row.technologies.push(TechnologyState::from_saved(id, read_word(file)?));
+            for _ in 0..file.read_word()? {
+                let id = file.read_word()? as i32;
+                row.technologies.push(TechnologyState::from_saved(id, file.read_word()?));
             }
             if improved_stats {
-                let count = read_word(file)?;
+                let count = file.read_word()?;
                 if count > u32::from(u16::MAX) + 1 {
-                    return Err(-1);
+                    return Err(INVALID_RECORD);
                 }
                 for _ in 0..count {
                     row.improvements.push(ImprovedStats::load(file)?);
@@ -509,38 +493,30 @@ pub enum SavedOrder {
     Players(Vec<Vec<u32>>),
 }
 
-fn read_word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-    let mut value = 0;
-    match file.read_ulong(&mut value) {
-        OK => Ok(value),
-        error => Err(error),
-    }
-}
-
-fn read_ids<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<u32>, i32> {
+fn read_ids<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<Vec<u32>> {
     let mut result = Vec::new();
-    for _ in 0..read_word(file)? {
-        result.push(read_word(file)?);
+    for _ in 0..file.read_word()? {
+        result.push(file.read_word()?);
     }
     Ok(result)
 }
 
 /// Granary IDs in the order in which the local server admitted them.
 /// A selection-based order cannot be reconstructed from an ID.
-pub fn read_replants(file: &mut impl SaveIo, version: (u32, u32)) -> Result<Vec<u32>, i32> {
+pub fn read_replants(file: &mut impl SaveIo, version: (u32, u32)) -> fs::Result<Vec<u32>> {
     if !crate::save_versions::EESaveHasPendingReplants(version.0, version.1) {
         return Ok(Vec::new());
     }
     let ids = read_ids(file)?;
     if ids.contains(&u32::MAX) {
-        return Err(ee_base::fs::Error::Failed.code());
+        return Err(fs::Error::Failed);
     }
     Ok(ids)
 }
 
-pub fn write_replants(file: &mut impl SaveIo, ids: &[u32]) -> i32 {
+pub fn write_replants(file: &mut impl SaveIo, ids: &[u32]) -> fs::Result<()> {
     if ids.contains(&u32::MAX) {
-        return ee_base::fs::Error::Failed.code();
+        return Err(fs::Error::Failed);
     }
     write_ids(file, ids)
 }
@@ -573,7 +549,7 @@ impl OrderSection {
 
     /// Return an owned repair only after reading the complete section.
     /// Never size allocations directly from an untrusted file count.
-    pub fn read<F: SaveIo + ?Sized>(self, file: &mut F) -> Result<Pending, i32> {
+    pub fn read<F: SaveIo + ?Sized>(self, file: &mut F) -> fs::Result<Pending> {
         Ok(match self {
             Self::Units => {
                 let chain = read_ids(file)?;
@@ -585,8 +561,8 @@ impl OrderSection {
             }
             Self::Tiles | Self::Regions => {
                 let mut entries = Vec::new();
-                for _ in 0..read_word(file)? {
-                    entries.push((read_word(file)?, read_ids(file)?));
+                for _ in 0..file.read_word()? {
+                    entries.push((file.read_word()?, read_ids(file)?));
                 }
                 if self == Self::Tiles {
                     Pending::TileOrder(entries)
@@ -596,7 +572,7 @@ impl OrderSection {
             }
             Self::Players => {
                 let mut players = Vec::new();
-                for _ in 0..read_word(file)? {
+                for _ in 0..file.read_word()? {
                     players.push(read_ids(file)?);
                 }
                 Pending::PlayerUnitOrder(players)
@@ -604,48 +580,33 @@ impl OrderSection {
         })
     }
 
-    fn load<H: WorldHost + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) -> i32 {
-        match self.read(h) {
-            Ok(block) => {
-                h.after_load(block, sim_world);
-                OK
-            }
-            Err(error) => error,
-        }
+    fn load<H: WorldHost + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) -> fs::Result<()> {
+        let block = self.read(h)?;
+        h.after_load(block, sim_world);
+        Ok(())
     }
 }
 
 impl SavedOrder {
     /// Unit and player lists stop at the first failure. Tiles and regions
-    /// historically attempt every write, even after a short write.
-    pub fn write<F: SaveIo + ?Sized>(self, file: &mut F) -> i32 {
-        let mut result = OK;
+    /// attempt every write and report the first error.
+    pub fn write<F: SaveIo + ?Sized>(self, file: &mut F) -> fs::Result<()> {
         match self {
             Self::Units { chain, steps } => {
-                result = write_ids(file, &chain);
+                write_ids(file, &chain)?;
                 for ids in steps {
-                    if result != OK {
-                        break;
-                    }
-                    result = write_ids(file, &ids);
+                    write_ids(file, &ids)?;
                 }
             }
             Self::Players(players) => {
-                result = file.write_ulong(players.len() as u32);
+                file.write_ulong(players.len() as u32)?;
                 for ids in players {
-                    if result != OK {
-                        break;
-                    }
-                    result = write_ids(file, &ids);
+                    write_ids(file, &ids)?;
                 }
             }
             Self::Tiles(tiles) => {
-                let mut write = |word| {
-                    let code = file.write_ulong(word);
-                    if result == OK {
-                        result = code;
-                    }
-                };
+                let mut result = Ok(());
+                let mut write = |word| result = result.and(file.write_ulong(word));
                 write(tiles.len() as u32);
                 for (index, ids) in tiles {
                     write(index);
@@ -654,64 +615,41 @@ impl SavedOrder {
                         write(id);
                     }
                 }
+                return result;
             }
             Self::Regions(words) => {
+                let mut result = Ok(());
                 for word in words {
-                    let code = file.write_ulong(word);
-                    if result == OK {
-                        result = code;
-                    }
+                    result = result.and(file.write_ulong(word));
                 }
+                return result;
             }
         }
-        result
+        Ok(())
     }
 }
 
-// ---- the load
-
-/// `LoadForests`: each forest's renewal and its tiles.
-fn load_forests<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> i32 {
-    match read_forests(h) {
-        Ok(forests) => {
-            h.after_load(Pending::Forests(forests), sim_world);
-            OK
-        }
-        Err(error) => error,
-    }
+/// Each forest's renewal and its tiles.
+fn load_forests<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> fs::Result<()> {
+    let forests = read_forests(h)?;
+    h.after_load(Pending::Forests(forests), sim_world);
+    Ok(())
 }
 
-fn read_forests<H: SaveIo + ?Sized>(h: &mut H) -> Result<Vec<ForestRenewal>, i32> {
+fn read_forests<H: SaveIo + ?Sized>(h: &mut H) -> fs::Result<Vec<ForestRenewal>> {
     let mut forests = Vec::new();
-    let mut count: u32 = 0;
-    let mut result = h.read_ulong(&mut count);
-    let mut i: u32 = 0;
-    while i < count && result == OK {
-        let mut renewal: u32 = 0;
-        let mut tiles: u32 = 0;
-        result = h.read_ulong(&mut renewal);
-        if result == OK {
-            result = h.read_ulong(&mut tiles);
-        }
+    for _ in 0..h.read_word()? {
+        let renewal = h.read_word()?;
         let mut list = Vec::new();
-        let mut t: u32 = 0;
-        while t < tiles && result == OK {
-            let (mut x, mut y): (i32, i32) = (0, 0);
-            result = h.read_long(&mut x);
-            if result == OK {
-                result = h.read_long(&mut y);
-            }
+        for _ in 0..h.read_word()? {
+            let (mut x, mut y) = (0, 0);
+            h.read_long(&mut x)?;
+            h.read_long(&mut y)?;
             list.push((x, y));
-            t += 1;
         }
         forests.push((renewal, list));
-        i += 1;
     }
-    if result == OK {
-        Ok(forests)
-    } else {
-        Err(result)
-    }
+    Ok(forests)
 }
 
 /// The save records a roster index and deadline. The loaded game supplies
@@ -808,74 +746,67 @@ impl NativeStart {
 }
 
 /// `LoadAISchedule`.
-fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> i32 {
-    let (mut next, mut time): (u32, u32) = (0, 0);
-    let mut result = h.read_ulong(&mut next);
-    if result == OK {
-        result = h.read_ulong(&mut time);
-    }
-    if result == OK {
-        h.after_load_ai_schedule(SavedSchedule { next_player: next, next_time: time }, sim_world);
-    }
-    result
+fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> fs::Result<()> {
+    let saved = SavedSchedule { next_player: h.read_word()?, next_time: h.read_word()? };
+    h.after_load_ai_schedule(saved, sim_world);
+    Ok(())
 }
 
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part that the save has, up to the
 /// first that cannot be read, whose status is the load's.
-pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> Result<(), i32> {
-    let read = |status: i32| if status == OK { Ok(()) } else { Err(status) };
-    read(OrderSection::Units.load(h, sim_world))?;
-    read(load_forests(h, sim_world))?;
+pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> fs::Result<()> {
+    OrderSection::Units.load(h, sim_world)?;
+    load_forests(h, sim_world)?;
     if !h.has(SaveFeature::RunningState) {
         return Ok(());
     }
-    read(load_ai_schedule(h, sim_world))?;
-    read(h.load_part(WorldPart::PathRunning, false, sim_world))?;
-    read(h.load_part(WorldPart::AreaEffects, false, sim_world))?;
-    read(OrderSection::Tiles.load(h, sim_world))?;
+    load_ai_schedule(h, sim_world)?;
+    h.load_part(WorldPart::PathRunning, false, sim_world)?;
+    h.load_part(WorldPart::AreaEffects, false, sim_world)?;
+    OrderSection::Tiles.load(h, sim_world)?;
     if !h.has(SaveFeature::RegionOrder) {
         return Ok(());
     }
-    read(OrderSection::Regions.load(h, sim_world))?;
+    OrderSection::Regions.load(h, sim_world)?;
     if !h.has(SaveFeature::ExperimentTimers) {
         return Ok(());
     }
-    read(h.load_part(WorldPart::ExperimentTimers, false, sim_world))?;
+    h.load_part(WorldPart::ExperimentTimers, false, sim_world)?;
     if !h.has(SaveFeature::Towns) {
         return Ok(());
     }
     let areas = h.has(SaveFeature::TownAreas);
-    read(h.load_part(WorldPart::Towns, areas, sim_world))?;
+    h.load_part(WorldPart::Towns, areas, sim_world)?;
     if !h.has(SaveFeature::Ghosts) {
         return Ok(());
     }
     let resources = h.has(SaveFeature::GhostResources);
     let kinds = h.has(SaveFeature::GoalGhosts);
-    read(load_ghosts(h, resources, kinds, sim_world))?;
+    load_ghosts(h, resources, kinds, sim_world)?;
     if !h.has(SaveFeature::ContinentRegions) {
         return Ok(());
     }
-    read(h.load_part(WorldPart::ContinentRegions, false, sim_world))?;
+    h.load_part(WorldPart::ContinentRegions, false, sim_world)?;
     if !h.has(SaveFeature::ResourceState) {
         return Ok(());
     }
-    read(h.load_part(WorldPart::ResourceState, false, sim_world))?;
+    h.load_part(WorldPart::ResourceState, false, sim_world)?;
     if !h.has(SaveFeature::PlayerUnitOrder) {
         return Ok(());
     }
-    read(OrderSection::Players.load(h, sim_world))?;
+    OrderSection::Players.load(h, sim_world)?;
     if !h.has(SaveFeature::PathSearches) {
         return Ok(());
     }
-    read(h.load_part(WorldPart::PathSearches, false, sim_world))?;
+    h.load_part(WorldPart::PathSearches, false, sim_world)?;
     if h.has(SaveFeature::ActiveGroups) {
-        read(h.load_part(WorldPart::ActiveGroups, false, sim_world))?;
+        h.load_part(WorldPart::ActiveGroups, false, sim_world)?;
     }
     if h.has(SaveFeature::GraphSearches) {
-        read(h.load_part(WorldPart::GraphSearches, false, sim_world))?;
+        h.load_part(WorldPart::GraphSearches, false, sim_world)?;
     }
     if h.has(SaveFeature::TechAllowed) {
-        read(h.load_part(WorldPart::TechAllowed, false, sim_world))?;
+        h.load_part(WorldPart::TechAllowed, false, sim_world)?;
     }
     if h.has(SaveFeature::PlayerRules) {
         let improved_stats = h.has(SaveFeature::ImprovedStats);
@@ -896,7 +827,7 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
         h.after_load(Pending::SharedMessages(state), sim_world);
     }
     if h.has(SaveFeature::TileTypes) {
-        read(h.load_part(WorldPart::TileTypes, false, sim_world))?;
+        h.load_part(WorldPart::TileTypes, false, sim_world)?;
     }
     Ok(())
 }
@@ -904,15 +835,9 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
 // ---- the save
 
 /// `count` ids after their count, until the first failed write.
-fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
-    let mut result = h.write_ulong(ids.len() as u32);
-    for &id in ids {
-        if result != OK {
-            break;
-        }
-        result = h.write_ulong(id);
-    }
-    result
+fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> fs::Result<()> {
+    h.write_ulong(ids.len() as u32)?;
+    ids.iter().try_for_each(|&id| h.write_ulong(id))
 }
 
 fn placed_units(world: &crate::World) -> impl Iterator<Item = Option<&crate::world::Unit>> {
@@ -976,32 +901,23 @@ pub struct SavedTimers {
 }
 
 /// `SaveForests`.
-fn save_forests<H: WorldHost + ?Sized>(h: &mut H, forests: Vec<ForestRenewal>) {
-    let mut result = h.write_ulong(forests.len() as u32);
+fn save_forests<H: WorldHost + ?Sized>(h: &mut H, forests: Vec<ForestRenewal>) -> fs::Result<()> {
+    h.write_ulong(forests.len() as u32)?;
     for (renewal, tiles) in forests {
-        if result != OK {
-            break;
-        }
-        result = h.write_ulong(renewal);
-        if result == OK {
-            result = h.write_ulong(tiles.len() as u32);
-        }
+        h.write_ulong(renewal)?;
+        h.write_ulong(tiles.len() as u32)?;
         for (x, y) in tiles {
-            if result != OK {
-                break;
-            }
-            result = h.write_long(x);
-            if result == OK {
-                result = h.write_long(y);
-            }
+            h.write_long(x)?;
+            h.write_long(y)?;
         }
     }
+    Ok(())
 }
 
 /// `SaveAISchedule` (its writes' results ignored).
 fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, saved: SavedSchedule) {
-    h.write_ulong(saved.next_player);
-    h.write_ulong(saved.next_time);
+    let _ = h.write_ulong(saved.next_player);
+    let _ = h.write_ulong(saved.next_time);
 }
 
 /// A sparse snapshot in grid order. Saves need only crowded tiles. Loads
@@ -1125,19 +1041,20 @@ pub fn restore_terrain(world: &mut crate::World, map: Option<MapHandle>, types: 
 }
 
 /// `EEPWorldHelper::Save`'s running state (from 0.254): the parts the version has.
+/// Each section handles its own failures. The outer pass still attempts later sections.
 pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
-    h.order(OrderSection::Units, sim_world).write(h);
+    let _ = h.order(OrderSection::Units, sim_world).write(h);
     let SavedTimers { forests, schedule } = h.timers(sim_world);
-    save_forests(h, forests);
+    let _ = save_forests(h, forests);
     if !h.has(SaveFeature::RunningState) {
         return;
     }
     save_ai_schedule(h, schedule);
     h.save_part(WorldPart::PathRunning, sim_world);
     h.save_part(WorldPart::AreaEffects, sim_world);
-    h.order(OrderSection::Tiles, sim_world).write(h);
+    let _ = h.order(OrderSection::Tiles, sim_world).write(h);
     if h.has(SaveFeature::RegionOrder) {
-        h.order(OrderSection::Regions, sim_world).write(h);
+        let _ = h.order(OrderSection::Regions, sim_world).write(h);
     }
     if h.has(SaveFeature::ExperimentTimers) {
         h.save_part(WorldPart::ExperimentTimers, sim_world);
@@ -1155,7 +1072,7 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
         h.save_part(WorldPart::ResourceState, sim_world);
     }
     if h.has(SaveFeature::PlayerUnitOrder) {
-        h.order(OrderSection::Players, sim_world).write(h);
+        let _ = h.order(OrderSection::Players, sim_world).write(h);
     }
     if h.has(SaveFeature::PathSearches) {
         h.save_part(WorldPart::PathSearches, sim_world);
@@ -1171,16 +1088,16 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     }
     if h.has(SaveFeature::PlayerRules) {
         let improved_stats = h.has(SaveFeature::ImprovedStats);
-        PlayerRules::save(&PlayerRules::capture(sim_world), h, improved_stats);
+        let _ = PlayerRules::save(&PlayerRules::capture(sim_world), h, improved_stats);
     }
     if h.has(SaveFeature::SharedFormations) {
-        SharedFormations::capture(sim_world, player_slots(sim_world)).save(h);
+        let _ = SharedFormations::capture(sim_world, player_slots(sim_world)).save(h);
     }
     if h.has(SaveFeature::Mods) {
-        crate::mods::SavedMods::capture(sim_world).save(h);
+        let _ = crate::mods::SavedMods::capture(sim_world).save(h);
     }
     if h.has(SaveFeature::SharedMessages) {
-        SavedMessages::capture(sim_world).save(h);
+        let _ = SavedMessages::capture(sim_world).save(h);
     }
     if h.has(SaveFeature::TileTypes) {
         h.save_part(WorldPart::TileTypes, sim_world);

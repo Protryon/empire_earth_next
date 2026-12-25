@@ -24,6 +24,7 @@ use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 use crate::units::unit_save::EeUnitsUnitSaveIn;
 use crate::world::unit_fields::TurnOrder;
 use crate::world::Unit;
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// Safe scoped access to a unit record field block so no `&mut` borrow is held across host callbacks.
@@ -186,13 +187,13 @@ pub(super) trait Loader: Restore {
     fn release_owner(&mut self, sim_world: &mut crate::World);
     fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32;
     fn goal_queues(&mut self, sim_world: &mut crate::World) -> i32;
-    fn projectile_start(&mut self, value: &mut Ge3DPoint) -> i32;
+    fn projectile_start(&mut self, value: &mut Ge3DPoint) -> ee_base::fs::Result<()>;
     fn location(&mut self, sim_world: &mut crate::World) -> i32;
     fn orientation(&mut self, value: &mut GeOrientation) -> i32;
     fn pair(&mut self, value: &mut U2DPointFloat) -> i32;
     fn color(&mut self, value: &mut GeColor) -> i32;
     fn path(&mut self, sim_world: &mut crate::World) -> i32;
-    fn last_map_position(&mut self, value: &mut Ge3DPoint) -> i32;
+    fn last_map_position(&mut self, value: &mut Ge3DPoint) -> ee_base::fs::Result<()>;
 }
 /// `kUnsetHeading` (0x446db0): `initial_contact_heading` before its read.
 pub const EE_UNITS_UNSET_HEADING: f32 = -10000.0;
@@ -215,22 +216,22 @@ struct R<'a, H: SaveIo> {
 impl<H: SaveIo> R<'_, H> {
     fn long(&mut self, old: i64) -> (i32, i64) {
         let mut v = old as i32;
-        (self.host.read_long(&mut v), i64::from(v))
+        (self.host.read_long(&mut v).code(), i64::from(v))
     }
     fn ulong(&mut self, old: i64) -> (i32, i64) {
         let mut v = old as u32;
-        (self.host.read_ulong(&mut v), i64::from(v))
+        (self.host.read_ulong(&mut v).code(), i64::from(v))
     }
     fn ushort(&mut self, old: i64) -> (i32, i64) {
         let mut v = old as u16;
-        (self.host.read_ushort(&mut v), i64::from(v))
+        (self.host.read_ushort(&mut v).code(), i64::from(v))
     }
     fn read_f(&mut self, mut v: f32) -> (i32, f32) {
-        (self.host.read_float(&mut v), v)
+        (self.host.read_float(&mut v).code(), v)
     }
     fn read_b(&mut self, old: u8) -> (i32, u8) {
         let mut v = old != 0;
-        (self.host.read_bool(&mut v), u8::from(v))
+        (self.host.read_bool(&mut v).code(), u8::from(v))
     }
     /// `inFile.Read(theValue)`
     fn value(&mut self) -> i32 {
@@ -278,13 +279,13 @@ macro_rules! rd_ushort {
 macro_rules! rd_part {
     (local, $rd:expr, $cx:expr, $codec:ident, $($field:ident).+) => {{
         let mut value = $cx.$($field).+;
-        let status = $rd.host.$codec(&mut value);
+        let status = $rd.host.$codec(&mut value).code();
         $cx.$($field).+ = value;
         status
     }};
     ($arena:ident, $rd:expr, $cx:expr, $codec:ident, $($field:ident).+) => {{
         let mut value = $cx.get_with(|x| x.$($field).+, $arena);
-        let status = $rd.host.$codec(&mut value);
+        let status = $rd.host.$codec(&mut value).code();
         $cx.set_with(|x| x.$($field).+ = value, $arena);
         status
     }};
@@ -331,19 +332,19 @@ macro_rules! chain {
 pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
     let [mut x, mut y] = rts.tile_or_far();
     let status = chain!(
-        host.read_long(&mut x),
-        host.read_long(&mut y),
-        host.read_ulong(&mut rts.unit_id),
-        host.read_bool(&mut rts.is_queued_for_delete),
+        host.read_long(&mut x).code(),
+        host.read_long(&mut y).code(),
+        host.read_ulong(&mut rts.unit_id).code(),
+        host.read_bool(&mut rts.is_queued_for_delete).code(),
     );
     rts.tile_xy = EeUnitsRtsUnitFields::tile_from_numbers(x, y);
     if status != 0 {
         return status;
     }
     // The editor selection is cleared even on a short read of its own byte.
-    let status = host.read_bool(&mut rts.is_editor_selected);
+    let status = host.read_bool(&mut rts.is_editor_selected).code();
     rts.is_editor_selected = false;
-    chain!(status, host.read_bool(&mut rts.is_valid))
+    chain!(status, host.read_bool(&mut rts.is_valid).code())
 }
 
 /// The saved fraction occupies the hit-point word until FinishLoad. A
@@ -354,16 +355,16 @@ pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &
 
 fn unit_load_rest(host: &mut impl SaveIo, unit: &mut EeUnitsUnitFields) -> i32 {
     let mut kind = unit.resource_type.saved();
-    let status = host.read_ulong(&mut kind);
+    let status = host.read_ulong(&mut kind).code();
     unit.resource_type = ResourceType::from_saved(kind);
     if status != 0 {
         return status;
     }
     let mut fraction = 0.0;
-    let status = host.read_float(&mut fraction);
+    let status = host.read_float(&mut fraction).code();
     unit.hit_points = fraction.to_bits() as i32;
     let mut unused = 0;
-    chain!(status, host.read_long(&mut unit.resource_amount), host.read_long(&mut unused))
+    chain!(status, host.read_long(&mut unit.resource_amount).code(), host.read_long(&mut unused).code())
 }
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
@@ -723,7 +724,7 @@ fn load_tint(
     if status != 0 {
         return status;
     }
-    let status = host.read_bool(&mut detached);
+    let status = host.read_bool(&mut detached).code();
     let mut color = cx.set_with(
         |x| {
             x.is_detached_from_ai = detached;
@@ -745,7 +746,7 @@ fn load_effects(
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut conversion = cx.get_with(|x| x.conversion_effect.value, sim_world);
-    let status = host.read_ulong(&mut conversion);
+    let status = host.read_ulong(&mut conversion).code();
     let mut heal = cx.set_with(
         |x| {
             x.conversion_effect.value = conversion;
@@ -756,7 +757,7 @@ fn load_effects(
     if status != 0 {
         return status;
     }
-    let status = host.read_ulong(&mut heal);
+    let status = host.read_ulong(&mut heal).code();
     cx.set_with(|x| x.heal_effect.value = heal, sim_world);
     status
 }
@@ -887,7 +888,7 @@ fn load_turrets(host: &mut impl SaveIo, cx: &mut EeUnitsComplexUnitFields, count
     cx.turret_angles = vec![0.; count as u32 as usize];
     cx.num_turret_angles = count as _;
     for angle in &mut cx.turret_angles {
-        let status = host.read_float(angle);
+        let status = host.read_float(angle).code();
         if status != 0 {
             return status;
         }
@@ -1111,7 +1112,7 @@ pub(super) fn pending_path<F: SaveIo>(
     load: impl FnOnce(&mut F) -> (i32, [i32; 2]),
 ) -> (i32, Option<[i32; 2]>) {
     let mut closed = false;
-    let r = file.read_bool(&mut closed);
+    let r = file.read_bool(&mut closed).code();
     let (r, tile) = if r == 0 { load(file) } else { (r, [0, 0]) };
     (r, (!closed).then_some(tile))
 }
@@ -1139,7 +1140,7 @@ pub(super) fn load_queues<H: SaveIo>(
     mut read: impl FnMut(&mut H, Option<&mut EeUnitsGoalQueue>, &mut crate::World) -> i32,
 ) -> i32 {
     let mut count = 0;
-    let mut status = file.read_ulong(&mut count);
+    let mut status = file.read_ulong(&mut count).code();
     let mut finished = None;
     for index in 0..=count {
         let next = (status == 0 && index < count).then_some(index as usize);

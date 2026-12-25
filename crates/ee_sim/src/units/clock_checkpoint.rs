@@ -211,21 +211,24 @@ struct Multiplayer<'a> {
 }
 
 impl super::SaveIo for Multiplayer<'_> {
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         self.fields.transfer(field)
     }
 }
 
 impl super::PhysicsSave for Multiplayer<'_> {
-    fn load_rts(&mut self) -> i32 {
+    fn load_rts(&mut self) -> ee_base::fs::Result<()> {
         // Seed, L28, running, seconds/tick, interval, ticks/sec,
         // ticks run, default ticks/sec, stop, slow playback.
-        let Some(base) = self.fields.take::<31>() else { return 1 };
+        let base = self.fields.take::<31>().ok_or(ee_base::fs::Error::Native)?;
         self.seed = u32::from_le_bytes(base[..4].try_into().unwrap());
-        i32::from(base[8] > 1 || base[29] > 1 || base[30] > 1)
+        if base[8] > 1 || base[29] > 1 || base[30] > 1 {
+            return Err(ee_base::fs::Error::Native);
+        }
+        Ok(())
     }
-    fn save_rts(&mut self) -> i32 {
-        1
+    fn save_rts(&mut self) -> ee_base::fs::Result<()> {
+        Err(ee_base::fs::Error::Native)
     }
 }
 
@@ -239,7 +242,7 @@ impl World {
         self.check_pending_load()?;
         let mut input = Multiplayer { fields: crate::units::save_prim::NativeFields(multiplayer), seed: 0 };
         let mut saved = self.saved_physics();
-        if super::load(&mut input, &mut saved, 0, 250) != 0 {
+        if super::load(&mut input, &mut saved, 0, 250).is_err() {
             return Err("invalid native physics record");
         }
         let mut counters = [0; 8];

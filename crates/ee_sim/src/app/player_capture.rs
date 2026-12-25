@@ -6,7 +6,7 @@
 
 use crate::units::player::queued_digest;
 use crate::units::player_events::events_digest;
-use crate::units::player_stats::EeUnitsPlayerStats;
+use crate::units::player_stats::{EeUnitsPlayerStats, Statistic};
 use crate::world::player::Player;
 
 /// The FNV-1a of the C++ digest (`EEPlayerDigest`).
@@ -34,8 +34,8 @@ impl Digest {
 pub fn statistics_digest(stats: &EeUnitsPlayerStats, end_time: u32) -> u64 {
     let mut d = Digest::default();
     d.u32(end_time as u32);
-    for (s, series) in stats.series.iter().enumerate().take(31) {
-        if s == 0x14 || s == 0x15 {
+    for (s, series) in Statistic::ALL.into_iter().zip(&stats.series) {
+        if matches!(s, Statistic::HotKeys | Statistic::MouseClicks) {
             continue;
         }
         d.u32(series.max as u32);

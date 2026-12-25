@@ -33,6 +33,8 @@ use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction, ResearchResult,
 };
 use crate::tech_tree_ids::{EETechEffectKind, EETechKind};
+#[cfg(not(test))]
+use crate::units::player_stats::Statistic;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 pub(crate) use class_effects::build_class_info;
@@ -196,7 +198,7 @@ impl TechRefresh {
         #[cfg(not(test))]
         if self == Self::Prerequisite {
             let player = crate::tech::tree_objects::tree_owner_in(world, tree);
-            crate::units::player_stats::series(player, 0x16).raise_in(world, 1);
+            crate::units::player_stats::series(player, Statistic::ResearchAvailable).raise_in(world, 1);
         }
         world.update_tech_interface(tree, self == Self::CurrentEpoch);
     }

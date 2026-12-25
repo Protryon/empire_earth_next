@@ -1,6 +1,7 @@
 //! Units that change their owner or their class.
 
 use super::*;
+use crate::units::player_stats::Statistic;
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
 pub(super) fn ceil(value: f32) -> i32 {
@@ -188,7 +189,7 @@ pub(crate) fn keeps_conversion_class(
 /// Removal can change ownership. Resolve its final owner and series only
 /// after removal, and transfer the death count before crediting the loss.
 pub(super) fn record_conversion(r: &mut impl SiteEdit, unit: Option<UnitHandle>, player: Option<PlayerHandle>) {
-    r.raise_stat(player, 5);
+    r.raise_stat(player, Statistic::Conversions);
     if let Some(series) = r.lower_death_stat(unit) {
         r.raise_stat(player, series);
     }
@@ -204,7 +205,7 @@ pub(super) fn record_conversion(r: &mut impl SiteEdit, unit: Option<UnitHandle>,
                     | EEUnitCategory::kUnitCategoryFortress
             )
         );
-        r.raise_stat(r.placement(unit).player, if building { 1 } else { 4 });
+        r.raise_stat(r.placement(unit).player, if building { Statistic::BuildingsLost } else { Statistic::UnitsLost });
     }
 }
 

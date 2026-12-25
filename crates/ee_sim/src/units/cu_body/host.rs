@@ -1,6 +1,7 @@
 //! What a citizen, soldier or building asks of the game: its host's traits.
 
 use super::*;
+use crate::units::player_stats::Statistic;
 
 pub trait UnitProperties {
     #[cfg(test)]
@@ -297,8 +298,7 @@ impl DeathCount {
         if let Some(index) = self.loss(|q| q.get(world, dead)) {
             series(Roster::OwnerOf(dead), index).raise_in(world, 1);
         }
-        let index = dead.map_or(0, |dead| super::super::player_rest::death_series(world, dead));
-        if index != 0 {
+        if let Some(index) = dead.and_then(|dead| super::super::player_rest::death_series(world, dead)) {
             // Garrison losses belong to the building even when the passenger had another owner.
             let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
             series(Roster::OwnerOf(credited), index).lower_in(world, 1);
@@ -317,7 +317,7 @@ impl DeathCount {
             Self::Cargo { dead, .. } | Self::Garrison { dead } => dead,
         }
     }
-    pub(in crate::units) fn loss(self, mut read: impl FnMut(Query) -> i64) -> Option<i32> {
+    pub(in crate::units) fn loss(self, mut read: impl FnMut(Query) -> i64) -> Option<Statistic> {
         let special = match self {
             Self::Unit { special } | Self::Cargo { special, .. } => special,
             Self::Garrison { .. } => return None,
@@ -329,7 +329,11 @@ impl DeathCount {
             return None;
         }
         let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
-        Some(if category.is_some_and(|c| BUILDING_CATEGORIES.contains(&c)) { 1 } else { 4 })
+        Some(if category.is_some_and(|c| BUILDING_CATEGORIES.contains(&c)) {
+            Statistic::BuildingsLost
+        } else {
+            Statistic::UnitsLost
+        })
     }
 }
 

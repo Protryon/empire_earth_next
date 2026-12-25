@@ -31,6 +31,7 @@ impl sm_capture::CaptureFiles for Files {
         file: &mut ee_base::fs::spec::MemoryFile,
         version: EeScenarioCapVersion,
     ) -> i64 {
+        use ee_base::fs::ResultCode as _;
         use sm_capture::CaptureSave;
         let file = ee_base::fs::GameFile::of_memory(file);
         i64::from(match target {
@@ -40,6 +41,7 @@ impl sm_capture::CaptureFiles for Files {
             CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, file, version),
             CaptureSave::Groups(player) => world.player_by_handle_mut(player).map_or(0, |pl| {
                 crate::units::player_save_members::statistics_file(&mut pl.statistics, &mut pl.stats_store, file, true)
+                    .code()
             }),
         })
     }

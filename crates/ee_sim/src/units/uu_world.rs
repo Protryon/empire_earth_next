@@ -24,6 +24,7 @@ use crate::ids::{ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClas
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::player_stats::Statistic;
 use ee_data::known;
 use std::collections::BTreeMap;
 
@@ -863,7 +864,7 @@ pub struct DepositCredit {
     pub carried: i32,
     pub near: bool,
     pub bonus: f32,
-    pub series: i32,
+    pub series: Option<Statistic>,
 }
 
 impl DepositCredit {
@@ -884,8 +885,8 @@ impl DepositCredit {
     }
 
     pub(super) fn finish(self, world: &mut crate::World, container: Option<UnitHandle>, carrier: Option<UnitHandle>) {
-        if self.series != 0 {
-            super::player_stats::series(super::player_units::Roster::OwnerOf(container), self.series)
+        if let Some(series) = self.series {
+            super::player_stats::series(super::player_units::Roster::OwnerOf(container), series)
                 .raise_in(world, self.amount);
         }
         super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(world, carrier);
@@ -966,14 +967,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     } else {
         None
     };
-    let series = match kind {
-        ResourceType::FOOD => 7,
-        ResourceType::WOOD => 8,
-        ResourceType::STONE => 10,
-        ResourceType::GOLD => 9,
-        ResourceType::IRON => 0xb,
-        _ => 0,
-    };
+    let series = Statistic::for_resource(kind);
     Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect }
 }
 

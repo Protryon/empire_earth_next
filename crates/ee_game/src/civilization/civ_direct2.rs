@@ -179,9 +179,8 @@ pub(crate) fn cbh_campaign_name(out: EeScreensShimOut, sim_world: &ee_sim::World
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)
 
-pub(crate) fn cbh_close_form() -> i32 {
+pub(crate) fn cbh_close_form() {
     crate::gamecpp::msg_direct::ui_close_form();
-    0
 }
 
 pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {

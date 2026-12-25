@@ -756,8 +756,7 @@ impl RosterEdit {
             return RosterResult::Next(Removal::AreaEffects.prepare(world, player, unit, info));
         }
         if counts_death(world, unit) {
-            let series = super::super::player_rest::death_series(world, unit);
-            if series != 0 {
+            if let Some(series) = super::super::player_rest::death_series(world, unit) {
                 super::super::player_stats::series(player, series).raise_in(world, 1);
             }
         }

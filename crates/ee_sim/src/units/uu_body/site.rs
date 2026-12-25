@@ -1,6 +1,7 @@
 //! A building's site: what is read of it, and what is changed.
 
 use super::*;
+use crate::units::player_stats::Statistic;
 
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
@@ -134,8 +135,8 @@ impl SiteData for crate::World {
 pub trait SiteEdit: SiteData {
     type Refresh;
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh>;
-    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32);
-    fn lower_death_stat(&mut self, unit: Option<UnitHandle>) -> Option<i32>;
+    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: Statistic);
+    fn lower_death_stat(&mut self, unit: Option<UnitHandle>) -> Option<Statistic>;
     fn replant(&mut self, unit: Option<UnitHandle>);
     fn clear_garrison(&mut self, unit: Option<UnitHandle>);
 }
@@ -145,14 +146,11 @@ impl SiteEdit for crate::World {
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh> {
         super::super::eu_body::set_points_in(self, unit, i64::from(value))
     }
-    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
+    fn raise_stat(&mut self, player: Option<PlayerHandle>, series: Statistic) {
         crate::units::player_stats::series(player, series).raise_in(self, 1);
     }
-    fn lower_death_stat(&mut self, unit: Option<UnitHandle>) -> Option<i32> {
-        let series = crate::units::player_rest::death_series(self, unit?);
-        if series == 0 {
-            return None;
-        }
+    fn lower_death_stat(&mut self, unit: Option<UnitHandle>) -> Option<Statistic> {
+        let series = crate::units::player_rest::death_series(self, unit?)?;
         crate::units::player_stats::series(self.placement(unit).player, series).lower_in(self, 1);
         Some(series)
     }

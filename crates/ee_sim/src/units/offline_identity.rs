@@ -6,7 +6,7 @@ use super::{flag, Player, Reader};
 use crate::{
     units::{
         player_objects::CivilizationFile,
-        player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint, EE_UNITS_STATS_SERIES},
+        player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint, Statistic},
     },
     wide_text::WideText,
 };
@@ -75,7 +75,7 @@ impl SeatIdentity {
                 return Err("nonfinite seat color");
             }
         }
-        if self.statistics.series.len() != EE_UNITS_STATS_SERIES {
+        if self.statistics.series.len() != Statistic::COUNT {
             return Err("invalid seat statistics count");
         }
         Ok(())
@@ -142,7 +142,7 @@ impl SeatIdentity {
         }
         saved.end_time = u32::from_le_bytes(input.read()?);
         let mask = u32::from_le_bytes(input.read()?);
-        if mask >> EE_UNITS_STATS_SERIES != 0 {
+        if mask >> Statistic::COUNT != 0 {
             return Err("unknown seat statistics series");
         }
         for (i, series) in saved.statistics.series.iter_mut().enumerate() {

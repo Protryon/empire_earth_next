@@ -532,13 +532,29 @@ should play on alone, which was not tried. Neither player is told that the other
 
 Nothing is changed here: whether the others should try again until the 20 s are over is a question for the owner.
 
-**One desync is still possible (found by reading, not seen).** The old host sends each communications tick to the players
-one after the other. If its machine goes off in between, or the last tick is lost on the way to one player, that player
-has one tick less than the other. The request to the new host names the last tick the player has (`turns`), but the new
-host does not look at it: it answers with its own next tick, and the player goes on from there (`client.rs`,
-`MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE`). The tick that only one of them played stays missing, with its orders, and the
-games are apart. The original does the same. A cure needs each player to keep its last few ticks, and the new host to
-send the missing ones or to be sent them: a new message between the players.
+### Losing part of the last turn (25 December 2026)
+
+With three players on one Linux machine, `tools/harness/lan_game.py --lost-host crash` killed its own host.
+Both survivors stopped at physics tick 720 for 90.6 s. Once they could play again, a new order ran on both
+and all 2,190 samples agreed. This covers a crash between broadcasts.
+
+To distinguish a crash *during* a broadcast, a test build paused inside `MsgMgr::send` after sending
+one final communications tick to just one client. The driver killed the host there. This pause is absent
+from the game and from the usual test build. One communications tick was 15 physics ticks in these games.
+
+| Who received the last turn | New host stopped at | Other client stopped at | First difference | Inputs at new host / client |
+|---|---:|---:|---:|---:|
+| Other client | 705 | 720 | 706 | 4 / 0 |
+| New host | 735 | 720 | 721 | 0 / 4 |
+
+Both times, the new host made the other survivor an observer just after reconnecting. The command count
+differed while the random state and units still matched. The LAN driver now reports this loss of a seat
+immediately. With checksums it names the first difference and the two machines that wrote it.
+
+`ClientReconnectionRequest` carries the client's processed turn count. The new server answers with its
+own next turn. The client accepts that number without recovering the missing orders. A longer wait or
+a second connection attempt cannot supply them. A repair must account for either survivor being ahead,
+preserve command order and keep clients from introducing orders on behalf of the former host.
 
 ## A window closed in a game with other people (the user's decision of 25 December)
 
@@ -591,6 +607,11 @@ client's key does nothing. If the host changes, the new host may skip. A single 
 
 Proof: `tools/harness/lan_game.py --skip-cinematic` with a scenario that opens with a cinematic and has no message box, on
 the LAN. The joiner's Escape changed nothing at either end for 8 seconds. After the host's Escape the cinematic was over
-at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared. F1 and a change of host during
-a cinematic were not tried. While a message box with an OK button lies over the game it takes the keys, the host's Escape
-too: the cinematic cannot be skipped until the box is closed. That was so before.
+at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared.
+
+On 25 December `--dialogue migration` closed the host during a spoken line. The second cinematic let the
+new client try the skip key, then the new host. Both survivors had to see the skip at the same tick and
+execute the client's move afterwards. F1 passed with 2,574 matching samples and Escape with 2,458. The
+host closed in 0.59 and 0.39 seconds respectively. One earlier run took 2.53 seconds under load and
+failed the unchanged two-second limit. `--dialogue notice` covers the host's keys with an OK notice open.
+See [shared messages](shared-messages.md).
