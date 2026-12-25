@@ -6,6 +6,8 @@ use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
+use ee_sim::ids::LobbySeat;
 use ee_sim::unit_ids::EEUnitCategory;
 
 fn s(v: &[&str]) -> Vec<String> {
@@ -91,8 +93,11 @@ fn the_game_options() {
         i += 1;
     }
     assert_eq!((o.seed, o.computers), (5, 3));
-    assert_eq!(o.lobby, vec![(183, "#5".to_string())]);
+    assert_eq!(o.lobby, vec![(LobbyControl::EpochStart, "#5".to_string())]);
     assert_eq!((o.flare_ms, o.flare_player), (90500, 2));
+    let unknown = s(&["--lobby", "300=y"]);
+    let answer = game_option(&unknown, &mut 0, &mut o, &mut |_| {});
+    assert_eq!(answer, Taken::Bad("--lobby: the lobby has no control 300".into()));
     assert!(!o.human_out && !o.no_human_defeat);
     let mut i = 0;
     assert_eq!(
@@ -250,11 +255,11 @@ fn the_lobby_choices() {
         computers: 2,
         map_type: "Islands".into(),
         engine: "boom,classic".into(),
-        lobby: vec![(62, "1".into()), (300, "y".into())],
+        lobby: vec![(LobbyControl::Team(LobbySeat::HOST), "1".into()), (LobbyControl::RevealMap, "y".into())],
         ..Options::default()
     };
     let l = lobby_options(&o, &mut |name| Ok(if name == "boom" { 3 } else { 0 })).unwrap();
-    let get = |c| l.iter().find(|x| x.0 == c).map(|x| x.1.as_str());
+    let get = |c| l.iter().find(|x| x.0.number() == c).map(|x| x.1.as_str());
     assert_eq!(get(177), Some("Small"));
     assert_eq!(get(179), Some("Islands"));
     assert_eq!(get(207), Some("Hard"));
@@ -264,10 +269,10 @@ fn the_lobby_choices() {
     assert_eq!(get(129), None);
     assert_eq!(get(276), Some("#3"));
     assert_eq!(get(277), Some("#0"));
-    assert_eq!(get(300), Some("y"));
+    assert_eq!(get(215), Some("y"));
     // the order: the defaults, the --lobby boxes, the teams and citizens by slot, the engines
-    assert_eq!((l[11].0, l[12].0), (62, 300));
-    assert_eq!((l[13].0, l[14].0), (126, 63));
+    assert_eq!((l[11].0.number(), l[12].0.number()), (62, 215));
+    assert_eq!((l[13].0.number(), l[14].0.number()), (126, 63));
     assert_eq!(lobby_options(&o, &mut |_| Err("no".into())), Err("no".into()));
 }
 
@@ -327,8 +332,13 @@ fn the_report() {
         Sample { game_ms: 0, pt: 0, wall: 0.0, players: vec![p1.clone()] },
         Sample { game_ms: 30000, pt: 600, wall: 1.234, players: vec![p1, p2] },
     ];
-    let chosen =
-        vec![Chosen { control: 30, label: "slot 0 human".into(), value: "#0".into(), line: "Human".into(), index: 0 }];
+    let chosen = vec![Chosen {
+        control: LobbyControl::PlayerType(LobbySeat::HOST),
+        label: "slot 0 human".into(),
+        value: "#0".into(),
+        line: "Human".into(),
+        index: 0,
+    }];
     let text = report(&ReportInput {
         options: &o,
         chosen: &chosen,

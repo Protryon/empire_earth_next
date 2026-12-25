@@ -8,7 +8,7 @@ mod samples;
 mod ticks;
 
 use ee_sim::app::capture::TraceWriter;
-use ee_sim::ids::{FamilyId, PlayerId};
+use ee_sim::ids::{FamilyId, LobbySeat, PlayerId};
 use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
@@ -16,10 +16,11 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::host::*;
-use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
+use super::lobby::{self, VISIBLE_SEATS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::{BuiltInCampaign, MenuCommand};
 use crate::menu::post_game::PostGameEvent;

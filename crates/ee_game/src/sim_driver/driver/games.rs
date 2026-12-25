@@ -153,7 +153,7 @@ impl Driver {
             self.note("UI lobby");
             self.phase("menus");
             self.set_up_lobby(session_cell);
-            self.click(ScreenId::RandomMap, 10, session_cell);
+            self.click(ScreenId::RandomMap, LobbyControl::Start.number(), session_cell);
             self.note("UI start");
             self.phase("lobby");
         }

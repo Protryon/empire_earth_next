@@ -2,14 +2,11 @@
 //! and a line found by name.
 
 use super::options::{c_atol, Options};
+use crate::lobby::lobby_form::Control;
+use ee_sim::ids::LobbySeat;
 
-/// The player type boxes (slot k: 30 + k), the team boxes, the starting citizens' boxes, the engine boxes
-/// (ee/EEUIManager.h kLobbyEngineCombo + slot).
-pub const PLAYER_TYPE: i32 = 30;
-pub const TEAM: i32 = 62;
-pub const CITIZENS: i32 = 126;
-pub const ENGINE: i32 = 275;
-pub const VISIBLE_SLOTS: i32 = 8;
+/// The seats the lobby shows.
+pub const VISIBLE_SEATS: usize = 8;
 
 const LAST_LINE: &str = "#last";
 
@@ -54,69 +51,64 @@ pub fn engines(list: &str) -> Vec<String> {
     list.split(',').map(str::to_string).collect()
 }
 
-/// The lobby's (control, value) list, applied in order, absolutely (ai_game.py): the defaults, the options' map
-/// size, map type, difficulty and `--lobby` boxes over them, no team and 5 starting citizens for each playing slot,
+/// The lobby's list of controls and values, applied in order, absolutely (ai_game.py): the defaults, the options' map
+/// size, map type, difficulty and `--lobby` boxes over them, no team and 5 starting citizens for each playing seat,
 /// then each computer seat's engine box (`choice` gives the box's line of an engine name, `Err` the failure).
 pub fn lobby_options(
     o: &Options,
     choice: &mut dyn FnMut(&str) -> Result<i32, String>,
-) -> Result<Vec<(i32, String)>, String> {
-    let mut options: Vec<(i32, String)> = [
-        (175, "Random Map"),
-        (177, "Small"),
-        (179, "Continental"),
-        (181, "Standard - High"),
-        (183, "#0"),
-        (185, LAST_LINE),
-        (187, "1200"),
-        (189, "Off"),
-        (205, "Standard"),
-        (207, "Easy"),
-        (209, "Very Fast"),
+) -> Result<Vec<(Control, String)>, String> {
+    let mut options: Vec<(Control, String)> = [
+        (Control::GameType, "Random Map"),
+        (Control::MapSize, "Small"),
+        (Control::MapType, "Continental"),
+        (Control::Resources, "Standard - High"),
+        (Control::EpochStart, "#0"),
+        (Control::EpochEnd, LAST_LINE),
+        (Control::UnitLimit, "1200"),
+        (Control::Wonders, "Off"),
+        (Control::Variant, "Standard"),
+        (Control::Difficulty, "Easy"),
+        (Control::Speed, "Very Fast"),
     ]
     .iter()
     .map(|&(c, v)| (c, v.to_string()))
     .collect();
-    fn set(options: &mut Vec<(i32, String)>, control: i32, value: &str) {
+    fn set(options: &mut Vec<(Control, String)>, control: Control, value: &str) {
         match options.iter_mut().find(|o| o.0 == control) {
             Some(o) => o.1 = value.to_string(),
             None => options.push((control, value.to_string())),
         }
     }
-    if !o.map_size.is_empty() {
-        set(&mut options, 177, &o.map_size);
-    }
-    if !o.map_type.is_empty() {
-        set(&mut options, 179, &o.map_type);
-    }
-    if !o.difficulty.is_empty() {
-        set(&mut options, 207, &o.difficulty);
+    let named =
+        [(Control::MapSize, &o.map_size), (Control::MapType, &o.map_type), (Control::Difficulty, &o.difficulty)];
+    for (control, value) in named {
+        if !value.is_empty() {
+            set(&mut options, control, value);
+        }
     }
     for (c, v) in &o.lobby {
         set(&mut options, *c, v);
     }
-    let n = o.computers;
-    for s in 0..=n {
-        let team = options.iter().any(|x| x.0 == TEAM + s);
-        let citizens = options.iter().any(|x| x.0 == CITIZENS + s);
-        if !team {
-            options.push((TEAM + s, "-".into()));
+    let given = |options: &[(Control, String)], control| options.iter().any(|x| x.0 == control);
+    // the player's seat, then the computers'
+    let seats = || LobbySeat::all().take(1 + o.computers.max(0) as usize);
+    for seat in seats() {
+        let (team, citizens) = (Control::Team(seat), Control::Citizens(seat));
+        let missing = (!given(&options, team), !given(&options, citizens));
+        if missing.0 {
+            options.push((team, "-".into()));
         }
-        if !citizens {
-            options.push((CITIZENS + s, "5".into()));
+        if missing.1 {
+            options.push((citizens, "5".into()));
         }
     }
     let engines = engines(&o.engine);
-    for s in 1..=n {
-        if engines.is_empty() {
-            break;
+    for (seat, name) in seats().skip(1).zip(engines.iter().cycle()) {
+        let control = Control::Engine(seat);
+        if !given(&options, control) {
+            options.push((control, format!("#{}", choice(name)?)));
         }
-        if options.iter().any(|x| x.0 == ENGINE + s) {
-            continue;
-        }
-        let name = &engines[(s - 1) as usize % engines.len()];
-        let k = choice(name)?;
-        options.push((ENGINE + s, format!("#{k}")));
     }
     Ok(options)
 }
