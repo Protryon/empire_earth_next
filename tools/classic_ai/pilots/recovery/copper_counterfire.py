@@ -18,6 +18,7 @@ audit = panel.audit
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
              "catSight": ("units.lua", "siege.lua"),
+             "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
 
 
@@ -127,7 +128,8 @@ def combat(lines, seat, end):
                gun_received=sum(v["received"] for v in volleys),
                passages=sum(v["passage_ms"] is not None for v in volleys))
     for k in ("withdrawals", "withdrawn", "fallen", "fallen_workers", "towers_taken", "attacked_taken", "last_by_gun"):
-        out[k] = stats[k]
+        # A single update may leave a bool in a Counter. Keep CSV counts numeric.
+        out[k] = int(stats[k])
     return out | replacements(lines, seat, end)
 
 
@@ -187,10 +189,13 @@ def check_reference(original, anchor, pilot):
 def policies(baseline, trial, modules, offset, from_start, replace_siege):
     original = BASELINES[baseline]
     if replace_siege:
-        if (baseline == trial or "siege.lua" not in original or tuple(modules) != ("siege.lua",)
-                or from_start):
+        # An escort policy can add a private group controller at
+        # the same time as it replaces an existing siege policy.
+        extra = tuple(modules[1:])
+        if (baseline == trial or "siege.lua" not in original or not modules or modules[0] != "siege.lua"
+                or extra not in ((), ("lib/groups.lua",)) or set(extra) & set(original) or from_start):
             raise ValueError("only replace an existing siege module after Copper")
-        return original, original
+        return original, original + extra
     if trial == baseline or set(modules) & set(original) or len(set(modules)) != len(modules):
         raise ValueError("expected a separate treatment on top of the reference policy")
     if from_start and (offset or set(modules) - {"siege.lua"} != {"lib/groups.lua"}):
@@ -289,7 +294,7 @@ def main():
     p.add_argument("--modules", nargs="+", choices=("siege.lua", "army.lua", "units.lua", "lib/groups.lua"), required=True)
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test a groups change from Prehistoric at zero extra draws")
-    p.add_argument("--replace-siege", action="store_true", help="substitute a single existing siege module")
+    p.add_argument("--replace-siege", action="store_true", help="replace siege.lua, optionally adding lib/groups.lua")
     p.add_argument("--effects", type=Path, help="summarize a balanced set of both seats by map")
     p.add_argument("--longer", nargs=2, type=Path, help="seat banks at 300 minutes for one-sided time limits")
     p.add_argument("--all-caps", action="store_true", help="also verify continuations of mutual time limits")
