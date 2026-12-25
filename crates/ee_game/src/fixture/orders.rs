@@ -53,8 +53,8 @@ use crate::sim_world::MessagePhase;
 use ee_data::known;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
 
 use ee_sim::ids::{ClassId, GoalId, PatrolGroupId, UnitHandle};
 use ee_sim::message_ids::GameMessageKind;
@@ -159,6 +159,7 @@ struct OrderUnit {
 
 #[derive(Clone, Debug)]
 struct OrderState {
+    running: bool,
     seq: u64,
     kind: OrderKind,
     phase: Phase,
@@ -183,6 +184,7 @@ struct OrderState {
 impl OrderState {
     fn new(seq: u64, kind: OrderKind) -> OrderState {
         OrderState {
+            running: true,
             seq,
             kind,
             phase: Phase::Choosing,
@@ -210,21 +212,57 @@ impl OrderState {
     }
 }
 
-static ORDER: Mutex<Option<OrderState>> = Mutex::new(None);
-static BUSY: AtomicBool = AtomicBool::new(false);
-static MARKS: AtomicU64 = AtomicU64::new(0);
-
-fn order() -> std::sync::MutexGuard<'static, Option<OrderState>> {
-    ORDER.lock().unwrap_or_else(|e| e.into_inner())
+/// The worker and the physics hook share one order in this game. An
+/// ordinary game never allocates an order record.
+#[derive(Default)]
+pub(crate) struct Orders {
+    current: Mutex<Option<Box<OrderState>>>,
 }
 
-/// The input worker keeps its order until the last diagnostic has gone out.
-fn active<T>(visit: impl FnOnce(&mut OrderState) -> T) -> T {
-    visit(order().as_mut().expect("the order started before its worker"))
+/// Keep the worker's exclusive claim through its final diagnostic, even
+/// when a refusal ends its work early. The last verdict remains readable.
+struct Running<'a>(&'a Orders);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.active(|state| state.running = false);
+    }
 }
 
-fn set_note(note: &str) {
-    active(|s| s.note = note.to_string());
+impl Orders {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Box<OrderState>>> {
+        self.current.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn begin(&self, seq: u64, kind: OrderKind) -> Option<Running<'_>> {
+        let mut current = self.lock();
+        if current.as_ref().is_some_and(|s| s.running) {
+            return None;
+        }
+        *current = Some(Box::new(OrderState::new(seq, kind)));
+        Some(Running(self))
+    }
+
+    fn active<T>(&self, visit: impl FnOnce(&mut OrderState) -> T) -> T {
+        visit(self.lock().as_deref_mut().expect("the order started before its worker"))
+    }
+
+    fn note(&self, note: &str) {
+        self.active(|s| s.note = note.to_string());
+    }
+
+    fn refuse(&self, note: &str) {
+        self.active(|s| {
+            s.phase = Phase::Refused;
+            s.note = note.into();
+        });
+    }
+
+    /// The order lines for ui-state. Release the lock before formatting.
+    pub(super) fn snapshot(&self) -> String {
+        let state = self.lock().as_deref().filter(|s| s.seq != 0).cloned();
+        state.as_ref().map(snapshot_of).unwrap_or_default()
+    }
 }
 
 // ---- reads (the world's lock held by the caller)
@@ -545,8 +583,8 @@ pub(super) fn message(
 ) {
     use crate::gamecpp::mrecord::field;
     let kind = crate::lle::nemsg::message_type(msg);
-    let mut state = order();
-    let Some(s) = state.as_mut() else { return };
+    let mut state = fixture_owner.fixture_orders.lock();
+    let Some(s) = state.as_deref_mut() else { return };
     if !s.phase.pending() || !local {
         return;
     }
@@ -655,13 +693,6 @@ fn diag(text: &str) {
 fn camera_text(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String {
     let c = game::camera(fixture_owner, sim_world).unwrap_or_default();
     format!("camera {:.2},{:.2} target {:.2},{:.2}", c.focus[0], c.focus[1], c.end[0], c.end[1])
-}
-
-fn refuse(note: &str) {
-    active(|s| {
-        s.phase = Phase::Refused;
-        s.note = note.into();
-    });
 }
 
 type Point = (f32, f32);
@@ -1042,7 +1073,7 @@ fn centre_and_choose(kind: OrderKind, (x, y): (i64, i64), worker: &'static crate
 /// tile (at most 60 s); then the group halted where it stands, the camera centred on the resource and the plan chosen
 /// again from the new view.
 fn scout(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world::WorldCell) {
-    set_note("scouting");
+    worker.fixture_orders.note("scouting");
     let (target, (x, y)) = (plan.scout, plan.scout_at);
     let worker_id = plan.units[0];
     let units = plan.units.clone();
@@ -1129,13 +1160,13 @@ fn scout(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_worl
     }
     next.scout = -1;
     *plan = next;
-    set_note("-");
+    worker.fixture_orders.note("-");
 }
 
 /// Repair with none of the player's buildings in view: the camera centred on the building home_building found and the
 /// plan chosen again from the new view.
 fn home(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world::WorldCell) {
-    set_note("home");
+    worker.fixture_orders.note("home");
     let mut next = centre_and_choose(kind, plan.home_at, worker);
     if next.target < 0 {
         next.refusal = Some("home-no-pick"); // not a skip: the driver fails the step with this note
@@ -1143,7 +1174,7 @@ fn home(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world
     next.home = -1;
     let homed = next.refusal.is_none();
     *plan = next;
-    set_note(if homed { "homed" } else { "-" }); // kept through the verdict: the driver logs it
+    worker.fixture_orders.note(if homed { "homed" } else { "-" }); // kept through the verdict: the driver logs it
 }
 
 /// The group selected (EEMSelectTheseUnits unless it already is) -> whether the UI's selection matches.
@@ -1161,22 +1192,21 @@ fn select_group(units: &[i64], worker: &'static crate::sim_world::WorldCell) -> 
     false
 }
 
-/// A marker action run by the UI thread.
-pub fn mark() {
-    MARKS.fetch_add(1, Ordering::SeqCst);
+/// A late reply to a timed-out click must never confirm a later click.
+fn marker() -> (impl FnOnce() + Send + 'static, mpsc::Receiver<()>) {
+    let (reply, arrived) = mpsc::channel();
+    (
+        move || {
+            let _ = reply.send(());
+        },
+        arrived,
+    )
 }
 
-/// One marker action posted and run by the UI thread -> false when it did not run within 5 s.
 fn ui_round_trip() -> bool {
-    let before = MARKS.load(Ordering::SeqCst);
+    let (mark, arrived) = marker();
     crate::sim_driver::sed_run::post_call(mark);
-    for _ in 0..100 {
-        if MARKS.load(Ordering::SeqCst) != before {
-            return true;
-        }
-        host::sleep_ms(50);
-    }
-    false
+    arrived.recv_timeout(Duration::from_secs(5)).is_ok()
 }
 
 /// The index of the game form's control under the pointer (-1: none, the game view).
@@ -1287,9 +1317,9 @@ fn send_order(
             break;
         }
         host::sleep_ms(100);
-        phase = active(|s| s.phase);
+        phase = worker.fixture_orders.active(|s| s.phase);
     }
-    let others = active(|s| s.others.clone());
+    let others = worker.fixture_orders.active(|s| s.others.clone());
     diag(&format!(
         "click kind {kind}: phase {}; the local player's other messages meanwhile:{}",
         phase.number(),
@@ -1335,7 +1365,7 @@ fn retry_plan(
     button: &mut Point,
     worker: &'static crate::sim_world::WorldCell,
 ) -> Option<&'static str> {
-    set_note("retry");
+    worker.fixture_orders.note("retry");
     let at = if plan.target >= 0 { worker.command(|sim_world| target_tile(plan.target, sim_world)) } else { None };
     let next = if let Some(at) = at {
         centre_and_choose(kind, at, worker)
@@ -1368,20 +1398,19 @@ fn retry_plan(
             None => return Some("no-button"),
         }
     }
-    set_note("retried"); // kept through the verdict: the driver logs it
+    worker.fixture_orders.note("retried"); // kept through the verdict: the driver logs it
     None
 }
 
-fn refused(kind: OrderKind, seq: u64, note: &str) {
-    refuse(note);
+fn refused(orders: &Orders, kind: OrderKind, seq: u64, note: &str) {
+    orders.refuse(note);
     host::stderr(&format!("TEST UI order-refused order control {kind} value 0 on form 0 (seq {seq}, top form 0)\n"));
-    BUSY.store(false, Ordering::SeqCst);
 }
 
 fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) {
     // the clicks go into the mouse device, which drops them all while the window is without the focus
     if ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended()) {
-        refused(kind, seq, "mouse-suspended");
+        refused(&worker.fixture_orders, kind, seq, "mouse-suspended");
         return;
     }
     let mut plan = choose_locked(kind, worker);
@@ -1403,7 +1432,7 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         home(kind, &mut plan, worker);
     }
     if let Some(refusal) = plan.refusal {
-        refused(kind, seq, refusal);
+        refused(&worker.fixture_orders, kind, seq, refusal);
         return;
     }
     if plan.damage >= 0 {
@@ -1419,7 +1448,7 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         is_selected = selected(worker, &plan.units);
     }
     if !is_selected {
-        refused(kind, seq, "not-selected");
+        refused(&worker.fixture_orders, kind, seq, "not-selected");
         return;
     }
     host::sleep_ms(800); // the group panel shows the selection's buttons
@@ -1428,12 +1457,12 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         match crate::iced_ui::fixture_command_center(command) {
             Some(b) => button = b,
             None => {
-                refused(kind, seq, "no-button");
+                refused(&worker.fixture_orders, kind, seq, "no-button");
                 return;
             }
         }
     }
-    active(|s| {
+    worker.fixture_orders.active(|s| {
         s.kind_type = Some(kind.message());
         s.phase = Phase::Waiting;
     });
@@ -1442,20 +1471,19 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
     if phase.pending() {
         // no message: once more from a fresh view (the hook stays armed: a late message counts)
         retry = retry_plan(kind, &mut plan, &mut button, worker);
-        phase = active(|s| s.phase);
+        phase = worker.fixture_orders.active(|s| s.phase);
         if phase.pending() && retry.is_none() {
             phase = send_order(kind, &mut plan, button, worker);
         }
     }
     if phase.pending() {
-        refuse(retry.unwrap_or("no-message"));
+        worker.fixture_orders.refuse(retry.unwrap_or("no-message"));
         host::stderr(&format!(
             "TEST UI order-refused order control {kind} value 0 on form 0 (seq {seq}, top form 0)\n"
         ));
     } else {
         host::stderr(&format!("TEST UI order-done order control {kind} value 0 on form 0 (seq {seq}, top form 0)\n"));
     }
-    BUSY.store(false, Ordering::SeqCst);
 }
 
 /// The order command (from the poll) -> its verdict; the order runs on a thread of its own.
@@ -1470,11 +1498,11 @@ pub fn start(
     if host::state(worker, sim_world) & need != need {
         return "rejected";
     }
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return "order-busy";
-    }
-    *order() = Some(OrderState::new(seq, kind));
-    std::thread::spawn(move || run(seq, kind, worker));
+    let Some(running) = worker.fixture_orders.begin(seq, kind) else { return "order-busy" };
+    std::thread::spawn(move || {
+        run(seq, kind, worker);
+        drop(running);
+    });
     "order-started"
 }
 
@@ -1534,8 +1562,8 @@ pub fn pick_select(
 /// attack action lasts for one step of the simulation, so a poll finds the unit reloading (only after a shot does it
 /// wait for that); a shot in the air is a unit of its own, with a ground goal.
 pub fn watch(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let mut state = order();
-    let Some(s) = state.as_mut() else { return };
+    let mut state = fixture_owner.fixture_orders.lock();
+    let Some(s) = state.as_deref_mut() else { return };
     let attack = s.kind == OrderKind::AttackGround;
     if !(attack || s.kind == OrderKind::Move) || s.phase != Phase::Judged {
         return;
@@ -1571,15 +1599,6 @@ pub fn watch(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
             s.shots.insert(id);
         }
     }
-}
-
-/// The order lines for the ui-state file (the hook's copy).
-pub fn snapshot() -> String {
-    let Some(s) = order().clone() else { return String::new() };
-    if s.seq == 0 {
-        return String::new();
-    }
-    snapshot_of(&s)
 }
 
 fn snapshot_of(s: &OrderState) -> String {
@@ -1654,6 +1673,36 @@ mod tests {
         let phases = [Choosing, Waiting, Executing, Judged, Refused];
         assert_eq!(phases.map(Phase::number), [1, 2, 2, 3, 9]);
         assert_eq!(phases.map(Phase::pending), [false, true, true, false, false]);
+    }
+
+    #[test]
+    fn the_claim_lasts_until_the_worker_finishes_and_stays_local_to_its_game() {
+        let first = Orders::default();
+        let second = Orders::default();
+        assert!(first.snapshot().is_empty());
+        let worker = first.begin(5, OrderKind::RepairQueued).unwrap();
+        first.refuse("no-unit");
+        assert!(first.begin(6, OrderKind::Move).is_none());
+        let other = second.begin(8, OrderKind::Patrol).unwrap();
+        assert!(second.snapshot().starts_with("order seq 8 kind 3 phase 1 type 0"));
+        drop(worker);
+        assert!(first.snapshot().starts_with("order seq 5 kind 2 phase 9 type 0"));
+        assert!(first.snapshot().ends_with("note no-unit\n"));
+        let _new = first.begin(6, OrderKind::Move).unwrap();
+        assert!(first.snapshot().starts_with("order seq 6 kind 5 phase 1 type 0"));
+        assert!(second.begin(9, OrderKind::Gather).is_none());
+        drop(other);
+    }
+
+    #[test]
+    fn a_delayed_ui_reply_cannot_unblock_the_next_click() {
+        let (late, abandoned) = marker();
+        drop(abandoned);
+        let (next, waiting) = marker();
+        late();
+        assert_eq!(waiting.try_recv(), Err(mpsc::TryRecvError::Empty));
+        next();
+        assert_eq!(waiting.try_recv(), Ok(()));
     }
 
     #[test]

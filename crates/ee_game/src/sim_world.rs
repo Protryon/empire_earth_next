@@ -270,6 +270,7 @@ pub struct WorldCell {
     tick_hook: OnceLock<Box<TickHook>>,
     /// TEST ONLY: what the UI fixture does around every input. Empty in a normal game.
     message_hook: OnceLock<MessageHook>,
+    pub(crate) fixture_orders: crate::fixture::orders::Orders,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     // Likewise.
@@ -417,6 +418,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture_orders: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -459,6 +461,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture_orders: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),

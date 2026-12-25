@@ -380,7 +380,7 @@ fn poll(
     }
     let mut selection = super::boxsel::snapshot(worker, sim_world);
     super::orders::watch(worker, sim_world);
-    selection.push_str(&super::orders::snapshot());
+    selection.push_str(&worker.fixture_orders.snapshot());
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
     let form_id = top.map_or(0, ScreenId::number);
