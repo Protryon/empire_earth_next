@@ -1,5 +1,6 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::MachineType;
 
 use std::sync::Mutex;
 
@@ -39,13 +40,13 @@ fn attackable_search_releases_both_units_on_unwind() {
 
 #[test]
 fn machine_policies_take_walker_and_bounds_from_each_expansion() {
-    assert!(new_for_machine(1, false).is_none());
+    assert!(new_for_machine(MachineType::LAND, false).is_none());
     let mut goal = EeAStarPathGoalRec::new();
     for (machine, bounded, kind) in [
-        (2, false, Kind::PlainSea),
-        (2, true, Kind::BoundedSea),
-        (0x10, false, Kind::PlainSpace),
-        (0x10, true, Kind::BoundedSpace),
+        (MachineType::WATER, false, Kind::PlainSea),
+        (MachineType::WATER, true, Kind::BoundedSea),
+        (MachineType::SPACE, false, Kind::PlainSpace),
+        (MachineType::SPACE, true, Kind::BoundedSpace),
     ] {
         let plan = new_for_machine(machine, bounded).unwrap();
         goal.unit = Some(UnitHandle::fixture(11));
@@ -83,7 +84,7 @@ fn the_flat_costs() {
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
-        crate::ids::AreaHandle::from_raw(5),
+        Some(crate::ids::AreaHandle::fixture(5)),
         None
     ));
 }
@@ -170,7 +171,7 @@ fn sector_costs_and_corner_links_use_the_same_area_table() {
 
     let mut flags = [false; 17];
     areas.sub_mut(from).unwrap().rec.id = 7;
-    areas.sub_mut(from).unwrap().rec.kind = 3;
+    areas.sub_mut(from).unwrap().rec.kind = Some(TileKind::Cliff);
     assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
     areas.sub_mut(to).unwrap().rec.lists.insert_link(EeAStarSubSectorLink { id: 7, first: None, second: from });
     assert!(!has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
@@ -184,18 +185,18 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let mut world = FakeWorld::default();
     let mut player = Box::new(Player::new());
     let mut enemy = Box::new(Player::new());
-    player.rts.mPlayerID = 1;
-    player.saved.mEnemies[2] = 1;
-    enemy.rts.mPlayerID = 2;
+    player.rts.player_id = 1;
+    player.saved.enemies[2] = 1;
+    enemy.rts.player_id = 2;
     let mut arena = crate::World::new();
-    world.rts.mPlayers[1] = Some(arena.name_player(&mut player));
-    world.rts.mPlayers[2] = Some(arena.name_player(&mut enemy));
+    world.rts.players[1] = Some(arena.name_player(&mut player));
+    world.rts.players[2] = Some(arena.name_player(&mut enemy));
     arena.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     arena.set_player(crate::ids::PlayerId::new(2).unwrap(), enemy);
     let view = WorldView::fixture(&world).in_arena(&arena);
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
     let step =
-        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: 0, straight: false, other: true };
+        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: None, straight: false, other: true };
     let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
         step.avoidance_cost(size, |rect| crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true))
     };
@@ -255,13 +256,13 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
     let owner: &dyn GameWorld = &session();
     let (unit, modifier) = owner.update(|w| {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mRange = 3.;
+        stats.fields.range = 3.;
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.unit.mStats = Some(w.register_upgrade(stats));
+        actor.unit.stats = Some(w.register_upgrade(stats));
         let (id, unit) = w.units_mut().insert(actor, false);
         let modifier = AttackModifier::retain(w, unit, unit);
         assert_eq!(w.units().holders(id), Some(3));
-        w.units_mut().get_mut(id).unwrap().unit.mStats = None;
+        w.units_mut().get_mut(id).unwrap().unit.stats = None;
         (unit, modifier)
     });
     owner.update(|w| {

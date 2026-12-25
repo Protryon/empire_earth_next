@@ -4,7 +4,10 @@
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
 //! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
 //! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
+//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now. So was the clock's
+//! reading at the start, the seed of the artificial loss, which is gone.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,6 +19,7 @@ use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::tests_held::{Held, Record};
+use ee_base::net_slot::NetSlot;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 const GOLDEN: &str = include_str!("golden_client.txt");
@@ -142,17 +146,14 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -174,9 +175,6 @@ impl QHost for Replay {
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
     }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
-    }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
@@ -184,8 +182,9 @@ impl QHost for Replay {
             h.join().unwrap();
         }
     }
+    /// The original did not ask: its answers took every input.
     fn msg_export_size(&self, _m: &Held) -> u32 {
-        self.fail("the client exports through its own op".into())
+        0
     }
     fn msg_from_bytes(&self, data: &[u8]) -> Option<Held> {
         let answer = self.op(format!("16 {}", hex(&data[..4])));
@@ -227,9 +226,9 @@ impl Replay {
 
 impl ClientHost for Replay {
     type Connection = usize;
-    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&usize], timeout: Option<Duration>) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        recorded::wait_any(self.num(format!("c0 {} {timeout}", list.join(","))))
+        recorded::wait_any(self.num(format!("c0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
@@ -248,14 +247,17 @@ impl ClientHost for Replay {
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> Result<(), ProtocolError> {
         status(self.num(format!("c10 c{connection} {}", hex(data))))
     }
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.num(format!("c16 {m}")) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.num(format!("c16 {m}")) as u8)
     }
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("c17 {m} {}", f as u32)) != 0
     }
-    fn msg_set_slot(&self, m: &mut Held, originating: bool, slot: u8) {
-        self.num(format!("c18 {m} {} {slot}", originating as u32));
+    fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 1 {}", NetSlot::to_wire(slot)));
+    }
+    fn msg_set_receiver(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 0 {}", NetSlot::to_wire(slot)));
     }
     fn msg_s2aw_id(&self, m: &Held) -> Option<u32> {
         // (the original passed a variable that held 0)
@@ -267,9 +269,9 @@ impl ClientHost for Replay {
         let a = self.op(format!("c20 {m} {i}"));
         a.parse::<i64>().unwrap() as usize
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Held {
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> Held {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
-        self.0.record.message(&self.op(format!("c21 {message_type}{v}")))
+        self.0.record.message(&self.op(format!("c21 {}{v}", kind.byte())))
     }
     fn msg_add_input(&self, response: &mut Held, input: &Held) -> bool {
         self.num(format!("c22 {response} {input}")) == 0
@@ -314,6 +316,9 @@ impl ClientHost for Replay {
     fn handle_user_input(&self, m: &mut Held) {
         self.num(format!("c36 {m}"));
     }
+    fn refuse_user_input(&self, m: &Held) {
+        self.fail(format!("{m} was refused"));
+    }
     fn handle_connection_lost(&self) {
         self.num("c37".into());
     }
@@ -326,14 +331,14 @@ impl ClientHost for Replay {
     fn handle_connection_timeout_warning(&self, remaining: u32) {
         self.num(format!("c40 {remaining}"));
     }
-    fn process_local_user_input(&self, m: Held, player: u8) -> Result<(), NetError> {
-        let want = format!("op c41 {m} {player}");
+    fn process_local_user_input(&self, m: Held, receiver: Option<NetSlot>) -> Result<(), NetError> {
+        let want = format!("op c41 {m} {}", NetSlot::to_wire(receiver));
         let line = self.pop();
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
         // the virtual is the client's own: its ops are the record's next ones, then the answer
-        let r = self.client().process_user_input(m, player, false);
+        let r = self.client().process_user_input(m, receiver, false);
         let a = self.answer();
         if a != crate::net::status_code(r).to_string() {
             self.fail(format!("ProcessLocalUserInput answered {r:?}, the record {a}"));
@@ -376,10 +381,9 @@ fn replay(lines: Vec<String>) {
         if let Some(state) = line.strip_prefix("state ") {
             let c = client.as_ref().unwrap();
             let have = format!(
-                "{} {} {} {} c{}",
+                "{} {} {} c{}",
                 c.current_communications_tick(),
-                c.current_physics_tick(),
-                c.my_send_to_slot(),
+                NetSlot::to_wire(c.my_send_to_slot()),
                 c.num_connection_trys(),
                 c.connection().unwrap_or(0)
             );
@@ -418,18 +422,22 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the last tick received, paused, multiplayer, the average, the CTs processed
-                let f = [
-                    BaseField::LastTickReceived,
-                    BaseField::IsGamePaused,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][w[1].parse::<usize>().unwrap()];
-                comms.set(f, w[2].parse::<i64>().unwrap() as u32);
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match w[1] {
+                    "0" => comms.set_next_tick((value as i32 != -2).then_some(value.wrapping_add(1))),
+                    "1" => comms.set_paused(value != 0),
+                    "2" => comms.set_multiplayer(value != 0),
+                    "3" => comms.set_average_physics_update(value),
+                    _ => comms.set_cts_processed(value),
+                }
             }
             "input" => {
                 let c = client.as_ref().unwrap();
-                let r = c.process_user_input(host.0.record.message(w[1]), w[3].parse().unwrap(), w[2] == "1");
+                let r = c.process_user_input(
+                    host.0.record.message(w[1]),
+                    NetSlot::from_wire(w[3].parse().unwrap()),
+                    w[2] == "1",
+                );
                 expect_ret(&host, crate::net::status_code(r).into());
             }
             "connect" => {
@@ -449,9 +457,8 @@ fn replay(lines: Vec<String>) {
                 let v: u32 = w[2].parse().unwrap();
                 match w[1] {
                     "0" => c.set_current_communications_tick(v),
-                    "1" => c.set_current_physics_tick(v),
                     "2" => c.set_max_num_connection_trys(v),
-                    _ => c.set_my_send_to_slot(v as u8),
+                    _ => c.set_my_send_to_slot(NetSlot::from_wire(v as u8)),
                 }
                 expect_ret(&host, 0);
             }

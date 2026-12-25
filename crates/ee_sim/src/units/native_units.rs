@@ -5,6 +5,8 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::game_ids::ResourceType;
+use crate::unit_ids::EEUnitActionID;
 use crate::{
     ids::{PlayerId, SavedUnitId},
     save_versions::LoadSource,
@@ -25,8 +27,8 @@ impl NativeSetup {
         self.world.units().get_by_saved(id)
     }
 
-    pub fn action(&self, id: SavedUnitId) -> Option<u32> {
-        script::registered_command(&self.world, self.unit(id)?.complex.mCommand)
+    pub fn action(&self, id: SavedUnitId) -> Option<EEUnitActionID> {
+        script::registered_command(&self.world, self.unit(id)?.complex.command)
     }
 
     /// Read the global chain and three step lists in native save order.
@@ -50,13 +52,13 @@ impl NativeSetup {
                     continue;
                 }
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
-                let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+                let class = unit.unit.unit_class.and_then(|id| self.world.class(id));
                 let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class);
                 let mounts = self.world.graphics().lookup(graphic).map(|row| row.turret_mounts().len());
-                let source = if unit.complex.mIsFoundation {
+                let source = if unit.complex.is_foundation {
                     ModelSource::Foundation
                 } else {
-                    ModelSource::Part(graphic, unit.complex.mAnimation as usize)
+                    ModelSource::Part(graphic, unit.complex.animation as usize)
                 };
                 let target = source.resolve(&self.world, unit.key()).ok_or("missing native model target")?;
                 let (id, placement) = target.replace();
@@ -248,20 +250,20 @@ fn allocate(
     }
     let player = world.player_key(owner);
     let class = world.class(base.class).ok_or("unknown native unit class")?;
-    if class.fields.mUnitType as usize != base.class.index()
-        || !crate::units::player_save::class_fits(Some((class.fields.mUnitType, class.fields.mIsComplex)), base.complex)
+    if class.fields.unit_type.index() != base.class.index()
+        || !crate::units::player_save::class_fits(Some((class.fields.unit_type, class.fields.is_complex)), base.complex)
     {
         return Err("incompatible native unit class");
     }
     // SavedPose starts the action before the remainder of the stream
-    // overwrites cloak flags, its timer and mU32C. Bind the command without
+    // overwrites cloak flags, its timer and u32c. Bind the command without
     // repeating that transition against the already restored fields.
     let mut command = None;
     if let Some(cx) = complex {
-        let find = |id: u32| script::class_action(world, class, id as i32);
+        let find = |action| script::class_action(world, class, action);
         match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
-                command = find(action as u32);
+                command = find(action);
                 if command.is_none() {
                     return Err("missing native idle action");
                 }
@@ -271,46 +273,46 @@ fn allocate(
         }
     }
     let collision = cu_life::CollisionFlags::read(&class.fields);
-    let citizen = cu_life::citizen_category(class.fields.mCategory);
+    let citizen = cu_life::citizen_category(class.fields.category);
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
         eu_more::init_complex(world, unit, Some(class), player);
         unit
     } else {
-        eu_more::create_simple(world, Some(class), [-10000; 2], player)
+        eu_more::create_simple(world, Some(class), None, player)
     };
     let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
     let unit = world.units().get(key).ok_or("stale native allocation")?;
-    if unit.rts.mPlayer != Some(owner)
-        || unit.unit.mUnitClass != Some(base.class)
-        || world.upgrade(unit.unit.mStats).and_then(|stats| stats.class_id()) != Some(base.class)
+    if unit.rts.player != Some(owner)
+        || unit.unit.unit_class != Some(base.class)
+        || world.upgrade(unit.unit.stats).and_then(|stats| stats.class_id()) != Some(base.class)
     {
         return Err("missing native class binding");
     }
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.mUnitID = id.raw();
-    [unit.rts.mTileX, unit.rts.mTileY] = base.tile;
-    unit.rts.mIsQueuedForDelete = base.queued_for_delete;
-    unit.rts.mIsValid = base.valid;
-    unit.unit.mResourceAmount = base.resource_amount;
-    unit.unit.mResourceType = base.resource_type;
-    unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
+    unit.rts.unit_id = id.raw();
+    unit.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(base.tile[0], base.tile[1]);
+    unit.rts.is_queued_for_delete = base.queued_for_delete;
+    unit.rts.is_valid = base.valid;
+    unit.unit.resource_amount = base.resource_amount;
+    unit.unit.resource_type = ResourceType::from_saved(base.resource_type);
+    unit.unit.hit_points = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);
         // Live loading constructs the unit before reading its fields.
         // Restore only the omitted flags, never class defaults for saved
         // capacity, radius, or deletability.
         collision.apply(&mut unit.complex);
-        unit.complex.mIsCitizen = citizen;
-        unit.complex.mCommand = command;
+        unit.complex.is_citizen = citizen;
+        unit.complex.command = command;
         unit.physical_model.location = cx.location;
         unit.physical_model.frame = cx.frame;
         unit.pending_load_refs = Some(cx.refs.clone());
         unit.waypoints = Some(cx.waypoints.clone());
         RecordEdit::Scale { saved: cx.scale, source: LoadSource::SavedGame }.apply(world, handle);
         RecordEdit::LauncherClass(cx.launcher).apply(world, handle);
-        if !matches!(cx.launcher, 0 | u32::MAX) && world.units().get(key).unwrap().complex.mLauncherClass.is_none() {
+        if !matches!(cx.launcher, 0 | u32::MAX) && world.units().get(key).unwrap().complex.launcher_class.is_none() {
             return Err("missing native launcher class");
         }
     }
@@ -341,7 +343,7 @@ fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(),
         units.push(handle);
     }
     let player = world.player_mut(owner).ok_or("missing native owner")?;
-    player.rts.mUnitCount = order.len() as u32;
+    player.rts.unit_count = order.len() as u32;
     for (bucket, count) in player.buckets.iter_mut().zip(counts) {
         bucket.count = count;
     }

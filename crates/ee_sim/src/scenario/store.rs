@@ -90,41 +90,41 @@ impl ScenarioElement {
 
     pub fn name(&self) -> &WideText {
         match self {
-            Self::Trigger(t) => &t.mName,
-            Self::Condition(c) => &c.mName,
-            Self::Area(a) => &a.mName,
-            Self::Object(o) => &o.mName,
-            Self::Effect(e) => &e.mName,
+            Self::Trigger(t) => &t.name,
+            Self::Condition(c) => &c.name,
+            Self::Area(a) => &a.name,
+            Self::Object(o) => &o.name,
+            Self::Effect(e) => &e.name,
         }
     }
 
     pub fn name_mut(&mut self) -> &mut WideText {
         match self {
-            Self::Trigger(t) => &mut t.mName,
-            Self::Condition(c) => &mut c.mName,
-            Self::Area(a) => &mut a.mName,
-            Self::Object(o) => &mut o.mName,
-            Self::Effect(e) => &mut e.mName,
+            Self::Trigger(t) => &mut t.name,
+            Self::Condition(c) => &mut c.name,
+            Self::Area(a) => &mut a.name,
+            Self::Object(o) => &mut o.name,
+            Self::Effect(e) => &mut e.name,
         }
     }
 
     pub fn id(&self) -> u32 {
         match self {
-            Self::Trigger(t) => t.mFields.mID,
-            Self::Condition(c) => c.mFields.mID,
-            Self::Area(a) => a.mFields.mID,
-            Self::Object(o) => o.mFields.mL64,
-            Self::Effect(e) => e.mFields.mID,
+            Self::Trigger(t) => t.fields.id,
+            Self::Condition(c) => c.fields.id,
+            Self::Area(a) => a.fields.id,
+            Self::Object(o) => o.fields.l64,
+            Self::Effect(e) => e.fields.id,
         }
     }
 
     pub fn id_mut(&mut self) -> &mut u32 {
         match self {
-            Self::Trigger(t) => &mut t.mFields.mID,
-            Self::Condition(c) => &mut c.mFields.mID,
-            Self::Area(a) => &mut a.mFields.mID,
-            Self::Object(o) => &mut o.mFields.mL64,
-            Self::Effect(e) => &mut e.mFields.mID,
+            Self::Trigger(t) => &mut t.fields.id,
+            Self::Condition(c) => &mut c.fields.id,
+            Self::Area(a) => &mut a.fields.id,
+            Self::Object(o) => &mut o.fields.l64,
+            Self::Effect(e) => &mut e.fields.id,
         }
     }
 
@@ -134,26 +134,26 @@ impl ScenarioElement {
             return Some(self.name_mut());
         }
         Some(match (self, text) {
-            (Self::Condition(c), SavedText::Text) => &mut c.mText,
-            (Self::Condition(c), SavedText::ChatText) => &mut c.mChatText,
-            (Self::Area(a), SavedText::Text) => &mut a.mText,
-            (Self::Trigger(t), SavedText::Text) => &mut t.mText,
-            (Self::Effect(e), SavedText::Text) => &mut e.mText,
-            (Self::Effect(e), SavedText::Message) => &mut e.mMessage,
-            (Self::Effect(e), SavedText::S64) => &mut e.mS64,
-            (Self::Effect(e), SavedText::S78) => &mut e.mS78,
-            (Self::Effect(e), SavedText::NewName) => &mut e.mNewName,
-            (Self::Effect(e), SavedText::FileName) => &mut e.mFileName,
-            (Self::Effect(e), SavedText::Description) => &mut e.mDescription,
+            (Self::Condition(c), SavedText::Text) => &mut c.text,
+            (Self::Condition(c), SavedText::ChatText) => &mut c.chat_text,
+            (Self::Area(a), SavedText::Text) => &mut a.text,
+            (Self::Trigger(t), SavedText::Text) => &mut t.text,
+            (Self::Effect(e), SavedText::Text) => &mut e.text,
+            (Self::Effect(e), SavedText::Message) => &mut e.message,
+            (Self::Effect(e), SavedText::S64) => &mut e.s64,
+            (Self::Effect(e), SavedText::S78) => &mut e.s78,
+            (Self::Effect(e), SavedText::NewName) => &mut e.new_name,
+            (Self::Effect(e), SavedText::FileName) => &mut e.file_name,
+            (Self::Effect(e), SavedText::Description) => &mut e.description,
             _ => return None,
         })
     }
 
-    /// The element's id list (`mUnits` for an object, `mObjects` for an effect).
+    /// The element's id list (`units` for an object, `objects` for an effect).
     pub fn id_list_mut(&mut self) -> Option<&mut crate::scenario::elements::EeScenarioObjectUnits> {
         match self {
-            Self::Object(o) => Some(&mut o.mUnits),
-            Self::Effect(e) => Some(&mut e.mObjects),
+            Self::Object(o) => Some(&mut o.units),
+            Self::Effect(e) => Some(&mut e.objects),
             _ => None,
         }
     }
@@ -222,13 +222,13 @@ pub struct ScenarioManager {
 
 impl ScenarioManager {
     pub fn saved_camera(&self) -> SavedCamera {
-        SavedCamera { key: self.camera_key, mode: self.fields.mSavedCameraMode, zoom: self.fields.mSavedZoom }
+        SavedCamera { key: self.camera_key, mode: self.fields.saved_camera_mode, zoom: self.fields.saved_zoom }
     }
 
     pub fn save_camera(&mut self, saved: SavedCamera) {
         self.camera_key = saved.key;
-        self.fields.mSavedCameraMode = saved.mode;
-        self.fields.mSavedZoom = saved.zoom;
+        self.fields.saved_camera_mode = saved.mode;
+        self.fields.saved_zoom = saved.zoom;
     }
 
     pub fn new() -> Self {
@@ -239,9 +239,9 @@ impl ScenarioManager {
             lists: EeScenarioLists::default(),
             timed: EeScenarioTimedQueue::default(),
             data: EeScenarioManagerData {
-                mExportFileName: WideText::new(),
-                mLastChatText: WideText::new(),
-                mImportErrors: EeScenarioStrings { items: Vec::new() },
+                export_file_name: WideText::new(),
+                last_chat_text: WideText::new(),
+                import_errors: EeScenarioStrings { items: Vec::new() },
             },
             messages: EeScenarioMessages { items: Vec::new() },
             media_strings: EESMMediaStrings::new(),
@@ -252,8 +252,8 @@ impl ScenarioManager {
     pub fn destroy(&mut self) {
         self.messages.free();
         self.data.free();
-        crate::scenario::elements::free_wide(&mut self.data.mExportFileName);
-        crate::scenario::elements::free_wide(&mut self.data.mLastChatText);
+        crate::scenario::elements::free_wide(&mut self.data.export_file_name);
+        crate::scenario::elements::free_wide(&mut self.data.last_chat_text);
         self.media_strings.destroy();
     }
 }
@@ -296,7 +296,7 @@ impl ScenarioStore {
         let Some(manager) = self.managers.get(manager) else { return };
         for &id in manager.lists.list(ScenarioElementKind::Objects) {
             let object = self.elements.get_mut(id).and_then(ScenarioElement::as_object_mut).expect("live object");
-            for unit in &mut object.mUnits.items {
+            for unit in &mut object.units.items {
                 if *unit == old {
                     *unit = new;
                 }
@@ -334,8 +334,8 @@ impl ScenarioStore {
                 let mut t = EESMTrigger::new_empty();
                 let c = self.cond_entries.insert(EeScenarioTConditionWrapper::default());
                 let e = self.eff_entries.insert(EeScenarioTEffectWrapper::default());
-                t.mConditions.items.push(c);
-                t.mEffects.items.push(e);
+                t.conditions.items.push(c);
+                t.effects.items.push(e);
                 ScenarioElement::Trigger(t)
             }
         };
@@ -345,7 +345,7 @@ impl ScenarioStore {
     /// AddV134Effect snapshots the source at queue time. No game callback is
     /// involved, so the flag check, allocation and append share one borrow.
     pub fn add_pending_copy(&mut self, manager: ScenarioManagerId, effect: Option<ScenarioElementId>) {
-        if self.manager(manager).expect("live manager").fields.mB234 {
+        if self.manager(manager).expect("live manager").fields.b234 {
             return;
         }
         let mut copy = EESMEffect::new();
@@ -371,10 +371,10 @@ impl ScenarioStore {
             return;
         };
         if let ScenarioElement::Trigger(ref mut t) = elem {
-            while let Some(c) = t.mConditions.items.pop() {
+            while let Some(c) = t.conditions.items.pop() {
                 let _ = self.cond_entries.remove(c);
             }
-            while let Some(e) = t.mEffects.items.pop() {
+            while let Some(e) = t.effects.items.pop() {
                 let _ = self.eff_entries.remove(e);
             }
         }
@@ -404,16 +404,16 @@ impl ScenarioStore {
         match kind {
             ScenarioElementKind::Areas => {
                 let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
-                super::elements::assign_wide(&mut to.mName, &src.mName);
-                super::elements::assign_wide(&mut to.mText, &src.mText);
-                to.mFields.copy_from(&src.mFields);
+                super::elements::assign_wide(&mut to.name, &src.name);
+                super::elements::assign_wide(&mut to.text, &src.text);
+                to.fields.copy_from(&src.fields);
             }
             ScenarioElementKind::Objects => {
                 let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
-                super::elements::assign_wide(&mut to.mName, &src.mName);
-                to.mFields = src.mFields;
-                if src.mFields.mIsSelectOnMap {
-                    to.mUnits.assign(src.mUnits.as_slice());
+                super::elements::assign_wide(&mut to.name, &src.name);
+                to.fields = src.fields;
+                if src.fields.is_select_on_map {
+                    to.units.assign(src.units.as_slice());
                 }
             }
             ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
@@ -421,10 +421,10 @@ impl ScenarioStore {
             }
             _ => {
                 let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
-                super::elements::assign_wide(&mut to.mName, &src.mName);
-                super::elements::assign_wide(&mut to.mText, &src.mText);
-                super::elements::assign_wide(&mut to.mChatText, &src.mChatText);
-                to.mFields = src.mFields;
+                super::elements::assign_wide(&mut to.name, &src.name);
+                super::elements::assign_wide(&mut to.text, &src.text);
+                super::elements::assign_wide(&mut to.chat_text, &src.chat_text);
+                to.fields = src.fields;
             }
         }
     }
@@ -443,15 +443,15 @@ impl ScenarioStore {
         for &trigger in manager.lists.list(ScenarioElementKind::Triggers) {
             let Some(t) = self.elements.get(trigger).and_then(ScenarioElement::as_trigger) else { continue };
             if effects {
-                for &key in &t.mEffects.items {
+                for &key in &t.effects.items {
                     if let Some(e) = self.eff_entries.get_mut(key) {
-                        edit(&mut e.mEffectIndex);
+                        edit(&mut e.effect_index);
                     }
                 }
             } else {
-                for &key in &t.mConditions.items {
+                for &key in &t.conditions.items {
                     if let Some(c) = self.cond_entries.get_mut(key) {
-                        edit(&mut c.mValue);
+                        edit(&mut c.value);
                     }
                 }
             }
@@ -560,7 +560,7 @@ impl<'a> ScenarioLists<'a> {
     ) -> Option<(ScenarioElementId, super::condition::EeScenarioCondition)> {
         let id = *self.list(ScenarioElementKind::Conditions).get(index)?;
         let condition = self.by_id(id).and_then(ScenarioElement::as_condition).expect("live condition");
-        Some((id, (&condition.mFields).into()))
+        Some((id, (&condition.fields).into()))
     }
 
     pub fn area(&self, index: usize) -> Option<&'a EESMArea> {
@@ -588,11 +588,11 @@ impl<'a> ScenarioLists<'a> {
     }
 
     pub fn trigger_condition(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTConditionWrapper> {
-        self.condition_entry(*self.trigger(index)?.mConditions.items.get(entry)?)
+        self.condition_entry(*self.trigger(index)?.conditions.items.get(entry)?)
     }
 
     pub fn trigger_effect(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTEffectWrapper> {
-        self.effect_entry(*self.trigger(index)?.mEffects.items.get(entry)?)
+        self.effect_entry(*self.trigger(index)?.effects.items.get(entry)?)
     }
 }
 
@@ -611,7 +611,7 @@ fn dialog_portrait_for(
     let kind = unit_type as usize;
     world.unit_classes().handle_at(kind)?;
     let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
-    world.upgrade(upgrade)?.links.mButton
+    world.upgrade(upgrade)?.links.button
 }
 
 #[cfg(test)]
@@ -629,14 +629,14 @@ mod tests {
         for (world, number) in [(&mut first, 3), (&mut second, 7)] {
             let store = world.scenario_mut();
             *store.element_mut(element).unwrap().id_mut() = number;
-            store.manager_mut(manager).unwrap().fields.mTime = number as f32;
+            store.manager_mut(manager).unwrap().fields.time = number as f32;
         }
         first.scenario_mut().remove_manager(manager);
         first.scenario_mut().remove_element(element);
         assert!(first.scenario().element(element).is_none());
         assert!(first.scenario().manager(manager).is_none());
         assert_eq!(second.scenario().element(element).unwrap().id(), 7);
-        assert_eq!(second.scenario().manager(manager).unwrap().fields.mTime, 7.0);
+        assert_eq!(second.scenario().manager(manager).unwrap().fields.time, 7.0);
     }
 
     #[test]
@@ -648,11 +648,11 @@ mod tests {
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         let area = store.new_element(Areas);
         store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(area);
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 0;
+        store.element_mut(object).unwrap().as_object_mut().unwrap().fields.area = 0;
         let lists = ScenarioLists::new(&store, Some(manager));
         let row = lists.object(0).unwrap();
         assert!(std::ptr::eq(row, lists.object_by_id(object).unwrap()));
-        assert!(lists.area(row.mFields.mArea as usize).is_some());
+        assert!(lists.area(row.fields.area as usize).is_some());
         store.remove_element(area);
         let _replacement = store.new_element(Areas);
         let lists = ScenarioLists::new(&store, Some(manager));
@@ -675,7 +675,7 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
         assert_eq!(portrait(&world, 2), None);
-        world.upgrade_mut(upgrade).unwrap().links.mButton = ButtonHandle::from_raw(123);
+        world.upgrade_mut(upgrade).unwrap().links.button = Some(ButtonHandle::fixture(123));
         assert_eq!(portrait(&world, 2), Some(123));
         for invalid in [1, u32::MAX] {
             assert_eq!(portrait(&world, invalid), None);
@@ -690,13 +690,13 @@ mod tests {
         let mut store = ScenarioStore::new();
         let manager = store.new_manager();
         let trigger = store.new_element(Triggers);
-        let condition = store.element(trigger).unwrap().as_trigger().unwrap().mConditions.items[0];
+        let condition = store.element(trigger).unwrap().as_trigger().unwrap().conditions.items[0];
         store.trigger_entries(trigger).set_condition(0, true, 77);
         store.trigger_entries(trigger).set_effect(0, 4, 88);
         store.manager_mut(manager).unwrap().lists.list_mut(Triggers).push(trigger);
         let view = ScenarioLists::new(&store, Some(manager));
-        assert_eq!(view.trigger_condition(0, 0).unwrap().mValue, 77);
-        assert_eq!(view.trigger_effect(0, 0).unwrap().mEffectIndex, 88);
+        assert_eq!(view.trigger_condition(0, 0).unwrap().value, 77);
+        assert_eq!(view.trigger_effect(0, 0).unwrap().effect_index, 88);
         assert!(view.trigger_effect(0, 1).is_none());
         assert!(ScenarioLists::new(&store, None).trigger(0).is_none());
         store.remove_cond_entry(condition);
@@ -704,8 +704,8 @@ mod tests {
         assert!(ScenarioLists::new(&store, Some(manager)).trigger_condition(0, 0).is_none());
         store.edit_references(manager, false, &mut |n| *n += 1);
         store.edit_references(manager, true, &mut |n| *n += 1);
-        assert_eq!(store.cond_entry(replacement).unwrap().mValue, EeScenarioTConditionWrapper::default().mValue);
-        assert_eq!(ScenarioLists::new(&store, Some(manager)).trigger_effect(0, 0).unwrap().mEffectIndex, 89);
+        assert_eq!(store.cond_entry(replacement).unwrap().value, EeScenarioTConditionWrapper::default().value);
+        assert_eq!(ScenarioLists::new(&store, Some(manager)).trigger_effect(0, 0).unwrap().effect_index, 89);
         store.remove_cond_entry(replacement);
         store.delete_list(manager, Triggers);
         store.remove_manager(manager);
@@ -726,8 +726,8 @@ mod tests {
         let cond = store.new_cond_entry();
         let effect = store.new_eff_entry();
         let trigger = store.element_mut(first).unwrap().as_trigger_mut().unwrap();
-        trigger.mConditions.items.push(cond);
-        trigger.mEffects.items.push(effect);
+        trigger.conditions.items.push(cond);
+        trigger.effects.items.push(effect);
         let lists = &mut store.manager_mut(manager).unwrap().lists;
         lists.list_mut(Triggers).extend([first, second]);
         lists.list_mut(Conditions).push(other);

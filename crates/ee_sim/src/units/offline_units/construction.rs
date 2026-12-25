@@ -1,6 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitClassHandle};
 use crate::{
     ids::{ClassId, SavedUnitId},
@@ -20,7 +21,7 @@ pub(super) struct Construction {
     center: [f32; 3],
     target_type: i32,
     scale: i32,
-    technology: i32,
+    technology: Option<TechnologyId>,
     build_time: i32,
     first_tick_amount: i32,
     pub counted: bool,
@@ -41,29 +42,32 @@ impl Construction {
     fn site(&self, w: &World, owner: SavedUnitId, id: ClassId) -> Result<Site, &'static str> {
         let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.handle();
         let class = w.class(id).ok_or("missing building class")?;
-        if self.target_type != class.fields.mUnitType as i32
-            || self.scale != class.fields.mTileSize
+        if self.target_type != i32::from(class.fields.unit_type.raw())
+            || self.scale != class.fields.tile_size
             || self.technology != building_technology_in(w, Some(player), class)
         {
             return Err("mismatched building class");
         }
-        let node = building_node_in(w, Some(player), self.technology).ok_or("missing building technology")?;
+        let node = self
+            .technology
+            .and_then(|id| building_node_in(w, Some(player), id))
+            .ok_or("missing building technology")?;
         let data = &w.tech().node_data(node).ok_or("missing building data")?.fields;
-        if data.mID != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
+        if Some(data.id) != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
             return Err("invalid building technology");
         }
-        Ok(Site { player, class: class.as_handle(), node, time: data.mBuildTime })
+        Ok(Site { player, class: class.as_handle(), node, time: data.build_time })
     }
 
     pub fn capture(w: &World, ids: &UnitsById, owner: SavedUnitId, g: Build) -> Result<Self, &'static str> {
         let Held::Object(handle) = g.target else { return Err("missing building") };
         let target = ids.saved(w, handle).map_err(|_| "unresolved building")?;
-        let id = w.units().get_by_handle(handle).and_then(|u| u.unit.mUnitClass).ok_or("classless building")?;
+        let id = w.units().get_by_handle(handle).and_then(|u| u.unit.unit_class).ok_or("classless building")?;
         let mut order = Self {
             target,
             location: g.location,
             center: g.center,
-            target_type: g.target_type,
+            target_type: g.target_type.raw().into(),
             scale: g.scale,
             technology: g.technology,
             build_time: 0,
@@ -100,7 +104,7 @@ impl Construction {
         let key = ids.resolve(self.target).expect("installed building");
         let target = w.units().get(key).unwrap();
         let handle = w.units().key_of(key).unwrap();
-        let site = self.site(w, owner, target.unit.mUnitClass.unwrap()).expect("validated building");
+        let site = self.site(w, owner, target.unit.unit_class.unwrap()).expect("validated building");
         if fresh {
             w.units_mut().add_holder(key).expect("retained building");
         }
@@ -116,7 +120,7 @@ impl Construction {
             class: Some(site.class),
             node: Some(site.node),
             technology: self.technology,
-            target_type: self.target_type,
+            target_type: ClassId::from_record(self.target_type).unwrap_or_default(),
             scale: self.scale,
             first_tick_amount: self.first_tick_amount,
             worker_counted: self.counted,
@@ -130,7 +134,13 @@ impl Construction {
         for n in self.location.into_iter().chain(self.center) {
             f.write_f32(n)?;
         }
-        for n in [self.target_type, self.scale, self.technology, self.build_time, self.first_tick_amount] {
+        for n in [
+            self.target_type,
+            self.scale,
+            TechnologyId::to_record(self.technology),
+            self.build_time,
+            self.first_tick_amount,
+        ] {
             f.write_i32(n)?;
         }
         Ok(u8::from(self.counted) << 3 | u8::from(self.adjusted) << 4 | u8::from(self.repair) << 5)
@@ -141,7 +151,7 @@ impl Construction {
         let center = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
         let target_type = f.read_i32()?;
         let scale = f.read_i32()?;
-        let technology = f.read_i32()?;
+        let technology = TechnologyId::from_record(f.read_i32()?);
         let build_time = f.read_i32()?;
         let first_tick_amount = f.read_i32()?;
         let flags = f.read_u8()?;

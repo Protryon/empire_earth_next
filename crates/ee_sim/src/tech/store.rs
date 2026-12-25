@@ -7,6 +7,8 @@
 //! Tree walks borrow the store from the world for one phase at a time: a host call into ee_game may re-enter the
 //! world, so no borrow of the store lives across one.
 
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
 use crate::arena::Arena;
@@ -17,7 +19,7 @@ use crate::tech::tech_ids;
 /// An epoch's containers: its nodes by id (in the map's order).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpochLists {
-    pub nodes: BTreeMap<i32, TechNodeId>,
+    pub nodes: BTreeMap<TechnologyId, TechNodeId>,
 }
 
 /// A node or an epoch: its plain members and, for an epoch, its lists.
@@ -35,15 +37,14 @@ impl TechNode {
     }
 }
 
-/// A node's unit classes and their cost tables (the original's `mUnitClasses` vector and `mClassCosts` map of the
+/// A node's unit classes and their cost tables (the original's `unit_classes` vector and `mClassCosts` map of the
 /// node data, shared by the nodes the data is shared with).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeTechClassTable {
     /// the unit classes, in the file's order (`GetUnitClass`, `Contains`)
-    pub classes: Vec<u32>,
-    /// per unit class (the map's key, the class as a `long`; an insert of a key already there is dropped) its seven
-    /// costs; a node copy's destructor clears them (the original's `ClearClassCosts` on the shared map)
-    pub costs: Vec<(i32, [i32; 7])>,
+    pub classes: Vec<ClassId>,
+    /// per unit class (the map's key; an insert of a key already there is dropped) its seven costs; a node copy's destructor clears them (the original's `ClearClassCosts` on the shared map)
+    pub costs: Vec<(ClassId, [i32; 7])>,
 }
 
 /// `RTSTechTreeNodeData`: the record copied from the tech tree file and its unit classes.
@@ -56,25 +57,25 @@ pub struct TechNodeData {
 }
 
 impl TechNodeData {
-    /// The unit classes (`mUnitClasses`).
-    pub fn unit_classes(&self) -> &[u32] {
+    /// The unit classes (`unit_classes`).
+    pub fn unit_classes(&self) -> &[ClassId] {
         &self.classes.classes
     }
     /// The class's cost table (`mClassCosts[class]` when it has one).
-    pub fn class_costs(&self, class: i32) -> Option<&[i32; 7]> {
+    pub fn class_costs(&self, class: ClassId) -> Option<&[i32; 7]> {
         self.classes.costs.iter().find(|(k, _)| *k == class).map(|(_, c)| c)
     }
     /// `GetNumUnitClasses`: the unit class count.
     pub fn class_count(&self) -> u32 {
         self.unit_classes().len() as u32
     }
-    /// `Contains`: whether the unit class is one of the data's (compared as the list's `unsigned long`).
-    pub fn contains_class(&self, class: i32) -> bool {
-        self.unit_classes().contains(&(class as u32))
+    /// `Contains`: whether the unit class is one of the data's.
+    pub fn contains_class(&self, class: ClassId) -> bool {
+        self.unit_classes().contains(&class)
     }
     /// `GetUnitClass(i)`: unit class `i`, the default class past the end.
-    pub fn unit_class(&self, i: usize) -> i32 {
-        self.unit_classes().get(i).map_or(self.fields.mDefaultUnitClass, |&c| c as i32)
+    pub fn unit_class(&self, i: usize) -> Option<ClassId> {
+        self.unit_classes().get(i).copied().or(self.fields.default_unit_class)
     }
 }
 
@@ -133,7 +134,7 @@ impl TechStore {
         self.trees.get_mut(id).expect("live tech tree")
     }
     /// GetNodeIDs enumerates the lookup keys in epoch order, never the epoch nodes.
-    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = i32> + '_ {
+    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = TechnologyId> + '_ {
         self.tree_fields(tree)
             .epochs()
             .iter()
@@ -145,7 +146,7 @@ impl TechStore {
 
     /// Lua lists technologies from the requested epoch back to the first.
     /// Reverse only the epochs, preserving each epoch's ascending node keys.
-    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = i32> + '_ {
+    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = TechnologyId> + '_ {
         let count = usize::try_from(last).map_or(0, |i| i + 1);
         self.tree_fields(tree)
             .epochs()
@@ -157,14 +158,14 @@ impl TechStore {
     }
 
     /// Resolve a technology using this store's epoch catalogue.
-    pub fn tree_get(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    pub fn tree_get(&self, tree: TechTreeId, id: TechnologyId) -> Option<TechNodeId> {
         self.tree_get_in_epoch(tree, id, self.epochs.epoch_of(id))
     }
 
     /// `EETechTree::Get` for a tree in this store: the node (or epoch) of `node_id` in `epoch`, or `None`.
-    pub fn tree_get_in_epoch(&self, tree: TechTreeId, node_id: i32, epoch: i32) -> Option<TechNodeId> {
+    pub fn tree_get_in_epoch(&self, tree: TechTreeId, node_id: TechnologyId, epoch: i32) -> Option<TechNodeId> {
         let e = self.trees.get(tree)?.epoch(epoch as i64)?;
-        if self.node_data(e).is_some_and(|d| d.fields.mID == node_id) {
+        if self.node_data(e).is_some_and(|d| d.fields.id == node_id) {
             Some(e)
         } else {
             self.lists(e)?.nodes.get(&node_id).copied()
@@ -207,7 +208,7 @@ impl TechStore {
     pub fn new_data(&mut self) -> TechDataId {
         self.data.insert(TechNodeData::default())
     }
-    /// `delete mData`.
+    /// `delete data`.
     pub fn remove_data(&mut self, id: TechDataId) -> Option<TechNodeData> {
         self.data.remove(id)
     }
@@ -219,7 +220,7 @@ impl TechStore {
     }
     /// The node's data (None: no data, or no such node).
     pub fn node_data(&self, id: TechNodeId) -> Option<&TechNodeData> {
-        self.data.get(self.nodes.get(id)?.fields.mData?)
+        self.data.get(self.nodes.get(id)?.fields.data?)
     }
     /// Resolve both the event and its effect against this node's database.
     /// A missing slot can use a fallback, while an invalid key remains invalid.
@@ -230,37 +231,37 @@ impl TechStore {
         missing_key: Option<u32>,
     ) -> (usize, Option<crate::scenario::event::EventStep>) {
         let data = self.node_data(node).expect("a loaded tech node's data");
-        self.events.event_step(data.fields.mResearchedEvent, index, missing_key)
+        self.events.event_step(data.fields.researched_event, index, missing_key)
     }
 
     pub fn node_data_mut(&mut self, id: TechNodeId) -> Option<&mut TechNodeData> {
-        let d = self.nodes.get(id)?.fields.mData?;
+        let d = self.nodes.get(id)?.fields.data?;
         self.data.get_mut(d)
     }
     /// The node's data to change for its player alone: a copy, unless it is one.
     pub(crate) fn own_data(&mut self, id: TechNodeId) -> &mut TechNodeData {
         let node = &mut self.nodes.get_mut(id).expect("live tech node").fields;
-        let shared = node.mData.expect("node data");
+        let shared = node.data.expect("node data");
         if !self.data.get(shared).expect("live node data").own {
             let copy = TechNodeData { own: true, ..self.data.get(shared).expect("live node data").clone() };
-            node.mData = Some(self.data.insert(copy));
+            node.data = Some(self.data.insert(copy));
         }
-        self.data.get_mut(node.mData.expect("node data")).expect("live node data")
+        self.data.get_mut(node.data.expect("node data")).expect("live node data")
     }
     /// The node's plain members and its data's together, mutably (None: no data).
     pub fn node_and_data_mut(&mut self, id: TechNodeId) -> Option<(&mut EeTechNodeFields, &mut TechNodeData)> {
         let node = self.nodes.get_mut(id)?;
-        let d = self.data.get_mut(node.fields.mData?)?;
+        let d = self.data.get_mut(node.fields.data?)?;
         Some((&mut node.fields, d))
     }
     /// Saved counters refer to epoch slots. Apply them in stream order,
     /// including duplicates, before the availability walk can fire events.
     pub(super) fn restore_counters(&mut self, tree: TechTreeId) -> i32 {
         let fields = self.trees.get(tree).expect("live tech tree");
-        if let Some(saved) = fields.mSaved.as_ref() {
+        if let Some(saved) = fields.saved.as_ref() {
             for &(epoch, sol) in &saved.sols {
-                if let Some(node) = fields.epoch(epoch.into()) {
-                    self.nodes.get_mut(node).expect("live epoch").fields.mCurrentSOL = sol;
+                if let Some(node) = fields.epoch(epoch.raw().into()) {
+                    self.nodes.get_mut(node).expect("live epoch").fields.current_sol = sol;
                 }
             }
         }
@@ -330,7 +331,7 @@ pub(crate) fn test_node(fields: EeTechNodeFields, data: Option<EeTechNodeDataFie
             s.data_mut(id).unwrap().fields = d;
             id
         });
-        *s.fields_mut(n) = EeTechNodeFields { mData: d, ..fields };
+        *s.fields_mut(n) = EeTechNodeFields { data: d, ..fields };
         n
     })
 }
@@ -345,15 +346,19 @@ mod tests {
         let mut store = TechStore::default();
         let node = store.new_node(false);
         let data = store.new_data();
-        store.fields_mut(node).mData = Some(data);
-        store.data_mut(data).unwrap().fields.mResearchedEvent = 1;
+        store.fields_mut(node).data = Some(data);
+        store.data_mut(data).unwrap().fields.researched_event = 1;
         store.events = EvTable::from_records(
-            vec![EeScenarioEvent::default(), EeScenarioEvent { mID: 1, mNumEffects: 3, effects: vec![0, -1] }],
-            vec![EeScenarioEvEffect { mNewUnitClass: 42, ..Default::default() }],
+            vec![EeScenarioEvent::default(), EeScenarioEvent { id: 1, num_effects: 3, effects: vec![0, -1] }],
+            vec![EeScenarioEvEffect { new_unit_class: Some(ClassId::new(42)), ..Default::default() }],
         );
         assert_eq!(store.research_step(node, None, None).0, 3);
         let effect = |i, fallback| {
-            store.research_step(node, Some(i), fallback).1.and_then(|s| s.effect).map(|e| e.mNewUnitClass)
+            store
+                .research_step(node, Some(i), fallback)
+                .1
+                .and_then(|s| s.effect)
+                .map(|e| e.new_unit_class.unwrap().raw())
         };
         assert_eq!(effect(0, None), Some(42));
         assert_eq!(effect(1, Some(0)), None);
@@ -370,14 +375,14 @@ mod tests {
             store.tree_fields_mut(tree).epochs_mut().push(epoch);
             for key in keys {
                 let node = store.new_node(false);
-                store.lists_mut(epoch).unwrap().nodes.insert(key, node);
+                store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(key), node);
             }
         }
         let through = |last| store.node_keys_through(tree, last).collect::<Vec<_>>();
         assert!(through(-1).is_empty());
-        assert_eq!(through(0), [10, 20]);
-        assert_eq!(through(i32::MAX), [20, 40, 10, 20]);
-        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40]);
+        assert_eq!(through(0), [10, 20].map(TechnologyId::new));
+        assert_eq!(through(i32::MAX), [20, 40, 10, 20].map(TechnologyId::new));
+        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40].map(TechnologyId::new));
     }
 
     #[test]
@@ -387,12 +392,12 @@ mod tests {
         let other = store.new_tree();
         let epoch = store.new_node(true);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.mID = 0;
-        store.fields_mut(epoch).mData = Some(data);
+        store.data_mut(data).unwrap().fields.id = TechnologyId::new(0);
+        store.fields_mut(epoch).data = Some(data);
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
-        assert_eq!(store.tree_get(tree, 0), Some(epoch));
-        assert_eq!(store.tree_get(other, 0), None);
-        assert_eq!(store.tree_get(tree, -1), None);
+        assert_eq!(store.tree_get(tree, TechnologyId::new(0)), Some(epoch));
+        assert_eq!(store.tree_get(other, TechnologyId::new(0)), None);
+        assert_eq!(store.tree_get(tree, TechnologyId::new(-1)), None);
     }
 
     #[test]
@@ -401,12 +406,12 @@ mod tests {
         let n = s.new_node(false);
         let e = s.new_node(true);
         assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
-        assert!(s.fields(n).mIsAllowed && s.fields(n).mObsoleteEpoch == 14 && s.fields(n).mData.is_none());
+        assert!(s.fields(n).is_allowed && s.fields(n).obsolete_epoch == 14 && s.fields(n).data.is_none());
         let d = s.new_data();
-        s.data_mut(d).unwrap().fields.mID = 3;
-        s.fields_mut(e).mData = Some(d);
-        s.lists_mut(e).unwrap().nodes.insert(2, n);
-        assert_eq!(s.node_data(e).map(|d| d.fields.mID), Some(3));
+        s.data_mut(d).unwrap().fields.id = TechnologyId::new(3);
+        s.fields_mut(e).data = Some(d);
+        s.lists_mut(e).unwrap().nodes.insert(TechnologyId::new(2), n);
+        assert_eq!(s.node_data(e).map(|d| d.fields.id), Some(TechnologyId::new(3)));
         assert!(s.node_data(n).is_none());
         assert!(s.remove_data(d).is_some());
         assert!(s.node_data(e).is_none());
@@ -417,13 +422,13 @@ mod tests {
     #[test]
     fn a_data_s_unit_classes_and_costs() {
         let mut d = TechNodeData::default();
-        d.fields.mDefaultUnitClass = 9;
-        d.classes.classes = vec![4, 5];
-        d.classes.costs.push((5, [1; 7]));
-        assert_eq!((d.unit_class(0), d.unit_class(1), d.unit_class(2)), (4, 5, 9));
-        assert!(d.contains_class(4) && !d.contains_class(9));
-        assert_eq!(d.class_costs(5), Some(&[1; 7]));
-        assert_eq!(d.class_costs(4), None);
+        d.fields.default_unit_class = Some(ClassId::new(9));
+        d.classes.classes = vec![ClassId::new(4), ClassId::new(5)];
+        d.classes.costs.push((ClassId::new(5), [1; 7]));
+        assert_eq!([0, 1, 2].map(|i| d.unit_class(i)), [4, 5, 9].map(|id| Some(ClassId::new(id))));
+        assert!(d.contains_class(ClassId::new(4)) && !d.contains_class(ClassId::new(9)));
+        assert_eq!(d.class_costs(ClassId::new(5)), Some(&[1; 7]));
+        assert_eq!(d.class_costs(ClassId::new(4)), None);
         assert_eq!(d.class_count(), 2);
     }
 }

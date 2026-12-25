@@ -1,21 +1,22 @@
 //! The civilization builder whole: the original `EECivilizationBuilder.cpp` (the builder forms' helpers, the
 //! civilization timer, the upgrade moves) and the builder's half of `EECBCivilizationFiles.cpp` (its state, the
 //! saved civilization files' writing, the load into the builder, its open and close, its buy, return, delete and
-//! accept), with the edited civilization ([`crate::civ_edit`], the original `EECBEditableCivilization` and
-//! `EECBCivilizationCreator`) and the upgrade list box's logic ([`crate::civ_list`], `EECBUIListBox`), over the
+//! accept), with the edited civilization ([`super::civ_edit`], the original `EECBEditableCivilization` and
+//! `EECBCivilizationCreator`) and the upgrade list box's logic ([`super::civ_list`], `EECBUIListBox`), over the
 //! builder's forms ([`CivBuilderForms`]) and three layers of host calls: the civilization tables and the language
 //! ([`CivCatalog`]), the game, its sounds and the saved file ([`CivGame`]), and the screen stack ([`CbHost`]).
 //!
 //! The forms: 7 the builder (203 the available upgrades, 204 the bought ones, 196 the name, 206 the points spent,
-//! 209/210 the points left, 448 accept), 15 the name dialog (410 the name), 16 save (420 the files, 562 the name),
-//! 17 load (425 the files), 35 the predefined civilizations' choice. A civilization file is the keyed text when
-//! every upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the
-//! campaign's `EEApplyCivilizationFile` stays C++ (the simulation's; the server's upgrade request is gamecpp message.rs').
+//! 209/210 the points left, 448 accept), 15 the name dialog (410 the name), 16 save (420 the files, 562 the name), 17
+//! load (425 the files), 35 the predefined civilizations' choice. A civilization file is the keyed text when every
+//! upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the campaign's
+//! `EEApplyCivilizationFile` is the simulation's (the server's upgrade request is gamecpp message.rs').
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use ee_audio::sound::managerobj::SampleId;
+use ee_sim::ids::PlayerId;
 use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
@@ -32,9 +33,9 @@ use ee_base::string_ids::{
     IDS_INVALID_FILE_NAME, IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER, IDS_YOU_HAVE_NOT_SPENT_ALL,
 };
 
-pub(crate) const ERROR_FAILED: i32 = 3;
+const ERROR_NOT_FOUND: i32 = 3;
 const ERROR_NOT_ALLOWED: i32 = 0xd;
-const ERROR_INVALID_NAME: i32 = 9;
+const ERROR_FAILED: i32 = 9;
 
 /// A string of the language: the text even when `GetString` fails (what the lookup left).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -126,24 +127,24 @@ pub trait CivGame: CivCatalog {
     fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool;
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8>;
     /// `EEMCivUpgradesRequested`: to the server in a multiplayer session, else executed at once.
-    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
 
     fn is_multiplayer(&mut self) -> bool;
-    /// The current player's `mGameResult`.
+    /// The current player's `game_result`.
     fn game_result(&mut self, sim_world: &ee_sim::World) -> i32;
     /// `gWorld.PauseGame()` -> its result.
     fn pause(&mut self) -> i32;
     fn unpause(&mut self);
     /// The current player's civilization, `None` without a current player.
     fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource>;
-    /// `gWorld.mCurrentPlayer`.
-    fn player_id(&mut self, sim_world: &ee_sim::World) -> u8;
-    /// The current player's `mCivilizationChosen` and `mCivilizationLocked`.
+    /// `gWorld.current_player`.
+    fn player_id(&mut self, sim_world: &ee_sim::World) -> PlayerId;
+    /// The current player's `civilization_chosen` and `civilization_locked`.
     fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool;
     fn civilization_locked(&mut self, sim_world: &ee_sim::World) -> bool;
     fn set_civilization_chosen(&mut self, sim_world: &mut ee_sim::World);
     fn set_civilization_locked(&mut self, sim_world: &mut ee_sim::World);
-    /// `gWorld.mGameOptions.CanBuyCivilization()`.
+    /// `gWorld.game_options.CanBuyCivilization()`.
     fn can_buy_civilization(&mut self, sim_world: &ee_sim::World) -> bool;
     /// `GetCampaignMapName`.
     fn campaign_name(&mut self, sim_world: &ee_sim::World) -> Option<Vec<u8>>;
@@ -270,7 +271,7 @@ eedata: civ\nformat: 3\nname: "
 pub fn accept_name<H: CbHost>(h: &mut H) -> i32 {
     let text = typed_name(h, NameField::Civilization);
     if text.is_empty() {
-        return ERROR_FAILED;
+        return ERROR_NOT_FOUND;
     }
     set_name(h, &text);
     h.close_top_form()
@@ -517,7 +518,7 @@ const OVERWRITE_CLOSE: bool = false;
 fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::World) -> i32 {
     if let Some(message) = h.reserved_name_message(name, sim_world) {
         h.message(&message);
-        return ERROR_INVALID_NAME;
+        return ERROR_FAILED;
     }
     let file = saved_file(name);
     if h.has_saved_file(&file) {
@@ -644,7 +645,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
     h.forms(|m| m.open_buttons = Some(buttons));
     h.push(BuilderForm::Builder, sim_world);
     load_sounds(h);
-    let Some(e) = h.edited() else { return ERROR_FAILED };
+    let Some(e) = h.edited() else { return ERROR_NOT_FOUND };
     let upgrades = e.civilization_upgrades(h, sim_world);
     fill_upgrade_lists(h, &upgrades, sim_world);
     let name = h.campaign_name(sim_world).unwrap_or_else(|| e.name());
@@ -706,7 +707,7 @@ pub(crate) fn create_civilization<H: CbHost>(
     if let Err(r) = pause_for_builder(h) {
         return r;
     }
-    let edit = Editable::new(h, Some(civ), 0, Some(camera.free()), sim_world);
+    let edit = Editable::new(h, Some(civ), PlayerId::GAIA, Some(camera.free()), sim_world);
     h.set_edited(Some(Arc::new(edit)));
     open_form(h, camera, sim_world)
 }
@@ -721,7 +722,7 @@ fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<NonZeroU32>, sim_world: &ee
         Some(u) => u.get(),
         None => match selected_upgrade(h, UpgradeList::Available) {
             Some(u) => u,
-            None => return ERROR_FAILED,
+            None => return ERROR_NOT_FOUND,
         },
     };
     let Some(e) = h.edited() else { return 0 };
@@ -740,12 +741,12 @@ fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<NonZeroU32>, sim_world: &ee
 /// edit.
 fn return_upgrade<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) -> i32 {
     if !can_change(h, sim_world) {
-        return ERROR_FAILED;
+        return ERROR_NOT_FOUND;
     }
-    let Some(upgrade) = selected_upgrade(h, UpgradeList::Bought) else { return ERROR_FAILED };
-    let Some(e) = h.edited() else { return ERROR_FAILED };
+    let Some(upgrade) = selected_upgrade(h, UpgradeList::Bought) else { return ERROR_NOT_FOUND };
+    let Some(e) = h.edited() else { return ERROR_NOT_FOUND };
     if e.civilization_upgrades(h, sim_world).contains(&upgrade) {
-        return ERROR_FAILED;
+        return ERROR_NOT_FOUND;
     }
     e.remove_upgrade(h, upgrade, sim_world);
     move_to(h, Move::Return, None, sim_world);
@@ -851,7 +852,7 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
     }
     fn reset_selection(&mut self, list: UpgradeList) -> i32 {
         if self.form != BuilderForm::Builder {
-            return ERROR_FAILED;
+            return ERROR_NOT_FOUND;
         }
         self.host.forms(|m| civ_list::reset_selection(m.upgrades(list)));
         0

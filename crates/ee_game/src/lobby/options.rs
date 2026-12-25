@@ -1,28 +1,14 @@
-//! The lobby's game options (form 0x1a, `UI Events/EEUIELobbyEvents.cpp`): what `LobbyShowGameOptions` shows (an
-//! editable box or a label per option, the lines the boxes select, which check boxes to set), what an option event
+//! The lobby's game options (form 0x1a, `UI Events/EEUIELobbyEvents.cpp`): which boxes
+//! `LobbyShowGameOptions` sets, what an option event
 //! sends (`EEUIELEGame*`/`EEUIELEEpochEnd`: the `EEMGameOptions` messages and the values they store), and the start
 //! check (`LobbyCheckStart`: the messages it shows and whether the game may start).
 //!
-//! The lobby controller owns the order of host calls under the options lock.
+//! The lobby controller owns the order of host calls.
 //! These rules operate on values and return plans for the controller to apply.
 
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 use crate::lobby::lobby_form::EeScreensLobbyOptionsRecord;
-
-/// How a row of the game options shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OptionRow {
-    /// Not at all (the map size and type of a loaded game).
-    #[default]
-    Hidden,
-    /// The box (the host before ready, a random map).
-    Edit,
-    /// The label.
-    Label,
-    /// As it is (the cheat codes of a multiplayer game).
-    Keep,
-}
 
 /// What a game is made from: the game type box's lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,66 +31,30 @@ impl GameSource {
     }
 }
 
-/// The option check boxes in `LobbyShowGameOptions`' order: record games (214), custom civilizations (216), reveal
-/// map (215), lock teams (217), lock speed (218), cheat codes (219).
-pub const OPTION_FLAGS: usize = 6;
-
-/// What `LobbyShowGameOptions` reads.
+/// What decides the boxes that `LobbyShowGameOptions` does not always set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionsView {
     /// The shown options' load type, and the lobby's own (`gGameOptions`: the map type box follows it).
     pub load_type: u32,
     pub lobby_load_type: u32,
     pub server: bool,
-    pub host_ready: bool,
-    /// The lobby's multiplayer flag (the game type box) and the shown options' (the cheat codes row).
-    pub lobby_multiplayer: bool,
-    pub options_multiplayer: bool,
-    /// The game type box's selection, when it has one.
-    pub type_selected: bool,
-    pub type_selection: u32,
-    /// The map generator's line (`EERMFindGenerator` found it), else the first.
-    pub map_found: bool,
-    pub map_line: u32,
+    /// The game type box's selection.
+    pub type_line: Option<u32>,
+    /// The map generator's line; the first without one.
+    pub map_line: Option<u32>,
     /// Whether the start epoch box has a selection.
     pub epoch_selected: bool,
-    /// The unit limit box's line ([`unit_limit_line`]).
-    pub unit_line: u32,
-    pub wonders: u32,
-    /// The option flags and their check boxes' states, in [`OPTION_FLAGS`]' order.
-    pub flags: [bool; OPTION_FLAGS],
-    pub checked: [bool; OPTION_FLAGS],
 }
 
-/// `LobbyShowGameOptions`' plan.
+/// The lines those boxes get.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionsPlan {
-    /// Whether the server sets the game type box, and to which line.
-    pub set_type_line: bool,
-    pub type_line: GameSource,
-    /// What the game type label names (`None`: nothing).
-    pub type_label: Option<GameSource>,
-    /// The game type box shown (else its label).
-    pub type_editable: bool,
-    /// The map size's and the map type's rows.
-    pub map_rows: OptionRow,
-    /// Whether the map type box is set, and to which line.
-    pub set_map_line: bool,
-    pub map_line: u32,
-    /// The scenario's information shown (a loaded game).
-    pub scenario_info: bool,
-    /// The other options' boxes shown (else their labels): the host before ready, a random map.
-    pub editable: bool,
+    /// The game type box's, when the server's differs.
+    pub type_line: Option<GameSource>,
+    /// The map type box's, of a new game.
+    pub map_line: Option<u32>,
     /// Whether the start epoch box is set (it has no selection yet).
     pub set_epoch_start: bool,
-    /// The unit limit box's line.
-    pub unit_line: u32,
-    /// The wonders label shows the number (else "Off").
-    pub wonders_number: bool,
-    /// The check boxes to set to their flag (they differ), in [`OPTION_FLAGS`]' order.
-    pub set_checked: [bool; OPTION_FLAGS],
-    /// The cheat codes row (never hidden).
-    pub cheats_row: OptionRow,
 }
 
 /// The unit limit box's line of a limit: the last that is not above it. A limit below the least, or a whole step or
@@ -120,38 +70,11 @@ pub fn unit_limit_line(limit: u32, limits: &[u32]) -> u32 {
 }
 
 pub fn show_options(v: &EeScreensLobbyOptionsView) -> EeScreensLobbyOptionsPlan {
-    let source = GameSource::of_load_type(v.load_type);
-    let line = source.unwrap_or_default();
-    let random = v.load_type == 0;
-    let editable = random && v.server && !v.host_ready;
-    let set_checked: [bool; OPTION_FLAGS] = core::array::from_fn(|k| v.flags[k] != v.checked[k]);
+    let source = GameSource::of_load_type(v.load_type).unwrap_or_default();
     EeScreensLobbyOptionsPlan {
-        set_type_line: v.server && (!v.type_selected || v.type_selection != line as u32),
-        type_line: line,
-        type_label: source,
-        type_editable: v.server && !v.host_ready && v.lobby_multiplayer,
-        map_rows: if !random {
-            OptionRow::Hidden
-        } else if v.server && !v.host_ready {
-            OptionRow::Edit
-        } else {
-            OptionRow::Label
-        },
-        set_map_line: v.lobby_load_type == 0,
-        map_line: if v.map_found { v.map_line } else { 0 },
-        scenario_info: !random,
-        editable,
+        type_line: (v.server && v.type_line != Some(source as u32)).then_some(source),
+        map_line: (v.lobby_load_type == 0).then_some(v.map_line.unwrap_or(0)),
         set_epoch_start: !v.epoch_selected,
-        unit_line: v.unit_line,
-        wonders_number: v.wonders > 0,
-        set_checked,
-        cheats_row: if v.options_multiplayer {
-            OptionRow::Keep
-        } else if editable {
-            OptionRow::Edit
-        } else {
-            OptionRow::Label
-        },
     }
 }
 

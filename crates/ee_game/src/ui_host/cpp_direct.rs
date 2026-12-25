@@ -1,7 +1,5 @@
-//! The screens' calls answered in Rust that were one-statement `ee_screenscpp_*` shims of EEUserInterface.cpp and
-//! EEScreens.cpp (LLE/UI round 8), each a Rust export called on a game global: the physics' posts,
-//! the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
-//! WON object's release and the camera's grab.
+//! The screens' short calls on the game's objects: the physics' posts, the scenario editor's creation, the mini map's
+//! texture, the data paths, the exit, the preferences and the camera's grab.
 
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);
@@ -13,8 +11,10 @@ pub fn sc_mg_show_dialog() -> u32 {
 
 /// `EEUIManager::CreateScenarioEditor` on the ready manager.
 pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
-    let Some(manager) = crate::ui_runtime::ui_objects::ready_manager() else { return };
-    crate::ui_runtime::ui_manager_calls::create_editor(&mut crate::ui_host::game_cpp::Ffi, manager.key(), sim_world);
+    if crate::ui_runtime::ui_objects::ready_manager().is_none() {
+        return;
+    }
+    crate::ui_runtime::ui_manager_calls::create_editor(&mut crate::ui_host::game_cpp::Ffi, sim_world);
 }
 
 /// `set_data_paths()`.
@@ -84,9 +84,9 @@ pub fn sc_cl_unpause() {
     crate::gamecpp::world::pause(false);
 }
 
-/// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
+/// `gWorld.SetNumPlayers(gWorld.max_players)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let max = sim_world.world_record.mMaxPlayers;
+    let max = sim_world.world_record.max_players;
     crate::gamecpp::world::set_player_count(owner, max as u32, sim_world);
 }
 
@@ -123,6 +123,6 @@ pub fn rc_music_stop() {
 }
 
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).
-pub fn rc_mouse_sensitivity(value: f32) {
-    crate::rts::mouse::with(|m| m.set_sensitivity(value));
+pub(crate) fn rc_mouse_sensitivity(value: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.with(|m| m.set_sensitivity(value));
 }

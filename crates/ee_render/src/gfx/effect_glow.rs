@@ -1,37 +1,35 @@
-//! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust on `EEE2DRust` (R4.4, twenty-first round), the class
-//! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the
-//! tag's name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles
-//! of the visible terrain. The spots are a list the record owns; the C++ host answers the unit's tags, their names
-//! and points, and the visible terrain.
+//! The light glow (kind 0xd, `EEE2DLightGlow`) whole in Rust (R4.4, twenty-first round), the class
+//! deleted: a coloured glow sprite on each of a unit's light tag points (kind 0xd), blinking by the timing in the tag's
+//! name (`light_<red>_<green>_<blue>_<on ms>_<period ms>_<start ms>`), drawn while the unit is within two tiles of the
+//! visible terrain. The spots are a list the record owns; the host answers the unit's tags, their names and points, and
+//! the visible terrain.
 //!
 //! Not kept: the original built a shared "light glow" model (two nested quads) on its first set-up and released it
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectQueue, Shown};
+use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
-/// `kEffect2DLightGlow`.
-pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: EffectKind = EffectKind(0xd);
 /// `GEColor()`.
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
 /// One glow (`EEE2DLightGlowSpot`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGlowSpot {
-    /// `mPosition` and the queue's copy
+    /// `position` and the queue's copy
     pub position: Ge3DPoint,
     pub draw_position: Ge3DPoint,
-    /// `mColor` (the name's 0..255 over 255)
+    /// `color` (the name's 0..255 over 255)
     pub color: EeGfxColor,
-    /// `mOnTime`, `mPeriod`, `mStart` (ms): lit while `(age - start) % period <= on`
+    /// `mOnTime`, `mPeriod`, `start` (ms): lit while `(age - start) % period <= on`
     pub on_time: u32,
     pub period: u32,
     pub start: u32,
@@ -94,12 +92,19 @@ pub struct EeGfxGlowArea {
     pub tile_y: i32,
 }
 
+/// What the light glow asks of its building.
+pub trait GlowHost: EffectHost {
+    /// the light glow's
+    fn glow_set_up(&mut self) -> EeGfxGlowSetUp;
+    fn glow_tag_name(&mut self, index: u32) -> Vec<u8>;
+    fn glow_place(&mut self) -> EeGfxGlowPlace;
+    fn glow_point(&mut self, index: u32) -> Ge3DPoint;
+    fn glow_area(&mut self) -> EeGfxGlowArea;
+}
+
 /// The record's spots (empty until the set-up).
-///
-/// # Safety
-/// `r` is a live record; the reference does not live across a host call.
-fn spots(r: &mut EeGfxEffectRecord) -> &mut Vec<EeGfxGlowSpot> {
-    &mut r.glow.spots.get_or_insert_with(Box::default).list
+fn spots<'a>(r: &'a mut EffectOf<'_, EeGfxEffectGlow>) -> &'a mut Vec<EeGfxGlowSpot> {
+    &mut r.own.spots.get_or_insert_with(Box::default).list
 }
 
 /// `UString::Find("_", start)`: the position, or the length when there is none.
@@ -222,24 +227,19 @@ pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
 }
 
 /// The light glow's virtuals.
-///
-/// # Safety
-/// As `effect_2d::effect2d`.
-pub fn glow<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+pub fn glow<H: GlowHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, EeGfxEffectGlow>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xe1a7a: age 0, shown, no spots (the record's)
-        EeGfxEffect3DOp::Create => Ok(()),
+        EffectOp::Start(EffectStart::OnUnit(_)) => Ok(()),
         // 0xe2067 (also `RepairPointers`' after the base's): the media, a spot per light tag (one white default spot
         // without any) at the unit; the radius
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             let u = h.glow_set_up();
             let mut made = Vec::new();
             if u.count != 0 {
@@ -252,19 +252,19 @@ pub fn glow<H: Effect2DHost>(
             }
             {
                 *spots(r) = made;
-                r.position = u.position;
+                r.base.position = u.position;
             }
-            h.move_to_position(r);
-            r.bounding_radius = g.size;
+            h.move_to_position(r.base);
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
-        EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            if r.glow.hidden {
+        // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, the water's queue
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
+            if r.own.hidden {
                 return Err(Stop::NothingShown);
             }
-            let w = &mut r.glow;
+            let w = &mut *r.own;
             w.draw_age = w.age / g.time1 as f32;
             if w.draw_age > 1.0 {
                 w.draw_age = 1.0;
@@ -275,21 +275,12 @@ pub fn glow<H: Effect2DHost>(
                     s.draw_position = s.position;
                 }
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe2512: a coloured glow sprite at each visible spot
-        EeGfxEffect3DOp::DrawPass6 => {
-            let list = spots(r).clone();
-            let alpha_ref = if g.has_object { g.alpha_ref } else { 0.0 };
-            for s in list.iter().filter(|s| s.draw_visible) {
-                x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
-            }
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible
         // terrain, hidden otherwise
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let a = h.glow_area();
             if g.unit_hit_points == 0 {
                 return Err(Stop::Ended);
@@ -299,31 +290,27 @@ pub fn glow<H: Effect2DHost>(
             let bottom = (a.height as i32).wrapping_add(a.y as i32).wrapping_add(2);
             if a.rows != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
                 {
-                    r.glow.hidden = false;
+                    r.own.hidden = false;
                     place(r, g, h);
                 }
             } else {
-                r.glow.hidden = true;
+                r.own.hidden = true;
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// `PlaceGlows` (0xe266f; its result unused): the effect at the unit, aged by the tick, each spot lit by its timing
 /// on its tag point (the unit's position without tags).
-///
-/// # Safety
-/// As `glow`.
-fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: GlowHost>(r: &mut EffectOf<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, h: &mut H) {
     let p = h.glow_place();
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    r.position = p.position;
-    h.move_to_position(r);
+    r.base.position = p.position;
+    h.move_to_position(r.base);
     let age = {
-        r.glow.age += g.tick_time;
-        r.glow.age
+        r.own.age += g.tick_time;
+        r.own.age
     };
     let count = spots(r).len();
     for i in 0..count {
@@ -345,12 +332,20 @@ fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
 }
 
 /// `Load` (`load`) or `Save` of the glow after `EEEffect2D`'s (whose result each ignores): the age.
-pub fn glow_file<F: FileIo>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+pub fn glow_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectGlow>, f: &mut F) -> Result<()> {
     if load {
-        r.glow.age = f.read_f32()?;
+        r.own.age = f.read_f32()?;
         Ok(())
     } else {
-        f.write_f32(r.glow.age)
+        f.write_f32(r.own.age)
+    }
+}
+
+/// Each visible light: a glowing sprite.
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let alpha_ref = g.alpha_reference();
+    for s in r.own.spots.iter().flat_map(|s| &s.list).filter(|s| s.draw_visible) {
+        x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
     }
 }
 

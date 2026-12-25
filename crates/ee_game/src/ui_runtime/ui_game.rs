@@ -35,9 +35,6 @@ pub(crate) trait StartHost {
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
     fn graphics_paused(&mut self) -> bool;
-    /// The lobby options' write lock.
-    fn lock_options(&mut self, world: &mut World);
-    fn unlock_options(&mut self, world: &mut World);
 
     // ---- the screens
 
@@ -122,9 +119,9 @@ pub(crate) trait StartHost {
     // ---- the files
 
     fn prepare_map_save(&mut self, world: &mut World);
-    /// The edited scenario saved as ScenDefault: whether it was.
-    fn save_default_scenario(&mut self, world: &mut World) -> bool;
-    fn show_save_error(&mut self);
+    /// The edited scenario saved as ScenDefault, or what the player is told.
+    fn save_default_scenario(&mut self, world: &mut World) -> Result<(), Vec<u8>>;
+    fn show_save_error(&mut self, why: &[u8]);
     /// The world's game options name ScenDefault, a scenario.
     fn select_default_scenario(&mut self, world: &mut World);
     /// ScenDefault loaded in place of the running game: whether it was.
@@ -241,8 +238,8 @@ pub(crate) fn save_and_test_scenario(h: &mut impl StartHost, world: &mut World) 
     h.rebuild_continents(world);
     // the seats' AI applied before the save, so the scenario's computer players name the choices
     h.apply_engines(world);
-    if !h.save_default_scenario(world) {
-        h.show_save_error();
+    if let Err(why) = h.save_default_scenario(world) {
+        h.show_save_error(&why);
     }
     h.select_default_scenario(world);
     h.open_every_seat(world);
@@ -277,17 +274,9 @@ fn start_saved_game<H: StartHost>(h: &mut H, file: &DataFile, world: &mut World)
     h.stop_sounds();
     h.swap_in_loading_screen(world);
     h.prepare_server_load();
-    crate::ui_host::game_calls::with_lobby_options(
-        h,
-        H::lock_options,
-        H::unlock_options,
-        |h, world| {
-            h.set_default_options(world);
-            let load_type = if h.file_is_scenario(file) { LoadType::Scenario } else { LoadType::SavedGame };
-            h.set_load_options(file, load_type, world);
-        },
-        world,
-    );
+    h.set_default_options(world);
+    let load_type = if h.file_is_scenario(file) { LoadType::Scenario } else { LoadType::SavedGame };
+    h.set_load_options(file, load_type, world);
     h.post_load(true, true);
     h.resume_graphics();
 }
@@ -307,7 +296,7 @@ pub(crate) trait LoopHost: StartHost {
     /// Milliseconds.
     fn time(&mut self) -> u32;
     fn quitting(&mut self) -> bool;
-    /// `mIsUpdating`.
+    /// `is_updating`.
     fn updating(&mut self) -> bool;
     /// The pause after a signal is taken: 1 ms, none in the headless simulation.
     fn pause_after_signal(&mut self);

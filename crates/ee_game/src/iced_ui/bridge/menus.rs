@@ -62,7 +62,8 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
         // model-backed: the log's lines are its label's in the screen's model (its open event wrote them)
         ScreenId::ChatLog => {
             let (log, centered) = super::super::with_nav_model(ScreenId::ChatLog, |m| {
-                (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
+                let log = chat_log::Control::Log.number();
+                (m.label(log), m.label_centered(log))
             })
             .unwrap_or_default();
             OpenedTexts::ChatLog(chat_log::Texts::localized(menu_string, &log, centered))
@@ -497,7 +498,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         }
         MenuAction::CampaignScenario(act) => {
             if let Some(event) = super::super::with_nav_model(ScreenId::CampaignScenario, |m| act.apply(m)).flatten() {
-                crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+                crate::menu::menus_ffi::dispatch_screen_event(event, None, sim_world);
             }
         }
         MenuAction::ModalDialog(act) => {

@@ -1,7 +1,6 @@
 //! The computer player's Lua runtime (`ee/EECPLua.h`, `EECPLuaState`'s body): one sandboxed, deterministic Lua 5.5
 //! state per computer player, through `lua_api` (`mlua-sys`'s types and constants, `lua55` + `vendored`: Lua 5.5
-//! compiled unmodified from the `lua-src` crate into the Rust library; the functions declared `extern "C"`, see
-//! there).
+//! compiled unmodified from the `lua-src` crate; the functions declared `extern "C"`, see there).
 //!
 //! Determinism (lockstep: every peer and every run computes the same; docs/progress/lua.md). The Lua is unmodified,
 //! so what its build leaves to chance is fixed here:
@@ -635,8 +634,8 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
         l.raw_seti(keys, n);
     }
     let count = n as usize;
-    // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's
-    // allocator byte count and GC pacing stay identical to the C++ oracle.
+    // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's allocator byte count
+    // and GC pacing stay the same as in the C++ game.
     l.reserve_userdata(count * 40);
     let entries = l.alloc_slice((0..count).map(|i| {
         let i = i as i64 + 1;
@@ -1098,7 +1097,7 @@ impl LuaHost {
             && token.matches_world(world)
     }
 
-    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
+    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`Self::is_open`].
     pub(crate) fn new(config: Config, owner: Option<&BindingOwner>) -> LuaHost {
         let mut host = Self::allocate(config);
         if !host.is_open() {
@@ -1430,7 +1429,7 @@ impl LuaHost {
         true
     }
 
-    /// `RestoreMemory`: the memory and the RNG state back from [`save_memory`]'s bytes (a loaded game: after the
+    /// `RestoreMemory`: the memory and the RNG state back from [`Self::save_memory`]'s bytes (a loaded game: after the
     /// personality's load, instead of its init).
     pub(crate) fn restore_memory(&mut self, owner: Option<&BindingOwner>, b: &[u8]) -> bool {
         if !self.is_open() {
@@ -1752,6 +1751,7 @@ mod tests {
     #[test]
     fn a_view_written_into_the_script_iterates_like_its_tree() {
         use crate::ai::next_value::*;
+        use crate::ids::ClassId;
         let row = |n: i32| [n, n + 1, n + 2, n + 3, n + 4];
         let mut view =
             View { player: 2, stock: row(10), income: row(20), wood_x: 3, wood_drop: 1, ..Default::default() };
@@ -1765,11 +1765,16 @@ mod tests {
                 holds: row(-n),
                 ..Default::default()
             });
-            view.buildings.push(Buildings { unit_type: n, queue: n, ..Default::default() });
-            view.costs.push(ClassCost { unit_type: n, producer: n % 3 - 1, cost: row(n), ..Default::default() });
+            view.buildings.push(Buildings { unit_type: ClassId::new(n as u16), queue: n, ..Default::default() });
+            view.costs.push(ClassCost {
+                unit_type: ClassId::new(n as u16),
+                producer: ClassId::from_record(n % 3 - 1),
+                cost: row(n),
+                ..Default::default()
+            });
             view.enemies.push(Enemy { player: n, ..Default::default() });
             view.threats.push(Threat { player: n, ..Default::default() });
-            view.soldiers.push(Soldiers { unit_type: 5, count: n, strength: 1 });
+            view.soldiers.push(Soldiers { unit_type: ClassId::new(5), count: n, strength: 1 });
             view.events.push(ViewEvent { kind: n, unit_type: n, count: 2 });
         }
         view.site_units = (0..7).map(|n| (0..n).collect()).collect();

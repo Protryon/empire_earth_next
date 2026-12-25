@@ -27,6 +27,8 @@ struct Database {
     overrides: Overrides,
 }
 
+/// The published tables. Their lock stays: every thread reads them while a load can publish others. A reader copies an
+/// `Arc` under it.
 static DATABASE: LazyLock<RwLock<Database>> = LazyLock::new(RwLock::default);
 
 /// The tables and rules as the last load left them.

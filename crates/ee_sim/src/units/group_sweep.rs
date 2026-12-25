@@ -10,9 +10,10 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::PlayerHandle;
+use crate::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
+use ee_data::known;
 
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;
@@ -45,14 +46,8 @@ pub const SWEEP_TAG: u32 = 0x4347_5355;
 pub const SWEEP_NO_UNIT: i32 = 0x7e00_0001;
 
 const NONE: i32 = -1;
-const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const UNIT_TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const UNIT_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const UNIT_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-const UNIT_TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 /// Build Unit's technology no tree has a node of
-const NO_TECHNOLOGY: i32 = 0x7e00;
+const NO_TECHNOLOGY: TechnologyId = TechnologyId::new(0x7e00);
 /// Hack A New Unit's class past the table
 const NO_CLASS: i32 = 0x7fff;
 
@@ -77,8 +72,10 @@ pub struct SweepCase {
     /// Build Wall's end
     pub end_x: f32,
     pub end_y: f32,
-    /// Build Unit's, Cast Calamity's and Research Technology's (Hack A New Unit's class)
-    pub technology: i32,
+    /// Build Unit's, Cast Calamity's and Research Technology's
+    pub technology: TechnologyId,
+    /// Hack A New Unit's
+    pub class: i32,
     /// Cast Calamity's caster; Set Rally Goal's building; Load Transport's passenger
     pub caster: i32,
     /// Set Airport Command's command
@@ -101,10 +98,10 @@ pub struct OwnUnit {
 /// The class facts the sweep reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OwnClass {
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     /// `IsLandBuilding()`
     pub land_building: bool,
-    /// `mGarrisonCapacity > 0`
+    /// `garrison_capacity > 0`
     pub garrison: bool,
     /// `IsTransport()`
     pub transport: bool,
@@ -120,19 +117,19 @@ pub struct PlayerFacts {
     pub own: Vec<OwnUnit>,
     /// the next player's first complex unit
     pub next_first: Option<u32>,
-    /// the technologies that make a granary, a house and a capitol (-1: none)
-    pub build_techs: [i32; 3],
+    /// the technologies that make a granary, a house and a capitol
+    pub build_techs: [Option<TechnologyId>; 3],
     /// the calamity technologies (one of each class kind, then Teleport)
-    pub calamities: Vec<i32>,
+    pub calamities: Vec<TechnologyId>,
     /// the first technology of each kind 0-9 and the first hero's
-    pub research: Vec<i32>,
+    pub research: Vec<TechnologyId>,
 }
 
 /// The world's facts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldFacts {
     /// the first unit of any list with resources left, and its class's type (None: no class)
-    pub resource: Option<(u32, Option<u64>)>,
+    pub resource: Option<(u32, Option<ClassId>)>,
     /// the map's size (tiles per side)
     pub map_size: i64,
 }
@@ -152,7 +149,8 @@ pub fn player_cases(
 ) -> Result<(), Divergence> {
     let own: Vec<u32> = p.own.iter().map(|u| u.id).collect();
     let tile_of = |id: u32| p.own.iter().find(|u| u.id == id).map(|u| u.tile);
-    let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)).map(|u| u.id);
+    let path_point =
+        p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)).map(|u| u.id);
     let reversed: Vec<u32> = own.iter().rev().copied().collect();
     let from_point: Vec<u32> = match path_point {
         Some(pp) => std::iter::once(pp).chain(own.iter().copied()).collect(),
@@ -294,11 +292,9 @@ pub fn player_cases(
         run(&c, units)?;
         // Build Unit: a granary, a house and a capitol and a technology with no node, plain and queued
         c.body = SWEEP_BUILD_UNIT;
-        let build = [p.build_techs[0], p.build_techs[1], p.build_techs[2], NO_TECHNOLOGY];
+        let build = [p.build_techs[0], p.build_techs[1], p.build_techs[2], Some(NO_TECHNOLOGY)];
         for (b, &tech) in build.iter().enumerate() {
-            if tech == NONE {
-                continue;
-            }
+            let Some(tech) = tech else { continue };
             c.technology = tech;
             for q in 0..2 {
                 c.queued = q != 0;
@@ -322,8 +318,9 @@ pub fn player_cases(
             p.own
                 .iter()
                 .find(|u| {
-                    u.class
-                        .is_some_and(|c| c.unit_type == UNIT_TYPE_GRANARY || c.unit_type == UNIT_TYPE_GRANARY_IMPROVED)
+                    u.class.is_some_and(|c| {
+                        c.unit_type == known::unit::B_GRANARY || c.unit_type == known::unit::B_GRANARY_IMPROVED
+                    })
                 })
                 .map(|u| u.id as i32),
         );
@@ -349,7 +346,7 @@ pub fn player_cases(
             }
         }
         c.caster = 0;
-        c.technology = 0;
+        c.technology = TechnologyId::default();
         // Set Airport Command: the commands of each queue kind and one with no queue, plain and queued
         c.body = SWEEP_SET_AIRPORT_COMMAND;
         c.x = fx;
@@ -378,11 +375,11 @@ pub fn player_cases(
             let Some(cl) = u.class else { continue };
             let id = u.id as i32;
             let tests = [
-                cl.unit_type == UNIT_TYPE_AIRPORT,
-                cl.unit_type == UNIT_TYPE_NAVY_YARD,
+                cl.unit_type == known::unit::B_AIRPORT,
+                cl.unit_type == known::unit::B_NAVY_YARD,
                 cl.land_building,
                 cl.garrison,
-                cl.unit_type == UNIT_TYPE_FARM,
+                cl.unit_type == known::unit::B_FARM,
                 cl.land_building && u.damaged,
             ];
             for (slot, hit) in found.iter_mut().zip(tests) {
@@ -464,21 +461,21 @@ pub fn player_cases(
                 }
             }
         }
-        c.technology = 0;
+        c.technology = TechnologyId::default();
         c.queued = false;
         // Hack A New Unit: no class, its first unit's class, its first building's, the resource's and a class past
         // the table, at the first point, the centre, the corner and the far edge
         let mut classes = vec![NONE];
         if let Some(cl) = p.own.first().and_then(|u| u.class) {
-            classes.push(cl.unit_type as i32);
+            classes.push(cl.unit_type.raw().into());
         }
         if found[2] != NONE {
             if let Some(cl) = p.own.iter().find(|u| u.id as i32 == found[2]).and_then(|u| u.class) {
-                classes.push(cl.unit_type as i32);
+                classes.push(cl.unit_type.raw().into());
             }
         }
         if let Some((_, Some(t))) = w.resource {
-            classes.push(t as i32);
+            classes.push(t.raw().into());
         }
         classes.push(NO_CLASS);
         let edge = w.map_size as f32 - 0.5;
@@ -487,7 +484,7 @@ pub fn player_cases(
         c.target = p.id as i32;
         for &k in &classes {
             for &(x, y) in &points {
-                c.technology = k;
+                c.class = k;
                 c.x = x;
                 c.y = y;
                 run(&c, units)?;
@@ -520,9 +517,9 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
             put(c.end_x.to_bits());
             put(c.end_y.to_bits());
         }
-        SWEEP_BUILD_UNIT | SWEEP_RESEARCH_TECHNOLOGY => put(c.technology as u32 | queued),
+        SWEEP_BUILD_UNIT | SWEEP_RESEARCH_TECHNOLOGY => put(c.technology.raw() as u32 | queued),
         SWEEP_CAST_CALAMITY => {
-            put(c.technology as u32);
+            put(c.technology.raw() as u32);
             put(c.caster as u32);
         }
         SWEEP_SET_AIRPORT_COMMAND => put(c.command as u32 | queued),
@@ -531,7 +528,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
             put(u32::from(c.queued));
         }
         SWEEP_LOAD_TRANSPORT => put(c.caster as u32),
-        SWEEP_HACK_A_NEW_UNIT => put(c.technology as u32),
+        SWEEP_HACK_A_NEW_UNIT => put(c.class as u32),
         _ => {}
     }
     put(units.len() as u32);
@@ -558,13 +555,19 @@ fn run_body(
     let (x, y) = (c.x, c.y);
     match c.body {
         SWEEP_ATTACK_GROUND => group::attack_ground(host, player, selection, x, y, sim_world),
-        SWEEP_PATROL => group::patrol(host, player, selection, c.target, sim_world),
-        SWEEP_GATHER => group::gather(host, player, selection, c.target as u32, c.queued, sim_world),
+        SWEEP_PATROL => group::patrol(host, player, selection, SavedUnitId::from_record(c.target), sim_world),
+        SWEEP_GATHER => group::gather(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
         SWEEP_ADD_PATROL_POINT => group::add_patrol_point(host, player, selection, x, y, sim_world),
-        SWEEP_ATTACK_UNIT => {
-            group::attack_unit(host, player, selection, c.target as u32, c.queued, c.convert, sim_world)
-        }
-        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, c.target as u32, sim_world),
+        SWEEP_ATTACK_UNIT => group::attack_unit(
+            host,
+            player,
+            selection,
+            SavedUnitId::new(c.target as u32),
+            c.queued,
+            c.convert,
+            sim_world,
+        ),
+        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, SavedUnitId::new(c.target as u32), sim_world),
         SWEEP_PATH_TO => {
             let options = group::PathToOptions {
                 facing: c.facing,
@@ -575,49 +578,89 @@ fn run_body(
             };
             let _ = group::path_to(host, player, selection, x, y, options, sim_world);
         }
-        SWEEP_BUILD_WALL => group::build_wall(host, player, selection, c.target, (x, y), (c.end_x, c.end_y), sim_world),
+        SWEEP_BUILD_WALL => group::build_wall(
+            host,
+            player,
+            selection,
+            TechnologyId::new(c.target),
+            (x, y),
+            (c.end_x, c.end_y),
+            sim_world,
+        ),
         SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
         SWEEP_BUILD_UNIT => {
             commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
         }
-        SWEEP_SMART_FARMERS => commands::smart_farmers(host, player, selection, c.target as u32, sim_world),
+        SWEEP_SMART_FARMERS => {
+            commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
+        }
         SWEEP_CAST_CALAMITY => commands::cast_calamity(
             host,
             player,
             selection,
-            c.caster as u32,
-            c.target,
+            SavedUnitId::new(c.caster as u32),
+            SavedUnitId::from_record(c.target),
             x as i32,
             y as i32,
             c.technology,
             sim_world,
         ),
-        SWEEP_DROPOFF_RESOURCE => group::dropoff_resource(host, player, selection, c.target as u32, sim_world),
-        SWEEP_REPAIR => group::repair(host, player, selection, c.target as u32, c.queued, sim_world),
-        SWEEP_SET_AIRPORT_COMMAND => {
-            rally::set_airport_command(host, player, selection, x, y, c.command, c.target, c.queued, sim_world)
+        SWEEP_DROPOFF_RESOURCE => {
+            group::dropoff_resource(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
+        SWEEP_REPAIR => group::repair(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
+        SWEEP_SET_AIRPORT_COMMAND => rally::set_airport_command(
+            host,
+            player,
+            selection,
+            x,
+            y,
+            c.command,
+            SavedUnitId::from_record(c.target),
+            c.queued,
+            sim_world,
+        ),
         // the building owner's selection is the sweep's (the dry host's player_selection)
-        SWEEP_SET_RALLY_GOAL => {
-            rally::set_rally_goal(host, player, c.caster as u32, x, y, c.target, c.queued, sim_world)
-        }
+        SWEEP_SET_RALLY_GOAL => rally::set_rally_goal(
+            host,
+            player,
+            SavedUnitId::new(c.caster as u32),
+            x,
+            y,
+            SavedUnitId::from_record(c.target),
+            c.queued,
+            sim_world,
+        ),
         SWEEP_CLEAR_AIRPORT_COMMANDS => rally::clear_airport_commands(host, selection, sim_world),
         SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection, sim_world),
-        SWEEP_LOAD_GARRISON => boarding::load_garrison(host, player, selection, c.target as u32, sim_world),
-        SWEEP_LOAD_TRANSPORT => boarding::load_transport(host, player, selection, c.target as u32, c.caster, sim_world),
+        SWEEP_LOAD_GARRISON => {
+            boarding::load_garrison(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
+        }
+        SWEEP_LOAD_TRANSPORT => boarding::load_transport(
+            host,
+            player,
+            selection,
+            SavedUnitId::new(c.target as u32),
+            SavedUnitId::from_record(c.caster),
+            sim_world,
+        ),
 
         SWEEP_HACK_A_NEW_UNIT => {
-            hack::hack_new_unit(host, player, c.technology, x, y, i64::from(c.target), sim_world);
+            hack::hack_new_unit(
+                host,
+                player,
+                ClassId::from_record(c.class),
+                x,
+                y,
+                usize::try_from(c.target).ok().and_then(PlayerId::from_index),
+                sim_world,
+            );
         }
         _ => {}
     }
 }
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
-
-const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
-const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
 
 fn land_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(c.category())
@@ -639,29 +682,32 @@ fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
     let class = u.class_in(world).map(|c| OwnClass {
         unit_type: c.unit_type(),
         land_building: land_building(&c),
-        garrison: c.unit_class().fields.mGarrisonCapacity > 0,
+        garrison: c.unit_class().fields.garrison_capacity > 0,
         transport: transport(&c),
     });
     OwnUnit {
         id: u.id(),
         class,
-        tile: u.tile_xy(),
+        tile: u.tile_or_far(),
         power: u.power(),
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
     }
 }
 
 /// The tree's node ids, epoch by epoch, in the order of `GetNodeIDs`, with each node's data (None: no data).
-fn nodes(world: &crate::World, p: &PlayerView<'_>) -> Vec<(i64, Option<crate::tech::nodes::EeTechNodeDataFields>)> {
+fn nodes(
+    world: &crate::World,
+    p: &PlayerView<'_>,
+) -> Vec<(TechnologyId, Option<crate::tech::nodes::EeTechNodeDataFields>)> {
     let mut out = Vec::new();
-    let Some(tree) = p.player().objects.mTechnologies else { return out };
+    let Some(tree) = p.player().objects.technologies else { return out };
     let store = world.tech();
     for &epoch in store.tree_fields(tree).epochs() {
         let Some(lists) = store.lists(epoch) else { continue };
         for &id in lists.nodes.keys() {
             // GetNodeIDs followed by Get(id), even for a duplicate key in a different epoch.
             if let Some(node) = store.tree_get(tree, id) {
-                out.push((id as i64, store.node_data(node).map(|d| d.fields)));
+                out.push((id, store.node_data(node).map(|d| d.fields)));
             }
         }
     }
@@ -672,7 +718,7 @@ struct PlayerInput {
     handle: PlayerHandle,
     facts: PlayerFacts,
     tiles: [Option<(i64, i64)>; 3],
-    calamity_indices: Vec<(i32, u32)>,
+    calamities_by_tech: Vec<(TechnologyId, CalamityId)>,
     teleport: bool,
 }
 
@@ -687,52 +733,48 @@ impl PlayerInput {
         let tiles = [
             own.first(),
             own.last(),
-            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)),
+            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)),
         ]
         .map(|unit| {
             let (x, y) = unit?.tile;
             w.map()?.tile(x, y).map(|_| (x, y))
         });
         let nodes = nodes(world, &p);
-        let find = |unit_type: u64| {
-            nodes
-                .iter()
-                .find(|(_, d)| d.is_some_and(|d| d.mUnitClass as i64 == unit_type as i64))
-                .map_or(NONE, |(id, _)| *id as i32)
+        let find = |unit_type: ClassId| {
+            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class == Some(unit_type))).map(|(id, _)| *id)
         };
-        let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
-        let calamity_indices = nodes
+        let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
+        let calamities_by_tech = nodes
             .iter()
             .filter_map(|(id, d)| {
-                let index = d.as_ref()?.mCalamity;
-                (index != 0 && *id != TECH_TELEPORT).then_some((*id as i32, index))
+                let calamity = d.as_ref()?.calamity?;
+                (*id != known::tech::TELEPORT).then_some((*id, calamity))
             })
             .collect();
         let teleport = p
             .player()
             .objects
-            .mTechnologies
-            .is_some_and(|tree| world.tech().tree_get(tree, TECH_TELEPORT as i32).is_some());
+            .technologies
+            .is_some_and(|tree| world.tech().tree_get(tree, known::tech::TELEPORT).is_some());
         // the first technology of each kind 0-9 and the first hero's
         let research = {
-            let mut by_kind = [NONE; 11];
+            let mut by_kind = [None; 11];
             for (id, d) in &nodes {
                 let Some(d) = d else { continue };
-                let (kind, class) = (d.mKind as i64, d.mUnitClass as i64);
-                if (0..10).contains(&kind) && by_kind[kind as usize] == NONE {
-                    by_kind[kind as usize] = *id as i32;
+                let kind = d.kind as i64;
+                if (0..10).contains(&kind) && by_kind[kind as usize].is_none() {
+                    by_kind[kind as usize] = Some(*id);
                 }
-                if by_kind[10] == NONE
-                    && class > 0
-                    && world
-                        .unit_classes()
-                        .at(class as usize)
-                        .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO)
+                if by_kind[10].is_none()
+                    && d.unit_class
+                        .filter(|&class| class != ClassId::default())
+                        .and_then(|class| world.class(class))
+                        .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
                 {
-                    by_kind[10] = *id as i32;
+                    by_kind[10] = Some(*id);
                 }
             }
-            by_kind.into_iter().filter(|&k| k != NONE).collect()
+            by_kind.into_iter().flatten().collect()
         };
         Some(Self {
             facts: PlayerFacts {
@@ -746,16 +788,16 @@ impl PlayerInput {
             },
             handle: p.key(),
             tiles,
-            calamity_indices,
+            calamities_by_tech,
             teleport,
         })
     }
 
     fn resolve(&mut self, classes: &crate::tech::calamity_record::CalamityClasses) {
         use crate::tech::calamity_class::ClassKey;
-        let mut slots = [NONE; 3];
-        for &(tech, index) in &self.calamity_indices {
-            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle.is_some()) else { continue };
+        let mut slots = [None; 3];
+        for &(tech, calamity) in &self.calamities_by_tech {
+            let Some(class) = classes.class(ClassKey::Index(calamity)).filter(|c| c.handle.is_some()) else { continue };
             let slot = if class.kind == Some(crate::game_ids::EECalamityEnum::kCalamitySpecialAttack) {
                 0
             } else if class.cast_by_all {
@@ -763,13 +805,11 @@ impl PlayerInput {
             } else {
                 2
             };
-            if slots[slot] == NONE {
-                slots[slot] = tech;
-            }
+            slots[slot].get_or_insert(tech);
         }
-        self.facts.calamities = slots.into_iter().filter(|&id| id != NONE).collect();
+        self.facts.calamities = slots.into_iter().flatten().collect();
         if self.teleport {
-            self.facts.calamities.push(TECH_TELEPORT as i32);
+            self.facts.calamities.push(known::tech::TELEPORT);
         }
     }
 }
@@ -828,7 +868,7 @@ impl GroupSweep {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(player, c.target as u32, c.technology, c.queued, sim_world);
+                host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
             } else {
                 run_body(c, player, &mut host, sim_world);
             }

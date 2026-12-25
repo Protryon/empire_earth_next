@@ -8,7 +8,9 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::UnitView;
+use ee_data::known;
 use std::cell::RefCell;
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -30,21 +32,13 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arccos;
 
 use crate::combat::cg_query::QueryContext;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 use crate::combat::geometry::matrix;
 use crate::combat::query_views::QueryReads;
 use crate::combat::store::{self, StoredComplex};
 
-// the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
-const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
-#[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
-const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
-const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 /// The unit set a hit on which (not the target) makes the launcher fire high
 const SET_FIRE_HIGH: i32 = 0x2a;
 const LARGE_UNIT_SCALE: f32 = 1.5;
@@ -57,7 +51,7 @@ const FULL_ARC: f32 = 6.2831855;
 // the C++'s literal 3.1415927f: the same f32
 const PI: f32 = std::f32::consts::PI;
 
-/// The world's reads of the bodies here (`EeCombatQueryHost` over the C++, a mock in the tests).
+/// The world's reads of the bodies here (a mock in the tests).
 pub trait QueryHost: QueryReads {
     #[cfg(not(test))]
     fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld;
@@ -101,7 +95,7 @@ pub trait QueryHost: QueryReads {
 /// A broken link ends the walk at the last live part.
 fn first_part_in(world: &crate::World, mut unit: Option<UnitHandle>) -> Option<UnitHandle> {
     while let Some(previous) =
-        world.units().get_by_handle(unit).and_then(|u| u.complex.mPreviousPart).and_then(|id| world.units().key_of(id))
+        world.units().get_by_handle(unit).and_then(|u| u.complex.previous_part).and_then(|id| world.units().key_of(id))
     {
         unit = Some(previous);
     }
@@ -127,7 +121,7 @@ struct Body {
     complex: Option<UnitHandle>,
     player: Option<PlayerHandle>,
     category: Option<EEUnitCategory>,
-    unit_type: u32,
+    unit_type: ClassId,
     wall: bool,
     projectile: bool,
     paratrooper_bomber: bool,
@@ -170,7 +164,8 @@ pub(super) fn impact_region(world: &crate::World, unit: Option<UnitHandle>) -> O
     let table = world.map()?.unit_regions_ref()?;
     let u = world.units().get_by_handle(unit)?;
     let size = table.size();
-    table.region(u.rts.mTileX.wrapping_div(size) as u32, u.rts.mTileY.wrapping_div(size) as u32).cloned()
+    let [x, y] = u.rts.tile_or_far().map(|v| v.wrapping_div(size) as u32);
+    table.region(x, y).cloned()
 }
 
 impl ImpactWalk for crate::World {
@@ -181,7 +176,7 @@ impl ImpactWalk for crate::World {
             complex: complex_in(self, object, r.complex),
             player: r.player,
             category: r.category,
-            unit_type: r.unit_type.unwrap_or(u32::MAX),
+            unit_type: r.unit_type.unwrap_or_default(),
             wall: r.wall,
             projectile: r.projectile,
             paratrooper_bomber: r.paratrooper_bomber != 0,
@@ -193,16 +188,14 @@ impl ImpactWalk for crate::World {
             built: r.built != 0,
             hp: r.hit_points,
             max_hp: stats.as_ref().map_or(0, |s| s.max_hit_points),
-            high: super::query_views::class_value(self, object, true, |u, _| u.complex_fields().mIsFiringHigh)
+            high: super::query_views::class_value(self, object, true, |u, _| u.complex_fields().is_firing_high)
                 .unwrap_or(false),
             over_walls: stats.is_some_and(|s| s.can_fire_over_walls != 0),
         }
     }
 
     fn at(&self, object: Option<UnitHandle>) -> Ge3DPoint {
-        if let Some(r) =
-            store::unit_of_in(self, object).filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
+        if let Some(r) = store::unit_of_in(self, object).filter(|r| r.object_kind.is_complex()) {
             let [x, y, z] = r.location.map(f32::from_bits);
             return Ge3DPoint { x, y, z };
         }
@@ -232,12 +225,12 @@ impl ImpactWalk for crate::World {
     fn fire_high_set(&self, unit: Option<UnitHandle>) -> bool {
         self.units()
             .get_by_handle(unit)
-            .and_then(|u| self.class(u.unit.mUnitClass?))
-            .is_some_and(|c| crate::app::unit_sets::contains_in(self, SET_FIRE_HIGH as usize, c.fields.mUnitType))
+            .and_then(|u| self.class(u.unit.unit_class?))
+            .is_some_and(|c| crate::app::unit_sets::contains_in(self, SET_FIRE_HIGH as usize, c.fields.unit_type))
     }
     fn raise_fire(&mut self, owner: Option<UnitHandle>) {
         if let Some(u) = self.units_mut().get_by_handle_mut(owner) {
-            u.complex.mIsFiringHigh = true;
+            u.complex.is_firing_high = true;
         }
     }
     fn collides(
@@ -308,7 +301,8 @@ impl Projectile {
         let position = Ge3DPoint { x, y, z };
         let [x, y, z] = u.contact_location();
         let goal = Ge3DPoint { x, y, z };
-        let attack = u.class_in(world).is_some() && u.goal_in(world).is_some_and(|g| g.0 == 2);
+        let attack = u.class_in(world).is_some()
+            && u.goal_in(world).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalAttackUnit));
         Self {
             position,
             goal,
@@ -353,7 +347,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
     }
     let launcher = h.body(owner);
     if result.is_none() {
-        if matches!(source.unit_type, TYPE_FLAMING_ARROW | TYPE_PILUM | TYPE_ICBM) {
+        if matches!(source.unit_type, known::unit::FLAMING_ARROW | known::unit::PILUM | known::unit::CP_ICBM) {
             return None;
         }
         let region = h.region(unit)?;
@@ -383,7 +377,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                     continue;
                 }
                 if (source.category != Some(EEUnitCategory::kUnitCategoryBomb)
-                    && source.unit_type != TYPE_METEOR
+                    && source.unit_type != known::unit::METEOR
                     && matches!(
                         body.category,
                         Some(
@@ -393,7 +387,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                                 | EEUnitCategory::kUnitCategoryFortress
                         )
                     ))
-                    || body.unit_type == TYPE_RES_FISH
+                    || body.unit_type == known::unit::RES_FISH
                 {
                     continue;
                 }
@@ -430,7 +424,7 @@ impl WeaponReach {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         Self {
             sample: super::leaves::ReachSample::read(w, unit, target, super::leaves::ReachUse::Check),
-            before: Some(w.units().get_by_handle(unit).map_or(0, |u| u.complex.mWeaponTagPoint)),
+            before: Some(w.units().get_by_handle(unit).map_or(0, |u| u.complex.weapon_tag_point)),
             trace: super::captured::FormulaTrace::for_session(&w.shared),
         }
     }
@@ -460,7 +454,7 @@ impl WeaponReach {
                     read: super::cg_query::CapturedRead::Host(super::cg_query::HostRead::InReach),
                     target,
                     result: i32::from(reach),
-                    extra: [before, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+                    extra: [before, view.map_or(0, |u| u.complex.weapon_tag_point), 0],
                 },
                 sim_world,
             );
@@ -556,11 +550,11 @@ impl WeaponCycle {
             let (count, first) = super::world::weapon_tags(world, unit);
             return Self::new(count, first);
         };
-        let current = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
+        let current = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().weapon_tag_point)
             .unwrap_or_default();
         if current != attempt.index {
             if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-                u.complex.mWeaponTagPoint = attempt.index;
+                u.complex.weapon_tag_point = attempt.index;
             }
         }
         attempt
@@ -617,14 +611,14 @@ fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
     }
     let complex = complex_in(world, target, record.complex);
     let carrier = first_part_in(world, complex);
-    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed as u32)
+    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed)
 }
 
 /// A single goal read supplies both the current class range and the positions.
 /// Simple units still use the transformation even though their combat record
 /// has no stored location.
 pub(crate) fn heal_in_range(world: &crate::World, healer: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let range = super::query_views::class_value(world, healer, false, |_, class| class.unit_class().fields.mHealRange)
+    let range = super::query_views::class_value(world, healer, false, |_, class| class.unit_class().fields.heal_range)
         .unwrap_or_default();
     let position = |object| {
         let m = world.units().get_by_handle(object).map_or([[0.; 4]; 4], |u| u.physical_model.location.m);
@@ -659,7 +653,7 @@ impl EnemyWalk for crate::World {
         let Some(u) = self.units().get_by_handle(object) else { return SearchTile::default() };
         let r = store::unit_record(self, u);
         SearchTile {
-            xy: (r.tile_x, r.tile_y),
+            xy: r.tile_or_far().into(),
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
@@ -757,7 +751,7 @@ pub struct EeCombatFacingIn {
     /// the point's x, y
     pub point: [f32; 2],
     pub use_tolerance: i32,
-    /// the class (`this`)'s `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
+    /// the class (`this`)'s `firing_arc`, `facing_offset`, `fires_broadside`
     pub firing_arc: f32,
     pub facing_offset: f32,
     pub fires_broadside: i32,
@@ -769,7 +763,7 @@ pub struct EeCombatFacingIn {
     pub scale: f32,
 }
 
-/// One turret part: its `mPosition`, the model's `GetTurretPartTransformation(i)`, the unit's `mTurretAngles[i]`.
+/// One turret part: its `position`, the model's `GetTurretPartTransformation(i)`, the unit's `turret_angles[i]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTurret {
     pub position: [f32; 3],
@@ -980,9 +974,8 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     }
     #[cfg(test)]
     fn position(&mut self, object: Option<UnitHandle>, sim_world: &crate::World) -> Ge3DPoint {
-        if let Some(r) = self
-            .read_records(|w| store::unit_of_in(w, object), sim_world)
-            .filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        if let Some(r) =
+            self.read_records(|w| store::unit_of_in(w, object), sim_world).filter(|r| r.object_kind.is_complex())
         {
             return Ge3DPoint {
                 x: f32::from_bits(r.location[0]),

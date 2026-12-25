@@ -8,6 +8,8 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
+use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
@@ -208,7 +210,7 @@ pub(super) fn filter_order(
             let mut kept = super::uh_body::units_in(w, ids);
             let target = UnitQueries::order(carrier).resolve(w);
             let class =
-                target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).and_then(super::cu_cargo::transport_handle);
+                target.unit().and_then(|u| w.class(u.unit.unit_class?)).and_then(super::cu_cargo::transport_handle);
             let mut rejected = Vec::new();
             filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
             (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
@@ -452,7 +454,7 @@ pub(super) fn return_to_airport(
         },
         sim_world,
     );
-    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit, sim_world) != 0;
+    let r = crate::units::cls_carrier_host::class_return_to_airport(owner, class, unit, sim_world) != 0;
     n.i(i64::from(r));
     ResultNote::State(unit).commit(owner, n, sim_world);
     r
@@ -506,7 +508,7 @@ pub(super) fn next_flight_state(
         },
         sim_world,
     );
-    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit, sim_world);
+    let r = crate::units::cls_host::class_next_flight_state(owner, unit, sim_world);
     n.i(i64::from(r));
     n.commit(sim_world);
     r
@@ -642,7 +644,7 @@ pub(super) fn away_from_goal(
 pub(super) struct ResourceSearch<'a> {
     pub unit: UnitHandle,
     pub resource: Option<UnitHandle>,
-    pub kind: u32,
+    pub kind: ResourceType,
     pub taken: &'a [UnitHandle],
     pub farms: bool,
 }
@@ -721,7 +723,7 @@ impl<'a> ResourceCursor<'a> {
                 } else if let Some((center, range)) = fixed {
                     let (class, category) = super::rec::unit_and_class_in(world, unit)
                         .and_then(|(_, c)| c)
-                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.mCategory)));
+                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.category)));
                     (class, category, center, range)
                 } else {
                     let origin = super::rec::unit_and_class_in(world, unit)
@@ -743,7 +745,7 @@ impl<'a> ResourceCursor<'a> {
                         .u(world, Some(center))
                         .u(world, wanted)
                         .i(i64::from(range))
-                        .i(i64::from(kind));
+                        .i(i64::from(kind.saved()));
                     n.ul(world, taken).i(i64::from(farms));
                 }
                 let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
@@ -1002,7 +1004,7 @@ pub(super) fn wall_gate_fit(
     owner: &dyn GameWorld,
     tile: [i32; 2],
     direction: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
@@ -1016,7 +1018,7 @@ pub(super) fn wall_gate_fit(
 /// Probe in wall-manager order, emitting one DoesWallGateFit note per
 /// direction up to and including the first fit.
 #[cfg(not(test))]
-pub(crate) fn first_gate_side(world: &crate::World, tile: [i32; 2], unit_type: u32) -> i64 {
+pub(crate) fn first_gate_side(world: &crate::World, tile: [i32; 2], unit_type: ClassId) -> i64 {
     let mut reader = super::uu_cases::View(world);
     let mut units = Vec::new();
     for side in 1..=4 {
@@ -1032,13 +1034,13 @@ pub(super) fn wall_gate_fit_in(
     reader: &mut super::uu_cases::View<'_>,
     tile: [i32; 2],
     direction: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     let mut n = note(reader.0, CaptureTag::DoesWallGateFit);
-    n.t(tile).i(i64::from(direction)).i(i64::from(unit_type));
-    let fits = super::ucb_gate::wall_gate_fit(reader, tile, direction, unit_type as i32, units, sim_world);
+    n.t(tile).i(i64::from(direction)).i(unit_type.raw().into());
+    let fits = super::ucb_gate::wall_gate_fit(reader, tile, direction, unit_type, units, sim_world);
     n.i(i64::from(fits));
     if n.is_on() {
         n.ul(reader.0, units);

@@ -1,9 +1,10 @@
 use super::*;
 use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
+use crate::ids::FamilyId;
 use crate::ids::GoalId;
 use crate::ids::{ClassId, PlayerId};
-use crate::unit_ids::EEUnitFamily;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::GoalFile;
 use crate::world::{Player, Unit, UnitClass};
 
@@ -23,11 +24,11 @@ impl World {
     fn attacks(&self) -> (i32, u32) {
         self.session().inspect(|w| {
             let p = w.player(PlayerId::new(1).unwrap()).unwrap();
-            (p.fields.mNumAttacks, p.saved.mCombatState)
+            (p.fields.num_attacks, p.saved.combat_state)
         })
     }
     fn attackers(&self) -> u32 {
-        self.session().inspect(|w| rec::unit_in(w, self.actors[2]).unwrap().complex.mNumAttackers)
+        self.session().inspect(|w| rec::unit_in(w, self.actors[2]).unwrap().complex.num_attackers)
     }
 }
 
@@ -59,29 +60,28 @@ fn world() -> World {
     let mut w = World::default();
     w.actors = (w.session().update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         let own = PlayerId::new(1).unwrap();
         world.set_player(own, player);
         let handles = [11u16, 22, 33, 44].map(|n| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mPlayer = Some(own);
-            u.rts.mUnitID = u32::from(n);
-            u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            u.rts.player = Some(own);
+            u.rts.unit_id = u32::from(n);
+            u.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             let class = ClassId::new(n);
             world.unit_classes_mut().insert(class, UnitClass::new());
-            u.unit.mUnitClass = Some(class);
-            u.unit.mHitPoints = 50;
+            u.unit.unit_class = Some(class);
+            u.unit.hit_points = 50;
             let (key, handle) = world.units_mut().insert(u, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             world.unit_ids.register(u32::from(n), Some(handle));
             handle
         });
         let parent = world.units().id_of_handle(handles[2]);
         let target = rec::unit_mut_in(world, handles[1]).unwrap();
-        target.rts.mTileX = 5;
-        target.rts.mTileY = 6;
-        target.unit.mComplexUnit = parent;
+        target.rts.tile_xy = Some([5, 6]);
+        target.unit.complex_unit = parent;
         handles
     }))
     .map(Some);
@@ -123,7 +123,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     let [attacker, target, _, _] = w.actors;
     let source = w.session().update(|world| {
         world.goals_mut().enable_fixture_orders();
-        Some(world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0))
+        Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0))
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, source, attacker, target, true, sim_world));
@@ -132,7 +132,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     assert_ne!(destination, source);
     w.session().inspect(|world| {
         let record = world.goals().get(destination).unwrap();
-        assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
+        assert_eq!((record.kind, record.b1c), (EEUnitGoalKind::kGoalAttackUnit, false));
     });
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -155,11 +155,11 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
     let [attacker, target, complex, part] = w.actors;
     w.session().update(|world| {
         let next = world.units().id_of_handle(part);
-        rec::unit_mut_in(world, complex).unwrap().complex.mNextPart = next;
-        rec::unit_mut_in(world, part).unwrap().unit.mComplexUnit = world.units().id_of_handle(complex);
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.mKind =
+        rec::unit_mut_in(world, complex).unwrap().complex.next_part = next;
+        rec::unit_mut_in(world, part).unwrap().unit.complex_unit = world.units().id_of_handle(complex);
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.kind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        world.class_mut(ClassId::new(44)).unwrap().fields.mFamily = EEUnitFamily::kUnitFamilyAnimal as u32;
+        world.class_mut(ClassId::new(44)).unwrap().fields.family = ee_data::known::family::ANIMAL;
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
@@ -172,7 +172,7 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| destroy(&mut w, goal, sim_world));
     w.session().update(|world| {
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.mKind =
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.kind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Plain;
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -182,7 +182,7 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
         .update(|sim_world| destroy(&mut w, goal, sim_world));
     assert_eq!(w.attackers(), 0);
     w.session().update(|world| {
-        world.class_mut(ClassId::new(11)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLandPriest
+        world.class_mut(ClassId::new(11)).unwrap().fields.category = EEUnitCategory::kUnitCategoryLandPriest
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
@@ -217,7 +217,9 @@ fn set_target_replace_and_gate() {
     let last = (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(w.session.as_ref(), goal, sim_world))
         .tile;
-    w.session().update(|world| world.units_mut().get_by_handle_mut(complex).unwrap().rts.mTileX = 987);
+    w.session().update(|world| {
+        world.units_mut().get_by_handle_mut(complex).unwrap().rts.tile_xy.get_or_insert_default()[0] = 987
+    });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| replace_unit(&mut w, goal, complex, complex, sim_world));
     assert_eq!(
@@ -242,9 +244,9 @@ fn set_target_replace_and_gate() {
         part
     );
     w.session().update(|world| {
-        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+        world.class_mut(ClassId::new(33)).unwrap().fields.category = EEUnitCategory::kUnitCategoryGate;
         let next = world.units().id_of_handle(part);
-        rec::unit_mut_in(world, complex).unwrap().complex.mNextPart = next;
+        rec::unit_mut_in(world, complex).unwrap().complex.next_part = next;
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| retarget_gate_part(&mut w, goal, sim_world));
@@ -266,11 +268,10 @@ fn firing_callback_can_replace_target_before_destination_commit() {
     let [attacker, target, _, next] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
-    w.session().update(|world| rec::unit_mut_in(world, next).unwrap().rts.mTileX = 23);
+    w.session().update(|world| rec::unit_mut_in(world, next).unwrap().rts.tile_xy.get_or_insert_default()[0] = 23);
     w.retarget = Some((goal, next));
-    let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, [0; 3], sim_world)
-    });
+    let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, [0; 3], sim_world));
     let after = (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(w.session.as_ref(), goal, sim_world));
     assert_eq!((after.target, after.tile[0], after.location), (next, 23, out));
@@ -288,7 +289,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
     let incoming = [2.0f32.to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits()];
     let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming, sim_world)
+        destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, incoming, sim_world)
     });
     assert_eq!(out, [2.0f32.to_bits(), 3.0f32.to_bits(), 7.0f32.to_bits()]);
     assert_eq!(
@@ -298,16 +299,15 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
         out
     );
     w.session().update(|world| {
-        rec::unit_mut_in(world, complex).unwrap().complex.mVelocity = 0.5;
+        rec::unit_mut_in(world, complex).unwrap().complex.velocity = 0.5;
         let u = rec::unit_mut_in(world, target).unwrap();
         u.physical_model.location.m[0][3] = 8.5;
         u.physical_model.location.m[1][3] = 9.5;
         u.physical_model.location.m[2][3] = 2.0;
-        u.rts.mTileX = 8;
-        u.rts.mTileY = 9;
+        u.rts.tile_xy = Some([8, 9]);
     });
     let (out, _) = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming, sim_world)
+        destination(&mut w, (goal, EEUnitGoalKind::kGoalAttackUnit), attacker, incoming, sim_world)
     });
     assert_eq!(out, [8.5f32, 9.5, 2.0].map(f32::to_bits));
     assert_eq!(
@@ -331,21 +331,21 @@ fn suits_an_enemy_target() {
     let victim = ClassId::new(1);
     let (attacker, target) = w.session().update(|world| {
         let mut own = Box::new(Player::new());
-        own.rts.mPlayerID = 1;
-        own.saved.mEnemies[3] = 1;
+        own.rts.player_id = 1;
+        own.saved.enemies[3] = 1;
         let mut other = Box::new(Player::new());
-        other.rts.mPlayerID = 3;
+        other.rts.player_id = 3;
         world.set_player(one, own);
         world.set_player(two, other);
         let mut class = UnitClass::new();
-        class.fields.mAmmoType = -1;
+        class.fields.ammo_type = -1;
         world.unit_classes_mut().insert(shooter, class);
         world.unit_classes_mut().insert(victim, UnitClass::new());
         let mut add = |player, class| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(player);
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.rts.player = Some(player);
+            unit.unit.unit_class = Some(class);
             world.units_mut().insert(unit, false).1
         };
         (add(one, shooter), add(two, victim))
@@ -361,17 +361,17 @@ fn suits_an_enemy_target() {
     let suits =
         |sim_world: &crate::World| read_goal(w.session(), goal, |record| record.suits(Some(attacker)), sim_world);
     assert!(w.session().inspect(|world| suits(world)), "enemy is identified by saved player ID");
-    w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
+    w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.player = Some(two));
     assert!(!w.session().inspect(|world| suits(world)), "same player");
     w.session().update(|world| {
-        world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(one);
-        world.player_mut(one).unwrap().saved.mEnemies[3] = 0;
+        world.units_mut().get_by_handle_mut(attacker).unwrap().rts.player = Some(one);
+        world.player_mut(one).unwrap().saved.enemies[3] = 0;
     });
     assert!(!w.session().inspect(|world| suits(world)), "not at war");
     w.session().update(|world| {
-        world.player_mut(one).unwrap().saved.mEnemies[3] = 1;
-        world.class_mut(shooter).unwrap().fields.mAmmoType = 0;
-        world.class_mut(victim).unwrap().fields.mFamily = 0;
+        world.player_mut(one).unwrap().saved.enemies[3] = 1;
+        world.class_mut(shooter).unwrap().fields.ammo_type = 0;
+        world.class_mut(victim).unwrap().fields.family = FamilyId::new(0);
     });
     assert!(!w.session().inspect(|world| suits(world)), "missing damage row");
     w.session().update(|world| {
@@ -379,7 +379,7 @@ fn suits_an_enemy_target() {
             crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
     });
     assert!(w.session().inspect(|world| suits(world)));
-    w.session().update(|world| world.class_mut(victim).unwrap().fields.mIsFlare = true);
+    w.session().update(|world| world.class_mut(victim).unwrap().fields.is_flare = true);
     assert!(!w.session().inspect(|world| suits(world)), "flare");
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| goal_drop(w.session.as_ref(), goal, sim_world));
@@ -391,7 +391,7 @@ fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
     let sim_world = &mut crate::World::new();
     let mut w = world();
     let goal = Some(GoalId::fixture(0x70ff));
-    for (handle, expected) in [(None, NO_ID), (UnitHandle::from_raw(0xdead), 0)] {
+    for (handle, expected) in [(None, NO_ID), (Some(UnitHandle::fixture(0xdead)), 0)] {
         put(
             w.session(),
             goal,
@@ -460,7 +460,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     assert_eq!(w.holders(target), 3);
     assert_eq!(w.attackers(), 1, "repair restores the saved count without incrementing it");
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
-    w.session().update(|world| rec::unit_mut_in(world, target).unwrap().unit.mHitPoints = 0);
+    w.session().update(|world| rec::unit_mut_in(world, target).unwrap().unit.hit_points = 0);
     w.file.fields.clear();
     assert_eq!(
         (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -552,11 +552,11 @@ fn the_checksum_sums_bits_ids_and_tile() {
 #[test]
 fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     let mut world = crate::World::new();
-    let attack = world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+    let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
     let goal = world.goals_mut().get_mut(attack).unwrap();
     goal.path_attempts = i32::MAX;
     goal.state = GoalKind::AttackUnit(EeCombatAttackGoal {
-        target: UnitHandle::from_raw(77),
+        target: Some(UnitHandle::fixture(77)),
         sidestep: u32::MAX,
         ..Default::default()
     });
@@ -567,7 +567,7 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
             step.apply_in(&mut world, Some(attack));
         }
         let GoalKind::AttackUnit(state) = &world.goals().get(attack).unwrap().state else { panic!() };
-        assert_eq!((state.target, state.sidestep), (UnitHandle::from_raw(77), expected));
+        assert_eq!((state.target, state.sidestep), (Some(UnitHandle::fixture(77)), expected));
     }
 }
 

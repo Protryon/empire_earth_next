@@ -6,15 +6,15 @@
 //! and `GetVertexColor` (a salted colour by tile and corner). From an LCG seeded 1 it drew 150 volcanoes (whole or
 //! quarter-tile places, a random size and centre height), built each and printed an FNV-1a 64 of the whole log and
 //! one of the Rust-built part (`vmesh`, the lines kept here: the model's final vertices and triangles, `mPoints`,
-//! `mHeights` and the centre's z). This test draws the same stream, builds with `volcano.rs` and compares.
+//! `heights` and the centre's z). This test draws the same stream, builds with `volcano.rs` and compares.
 
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::golden_farm::dump_mesh;
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshVertex};
 use crate::gfx::volcano::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_volcano.txt");
 const MAP: usize = 64;
@@ -103,8 +103,8 @@ fn the_volcano_matches_the_cpp_golden() {
         let mut heights = vec![0.0f32; count];
         let mut colors = vec![EeGfxColor::default(); count];
         assert_eq!(image(height_scale, s.side, &pixels, row, &mut colors, &mut heights), 0);
-        let mut v = vec![EeGfxMeshVertex::default(); count];
-        let mut tr = vec![EeGfxMeshTriangle::default(); s.polygons as usize];
+        let mut v = vec![MeshVertex::default(); count];
+        let mut tr = vec![None; s.polygons as usize];
         let mut mesh = Mesh::new(&mut v, &mut tr);
         let built = build(&area, &colors, &mut Terrain { salt, counts, ids }, &mut points, &mut heights, &mut mesh);
         assert_eq!(built.dropped, 0);

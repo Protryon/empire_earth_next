@@ -2,13 +2,28 @@
 //! equal the original C++ members'): each recorded call is made again on a fresh `Tune` whose host answers from the
 //! record; every op must be the next recorded one, and the state after each call the recorded one. Then the
 //! conversions' edges.
+//!
+//! The record was edited where the tuning now asks less: how many clients there are, the last tick's number before each
+//! next lagger, the current tick and the lowest answered one before the CPU, who comes after nobody (where the
+//! recorder's random answer was a client, it is the first one's answer), and the slowest client twice (the second answer
+//! stays; 6 times it was nobody, pushed as slot 255, and is 254 now).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
+use crate::net::server::GameState;
 use crate::net::tune::*;
+use ee_base::net_slot::NetSlot;
 
 const GOLDEN: &str = include_str!("golden_tune.txt");
+
+/// The record's number for a message's, 0xffffffff for none, and its slot, 0xff for none.
+fn recorded(number: Option<u32>) -> u32 {
+    number.unwrap_or(u32::MAX)
+}
+fn slot(answer: i64) -> Option<NetSlot> {
+    NetSlot::from_wire(answer as u8)
+}
 
 struct Replay {
     lines: RefCell<VecDeque<String>>,
@@ -24,20 +39,66 @@ impl Replay {
         let answer = self.pop();
         answer.strip_prefix("= ").unwrap_or_else(|| panic!("`{answer}` for an answer")).parse().unwrap()
     }
+    /// A field of the server, by its number in the record.
+    fn field(&self, number: u32) -> u32 {
+        self.op(format!("0 {number}")) as u32
+    }
 }
 
 impl TuneHost for Replay {
-    fn get(&self, f: Field) -> u32 {
-        self.op(format!("0 {}", f as u32)) as u32
+    fn send_interval(&self) -> u32 {
+        self.field(0)
     }
-    fn set(&self, f: Field, value: u32) {
-        self.op(format!("1 {} {value}", f as u32));
+    fn send_interval_increment(&self) -> u32 {
+        self.field(1)
     }
-    fn event_set(&self, which: u32) {
-        self.op(format!("2 {which}"));
+    fn max_send_interval(&self) -> u32 {
+        self.field(2)
     }
-    fn mm_outstanding(&self, number: u32) -> u8 {
-        self.op(format!("3 {number}")) as u8
+    fn default_send_interval(&self) -> u32 {
+        self.field(7)
+    }
+    fn pts_per_second(&self) -> u8 {
+        self.field(3) as u8
+    }
+    fn max_pts_per_second(&self) -> u32 {
+        self.field(4)
+    }
+    fn min_pts_per_second(&self) -> u32 {
+        self.field(5)
+    }
+    fn set_send_interval(&self, value: u32) {
+        self.op(format!("1 0 {value}"));
+    }
+    fn set_pts_per_second(&self, value: u8) {
+        self.op(format!("1 3 {value}"));
+    }
+    fn set_pts_per_ct(&self, value: u8) {
+        self.op(format!("1 12 {value}"));
+    }
+    fn cost_factor(&self) -> f32 {
+        f32::from_bits(self.field(6))
+    }
+    fn game_state(&self) -> GameState {
+        match self.field(9) as u8 {
+            0 => GameState::Open,
+            1 => GameState::Closed,
+            2 => GameState::Loading,
+            3 => GameState::Running,
+            _ => GameState::Paused,
+        }
+    }
+    fn is_multiplayer(&self) -> bool {
+        self.field(10) != 0
+    }
+    fn signal(&self, which: TuneEvent) {
+        self.op(format!("2 {}", which as u32));
+    }
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(self.op("0 8".into()) as u32).filter(|&number| number != u32::MAX)
+    }
+    fn mm_outstanding(&self, number: Option<u32>) -> u8 {
+        self.op(format!("3 {}", recorded(number))) as u8
     }
     fn mm_highest_response_time(&self) -> u32 {
         self.op("4".into()) as u32
@@ -45,46 +106,40 @@ impl TuneHost for Replay {
     fn mm_highest_cpu(&self) -> u16 {
         self.op("5".into()) as u16
     }
-    fn mm_lowest_ct(&self) -> u32 {
-        self.op("6".into()) as u32
+    fn mm_resend(&self, number: Option<u32>) {
+        self.op(format!("7 {}", recorded(number)));
     }
-    fn mm_resend(&self, number: u32) {
-        self.op(format!("7 {number}"));
+    fn mm_who(&self, number: Option<u32>) -> Option<NetSlot> {
+        slot(self.op(format!("8 {}", recorded(number))))
     }
-    fn mm_who(&self, number: u32) -> u8 {
-        self.op(format!("8 {number}")) as u8
+    fn mm_who_next(&self, previous: NetSlot, number: Option<u32>) -> Option<NetSlot> {
+        slot(self.op(format!("9 {} {}", previous.raw(), recorded(number))))
     }
-    fn mm_who_next(&self, slot: u8, number: u32) -> u8 {
-        self.op(format!("9 {slot} {number}")) as u8
+    fn mm_slowest_responder(&self) -> Option<NetSlot> {
+        slot(self.op("11".into()))
     }
-    fn mm_num_clients(&self) -> u8 {
-        self.op("10".into()) as u8
-    }
-    fn mm_slowest_responder(&self) -> u8 {
-        self.op("11".into()) as u8
-    }
-    fn mm_slowest_client_cpu(&self) -> u8 {
-        self.op("12".into()) as u8
+    fn mm_slowest_client_cpu(&self) -> Option<NetSlot> {
+        slot(self.op("12".into()))
     }
     fn mm_set_force_ct(&self, on: bool) {
         self.op(format!("13 {}", on as u32));
     }
-    fn unregister_slot(&self, slot: u8) {
-        self.op(format!("14 {slot}"));
+    fn unregister_slot(&self, slot: NetSlot) {
+        self.op(format!("14 {}", slot.raw()));
     }
     fn before_removing_players(&self) {
         self.op("15".into());
     }
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
-        self.op(format!("16 {slot} {} {}", was_booted as u32, game_is_exiting as u32));
+    fn boot_player(&self, slot: NetSlot, was_booted: bool, game_is_exiting: bool) {
+        self.op(format!("16 {} {} {}", slot.raw(), was_booted as u32, game_is_exiting as u32));
     }
-    fn report_laggers(&self, slots: &[u8], warning: bool) {
+    fn report_laggers(&self, slots: &[NetSlot], warning: bool) {
         let hex: String =
-            if slots.is_empty() { "-".into() } else { slots.iter().map(|b| format!("{b:02x}")).collect() };
+            if slots.is_empty() { "-".into() } else { slots.iter().map(|b| format!("{:02x}", b.raw())).collect() };
         self.op(format!("17 {hex} {}", warning as u32));
     }
-    fn remove_player_input(&self, slot: u8) {
-        self.op(format!("18 {slot}"));
+    fn remove_player_input(&self, slot: NetSlot) {
+        self.op(format!("18 {}", slot.raw()));
     }
 }
 
@@ -96,8 +151,9 @@ fn replay(lines: Vec<String>) {
     loop {
         let Some(line) = t.host.lines.borrow_mut().pop_front() else { break };
         if let Some(state) = line.strip_prefix("state ") {
-            let s = t.state();
-            assert_eq!(format!("{} {} {}", s[0], s[8], s[11]), state, "the tuning's state");
+            let s = t.tuning();
+            let have = format!("{} {} {}", s.net_state as u32, s.send_interval_decrement, s.laggers.len());
+            assert_eq!(have, state, "the tuning's state");
             continue;
         }
         let call = line.strip_prefix("call ").unwrap_or_else(|| panic!("`{line}` between calls"));
@@ -107,7 +163,7 @@ fn replay(lines: Vec<String>) {
             "1" => t.tune_for_slow_network() as i64,
             "2" => t.tune_for_slow_cpu() as i64,
             "3" => {
-                t.boot_all_laggers(w[1].parse().unwrap());
+                t.boot_all_laggers(Some(w[1].parse().unwrap()));
                 0
             }
             "4" => {
@@ -118,7 +174,7 @@ fn replay(lines: Vec<String>) {
                 t.boot_the_slowest_client_cpu();
                 0
             }
-            _ => t.slowest_client_cpu() as i64,
+            _ => NetSlot::to_wire(t.slowest_client_cpu()).into(),
         };
         let ret = t.host.pop();
         assert_eq!(ret, format!("ret {r}"), "the call's answer");
@@ -163,30 +219,70 @@ fn the_conversions_are_x86_64s() {
 /// cost factor 100 / 30, a 350 ms send interval) and one client whose average physics tick is `cpu` ms.
 struct Pace {
     cpu: u16,
-    fields: RefCell<std::collections::HashMap<u32, u32>>,
+    send_interval: Cell<u32>,
+    pts_per_second: Cell<u8>,
+    pts_per_ct: Cell<u8>,
+    /// The lowest and the highest rate, in physics ticks a second.
+    rates: (u32, u32),
 }
 
 impl Pace {
     fn new(cpu: u16) -> Self {
-        let fields = [
-            (Field::SendInterval, 350),
-            (Field::MaxPTsPerSecond, 125),
-            (Field::MinPTsPerSecond, 15),
-            (Field::CostFactor, (100.0f32 / 30.0).to_bits()),
-        ];
-        Pace { cpu, fields: RefCell::new(fields.into_iter().map(|(f, v)| (f as u32, v)).collect()) }
+        Pace {
+            cpu,
+            send_interval: Cell::new(350),
+            pts_per_second: Cell::new(0),
+            pts_per_ct: Cell::new(0),
+            rates: (15, 125),
+        }
     }
 }
 
 impl TuneHost for Pace {
-    fn get(&self, f: Field) -> u32 {
-        self.fields.borrow().get(&(f as u32)).copied().unwrap_or(0)
+    fn send_interval(&self) -> u32 {
+        self.send_interval.get()
     }
-    fn set(&self, f: Field, value: u32) {
-        self.fields.borrow_mut().insert(f as u32, value);
+    fn set_send_interval(&self, interval: u32) {
+        self.send_interval.set(interval);
     }
-    fn event_set(&self, _: u32) {}
-    fn mm_outstanding(&self, _: u32) -> u8 {
+    fn send_interval_increment(&self) -> u32 {
+        0
+    }
+    fn max_send_interval(&self) -> u32 {
+        0
+    }
+    fn default_send_interval(&self) -> u32 {
+        0
+    }
+    fn pts_per_second(&self) -> u8 {
+        self.pts_per_second.get()
+    }
+    fn set_pts_per_second(&self, pts: u8) {
+        self.pts_per_second.set(pts);
+    }
+    fn max_pts_per_second(&self) -> u32 {
+        self.rates.1
+    }
+    fn min_pts_per_second(&self) -> u32 {
+        self.rates.0
+    }
+    fn set_pts_per_ct(&self, pts: u8) {
+        self.pts_per_ct.set(pts);
+    }
+    fn cost_factor(&self) -> f32 {
+        100.0f32 / 30.0
+    }
+    fn game_state(&self) -> GameState {
+        GameState::Open
+    }
+    fn is_multiplayer(&self) -> bool {
+        false
+    }
+    fn signal(&self, _: TuneEvent) {}
+    fn last_ct_message_id(&self) -> Option<u32> {
+        None
+    }
+    fn mm_outstanding(&self, _: Option<u32>) -> u8 {
         0
     }
     fn mm_highest_response_time(&self) -> u32 {
@@ -195,38 +291,32 @@ impl TuneHost for Pace {
     fn mm_highest_cpu(&self) -> u16 {
         self.cpu
     }
-    fn mm_lowest_ct(&self) -> u32 {
-        0
+    fn mm_resend(&self, _: Option<u32>) {}
+    fn mm_who(&self, _: Option<u32>) -> Option<NetSlot> {
+        None
     }
-    fn mm_resend(&self, _: u32) {}
-    fn mm_who(&self, _: u32) -> u8 {
-        0xff
+    fn mm_who_next(&self, _: NetSlot, _: Option<u32>) -> Option<NetSlot> {
+        None
     }
-    fn mm_who_next(&self, _: u8, _: u32) -> u8 {
-        0xff
+    fn mm_slowest_responder(&self) -> Option<NetSlot> {
+        None
     }
-    fn mm_num_clients(&self) -> u8 {
-        1
-    }
-    fn mm_slowest_responder(&self) -> u8 {
-        0xff
-    }
-    fn mm_slowest_client_cpu(&self) -> u8 {
-        0xff
+    fn mm_slowest_client_cpu(&self) -> Option<NetSlot> {
+        None
     }
     fn mm_set_force_ct(&self, _: bool) {}
-    fn unregister_slot(&self, _: u8) {}
+    fn unregister_slot(&self, _: NetSlot) {}
     fn before_removing_players(&self) {}
-    fn boot_player(&self, _: u8, _: bool, _: bool) {}
-    fn report_laggers(&self, _: &[u8], _: bool) {}
-    fn remove_player_input(&self, _: u8) {}
+    fn boot_player(&self, _: NetSlot, _: bool, _: bool) {}
+    fn report_laggers(&self, _: &[NetSlot], _: bool) {}
+    fn remove_player_input(&self, _: NetSlot) {}
 }
 
 /// The PTs a second and a communications tick the CPU tuning sets for an average physics tick of `cpu` ms.
-fn paced(cpu: u16) -> (u32, u32) {
+fn paced(cpu: u16) -> (u8, u8) {
     let t = Tune::new(Pace::new(cpu), 10);
     assert!(t.tune_for_slow_cpu());
-    (t.host.get(Field::PTsPerSecond), t.host.get(Field::PTsPerCt))
+    (t.host.pts_per_second.get(), t.host.pts_per_ct.get())
 }
 
 #[test]
@@ -248,14 +338,12 @@ fn the_pt_rate_steps_up_when_the_physics_tick_reaches_two_ms() {
 #[test]
 fn a_fixed_pt_rate_reports_only_a_client_that_cannot_keep_it() {
     let slow_after = |cpu, min, max| {
-        let t = Tune::new(Pace::new(cpu), 10);
-        t.host.set(Field::MinPTsPerSecond, min);
-        t.host.set(Field::MaxPTsPerSecond, max);
+        let t = Tune::new(Pace { rates: (min, max), ..Pace::new(cpu) }, 10);
         for _ in 0..4 {
             assert!(t.tune_for_slow_cpu());
         }
-        assert_eq!(t.host.get(Field::PTsPerSecond), min);
-        t.state()[7]
+        assert_eq!(u32::from(t.host.pts_per_second()), min);
+        t.tuning().slow_cpu_count
     };
     assert_eq!(slow_after(8, 40, 40), 0);
     assert_eq!(slow_after(25, 40, 40), 0);

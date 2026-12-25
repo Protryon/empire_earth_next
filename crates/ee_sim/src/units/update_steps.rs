@@ -1,7 +1,11 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -85,7 +89,7 @@ impl<'w> LiveTick<'w> {
     }
 
     fn stats(&self) -> Option<&EeUnitsUnitClassUpgradeFields> {
-        Some(&self.world.upgrade(self.unit()?.unit.mStats?)?.fields)
+        Some(&self.world.upgrade(self.unit()?.unit.stats?)?.fields)
     }
 
     /// The dispatching class, for a unit that has a class of its own.
@@ -143,114 +147,114 @@ impl TickData for LiveTick<'_> {
         self.queries
             .resolve(self.world)
             .unit()
-            .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+            .is_some_and(|u| u.complex.production_time == 0 && !u.complex.build_queue.is_empty())
     }
     fn animal_on_map(&self) -> bool {
         self.unit().is_some_and(|u| crate::cp::herd_world::game::is_placed_animal(self.world, u))
     }
     fn physics_model(&self) -> bool {
         let w = &*self.world;
-        w.unit_classes().by_handle(self.queries.class).is_some_and(|c| c.links.mPhysicsModel.is_some())
+        w.unit_classes().by_handle(self.queries.class).is_some_and(|c| c.links.physics_model.is_some())
     }
     fn medic(&self) -> bool {
-        self.dispatch().is_some_and(|c| c.fields.mIsMedic)
+        self.dispatch().is_some_and(|c| c.fields.is_medic)
     }
     fn regenerates(&self) -> bool {
-        self.stats().is_some_and(|s| s.mRegeneration > 0)
+        self.stats().is_some_and(|s| s.regeneration > 0)
     }
     fn herd(&self) -> bool {
-        self.unit().is_some_and(|u| u.complex.mHerd.is_some())
+        self.unit().is_some_and(|u| u.complex.herd.is_some())
     }
     fn owner(&self) -> u32 {
-        let player = self.unit().and_then(|u| PlayerView::from_slot_in(self.world, u.rts.mPlayer?));
+        let player = self.unit().and_then(|u| PlayerView::from_slot_in(self.world, u.rts.player?));
         player.map_or(0, |p| p.id())
     }
-    fn tile_x(&self) -> i32 {
-        self.unit().map_or(0, |u| u.rts.mTileX)
+    fn on_map(&self) -> bool {
+        self.unit().is_none_or(|u| u.rts.tile_xy.is_some())
     }
-    fn command(&self) -> u32 {
-        self.unit().map_or(0, |u| crate::units::script::command_kind(self.world, u.complex.mCommand))
+    fn command(&self) -> EEUnitActionID {
+        self.unit().map_or(EEUnitActionID::kActionInvalid, |u| {
+            crate::units::script::command_kind(self.world, u.complex.command)
+        })
     }
-    fn goal_kind(&self) -> i32 {
+    fn goal_kind(&self) -> Option<EEUnitGoalKind> {
         let goals = self.world.goals();
-        self.unit().map_or(0, |u| u.complex.mGoalState.map_or(-1, |id| i32::from(goals.kind_id(id).0)))
+        goals.kind(self.unit()?.complex.goal_state)
     }
-    fn unit_type(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.mUnitType)
+    fn unit_type(&self) -> ClassId {
+        self.unit_class().map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn hit_points(&self) -> i32 {
-        self.unit().map_or(0, |u| u.unit.mHitPoints)
+        self.unit().map_or(0, |u| u.unit.hit_points)
     }
-    fn family(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.mFamily)
+    fn family(&self) -> FamilyId {
+        self.unit_class().map(|c| c.fields.family).unwrap_or_default()
     }
     fn built(&self) -> bool {
-        self.unit().is_some_and(|u| u.complex.mIsBuilt)
+        self.unit().is_some_and(|u| u.complex.is_built)
     }
     fn flight_time(&self) -> i32 {
-        self.unit().map_or(0, |u| u.complex.mFlightTime)
+        self.unit().map_or(0, |u| u.complex.flight_time)
     }
     fn conversion_start(&self) -> u32 {
-        self.unit().map_or(0, |u| u.complex.mConversionStartTime)
+        self.unit().map_or(0, |u| u.complex.conversion_start_time)
     }
     fn cinematic(&self) -> bool {
         self.row.is_some() && self.world.in_cinematic()
     }
     fn tick_ms(&self) -> i32 {
-        self.row.and_then(|_| self.world.unit_clock()).map_or(0, |clock| clock.mTickTimeMs)
+        self.row.and_then(|_| self.world.unit_clock()).map_or(0, |clock| clock.tick_time_ms)
     }
     fn physics_order(&self) -> u32 {
-        self.unit().map_or(0, |u| u.complex.mCurrentPhysicsOrder)
+        self.unit().map_or(0, |u| u.complex.current_physics_order)
     }
     fn physics_action(&self) -> u32 {
-        self.unit().map_or(0, |u| u.complex.mCurrentPhysicsAction)
+        self.unit().map_or(0, |u| u.complex.current_physics_action)
     }
     fn position_z(&self) -> f32 {
         self.unit().map_or(0., |u| u.physical_model.location.m[2][3])
     }
     fn class_unarmed(&self) -> bool {
-        self.dispatch().is_some_and(|c| c.fields.mAttack == 0)
+        self.dispatch().is_some_and(|c| c.fields.attack == 0)
     }
     fn is_priest(&self) -> bool {
         crate::units::uc_is::is_priest(self.queries.class, self.world)
     }
     fn stats_power(&self) -> i32 {
-        self.stats().map_or(0, |s| s.mPower)
+        self.stats().map_or(0, |s| s.power)
     }
     fn game_time(&self) -> u32 {
         self.row.map_or(0, |_| self.world.game_time_ms())
     }
     fn graze_time(&self) -> u32 {
-        self.unit().map_or(0, |u| u.complex.mGrazeTime)
+        self.unit().map_or(0, |u| u.complex.graze_time)
     }
     fn gather_time_2(&self) -> i32 {
-        self.stats().map_or(0, |s| s.mGatherTimes[2])
+        self.stats().map_or(0, |s| s.gather_times[2])
     }
     fn grazing_rate(&self) -> (i32, f32) {
-        let ticks = self.stats().map_or(0, |s| s.mGatherTimes[6]);
-        (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().mWorkTimeFactor)
+        let ticks = self.stats().map_or(0, |s| s.gather_times[6]);
+        (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().work_time_factor)
     }
     fn mining_tick(&self) -> MiningTick {
         let world = &*self.world;
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
-        let mine = unit.complex.mMine.map(|id| world.units().key_of(id));
-        if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
-        {
+        let mine = unit.complex.mine.map(|id| world.units().key_of(id));
+        if !unit.rts.object_kind.is_complex() || unit.unit.unit_class.and_then(|id| world.class(id)).is_none() {
             return MiningTick { mine, ..Default::default() };
         }
         MiningTick {
             mine,
-            time: unit.complex.mWorkTimer,
-            elapsed: world.unit_clock().map_or(0, |clock| clock.mTickTimeMs),
+            time: unit.complex.work_timer,
+            elapsed: world.unit_clock().map_or(0, |clock| clock.tick_time_ms),
         }
     }
-    fn harvest(&mut self, resource: i32) {
+    fn harvest(&mut self, resource: ResourceType) {
         if self.capture {
-            self.world.unit_notes().update(55, i64::from(resource), 1);
+            self.world.unit_notes().update(55, i64::from(resource.saved()), 1);
         }
-        let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.mPlayer);
+        let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.player);
         if let Some(player) = id.and_then(|id| self.world.player_key(id)) {
             crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
         }
@@ -260,16 +264,16 @@ impl TickData for LiveTick<'_> {
         let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
-    fn mine_resource_type(&self) -> i32 {
+    fn mine_resource_type(&self) -> ResourceType {
         let w = &*self.world;
         let u = self.queries.resolve(w).unit();
-        u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
+        u.and_then(|u| w.units().get(u.complex.mine?)).map_or(ResourceType::NONE, |mine| mine.unit.resource_type)
     }
     fn gate_opening(&self) -> Option<f32> {
         let gate = &self.unit()?.complex;
         let units = self.world.units();
-        (units.key_of_opt(gate.mPreviousPart).is_none() && units.key_of_opt(gate.mNextPart).is_some())
-            .then_some(gate.mOpenFraction)
+        (units.key_of_opt(gate.previous_part).is_none() && units.key_of_opt(gate.next_part).is_some())
+            .then_some(gate.open_fraction)
     }
     fn combat_timers(&mut self) {
         self.timer_note(26);
@@ -425,7 +429,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn camouflage_timer(&mut self, sim_world: &mut crate::World) {
         self.note(28, 0, 0, sim_world);
-        crate::units::cls_status_host::ee_units_st_camouflage_in(
+        crate::units::cls_status_host::class_camouflage(
             self.owner,
             self.queries.class,
             self.queries.unit.handle,

@@ -1,0 +1,14 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -465,4 +465,5 @@
+         else
+             if near(g.cx,g.cy,h.x,h.y,2) then return "hold" end
++            g.was_fighting = false
+             return "advance", h.x, h.y
+         end
+@@ -504,4 +505,5 @@
+     g.pause = {x=x,y=y,gx=g.x,gy=g.y,task=g.task,until_ms=now+14000}
+     g.renew=now+45000
++    g.was_fighting = false
+     return "advance",x,y
+ end

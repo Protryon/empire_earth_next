@@ -1,0 +1,41 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -223,11 +223,12 @@
+
+ -- Resist a sortie at the gun line. Avoid chasing a defender under
+ -- a tower. Keep the rest of the escort back for the next shot.
+-local function intercept(recs, target, sx, sy)
+-    if G.defended(G.defences_near(target.x, target.y, 24, 1), target.x, target.y) then return end
++local function intercept(recs, target, sx, sy, onsite)
++    local defended = G.defended(G.defences_near(target.x, target.y, 24, 1), target.x, target.y)
++    if defended and not (onsite and near(sx, sy, target.x, target.y, 4)) then return end
+     local troops = {}
+     for _, u in ipairs(recs) do
+-        if not G.committed[u.id] and not weapon[u.type] and near(u.x, u.y, sx, sy, 9)
++        if not G.committed[u.id] and not weapon[u.type] and near(u.x, u.y, sx, sy, defended and 7 or 9)
+                 and ai.can_hurt(u.type, target.type) then
+             troops[#troops+1] = u
+         end
+@@ -460,6 +461,22 @@
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    if g.shelter or g.line then
++        for _, gun in ipairs(recs) do
++            if weapon[gun.type] and not G.committed[gun.id] then
++                local count = 0
++                for _, id in ipairs(ai.seen{enemy=true, armed=true, category="soldier", near={gun.x,gun.y,4}}) do
++                    local t = ai.unit(id)
++                    if t and t.armed and t.category == "soldier" and t.player == g.target then
++                        intercept(recs, t, gun.x, gun.y, true)
++                        count = count+1
++                        if count >= 3 then break end
++                    end
++                end
++                break
++            end
++        end
++    end
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

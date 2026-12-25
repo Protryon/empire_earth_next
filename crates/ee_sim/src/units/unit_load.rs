@@ -9,11 +9,13 @@
 //! labels (`LoadFlags`, `LoadLegacy`, `LoadLateVersions`, `LoadFinalVersions`) and its version tests. A bool crosses
 //! the callback as 0 or 1 (a hand-edited byte other than 0 or 1 becomes true, as in player_save.rs).
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::goals::EeUnitsGoalQueue;
@@ -96,55 +98,55 @@ impl Link {
     pub(super) fn save_id(self, u: &mut Unit, id: u32) {
         match self {
             Self::PatrolGroup => {
-                u.complex.mPatrolGroup = None;
+                u.complex.patrol_group = None;
                 u.pending_load_refs_mut().patrol_group = id;
             }
             Self::PreviousPart => {
-                u.complex.mPreviousPart = None;
+                u.complex.previous_part = None;
                 u.pending_load_refs_mut().previous_part = id;
             }
             Self::NextPart => {
-                u.complex.mNextPart = None;
+                u.complex.next_part = None;
                 u.pending_load_refs_mut().next_part = id;
             }
             Self::HomeBase => {
-                u.complex.mHomeBase = None;
+                u.complex.home_base = None;
                 u.pending_load_refs_mut().home_base = id;
             }
             Self::Container => {
-                u.complex.mContainer = None;
+                u.complex.container = None;
                 u.pending_load_refs_mut().container = id;
             }
             Self::GatheredResource => {
-                u.complex.mGatheredResource = None;
+                u.complex.gathered_resource = None;
                 u.pending_load_refs_mut().gathered_resource = id;
             }
             Self::LastAttacker => {
-                u.complex.mLastAttacker = None;
+                u.complex.last_attacker = None;
                 u.pending_load_refs_mut().last_attacker = id;
             }
             Self::BlockingUnit => {
-                u.complex.mBlockingUnit = None;
+                u.complex.blocking_unit = None;
                 u.pending_load_refs_mut().blocking_unit = (id != u32::MAX).then(|| crate::ids::SavedUnitId::new(id));
             }
             Self::Owner => {
-                u.complex.mOwner = None;
+                u.complex.owner = None;
                 u.pending_load_refs_mut().owner = id;
             }
             Self::Mine => {
-                u.complex.mMine = None;
+                u.complex.mine = None;
                 u.pending_load_refs_mut().mine = id;
             }
             Self::Holder => {
-                u.complex.mHolder = None;
+                u.complex.holder = None;
                 u.pending_load_refs_mut().holder = id;
             }
             Self::Behavior => {
-                u.complex.mBehavior = None;
+                u.complex.behavior = None;
                 u.pending_load_refs_mut().behavior = id;
             }
             Self::LastResource => {
-                u.complex.mLastResource = None;
+                u.complex.last_resource = None;
                 u.pending_load_refs_mut().last_resource = id;
             }
         }
@@ -191,7 +193,7 @@ pub(super) trait Loader: Restore {
     fn path(&mut self, sim_world: &mut crate::World) -> i32;
     fn last_map_position(&mut self, value: &mut Ge3DPoint) -> i32;
 }
-/// `kUnsetHeading` (0x446db0): `mInitialContactHeading` before its read.
+/// `kUnsetHeading` (0x446db0): `initial_contact_heading` before its read.
 pub const EE_UNITS_UNSET_HEADING: f32 = -10000.0;
 
 /// The reader: the host, the primitives, and the original's locals carried between reads.
@@ -326,19 +328,21 @@ macro_rules! chain {
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
 pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
+    let [mut x, mut y] = rts.tile_or_far();
     let status = chain!(
-        host.read_long(&mut rts.mTileX),
-        host.read_long(&mut rts.mTileY),
-        host.read_ulong(&mut rts.mUnitID),
-        host.read_bool(&mut rts.mIsQueuedForDelete),
+        host.read_long(&mut x),
+        host.read_long(&mut y),
+        host.read_ulong(&mut rts.unit_id),
+        host.read_bool(&mut rts.is_queued_for_delete),
     );
+    rts.tile_xy = EeUnitsRtsUnitFields::tile_from_numbers(x, y);
     if status != 0 {
         return status;
     }
     // The editor selection is cleared even on a short read of its own byte.
-    let status = host.read_bool(&mut rts.mIsEditorSelected);
-    rts.mIsEditorSelected = false;
-    chain!(status, host.read_bool(&mut rts.mIsValid))
+    let status = host.read_bool(&mut rts.is_editor_selected);
+    rts.is_editor_selected = false;
+    chain!(status, host.read_bool(&mut rts.is_valid))
 }
 
 /// The saved fraction occupies the hit-point word until FinishLoad. A
@@ -348,15 +352,17 @@ pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &
 }
 
 fn unit_load_rest(host: &mut impl SaveIo, unit: &mut EeUnitsUnitFields) -> i32 {
-    let status = host.read_ulong(&mut unit.mResourceType);
+    let mut kind = unit.resource_type.saved();
+    let status = host.read_ulong(&mut kind);
+    unit.resource_type = ResourceType::from_saved(kind);
     if status != 0 {
         return status;
     }
     let mut fraction = 0.0;
     let status = host.read_float(&mut fraction);
-    unit.mHitPoints = fraction.to_bits() as i32;
+    unit.hit_points = fraction.to_bits() as i32;
     let mut unused = 0;
-    chain!(status, host.read_long(&mut unit.mResourceAmount), host.read_long(&mut unused))
+    chain!(status, host.read_long(&mut unit.resource_amount), host.read_long(&mut unused))
 }
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
@@ -380,9 +386,9 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             r = rd.value();
             rd.host.link(Link::GatheredResource, rd.value as u32, sim_world);
             if r == 0 {
-                r = rd_ulong!(sim_world, rd, cx, mNumAreaEffects);
+                r = rd_ulong!(sim_world, rd, cx, num_area_effects);
                 if r == 0 {
-                    r = rd_ulong!(sim_world, rd, cx, mU2FC);
+                    r = rd_ulong!(sim_world, rd, cx, u2fc);
                 }
             }
         }
@@ -397,12 +403,12 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             rd.host.link(Link::Owner, rd.value as u32, sim_world);
             if r == 0 {
                 r = rd.fraction();
-                put_bits!(sim_world, cx, mGarrisonCount, rd.fraction);
+                put_bits!(sim_world, cx, garrison_count, rd.fraction);
                 if r == 0 {
                     r = chain!(
-                        rd_long!(sim_world, rd, cx, mGarrisonPopulation),
-                        rd_bool!(sim_world, rd, cx, mIsPaidFor),
-                        rd_long!(sim_world, rd, cx, mNumBuilders)
+                        rd_long!(sim_world, rd, cx, garrison_population),
+                        rd_bool!(sim_world, rd, cx, is_paid_for),
+                        rd_long!(sim_world, rd, cx, num_builders)
                     );
                 }
             }
@@ -415,10 +421,10 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             if r == 0 {
                 r = chain!(
                     load_tint(rd.host, &mut cx, sim_world),
-                    rd_bool!(sim_world, rd, cx, mIsTinted),
-                    rd_bool!(sim_world, rd, cx, mIsLocked),
-                    rd_ulong!(sim_world, rd, cx, mGateDirection),
-                    rd_float!(sim_world, rd, cx, mOpenFraction),
+                    rd_bool!(sim_world, rd, cx, is_tinted),
+                    rd_bool!(sim_world, rd, cx, is_locked),
+                    rd_ulong!(sim_world, rd, cx, gate_direction),
+                    rd_float!(sim_world, rd, cx, open_fraction),
                 );
                 if r == 0 {
                     r = chain!(rd.host.goal_queues(sim_world), load_effects(rd.host, &mut cx, sim_world));
@@ -443,7 +449,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
         }
         // LoadLateVersions:
         if minor >= 0xc9 && r == 0 {
-            r = rd_bool!(sim_world, rd, cx, mIsFoundation);
+            r = rd_bool!(sim_world, rd, cx, is_foundation);
             if r == 0 && (major != 0 || minor >= 0xcd) {
                 // (its loop reads into the original's `theState`)
                 r = crate::units::dop_load::unit_variables(rd.host, &mut rd.state, sim_world);
@@ -464,9 +470,9 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     }
     if r == 0 && crate::save_versions::EESaveHasUnitRoll(major, minor) {
         r = chain!(
-            rd_float!(sim_world, rd, cx, mRoll),
-            rd_bool!(sim_world, rd, cx, mIsPacked),
-            rd_bool!(sim_world, rd, cx, mHasShiftQueuedBuild),
+            rd_float!(sim_world, rd, cx, roll),
+            rd_bool!(sim_world, rd, cx, is_packed),
+            rd_bool!(sim_world, rd, cx, has_shift_queued_build),
         );
     }
     r
@@ -480,47 +486,49 @@ fn load_versions(
     mut r: i32,
 ) -> i32 {
     if minor >= 0xd3 && r == 0 {
-        r = rd_long!(local, rd, cx, mFormationRank);
+        r = rd_long!(local, rd, cx, formation_rank);
         if r == 0 {
-            r = rd_long!(local, rd, cx, mWaterState);
+            r = rd_long!(local, rd, cx, water_state);
         }
     }
     if minor >= 0xd5 && r == 0 {
-        r = rd_part!(local, rd, cx, last_map_position, mLastMapPosition);
+        r = rd_part!(local, rd, cx, last_map_position, last_map_position);
     }
     if minor >= 0xe2 && r == 0 {
-        r = rd_ulong!(local, rd, cx, mCloaked);
+        r = rd_ulong!(local, rd, cx, cloaked);
     }
     if minor >= 0xe8 && r == 0 {
-        r = rd_ulong!(local, rd, cx, mCamouflageTimer);
+        r = rd_ulong!(local, rd, cx, camouflage_timer);
     }
     // LoadFinalVersions:
     if major == 0 && minor <= 0xea {
-        put!(local, cx, mIsSpecialAttack, false);
-        put!(local, cx, mDisabledReason, 0);
+        put!(local, cx, is_special_attack, false);
+        put!(local, cx, disabled_reason, None);
     } else if r == 0 {
-        r = rd_bool!(local, rd, cx, mIsSpecialAttack);
+        r = rd_bool!(local, rd, cx, is_special_attack);
         if r == 0 {
-            r = rd_ulong!(local, rd, cx, mDisabledReason);
+            let (status, number) = rd.ulong(crate::ids::CalamityId::to_record(cx.disabled_reason).into());
+            r = status;
+            cx.disabled_reason = crate::ids::CalamityId::from_record(number as i32);
         }
     }
     if minor < 0xf3 {
-        put!(local, cx, mPlanetID, 0);
+        put!(local, cx, planet_id, 0);
     } else if r == 0 {
-        r = rd_ushort!(local, rd, cx, mPlanetID);
+        r = rd_ushort!(local, rd, cx, planet_id);
     }
     if major == 0 && minor < 0xf4 {
-        put!(local, cx, mSight, 0.0);
+        put!(local, cx, sight, 0.0);
     } else if r == 0 {
-        r = rd_float!(local, rd, cx, mSight);
+        r = rd_float!(local, rd, cx, sight);
     }
     if (major != 0 || minor >= 0xf5) && r == 0 {
-        r = rd_ulong!(local, rd, cx, mU32C);
+        r = rd_ulong!(local, rd, cx, u32c);
     }
     if !crate::save_versions::EESaveHasPushImmunity(major, minor) {
-        put!(local, cx, mPushImmuneUntil, 0);
+        put!(local, cx, push_immune_until, 0);
     } else if r == 0 {
-        r = rd_ulong!(local, rd, cx, mPushImmuneUntil);
+        r = rd_ulong!(local, rd, cx, push_immune_until);
     }
     r
 }
@@ -528,18 +536,18 @@ fn load_versions(
 fn load_flags(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields, minor: u32) -> i32 {
     // LoadFlags:
     let mut r = chain!(
-        rd_ulong!(local, rd, cx, mConversionStartTime),
-        rd_ushort!(local, rd, cx, mCollisionState),
-        rd_bool!(local, rd, cx, mIsDisabled),
-        rd_bool!(local, rd, cx, mIsDeletable),
-        rd_bool!(local, rd, cx, mIsCommandable),
-        rd_bool!(local, rd, cx, mIsAnimationPaused),
-        rd_bool!(local, rd, cx, mHasArrived),
-        rd_bool!(local, rd, cx, mIsPathDone),
-        rd_bool!(local, rd, cx, mIsClearanceGranted),
+        rd_ulong!(local, rd, cx, conversion_start_time),
+        rd_ushort!(local, rd, cx, collision_state),
+        rd_bool!(local, rd, cx, is_disabled),
+        rd_bool!(local, rd, cx, is_deletable),
+        rd_bool!(local, rd, cx, is_commandable),
+        rd_bool!(local, rd, cx, is_animation_paused),
+        rd_bool!(local, rd, cx, has_arrived),
+        rd_bool!(local, rd, cx, is_path_done),
+        rd_bool!(local, rd, cx, is_clearance_granted),
     );
     if r == 0 {
-        r = rd_bool!(local, rd, cx, mIsBuilt);
+        r = rd_bool!(local, rd, cx, is_built);
     }
     // LoadLegacy:
     if minor <= 0x1b {
@@ -552,10 +560,10 @@ fn load_flags(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields, mi
         }
     } else {
         if r == 0 {
-            r = rd_float!(local, rd, cx, mOpacity);
+            r = rd_float!(local, rd, cx, opacity);
         }
         if r == 0 {
-            r = rd_bool!(local, rd, cx, mIsCloaked);
+            r = rd_bool!(local, rd, cx, is_cloaked);
         }
     }
     r
@@ -569,7 +577,7 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     initial_behavior: Option<crate::ids::BehaviorId>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    put!(sim_world, cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
+    put!(sim_world, cx, initial_contact_heading, EE_UNITS_UNSET_HEADING);
     // Each count starts a fresh result, including after a short section.
     use crate::units::dop_load as dl;
     let (_, build) = dl::build_queue(rd.host, rd.minor);
@@ -590,13 +598,13 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     if r != 0 {
         return r;
     }
-    r = chain!(rd_part!(sim_world, rd, cx, projectile_start, mProjectileStart), rd.host.location(sim_world));
+    r = chain!(rd_part!(sim_world, rd, cx, projectile_start, projectile_start), rd.host.location(sim_world));
     if r != 0 {
         return r;
     }
     let (res, flag) = rd.read_b(rd.flag);
     rd.flag = flag;
-    put!(sim_world, cx, mIsFiringHigh, flag != 0);
+    put!(sim_world, cx, is_firing_high, flag != 0);
     if res != 0 {
         return res;
     }
@@ -626,59 +634,63 @@ fn load_motion(rd: &mut R<'_, impl Loader>, cx: &mut EeUnitsComplexUnitFields) -
         return parts;
     }
     let mut r = chain!(
-        rd_float!(local, rd, cx, mHeight),
-        rd_float!(local, rd, cx, mVelocity),
-        rd_float!(local, rd, cx, mF220),
-        rd_float!(local, rd, cx, mF21C),
-        rd_long!(local, rd, cx, mCurrentResearch),
-        rd_ulong!(local, rd, cx, mAnimation),
-        rd_ulong!(local, rd, cx, mCurrentPhysicsAction),
-        rd_ulong!(local, rd, cx, mCurrentPhysicsOrder),
-        rd_ulong!(local, rd, cx, mFacing),
-        rd_float!(local, rd, cx, mLaunchYaw),
+        rd_float!(local, rd, cx, height),
+        rd_float!(local, rd, cx, velocity),
+        rd_float!(local, rd, cx, f220),
+        rd_float!(local, rd, cx, f21c),
+        {
+            let (r, id) = rd.long(i64::from(TechnologyId::to_record(cx.current_research)));
+            cx.current_research = TechnologyId::from_record(id as i32);
+            r
+        },
+        rd_ulong!(local, rd, cx, animation),
+        rd_ulong!(local, rd, cx, current_physics_action),
+        rd_ulong!(local, rd, cx, current_physics_order),
+        rd_ulong!(local, rd, cx, facing),
+        rd_float!(local, rd, cx, launch_yaw),
     );
     if r != 0 {
         return r;
     }
     r = rd.fraction();
-    put_bits!(local, cx, mLastHitPoints, rd.fraction);
+    put_bits!(local, cx, last_hit_points, rd.fraction);
     if r != 0 {
         return r;
     }
     r = chain!(
-        rd_long!(local, rd, cx, mExitingUnitID),
-        rd_long!(local, rd, cx, mCrewHitPoints),
-        rd_long!(local, rd, cx, mProductionTime)
+        rd_long!(local, rd, cx, exiting_unit_id),
+        rd_long!(local, rd, cx, crew_hit_points),
+        rd_long!(local, rd, cx, production_time)
     );
     if r != 0 {
         return r;
     }
     r = rd.fraction();
-    put_bits!(local, cx, mFlightTime, rd.fraction);
+    put_bits!(local, cx, flight_time, rd.fraction);
     if r != 0 {
         return r;
     }
     r = chain!(
-        rd_long!(local, rd, cx, mReloadTimer),
-        rd_long!(local, rd, cx, mCargoRoom),
-        rd_long!(local, rd, cx, mRottingAwayTime),
-        rd_long!(local, rd, cx, mTargetSearchTimer),
-        rd_long!(local, rd, cx, mWorkTimer),
-        rd_long!(local, rd, cx, mRegenerationTimer),
-        rd_float!(local, rd, cx, mHealSearchTimer),
-        rd_float!(local, rd, cx, mCollisionResolutionCount),
-        rd_long!(local, rd, cx, mWakeTimer),
-        rd_long!(local, rd, cx, mTrailEffectTimer),
-        rd_ulong!(local, rd, cx, mAmmunition),
-        rd_ulong!(local, rd, cx, mAnimationTime),
+        rd_long!(local, rd, cx, reload_timer),
+        rd_long!(local, rd, cx, cargo_room),
+        rd_long!(local, rd, cx, rotting_away_time),
+        rd_long!(local, rd, cx, target_search_timer),
+        rd_long!(local, rd, cx, work_timer),
+        rd_long!(local, rd, cx, regeneration_timer),
+        rd_float!(local, rd, cx, heal_search_timer),
+        rd_float!(local, rd, cx, collision_resolution_count),
+        rd_long!(local, rd, cx, wake_timer),
+        rd_long!(local, rd, cx, trail_effect_timer),
+        rd_ulong!(local, rd, cx, ammunition),
+        rd_ulong!(local, rd, cx, animation_time),
         rd.value(),
-        rd_ulong!(local, rd, cx, mWeaponTagPoint),
+        rd_ulong!(local, rd, cx, weapon_tag_point),
     );
     if r != 0 {
         return r;
     }
     // (its result not kept)
-    rd_ulong!(local, rd, cx, mTimesUpdated);
+    rd_ulong!(local, rd, cx, times_updated);
     0
 }
 
@@ -689,12 +701,12 @@ fn load_tint(
     cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut pair = cx.get_with(|x| x.mU0DC, sim_world);
+    let mut pair = cx.get_with(|x| x.u0dc, sim_world);
     let status = host.pair(&mut pair);
     let mut detached = cx.set_with(
         |x| {
-            x.mU0DC = pair;
-            x.mIsDetachedFromAI
+            x.u0dc = pair;
+            x.is_detached_from_ai
         },
         sim_world,
     );
@@ -704,8 +716,8 @@ fn load_tint(
     let status = host.read_bool(&mut detached);
     let mut color = cx.set_with(
         |x| {
-            x.mIsDetachedFromAI = detached;
-            x.mColor
+            x.is_detached_from_ai = detached;
+            x.color
         },
         sim_world,
     );
@@ -713,7 +725,7 @@ fn load_tint(
         return status;
     }
     let status = host.color(&mut color);
-    cx.set_with(|x| x.mColor = color, sim_world);
+    cx.set_with(|x| x.color = color, sim_world);
     status
 }
 
@@ -722,12 +734,12 @@ fn load_effects(
     cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut conversion = cx.get_with(|x| x.mConversionEffect.mValue, sim_world);
+    let mut conversion = cx.get_with(|x| x.conversion_effect.value, sim_world);
     let status = host.read_ulong(&mut conversion);
     let mut heal = cx.set_with(
         |x| {
-            x.mConversionEffect.mValue = conversion;
-            x.mHealEffect.mValue
+            x.conversion_effect.value = conversion;
+            x.heal_effect.value
         },
         sim_world,
     );
@@ -735,7 +747,7 @@ fn load_effects(
         return status;
     }
     let status = host.read_ulong(&mut heal);
-    cx.set_with(|x| x.mHealEffect.mValue = heal, sim_world);
+    cx.set_with(|x| x.heal_effect.value = heal, sim_world);
     status
 }
 
@@ -755,8 +767,8 @@ impl SavedPose {
     pub(super) fn install(&self, unit: &mut Unit) {
         unit.physical_model.frame = self.frame;
         if let Some([x, y]) = self.collision {
-            unit.complex.mCollisionTile.mX = x;
-            unit.complex.mCollisionTile.mY = y;
+            unit.complex.collision_tile.x = x;
+            unit.complex.collision_tile.y = y;
         }
         let links = [Link::PatrolGroup, Link::PreviousPart, Link::NextPart, Link::HomeBase, Link::Container];
         for (link, saved) in links.into_iter().zip(self.links) {
@@ -768,7 +780,7 @@ impl SavedPose {
 }
 
 impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
-    type Output = Option<i64>;
+    type Output = Option<EEUnitActionID>;
     fn apply(self, world: &mut crate::World, (unit, source): (UnitHandle, LoadSource)) -> Self::Output {
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
@@ -778,7 +790,7 @@ impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
         let action = self.action?;
         let view = crate::world::view::UnitView::from_world_handle(world, unit)?;
         let class = view.class_in(world)?;
-        saved_action(action, |id| crate::units::script::class_action(world, class.unit_class(), id as i32).is_some())
+        saved_action(action, |action| crate::units::script::class_action(world, class.unit_class(), action).is_some())
     }
 }
 
@@ -823,12 +835,12 @@ fn load_rotation(
     cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut velocity = cx.get_with(|x| x.mAngularVelocity, sim_world);
+    let mut velocity = cx.get_with(|x| x.angular_velocity, sim_world);
     let status = host.orientation(&mut velocity);
     let mut orientation = cx.set_with(
         |x| {
-            x.mAngularVelocity = velocity;
-            x.mOrientation
+            x.angular_velocity = velocity;
+            x.orientation
         },
         sim_world,
     );
@@ -836,14 +848,17 @@ fn load_rotation(
         return status;
     }
     let status = host.orientation(&mut orientation);
-    cx.set_with(|x| x.mOrientation = orientation, sim_world);
+    cx.set_with(|x| x.orientation = orientation, sim_world);
     status
 }
 
 fn load_turrets(host: &mut impl SaveIo, cx: &mut EeUnitsComplexUnitFields, count: i64) -> i32 {
-    cx.mTurretAngles = vec![0.; count as u32 as usize];
-    cx.mNumTurretAngles = count as _;
-    for angle in &mut cx.mTurretAngles {
+    if host.remaining_bytes().is_some_and(|remaining| count as u32 as usize > remaining / 4) {
+        return 1;
+    }
+    cx.turret_angles = vec![0.; count as u32 as usize];
+    cx.num_turret_angles = count as _;
+    for angle in &mut cx.turret_angles {
         let status = host.read_float(angle);
         if status != 0 {
             return status;
@@ -862,13 +877,13 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     let mut r = cx.set_with(
         |cx| {
             chain!(
-                rd_float!(local, rd, cx, mGrowth),
-                rd_bool!(local, rd, cx, mB34F),
-                rd_bool!(local, rd, cx, mIsRegrowing),
-                rd_ulong!(local, rd, cx, mNumAttackers),
-                rd_ulong!(local, rd, cx, mGrowTime),
-                rd_ulong!(local, rd, cx, mGrazeTime),
-                rd_part!(local, rd, cx, read_ulong, mFireEffect.mValue),
+                rd_float!(local, rd, cx, growth),
+                rd_bool!(local, rd, cx, b34f),
+                rd_bool!(local, rd, cx, is_regrowing),
+                rd_ulong!(local, rd, cx, num_attackers),
+                rd_ulong!(local, rd, cx, grow_time),
+                rd_ulong!(local, rd, cx, graze_time),
+                rd_part!(local, rd, cx, read_ulong, fire_effect.value),
             )
         },
         sim_world,
@@ -885,7 +900,7 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     r = rd.value();
     rd.host.link(Link::Behavior, rd.value as u32, sim_world);
     if r == 0 {
-        r = rd_ushort!(sim_world, rd, cx, mExperience);
+        r = rd_ushort!(sim_world, rd, cx, experience);
         if r == 0 {
             r = rd.value();
             rd.host.link(Link::LastResource, rd.value as u32, sim_world);
@@ -895,22 +910,22 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
 }
 
 fn load_morale(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields) -> i32 {
-    let mut r = chain!(rd_long!(local, rd, cx, mPositiveMorale), rd_long!(local, rd, cx, mNegativeMorale));
+    let mut r = chain!(rd_long!(local, rd, cx, positive_morale), rd_long!(local, rd, cx, negative_morale));
     if r != 0 {
         return r;
     }
     r = rd.fraction();
-    put_bits!(local, cx, mPower, rd.fraction);
+    put_bits!(local, cx, power, rd.fraction);
     if r != 0 {
         return r;
     }
     chain!(
-        rd_long!(local, rd, cx, mPowerRegenTimer),
-        rd_bool!(local, rd, cx, mIsCloakable),
-        rd_float!(local, rd, cx, mInitialContactLocation.x),
-        rd_float!(local, rd, cx, mInitialContactLocation.y),
-        rd_float!(local, rd, cx, mInitialContactLocation.z),
-        rd_float!(local, rd, cx, mInitialContactHeading),
+        rd_long!(local, rd, cx, power_regen_timer),
+        rd_bool!(local, rd, cx, is_cloakable),
+        rd_float!(local, rd, cx, initial_contact_location.x),
+        rd_float!(local, rd, cx, initial_contact_location.y),
+        rd_float!(local, rd, cx, initial_contact_location.z),
+        rd_float!(local, rd, cx, initial_contact_heading),
     )
 }
 
@@ -925,17 +940,18 @@ pub(super) fn load_with<H: Loader>(
     let (status, depth, behavior) = records.records(
         |world| {
             let unit = super::rec::unit_mut_in(world, handle).expect("live unit");
-            let depth = unit.rts.mObjectKind.mValue;
+            let depth = unit.rts.object_kind;
             let mut status = rts_load(host, &mut unit.rts);
-            if status == 0 && depth >= 1 {
+            if status == 0 && depth.is_unit() {
                 status = unit_load_rest(host, &mut unit.unit);
             }
-            let behavior = if depth >= 2 { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
+            let behavior =
+                if depth.is_complex() { crate::world::unit_fields::behavior_id_from_index(world, 5) } else { None };
             (status, depth, behavior)
         },
         sim_world,
     );
-    if depth < 2 {
+    if !depth.is_complex() {
         return status;
     }
     let status = complex_load_rest(host, ArenaUnit { records, handle }, inp, status, behavior, sim_world);
@@ -948,7 +964,7 @@ pub(super) fn load_with<H: Loader>(
         |world| {
             let angles = super::rec::unit_in(world, handle).map_or_else(Vec::new, |unit| {
                 let x = &unit.complex;
-                x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
+                x.turret_angles.iter().take(x.num_turret_angles.max(0) as usize).copied().collect()
             });
             match super::dop_load::live_state(host, inp.running_state != 0, angles) {
                 Err(code) => code,
@@ -994,14 +1010,14 @@ fn amount(fraction: f32, product: f32) -> i32 {
 
 /// `EEComplexUnit::FinishLoad`'s four fractions (0x5f3395), in its order and with its operand order.
 pub fn finish_fractions(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsFinishLoadIn) {
-    let f = bits_of(cx.mLastHitPoints);
-    cx.mLastHitPoints = amount(f, input.max_hit_points as f32 * f);
-    let f = bits_of(cx.mFlightTime);
-    cx.mFlightTime = amount(f, f * input.flight_time as f32);
-    let f = bits_of(cx.mGarrisonCount);
-    cx.mGarrisonCount = amount(f, f * input.garrison_capacity as f32);
-    let f = bits_of(cx.mPower);
-    cx.mPower = amount(f, f * input.power as f32);
+    let f = bits_of(cx.last_hit_points);
+    cx.last_hit_points = amount(f, input.max_hit_points as f32 * f);
+    let f = bits_of(cx.flight_time);
+    cx.flight_time = amount(f, f * input.flight_time as f32);
+    let f = bits_of(cx.garrison_count);
+    cx.garrison_count = amount(f, f * input.garrison_capacity as f32);
+    let f = bits_of(cx.power);
+    cx.power = amount(f, f * input.power as f32);
 }
 
 impl super::step::UnitStep<'_> {
@@ -1010,11 +1026,11 @@ impl super::step::UnitStep<'_> {
     pub(super) fn finish_load(self) {
         let Some(id) = self.key else { return };
         let Some(unit) = self.world.units().get(id) else { return };
-        if unit.unit.mUnitClass.and_then(|class| self.world.class(class)).is_none() {
+        if unit.unit.unit_class.and_then(|class| self.world.class(class)).is_none() {
             return;
         }
-        let Some(stats) = self.world.upgrade(unit.unit.mStats) else { return };
-        let max_hp = stats.fields.mMaxHitPoints;
+        let Some(stats) = self.world.upgrade(unit.unit.stats) else { return };
+        let max_hp = stats.fields.max_hit_points;
         let unit = self.world.units_mut().get_mut(id).expect("resolved unit");
         finish_hit_points(&mut unit.unit, max_hp);
     }
@@ -1022,9 +1038,9 @@ impl super::step::UnitStep<'_> {
 
 /// `EEUnit::FinishLoad`'s hit points (0x629973): rounded by `UMFloatToLong` (the UCRT's `lrintf`), unlike the four.
 pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: i32) {
-    let f = bits_of(unit.mHitPoints);
+    let f = bits_of(unit.hit_points);
     let v = ee_base::math::um::lrintf(max_hit_points as f32 * f + 0.00001) as i32;
-    unit.mHitPoints = if f != 0.0 && v == 0 { 1 } else { v };
+    unit.hit_points = if f != 0.0 && v == 0 { 1 } else { v };
 }
 
 #[cfg(test)]
@@ -1042,7 +1058,7 @@ pub(super) fn restore_launcher_class(w: &mut crate::World, id: crate::ids::UnitI
         w.unit_classes().handle_at(index as usize).map(|_| crate::ids::ClassId::new(index as u16))
     };
     if let Some(u) = w.units_mut().get_mut(id) {
-        u.complex.mLauncherClass = class;
+        u.complex.launcher_class = class;
     }
 }
 pub(super) fn saved_scale(saved: f32, scenario: bool, class: impl FnOnce() -> Option<f32>) -> f32 {
@@ -1052,8 +1068,12 @@ pub(super) fn saved_scale(saved: f32, scenario: bool, class: impl FnOnce() -> Op
         saved
     }
 }
-pub(super) fn saved_action(action: u32, find: impl FnOnce(u32) -> bool) -> Option<i64> {
-    find(action).then_some(if action == 0 { 5000 } else { i64::from(action as i32) })
+/// The action a saved unit starts again, if its class still has it. A unit saved without one idles.
+pub(super) fn saved_action(saved: u32, find: impl FnOnce(EEUnitActionID) -> bool) -> Option<EEUnitActionID> {
+    match EEUnitActionID::from_id(saved).filter(|&action| find(action))? {
+        EEUnitActionID::kActionInvalid => Some(EEUnitActionID::kActionIdle),
+        action => Some(action),
+    }
 }
 
 /// A closed path flag means the tile belongs to the pending list. The original

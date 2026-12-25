@@ -3,10 +3,12 @@
 //! the current value, a factor of the class's base value added to the current value, or a value set outright; with
 //! all three 0 the float form gives 0 and the integer form 0.
 
+use crate::game_ids::TerrainType;
+use crate::ids::{ClassId, TechnologyId};
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
-/// The three ways an effect changes a value (`EEEventEffect::mValue`, `mOffset`, `mFactor`).
+/// The three ways an effect changes a value (`EEEventEffect::mValue`, `offset`, `factor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechEffectValues {
     pub value: f32,
@@ -83,18 +85,17 @@ pub fn population_bonus(bonus: i32, effect: &EeTechEffectValues) -> i32 {
     bonus.wrapping_add(ftol(effect.offset))
 }
 
-/// Attribute 42's terrain types (`mTerrainType`): 0..16.
-pub fn terrain_type_valid(terrain: i32) -> bool {
-    (0..17).contains(&terrain)
+/// Attribute 42's terrain types (`terrain_type`): 0..16.
+pub fn terrain_type_valid(terrain: TerrainType) -> bool {
+    (0..TerrainType::COUNT).contains(&terrain.raw())
 }
 
 /// Attribute 42 and the pathfinding functor: a terrain type allowed (its bit set) or forbidden in an upgrade's mask.
-pub fn terrain_mask(mask: u32, terrain: i32, allowed: bool) -> u32 {
-    let bit = 1u32 << (terrain as u32 & 31);
+pub fn terrain_mask(mask: u32, terrain: TerrainType, allowed: bool) -> u32 {
     if allowed {
-        mask | bit
+        mask | terrain.bit()
     } else {
-        mask & !bit
+        mask & !terrain.bit()
     }
 }
 
@@ -111,7 +112,7 @@ pub enum EeTechAttributeOp {
     PopulationBonus,
     /// 38: the tribute fee, set to the factor
     TributeFee,
-    /// 39: the player's flag `mBB44`
+    /// 39: the player's flag `bb44`
     PlayerFlag,
     /// 1: attack (float; the class's integer attack as the base value)
     Attack,
@@ -245,7 +246,7 @@ pub enum EeTechEffectHandler {
 }
 
 /// `RunEffect`: the handler of an effect. `known`: the index names an effect; `loading`: `gLoadingSavedGame`;
-/// `run_on_load`: the effect's `mRunOnLoad`; `events_enabled`: `gEventsEnabled`.
+/// `run_on_load`: the effect's `run_on_load`; `events_enabled`: `gEventsEnabled`.
 pub fn effect_handler(
     known: bool,
     kind: Option<EETechEffectKind>,
@@ -284,7 +285,7 @@ pub fn effect_handler(
 /// What an effect reads of one unit it walks (`EEUnit` and its `EEComplexUnit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechUnitView {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     /// The complex unit's flight time (0 without one).
     pub flight_time: i32,
@@ -292,9 +293,9 @@ pub struct EeTechUnitView {
     pub complex: bool,
     /// Its complex unit is built.
     pub built: bool,
-    /// It is on a tile (`mTileNode`).
+    /// It is on a tile (`tile_node`).
     pub on_tile: bool,
-    /// It is carried (`mPreviousPart`).
+    /// It is carried (`previous_part`).
     pub carried: bool,
 }
 
@@ -327,7 +328,7 @@ pub struct EeTechUnitStep {
 pub fn unit_step(
     walk: EeTechUnitWalk,
     unit: &EeTechUnitView,
-    class_type: i32,
+    class_type: ClassId,
     old_maximum: u32,
     new_maximum: i32,
 ) -> EeTechUnitStep {
@@ -351,12 +352,12 @@ pub fn unit_step(
 }
 
 /// The line of sight walk (attribute 3): the units of the class's type turn their sight off and on.
-pub fn sight_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn sight_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type
 }
 
 /// `SetEventAreaEffect`'s walk: the living complex units of the class's type rebuild their area effects.
-pub fn area_effect_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn area_effect_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type && unit.complex && unit.hit_points > 0
 }
 
@@ -370,19 +371,25 @@ pub struct EeTechConversion {
     pub delay_new_class: bool,
     /// The queued improvements move to the new class.
     pub move_queued: bool,
-    /// The new units take their class's behaviour (tech 0x413 or 0x138d).
+    /// The new units take their class's behaviour ([`is_conscription`]).
     pub set_behavior: bool,
+}
+
+/// Whether the technology calls citizens up as soldiers: conscription's upgrade, and a number that the tables have no
+/// row for but the game always treated the same.
+pub fn is_conscription(id: TechnologyId) -> bool {
+    id == ee_data::known::tech::CONSCRIPTION_UPGRADE || id == TechnologyId::new(1043)
 }
 
 /// `ConvertEventUnits`: `has_unit` a unit was given, `in_set` it is in the effect's set (asked only for a unit
 /// tech), `has_class` the new class exists, `id` the tech.
-pub fn conversion(has_unit: bool, in_set: bool, has_class: bool, id: i32) -> EeTechConversion {
+pub fn conversion(has_unit: bool, in_set: bool, has_class: bool, id: TechnologyId) -> EeTechConversion {
     let single = has_unit && in_set;
     EeTechConversion {
         single,
         delay_new_class: has_class && single,
         move_queued: !single,
-        set_behavior: id == 0x413 || id == 0x138d,
+        set_behavior: is_conscription(id),
     }
 }
 
@@ -460,12 +467,12 @@ mod tests {
 
     #[test]
     fn terrain_masks() {
-        assert_eq!(terrain_mask(0, 3, true), 8);
-        assert_eq!(terrain_mask(8, 3, true), 8);
-        assert_eq!(terrain_mask(0xff, 3, false), 0xf7);
-        assert_eq!(terrain_mask(0, 16, true), 0x10000);
-        assert!(terrain_type_valid(0) && terrain_type_valid(16));
-        assert!(!terrain_type_valid(-1) && !terrain_type_valid(17));
+        assert_eq!(terrain_mask(0, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(8, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(0xff, TerrainType::new(3), false), 0xf7);
+        assert_eq!(terrain_mask(0, TerrainType::new(16), true), 0x10000);
+        assert!(terrain_type_valid(TerrainType::LAND) && terrain_type_valid(TerrainType::new(16)));
+        assert!(!terrain_type_valid(TerrainType::new(-1)) && !terrain_type_valid(TerrainType::new(17)));
         assert_eq!(population_bonus(5, &fx(0.0, 10.9, 0.0)), 15);
     }
 
@@ -523,24 +530,55 @@ mod tests {
         let complex = EeTechUnitView { complex: true, ..plain };
         let built = EeTechUnitView { built: true, ..complex };
         // a built unit of the class: rescaled 50 of 100 -> 150, written
-        let s = unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, built), 7, 100, 150);
+        let s = unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, built), ClassId::new(7), 100, 150);
         assert!(s.rescaled && s.applies);
         assert_eq!((s.amount, s.value), (rescale(50, 100, 150), crate::tech::ftol(rescale(50, 100, 150))));
         // another class, a dead unit, an unbuilt complex unit: not visited
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(8, 50, 0, built), 7, 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 0, 0, built), 7, 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, complex), 7, 100, 150).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(8), 50, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 0, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150)
+                .rescaled
+        );
         // a pending unbuilt unit is rescaled but not written
-        let s = unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, complex), 7, 100, 150);
+        let s = unit_step(
+            EeTechUnitWalk::PendingHitPoints,
+            &unit(ClassId::new(7), 50, 0, complex),
+            ClassId::new(7),
+            100,
+            150,
+        );
         assert!(s.rescaled && !s.applies);
         // a plain (not complex) pending unit is written
-        assert!(unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, plain), 7, 100, 150).applies);
+        assert!(
+            unit_step(
+                EeTechUnitWalk::PendingHitPoints,
+                &unit(ClassId::new(7), 50, 0, plain),
+                ClassId::new(7),
+                100,
+                150
+            )
+            .applies
+        );
         // flight time: complex units only, written while it flies
-        let s = unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, complex), 7, 600, 900);
+        let s =
+            unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, complex), ClassId::new(7), 600, 900);
         assert!(s.rescaled && s.applies);
         assert_eq!(s.value, crate::tech::ftol(rescale(300, 600, 900)));
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 0, complex), 7, 600, 900).applies);
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, plain), 7, 600, 900).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 0, complex), ClassId::new(7), 600, 900)
+                .applies
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, plain), ClassId::new(7), 600, 900)
+                .rescaled
+        );
     }
 
     #[test]
@@ -549,23 +587,23 @@ mod tests {
         let plain = EeTechUnitView::default();
         let complex = EeTechUnitView { complex: true, ..plain };
         let on_tile = EeTechUnitView { on_tile: true, ..plain };
-        assert!(sight_applies(&unit(3, 0, plain), 3));
-        assert!(!sight_applies(&unit(4, 10, plain), 3));
-        assert!(area_effect_applies(&unit(3, 1, complex), 3));
-        assert!(!area_effect_applies(&unit(3, 1, plain), 3));
-        assert!(!area_effect_applies(&unit(3, 0, complex), 3));
-        let c = conversion(true, true, true, 0x413);
+        assert!(sight_applies(&unit(ClassId::new(3), 0, plain), ClassId::new(3)));
+        assert!(!sight_applies(&unit(ClassId::new(4), 10, plain), ClassId::new(3)));
+        assert!(area_effect_applies(&unit(ClassId::new(3), 1, complex), ClassId::new(3)));
+        assert!(!area_effect_applies(&unit(ClassId::new(3), 1, plain), ClassId::new(3)));
+        assert!(!area_effect_applies(&unit(ClassId::new(3), 0, complex), ClassId::new(3)));
+        let c = conversion(true, true, true, TechnologyId::new(0x413));
         assert_eq!(c, EeTechConversion { single: true, delay_new_class: true, move_queued: false, set_behavior: true });
-        let c = conversion(true, false, true, 5);
+        let c = conversion(true, false, true, TechnologyId::new(5));
         assert_eq!(
             c,
             EeTechConversion { single: false, delay_new_class: false, move_queued: true, set_behavior: false }
         );
-        assert!(conversion(false, true, true, 0x138d).set_behavior);
-        assert!(!conversion(true, true, false, 1).delay_new_class);
-        assert_eq!(conversion_unit(&unit(1, 0, plain)), 0);
-        assert_eq!(conversion_unit(&unit(1, 5, on_tile)), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..plain })), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..on_tile })), 1);
+        assert!(conversion(false, true, true, TechnologyId::new(0x138d)).set_behavior);
+        assert!(!conversion(true, true, false, TechnologyId::new(1)).delay_new_class);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 0, plain)), 0);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, on_tile)), 2);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, EeTechUnitView { carried: true, ..plain })), 2);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, EeTechUnitView { carried: true, ..on_tile })), 1);
     }
 }

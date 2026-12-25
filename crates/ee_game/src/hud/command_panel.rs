@@ -4,13 +4,15 @@
 //! (`GetHelpString`), and the targeting modes its commands start (`Command`); and the panel's layout
 //! (`EEUIFMGMainGroup::ShowCommands`: which command, trade, civ power and research buttons show, and where).
 //!
-//! The C++ keeps the buttons, the selected group, the tech nodes, the strings and every call into the simulation;
-//! it hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
+//! The buttons, the selected group, the tech nodes, the strings and every call into the simulation are the caller's; it
+//! hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
 use crate::hud::status_button::{Trade, TRADES};
 use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RESEARCH_FIRST};
 use crate::input::mouse_modes::MouseMode;
 use crate::rts::mouse::PointerShape;
+use ee_data::known;
+use ee_sim::ids::ClassId;
 
 /// What a command button does. The database gives a unit's commands as button numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,9 +143,6 @@ pub enum ButtonTest {
     Power,
 }
 
-/// The teleporter (`kUnitTypeTeleporter`): its unload costs power.
-const TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
-
 /// The test a command button's availability takes.
 pub fn command_test(command: Command) -> ButtonTest {
     match command {
@@ -155,10 +154,8 @@ pub fn command_test(command: Command) -> ButtonTest {
     }
 }
 
-/// Whether a technology button is a calamity's (`mKind` 5 with a calamity): its cost then decides the test.
-pub fn tech_is_calamity(kind: i32, calamity: u32) -> bool {
-    kind == 5 && calamity != 0
-}
+/// The kind of a technology button that casts a calamity. Its cost then decides the test.
+pub const KIND_CALAMITY: i32 = 5;
 
 /// A technology button's test: a calamity with a cost by the selected units' power, anything else `CanProduce`.
 pub fn tech_test(calamity: bool, cost: i32) -> ButtonTest {
@@ -173,7 +170,7 @@ pub fn tech_test(calamity: bool, cost: i32) -> ButtonTest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensButtonUnit {
     pub present: bool,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub power: i32,
     /// The fanatic test: in unit set 0x2f, cloaked.
     pub in_set: bool,
@@ -202,7 +199,9 @@ pub fn available(test: ButtonTest, facts: &EeScreensButtonFacts, units: &[EeScre
     let any = |f: &dyn Fn(&EeScreensButtonUnit) -> bool| facts.has_group && units.iter().any(f);
     match test {
         ButtonTest::Fanatic => any(&|u| u.present && u.in_set && !u.cloaked),
-        ButtonTest::Unload => any(&|u| u.present && !(u.unit_type == TELEPORTER && u.power < facts.unload_cost)),
+        ButtonTest::Unload => {
+            any(&|u| u.present && !(u.unit_type == known::unit::B_TELEPORTER && u.power < facts.unload_cost))
+        }
         ButtonTest::Trade => facts.affordable,
         // `gGameResources == 4 && clock < (float)(long)(delay * 1000)`: unavailable
         ButtonTest::JustInTime => {
@@ -508,17 +507,22 @@ mod tests {
         assert_eq!(command_test(Command::from_button(0x5e3)), ButtonTest::Trade);
         assert_eq!(command_test(Command::from_button(0x5e4)), ButtonTest::Always);
         let facts = EeScreensButtonFacts { has_group: true, unload_cost: 100, ..Default::default() };
-        let teleporter = EeScreensButtonUnit { present: true, unit_type: TELEPORTER, power: 99, ..Default::default() };
+        let teleporter = EeScreensButtonUnit {
+            present: true,
+            unit_type: known::unit::B_TELEPORTER,
+            power: 99,
+            ..Default::default()
+        };
         assert!(!available(ButtonTest::Unload, &facts, &[teleporter]));
         assert!(available(
             ButtonTest::Unload,
             &facts,
-            &[teleporter, EeScreensButtonUnit { present: true, ..teleporter }.with_type(1)]
+            &[teleporter, EeScreensButtonUnit { present: true, ..teleporter }.with_type(ClassId::new(1))]
         ));
         assert!(!available(
             ButtonTest::Unload,
             &EeScreensButtonFacts { has_group: false, ..facts },
-            &[teleporter.with_type(1)]
+            &[teleporter.with_type(ClassId::new(1))]
         ));
         let jit = EeScreensButtonFacts { game_resources: 4, clock: 59_999.0, jit_delay: 60, ..facts };
         assert!(!available(ButtonTest::JustInTime, &jit, &[]));
@@ -528,7 +532,7 @@ mod tests {
     }
 
     impl EeScreensButtonUnit {
-        fn with_type(self, unit_type: u32) -> Self {
+        fn with_type(self, unit_type: ClassId) -> Self {
             EeScreensButtonUnit { unit_type, ..self }
         }
     }

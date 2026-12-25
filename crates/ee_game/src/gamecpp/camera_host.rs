@@ -1,8 +1,7 @@
 //! The camera's C++ remainder (game core lane, round 10, lane D; was EECameraControl.cpp's `GetUnitPoint` and
-//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's
-//! update (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping
-//! distances and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and
-//! end. Each C++ call or member is a one-statement case of EECameraControl.cpp's `EECore10OpD7`.
+//! `Update`'s tail, and EEAppCapture.cpp's CAMU record): the point a camera focuses on for a unit, the frame's update
+//! (ee_game app camera.rs's over the camera's host) and its view, orthographic size, field of view, clipping distances
+//! and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and end.
 //!
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
@@ -32,16 +31,17 @@ enum Focus {
 }
 
 fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option<Focus> {
-    let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
-        return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
+    let Some(complex) = unit.unit.complex_unit.and_then(|id| world.units().get(id)) else {
+        let [x, y] = unit.rts.tile_or_far();
+        return Some(Focus::Tile(x, y));
     };
     let pm = &complex.physical_model;
-    let stats = world.upgrade(unit.unit.mStats)?;
+    let stats = world.upgrade(unit.unit.stats)?;
     Some(Focus::Model {
         model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),
         scale: pm.scale,
-        focus: stats.fields.mCameraFocus,
+        focus: stats.fields.camera_focus,
         location: pm.location,
     })
 }
@@ -89,19 +89,19 @@ fn set_world_camera(
     view: &ee_base::math::types::GeTransformation,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    if let Some(mid) = sim_world.world_record.mScenarioManager {
-        if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
+    if let Some(mid) = sim_world.world_record.scenario_manager {
+        if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.is_moving_camera).unwrap_or(false) {
             return false;
         }
     }
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    sim_world.rts_record.mTransformation = *view;
-    sim_world.rts_record.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-    sim_world.rts_record.mLine.direction = direction;
-    sim_world.rts_record.mCameraYaw = yaw;
-    sim_world.rts_record.mCameraPitch = pitch;
+    sim_world.rts_record.transformation = *view;
+    sim_world.rts_record.line.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+    sim_world.rts_record.line.direction = direction;
+    sim_world.rts_record.camera_yaw = yaw;
+    sim_world.rts_record.camera_pitch = pitch;
     true
 }
 
@@ -124,7 +124,7 @@ pub(crate) fn update(
     });
     if action != EE_APP_CAMERA_UPDATE_DONE {
         let camera_set = set_world_camera(owner, &view, sim_world);
-        let vp = super::rast::update_game_viewport(|vp| {
+        targets.edit_viewport(|vp| {
             if action == EE_APP_CAMERA_UPDATE_ORTHO {
                 // GERectangle(-size, -size, size, size): left, top, right, bottom
                 let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
@@ -136,9 +136,7 @@ pub(crate) fn update(
             vp.set_field_of_view(
                 crate::mods::active().camera.field_of_view.map_or(CAMERA_FIELD_OF_VIEW, f32::to_radians),
             );
-            *vp
         });
-        targets.set_projection(vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h, sim_world));
         targets.set_scene_current(false);
         targets.set_following(false);
@@ -222,7 +220,7 @@ fn capture(
         r.f32(k.rate);
         r.u32(k.changed as u32);
     }
-    let vp = super::rast::game_viewport();
+    let vp = camera.viewport();
     r.f32(vp.front_clipping_distance);
     r.f32(vp.rear_clipping_distance);
     r.commit();

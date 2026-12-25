@@ -8,57 +8,50 @@
 
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
+use ee_sim::ids::LobbySeat;
 
-use crate::gamecpp::global_objects::with_lobby_options;
-
-/// The lobby numbers slots from zero. Keep the exclusive access inside a
-/// scalar field update, and reject out-of-range ids before indexing.
-fn edit_slot(i: u32, edit: impl FnOnce(&mut EeAppOptionsPlayerFields), sim_world: &ee_sim::World) {
-    let Some(player) = i.checked_add(1).and_then(|id| i32::try_from(id).ok()) else { return };
-    with_lobby_options(&sim_world.shared, |options| {
-        if let Some(slot) = options.player_mut(player) {
-            edit(slot);
-        }
-    });
+/// The plain members of a seat's slot in the lobby's options.
+fn slot(seat: LobbySeat, sim_world: &mut ee_sim::World) -> &mut EeAppOptionsPlayerFields {
+    &mut sim_world.lobby_options.seat_mut(seat).fields
 }
 
-pub(crate) fn lobby_set_map_size(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mMapSize = v);
+pub(crate) fn lobby_set_map_size(v: u32, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.map_size = v;
 }
-pub(crate) fn lobby_set_load_type(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mLoadType = v);
+pub(crate) fn lobby_set_load_type(v: u32, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.load_type = v;
 }
-/// `mEpochStart = kTechEpochPrehistoric`.
-pub(crate) fn lobby_set_epoch_prehistoric(sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mEpochStart = 0);
+/// `epoch_start = kTechEpochPrehistoric`.
+pub(crate) fn lobby_set_epoch_prehistoric(sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.epoch_start = 0;
 }
-pub(crate) fn lobby_set_variant(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mVariant = v);
+pub(crate) fn lobby_set_variant(v: u32, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.fields.variant = v;
 }
-pub(crate) fn lobby_player_set_type(i: u32, kind: PlayerKind, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.set_kind(kind), sim_world);
+pub(crate) fn lobby_player_set_type(seat: LobbySeat, kind: PlayerKind, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).set_kind(kind);
 }
-pub(crate) fn lobby_player_set_slot(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mSlot = v, sim_world);
+pub(crate) fn lobby_player_set_slot(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).slot = v;
 }
-pub(crate) fn lobby_player_set_color(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mColor = v, sim_world);
+pub(crate) fn lobby_player_set_color(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).color = v;
 }
-pub(crate) fn lobby_player_set_citizens(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mStartingCitizens = v, sim_world);
+pub(crate) fn lobby_player_set_citizens(seat: LobbySeat, v: u32, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).starting_citizens = v;
 }
-pub(crate) fn lobby_player_set_local(i: u32, v: bool, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mIsLocal = v, sim_world);
+pub(crate) fn lobby_player_set_local(seat: LobbySeat, v: bool, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).is_local = v;
 }
-pub(crate) fn lobby_player_set_ready(i: u32, v: bool, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mIsReady = v, sim_world);
+pub(crate) fn lobby_player_set_ready(seat: LobbySeat, v: bool, sim_world: &mut ee_sim::World) {
+    slot(seat, sim_world).is_ready = v;
 }
 
 // ---- the world table (`gWorldTable.GetLongValue(constant)`)
 
 /// `gWorldTable.GetLongValue(constant)`.
 pub(crate) fn world_long(constant: u32) -> i64 {
-    crate::gamecpp::database::data().entry(constant).mLongValue as i64
+    crate::gamecpp::database::data().entry(constant).long_value as i64
 }
 pub(crate) fn sbt_world_long(constant: i64) -> i64 {
     world_long(constant as u32)

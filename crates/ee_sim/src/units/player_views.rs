@@ -1,13 +1,15 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
-/// `GetPopulationCost()`: every class kind's body is `mWeight`
+/// `GetPopulationCost()`: every class kind's body is `weight`
 fn population(c: &ClassView<'_>) -> i32 {
-    c.unit_class().fields.mWeight
+    c.unit_class().fields.weight
 }
 
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
@@ -26,13 +28,13 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     let x = u.complex_unit_in(world);
     r.complex = x.map(|c| c.key());
     if let Some(c) = u.class_in(world) {
-        r.unit_type = c.unit_type() as u32;
-        r.technology = c.technology() as i32;
+        r.unit_type = c.unit_type();
+        r.technology = c.technology();
         r.population = population(&c);
         r.category = Some(c.category());
         r.ai_kind = c.ai_kind();
-        r.wonder_bonus = c.unit_class().fields.mWonderBonus;
-        r.wonder_unit_set = c.unit_class().fields.mWonderUnitSet;
+        r.wonder_bonus = c.unit_class().fields.wonder_bonus;
+        r.wonder_unit_set = c.unit_class().fields.wonder_unit_set;
         r.land_building = land_building(&c);
         r.vital = c.vital();
         r.inactive = c.inactive();
@@ -44,10 +46,10 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     r.built = x.is_some_and(|x| x.is_built());
     r.first_part = x.is_some_and(|x| world.units().key_of_opt(x.previous_part_id()).is_none());
     r.hit_points = u.hit_points() as i32;
-    r.tile_x = u.tile_xy().0 as i32;
+    r.on_map = u.tile_xy().is_some();
     r.resource_amount = u.resource_amount() as i32;
     r.container = x.and_then(|x| world.units().key_of(x.container_id()?));
-    r.current_research = x.map_or(0, |x| x.current_research() as i32);
+    r.current_research = x.map_or(Some(TechnologyId::new(0)), |x| x.current_research());
     r.build_queue = x.map_or(0, |x| x.build_queue_len() as i32);
     r
 }
@@ -63,7 +65,7 @@ impl PlayerQuery for TotalPopulation {
     type Output = i32;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> i32 {
         let player = w.player_by_handle(p).expect("player_units: player handle not in World");
-        let mut total = player.saved.mPopulationCount;
+        let mut total = player.saved.population_count;
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
         if self.pending && w.players().any(|(_, installed)| installed.key() == p) {
@@ -78,8 +80,8 @@ impl PlayerQuery for TotalPopulation {
                 let Some(container) = u.complex_unit_in(w).and_then(|c| c.container_id()) else { continue };
                 if w.units()
                     .get(container)
-                    .and_then(|unit| w.class(unit.unit.mUnitClass?))
-                    .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress)
+                    .and_then(|unit| w.class(unit.unit.unit_class?))
+                    .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryFortress)
                 {
                     total = total.wrapping_add(u.class_in(w).map_or(0, |c| population(&c)));
                 }
@@ -114,7 +116,7 @@ impl PlayerQuery for PlayerAt {
             .map(|p| p.key())
     }
 }
-pub(super) struct InSet(pub i32, pub u32);
+pub(super) struct InSet(pub i32, pub ClassId);
 impl PlayerQuery for InSet {
     type Output = bool;
     fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> bool {

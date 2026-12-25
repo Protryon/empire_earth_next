@@ -85,7 +85,7 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iced_ui::modal_dialog::{CTL_CANCEL, CTL_NO, CTL_OK};
+    use crate::iced_ui::modal_dialog::DialogButton;
     use crate::menu::dialog::Display;
 
     fn callback(_: &[u8]) {}
@@ -106,13 +106,13 @@ mod tests {
         let second = prompt(7, b"Bob");
         assert!(prompt(1, b"cancel").finish(Display::Question.reply(None), || unreachable!()).is_none());
         let Some(Answer::Boot { player, accepted: false }) =
-            second.finish(Display::Question.reply(Some(CTL_NO)), || unreachable!())
+            second.finish(Display::Question.reply(Some(DialogButton::No)), || unreachable!())
         else {
             panic!()
         };
         assert_eq!((player.r.slot, player.name), (7, b"Bob".to_vec()));
         let Some(Answer::Boot { player, accepted: true }) =
-            first.finish(Display::Question.reply(Some(CTL_OK)), || unreachable!())
+            first.finish(Display::Question.reply(Some(DialogButton::Ok)), || unreachable!())
         else {
             panic!()
         };
@@ -123,10 +123,10 @@ mod tests {
     fn civilization_question_retains_the_specific_dialog_only_on_yes() {
         use crate::civilization::civ_builder_model::FileDialog;
         let question = Question::Civilization(CivQuestion::Delete(FileDialog::Load));
-        for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
+        for pressed in [Some(DialogButton::Ok), Some(DialogButton::No), None] {
             let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question.clone())), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());
-            if pressed == Some(CTL_OK) {
+            if pressed == Some(DialogButton::Ok) {
                 assert!(matches!(answer,Some(Answer::Question(q)) if q==question));
             } else {
                 assert!(answer.is_none());
@@ -142,10 +142,10 @@ mod tests {
             (Display::Message { show_ok: true }, CloseCampaign),
             (Display::Question, RestoreDefaults),
         ] {
-            for pressed in [None, Some(CTL_OK), Some(CTL_NO)] {
+            for pressed in [None, Some(DialogButton::Ok), Some(DialogButton::No)] {
                 let r = Request::screen(b"prompt", Some(action));
                 let result = r.finish(display.reply(pressed), || unreachable!());
-                if pressed == Some(CTL_OK) {
+                if pressed == Some(DialogButton::Ok) {
                     assert!(matches!(result, Some(Answer::Screen(a)) if a == action));
                 } else {
                     assert!(result.is_none());
@@ -159,18 +159,18 @@ mod tests {
         let one = request([CampaignEditorEvent::SaveBeforeNew, CampaignEditorEvent::DiscardBeforeNew]);
         let two = request([CampaignEditorEvent::SaveBeforeMain, CampaignEditorEvent::DiscardBeforeMain]);
         assert!(matches!(
-            two.finish(Display::YesNoCancel.reply(Some(CTL_NO)), || unreachable!()),
+            two.finish(Display::YesNoCancel.reply(Some(DialogButton::No)), || unreachable!()),
             Some(Answer::Question(Question::Campaign(CampaignEditorEvent::DiscardBeforeMain)))
         ));
         assert!(matches!(
-            one.finish(Display::Question.reply(Some(CTL_OK)), || unreachable!()),
+            one.finish(Display::Question.reply(Some(DialogButton::Ok)), || unreachable!()),
             Some(Answer::Question(Question::Campaign(CampaignEditorEvent::SaveBeforeNew)))
         ));
         for (display, pressed, fires) in [
-            (Display::YesNoCancel, Some(CTL_CANCEL), false),
+            (Display::YesNoCancel, Some(DialogButton::Cancel), false),
             (Display::Question, None, false),
-            (Display::Cancel, Some(CTL_CANCEL), true),
-            (Display::Message { show_ok: true }, Some(CTL_OK), true),
+            (Display::Cancel, Some(DialogButton::Cancel), true),
+            (Display::Message { show_ok: true }, Some(DialogButton::Ok), true),
         ] {
             assert_eq!(
                 request([CampaignEditorEvent::SaveBeforeNew, CampaignEditorEvent::DiscardBeforeNew])
@@ -185,7 +185,7 @@ mod tests {
     fn dialog_password_answer_owns_the_line_at_close() {
         let request = Request::new(b"test".to_vec(), [Some(Answer::Handler(callback, Vec::new())), None]);
         assert_eq!(request.message, b"test");
-        let reply = Display::Prompt { masked: true }.reply(Some(CTL_OK));
+        let reply = Display::Prompt { masked: true }.reply(Some(DialogButton::Ok));
         let Some(Answer::Handler(handler, line)) = request.finish(reply, || b"typed".to_vec()) else { panic!() };
         assert!(std::ptr::fn_addr_eq(handler, callback as fn(&[u8])));
         assert_eq!(line, b"typed\0");
@@ -196,7 +196,8 @@ mod tests {
         use crate::editor::editor_actions::{PaintRef, SePaintKind};
         use crate::gamecpp::game_actions_cpp_host::GameAction;
         let message = || {
-            let message = crate::lle::nemsg::make_fixed(0x39, &[]);
+            let message =
+                crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[]);
             (message.watch(), PendingSave::Message(message))
         };
         let action = || {
@@ -206,7 +207,7 @@ mod tests {
             (paint, PendingSave::Action(action))
         };
         let ask = |save| Request::new(Vec::new(), [Some(Answer::Save(save)), None]);
-        let [yes, no] = [CTL_OK, CTL_NO].map(|button| Display::Question.reply(Some(button)));
+        let [yes, no] = [DialogButton::Ok, DialogButton::No].map(|button| Display::Question.reply(Some(button)));
         let (rejected, pending) = action();
         assert!(ask(pending).finish(no, || unreachable!()).is_none());
         assert_eq!(rejected.holders(), 1);
@@ -223,7 +224,7 @@ mod tests {
         let second = ask(pending);
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(yes, || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(yes, || unreachable!()) else { panic!() };
-        assert_eq!(a.mPaint.as_ref(), Some(&accepted));
+        assert_eq!(a.paint.as_ref(), Some(&accepted));
         assert!(held());
         assert_eq!(accepted.holders(), 2);
         drop((m, a));
@@ -243,16 +244,16 @@ mod tests {
             FileSource { directory: b"save/".to_vec(), extension: b".ees".to_vec() },
         );
         model.list_select(4, 0, false);
-        for button in [None, Some(CTL_NO), Some(CTL_OK)] {
+        for button in [None, Some(DialogButton::No), Some(DialogButton::Ok)] {
             let file = nav.delete_question(crate::iced_ui::ScreenId::SaveGame, 4).unwrap();
             let r = Request::new(Vec::new(), [Some(Answer::Delete(file)), None]);
             match r.finish(Display::Question.reply(button), || unreachable!()) {
                 Some(Answer::Delete(target)) => {
-                    assert_eq!(button, Some(CTL_OK));
+                    assert_eq!(button, Some(DialogButton::Ok));
                     assert_eq!(target.path(), b"save/game.ees");
                     nav.file_deleted(target);
                 }
-                None => assert_ne!(button, Some(CTL_OK)),
+                None => assert_ne!(button, Some(DialogButton::Ok)),
                 _ => panic!(),
             }
         }
@@ -263,10 +264,10 @@ mod tests {
     fn only_confirmation_returns_the_pending_localization() {
         use crate::editor::editor_selt::Localization;
         let job = Localization::Import { file: b"camp.lcl".to_vec(), validate: false };
-        for pressed in [None, Some(CTL_NO), Some(CTL_OK)] {
+        for pressed in [None, Some(DialogButton::No), Some(DialogButton::Ok)] {
             let request = Request::new(Vec::new(), [Some(Answer::Localization(job.clone())), None]);
             let answer = request.finish(Display::Question.reply(pressed), || unreachable!());
-            if pressed == Some(CTL_OK) {
+            if pressed == Some(DialogButton::Ok) {
                 assert!(matches!(answer,Some(Answer::Localization(result)) if result == job));
             } else {
                 assert!(answer.is_none());

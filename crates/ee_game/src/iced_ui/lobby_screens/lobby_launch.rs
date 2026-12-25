@@ -5,7 +5,7 @@
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::open` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
-//!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
+//!    server or client is made). A LAN or Direct Connect launch (`LaunchRoute::Direct`) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game port (33334 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
 //!    server is made on its own UI thread at the same time).
@@ -21,7 +21,6 @@
 //!    host's leaving dissolves the game and shuts its pocket lobby down) and a new game can be hosted or joined; a
 //!    relay's socket layer gives way to the LAN's.
 
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -50,14 +49,6 @@ thread_local! {
     static LAUNCH: LaunchState = const { LaunchState::new() };
 }
 
-/// A client's connection: 0 waiting, 1 accepted, 2 refused or lost.
-static CONNECTION: AtomicU8 = AtomicU8::new(0);
-
-/// The game's client was accepted by the host's server, or not (`EELobbyPostConnectStatus`).
-pub fn connect_status(connected: bool) {
-    CONNECTION.store(if connected { 1 } else { 2 }, Ordering::Release);
-}
-
 /// A launch is being made or its game is being played (the LAN page must not leave its game meanwhile).
 pub(super) fn busy() -> bool {
     LAUNCH.with(LaunchState::busy)
@@ -74,7 +65,7 @@ pub fn give_up() {
     if LAUNCH.with(LaunchState::give_up) {
         eprintln!("lobby: left while a game was launched: the launch is given up");
         session::abandon();
-        if let Some(protocol) = ee_net::net::protocol::current() {
+        if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
             protocol.end_chosen_host();
         }
     }
@@ -110,7 +101,7 @@ fn prepare(
 /// goes on.
 pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
     let Some(plan) = prepare(&launch, staging, me, file) else { return };
-    let Some(protocol) = ee_net::net::protocol::current() else {
+    let Some(protocol) = crate::ui_runtime::ui_objects::network() else {
         eprintln!("lobby: no network: the launch of {} is dropped", launch.game_id);
         return;
     };
@@ -158,12 +149,12 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 }
 
 /// Once a pump (the UI thread): the next step of the launch.
-pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
+pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match LAUNCH.with(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
-            Ok(Ok(relay)) => match ee_net::net::protocol::current() {
+            Ok(Ok(relay)) => match world_cell.network() {
                 Some(protocol) => {
-                    let sockets = Sockets::Relay(relay.install(&protocol));
+                    let sockets = Sockets::Relay(relay.install(protocol));
                     Phase::Ready { making, sockets, at: Instant::now() }
                 }
                 None => Phase::Failed("no network".to_owned()),
@@ -187,7 +178,6 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
                 Sockets::Direct(_) => "over the LAN",
             };
             eprintln!("lobby: {over}; making the game's session as the {role} ({} humans)", plan.humans);
-            CONNECTION.store(0, Ordering::Release);
             let made = if host {
                 let held = match sockets {
                     Sockets::Relay(held) => Some(held),
@@ -205,8 +195,8 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
             }
         }
         Phase::Connecting { game, host, origin, until, again } => {
-            let connected =
-                if host { session::all_connected(sim_world) } else { CONNECTION.load(Ordering::Acquire) == 1 };
+            let accepted = if host { None } else { session::accepted() };
+            let connected = if host { session::all_connected(sim_world) } else { accepted == Some(true) };
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
                 if crate::lobby::shell::launch_external(host) {
@@ -218,17 +208,17 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
                 }
             } else if again
                 .as_ref()
-                .is_some_and(|(making, _)| CONNECTION.load(Ordering::Acquire) == 2 && making.tries < DIRECT_JOIN_TRIES)
+                .is_some_and(|(making, _)| accepted == Some(false) && making.tries < DIRECT_JOIN_TRIES)
             {
                 let (making, host) = again.expect("checked above");
                 eprintln!("lobby: the host refused or dropped the connection; connecting again ({})", making.tries + 1);
                 session::abandon();
                 Phase::Ready { making, sockets: Sockets::Direct(host), at: Instant::now() + DIRECT_JOIN_DELAY }
-            } else if (!host && CONNECTION.load(Ordering::Acquire) == 2) || Instant::now() > until {
+            } else if accepted == Some(false) || Instant::now() > until {
                 session::abandon();
-                let status = match (host, CONNECTION.load(Ordering::Acquire)) {
+                let status = match (host, accepted) {
                     (true, _) => "not every player connected",
-                    (false, 2) => "the host refused or lost the connection",
+                    (false, Some(false)) => "the host refused or lost the connection",
                     (false, _) => "no answer from the host",
                 };
                 Phase::Failed(format!("the players did not connect: {status}"))
@@ -252,7 +242,7 @@ pub fn returned() {
     let Some((game, origin)) = LAUNCH.with(|launch| launch.playing.take()) else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
-    if let Some(protocol) = ee_net::net::protocol::current() {
+    if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
         protocol.end_chosen_host();
     }
     let leave = |staging: Option<&Staging>| staging.is_some_and(|staging| staging.game.id == game);

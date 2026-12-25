@@ -11,7 +11,7 @@ use ee_sim::tech::calamity_class::{kind_number, target_kind, ClassKey, TargetKin
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
-use super::host::{self, Call, EeFixtureOp as Op};
+use super::{game, host};
 
 /// The local player's first living unit, the caster.
 fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<UnitHandle> {
@@ -29,35 +29,36 @@ fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &e
     first
 }
 
-/// The other players' living unit nearest a tile (a unit calamity's target).
-fn target(
+/// The living unit nearest a tile, of the local player's (`mine`) or of the others': its id and handle.
+pub(super) fn nearest(
     _owner: &crate::sim_world::WorldCell,
     world: &WorldView,
+    mine: bool,
     x: i64,
     y: i64,
     sim_world: &ee_sim::World,
-) -> Option<u32> {
-    let current = world.current_player_handle();
-    let mut best: Option<(u32, i64)> = None;
+) -> Option<(u32, UnitHandle)> {
+    let current = world.current_player_key();
+    let mut best: Option<((u32, UnitHandle), i64)> = None;
     for k in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(k) else { continue };
-        if Some(p.handle()) == current {
+        if (Some(p.key()) == current) != mine {
             continue;
         }
         visit_player_units_in(
             &p,
             |_, u| {
-                let (ux, uy) = u.tile_xy();
+                let (ux, uy) = u.tile_or_far();
                 let (dx, dy) = (ux - x, uy - y);
                 let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
                 if u.complex_key().is_some() && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
-                    best = Some((u.id(), d));
+                    best = Some(((u.id(), u.key()), d));
                 }
             },
             sim_world,
         );
     }
-    best.map(|(id, _)| id)
+    best.map(|(unit, _)| unit)
 }
 
 pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset: i64) {
@@ -72,8 +73,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
         if crate::gamecpp::persist_parts::calamity_owner(sim_world).is_none() {
             return;
         }
-        for row in 0..sim_world.calamity_classes.class_count() {
-            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
+        for id in sim_world.calamity_classes.ids() {
+            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(id)) else { continue };
             if i64::from(kind_number(class.kind)) != class_enum {
                 continue;
             }
@@ -83,19 +84,21 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 result = "no-caster";
                 break;
             };
-            let camera = Call::new(Op::Camera).run(owner, sim_world);
-            x = camera.f(0) as i32 as i64 + offset;
-            y = camera.f(1) as i32 as i64;
+            let [at_x, at_y, _] = game::camera(owner, sim_world).unwrap_or_default().focus;
+            x = at_x as i32 as i64 + offset;
+            y = at_y as i32 as i64;
             let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
             let destination = match class.kind.map(target_kind) {
-                Some(TargetKind::Unit) => target(owner, &world.of(sim_world), x, y, sim_world).map(CastTarget::Unit),
+                Some(TargetKind::Unit) => {
+                    nearest(owner, &world.of(sim_world), false, x, y, sim_world).map(|(id, _)| CastTarget::Unit(id))
+                }
                 Some(TargetKind::Location) => Some(CastTarget::Location(x as i32, y as i32)),
                 _ => Some(CastTarget::Global),
             };
             let pending = destination.and_then(|target| {
                 read_unit_in(
                     UnitKey::of(caster),
-                    |_, unit| Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target }),
+                    |_, unit| Some(CastOrder { class: id, caster: unit.rts.unit_id, player, target }),
                     sim_world,
                 )
             });
@@ -121,8 +124,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 let _guard = crate::sim_world::WorldScope::read_guard();
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
-                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass))?;
-                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.mTimeAlive as i32)
+                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.class))?;
+                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.time_alive as i32)
                     })
                 })
             })

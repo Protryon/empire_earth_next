@@ -1,6 +1,7 @@
 //! Stage player towns before the continent manager resolves (seat, town ID)
 //! serial references. Unlike a native save, vacant town slots matter here.
 use super::sections::{put_bytes, Reader};
+use crate::astar::kinds::AreaType;
 use crate::{
     astar::cm_io,
     ids::PlayerId,
@@ -42,7 +43,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             let town = &world.towns().get(handle).ok_or("missing town")?.town;
             // The full unit archive retains the patrol by this town's ID
             // and binds it after all player towns have been allocated.
-            if town.mPlayer != owner.key() || town.mTownID <= 0 {
+            if town.player != owner.key() || town.town_id <= 0 {
                 return Err("unsupported town binding");
             }
             // The geometry block already carries the ordered hull.
@@ -52,7 +53,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
                 out.extend(value.to_le_bytes());
             }
             out.push(u8::from(row.near_water) | (u8::from(row.near_map_edge) << 1));
-            out.extend(town.mContinent.to_le_bytes());
+            out.extend(town.continent.to_le_bytes());
             put_bytes(&mut out, &cm_io::area_bytes(world, handle))?;
         }
     }
@@ -109,7 +110,9 @@ fn decode(bytes: &[u8]) -> Result<Towns, &'static str> {
                 return Err("invalid town geometry");
             }
             let area = scratch.towns_mut().remove_town(handle).unwrap().area.area;
-            if area.area_type != 5 || !area.hull_area.is_finite() || (area.serial != 0 && !serials.insert(area.serial))
+            if area.area_type != Some(AreaType::Town)
+                || !area.hull_area.is_finite()
+                || (area.serial != 0 && !serials.insert(area.serial))
             {
                 return Err("invalid town area");
             }
@@ -152,7 +155,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         let mut world = World::new();
         world.skip_handles(first_handle);
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.mPlayerID = id.raw().into();
+        owner.rts.player_id = id.raw().into();
         owner.lists = Some(Box::default());
         world.set_player(id, owner);
         world
@@ -165,12 +168,12 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     for id in [5, 2] {
         let (_, h) = source.towns_mut().alloc_town(owner);
         let town = source.towns_mut().get_mut(h).unwrap();
-        town.town.mTownID = id;
-        town.town.mNearMapEdge = true;
-        town.town.mNumWalls = id + 7;
-        town.town.mContinent = 4;
+        town.town.town_id = id;
+        town.town.near_map_edge = true;
+        town.town.num_walls = id + 7;
+        town.town.continent = 4;
         town.area.area.serial = id as u32 + 4;
-        town.area.area.area_type = 5;
+        town.area.area.area_type = Some(AreaType::Town);
         source.player_mut(seat).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(h)]);
     }
     let bytes = capture(&source).unwrap();
@@ -184,14 +187,14 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     let slots = &target.player(seat).unwrap().lists.as_ref().unwrap().towns;
     assert_eq!([slots[0], slots[2]], [None, None]);
     let town = target.towns().get(slots[1]).unwrap();
-    assert_eq!(town.town.mPlayer, target.player_key(seat));
+    assert_eq!(town.town.player, target.player_key(seat));
     assert_ne!(target.player_key(seat), owner);
-    assert_eq!(town.town.mTownID, 5);
+    assert_eq!(town.town.town_id, 5);
     assert_eq!(town.area.area.serial, 9);
     let mut invalid = bytes.clone();
     invalid[5..9].copy_from_slice(&4i32.to_le_bytes());
     assert!(validate(&invalid).is_err());
     let last = slots[3];
-    target.towns_mut().get_mut(last).unwrap().town.mTownID = 5;
+    target.towns_mut().get_mut(last).unwrap().town.town_id = 5;
     assert!(capture(&target).is_err());
 }

@@ -9,9 +9,12 @@
 //! Determinism: the game only looks entries up by id. The walks (`clear_player`, the checksums, the checks) are in
 //! key order and what they return does not depend on it.
 
-use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::ids::FamilyId;
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
-use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use crate::units::kinds::ObjectKind;
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
 
@@ -28,8 +31,8 @@ pub struct EeUnitRecord {
     pub owner: u32,
     /// the player object whose list holds it
     pub player: Option<PlayerHandle>,
-    /// `RTSUnit::mObjectKind` (ee_units' `EE_OBJECT_*`)
-    pub object_kind: u8,
+    /// the object's class
+    pub object_kind: crate::units::kinds::ObjectKind,
     /// whether `EEUnit::mComplexUnit` is the unit itself (`Init` sets it, `ResetEEUnit` clears it)
     pub complex: bool,
     /// `RTSUnit::mIsValid`
@@ -37,15 +40,15 @@ pub struct EeUnitRecord {
     /// `EEComplexUnit::mIsBuilt`
     pub built: bool,
     /// `EEComplexUnit::mGoalState->mKind`, -1 for none
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     /// `EEUnit::mHitPoints`
     pub hit_points: i64,
-    /// `RTSUnit::mTileX`, `mTileY`
+    /// `RTSUnit::mTileX`, `tile_y`
     pub tile_x: i64,
     pub tile_y: i64,
-    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None, -1: no class)
+    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None: no class)
     pub category: Option<EEUnitCategory>,
-    pub unit_type: i64,
+    pub unit_type: Option<ClassId>,
     /// `EEUnit::mUnitClass->mDomains`, `->IsLandBuilding()` (none, false: no class)
     pub domains: Domains,
     pub land_building: bool,
@@ -58,58 +61,59 @@ pub struct EeUnitRecord {
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i64,
     /// `mCommand ? mCommand->mType : 0` (an `unsigned long`)
-    pub command: i64,
-    /// the class's `mFamily` (an `unsigned long`; 0: no class)
-    pub family: i64,
-    /// the class's `mSetRoles`
+    pub command: EEUnitActionID,
+    /// the class's `family` (an `unsigned long`; 0: no class)
+    pub family: FamilyId,
+    /// the class's `set_roles`
     pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        let category = self.category.map_or(u32::MAX, |c| c as u32);
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, category)
+        // without a class only the category can tell
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type.unwrap_or_default(), self.category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
-        let kind = unit.rts.mObjectKind.mValue;
+        let kind = unit.rts.object_kind;
+        let [x, y] = unit.rts.tile_or_far();
         let mut r = Self {
             id,
             owner: listing.owner,
             player: listing.player,
             object_kind: kind,
-            valid: unit.rts.mIsValid,
-            tile_x: unit.rts.mTileX.into(),
-            tile_y: unit.rts.mTileY.into(),
-            unit_type: -1,
-            goal_kind: -1,
+            valid: unit.rts.is_valid,
+            tile_x: x.into(),
+            tile_y: y.into(),
+            unit_type: None,
+            goal_kind: None,
             ..Self::default()
         };
-        if kind >= EE_OBJECT_UNIT {
+        if kind >= ObjectKind::Unit {
             let p = &unit.unit;
-            r.hit_points = p.mHitPoints.into();
-            r.resource_amount = p.mResourceAmount.into();
-            r.complex = p.mComplexUnit.is_some();
-            if let Some(class) = p.mUnitClass.and_then(|class| world.class(class)) {
+            r.hit_points = p.hit_points.into();
+            r.resource_amount = p.resource_amount.into();
+            r.complex = p.complex_unit.is_some();
+            if let Some(class) = p.unit_class.and_then(|class| world.class(class)) {
                 let c = &class.fields;
-                r.category = Some(c.mCategory);
-                r.unit_type = c.mUnitType.into();
-                r.domains = c.mDomains;
-                r.land_building = c.mIsLandBuildingClass;
-                r.can_attack_ground = c.mCanAttackGround;
-                r.family = c.mFamily.into();
-                r.set_roles = c.mSetRoles;
+                r.category = Some(c.category);
+                r.unit_type = Some(c.unit_type);
+                r.domains = c.domains;
+                r.land_building = c.is_land_building_class;
+                r.can_attack_ground = c.can_attack_ground;
+                r.family = c.family;
+                r.set_roles = c.set_roles;
             }
         }
-        if kind == EE_OBJECT_COMPLEX_UNIT {
+        if kind == ObjectKind::ComplexUnit {
             let p = &unit.complex;
-            r.built = p.mIsBuilt;
-            r.commandable = p.mIsCommandable;
-            r.formation_slot = p.mFormationSlot.into();
-            if let Some(goal) = p.mGoalState {
-                r.goal_kind = world.goals().kind_id(goal).0.into();
+            r.built = p.is_built;
+            r.commandable = p.is_commandable;
+            r.formation_slot = p.formation_slot.into();
+            if let Some(goal) = p.goal_state {
+                r.goal_kind = world.goals().kind(goal);
             }
-            r.command = crate::units::script::command_kind(world, p.mCommand).into();
+            r.command = crate::units::script::command_kind(world, p.command);
         }
         r
     }
@@ -294,8 +298,8 @@ impl crate::World {
     /// A unit leaves its list, or is destroyed. A removed or replaced saved ID must not clear its replacement.
     pub(super) fn remove_stored_unit(&mut self, object: UnitHandle) {
         let Some(u) = self.units_mut().get_by_handle_mut(object) else { return };
-        if std::mem::take(&mut u.rts.mInUnitStore) {
-            let id = u.rts.mUnitID;
+        if std::mem::take(&mut u.rts.in_unit_store) {
+            let id = u.rts.unit_id;
             self.remove_listing(id, object);
         }
     }
@@ -329,7 +333,7 @@ impl crate::World {
         self.unit_store
             .all()
             .filter_map(|l| units.get(l.unit))
-            .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && on_map(units, u))
+            .filter(|u| u.rts.object_kind.is_complex() && on_map(units, u))
             .map(|u| super::cu_life::tile_physics_parts(self, u.key()))
             .fold([0; 2], |sum, part| std::array::from_fn(|i| u32::wrapping_add(sum[i], part[i])))
     }
@@ -352,39 +356,40 @@ impl crate::World {
 /// Put a unit with `r`'s state, of a class of its own, in the list `r` names. The unit already under its id takes
 /// the new state instead. A goal kind of 0 gives no goal, so that a default record stages a unit at rest.
 #[cfg(test)]
-pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
+pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let listed = world.unit_store.listed.get(&r.id).map(|l| l.unit).filter(|&unit| world.units().contains(unit));
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = r.category.unwrap_or_default();
-    class.fields.mUnitType = r.unit_type as u32;
-    class.fields.mDomains = r.domains;
-    class.fields.mIsLandBuildingClass = r.land_building;
-    class.fields.mCanAttackGround = r.can_attack_ground;
-    class.fields.mFamily = r.family as _;
+    class.fields.category = r.category.unwrap_or_default();
+    class.fields.unit_type = r.unit_type.unwrap_or_default();
+    class.fields.domains = r.domains;
+    class.fields.is_land_building_class = r.land_building;
+    class.fields.can_attack_ground = r.can_attack_ground;
+    class.fields.family = r.family;
     let id = crate::ids::ClassId::new(world.unit_classes().len() as u16);
     world.unit_classes_mut().insert(id, class);
-    let command = (r.command != 0).then(|| crate::units::script::fixture_command(world, r.command as u32));
-    let goal = (r.goal_kind > 0).then(|| crate::units::goal_obj::goal_new_in(world, r.goal_kind as u8, false, 0));
+    let command =
+        (r.command != EEUnitActionID::kActionInvalid).then(|| crate::units::script::fixture_command(world, r.command));
+    let goal = r.goal_kind.map(|kind| crate::units::goal_obj::goal_new_in(world, kind, false, 0));
     let u = world.units_mut().get_mut(unit).unwrap();
-    u.rts.mUnitID = r.id;
-    u.rts.mObjectKind.mValue = r.object_kind;
-    u.rts.mIsValid = r.valid;
-    u.rts.mTileX = r.tile_x as i32;
-    u.rts.mTileY = r.tile_y as i32;
-    u.unit.mUnitClass = Some(id);
-    u.unit.mComplexUnit = r.complex.then_some(unit);
-    u.unit.mHitPoints = r.hit_points as i32;
-    u.unit.mResourceAmount = r.resource_amount as i32;
-    u.complex.mIsBuilt = r.built;
-    u.complex.mIsCommandable = r.commandable;
-    u.complex.mFormationSlot = r.formation_slot as u32;
-    u.complex.mCommand = command;
-    u.complex.mGoalState = goal;
-    u.rts.mInUnitStore = true;
+    u.rts.unit_id = r.id;
+    u.rts.object_kind = r.object_kind;
+    u.rts.is_valid = r.valid;
+    u.rts.tile_xy =
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(r.tile_x as i32, r.tile_y as i32);
+    u.unit.unit_class = Some(id);
+    u.unit.complex_unit = r.complex.then_some(unit);
+    u.unit.hit_points = r.hit_points as i32;
+    u.unit.resource_amount = r.resource_amount as i32;
+    u.complex.is_built = r.built;
+    u.complex.is_commandable = r.commandable;
+    u.complex.formation_slot = r.formation_slot as u32;
+    u.complex.command = command;
+    u.complex.goal_state = goal;
+    u.rts.in_unit_store = true;
     let object = u.key().expect("a unit in its arena");
     world.insert_listing(r.id, Listing { unit, object, owner: r.owner, player: r.player });
-    object.raw_u64()
+    object
 }
 
 #[cfg(test)]
@@ -392,16 +397,16 @@ mod tests {
     use super::*;
 
     fn listing(slot: u32, object: usize, player: usize) -> Listing {
-        let (object, player) = (UnitHandle::fixture(object), PlayerHandle::from_raw(player));
-        Listing { unit: UnitId::from_parts(slot, 1), object, owner: 1, player }
+        let player = crate::units::host::Numbered::numbered(player);
+        Listing { unit: UnitId::from_parts(slot, 1), object: UnitHandle::fixture(object), owner: 1, player }
     }
 
     fn complex(id: u32) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: 2,
-            player: PlayerHandle::from_raw(22),
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            player: Some(PlayerHandle::fixture(22)),
+            object_kind: ObjectKind::ComplexUnit,
             ..Default::default()
         }
     }
@@ -461,33 +466,36 @@ mod tests {
             built: true,
             commandable: true,
             complex: true,
-            goal_kind: 6,
+            goal_kind: Some(EEUnitGoalKind::kGoalGather),
             hit_points: 40,
             tile_x: 3,
             tile_y: 4,
             category: Some(EEUnitCategory::kUnitCategoryLand),
-            unit_type: 42,
+            unit_type: Some(ClassId::new(42)),
             domains: Domains::LAND,
             can_attack_ground: true,
             formation_slot: 8,
             resource_amount: 12,
-            command: 9,
-            family: 7,
+            command: EEUnitActionID::kActionIdle,
+            family: FamilyId::new(7),
             ..complex(7)
         };
         let object = stage(&mut w, staged);
         assert_eq!(w.unit_record(7), Some(staged));
         assert_eq!(w.unit_record(8), None);
         let unit = w.units().id_of_handle(object).unwrap();
-        w.units_mut().get_mut(unit).unwrap().unit.mHitPoints = 39;
+        w.units_mut().get_mut(unit).unwrap().unit.hit_points = 39;
         assert_eq!(w.unit_record(7), Some(EeUnitRecord { hit_points: 39, ..staged }));
         // A plain unit has none of the complex unit's state, and an object below EEUnit has no class either.
-        w.units_mut().get_mut(unit).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        w.units_mut().get_mut(unit).unwrap().rts.object_kind = ObjectKind::Unit;
         let plain = w.unit_record(7).unwrap();
-        assert_eq!((plain.built, plain.goal_kind, plain.command, plain.unit_type), (false, -1, 0, 42));
-        w.units_mut().get_mut(unit).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT - 1;
+        assert_eq!(
+            (plain.built, plain.goal_kind, plain.command, plain.unit_type),
+            (false, None, EEUnitActionID::kActionInvalid, Some(ClassId::new(42)))
+        );
+        w.units_mut().get_mut(unit).unwrap().rts.object_kind = ObjectKind::RtsUnit;
         let object = w.unit_record(7).unwrap();
-        assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, None));
+        assert_eq!((object.hit_points, object.unit_type, object.category), (0, None, None));
         // The entry of a unit that is gone finds nothing.
         w.units_mut().remove(unit);
         assert_eq!(w.unit_record(7), None);
@@ -505,7 +513,7 @@ mod tests {
         assert_eq!(w.clear_listings(PlayerHandle::fixture(22)), 1);
         assert_eq!((saved(&w, 7), saved(&w, 8)), (None, w.units().id_of_handle(theirs)));
         assert!(!w.unit_store.contains(7) && w.unit_store.unlisted_objects().is_empty());
-        w.remove_stored_unit(UnitHandle::from_u64(theirs).unwrap());
+        w.remove_stored_unit(theirs);
         assert_eq!(saved(&w, 8), None);
         assert!(w.unit_store.is_empty());
     }
@@ -515,9 +523,9 @@ mod tests {
         let mut w = crate::World::new();
         let old = stage(&mut w, complex(7));
         let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
-        w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
+        w.units_mut().get_mut(unit).unwrap().rts.unit_id = 7;
         w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
-        w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());
+        w.remove_stored_unit(old);
         assert_eq!(w.unit_store.object_of(7), Some(object));
         assert_eq!(w.units().id_by_saved(SavedUnitId::new(7)), Some(unit));
     }
@@ -530,14 +538,14 @@ mod tests {
         for object in [on, shot] {
             let unit = w.units().id_of_handle(object).unwrap();
             let u = w.units_mut().get_mut(unit).unwrap();
-            u.rts.mTileNode = Some(unit);
+            u.rts.tile_node = Some(unit);
             u.tile_node =
                 Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
-            u.rts.mTileX = 5;
-            u.unit.mHitPoints = 40;
+            u.rts.tile_xy.get_or_insert_default()[0] = 5;
+            u.unit.hit_points = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, UnitHandle::from_u64(object)));
+        let [first, second] = [on, shot].map(|object| part(&w, Some(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
@@ -545,21 +553,8 @@ mod tests {
         assert_eq!(w.checksum_inputs(3).0, sum[0].wrapping_add(sum[1]));
         assert_eq!(w.checksum_inputs(0), (0, None));
         let check = |chain: &[(u32, UnitHandle)]| w.unit_store.check_on_map(w.units(), chain);
-        assert_eq!(
-            check(&[
-                (7, UnitHandle::from_u64(on).unwrap()),
-                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap())
-            ]),
-            0
-        );
-        assert_eq!(check(&[(7, UnitHandle::from_u64(on).unwrap())]), 1);
-        assert_eq!(
-            check(&[
-                (7, UnitHandle::from_u64(on).unwrap()),
-                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap()),
-                (8, UnitHandle::from_u64(off).unwrap())
-            ]),
-            1
-        );
+        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot)]), 0);
+        assert_eq!(check(&[(7, on)]), 1);
+        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot), (8, off)]), 1);
     }
 }

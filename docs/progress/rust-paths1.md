@@ -97,6 +97,45 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 21. The save path of `ee_game` answers with `ee_base::fs::Result`, not a number: `PF_OK`, `PF_FAILED`, `PF_BEYOND_END`, `PS_NOT_LOADED`, `PP_NOT_LOADED` and the wrapper `Pf` are gone, and a save function takes the open `GameFile`. Where `ee_sim` still speaks in numbers, `Error::check` and `Error::code` translate, unknown numbers included.
 
+22. A unit's triggers are `EEUnitTriggerID` from the script's names to the goal's answer: `script::Trigger::conditions`, `Condition::event`, `GoalArgs::Event` and `EeCombatConditionIn::event`. The 168 constants `TRIGGER_*` that repeated the enum's numbers are gone (456 uses). The set is closed, because the numbers come only from `TRIGGER_NAMES`: a name that is not there reads as `kTriggerInvalid`, the 0 it was. The number itself is written only in the unit notes, the script's hash and the combat capture. A scenario's triggers are another thing and still numbers.
+
+23. A unit's command is `EEUnitActionID` from the script's names to the goals, the notes and the saves (882 uses in 90 places). The set is closed: `from_id` reads a number, and one that names no action is refused by a checkpoint and read as no command by the older stream, as `kActionInvalid` was before.
+
+24. A tile's terrain is `TerrainType`, a small type over `i32` and not an enum, because a mod's table can bring a number without a name here. 56 constants `TERRAIN_*` are gone. No tile is `None`; only the saved runs still write -1 for a hole. `game_ids::tests::terrain_types` pins the numbers.
+
+25. What a unit gathers, carries or is made of is `ResourceType`, also a small type: a unit in an old save can hold any number, and the tests keep 0xffff_fff0 and `u32::MAX` alive. `STOCKED` lists the five that a player has a stock of; it replaces the loops over 2..7. `saved` and `from_saved` are the only way to the unsigned number in saves, checkpoints and captures. `game_ids::tests::values` pins the numbers.
+
+26. A technology is `TechnologyId` everywhere in the simulation: the nodes and their prerequisites, the lists of a tree, a class's technology, the orders in a production queue, the goals, the hosts of the captures. It was an `i32` with 100000 for "none" in most places and -1 or 0 in others. "None" is an `Option` now, and 100000 is only read and written by `from_record` and `to_record` (tables, saves, captures, Lua). The enum `EETechTreeTechID` (48 uses) and the nine constants that named the same rows again are gone; `known::tech` has the names, as `TechnologyId`. A number that a mod or an old save brings stays valid. The rows of the db tables and of the rules documents keep plain numbers, because `specgen.py` makes them.
+
+    Two defaults changed with it. A producer or a class that nothing filled in researched the first epoch (0) and researches nothing now; this only happens in tests, since every table row and every save writes the field. And a granted unit whose class has no technology is done at once, where the walk looked for a node 100000 that is never there.
+
+27. A storm's kind is `StormKind`. `None` is a storm that was loaded with a number of no kind: it stays in the list, but no route starts from it, as before. The constants `STORM_*`, the enum `EEStormType` and the names that `type_name` gave to kinds that never existed are gone.
+
+28. `EEUnitCategory` lives in `ee_data::unit_category`, and `ee_sim::unit_ids` exports it as before. So the rules documents (`only_category`, `except_category`, the three lists of the elevation rule) and the roles (`Role::is_of`, `Role::is_given`, `Roles::given`) can hold a category too, with `None` for "no category". They had numbers, -1 and 26 constants of their own. The schema has the types `unit_category` and `unit_category_list` for it. The dump of the rules, which `cppgate` compares with the Python side, still writes the numbers.
+
+29. The path finder's recordings name what a record is about: `EntryPoint` (PMRQ) and `Splice` (PMSP) instead of 19 constants and two bare numbers.
+
+30. A unit's family is `FamilyId`, the row in dbfamily. It takes any number, because a mod may add rows. The rows that the rules name are `known::family`, and the data check compares them with the table. `EEUnitFamily` and about 45 constants `FAMILY_*` are gone. Two places still hold a family as a number on purpose: the sets of units and families that the data links (`app/unit_sets.rs`), and a scenario object's filter, which numbers the families in its own way.
+
+31. A unit off the map has no tile. `EeUnitsRtsUnitFields::tile_xy` is an `Option<[i32; 2]>`; it was two numbers, with -10000 for "off the map", and about 280 places tested for that number, some of them only the x, some both. `tile_from_numbers` is the only way in (the x alone decides, as most of the tests did) and `tile_or_far` the only way back: it answers (-10000, -10000) for a unit off the map and is for what writes the number (saves, messages, captures, Lua) or measures a distance. The combat goals, the groups, the transports, the computer player's town and herds and the scenario's effects hold an `Option` too.
+
+    Some places compute with -10000 and must go on doing so: whatever is off the map ends up far from everything, or first in an order. They take `tile_or_far` on purpose:
+    - a chain of placed units is sorted by x, so one off the map comes first (`chain_x`);
+    - the bounds of an impact are compared as unsigned numbers (`combat/impact.rs`), so -10000 lies outside every map;
+    - the computer player sorts its sites by their distance from the town (`town_or_far`);
+    - a plane that leaves the map flies to a point 1000 tiles out, and a herd to a far one (`DeparturePlan`, `exit_tile`);
+    - a calamity cast at a unit off the map keeps the far point as its place.
+
+    A scenario's areas keep their numbers: their file knows -10000 and -1, and a half set centre. So do headings and camera points, which are floating point, and the remembered tile of a collision, which is only compared with a tile.
+
+    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
+
+32. What a path search or a fill is for is `MachineType`. It takes any number, because saves and captures hold it. A fill has its type from its kind (`EeAStarFloodKind::machine`), so no caller names both.
+
+33. A unit type is `ClassId` in the technology nodes and prices, the classes a random map asks for, the replaced units, the event effects and garrison upgrades, the calamities, the scenario objects' choice of a class, and the computer players' scripts (`units_bind::class_arg`, `TypeFilter`, the views). "None" is an `Option`. `ClassId::from_record` and `ClassId::to_record` read and write the number (-1 for none); a garrison upgrade in a save has its own pair, because its "none" is 0 (`Load::upgrade_number`, `Load::upgrade_from_number`).
+
+    These hold a unit type as a number on purpose: the events of a script (the same field also holds a player or a coordinate), a random map script's index into its own list of names, the scenario's filter and effect records (their 0 means "any"), the favourite units of a computer player (a save can hold a number that names no class, and it is checked against the tables after the load), and the lists of units that share a texture layer.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

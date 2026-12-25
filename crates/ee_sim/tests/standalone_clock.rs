@@ -18,24 +18,24 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     live.shared.effect_random.set_random_seed(987);
     live.shared.effect_random.set_jitter_seed(456);
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mCurrentTick: 52,
-        mNumTicksDone: 50,
-        mTicksToProcess: 2,
-        mTickRandom: -37,
-        mF84: -0.,
-        mGameClock: 18200.625,
-        mGameTime: 18200,
-        mShiftModeClock: 3700.,
-        mAreaEffectsClock: 1450.,
-        mTimeOfDayStep: -0.002,
-        mLD4: -90,
-        mAutoSaveClock: 781,
-        mGameStarted: true,
-        mBE2: true,
-        mBE7: true,
-        mCivTimerRuns: true,
-        mCivTimerFirstWarning: true,
-        mResourceTimerPending: true,
+        current_tick: 52,
+        num_ticks_done: 50,
+        ticks_to_process: 2,
+        tick_random: -37,
+        f84: -0.,
+        game_clock: 18200.625,
+        game_time: 18200,
+        shift_mode_clock: 3700.,
+        area_effects_clock: 1450.,
+        time_of_day_step: -0.002,
+        ld4: -90,
+        auto_save_clock: 781,
+        game_started: true,
+        be2: true,
+        be7: true,
+        civ_timer_runs: true,
+        civ_timer_first_warning: true,
+        resource_timer_pending: true,
         ..live.saved_physics()
     });
     let image = live.checkpoint_clock().unwrap();
@@ -65,12 +65,12 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     }
     assert!(PhysicsTick::begin(&mut other, 0).is_none());
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mGameOver: true,
+        game_over: true,
         ..live.saved_physics()
     });
-    assert!(!other.saved_physics().mGameOver);
+    assert!(!other.saved_physics().game_over);
     other.restore_clock(&live.checkpoint_clock().unwrap()).unwrap();
-    assert!(other.saved_physics().mGameOver);
+    assert!(other.saved_physics().game_over);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     target.fixups.restore_tick(100, 200);
     rejected(&mut target);
     target.abandon_load();
-    target.restorables.push(Restorable::Effects(7));
+    target.restorables.push(Restorable::Effects(ee_sim::ids::EffectManagerHandle::from_raw(7).unwrap()));
     rejected(&mut target);
     target.abandon_load();
     assert_eq!(target.checkpoint_clock().unwrap(), before);
@@ -139,10 +139,10 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         world.set_standalone_rate(4, 1.);
         world.restore_gameplay_seed(42);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mCurrentTick: 17,
-            mNumTicksDone: 16,
-            mTicksToProcess: 1,
-            mAreaEffectsClock: 350.,
+            current_tick: 17,
+            num_ticks_done: 16,
+            ticks_to_process: 1,
+            area_effects_clock: 350.,
             ..world.saved_physics()
         })
     });
@@ -189,7 +189,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         let step = driver.step(store, None, Turn::default());
         assert!(step.tick.unwrap().is_some());
         assert!(step.outputs.is_empty());
-        assert_eq!(store.inspect(|world| world.saved_physics()).mTicksToProcess, 0);
+        assert_eq!(store.inspect(|world| world.saved_physics()).ticks_to_process, 0);
         assert!(driver.cursor.pending_daylight.is_empty());
         assert_eq!(driver.time_of_day, 0.35);
     }
@@ -207,7 +207,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
     let id = PlayerId::new(1).unwrap();
     store.update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         player.lists = Some(Box::default());
         world.set_player(id, player);
         world.initialize_player_groups(id);
@@ -215,12 +215,12 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
     store.update(|world| {
         world.set_standalone_rate(4, 1.);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mCivTimerRuns: true,
+            civ_timer_runs: true,
             ..world.saved_physics()
         })
     });
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
-    assert!(store.inspect(|world| world.saved_physics()).mCivTimerRuns);
+    assert!(store.inspect(|world| world.saved_physics()).civ_timer_runs);
     for (local, chosen, observer, scenario_game, blink) in [
         (Some(id), false, false, false, true),
         (None, false, false, false, false),
@@ -230,11 +230,11 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
     ] {
         store.update(|world| {
             let player = world.player_mut(id).unwrap();
-            player.saved.mCivilizationChosen = chosen;
-            player.rts.mObserverMode = observer;
+            player.saved.civilization_chosen = chosen;
+            player.rts.observer_mode = observer;
             world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-                mCivTimerRuns: true,
-                mTicksToProcess: 1,
+                civ_timer_runs: true,
+                ticks_to_process: 1,
                 ..world.saved_physics()
             });
         });
@@ -274,20 +274,20 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
                 let mut clock = world.saved_physics();
                 match draw {
                     0 => {
-                        assert_eq!(clock.mTicksToProcess, 1);
-                        clock.mGameClock = 301000.;
-                        clock.mGameTime = 301000;
-                        clock.mCivTimerRuns = true;
-                        clock.mResourceTimerPending = true;
-                        clock.mTimeOfDayRuns = true;
-                        clock.mTimeOfDayStep = 0.25;
+                        assert_eq!(clock.ticks_to_process, 1);
+                        clock.game_clock = 301000.;
+                        clock.game_time = 301000;
+                        clock.civ_timer_runs = true;
+                        clock.resource_timer_pending = true;
+                        clock.time_of_day_runs = true;
+                        clock.time_of_day_step = 0.25;
                         world.install_legacy_physics(clock);
                     }
                     1 => {
-                        assert_eq!(clock.mTicksToProcess, 0);
-                        assert!(!clock.mCivTimerRuns);
-                        assert!(!clock.mResourceTimerPending);
-                        assert_eq!(clock.mTimeOfDayStep, 0.);
+                        assert_eq!(clock.ticks_to_process, 0);
+                        assert!(!clock.civ_timer_runs);
+                        assert!(!clock.resource_timer_pending);
+                        assert_eq!(clock.time_of_day_step, 0.);
                     }
                     _ => panic!("unexpected draw"),
                 }
@@ -314,8 +314,8 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     let mut world = World::new();
     world.set_standalone_rate(8, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mShiftModeClock: 14.,
-        mGameStarted: true,
+        shift_mode_clock: 14.,
+        game_started: true,
         ..world.saved_physics()
     });
     world.restore_gameplay_seed(27);
@@ -358,9 +358,9 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     assert_eq!(world.checkpoint_clock().unwrap(), before);
     assert_eq!(world.restore_native_clock(&bytes, 2.5).unwrap(), counters);
     let saved = world.saved_physics();
-    assert_eq!((saved.mCurrentTick, saved.mNumTicksDone, saved.mTicksToProcess), (33, 32, 1));
-    assert_eq!((saved.mTickTimeMs, saved.mGameTime, saved.mShiftModeClock), (62, 2000, 14.));
-    assert!(saved.mGameStarted && saved.mCivTimerFirstWarning && saved.mResourceTimerPending);
+    assert_eq!((saved.current_tick, saved.num_ticks_done, saved.ticks_to_process), (33, 32, 1));
+    assert_eq!((saved.tick_time_ms, saved.game_time, saved.shift_mode_clock), (62, 2000, 14.));
+    assert!(saved.game_started && saved.civ_timer_first_warning && saved.resource_timer_pending);
     assert_eq!(world.gameplay_seed(), 0xab12cd34);
     let mut replay = World::new();
     replay.restore_clock(&world.checkpoint_clock().unwrap()).unwrap();

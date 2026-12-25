@@ -1,5 +1,6 @@
 //! Unlike weather-only routing, one path sector can own multiple sub-sectors.
 //! Exercise both the sparse geometry and the direct lookup grids on restore.
+use ee_sim::astar::kinds::{AreaType, MachineType};
 use ee_sim::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
@@ -59,7 +60,7 @@ fn source_world() -> World {
 fn square(side: usize) -> World {
     let mut source = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = side as i32;
+    map.rts.size = side as i32;
     map.reserve_tiles(side * side);
     map.reset_grid(side * side);
     for i in 0..side * side {
@@ -194,7 +195,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
                     to: (0, 1),
                     player: 1,
                     flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                    kind: 1,
+                    kind: MachineType::LAND,
                     revs: 500,
                     modifier: None,
                     unlimited: false,
@@ -215,7 +216,7 @@ fn path_map(diamond: bool) -> (World, EeAStarCmRecord) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
     map.configure_dimensions(2, 1, 2);
-    map.rts.mB195620 = true;
+    map.rts.b195620 = true;
     map.terrain.create_flat_mesh(2, 1);
     map.reserve_tiles(9);
     map.reset_grid(9);
@@ -273,7 +274,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                         to: (2, 1),
                         player: 1,
                         flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                        kind: 1,
+                        kind: MachineType::LAND,
                         revs: 500,
                         modifier: None,
                         unlimited: false,
@@ -377,7 +378,7 @@ fn region_deadline_requires_the_matching_pending_tiles() {
     let source = WorldStore::new(installed(Some((1, 1))));
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: 120,
+            game_time: 120,
             ..world.saved_physics()
         })
     });
@@ -464,7 +465,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
         data.animals.push((Default::default(), 0));
         world.install_data(data.into());
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 0;
+        player.rts.player_id = 0;
         world.set_player(gaia, player);
     };
     let mut source = source_world();
@@ -473,19 +474,19 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     let loaded = grid.restore_loaded_in(&mut source, &regions(COLUMNS, false)).unwrap();
     grid.finish_region_restore(loaded);
     let stale = UnitArchive::capture(&source).unwrap();
-    let (_, h) = source.areas_mut().alloc_herd(9);
+    let (_, h) = source.areas_mut().alloc_herd(AreaType::Herd);
     cm_host::area_create_in(&mut source, h, &column(0));
     let mut area = cm_io::area_bytes(&source, h);
     area[..4].copy_from_slice(&41_u32.to_le_bytes());
     assert!(cm_io::read_area_bytes_in(&mut source, h, &area));
     let owner = ee_sim::units::obj_fields::ImageLink::to(source.player_key(gaia));
     let group = source.areas_mut().herd_fields_mut(h).unwrap();
-    group.mID = 7;
-    group.mPlayer = owner;
-    group.mAnimal = 1;
-    group.mLeader = NO_UNIT;
-    group.mTarget = NO_UNIT;
-    group.mGrazeAreaID = 2;
+    group.id = 7;
+    group.player = owner;
+    group.animal = 1;
+    group.leader = NO_UNIT;
+    group.target = NO_UNIT;
+    group.graze_area_id = 2;
     source.area_ids.herd = 8;
     source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(h));
     grid.last_serial = 41;

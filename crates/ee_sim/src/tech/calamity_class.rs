@@ -1,13 +1,13 @@
 //! Calamity class data, simulation snapshots and resource lifetimes.
 //!
 //! Every class's numbers are one record, [`EeCalamityClassFields`], that `EECalamityClass` derives from: the base
-//! members with their C++ names and types, then the union of the subclasses' numbers (each name is one class's
-//! member, or the same member of several classes; the area effects' and the leprosy's radius in tiles is
-//! `mRadiusTiles`, the teleport's float damage share `mDamageShare`, the functors' constructor arguments the classes
-//! kept in locals `mSpreadTime` and `mFunctorFlag`). The class's effect, sound and functor pointers stay C++ members
-//! of the base (`mGraphicEffect1..4`, `mSound`, `mSecondarySound`, `mFunctor`).
+//! members with their C++ names and types, then the union of the subclasses' numbers (each name is one class's member,
+//! or the same member of several classes; the area effects' and the leprosy's radius in tiles is `radius_tiles`, the
+//! teleport's float damage share `damage_share`, the functors' constructor arguments the classes kept in locals
+//! `spread_time` and `functor_flag`). The class's effects, sounds and functor are members of the base
+//! (`graphic_effect1..4`, `sound`, `secondary_sound`, `functor`).
 //!
-//! What each class did in its own overrides is a table by its enum (`mClassEnum`, the `EECalamityEnum`):
+//! What each class did in its own overrides is a table by its enum (`class_enum`, the `EECalamityEnum`):
 //! - [`get_mode`]: how `Initialize` fetched each effect and sound (unconditionally, when the id is not 0, when it is
 //!   above 0), [`fill`]: the numbers `Initialize` computed from the db record and the effects;
 //! - [`ClassSnapshot::assets`] and [`ClassSnapshot::releases`]: `LoadMedia`'s, `UnloadMedia`'s and the destructor's steps in each class's order;
@@ -19,11 +19,12 @@
 //! `UMFloatToLong` is the UCRT's `lrintf`.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(clippy::unnecessary_cast)]
 
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::{CalamityClassHandle, CalamityId, ClassId};
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -33,83 +34,83 @@ use crate::world::graphic_effects::GraphicEffectId;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityData {
     /// +0x00 ("Undefined", "Global Warming", ... "Special Location")
-    pub mLabel: [u8; 100],
+    pub label: [u8; 100],
     /// +0x64 (line of sight: the bonus)
-    pub mFloatParam1: f32,
+    pub float_param1: f32,
     /// +0x68 (plague: functor argument)
-    pub mFloatParam2: f32,
+    pub float_param2: f32,
     /// +0x6c (earthquake Initialize 0xb0765)
-    pub mQuakeMinimumStrength: f32,
+    pub quake_minimum_strength: f32,
     /// +0x70 (earthquake Initialize)
-    pub mQuakeStrength: f32,
+    pub quake_strength: f32,
     /// +0x74 (0 in every record)
-    pub mUnused1: f32,
+    pub unused1: f32,
     /// +0x78 -> EECalamityClass +0x1c (rounded)
-    pub mRange: f32,
+    pub range: f32,
     /// +0x7c (128..: the record's id)
-    pub mUnusedDatabaseID: i32,
+    pub unused_database_id: i32,
     /// +0x80 -> +0x18 (an enum, as the class member it fills)
-    pub mID: i32,
+    pub id: i32,
     /// +0x84 -> +0x08
-    pub mClassEnum: i32,
+    pub class_enum: i32,
     /// +0x88
-    pub mUnusedTargetKind: i32,
+    pub unused_target_kind: i32,
     /// +0x8c -> +0x04 (as float)
-    pub mLifeTime: i32,
+    pub life_time: i32,
     /// +0x90 (1 in every record)
-    pub mUnused2: i32,
+    pub unused2: i32,
     /// +0x94 EEGraphicEffect table index (area effects: +0x28)
-    pub mGraphicEffectID1: i32,
+    pub graphic_effect_id1: i32,
     /// +0x98 (area effects: +0x2c)
-    pub mGraphicEffectID2: i32,
+    pub graphic_effect_id2: i32,
     /// +0x9c (mind control: +0x30)
-    pub mGraphicEffectID3: i32,
+    pub graphic_effect_id3: i32,
     /// +0xa0 (time warp: +0x34)
-    pub mGraphicEffectID4: i32,
+    pub graphic_effect_id4: i32,
     /// +0xa4 (0 in every record)
-    pub mUnused3: i32,
+    pub unused3: i32,
     /// +0xa8 (0)
-    pub mUnused4: i32,
+    pub unused4: i32,
     /// +0xac (0)
-    pub mUnused5: i32,
+    pub unused5: i32,
     /// +0xb0 (drop object: the unit class to drop)
-    pub mUnitClassIndex: i32,
+    pub unit_class_index: Option<ClassId>,
     /// +0xb4 (area effects: +0x44)
-    pub mIntParam1: i32,
+    pub int_param1: i32,
     /// +0xb8 (area effects: +0x3c)
-    pub mIntParam2: i32,
+    pub int_param2: i32,
     /// +0xbc (area effects: functor argument)
-    pub mIntParam3: i32,
+    pub int_param3: i32,
     /// +0xc0 (fire: functor argument)
-    pub mIntParam4: i32,
+    pub int_param4: i32,
     /// +0xc4 (earthquake Initialize)
-    pub mIntParam5: i32,
+    pub int_param5: i32,
     /// +0xc8 (hurricane: the map area its location needs)
-    pub mIntParam6: i32,
+    pub int_param6: i32,
     /// +0xcc (1 in 31 of 36 records)
-    pub mUnused6: bool,
+    pub unused6: bool,
     /// +0xcd (extra damage: functor argument)
-    pub mBoolParam1: bool,
+    pub bool_param1: bool,
     /// +0xce (0 in every record)
-    pub mUnused7: bool,
+    pub unused7: bool,
     /// +0xcf (0)
-    pub mUnused8: bool,
+    pub unused8: bool,
     /// +0xd0 -> +0x26
-    pub mIsCastByAllSelected: bool,
+    pub is_cast_by_all_selected: bool,
     /// +0xd1 -> +0x25
-    pub mIsBlockedByImmunity: bool,
+    pub is_blocked_by_immunity: bool,
     /// +0xd4 EESoundObject table index (area effects: +0x34)
-    pub mSoundID: i32,
+    pub sound_id: i32,
     /// +0xd8 (plague: its second sound)
-    pub mSecondarySoundID: i32,
+    pub secondary_sound_id: i32,
     /// +0xdc -> +0x20
-    pub mCost: i32,
+    pub cost: i32,
     /// +0xe0 -> +0x10
-    pub mUnitSet: u32,
+    pub unit_set: u32,
     /// +0xe4 -> +0x14
-    pub mNameID: i32,
+    pub name_id: i32,
     /// +0xe8 -> +0x24
-    pub mUnusedClassFlag: bool,
+    pub unused_class_flag: bool,
 }
 
 const _: () = assert!(core::mem::size_of::<EeCalamityData>() == 236);
@@ -121,45 +122,45 @@ impl EeCalamityData {
         use std::mem::offset_of;
         let word = |at: usize| bytes[at..at + 4].try_into().unwrap();
         Self {
-            mLabel: std::array::from_fn(|i| bytes[offset_of!(Self, mLabel) + i]),
-            mFloatParam1: f32::from_le_bytes(word(offset_of!(Self, mFloatParam1))),
-            mFloatParam2: f32::from_le_bytes(word(offset_of!(Self, mFloatParam2))),
-            mQuakeMinimumStrength: f32::from_le_bytes(word(offset_of!(Self, mQuakeMinimumStrength))),
-            mQuakeStrength: f32::from_le_bytes(word(offset_of!(Self, mQuakeStrength))),
-            mUnused1: f32::from_le_bytes(word(offset_of!(Self, mUnused1))),
-            mRange: f32::from_le_bytes(word(offset_of!(Self, mRange))),
-            mUnusedDatabaseID: i32::from_le_bytes(word(offset_of!(Self, mUnusedDatabaseID))),
-            mID: i32::from_le_bytes(word(offset_of!(Self, mID))),
-            mClassEnum: i32::from_le_bytes(word(offset_of!(Self, mClassEnum))),
-            mUnusedTargetKind: i32::from_le_bytes(word(offset_of!(Self, mUnusedTargetKind))),
-            mLifeTime: i32::from_le_bytes(word(offset_of!(Self, mLifeTime))),
-            mUnused2: i32::from_le_bytes(word(offset_of!(Self, mUnused2))),
-            mGraphicEffectID1: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffectID1))),
-            mGraphicEffectID2: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffectID2))),
-            mGraphicEffectID3: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffectID3))),
-            mGraphicEffectID4: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffectID4))),
-            mUnused3: i32::from_le_bytes(word(offset_of!(Self, mUnused3))),
-            mUnused4: i32::from_le_bytes(word(offset_of!(Self, mUnused4))),
-            mUnused5: i32::from_le_bytes(word(offset_of!(Self, mUnused5))),
-            mUnitClassIndex: i32::from_le_bytes(word(offset_of!(Self, mUnitClassIndex))),
-            mIntParam1: i32::from_le_bytes(word(offset_of!(Self, mIntParam1))),
-            mIntParam2: i32::from_le_bytes(word(offset_of!(Self, mIntParam2))),
-            mIntParam3: i32::from_le_bytes(word(offset_of!(Self, mIntParam3))),
-            mIntParam4: i32::from_le_bytes(word(offset_of!(Self, mIntParam4))),
-            mIntParam5: i32::from_le_bytes(word(offset_of!(Self, mIntParam5))),
-            mIntParam6: i32::from_le_bytes(word(offset_of!(Self, mIntParam6))),
-            mUnused6: bytes[offset_of!(Self, mUnused6)] != 0,
-            mBoolParam1: bytes[offset_of!(Self, mBoolParam1)] != 0,
-            mUnused7: bytes[offset_of!(Self, mUnused7)] != 0,
-            mUnused8: bytes[offset_of!(Self, mUnused8)] != 0,
-            mIsCastByAllSelected: bytes[offset_of!(Self, mIsCastByAllSelected)] != 0,
-            mIsBlockedByImmunity: bytes[offset_of!(Self, mIsBlockedByImmunity)] != 0,
-            mSoundID: i32::from_le_bytes(word(offset_of!(Self, mSoundID))),
-            mSecondarySoundID: i32::from_le_bytes(word(offset_of!(Self, mSecondarySoundID))),
-            mCost: i32::from_le_bytes(word(offset_of!(Self, mCost))),
-            mUnitSet: u32::from_le_bytes(word(offset_of!(Self, mUnitSet))),
-            mNameID: i32::from_le_bytes(word(offset_of!(Self, mNameID))),
-            mUnusedClassFlag: bytes[offset_of!(Self, mUnusedClassFlag)] != 0,
+            label: std::array::from_fn(|i| bytes[offset_of!(Self, label) + i]),
+            float_param1: f32::from_le_bytes(word(offset_of!(Self, float_param1))),
+            float_param2: f32::from_le_bytes(word(offset_of!(Self, float_param2))),
+            quake_minimum_strength: f32::from_le_bytes(word(offset_of!(Self, quake_minimum_strength))),
+            quake_strength: f32::from_le_bytes(word(offset_of!(Self, quake_strength))),
+            unused1: f32::from_le_bytes(word(offset_of!(Self, unused1))),
+            range: f32::from_le_bytes(word(offset_of!(Self, range))),
+            unused_database_id: i32::from_le_bytes(word(offset_of!(Self, unused_database_id))),
+            id: i32::from_le_bytes(word(offset_of!(Self, id))),
+            class_enum: i32::from_le_bytes(word(offset_of!(Self, class_enum))),
+            unused_target_kind: i32::from_le_bytes(word(offset_of!(Self, unused_target_kind))),
+            life_time: i32::from_le_bytes(word(offset_of!(Self, life_time))),
+            unused2: i32::from_le_bytes(word(offset_of!(Self, unused2))),
+            graphic_effect_id1: i32::from_le_bytes(word(offset_of!(Self, graphic_effect_id1))),
+            graphic_effect_id2: i32::from_le_bytes(word(offset_of!(Self, graphic_effect_id2))),
+            graphic_effect_id3: i32::from_le_bytes(word(offset_of!(Self, graphic_effect_id3))),
+            graphic_effect_id4: i32::from_le_bytes(word(offset_of!(Self, graphic_effect_id4))),
+            unused3: i32::from_le_bytes(word(offset_of!(Self, unused3))),
+            unused4: i32::from_le_bytes(word(offset_of!(Self, unused4))),
+            unused5: i32::from_le_bytes(word(offset_of!(Self, unused5))),
+            unit_class_index: ClassId::from_record(i32::from_le_bytes(word(offset_of!(Self, unit_class_index)))),
+            int_param1: i32::from_le_bytes(word(offset_of!(Self, int_param1))),
+            int_param2: i32::from_le_bytes(word(offset_of!(Self, int_param2))),
+            int_param3: i32::from_le_bytes(word(offset_of!(Self, int_param3))),
+            int_param4: i32::from_le_bytes(word(offset_of!(Self, int_param4))),
+            int_param5: i32::from_le_bytes(word(offset_of!(Self, int_param5))),
+            int_param6: i32::from_le_bytes(word(offset_of!(Self, int_param6))),
+            unused6: bytes[offset_of!(Self, unused6)] != 0,
+            bool_param1: bytes[offset_of!(Self, bool_param1)] != 0,
+            unused7: bytes[offset_of!(Self, unused7)] != 0,
+            unused8: bytes[offset_of!(Self, unused8)] != 0,
+            is_cast_by_all_selected: bytes[offset_of!(Self, is_cast_by_all_selected)] != 0,
+            is_blocked_by_immunity: bytes[offset_of!(Self, is_blocked_by_immunity)] != 0,
+            sound_id: i32::from_le_bytes(word(offset_of!(Self, sound_id))),
+            secondary_sound_id: i32::from_le_bytes(word(offset_of!(Self, secondary_sound_id))),
+            cost: i32::from_le_bytes(word(offset_of!(Self, cost))),
+            unit_set: u32::from_le_bytes(word(offset_of!(Self, unit_set))),
+            name_id: i32::from_le_bytes(word(offset_of!(Self, name_id))),
+            unused_class_flag: bytes[offset_of!(Self, unused_class_flag)] != 0,
         }
     }
 }
@@ -168,57 +169,57 @@ impl EeCalamityData {
 fn database_flags_and_words_do_not_depend_on_padding() {
     let mut bytes = [0; std::mem::size_of::<EeCalamityData>()];
     bytes[128..132].copy_from_slice(&(-27i32).to_le_bytes());
-    bytes[std::mem::offset_of!(EeCalamityData, mBoolParam1)] = 255;
-    bytes[std::mem::offset_of!(EeCalamityData, mSoundID) - 1] = 47;
+    bytes[std::mem::offset_of!(EeCalamityData, bool_param1)] = 255;
+    bytes[std::mem::offset_of!(EeCalamityData, sound_id) - 1] = 47;
     let record = EeCalamityData::from_db_bytes(&bytes);
-    assert_eq!(record.mID, -27);
-    assert!(record.mBoolParam1);
-    assert!(!record.mIsBlockedByImmunity);
-    assert_eq!(record.mSoundID, 0);
+    assert_eq!(record.id, -27);
+    assert!(record.bool_param1);
+    assert!(!record.is_blocked_by_immunity);
+    assert_eq!(record.sound_id, 0);
 }
 
 impl Default for EeCalamityData {
     fn default() -> Self {
         Self {
-            mLabel: [0; 100],
-            mFloatParam1: 0.0,
-            mFloatParam2: 0.0,
-            mQuakeMinimumStrength: 0.0,
-            mQuakeStrength: 0.0,
-            mUnused1: 0.0,
-            mRange: 0.0,
-            mUnusedDatabaseID: 0,
-            mID: 0,
-            mClassEnum: 0,
-            mUnusedTargetKind: 0,
-            mLifeTime: 0,
-            mUnused2: 0,
-            mGraphicEffectID1: 0,
-            mGraphicEffectID2: 0,
-            mGraphicEffectID3: 0,
-            mGraphicEffectID4: 0,
-            mUnused3: 0,
-            mUnused4: 0,
-            mUnused5: 0,
-            mUnitClassIndex: 0,
-            mIntParam1: 0,
-            mIntParam2: 0,
-            mIntParam3: 0,
-            mIntParam4: 0,
-            mIntParam5: 0,
-            mIntParam6: 0,
-            mUnused6: false,
-            mBoolParam1: false,
-            mUnused7: false,
-            mUnused8: false,
-            mIsCastByAllSelected: false,
-            mIsBlockedByImmunity: false,
-            mSoundID: 0,
-            mSecondarySoundID: 0,
-            mCost: 0,
-            mUnitSet: 0,
-            mNameID: 0,
-            mUnusedClassFlag: false,
+            label: [0; 100],
+            float_param1: 0.0,
+            float_param2: 0.0,
+            quake_minimum_strength: 0.0,
+            quake_strength: 0.0,
+            unused1: 0.0,
+            range: 0.0,
+            unused_database_id: 0,
+            id: 0,
+            class_enum: 0,
+            unused_target_kind: 0,
+            life_time: 0,
+            unused2: 0,
+            graphic_effect_id1: 0,
+            graphic_effect_id2: 0,
+            graphic_effect_id3: 0,
+            graphic_effect_id4: 0,
+            unused3: 0,
+            unused4: 0,
+            unused5: 0,
+            unit_class_index: Some(ClassId::default()),
+            int_param1: 0,
+            int_param2: 0,
+            int_param3: 0,
+            int_param4: 0,
+            int_param5: 0,
+            int_param6: 0,
+            unused6: false,
+            bool_param1: false,
+            unused7: false,
+            unused8: false,
+            is_cast_by_all_selected: false,
+            is_blocked_by_immunity: false,
+            sound_id: 0,
+            secondary_sound_id: 0,
+            cost: 0,
+            unit_set: 0,
+            name_id: 0,
+            unused_class_flag: false,
         }
     }
 }
@@ -226,7 +227,7 @@ impl Default for EeCalamityData {
 /// Manager index for a fresh lookup or an existing class retained by a goal.
 #[derive(Clone, Copy, Debug)]
 pub enum ClassKey {
-    Index(u32),
+    Index(CalamityId),
     Handle(Option<CalamityClassHandle>),
 }
 
@@ -256,9 +257,9 @@ pub struct ClassSnapshot {
     pub area_time2: i32,
     /// Initial values only. A running helper owns its discrete update count.
     pub functor: Option<ContagionFunctor>,
-    /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
-    pub functor_handle: Option<ContagionFunctorHandle>,
-    pub unit_class: i32,
+    /// The class whose contagions these are, when it has some.
+    pub functor_handle: Option<CalamityClassHandle>,
+    pub unit_class: Option<ClassId>,
     pub radii: [f32; 2],
     pub radius: f32,
     pub damage: i32,
@@ -299,71 +300,71 @@ impl ClassSnapshot {
     pub fn read(handle: Option<CalamityClassHandle>, fields: &EeCalamityClassFields) -> Self {
         use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode as Mode};
         let mut cast = EeCalamityCast {
-            mode: match fields.mClassEnum.map(target_kind) {
+            mode: match fields.class_enum.map(target_kind) {
                 Some(TargetKind::Global) => Mode::Global,
                 Some(TargetKind::Location) => Mode::Location,
-                _ if fields.mClassEnum == Some(Calamity::kCalamitySpecialAttack) => Mode::SpecialAttack,
+                _ if fields.class_enum == Some(Calamity::kCalamitySpecialAttack) => Mode::SpecialAttack,
                 _ => Mode::Unit,
             },
-            class_enum: fields.mClassEnum,
-            cost: fields.mCost,
-            blocked_by_immunity: fields.mIsBlockedByImmunity,
+            class_enum: fields.class_enum,
+            cost: fields.cost,
+            blocked_by_immunity: fields.is_blocked_by_immunity,
             ..Default::default()
         };
-        cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        cast_fields(fields, &mut cast, TerrainType::SPACE);
         let functor = fields
-            .mClassEnum
+            .class_enum
             .and_then(functor_kind)
             .map(|kind| ContagionFunctor::from_fields(fields, EeContagionFunctorFields::new(fields, kind)));
         Self {
             cast,
             handle,
-            kind: fields.mClassEnum,
-            lifetime: fields.mLifeTime,
-            range: fields.mRange,
-            cost: fields.mCost,
-            cast_by_all: fields.mIsCastByAllSelected,
-            unit_set: fields.mUnitSet,
-            class_flags: fields.mClassFlags,
-            radius_tiles: fields.mRadiusTiles,
-            area_delay: fields.mEffect1Duration,
-            area_time2: fields.mEffect2Time,
+            kind: fields.class_enum,
+            lifetime: fields.life_time,
+            range: fields.range,
+            cost: fields.cost,
+            cast_by_all: fields.is_cast_by_all_selected,
+            unit_set: fields.unit_set,
+            class_flags: fields.class_flags,
+            radius_tiles: fields.radius_tiles,
+            area_delay: fields.effect1_duration,
+            area_time2: fields.effect2_time,
             functor,
-            functor_handle: ContagionFunctorHandle::from_raw(fields.mFunctor),
-            unit_class: fields.mUnitClassIndex,
-            radii: [fields.mMinimumRadius, fields.mMaximumRadius],
-            radius: fields.mRadius,
-            damage: fields.mDamage,
-            start_size: fields.mStartSize,
-            storm_delay: fields.mStormDelay,
-            storm_tick_time: fields.mTickTime as u32,
-            volcano_delay: fields.mVolcanoDelay,
-            meteor_minimum_interval: fields.mMinimumInterval,
-            meteor_maximum_interval: fields.mMaximumInterval,
-            crack_count: fields.mCrackCount,
-            quake_tick_time: fields.mTickTime,
-            quake_shake: fields.mShake,
-            quake_duration: fields.mDuration,
-            quake_shake_interval: fields.mShakeInterval,
-            quake_volume: fields.mVolume,
-            quake_quake_volume: fields.mQuakeVolume,
-            quake_minimum_factor: fields.mMinimumFactor,
-            quake_quake_minimum_factor: fields.mQuakeMinimumFactor,
-            quake_speed: fields.mSpeed,
-            quake_falloff: fields.mFalloff,
-            quake_source_speed: fields.mSourceSpeed,
-            sight_bonus: fields.mSightBonus,
-            morale_delay: fields.mEffectDuration,
-            bomb_time2: fields.mEffectTime2,
-            bomb_time3: fields.mEffectTime3,
-            placement_range: fields.mPlacementRange,
-            teleport_hold_time: fields.mHoldTime,
-            teleport_damage_share: fields.mDamageShare,
-            warp_depart_time: fields.mDepartTime,
-            warp_away_time: fields.mAwayTime,
-            positive: fields.mPositive,
-            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4],
-            sounds: [fields.mSound, fields.mSecondarySound],
+            functor_handle: fields.functor,
+            unit_class: fields.unit_class_index,
+            radii: [fields.minimum_radius, fields.maximum_radius],
+            radius: fields.radius,
+            damage: fields.damage,
+            start_size: fields.start_size,
+            storm_delay: fields.storm_delay,
+            storm_tick_time: fields.tick_time as u32,
+            volcano_delay: fields.volcano_delay,
+            meteor_minimum_interval: fields.minimum_interval,
+            meteor_maximum_interval: fields.maximum_interval,
+            crack_count: fields.crack_count,
+            quake_tick_time: fields.tick_time,
+            quake_shake: fields.shake,
+            quake_duration: fields.duration,
+            quake_shake_interval: fields.shake_interval,
+            quake_volume: fields.volume,
+            quake_quake_volume: fields.quake_volume,
+            quake_minimum_factor: fields.minimum_factor,
+            quake_quake_minimum_factor: fields.quake_minimum_factor,
+            quake_speed: fields.speed,
+            quake_falloff: fields.falloff,
+            quake_source_speed: fields.source_speed,
+            sight_bonus: fields.sight_bonus,
+            morale_delay: fields.effect_duration,
+            bomb_time2: fields.effect_time2,
+            bomb_time3: fields.effect_time3,
+            placement_range: fields.placement_range,
+            teleport_hold_time: fields.hold_time,
+            teleport_damage_share: fields.damage_share,
+            warp_depart_time: fields.depart_time,
+            warp_away_time: fields.away_time,
+            positive: fields.positive,
+            effects: [fields.graphic_effect1, fields.graphic_effect2, fields.graphic_effect3, fields.graphic_effect4],
+            sounds: [fields.sound, fields.secondary_sound],
         }
     }
 }
@@ -371,14 +372,14 @@ impl ClassSnapshot {
 #[test]
 fn simulation_snapshot_uses_record_kind_not_manager_index() {
     let fields = EeCalamityClassFields {
-        mClassEnum: Some(Calamity::kCalamityVolcano),
-        mCost: 75,
-        mRange: 12,
-        mUnitSet: 7,
-        mUnitClassIndex: 25,
-        mMinimumRadius: 2.5,
-        mMaximumRadius: 6.5,
-        mIsCastByAllSelected: true,
+        class_enum: Some(Calamity::kCalamityVolcano),
+        cost: 75,
+        range: 12,
+        unit_set: 7,
+        unit_class_index: Some(ClassId::new(25)),
+        minimum_radius: 2.5,
+        maximum_radius: 6.5,
+        is_cast_by_all_selected: true,
         ..Default::default()
     };
     let class = ClassSnapshot::read(CalamityClassHandle::from_u64(123), &fields);
@@ -386,7 +387,7 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
         (class.handle, class.kind, class.cost, class.range),
         (CalamityClassHandle::from_u64(123), Some(Calamity::kCalamityVolcano), 75, 12)
     );
-    assert_eq!((class.unit_set, class.unit_class, class.radii), (7, 25, [2.5, 6.5]));
+    assert_eq!((class.unit_set, class.unit_class, class.radii), (7, Some(ClassId::new(25)), [2.5, 6.5]));
     assert!(class.cast_by_all);
 }
 
@@ -394,161 +395,162 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
 /// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityClassFields {
-    pub mLifeTime: f32,
-    pub mClassEnum: Option<Calamity>,
+    pub life_time: f32,
+    pub class_enum: Option<Calamity>,
     /// Each class's calamity flag bit (set on the units it holds).
-    pub mClassFlags: u32,
-    pub mUnitSet: u32,
-    pub mNameID: i32,
+    pub class_flags: u32,
+    pub unit_set: u32,
+    pub name_id: i32,
     /// The record's id (`EECalamityKind`).
-    pub mID: i32,
-    pub mRange: i32,
-    pub mCost: i32,
-    pub mB24: bool,
-    pub mIsBlockedByImmunity: bool,
-    pub mIsCastByAllSelected: bool,
-    pub mOverWater: bool,
-    pub mPositive: bool,
-    pub mFunctorFlag: bool,
+    pub id: i32,
+    pub range: i32,
+    pub cost: i32,
+    pub b24: bool,
+    pub is_blocked_by_immunity: bool,
+    pub is_cast_by_all_selected: bool,
+    pub over_water: bool,
+    pub positive: bool,
+    pub functor_flag: bool,
     /// The earthquake's, the hurricane's, the leprosy's, the plague's and the fire's damage.
-    pub mDamage: i32,
+    pub damage: i32,
     /// The earthquake's and the hurricane's tick time.
-    pub mTickTime: i32,
-    pub mShake: i32,
-    pub mCrackCount: i32,
-    pub mArea: i32,
+    pub tick_time: i32,
+    pub shake: i32,
+    pub crack_count: i32,
+    pub area: i32,
     /// The hurricane's, the volcano's, the meteor storm's and the drop object's unit class.
-    pub mUnitClassIndex: i32,
+    pub unit_class_index: Option<ClassId>,
     /// The time warp's and the teleport's `EEFindPlacement` range.
-    pub mPlacementRange: i32,
-    pub mDepartTime: i32,
-    pub mAwayTime: i32,
-    pub mHoldTime: i32,
+    pub placement_range: i32,
+    pub depart_time: i32,
+    pub away_time: i32,
+    pub hold_time: i32,
     /// The morale's effect duration.
-    pub mEffectDuration: i32,
+    pub effect_duration: i32,
     /// The area effects' and the leprosy's first effect's duration.
-    pub mEffect1Duration: u32,
+    pub effect1_duration: u32,
     /// Height offset from the hurricane's second graphic or the volcano's first graphic.
-    pub mStartSize: f32,
+    pub start_size: f32,
     /// The hurricane starts after its first graphic finishes.
-    pub mStormDelay: u32,
-    /// The volcano starts at its first graphic's mTime1.
-    pub mVolcanoDelay: u32,
-    pub mEffect2Time: i32,
-    pub mEffectTime2: u32,
-    pub mEffectTime3: u32,
-    /// The area effects' and the leprosy's radius in tiles (their `mRadius`).
-    pub mRadiusTiles: u32,
+    pub storm_delay: u32,
+    /// The volcano starts at its first graphic's time1.
+    pub volcano_delay: u32,
+    pub effect2_time: i32,
+    pub effect_time2: u32,
+    pub effect_time3: u32,
+    /// The area effects' and the leprosy's radius in tiles (their `radius`).
+    pub radius_tiles: u32,
     /// The area effect's damage factor.
-    pub mDamageFactor: i32,
-    pub mBurn: i32,
+    pub damage_factor: i32,
+    pub burn: i32,
     /// The functors' spread, update or damage time (a local of the classes' `Initialize`).
-    pub mSpreadTime: i32,
-    pub mL3C: i32,
-    pub mL40: i32,
-    pub mL48: i32,
-    /// The teleport's share of the caster's hit points (its `mDamageFactor`).
-    pub mDamageShare: f32,
-    pub mDuration: f32,
+    pub spread_time: i32,
+    pub l3c: i32,
+    pub l40: i32,
+    pub l48: i32,
+    /// The teleport's share of the caster's hit points (its `damage_factor`).
+    pub damage_share: f32,
+    pub duration: f32,
     /// The earthquake's, the hurricane's, the fire's, the meteor storm's (and the plague functor's) radius.
-    pub mRadius: f32,
-    pub mShakeInterval: f32,
-    pub mVolume: f32,
-    pub mQuakeVolume: f32,
-    pub mMinimumFactor: f32,
-    pub mQuakeMinimumFactor: f32,
-    pub mSpeed: f32,
-    pub mSourceSpeed: f32,
-    pub mFalloff: f32,
+    pub radius: f32,
+    pub shake_interval: f32,
+    pub volume: f32,
+    pub quake_volume: f32,
+    pub minimum_factor: f32,
+    pub quake_minimum_factor: f32,
+    pub speed: f32,
+    pub source_speed: f32,
+    pub falloff: f32,
     /// The fire's (and the plague functor's) chance.
-    pub mChance: f32,
-    pub mMaximumRadius: f32,
-    pub mMinimumRadius: f32,
-    pub mMinimumInterval: f32,
-    pub mMaximumInterval: f32,
-    pub mSightBonus: f32,
+    pub chance: f32,
+    pub maximum_radius: f32,
+    pub minimum_radius: f32,
+    pub minimum_interval: f32,
+    pub maximum_interval: f32,
+    pub sight_bonus: f32,
     /// the record's effects +0x94..+0xa0
-    pub mGraphicEffect1: Option<GraphicEffectId>,
-    pub mGraphicEffect2: Option<GraphicEffectId>,
-    pub mGraphicEffect3: Option<GraphicEffectId>,
-    pub mGraphicEffect4: Option<GraphicEffectId>,
+    pub graphic_effect1: Option<GraphicEffectId>,
+    pub graphic_effect2: Option<GraphicEffectId>,
+    pub graphic_effect3: Option<GraphicEffectId>,
+    pub graphic_effect4: Option<GraphicEffectId>,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: Option<crate::ids::SoundObjectHandle>,
-    pub mSecondarySound: Option<crate::ids::SoundObjectHandle>,
-    pub mFunctor: usize,
+    pub sound: Option<crate::ids::SoundObjectHandle>,
+    pub secondary_sound: Option<crate::ids::SoundObjectHandle>,
+    /// The class itself when it has contagions: they find their numbers under it.
+    pub functor: Option<CalamityClassHandle>,
 }
 
 impl Default for EeCalamityClassFields {
     fn default() -> Self {
         Self {
-            mLifeTime: 0.0,
-            mClassEnum: None,
-            mClassFlags: 0,
-            mUnitSet: 0,
-            mNameID: 0,
-            mID: 0,
-            mRange: 0,
-            mCost: 0,
-            mB24: false,
-            mIsBlockedByImmunity: false,
-            mIsCastByAllSelected: false,
-            mOverWater: false,
-            mPositive: false,
-            mFunctorFlag: false,
-            mDamage: 0,
-            mTickTime: 0,
-            mShake: 0,
-            mCrackCount: 0,
-            mArea: 0,
-            mUnitClassIndex: 0,
-            mPlacementRange: 0,
-            mDepartTime: 0,
-            mAwayTime: 0,
-            mHoldTime: 0,
-            mEffectDuration: 0,
-            mEffect1Duration: 0,
-            mStartSize: 0.0,
-            mStormDelay: 0,
-            mVolcanoDelay: 0,
-            mEffect2Time: 0,
-            mEffectTime2: 0,
-            mEffectTime3: 0,
-            mRadiusTiles: 0,
-            mDamageFactor: 0,
-            mBurn: 0,
-            mSpreadTime: 0,
-            mL3C: 0,
-            mL40: 0,
-            mL48: 0,
-            mDamageShare: 0.0,
-            mDuration: 0.0,
-            mRadius: 0.0,
-            mShakeInterval: 0.0,
-            mVolume: 0.0,
-            mQuakeVolume: 0.0,
-            mMinimumFactor: 0.0,
-            mQuakeMinimumFactor: 0.0,
-            mSpeed: 0.0,
-            mSourceSpeed: 0.0,
-            mFalloff: 0.0,
-            mChance: 0.0,
-            mMaximumRadius: 0.0,
-            mMinimumRadius: 0.0,
-            mMinimumInterval: 0.0,
-            mMaximumInterval: 0.0,
-            mSightBonus: 0.0,
-            mGraphicEffect1: None,
-            mGraphicEffect2: None,
-            mGraphicEffect3: None,
-            mGraphicEffect4: None,
-            mSound: None,
-            mSecondarySound: None,
-            mFunctor: 0,
+            life_time: 0.0,
+            class_enum: None,
+            class_flags: 0,
+            unit_set: 0,
+            name_id: 0,
+            id: 0,
+            range: 0,
+            cost: 0,
+            b24: false,
+            is_blocked_by_immunity: false,
+            is_cast_by_all_selected: false,
+            over_water: false,
+            positive: false,
+            functor_flag: false,
+            damage: 0,
+            tick_time: 0,
+            shake: 0,
+            crack_count: 0,
+            area: 0,
+            unit_class_index: Some(ClassId::default()),
+            placement_range: 0,
+            depart_time: 0,
+            away_time: 0,
+            hold_time: 0,
+            effect_duration: 0,
+            effect1_duration: 0,
+            start_size: 0.0,
+            storm_delay: 0,
+            volcano_delay: 0,
+            effect2_time: 0,
+            effect_time2: 0,
+            effect_time3: 0,
+            radius_tiles: 0,
+            damage_factor: 0,
+            burn: 0,
+            spread_time: 0,
+            l3c: 0,
+            l40: 0,
+            l48: 0,
+            damage_share: 0.0,
+            duration: 0.0,
+            radius: 0.0,
+            shake_interval: 0.0,
+            volume: 0.0,
+            quake_volume: 0.0,
+            minimum_factor: 0.0,
+            quake_minimum_factor: 0.0,
+            speed: 0.0,
+            source_speed: 0.0,
+            falloff: 0.0,
+            chance: 0.0,
+            maximum_radius: 0.0,
+            minimum_radius: 0.0,
+            minimum_interval: 0.0,
+            maximum_interval: 0.0,
+            sight_bonus: 0.0,
+            graphic_effect1: None,
+            graphic_effect2: None,
+            graphic_effect3: None,
+            graphic_effect4: None,
+            sound: None,
+            secondary_sound: None,
+            functor: None,
         }
     }
 }
 
-/// What [`fill`] asks of the class's effects: which are set, each one's `mDuration`, `GetSize()` and `mTime1`.
+/// What [`fill`] asks of the class's effects: which are set, each one's `duration`, `GetSize()` and `time1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassMedia {
     pub present: [bool; 4],
@@ -566,7 +568,7 @@ impl EeCalamityClassMedia {
 impl EeCalamityData {
     /// The kind the row's number names. A number that names none has no class.
     pub fn kind(&self) -> Option<Calamity> {
-        Calamity::from_id(self.mClassEnum as u32)
+        Calamity::from_id(self.class_enum as u32)
     }
 }
 
@@ -620,7 +622,7 @@ pub fn get_mode(class_enum: Calamity, slot: usize) -> Fetch {
     modes.get(slot).copied().unwrap_or(Never)
 }
 
-/// The calamity flag each class's constructor set (`mClassFlags`; the units its contagion holds carry it).
+/// The calamity flag each class's constructor set (`class_flags`; the units its contagion holds carry it).
 pub fn class_flags(class_enum: Calamity) -> u32 {
     match class_enum {
         Calamity::kCalamityPlague => 1,
@@ -634,17 +636,17 @@ pub fn class_flags(class_enum: Calamity) -> u32 {
 
 /// `EECalamityClass::Initialize`'s common fields (the base's own `Initialize`), and the class's flag.
 pub fn initialize_base(out: &mut EeCalamityClassFields, data: &EeCalamityData) {
-    out.mClassEnum = data.kind();
-    out.mLifeTime = data.mLifeTime as f32;
-    out.mUnitSet = data.mUnitSet as u32;
-    out.mCost = data.mCost as i32;
-    out.mRange = ee_base::math::um::lrintf(data.mRange) as i32;
-    out.mIsBlockedByImmunity = data.mIsBlockedByImmunity;
-    out.mIsCastByAllSelected = data.mIsCastByAllSelected;
-    out.mB24 = data.mUnusedClassFlag;
-    out.mNameID = data.mNameID as i32;
-    out.mID = data.mID as i32;
-    out.mClassFlags = data.kind().map_or(0, class_flags);
+    out.class_enum = data.kind();
+    out.life_time = data.life_time as f32;
+    out.unit_set = data.unit_set as u32;
+    out.cost = data.cost as i32;
+    out.range = ee_base::math::um::lrintf(data.range) as i32;
+    out.is_blocked_by_immunity = data.is_blocked_by_immunity;
+    out.is_cast_by_all_selected = data.is_cast_by_all_selected;
+    out.b24 = data.unused_class_flag;
+    out.name_id = data.name_id as i32;
+    out.id = data.id as i32;
+    out.class_flags = data.kind().map_or(0, class_flags);
 }
 
 /// The numbers each class's `Initialize` set after the base's, from the record and its fetched effects (`media`).
@@ -653,116 +655,116 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
     let duration = |i: usize| media.duration[i - 1];
     match data.kind() {
         Some(Calamity::kCalamityAreaEffect) => {
-            out.mRadiusTiles = data.mIntParam1 as u32;
-            out.mDamageFactor = data.mIntParam2 as i32;
-            out.mSpreadTime = data.mIntParam3 as i32;
-            out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 600 };
+            out.radius_tiles = data.int_param1 as u32;
+            out.damage_factor = data.int_param2 as i32;
+            out.spread_time = data.int_param3 as i32;
+            out.effect1_duration = if media.has(1) { duration(1) as u32 } else { 600 };
         }
         Some(Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
-            out.mRadiusTiles = data.mIntParam1 as u32;
-            out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 0 };
+            out.radius_tiles = data.int_param1 as u32;
+            out.effect1_duration = if media.has(1) { duration(1) as u32 } else { 0 };
             if media.has(2) {
-                out.mEffect2Time = if data.kind() == Some(Calamity::kCalamityAEExtraDamage) {
-                    (duration(2) as u32).wrapping_add(out.mEffect1Duration) as i32
+                out.effect2_time = if data.kind() == Some(Calamity::kCalamityAEExtraDamage) {
+                    (duration(2) as u32).wrapping_add(out.effect1_duration) as i32
                 } else {
-                    out.mEffect1Duration as i32
+                    out.effect1_duration as i32
                 };
             }
-            out.mFunctorFlag = data.mBoolParam1;
+            out.functor_flag = data.bool_param1;
         }
         Some(Calamity::kCalamityCloaking) => {
             if media.has(1) {
-                out.mLifeTime = duration(1) as u32 as f32;
+                out.life_time = duration(1) as u32 as f32;
             }
         }
-        Some(Calamity::kCalamityDropObject) => out.mUnitClassIndex = data.mUnitClassIndex as i32,
+        Some(Calamity::kCalamityDropObject) => out.unit_class_index = data.unit_class_index,
         Some(Calamity::kCalamityEarthquake) => {
-            out.mRadius = media.size[0];
-            out.mMinimumFactor = data.mFloatParam1;
-            out.mVolume = data.mFloatParam2;
-            out.mQuakeMinimumFactor = data.mQuakeMinimumStrength;
-            out.mQuakeVolume = data.mQuakeStrength;
-            out.mSourceSpeed = duration(2) as u32 as f32 * 0.01f32;
-            out.mFalloff = 1.0f32 / data.mIntParam1 as f32;
-            out.mDamage = data.mIntParam2 as i32;
-            out.mShake = data.mIntParam3 as i32;
-            out.mShakeInterval = 1.0f32 / data.mIntParam4 as f32;
-            out.mTickTime = data.mIntParam5 as i32;
-            out.mCrackCount = data.mIntParam6 as i32;
-            out.mDuration = duration(1) as u32 as f32 * 0.001f32;
-            out.mSpeed = out.mRadius / out.mDuration;
+            out.radius = media.size[0];
+            out.minimum_factor = data.float_param1;
+            out.volume = data.float_param2;
+            out.quake_minimum_factor = data.quake_minimum_strength;
+            out.quake_volume = data.quake_strength;
+            out.source_speed = duration(2) as u32 as f32 * 0.01f32;
+            out.falloff = 1.0f32 / data.int_param1 as f32;
+            out.damage = data.int_param2 as i32;
+            out.shake = data.int_param3 as i32;
+            out.shake_interval = 1.0f32 / data.int_param4 as f32;
+            out.tick_time = data.int_param5 as i32;
+            out.crack_count = data.int_param6 as i32;
+            out.duration = duration(1) as u32 as f32 * 0.001f32;
+            out.speed = out.radius / out.duration;
         }
         Some(Calamity::kCalamityFire) => {
-            out.mBurn = data.mIntParam2 as i32;
-            out.mDamage = data.mIntParam3 as i32;
-            out.mSpreadTime = data.mIntParam4 as i32;
-            out.mRadius = data.mFloatParam1;
-            out.mChance = data.mFloatParam2;
+            out.burn = data.int_param2 as i32;
+            out.damage = data.int_param3 as i32;
+            out.spread_time = data.int_param4 as i32;
+            out.radius = data.float_param1;
+            out.chance = data.float_param2;
         }
         Some(Calamity::kCalamityHurricane) => {
-            out.mStartSize = media.size[1];
-            out.mStormDelay = if media.has(1) { duration(1) } else { 0 };
-            out.mDamage = data.mIntParam1 as i32;
-            out.mArea = data.mIntParam6 as i32;
-            out.mTickTime = data.mIntParam2 as i32;
-            out.mRadius = data.mFloatParam1;
-            out.mUnitClassIndex = data.mUnitClassIndex as i32;
-            out.mOverWater = data.mBoolParam1;
+            out.start_size = media.size[1];
+            out.storm_delay = if media.has(1) { duration(1) } else { 0 };
+            out.damage = data.int_param1 as i32;
+            out.area = data.int_param6 as i32;
+            out.tick_time = data.int_param2 as i32;
+            out.radius = data.float_param1;
+            out.unit_class_index = data.unit_class_index;
+            out.over_water = data.bool_param1;
         }
         Some(Calamity::kCalamityLeprosy) => {
-            out.mRadiusTiles = data.mIntParam1 as u32;
-            out.mDamage = data.mIntParam2 as i32;
-            out.mSpreadTime = data.mIntParam3 as i32;
-            out.mEffect1Duration = duration(1) as u32;
+            out.radius_tiles = data.int_param1 as u32;
+            out.damage = data.int_param2 as i32;
+            out.spread_time = data.int_param3 as i32;
+            out.effect1_duration = duration(1) as u32;
         }
-        Some(Calamity::kCalamityLineOfSight) => out.mSightBonus = data.mFloatParam1,
+        Some(Calamity::kCalamityLineOfSight) => out.sight_bonus = data.float_param1,
         Some(Calamity::kCalamityLogicBomb) => {
-            out.mEffectTime2 = if media.has(1) { duration(1) as u32 } else { 600 };
+            out.effect_time2 = if media.has(1) { duration(1) as u32 } else { 600 };
             if media.has(2) {
-                out.mEffectTime3 = (duration(2) as u32).wrapping_add(out.mEffectTime2);
+                out.effect_time3 = (duration(2) as u32).wrapping_add(out.effect_time2);
             }
         }
         Some(Calamity::kCalamityMeteorStorm) => {
-            out.mLifeTime = data.mLifeTime as f32;
-            out.mUnitClassIndex = data.mUnitClassIndex as i32;
-            out.mRadius = data.mFloatParam1;
-            out.mMinimumInterval = data.mIntParam2 as f32;
-            out.mMaximumInterval = data.mIntParam3 as f32;
+            out.life_time = data.life_time as f32;
+            out.unit_class_index = data.unit_class_index;
+            out.radius = data.float_param1;
+            out.minimum_interval = data.int_param2 as f32;
+            out.maximum_interval = data.int_param3 as f32;
         }
         Some(Calamity::kCalamityMorale) => {
             if media.has(1) {
-                out.mEffectDuration = duration(1) as i32;
+                out.effect_duration = duration(1) as i32;
             }
-            out.mPositive = data.mBoolParam1;
+            out.positive = data.bool_param1;
         }
         Some(Calamity::kCalamityPlague) => {
-            out.mDamage = data.mIntParam1 as i32;
-            out.mRadius = data.mFloatParam1;
-            out.mSpreadTime = data.mIntParam2 as i32;
-            out.mChance = data.mFloatParam2;
+            out.damage = data.int_param1 as i32;
+            out.radius = data.float_param1;
+            out.spread_time = data.int_param2 as i32;
+            out.chance = data.float_param2;
         }
         Some(Calamity::kCalamityTeleport) => {
-            out.mDamageShare = data.mFloatParam1;
-            out.mPlacementRange = data.mIntParam1 as i32;
-            out.mHoldTime = if media.has(1) { duration(1) as i32 } else { 2000 };
+            out.damage_share = data.float_param1;
+            out.placement_range = data.int_param1 as i32;
+            out.hold_time = if media.has(1) { duration(1) as i32 } else { 2000 };
         }
         Some(Calamity::kCalamityTimeWarp) => {
-            out.mPlacementRange = data.mIntParam1 as i32;
+            out.placement_range = data.int_param1 as i32;
             if media.has(1) {
-                out.mDepartTime = duration(1) as i32;
+                out.depart_time = duration(1) as i32;
             }
-            out.mAwayTime = if media.has(2) { duration(2) as i32 } else { 3000 };
+            out.away_time = if media.has(2) { duration(2) as i32 } else { 3000 };
         }
         Some(Calamity::kCalamityVolcano) => {
-            out.mStartSize = media.size[0];
-            out.mVolcanoDelay = media.time1[0];
-            out.mLifeTime = duration(1).wrapping_add(out.mVolcanoDelay) as f32;
-            out.mL48 = data.mIntParam6 as i32;
-            out.mUnitClassIndex = data.mUnitClassIndex as i32;
-            out.mL3C = data.mIntParam2 as i32;
-            out.mL40 = data.mIntParam3 as i32;
-            out.mMinimumRadius = data.mIntParam4 as f32;
-            out.mMaximumRadius = data.mIntParam5 as f32;
+            out.start_size = media.size[0];
+            out.volcano_delay = media.time1[0];
+            out.life_time = duration(1).wrapping_add(out.volcano_delay) as f32;
+            out.l48 = data.int_param6 as i32;
+            out.unit_class_index = data.unit_class_index;
+            out.l3c = data.int_param2 as i32;
+            out.l40 = data.int_param3 as i32;
+            out.minimum_radius = data.int_param4 as f32;
+            out.maximum_radius = data.int_param5 as f32;
         }
         _ => {}
     }
@@ -772,16 +774,16 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FunctorKind {
-    /// `EEFireFunctor(effect 2, mBurn, mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
+    /// `EEFireFunctor(effect 2, burn, radius, chance, damage, spread_time, unit set, mode)`.
     Fire = 1,
-    /// `EELeprosyFunctor(mDamage, mSpreadTime, unit set, mode)`.
+    /// `EELeprosyFunctor(damage, spread_time, unit set, mode)`.
     Leprosy = 2,
-    /// `EEPlagueFunctor(mRadius, mChance, mDamage, mSpreadTime, unit set, mode)`.
+    /// `EEPlagueFunctor(radius, chance, damage, spread_time, unit set, mode)`.
     Plague = 3,
-    /// `EEAreaEffectFunctor(effect 2, effect 3, mDamageFactor, mSpreadTime, unit set, mode)`: the base of the next two.
+    /// `EEAreaEffectFunctor(effect 2, effect 3, damage_factor, spread_time, unit set, mode)`: the base of the next two.
     #[default]
     AreaEffect = 4,
-    /// `EEAEExtraDamageFunctor(unit set, mode, mFunctorFlag)`.
+    /// `EEAEExtraDamageFunctor(unit set, mode, functor_flag)`.
     ExtraDamage = 5,
     /// `EEAEMindControlFunctor(effect 3, unit set, mode)`.
     MindControl = 6,
@@ -843,8 +845,8 @@ pub fn target_kind(class_enum: Calamity) -> TargetKind {
 pub enum ClassAsset {
     Effect(GraphicEffectId),
     Sound(crate::ids::SoundObjectHandle),
-    Unit(i32),
-    Buttons(i32),
+    Unit(Option<ClassId>),
+    Buttons(Option<ClassId>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -927,10 +929,13 @@ fn preload_preserves_class_order_and_skips_absent_media() {
         kind: Some(Calamity::kCalamityHurricane),
         effects: [11, 22, 33, 0].map(GraphicEffectId::from_handle),
         sounds: [55, 66].map(crate::ids::SoundObjectHandle::from_raw),
-        unit_class: 77,
+        unit_class: Some(ClassId::new(77)),
         ..Default::default()
     };
-    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), sound(55), Unit(77), Buttons(77)]);
+    assert_eq!(
+        row.assets().collect::<Vec<_>>(),
+        [effect(22), effect(33), sound(55), Unit(row.unit_class), Buttons(row.unit_class)]
+    );
     row.kind = Some(Calamity::kCalamityTimeWarp);
     row.effects[1] = None;
     assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), sound(55), sound(66)]);
@@ -962,10 +967,9 @@ pub enum Phase {
 /// The calamity's members a class's `Reset(calamity)` reads and sets, in and out, and the target unit's view.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityReset {
-    /// In: the calamity has a target unit; its tile (x -10000 off the map) and hit points.
+    /// In: the calamity has a target unit; its tile (`None` off the map) and hit points.
     pub has_target: bool,
-    pub target_tile_x: i32,
-    pub target_tile_y: i32,
+    pub target_tile: Option<[i32; 2]>,
     pub target_hit_points: i32,
     /// In and out: the calamity's placeholders and remembered tile.
     pub bool1: bool,
@@ -992,9 +996,9 @@ pub fn reset(class_enum: Calamity, r: &mut EeCalamityReset) {
         Calamity::kCalamityLeprosy | Calamity::kCalamityMorale => r.bool1 = false,
         Calamity::kCalamityTimeWarp => {
             if r.has_target {
-                if r.target_tile_x != -10000 && r.target_hit_points > 0 {
-                    r.tile_x = r.target_tile_x;
-                    r.tile_y = r.target_tile_y;
+                if let Some([x, y]) = r.target_tile.filter(|_| r.target_hit_points > 0) {
+                    r.tile_x = x;
+                    r.tile_y = y;
                     r.bool1 = false;
                     r.bool2 = false;
                 } else {
@@ -1016,33 +1020,33 @@ pub fn targets_by_functor(class_enum: Calamity) -> bool {
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
 /// hurricane's water flag and map area, the meteor storm's space terrain (`space_terrain`, the C++'s
-/// `kTerrainSpace`); and the unit class it places (the hurricane's and the volcano's, else 0).
+/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's).
 pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
-    space_terrain: i32,
-) -> i32 {
-    match fields.mClassEnum {
+    space_terrain: TerrainType,
+) -> Option<ClassId> {
+    match fields.class_enum {
         Some(
             Calamity::kCalamityAreaEffect
             | Calamity::kCalamityAEExtraDamage
             | Calamity::kCalamityAEMindControl
             | Calamity::kCalamityLeprosy,
         ) => {
-            cast.radius = fields.mRadiusTiles as u32;
-            0
+            cast.radius = fields.radius_tiles as u32;
+            None
         }
         Some(Calamity::kCalamityHurricane) => {
-            cast.over_water = fields.mOverWater;
-            cast.area = fields.mArea as i32;
-            fields.mUnitClassIndex
+            cast.over_water = fields.over_water;
+            cast.area = fields.area as i32;
+            fields.unit_class_index
         }
         Some(Calamity::kCalamityMeteorStorm) => {
             cast.space_terrain = space_terrain;
-            0
+            None
         }
-        Some(Calamity::kCalamityVolcano) => fields.mUnitClassIndex,
-        _ => 0,
+        Some(Calamity::kCalamityVolcano) => fields.unit_class_index,
+        _ => None,
     }
 }
 

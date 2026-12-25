@@ -138,7 +138,7 @@ impl hud::HudHost for LiveHudHost<'_> {
             return None;
         }
         let [left, top, right, bottom] = ctl.layout_pixels(self.size);
-        let point = crate::gamecpp::msg_direct::mouse_position();
+        let point = crate::ui_runtime::ui_objects::mouse()?.position();
         if point.x < left || point.x > right || point.y < top || point.y > bottom {
             return None;
         }
@@ -177,7 +177,8 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
-    let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.draw_snapshot()));
+    let db = super::super::hud_model::layout();
+    let model = mailbox(|m| m.hud.draw_snapshot());
     let size = super::super::hud_model::form_size();
     let mods = crate::mods::presentation::hud();
     let mut host = LiveHudHost { db: &db, model, size, mods: mods.clone() };
@@ -259,7 +260,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 HudTarget::Queued(action) => crate::commands::runtime::post_minimap(action),
                 HudTarget::Flare { x, y } => {
                     crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-                    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+                    manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_form(),
                         crate::input::mouse_modes::MouseMode::Normal,
@@ -281,7 +282,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
             use ee_mods::ui::screens::Did;
             let button = crate::mods::active().screens.line_buttons.get(at);
             if let Some(button) = button.filter(|b| did == Did::Press && !b.sound.is_empty()) {
-                mailbox(|m| m.sound_cache.play_ui_sound(&button.sound));
+                super::super::theme::play_ui_sound(&button.sound);
             }
             crate::mods::presentation::did_to_button(sim_world, at, &did);
         }
@@ -339,13 +340,13 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
         InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
-                crate::iced_ui::nav_set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
+                crate::iced_ui::nav_set_edit_text(chat_input::Control::Edit.number(), text.as_bytes());
             }
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
-            chat_input::Action::SelectRecipient(control) => {
+            chat_input::Action::SelectRecipient(recipient) => {
                 if let Some(screen) = crate::iced_ui::nav_top() {
-                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(control));
+                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(recipient.control()));
                 }
             }
             chat_input::Action::Event(event) => {

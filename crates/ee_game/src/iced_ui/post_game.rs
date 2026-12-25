@@ -4,9 +4,11 @@
 //! and the Exit button (`PostGameEvent::Exit`).
 //!
 //! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch`
-//! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
+//! over `PostGameHost`, keeping preferences (`last_open_post_game_stats_page`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{tree, Widget};
@@ -53,18 +55,6 @@ const PLAYER_CHECKBOX_KEYS: [&str; MAX_PLAYERS] = [
     "player_16",
 ];
 
-/// String IDs (`dbuicontrols.csv` & `menu::post_game`).
-const IDS_POST_GAME_STATISTICS: u32 = 31232;
-const IDS_SPACED_DASH: u32 = 31282;
-const IDS_EXIT: u32 = 31236;
-const IDS_NEXT_GRAPH: u32 = 31276;
-const IDS_CHECKBOX_HELP: u32 = 31246;
-const IDS_OVER_TIME: u32 = 31233;
-const IDS_GAME_TIME_AXIS: u32 = 31234;
-const IDS_NA: u32 = 31281;
-const IDS_EPOCH_FIRST: u32 = 31261;
-const IDS_STAT_SERIES_FIRST: u32 = 31200;
-
 const TIMELINE_GRAPH_COUNT: usize = TIMELINE_GRAPH_IDS.len();
 const GRAPH_GRID_DIVISIONS: (u32, u32) = (15, 10);
 const GRAPH_TEXT_SPACING: f32 = 5.0;
@@ -86,60 +76,53 @@ pub const TABS: [TabDef; 7] = [
     TabDef {
         tab: Tab::Summary,
         key: "tab_summary",
-        label_id: 31237,
-        help_id: 31247,
+        label_id: string_ids::IDS_SUMMARY,
+        help_id: string_ids::IDS_GO_TO_STATISTICS_SUMMARY_PAGE,
         rect: [0.109481916, 0.01303781, 0.30400783, 0.04432855],
     },
     TabDef {
         tab: Tab::TimeLine,
         key: "tab_timeline",
-        label_id: 31238,
-        help_id: 31248,
+        label_id: string_ids::IDS_TIMELINE,
+        help_id: string_ids::IDS_GO_TO_TIMELINE_PAGE,
         rect: [0.20723362, 0.045632333, 0.40175954, 0.07692308],
     },
     TabDef {
         tab: Tab::Military,
         key: "tab_military",
-        label_id: 31239,
-        help_id: 31249,
+        label_id: string_ids::IDS_MILITARY,
+        help_id: string_ids::IDS_GO_TO_MILITARY_STATISTICS_PAGE,
         rect: [0.30498534, 0.01303781, 0.49951124, 0.04432855],
     },
     TabDef {
         tab: Tab::Economy,
         key: "tab_economy",
-        label_id: 31240,
-        help_id: 31250,
+        label_id: string_ids::IDS_ECONOMY,
+        help_id: string_ids::IDS_GO_TO_ECONOMY_STATISTICS_PAGE,
         rect: [0.50048876, 0.01303781, 0.69501466, 0.04432855],
     },
     TabDef {
         tab: Tab::Epoch,
         key: "tab_epoch",
-        label_id: 31241,
-        help_id: 31251,
+        label_id: string_ids::IDS_STATS_EPOCH,
+        help_id: string_ids::IDS_GO_TO_EPOCH_TIMES_PAGE,
         rect: [0.40273705, 0.045632333, 0.597263, 0.07692308],
     },
     TabDef {
         tab: Tab::Society,
         key: "tab_society",
-        label_id: 31242,
-        help_id: 31252,
+        label_id: string_ids::IDS_SOCIETY,
+        help_id: string_ids::IDS_GO_TO_SOCIETY_STATISTICS_PAGE,
         rect: [0.6959922, 0.01303781, 0.89051807, 0.04432855],
     },
     TabDef {
         tab: Tab::Misc,
         key: "tab_misc",
-        label_id: 31244,
-        help_id: 31253,
+        label_id: string_ids::IDS_MISCELLANEOUS,
+        help_id: string_ids::IDS_GO_TO_MISCELLANEOUS_STATISTICS_PAGE,
         rect: [0.5982405, 0.045632333, 0.7927664, 0.07692308],
     },
 ];
-
-/// Column header string IDs for each stat tab (`dbuicontrols.csv`).
-const SUMMARY_COL_IDS: [u32; 4] = [31239, 31240, 31241, 31242];
-const MILITARY_COL_IDS: [u32; 6] = [31203, 31204, 31202, 31201, 31205, 31213];
-const ECONOMY_COL_IDS: [u32; 7] = [31207, 31208, 31209, 31210, 31211, 31277, 31278];
-const SOCIETY_COL_IDS: [u32; 6] = [31216, 31215, 31214, 31217, 31218, 31219];
-const MISC_COL_IDS: [u32; 4] = [31279, 31220, 31221, 31280];
 
 /// One Time Line graph's title and per-player `(time_ms, value)` point series.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -240,11 +223,8 @@ pub struct Texts {
     pub na_label: String,
     pub tab_labels: [String; 7],
     pub tab_helps: [String; 7],
-    pub summary_cols: [String; 4],
-    pub military_cols: [String; 6],
-    pub economy_cols: [String; 7],
-    pub society_cols: [String; 6],
-    pub misc_cols: [String; 4],
+    /// The titles of each tab's table, by the tab's place.
+    pub column_titles: [Vec<String>; 7],
     pub epoch_labels: Vec<String>,
     pub timeline_graphs: Vec<TimelineGraph>,
     pub players: Vec<PlayerStats>,
@@ -269,11 +249,25 @@ impl BarColumnRange {
     }
 }
 
+/// A player's value in a column of a tab's table.
+#[derive(Clone, Debug, PartialEq)]
+struct StatCell {
+    text: String,
+    /// How much of the bar is filled, 0 to 1.
+    filled: f32,
+    /// The column's best value gets the gold star.
+    best: bool,
+}
+
 fn format_epoch_time(ms: u32) -> String {
     let hours = ms / 3_600_000;
     let minutes = (ms % 3_600_000) / 60_000;
     let seconds = (ms % 60_000) / 1_000;
     format!("{hours}:{minutes:02}:{seconds:02}")
+}
+
+fn format_graph_value(value: f32) -> String {
+    ((value + 0.5) as i32).to_string()
 }
 
 fn format_graph_time(ms: f32) -> String {
@@ -283,7 +277,41 @@ fn format_graph_time(ms: f32) -> String {
     format!("{minutes}:{seconds:02}")
 }
 
+impl PlayerStats {
+    /// The player's row in a tab's table; empty for a tab without one.
+    fn row(&self, tab: Tab) -> Vec<i64> {
+        let counts = |values: &[u32]| values.iter().map(|&v| i64::from(v)).collect();
+        match tab {
+            Tab::Summary => self.summary.iter().map(|&v| i64::from(v)).collect(),
+            Tab::Military => counts(&self.military),
+            Tab::Economy => counts(&self.economy),
+            Tab::Society => counts(&self.society),
+            Tab::Misc => counts(&self.misc),
+            Tab::TimeLine | Tab::Epoch => Vec::new(),
+        }
+    }
+}
+
 impl Texts {
+    /// A tab's table, one row per player.
+    fn stat_rows(&self, tab: Tab) -> Vec<Vec<StatCell>> {
+        let values: Vec<Vec<i64>> = self.players.iter().take(MAX_PLAYERS).map(|p| p.row(tab)).collect();
+        let cell = |c: usize, value: i64| {
+            let column = || values.iter().map(|row| row[c]);
+            let range = BarColumnRange {
+                min: column().min().unwrap_or(0),
+                max: column().max().unwrap_or(0),
+                // the units and the buildings lost
+                prefer_low: tab == Tab::Military && matches!(c, 1 | 3),
+            };
+            let (filled, best) = range.metrics(value);
+            // the part of the map seen
+            let unit = if tab == Tab::Misc && c == 0 { "%" } else { "" };
+            StatCell { text: format!("{value}{unit}"), filled, best }
+        };
+        values.iter().map(|row| row.iter().enumerate().map(|(c, &value)| cell(c, value)).collect()).collect()
+    }
+
     /// Reads all localized strings, victory/defeat result, initial tab, and player records from `host`.
     pub fn read(host: &mut impl PostGameHost, sim_world: &mut ee_sim::World) -> Texts {
         let history = host.history(sim_world);
@@ -293,22 +321,21 @@ impl Texts {
         let page = host.page();
         let initial_tab = history.summary_page(page);
 
-        let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);
-        let spaced_dash = read_str(host, IDS_SPACED_DASH);
-        let exit_label = read_str(host, IDS_EXIT);
-        let next_graph_label = read_str(host, IDS_NEXT_GRAPH);
-        let checkbox_help = read_str(host, IDS_CHECKBOX_HELP);
-        let over_time = read_str(host, IDS_OVER_TIME);
-        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS);
-        let na_label = read_str(host, IDS_NA);
+        let main_title_prefix = read_str(host, string_ids::IDS_POST_GAME_STATISTICS);
+        let spaced_dash = read_str(host, string_ids::IDS_SPACED_DASH);
+        let exit_label = read_str(host, string_ids::IDS_EXIT_GAME_SUMMARY);
+        let next_graph_label = read_str(host, string_ids::IDS_NEXT_GRAPH);
+        let checkbox_help = read_str(host, string_ids::IDS_CHECK_THIS_BOX_TO_DISPLAY);
+        let over_time = read_str(host, string_ids::IDS_OVER_TIME);
+        let game_time_axis = read_str(host, string_ids::IDS_GAME_TIME_MINUTES_SECONDS);
+        let na_label = read_str(host, string_ids::IDS_N);
 
         let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id));
         let tab_helps = std::array::from_fn(|i| read_str(host, TABS[i].help_id));
-        let summary_cols = std::array::from_fn(|i| read_str(host, SUMMARY_COL_IDS[i]));
-        let military_cols = std::array::from_fn(|i| read_str(host, MILITARY_COL_IDS[i]));
-        let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i]));
-        let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i]));
-        let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i]));
+        let column_titles = Tab::ALL.map(|tab| {
+            let columns = stat_table(tab).map_or(&[][..], |table| table.columns);
+            columns.iter().map(|column| read_str(host, column.name)).collect()
+        });
 
         let count = history.records.saturating_sub(1).min(MAX_PLAYERS as u32);
         let mut first_epoch = u32::MAX;
@@ -335,7 +362,7 @@ impl Texts {
         let epoch_labels: Vec<String> = (first_epoch..first_epoch + epoch_count)
             .map(|place| match place {
                 // the strings hold fifteen numerals
-                0..15 => read_str(host, IDS_EPOCH_FIRST + place),
+                0..15 => read_str(host, string_ids::IDS_I + place),
                 _ => (place + 1).to_string(),
             })
             .collect();
@@ -354,7 +381,7 @@ impl Texts {
             .into_iter()
             .zip(graphs.timeline)
             .map(|(gid, series)| {
-                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid);
+                let name = read_str(host, string_ids::IDS_STATISTIC_SERIES_FIRST + gid);
                 let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
                 TimelineGraph { title, series }
             })
@@ -374,16 +401,106 @@ impl Texts {
             na_label,
             tab_labels,
             tab_helps,
-            summary_cols,
-            military_cols,
-            economy_cols,
-            society_cols,
-            misc_cols,
+            column_titles,
             epoch_labels,
             timeline_graphs,
             players,
         }
     }
+}
+
+/// Where a tab's table stands: one column of values per statistic.
+struct StatTable {
+    /// The controls of the first column's title and of its first player's value (their fonts).
+    first_title: u32,
+    first_value: u32,
+    columns: &'static [StatColumn],
+}
+
+struct StatColumn {
+    /// Its title's string.
+    name: u32,
+    /// Where its title and its bars are, left and right, as fractions of the screen's width.
+    title: (f32, f32),
+    bar: (f32, f32),
+}
+
+const fn column(name: u32, title: (f32, f32), bar: (f32, f32)) -> StatColumn {
+    StatColumn { name, title, bar }
+}
+
+const SUMMARY: StatTable = StatTable {
+    first_title: 435,
+    first_value: 440,
+    columns: &[
+        column(string_ids::IDS_MILITARY, (0.2444, 0.4135), (0.2521994, 0.4056696)),
+        column(string_ids::IDS_ECONOMY, (0.4135, 0.5826), (0.42130986, 0.57478005)),
+        column(string_ids::IDS_STATS_EPOCH, (0.5826, 0.7517), (0.5904203, 0.7438905)),
+        column(string_ids::IDS_SOCIETY, (0.7517, 0.9208), (0.7595308, 0.913001)),
+    ],
+};
+
+const MILITARY: StatTable = StatTable {
+    first_title: 44,
+    first_value: 50,
+    columns: &[
+        column(string_ids::IDS_UNITS_KILLED, (0.24437928, 0.35679373), (0.2512219, 0.34995112)),
+        column(string_ids::IDS_UNITS_LOST, (0.35679373, 0.4692082), (0.36363637, 0.4623656)),
+        column(string_ids::IDS_BUILDINGS_RAZED, (0.4692082, 0.58162266), (0.47605082, 0.56891495)),
+        column(string_ids::IDS_BUILDINGS_LOST, (0.58162266, 0.69403714), (0.5884653, 0.6871945)),
+        column(string_ids::IDS_STATISTIC_SERIES_CONVERSIONS, (0.69403714, 0.8064516), (0.70087975, 0.799609)),
+        column(string_ids::IDS_ARMY_SIZE, (0.8064516, 0.9188661), (0.81329423, 0.9120235)),
+    ],
+};
+
+const ECONOMY: StatTable = StatTable {
+    first_title: 146,
+    first_value: 153,
+    columns: &[
+        column(string_ids::IDS_STATISTIC_SERIES_FOOD, (0.23949169, 0.34408602), (0.24437928, 0.33919844)),
+        column(string_ids::IDS_STATISTIC_SERIES_WOOD, (0.34408602, 0.44868034), (0.3489736, 0.44477028)),
+        column(string_ids::IDS_STATISTIC_SERIES_GOLD, (0.44868034, 0.5532747), (0.45454547, 0.5483871)),
+        column(string_ids::IDS_STATISTIC_SERIES_STONE, (0.5532747, 0.65786904), (0.5581623, 0.6529814)),
+        column(string_ids::IDS_STATISTIC_SERIES_IRON, (0.65786904, 0.76246333), (0.6627566, 0.75757575)),
+        column(string_ids::IDS_TOTAL_GATHERED, (0.76246333, 0.8670577), (0.7673509, 0.8621701)),
+        column(string_ids::IDS_TOTAL_SPENT, (0.8670577, 0.97165203), (0.87194526, 0.9667644)),
+    ],
+};
+
+const SOCIETY: StatTable = StatTable {
+    first_title: 265,
+    first_value: 271,
+    columns: &[
+        column(string_ids::IDS_WONDER_COUNT, (0.24437928, 0.35679373), (0.2512219, 0.34995112)),
+        column(string_ids::IDS_HERO_COUNT, (0.35679373, 0.4692082), (0.36363637, 0.4623656)),
+        column(string_ids::IDS_CITIZEN_COUNT, (0.4692082, 0.58162266), (0.47605082, 0.56891495)),
+        column(string_ids::IDS_TRIBUTE_SENT, (0.58162266, 0.69403714), (0.5884653, 0.6871945)),
+        column(string_ids::IDS_TRIBUTE_RECEIVED, (0.69403714, 0.8064516), (0.70087975, 0.799609)),
+        column(string_ids::IDS_RESEARCH_COUNT, (0.8064516, 0.9188661), (0.81329423, 0.9120235)),
+    ],
+};
+
+const MISC: StatTable = StatTable {
+    first_title: 367,
+    first_value: 371,
+    columns: &[
+        column(string_ids::IDS_MAP_EXPLORED, (0.2444, 0.4135), (0.2521994, 0.4056696)),
+        column(string_ids::IDS_HOT_KEYS_PRESSED, (0.4135, 0.5826), (0.42130986, 0.57478005)),
+        column(string_ids::IDS_MOUSE_CLICKS, (0.5826, 0.7517), (0.5904203, 0.7438905)),
+        column(string_ids::IDS_PLAYER_SPEED, (0.7517, 0.9208), (0.7595308, 0.913001)),
+    ],
+};
+
+/// The table of a tab; the time line and the epochs have none.
+fn stat_table(tab: Tab) -> Option<&'static StatTable> {
+    Some(match tab {
+        Tab::Summary => &SUMMARY,
+        Tab::Military => &MILITARY,
+        Tab::Economy => &ECONOMY,
+        Tab::Society => &SOCIETY,
+        Tab::Misc => &MISC,
+        Tab::TimeLine | Tab::Epoch => return None,
+    })
 }
 
 /// Graphics assets for the post-game summary (`post game victory`/`post game defeat`, `EEGenericBack`, `uicontrols`, `gold star`).
@@ -443,62 +560,70 @@ pub struct PostGameScreen {
     fonts: FontCache,
 }
 
-/// The form (`dbuiforms`).
-pub const FORM_POST_GAME: u32 = 25;
+/// The epoch tab's columns in the form.
+const EPOCH_COLUMNS: usize = 15;
 
-/// The form's text controls (`dbuicontrols` form 25): the line graph (its texts), the player names (1..=16), the
-/// exit button, the tabs (34..=40), the next-graph button, the main title; each tab's column titles and the first
-/// player's value bar of each column (the column's controls are 16 apart).
-const CTL_GRAPH: u32 = 0;
-const CTL_PLAYER_NAME_FIRST: u32 = 1;
-const CTL_EXIT: u32 = 33;
-const CTL_TAB_FIRST: u32 = 34;
-const CTL_NEXT_GRAPH: u32 = 42;
-const CTL_MAIN_TITLE: u32 = 43;
+/// The form's controls that show text.
+#[derive(Clone, Copy)]
+enum Control {
+    /// The line graph, for its texts.
+    Graph,
+    PlayerName(usize),
+    Exit,
+    /// A tab, by its place in [`TABS`].
+    Tab(usize),
+    NextGraph,
+    Title,
+    /// The title of a table's column and the first player's value in it.
+    ColumnTitle(&'static StatTable, usize),
+    ColumnValue(&'static StatTable, usize),
+    EpochTitle(usize),
+    EpochTime(usize),
+}
+
+impl Control {
+    /// The number of its `dbuicontrols` row. A column of values has a row for each of the sixteen players.
+    fn number(self) -> u32 {
+        let (first, place) = match self {
+            Self::Graph => (0, 0),
+            Self::PlayerName(row) => (1, row),
+            Self::Exit => (33, 0),
+            Self::Tab(place) => (34, place),
+            Self::NextGraph => (42, 0),
+            Self::Title => (43, 0),
+            Self::ColumnTitle(table, column) => (table.first_title, column),
+            Self::ColumnValue(table, column) => (table.first_value, column * MAX_PLAYERS),
+            Self::EpochTitle(column) => (520, column),
+            Self::EpochTime(column) => (550, column * MAX_PLAYERS),
+        };
+        first + place as u32
+    }
+}
 
 /// Fixture and simulator clicks use the same tab order as the rendered summary.
 pub(super) fn control_event(control: u32) -> Option<PostGameEvent> {
-    match control {
-        CTL_EXIT => Some(PostGameEvent::Exit),
-        CTL_NEXT_GRAPH => Some(PostGameEvent::NextGraph),
-        _ => TABS.get(control.checked_sub(CTL_TAB_FIRST)? as usize).map(|def| PostGameEvent::Page(def.tab)),
+    if control == Control::Exit.number() {
+        Some(PostGameEvent::Exit)
+    } else if control == Control::NextGraph.number() {
+        Some(PostGameEvent::NextGraph)
+    } else {
+        let place = control.checked_sub(Control::Tab(0).number())?;
+        TABS.get(place as usize).map(|def| PostGameEvent::Page(def.tab))
     }
 }
-const SUMMARY_TITLES: [u32; 5] = [435, 436, 437, 438, 439];
-const MILITARY_TITLES: [u32; 6] = [44, 45, 46, 47, 48, 49];
-const ECONOMY_TITLES: [u32; 7] = [146, 147, 148, 149, 150, 151, 152];
-const SOCIETY_TITLES: [u32; 6] = [265, 266, 267, 268, 269, 270];
-const MISC_TITLES: [u32; 4] = [367, 368, 369, 370];
-const SUMMARY_VALUES: u32 = 440;
-const MILITARY_VALUES: u32 = 50;
-const ECONOMY_VALUES: u32 = 153;
-const SOCIETY_VALUES: u32 = 271;
-const MISC_VALUES: u32 = 371;
-const VALUE_COLUMN_STEP: u32 = 16;
-/// The epoch tab's fifteen columns: their titles and the first player's time.
-const EPOCH_TITLE_FIRST: u32 = 520;
-const EPOCH_VALUE_FIRST: u32 = 550;
-const EPOCH_COLUMNS: u32 = 15;
 
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let mut controls = vec![CTL_GRAPH, CTL_EXIT, CTL_NEXT_GRAPH, CTL_MAIN_TITLE];
-    controls.extend((0..MAX_PLAYERS as u32).map(|i| CTL_PLAYER_NAME_FIRST + i));
-    controls.extend((0..TABS.len() as u32).map(|i| CTL_TAB_FIRST + i));
-    for (titles, values) in [
-        (&SUMMARY_TITLES[..], SUMMARY_VALUES),
-        (&MILITARY_TITLES, MILITARY_VALUES),
-        (&ECONOMY_TITLES, ECONOMY_VALUES),
-        (&SOCIETY_TITLES, SOCIETY_VALUES),
-        (&MISC_TITLES, MISC_VALUES),
-    ] {
-        controls.extend_from_slice(titles);
-        controls.extend((0..titles.len() as u32).map(|c| values + c * VALUE_COLUMN_STEP));
+    let mut controls = vec![Control::Graph, Control::Exit, Control::NextGraph, Control::Title];
+    controls.extend((0..MAX_PLAYERS).map(Control::PlayerName));
+    controls.extend((0..TABS.len()).map(Control::Tab));
+    for table in Tab::ALL.into_iter().filter_map(stat_table) {
+        for column in 0..table.columns.len() {
+            controls.extend([Control::ColumnTitle(table, column), Control::ColumnValue(table, column)]);
+        }
     }
-    for c in 0..EPOCH_COLUMNS {
-        controls.extend([EPOCH_TITLE_FIRST + c, EPOCH_VALUE_FIRST + c * VALUE_COLUMN_STEP]);
-    }
-    db.screen_fonts(&[(FORM_POST_GAME, &controls)])
+    controls.extend((0..EPOCH_COLUMNS).flat_map(|column| [Control::EpochTitle(column), Control::EpochTime(column)]));
+    db.screen_fonts(&[(ScreenId::PostGame, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
 }
 
 /// Lightweight widget drawing a toolkit 1px bevel box (sunken: dark top/left + light bottom/right;
@@ -839,56 +964,40 @@ impl PostGameScreen {
     }
 
     /// Draws a table of proportional stat bars with column headers and gold-star leaders.
-    #[allow(clippy::too_many_arguments)]
     fn push_stat_columns<'a, R: UiRenderer + 'static>(
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
-        headers: &[String],
-        (header_controls, first_value): (&[u32], u32),
-        col_bounds: &[(f32, f32)],
-        bar_bounds: &[(f32, f32)],
-        values: &[Vec<i64>],
-        low_is_best: &[bool],
-        suffix: &[&str],
+        tab: Tab,
+        table: &'static StatTable,
     ) {
-        let player_count = self.texts.players.len().min(MAX_PLAYERS);
         let tk = self.text_layout(size);
-        for (c, (&(x0, x1), header)) in col_bounds.iter().zip(headers).enumerate() {
+        let rows = self.texts.stat_rows(tab);
+        for (c, (header, column)) in self.texts.column_titles[tab.index()].iter().zip(table.columns).enumerate() {
+            let ((x0, x1), (bx0, bx1)) = (column.title, column.bar);
             // Column header (`tahoma_12`)
             let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
-            let hdr =
-                placed(tk.label(header, hr, self.font(header_controls[c]), 0.0, Align::Center, false, Color::WHITE));
+            let font = self.font(Control::ColumnTitle(table, c));
+            let hdr = placed(tk.label(header, hr, font, 0.0, Align::Center, false, Color::WHITE));
             layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
-            let value_font = self.font(first_value + c as u32 * VALUE_COLUMN_STEP);
+            let value_font = self.font(Control::ColumnValue(table, c));
 
-            if player_count == 0 {
-                continue;
-            }
-            let max_val = (0..player_count).map(|p| values[p][c]).max().unwrap_or(0);
-            let min_val = (0..player_count).map(|p| values[p][c]).min().unwrap_or(0);
-            let prefer_low = low_is_best.get(c).copied().unwrap_or(false);
-            let range = BarColumnRange { min: min_val, max: max_val, prefer_low };
-            let unit = suffix.get(c).copied().unwrap_or("");
-            let (bx0, bx1) = bar_bounds.get(c).copied().unwrap_or((x0 + 0.0078, x1 - 0.0078));
-
-            for (p, player) in self.texts.players.iter().take(player_count).enumerate() {
-                let val = values[p][c];
+            for (p, (player, cells)) in self.texts.players.iter().zip(&rows).enumerate() {
+                let StatCell { text, filled, best } = &cells[c];
                 let (top, bottom) = player_row_y(p);
                 let br = theme::scale_frac_rect([bx0, top, bx1, bottom], size);
-                let (frac, is_best) = range.metrics(val);
                 let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
 
                 // Bar background + proportional fill inside 1px sunken bevel (`UIBar`)
                 let bar_box = BevelBox {
                     background: Some(Color::from_rgba(0.0, 0.0, 0.0, BAR_OPACITY)),
-                    fill: if frac > 0.0 { Some((bar_color, frac)) } else { None },
+                    fill: (*filled > 0.0).then_some((bar_color, *filled)),
                     sunken: true,
                 };
                 layers.push(theme::place(bar_box, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
 
                 // Gold star icon on the left of winning bars (`menu::post_game`: square `br.height x br.height`)
-                if is_best {
+                if *best {
                     let star_size = br.height;
                     let star = image(self.assets.gold_star.clone())
                         .width(Length::Fixed(star_size))
@@ -898,8 +1007,7 @@ impl PostGameScreen {
                 }
 
                 // Value label centered inside bar (`tahoma_12_bold`)
-                let val_str = format!("{val}{unit}");
-                let lbl = placed(tk.label(&val_str, br, value_font, 1.0, Align::Center, false, Color::WHITE));
+                let lbl = placed(tk.label(text, br, value_font, 1.0, Align::Center, false, Color::WHITE));
                 layers.push(theme::place(lbl, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
             }
         }
@@ -921,18 +1029,18 @@ impl PostGameScreen {
             let x0 = left + c as f32 * step;
             let x1 = left + (c + 1) as f32 * step;
             let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
-            let column = (c as u32).min(EPOCH_COLUMNS - 1);
+            let column = c.min(EPOCH_COLUMNS - 1);
             let hdr = placed(tk.label(
                 header,
                 hr,
-                self.font(EPOCH_TITLE_FIRST + column),
+                self.font(Control::EpochTitle(column)),
                 0.0,
                 Align::Center,
                 false,
                 Color::WHITE,
             ));
             layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
-            let value_font = self.font(EPOCH_VALUE_FIRST + column * VALUE_COLUMN_STEP);
+            let value_font = self.font(Control::EpochTime(column));
 
             for (p, player) in self.texts.players.iter().take(player_count).enumerate() {
                 let (top, bottom) = player_row_y(p);
@@ -1010,7 +1118,7 @@ impl PostGameScreen {
 
         // The original graph uses Tahoma 10 and a five-pixel text gap inside GRAPH_RECT.
         let graph_font = {
-            let f = self.font(CTL_GRAPH);
+            let f = self.font(Control::Graph);
             self.fonts.get(f.face, f.px, f.bold)
         };
         let font_h = graph_font.as_ref().map(|f| f.line_height() as f32).unwrap_or(11.0 * sy);
@@ -1095,7 +1203,7 @@ impl PostGameScreen {
             let y_val_step = (max_y - min_y) as f32 / rows as f32;
             for r_idx in 0..rows {
                 let y_val = (max_y as f32 - r_idx as f32 * y_val_step).max(min_y as f32);
-                let lbl = format!("{}", (y_val + 0.5) as i32);
+                let lbl = format_graph_value(y_val);
                 let lw = font.measure(&lbl) as f32;
                 let lx = (plot_left - lw).floor();
                 let ly = (plot_top + r_idx as f32 * step_y).floor();
@@ -1133,20 +1241,26 @@ impl PostGameScreen {
         ng_skin.background = GRAPH_BG_COLOR;
         ng_skin.font = theme::sans(iced_core::font::Weight::Normal);
         let ng_btn = FlatButton::new(ng_skin, "next_graph", self.texts.next_graph_label.clone())
-            .placed_label(tk.button(&self.texts.next_graph_label, ngr, self.font(CTL_NEXT_GRAPH), 1.0, Color::WHITE))
+            .placed_label(tk.button(
+                &self.texts.next_graph_label,
+                ngr,
+                self.font(Control::NextGraph),
+                1.0,
+                Color::WHITE,
+            ))
             .on_press(Message::NextGraph);
         layers.push(theme::place(ng_btn, ngr.x, ngr.y, Length::Fixed(ngr.width), Length::Fixed(ngr.height)));
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        let designed_height = self.assets.fonts.designed_height(FORM_POST_GAME);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::PostGame);
         TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
-    fn font(&self, control: u32) -> ControlFont {
-        self.assets.fonts.of(FORM_POST_GAME, control)
+    fn font(&self, control: Control) -> ControlFont {
+        self.assets.fonts.of(ScreenId::PostGame, control.number())
     }
 
     /// Lays out form 25 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
@@ -1175,7 +1289,7 @@ impl PostGameScreen {
         let title_r = theme::scale_frac_rect(TITLE_RECT, size);
         let tk = self.text_layout(size);
         let title_el =
-            placed(tk.label(&full_title, title_r, self.font(CTL_MAIN_TITLE), 0.0, Align::Center, false, Color::WHITE));
+            placed(tk.label(&full_title, title_r, self.font(Control::Title), 0.0, Align::Center, false, Color::WHITE));
         layers.push(theme::place(
             title_el,
             title_r.x,
@@ -1217,7 +1331,7 @@ impl PostGameScreen {
             let name_el = placed(tk.label(
                 &display_name,
                 nr,
-                self.font(CTL_PLAYER_NAME_FIRST + i as u32),
+                self.font(Control::PlayerName(i)),
                 0.0,
                 Align::Left,
                 false,
@@ -1231,7 +1345,7 @@ impl PostGameScreen {
         let mut btn_skin = theme::flat_button_skin(1.0, 13.0 * sy);
         btn_skin.font = theme::sans(iced_core::font::Weight::Normal);
         let exit_btn = FlatButton::new(btn_skin.clone(), "exit", self.texts.exit_label.clone())
-            .placed_label(tk.button(&self.texts.exit_label, er, self.font(CTL_EXIT), 2.0, Color::WHITE))
+            .placed_label(tk.button(&self.texts.exit_label, er, self.font(Control::Exit), 2.0, Color::WHITE))
             .on_press(Message::Exit);
         layers.push(theme::place(exit_btn, er.x, er.y, Length::Fixed(er.width), Length::Fixed(er.height)));
 
@@ -1257,8 +1371,7 @@ impl PostGameScreen {
             ));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
-            let placed_tab =
-                tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, ToggleBox::Scaled, Color::WHITE);
+            let placed_tab = tk.toggle(&label, r, self.font(Control::Tab(idx)), 1.0, ToggleBox::Scaled, Color::WHITE);
             let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, selected)
                 .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
@@ -1271,143 +1384,12 @@ impl PostGameScreen {
 
         // Tab-specific content (bar bounds exact from `dbuicontrols.csv`)
         match self.active_tab {
-            Tab::Summary => {
-                let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
-                let bars =
-                    [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<i64>> =
-                    self.texts.players.iter().map(|p| p.summary.iter().map(|&v| i64::from(v)).collect()).collect();
-                self.push_stat_columns(
-                    &mut layers,
-                    size,
-                    &self.texts.summary_cols,
-                    (&SUMMARY_TITLES, SUMMARY_VALUES),
-                    &cols,
-                    &bars,
-                    &vals,
-                    &[],
-                    &[],
-                );
-            }
-            Tab::TimeLine => {
-                self.push_timeline_graph(&mut layers, size, sy);
-            }
-            Tab::Military => {
-                let cols = [
-                    (0.24437928, 0.35679373),
-                    (0.35679373, 0.4692082),
-                    (0.4692082, 0.58162266),
-                    (0.58162266, 0.69403714),
-                    (0.69403714, 0.8064516),
-                    (0.8064516, 0.9188661),
-                ];
-                let bars = [
-                    (0.2512219, 0.34995112),
-                    (0.36363637, 0.4623656),
-                    (0.47605082, 0.56891495),
-                    (0.5884653, 0.6871945),
-                    (0.70087975, 0.799609),
-                    (0.81329423, 0.9120235),
-                ];
-                let vals: Vec<Vec<i64>> =
-                    self.texts.players.iter().map(|p| p.military.iter().map(|&v| i64::from(v)).collect()).collect();
-                let low_best = [false, true, false, true, false, false];
-                self.push_stat_columns(
-                    &mut layers,
-                    size,
-                    &self.texts.military_cols,
-                    (&MILITARY_TITLES, MILITARY_VALUES),
-                    &cols,
-                    &bars,
-                    &vals,
-                    &low_best,
-                    &[],
-                );
-            }
-            Tab::Economy => {
-                let cols = [
-                    (0.23949169, 0.34408602),
-                    (0.34408602, 0.44868034),
-                    (0.44868034, 0.5532747),
-                    (0.5532747, 0.65786904),
-                    (0.65786904, 0.76246333),
-                    (0.76246333, 0.8670577),
-                    (0.8670577, 0.97165203),
-                ];
-                let bars = [
-                    (0.24437928, 0.33919844),
-                    (0.3489736, 0.44477028),
-                    (0.45454547, 0.5483871),
-                    (0.5581623, 0.6529814),
-                    (0.6627566, 0.75757575),
-                    (0.7673509, 0.8621701),
-                    (0.87194526, 0.9667644),
-                ];
-                let vals: Vec<Vec<i64>> =
-                    self.texts.players.iter().map(|p| p.economy.iter().map(|&v| i64::from(v)).collect()).collect();
-                self.push_stat_columns(
-                    &mut layers,
-                    size,
-                    &self.texts.economy_cols,
-                    (&ECONOMY_TITLES, ECONOMY_VALUES),
-                    &cols,
-                    &bars,
-                    &vals,
-                    &[],
-                    &[],
-                );
-            }
-            Tab::Epoch => {
-                self.push_epoch_columns(&mut layers, size);
-            }
-            Tab::Society => {
-                let cols = [
-                    (0.24437928, 0.35679373),
-                    (0.35679373, 0.4692082),
-                    (0.4692082, 0.58162266),
-                    (0.58162266, 0.69403714),
-                    (0.69403714, 0.8064516),
-                    (0.8064516, 0.9188661),
-                ];
-                let bars = [
-                    (0.2512219, 0.34995112),
-                    (0.36363637, 0.4623656),
-                    (0.47605082, 0.56891495),
-                    (0.5884653, 0.6871945),
-                    (0.70087975, 0.799609),
-                    (0.81329423, 0.9120235),
-                ];
-                let vals: Vec<Vec<i64>> =
-                    self.texts.players.iter().map(|p| p.society.iter().map(|&v| i64::from(v)).collect()).collect();
-                self.push_stat_columns(
-                    &mut layers,
-                    size,
-                    &self.texts.society_cols,
-                    (&SOCIETY_TITLES, SOCIETY_VALUES),
-                    &cols,
-                    &bars,
-                    &vals,
-                    &[],
-                    &[],
-                );
-            }
-            Tab::Misc => {
-                let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
-                let bars =
-                    [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<i64>> =
-                    self.texts.players.iter().map(|p| p.misc.iter().map(|&v| i64::from(v)).collect()).collect();
-                self.push_stat_columns(
-                    &mut layers,
-                    size,
-                    &self.texts.misc_cols,
-                    (&MISC_TITLES, MISC_VALUES),
-                    &cols,
-                    &bars,
-                    &vals,
-                    &[],
-                    &["%", "", "", ""],
-                );
+            Tab::TimeLine => self.push_timeline_graph(&mut layers, size, sy),
+            Tab::Epoch => self.push_epoch_columns(&mut layers, size),
+            tab => {
+                if let Some(table) = stat_table(tab) {
+                    self.push_stat_columns(&mut layers, size, tab, table);
+                }
             }
         }
 
@@ -1425,3 +1407,7 @@ impl PostGameScreen {
 #[cfg(test)]
 #[path = "post_game_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "post_game_recording_tests.rs"]
+mod recording_tests;

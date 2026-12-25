@@ -57,26 +57,32 @@ pub(super) fn reserve(
             let handle = EeTownFields::allocate(world, Some(player));
             // A fresh town has no patrol to release. Its counters and continent are already zero.
             let town = &mut world.towns_mut().get_mut(handle).expect("new town").town;
-            town.mTownID = id;
-            town.mReach = 0x100;
+            town.town_id = id;
+            town.reach = 0x100;
             Some(Reservation::Town(handle))
         }
         Herd => {
             let u = world.units().get_by_handle(unit)?;
-            let animal = world.class(u.unit.mUnitClass?)?.fields.mAnimalID;
+            let animal = world.class(u.unit.unit_class?)?.fields.animal_id;
             world.area_ids.herd = world.area_ids.herd.wrapping_add(1);
             Some(Reservation::Herd { animal, id: world.area_ids.herd })
         }
     }
 }
 
-pub(super) const OFF_MAP: i32 = -10000;
-pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
-    if building_x != OFF_MAP {
-        return tile;
-    }
-    let floor = |v| ee_base::math::um::floor(v) as i32;
-    (floor(last.x), floor(last.y))
+/// Where a building counts for its town: its tile, or the last place of one that was taken off the map.
+pub(super) fn assignment_tile(
+    tile: Option<[i32; 2]>,
+    building_on_map: bool,
+    last: ee_base::math::types::Ge3DPoint,
+) -> Option<(i32, i32)> {
+    let tile = if building_on_map {
+        tile
+    } else {
+        let floor = |v| ee_base::math::um::floor(v) as i32;
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(floor(last.x), floor(last.y))
+    };
+    tile.map(Into::into)
 }
 
 pub enum Membership {

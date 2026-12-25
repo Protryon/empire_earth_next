@@ -3,6 +3,7 @@
 //! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
 
 use super::*;
+use crate::gfx::effect_record::own;
 
 /// The fixtures' loaded model `n` (its index the fixture's number).
 fn ge(n: u32) -> EeGfxModel {
@@ -18,26 +19,15 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
 }
 use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::golden_fill_replay::{FClass, FStats};
+use ee_sim::ids::PlayerId;
 use ee_sim::world::unit::Unit;
+use ee_sim::world::{UnitClass as FClass, UnitClassUpgrade as FStats};
 
 use crate::gfx::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;
 use ee_sim::geom::tags::EeGfxTagList;
 
 use crate::gfx::geffect_table::TestEffect;
-
-thread_local! {
-    static GRAPHIC: std::cell::Cell<Option<GraphicObjectHandle>> = const { std::cell::Cell::new(None) };
-}
-
-pub(crate) fn unit_graphic(
-    _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _unit: Option<UnitHandle>,
-    _: &ee_sim::World,
-) -> Option<GraphicObjectHandle> {
-    GRAPHIC.with(|g| g.get())
-}
 
 /// Independent unit arena for an effect scope. The graphics fixtures
 /// install their test objects in the shared session before opening the scope.
@@ -61,7 +51,7 @@ impl ee_sim::world::game_hooks::GameWorld for TestArena {
 }
 
 struct World<'a> {
-    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+    graphics: std::sync::Arc<crate::renderer::system::Graphics>,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
@@ -101,7 +91,7 @@ pub(crate) fn push_loaded(
     mut row: GraphicDefinition,
     loaded: LoadedGraphic,
 ) -> Option<GraphicObjectHandle> {
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
 
@@ -139,36 +129,32 @@ fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::g
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
-fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) -> World<'_> {
+fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: GraphicKind) -> World<'_> {
     let mut class = FClass::new();
-    class.fields.mTileSize = 2;
-    class.fields.mIsLandBuildingClass = true;
+    class.fields.tile_size = 2;
+    class.fields.is_land_building_class = true;
     let mut stats = FStats::new(None);
-    stats.fields.mScale = 1.5;
-    stats.fields.mMaxHitPoints = 80;
+    stats.fields.scale = 1.5;
+    stats.fields.max_hit_points = 80;
     let mut loaded = LoadedGraphic::default();
     let mut graphic = GraphicDefinition::default();
-    graphic.fields.mStartFrames[13] = 4;
-    graphic.fields.mFrameTimes[13] = 50;
-    graphic.fields.mFrameCounts[13] = 6;
-    graphic.fields.mLastFrames[2] = 9;
-    graphic.fields.mLoops[3] = true;
-    loaded.mTextures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
-    loaded.mModels[2] = h(0x7200);
-    loaded.mModel = h(0x7300);
+    graphic.fields.start_frames[13] = 4;
+    graphic.fields.frame_times[13] = 50;
+    graphic.fields.frame_counts[13] = 6;
+    graphic.fields.last_frames[2] = 9;
+    graphic.fields.loops[3] = true;
+    loaded.textures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    loaded.models[2] = h(0x7200);
+    loaded.model = h(0x7300);
     loaded.parts = GraphicParts {
         turrets: [0x8100, 0x8200]
-            .map(|id| EeTurretPart {
-                mModel: h(id),
-                mPosition: Default::default(),
-                mTransformation: Default::default(),
-            })
+            .map(|id| EeTurretPart { model: h(id), position: Default::default(), transformation: Default::default() })
             .into(),
         orbitals: vec![h(0x9100).unwrap()],
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
-    graphic.fields.mMediaIndex = 1;
+    graphic.fields.media_index = 1;
     let graphic_fields = graphic.fields;
     let geometry = ee_sim::geom::graphic::GraphicGeometry::from_model(&ee_sim::geom::model_info::ModelInfo::from_cem(
         &turret_body(),
@@ -176,52 +162,51 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     ));
     let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
     let graphic = table.push_with_media(graphic, geometry, Some(media));
-    let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
+    let plane = LoadedGraphic { model: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     table.install_models(turret_models(&graphic_fields));
     owner.update(|w| w.install_graphics(table));
-    stats.links.mModel = graphic;
+    stats.links.model = graphic;
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
-        EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
+        EeDataGraphicEffectFields { size: 3.0, flag1: true, duration: 1500, ..Default::default() },
         effect_object,
     );
     let class_id = ee_sim::ids::ClassId::new(500);
-    let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
+    let player_id = PlayerId::new(3).unwrap();
     let mut sim_player = Box::new(ee_sim::world::Player::new());
-    sim_player.rts.mPlayerID = 3;
+    sim_player.rts.player_id = 3;
     let mut u0 = Box::new(Unit::new(true));
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {
-        u.unit.mUnitClass = Some(class_id);
+        u.unit.unit_class = Some(class_id);
 
-        u.rts.mPlayer = Some(player_id);
-        u.unit.mHitPoints = 40;
-        u.rts.mObjectKind.mValue = 1;
+        u.rts.player = Some(player_id);
+        u.unit.hit_points = 40;
+        u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
     }
-    u0.rts.mObjectKind.mValue = 2;
+    u0.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     u0.physical_model.location.m = moved(10.0, 20.0, 1.0);
     u0.physical_model.scale = 0.5;
     u0.physical_model.frame = 7;
-    u0.complex.mAnimation = 2;
+    u0.complex.animation = 2;
 
-    u1.rts.mTileX = 4;
-    u1.rts.mTileY = 6;
+    u1.rts.tile_xy = Some([4, 6]);
     let (id0, h0, id1, h1, stats) = owner.update(|w| {
         w.set_player(player_id, sim_player);
         w.unit_classes_mut().insert(class_id, class);
         let stats = Some(w.register_upgrade(stats));
-        u0.unit.mStats = stats;
-        u1.unit.mStats = stats;
-        u0.complex.mCommand = Some(ee_sim::units::script::fixture_command(w, 6003));
+        u0.unit.stats = stats;
+        u1.unit.stats = stats;
+        u0.complex.command =
+            Some(ee_sim::units::script::fixture_command(w, ee_sim::unit_ids::EEUnitActionID::kActionDead));
         let (id0, h0) = w.units_mut().insert(u0, true);
-        w.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = Some(id0);
+        w.units_mut().get_mut(id0).unwrap().unit.complex_unit = Some(id0);
         let (id1, h1) = w.units_mut().insert(u1, true);
         (id0, h0, id1, h1, stats)
     });
     let unit_ids = vec![id0, id1];
     let unit_handles = vec![Some(h0), Some(h1)];
-    GRAPHIC.with(|g| g.set(graphic));
     let kept = graphic;
     World {
         graphics: crate::gfx::effect_obj::tests::stage(),
@@ -256,8 +241,7 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
 
 fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize) -> Ask<'a> {
     Ask {
-        owner: w.owner,
-        refs: EeGfxEffectRefs { head: r, unit_graphic },
+        head: r,
         unit: EffectUnit {
             token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
             handle: w.unit_handles[unit],
@@ -269,7 +253,7 @@ fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize
 #[test]
 fn the_kept_objects_members_and_records() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x1a));
+    let w = world(&owner, GraphicKind::EARTHQUAKE);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.texture_at(1), EeGfxTexture::loaded(crate::renderer::textures::AnimatedTextureId::from_raw(0x7100)));
@@ -305,7 +289,7 @@ fn the_kept_objects_members_and_records() {
 #[test]
 fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x40));
+    let w = world(&owner, GraphicKind::TRACER_BEAM);
     let handle = w.unit_handles[0];
     let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
     for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
@@ -327,7 +311,7 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
 #[test]
 fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x40));
+    let w = world(&owner, GraphicKind::TRACER_BEAM);
     let id = w.unit_ids[0];
     let unit = EffectUnit {
         token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
@@ -336,7 +320,7 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
     };
     let before = w.owner.inspect(|world| unit.read(world, |_, u| u.hit_points()));
     w.owner.update(|world| {
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints += 1;
+        world.units_mut().get_mut(id).unwrap().unit.hit_points += 1;
     });
     assert_eq!(w.owner.inspect(|world| unit.read(world, |_, u| u.hit_points())), before + 1);
     w.owner.update(|world| {
@@ -348,7 +332,7 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
 #[test]
 fn swept_endpoints_resolve_physical_positions_and_defer_missing_tiles() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x1a));
+    let w = world(&owner, GraphicKind::EARTHQUAKE);
     w.owner.inspect(|sim| {
         let [placed, orphan] = [0, 1].map(|i| UnitView::from_world_id(sim, w.unit_ids[i]).unwrap());
         assert_eq!(try_unit_position_in(sim, &placed), Some(Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }));
@@ -359,14 +343,14 @@ fn swept_endpoints_resolve_physical_positions_and_defer_missing_tiles() {
 #[test]
 fn the_unit_reads_its_physical_model() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x1a));
+    let w = world(&owner, GraphicKind::EARTHQUAKE);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.unit_frame(sim_world), EeGfxUnitFrame { frame: 7, animation: 2 });
     assert_eq!(a.beam_unit(sim_world), EeGfxBeamUnit { complex: true, animation: 2, frame: 7 });
     assert_eq!(ask(&w, &r, 1).beam_unit(sim_world), EeGfxBeamUnit::default());
-    let s = a.smoke_unit(EffectKind(0x2c), sim_world);
+    let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world);
     assert!(s.has_unit && !s.has_tag_points);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(s.command, 6003);
@@ -375,15 +359,15 @@ fn the_unit_reads_its_physical_model() {
 #[test]
 fn without_tag_points_the_readers_take_the_units_own_place() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x1a));
+    let w = world(&owner, GraphicKind::EARTHQUAKE);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
-    let mut rec = EeGfxEffectRecord::new(EffectKind(0x1a));
+    let mut rec = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
     let sim_world = &mut *owner.0.lock().unwrap();
-    a.follow(&mut rec, |_, _| moved_to = true, sim_world);
+    a.follow(&mut rec.base, |_, _| moved_to = true, sim_world);
     assert!(moved_to);
-    assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
+    assert_eq!(rec.base.transformation.m, moved(10.0, 20.0, 1.0));
     let seed = w.session.effect_random.random_seed();
     assert_eq!(a.spawn_point(TagKind::VENT, sim_world), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(w.session.effect_random.random_seed(), seed, "no random draw without points");
@@ -405,7 +389,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
 #[test]
 fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x40));
+    let w = world(&owner, GraphicKind::TRACER_BEAM);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let sim_world = &mut *owner.0.lock().unwrap();
@@ -419,12 +403,12 @@ fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
 #[test]
 fn the_icons_and_glows_read_the_owner_and_the_tile() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x2d));
+    let w = world(&owner, GraphicKind::MARCHING_LINE);
     let r = refs(&w);
     let sim_world = &mut *owner.0.lock().unwrap();
     let icon = ask(&w, &r, 0).icon_unit(sim_world);
-    assert!(icon.has_unit && icon.land_building && icon.has_player);
-    assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, 3, 10.0, 20.0));
+    assert!(icon.has_unit && icon.land_building);
+    assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, PlayerId::new(3), 10.0, 20.0));
     let z = |x: f32, y: f32| x + y;
     let set_up = ask(&w, &r, 1).glow_set_up(&z, sim_world);
     // the plain unit's tile centre (4 + 1, 6 + 1) on the "terrain"
@@ -439,14 +423,13 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
 #[test]
 fn the_members_positions_and_ids() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x2d));
+    let w = world(&owner, GraphicKind::MARCHING_LINE);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.plane_model(), ge(0x7500));
-    assert_eq!(a.effect_duration(), 1500);
     let sim_world = &mut *owner.0.lock().unwrap();
-    assert_eq!(a.tracer_target_id(sim_world), 0xffff_ffff);
-    assert_eq!(a.march_unit_id(crate::gfx::effect_rising::LineEnd::From, sim_world), None);
+    assert_eq!(a.tracer_target_id(sim_world), None);
+    assert_eq!(a.march_unit_id(crate::gfx::effect_particles::LineEnd::From, sim_world), None);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 2.0, y: 0.0, z: 0.0 });
     assert_eq!(a.march_ends(&from, &to, sim_world), [from, to]);
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };
@@ -464,7 +447,7 @@ fn the_members_positions_and_ids() {
 #[test]
 fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x2d));
+    let w = world(&owner, GraphicKind::MARCHING_LINE);
     let fixed = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };
     let sim_world = &mut *owner.0.lock().unwrap();
@@ -485,7 +468,7 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
 #[test]
 fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let owner = TestArena::new();
-    let w = world(&owner, EffectKind(0x40));
+    let w = world(&owner, GraphicKind::TRACER_BEAM);
     let r = refs(&w);
     r.borrow_mut().target = crate::gfx::effect_obj::EffectUnitSlot::held(w.unit_handles[0], None);
     use ee_sim::world::effect_store::tracer::{BeamClock, ProjectileClock, Tracer, TracerTick};
@@ -520,20 +503,19 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
 fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     use crate::gfx::effect_ctor::{construct, Geometry};
     use crate::gfx::effect_obj::{self, tests::MockUnits};
-    use crate::gfx::effect_tracer::EE_GFX_EFFECT_KIND_TRACER_BEAM;
     use crate::gfx::manager_obj::EeGfxEffectArgs;
     use ee_sim::world::effect_store::EffectEntry;
 
     let (_guard, _effect, _object) = effect_obj::tests::setup();
     let owner = TestArena::new();
-    let mut w = world(&owner, EE_GFX_EFFECT_KIND_TRACER_BEAM);
+    let mut w = world(&owner, GraphicKind::TRACER_BEAM);
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
-        unit.unit.mStats = w.stats;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.stats = w.stats;
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         (id, handle)
     });
     w.unit_ids.push(id);
@@ -548,7 +530,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         to_unit: Some(target),
         ..Default::default()
     };
-    let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };
+    let fields = EeDataGraphicEffectFields { kind: GraphicKind::TRACER_BEAM.0 as _, ..Default::default() };
     let sim_world = &mut *owner.0.lock().unwrap();
     let (beam, projectile) = construct(
         &MockUnits,
@@ -559,7 +541,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         sim_world,
     );
     assert!(projectile.is_some());
-    let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
+    let tracer = effect_obj::with_record(beam, |r| own!(r, Tracer).tracer).unwrap();
     beam.release(sim_world);
 
     assert_eq!(tracer.weapon_tag_point, 7);
@@ -578,7 +560,7 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
             self.0.lock().unwrap().push(row);
         }
         fn load(&self, _: &GraphicRow) -> LoadedGraphic {
-            LoadedGraphic { mModel: h(0x7300), ..Default::default() }
+            LoadedGraphic { model: h(0x7300), ..Default::default() }
         }
         fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {
             panic!("a drawing does not unload")
@@ -587,7 +569,7 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
     let loader = std::sync::Arc::new(Asked::default());
     let mut table = GraphicTable::default();
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
     let graphic = Gobj::of(&table, handle).unwrap();
     assert!(!graphic.is_loaded());

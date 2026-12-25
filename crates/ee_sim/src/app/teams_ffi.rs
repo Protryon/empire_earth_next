@@ -2,7 +2,7 @@
 //! only store since game core round 16), with stances read from its player slots.
 
 use super::teams::{self, Teams};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerId, UnitHandle};
 use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).
@@ -68,7 +68,7 @@ fn standings_in(world: &crate::World, needed: usize) -> Vec<Standing> {
         for &id in players {
             for &handle in wonders(world, id).iter().take(needed) {
                 // The wonder's construction time occupies its cloak word.
-                let time = crate::units::rec::unit_in(world, handle).map_or(0, |unit| unit.complex.mCloaked);
+                let time = crate::units::rec::unit_in(world, handle).map_or(0, |unit| unit.complex.cloaked);
                 entries.push((time, id));
             }
         }
@@ -128,7 +128,7 @@ struct Stances {
     enemy: [[bool; PLAYERS]; PLAYERS],
 }
 
-/// `mPlayers[17]`.
+/// `players[17]`.
 const PLAYERS: usize = 17;
 
 impl Stances {
@@ -142,9 +142,9 @@ impl Stances {
                 continue;
             }
             s.present[i] = true;
-            s.observer[i] = pl.rts.mObserverMode;
+            s.observer[i] = pl.rts.observer_mode;
             for j in 0..PLAYERS {
-                s.enemy[i][j] = pl.saved.mEnemies.get(j).is_some_and(|&e| e != 0);
+                s.enemy[i][j] = pl.saved.enemies.get(j).is_some_and(|&e| e != 0);
             }
         }
         s
@@ -171,9 +171,11 @@ pub fn break_alliance_in(world: &mut crate::World, pair: (u32, u32)) {
 }
 
 /// `EEWorld::RemovePlayerFromTeams`.
-pub fn remove_player_in(world: &mut crate::World, player: u32) {
+pub fn remove_player_in(world: &mut crate::World, player: PlayerId) {
     let s = Stances::from_world(world);
-    teams::remove_player(Arc::make_mut(&mut world.teams), player, &|p| s.present(p), &|x, y| s.enemy(x, y));
+    teams::remove_player(Arc::make_mut(&mut world.teams), player.raw().into(), &|p| s.present(p), &|x, y| {
+        s.enemy(x, y)
+    });
 }
 
 /// Regroup the active players using their current stances.
@@ -266,7 +268,7 @@ mod tests {
         let mut world = crate::World::new();
         set_team_in(&mut world, 0, &[3, 2]);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mCloaked = u32::MAX;
+        unit.complex.cloaked = u32::MAX;
         let (_, handle) = world.units_mut().insert(unit, false);
         let gone = UnitHandle::fixture(0xdead);
         for (index, values) in [(3, vec![handle, gone]), (2, vec![gone])] {
@@ -306,8 +308,8 @@ mod tests {
         let mut world = crate::World::default();
         for i in 1..=4 {
             let mut pl = Box::new(Player::new());
-            pl.rts.mObserverMode = i == 4;
-            for (j, e) in pl.saved.mEnemies.iter_mut().enumerate() {
+            pl.rts.observer_mode = i == 4;
+            for (j, e) in pl.saved.enemies.iter_mut().enumerate() {
                 *e = u32::from((i == 3) != (j == 3));
             }
             world.set_player(PlayerId::from_index(i).unwrap(), pl);
@@ -317,13 +319,13 @@ mod tests {
         assert_eq!(*world.teams, expected);
         assert_eq!(*world.teams, [vec![3], vec![1, 2]]);
         let one = PlayerId::new(1).unwrap();
-        world.player_mut(one).unwrap().saved.mEnemies[2] = 1;
+        world.player_mut(one).unwrap().saved.enemies[2] = 1;
         break_alliance_in(&mut world, (1, 2));
         assert_eq!(*world.teams, [vec![3], vec![2], vec![1]]);
-        world.player_mut(one).unwrap().saved.mEnemies[2] = 0;
+        world.player_mut(one).unwrap().saved.enemies[2] = 0;
         ally_in(&mut world, (1, 2));
         assert_eq!(*world.teams, expected);
-        remove_player_in(&mut world, 3);
+        remove_player_in(&mut world, PlayerId::new(3).unwrap());
         assert_eq!(*world.teams, [vec![1, 2]]);
         let stances = Stances::from_world(&world);
         assert!(!stances.present(0) && !stances.present(17) && !stances.present(400));

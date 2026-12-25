@@ -2,14 +2,27 @@
 //! world traces equal the original C++ manager's; the file transfers' calls and ops were taken out with that code): each recorded call is made again on a fresh Rust manager whose host
 //! answers from the record, and every op the Rust makes must be the next recorded one, with the same arguments.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::{Host, MsgMgr, NONE32, SLOT_NONE};
+use crate::net::msgmgr::{Host, MsgMgr};
 use crate::net::tests_held::{Held, Record};
+use ee_base::net_slot::NetSlot;
 use ee_net_tcp::plugin::ProtocolError;
+
+/// The record's -1 for no message's number, and 0xff for no slot.
+const NONE32: u32 = u32::MAX;
+fn slot(slot: Option<NetSlot>) -> u8 {
+    NetSlot::to_wire(slot)
+}
+
+/// The seat of a number in the record.
+fn slot_of(number: u32) -> NetSlot {
+    NetSlot::from_wire(number as u8).expect("a seat")
+}
 
 const GOLDEN: &str = include_str!("golden_msgmgr.txt");
 
@@ -35,17 +48,17 @@ impl Replay {
 
 impl Host for Replay {
     type Msg = Held;
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.msg(2, m) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.msg(2, m) as u8)
     }
     fn msg_is_response(&self, sent: &Held, resp: &Held) -> bool {
         self.op(3, sent.to_string(), resp.to_string(), "0".into(), "0".into()) != "0"
     }
-    fn msg_slot(&self, m: &Held) -> u8 {
-        self.msg(4, m) as u8
+    fn msg_slot(&self, m: &Held) -> Option<NetSlot> {
+        NetSlot::from_wire(self.msg(4, m) as u8)
     }
-    fn msg_send_to(&self, slot: u8, m: &Held) -> Result<(), ProtocolError> {
-        match self.op(5, slot.to_string(), m.to_string(), "0".into(), "0".into()).as_str() {
+    fn msg_send_to(&self, slot: NetSlot, m: &Held) -> Result<(), ProtocolError> {
+        match self.op(5, slot.raw().to_string(), m.to_string(), "0".into(), "0".into()).as_str() {
             "0" => Ok(()),
             // the recorded driver's failure
             "5" => Err(ProtocolError::WouldBlock),
@@ -55,14 +68,15 @@ impl Host for Replay {
     fn msg_tick(&self, m: &Held) -> u32 {
         self.msg(6, m) as u32
     }
-    fn new_response(&self, kind: u8, m: &Held) -> Held {
-        self.record.message(&self.op(7, kind.to_string(), m.to_string(), "0".into(), "0".into()))
+    fn new_response(&self, kind: Kind, m: &Held) -> Held {
+        self.record.message(&self.op(7, kind.byte().to_string(), m.to_string(), "0".into(), "0".into()))
     }
-    fn last_tick(&self) -> i32 {
-        self.num(8, 0, 0, 0, 0) as i32
+    fn next_tick(&self) -> Option<u32> {
+        // the record has the last tick: -2 before the first
+        Some(self.num(8, 0, 0, 0, 0) as i32).filter(|&last| last != -2).map(|last| last.wrapping_add(1) as u32)
     }
-    fn set_last_tick(&self, tick: u32) {
-        self.num(9, tick as usize, 0, 0, 0);
+    fn set_next_tick(&self, tick: u32) {
+        self.num(9, tick.wrapping_sub(1) as usize, 0, 0, 0);
     }
     fn cts_processed(&self) -> u32 {
         self.num(10, 0, 0, 0, 0) as u32
@@ -76,17 +90,19 @@ impl Host for Replay {
     fn force_ct(&self) {
         self.num(13, 0, 0, 0, 0);
     }
-    fn last_ct_message_id(&self) -> u32 {
-        self.num(14, 0, 0, 0, 0) as u32
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(self.num(14, 0, 0, 0, 0) as u32).filter(|&number| number != NONE32)
     }
-    fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
-        self.num(15, number as usize, kind as usize, timeout as usize, retries as usize);
+    fn start_send_to_all_and_wait(&self, number: u32, kind: Option<Kind>, timeout: u32, retries: u32) {
+        // (the record has one message of the game's, a vote on an edict)
+        let kind = kind.map_or(0x41, Kind::byte);
+        self.num(15, number as usize, kind.into(), timeout as usize, retries as usize);
     }
     fn time(&self) -> u32 {
         self.num(16, 0, 0, 0, 0) as u32
     }
-    fn reset_client_connection(&self, slot: u8) {
-        self.num(17, slot as usize, 0, 0, 0);
+    fn reset_client_connection(&self, slot: NetSlot) {
+        self.num(17, slot.raw().into(), 0, 0, 0);
     }
 }
 
@@ -110,7 +126,7 @@ fn replay(sequence: &[&str]) {
             None => {
                 assert_eq!(call, "new");
                 mm = Some(MsgMgr::new(Replay { record: record.clone() }));
-                mm.as_ref().unwrap().register_slot(0xfe);
+                mm.as_ref().unwrap().register_slot(NetSlot::Host);
                 assert_eq!(sequence[i], "ret 0");
                 i += 1;
                 continue;
@@ -120,13 +136,13 @@ fn replay(sequence: &[&str]) {
         let w: Vec<&str> = call.split(' ').collect();
         let n = |k: usize| -> u32 { w[k].parse::<u64>().unwrap() as u32 };
         let r: u64 = match w[0] {
-            "reg" => !m.register_slot(n(1) as u8) as u64,
+            "reg" => !m.register_slot(slot_of(n(1))) as u64,
             "unreg" => {
-                m.unregister_slot(n(1) as u8);
+                m.unregister_slot(slot_of(n(1)));
                 0
             }
             "send" => u64::from(m.send(&message(w[1]), w[2] == "1").unwrap_or(NONE32)),
-            "sendto" => match m.send_to(&message(w[1]), n(2) as u8, w[3] == "1") {
+            "sendto" => match m.send_to(&message(w[1]), slot_of(n(2)), w[3] == "1") {
                 Ok(number) => u64::from(number),
                 Err(NetError::Protocol(_)) => 5,
                 Err(_) => u64::from(NONE32),
@@ -137,7 +153,7 @@ fn replay(sequence: &[&str]) {
                 0
             }
             "logtime" => {
-                m.log_response_time(n(1) as u8, n(2), n(3) as u16);
+                m.log_response_time(slot_of(n(1)), n(2), n(3) as u16);
                 0
             }
             "out" => m.outstanding(n(1)) as u64,
@@ -148,16 +164,16 @@ fn replay(sequence: &[&str]) {
                     0xffff_ffff
                 }
             }
-            "who" => m.who_has_not_responded(n(1)) as u64,
-            "next" => m.who_has_not_responded_next(n(1) as u8, n(2)) as u64,
+            "who" => slot(m.who_has_not_responded(n(1))) as u64,
+            "next" => slot(m.who_has_not_responded_next(slot_of(n(1)), n(2))) as u64,
             "query" => {
                 let q = format!(
                     "q {} {} {} {} {} {} {}",
                     m.lowest_ct(),
                     m.highest_cpu(),
                     m.highest_response_time(),
-                    m.slowest_responder(),
-                    m.slowest_client_cpu(),
+                    slot(m.slowest_responder()),
+                    slot(m.slowest_client_cpu()),
                     m.num_clients(),
                     m.current_number()
                 );
@@ -215,34 +231,34 @@ struct Log {
     /// Run when a slot's connection is reset: another thread's work in the middle of a call.
     on_reset: RefCell<Option<Box<dyn Fn()>>>,
     /// The slot whose answer to the stored messages is being logged.
-    answering: Cell<Option<u8>>,
+    answering: Cell<Option<NetSlot>>,
 }
 
 impl Host for Log {
     type Msg = Arc<usize>;
-    fn msg_type(&self, _: &Arc<usize>) -> u8 {
-        0x41
+    fn msg_type(&self, _: &Arc<usize>) -> Option<Kind> {
+        None
     }
     fn msg_is_response(&self, _: &Arc<usize>, _: &Arc<usize>) -> bool {
         self.answering.get().is_some()
     }
-    fn msg_slot(&self, _: &Arc<usize>) -> u8 {
-        self.answering.get().unwrap_or(0)
+    fn msg_slot(&self, _: &Arc<usize>) -> Option<NetSlot> {
+        self.answering.get()
     }
-    fn msg_send_to(&self, slot: u8, m: &Arc<usize>) -> Result<(), ProtocolError> {
-        self.calls.borrow_mut().push(format!("send {slot} {m}"));
+    fn msg_send_to(&self, slot: NetSlot, m: &Arc<usize>) -> Result<(), ProtocolError> {
+        self.calls.borrow_mut().push(format!("send {} {m}", slot.raw()));
         Ok(())
     }
     fn msg_tick(&self, _: &Arc<usize>) -> u32 {
         0
     }
-    fn new_response(&self, _: u8, _: &Arc<usize>) -> Arc<usize> {
+    fn new_response(&self, _: Kind, _: &Arc<usize>) -> Arc<usize> {
         Arc::new(99)
     }
-    fn last_tick(&self) -> i32 {
-        -2
+    fn next_tick(&self) -> Option<u32> {
+        None
     }
-    fn set_last_tick(&self, _: u32) {}
+    fn set_next_tick(&self, _: u32) {}
     fn cts_processed(&self) -> u32 {
         0
     }
@@ -255,14 +271,14 @@ impl Host for Log {
     fn force_ct(&self) {
         self.calls.borrow_mut().push("force ct".to_owned());
     }
-    fn last_ct_message_id(&self) -> u32 {
-        0
+    fn last_ct_message_id(&self) -> Option<u32> {
+        Some(0)
     }
-    fn start_send_to_all_and_wait(&self, _: u32, _: u8, _: u32, _: u32) {}
+    fn start_send_to_all_and_wait(&self, _: u32, _: Option<Kind>, _: u32, _: u32) {}
     fn time(&self) -> u32 {
         0
     }
-    fn reset_client_connection(&self, _: u8) {
+    fn reset_client_connection(&self, _: NetSlot) {
         if let Some(work) = &*self.on_reset.borrow() {
             work();
         }
@@ -272,9 +288,9 @@ impl Host for Log {
 #[test]
 fn the_ring_keeps_the_last_fifty_and_release_frees_them() {
     let m = MsgMgr::new(Log::default());
-    assert!(m.register_slot(0xfe));
-    assert!(m.register_slot(3));
-    assert!(!m.register_slot(3));
+    assert!(m.register_slot(NetSlot::Host));
+    assert!(m.register_slot(NetSlot::Client(3)));
+    assert!(!m.register_slot(NetSlot::Client(3)));
     let mut sent: Vec<Weak<usize>> = Vec::new();
     for i in 0..60usize {
         let message = Arc::new(1000 + i);
@@ -286,9 +302,9 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_them() {
     // response is not one of these messages), so two slots owe each
     assert_eq!(m.outstanding(9), 0);
     assert_eq!(m.outstanding(10), 2);
-    assert_eq!(m.who_has_not_responded(59), 3);
-    assert_eq!(m.who_has_not_responded_next(3, 59), 0xfe);
-    assert_eq!(m.who_has_not_responded_next(7, 59), 0xff);
+    assert_eq!(m.who_has_not_responded(59), Some(NetSlot::Client(3)));
+    assert_eq!(m.who_has_not_responded_next(NetSlot::Client(3), 59), Some(NetSlot::Host));
+    assert_eq!(m.who_has_not_responded_next(NetSlot::Client(7), 59), None);
     assert_eq!(kept(), (1010..1060).collect::<Vec<_>>());
     m.release();
     assert!(kept().is_empty());
@@ -298,21 +314,21 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_them() {
 #[test]
 fn a_message_sent_while_a_slot_leaves_is_not_owed_by_it() {
     let m = std::rc::Rc::new(MsgMgr::new(Log::default()));
-    m.register_slot(0xfe);
-    m.register_slot(3);
-    m.register_slot(4);
+    m.register_slot(NetSlot::Host);
+    m.register_slot(NetSlot::Client(3));
+    m.register_slot(NetSlot::Client(4));
     let sender = std::rc::Rc::downgrade(&m);
     *m.host.on_reset.borrow_mut() = Some(Box::new(move || {
         let m = sender.upgrade().unwrap();
         m.send(&Arc::new(1000), true);
     }));
-    m.unregister_slot(3);
+    m.unregister_slot(NetSlot::Client(3));
     // the send thread and the game can both ask for the same player
-    m.unregister_slot(3);
+    m.unregister_slot(NetSlot::Client(3));
     assert_eq!(m.num_clients(), 2);
     // the two that are left answer: nobody else is waited for
     m.set_force_ct(true);
-    for slot in [0xfe, 4] {
+    for slot in [NetSlot::Host, NetSlot::Client(4)] {
         m.host.answering.set(Some(slot));
         m.log_response(&Arc::new(99));
     }
@@ -327,9 +343,9 @@ fn a_message_sent_while_a_slot_leaves_is_not_owed_by_it() {
 #[test]
 fn a_message_owed_only_by_a_leaving_slot_is_answered() {
     let m = MsgMgr::new(Log::default());
-    m.register_slot(3);
+    m.register_slot(NetSlot::Client(3));
     let number = m.send(&Arc::new(1000), true).expect("a number");
-    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, 3));
-    m.unregister_slot(3);
-    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, SLOT_NONE));
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, Some(NetSlot::Client(3))));
+    m.unregister_slot(NetSlot::Client(3));
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, None));
 }

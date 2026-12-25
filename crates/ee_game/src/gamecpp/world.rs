@@ -1,8 +1,7 @@
-//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
-//! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
-//! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
-//! C++ call or member is a case of EEGameOps.cpp; EEWorld's methods forward here.
+//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state (`StartGame`,
+//! `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the replacement of a
+//! player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the active lists'
+//! queues, the diplomacy and slot moves, the shared media, the time of day.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 
@@ -27,11 +26,12 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
+use ee_sim::wide_text::WideText;
 
-use super::{state::Start, P};
+use super::state::Start;
 
 /// The load progress steps (a unit-local .rdata block of the original).
 const PROGRESS: [f32; 14] = [
@@ -42,7 +42,7 @@ const PROGRESS: [f32; 14] = [
 // ---- the records
 
 fn num_players(sim_world: &ee_sim::World) -> u32 {
-    sim_world.rts_record.mNumPlayers
+    sim_world.rts_record.num_players
 }
 
 fn player(i: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
@@ -52,7 +52,6 @@ fn player(i: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
 fn set_player(
     owner: &crate::sim_world::WorldCell,
-    w: P,
     index: i32,
     player: PlayerHandle,
     binding: pb::TreeBinding,
@@ -60,11 +59,11 @@ fn set_player(
 ) -> Option<ee_sim::ids::TechTreeId> {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::set_player_direct(owner, w, index as usize, Some(player), binding, sim_world)
+        crate::rts::world::ffi::set_player_direct(owner, index as usize, Some(player), binding, sim_world)
     }
     #[cfg(test)]
     {
-        let _ = (w, index);
+        let _ = index;
         match binding {
             pb::TreeBinding::Keep => None,
             pb::TreeBinding::Bind => {
@@ -80,11 +79,11 @@ fn set_player(
 }
 
 fn current(sim_world: &ee_sim::World) -> i32 {
-    sim_world.world_record.mCurrentPlayer
+    sim_world.world_record.current_player
 }
 
 fn map(sim_world: &ee_sim::World) -> Option<ee_sim::ids::MapHandle> {
-    sim_world.rts_record.mMap
+    sim_world.rts_record.map
 }
 
 /// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
@@ -94,37 +93,37 @@ pub(super) fn set_ui_seed(seed: i32) {
     }
 }
 
-/// A map's `mSize` (`RTSMap`'s record).
+/// A map's `size` (`RTSMap`'s record).
 fn map_size(m: Option<ee_sim::ids::MapHandle>, sim_world: &ee_sim::World) -> i32 {
     // SAFETY: the live map's record
-    super::map::rts(m, sim_world).mSize
+    super::map::rts(m, sim_world).size
 }
 
-/// A map's `mU19561C` (the players its visibility words are for).
+/// A map's `u19561c` (the players its visibility words are for).
 fn map_players(m: Option<ee_sim::ids::MapHandle>, sim_world: &ee_sim::World) -> i64 {
     // SAFETY: as map_size
-    super::map::rts(m, sim_world).mU19561C as i64
+    super::map::rts(m, sim_world).u19561c as i64
 }
 
 /// The RTS world's and player's members (rts world.rs, units.rs; the tests run no host).
 #[cfg(not(test))]
 mod rts {
-    use super::{PlayerHandle, P};
+    use super::PlayerHandle;
     use crate::rts::world::ffi as world;
 
     /// `RTSWorld::Clear`: the players and the map deleted.
-    pub fn clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
-        world::clear_direct(owner, w, sim_world);
+    pub fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        world::clear_direct(owner, sim_world);
     }
 
     /// `RTSWorld::Reset`.
-    pub fn reset(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
-        world::reset_direct(owner, w, sim_world);
+    pub fn reset(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        world::reset_direct(owner, sim_world);
     }
 
     /// `RTSWorld::SetNumPlayers`.
-    pub fn set_num_players(owner: &crate::sim_world::WorldCell, w: P, n: u32, sim_world: &mut ee_sim::World) {
-        world::set_num_players_direct(owner, w, n, sim_world);
+    pub fn set_num_players(owner: &crate::sim_world::WorldCell, n: u32, sim_world: &mut ee_sim::World) {
+        world::set_num_players_direct(owner, n, sim_world);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -135,14 +134,14 @@ mod rts {
 
 #[cfg(test)]
 mod rts {
-    use super::{PlayerHandle, P};
-    pub fn clear(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
+    use super::PlayerHandle;
+    pub fn clear(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
-    pub fn reset(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
+    pub fn reset(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
-    pub fn set_num_players(_: &crate::sim_world::WorldCell, _: P, _: u32, _sim_world: &mut ee_sim::World) {
+    pub fn set_num_players(_: &crate::sim_world::WorldCell, _: u32, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
     pub fn release_pending(_: &crate::sim_world::WorldCell, _: PlayerHandle, _sim_world: &mut ee_sim::World) {
@@ -165,7 +164,7 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut
 
 /// Give the player's units their models.
 fn install_unit_models(owner: &crate::sim_world::WorldCell, player: PlayerHandle, sim_world: &mut ee_sim::World) {
-    let mut next = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world);
+    let mut next = super::records::with_player(player, |p| p.objects.first_unit, sim_world);
     while let Some(unit) = next {
         ee_sim::units::unit_calls::game::restore_model(owner, unit, sim_world);
         next = super::records::next_unit(unit, sim_world);
@@ -176,53 +175,48 @@ fn install_unit_models(owner: &crate::sim_world::WorldCell, player: PlayerHandle
 
 /// The ctor's members (the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
-    sim_world.world_record.mWindYaw = 0.0;
-    sim_world.world_record.mEffectManager = 0;
-    sim_world.world_record.mUB80 = 0;
-    sim_world.world_record.mEnvironmentManager = None;
-    sim_world.world_record.mCalamityHelper = None;
+    sim_world.world_record.wind_yaw = 0.0;
+    sim_world.world_record.effect_manager = None;
+    sim_world.world_record.ub80 = 0;
+    sim_world.world_record.environment_manager = None;
+    sim_world.world_record.calamity_helper = None;
     set_time_of_day(0.35, sim_world);
     for i in 0..10 {
-        sim_world.world_record.mUB30[i] = 1;
+        sim_world.world_record.ub30[i] = 1;
     }
-    sim_world.world_record.mSavedGameSpeed = 0.0;
-    sim_world.world_record.mUB58 = 2;
-    sim_world.world_record.mCurrentPlayer = 0;
-    sim_world.world_record.mNumberOfWondersToWin = 1;
-    sim_world.world_record.mScenarioManager = None;
-    sim_world.world_record.mGameScreenActive = false;
-    sim_world.world_record.mMaxPlayers = 3;
-    sim_world.world_record.mLoadingSavedGame = false;
-    sim_world.world_record.mUnitImprovementsAllowed = true;
-    sim_world.world_record.mCheatsEnabled = true;
-    sim_world.world_record.mTeamsLocked = false;
-    sim_world.world_record.mClearing = false;
-    sim_world.world_record.mStartTime = 0;
-    sim_world.world_record.mLagStatus = 0;
-    sim_world.world_record.mUserPaused = false;
-    sim_world.world_record.mUsingCarbon = false;
-    sim_world.world_record.mInCinematic = false;
-    sim_world.world_record.mShowCollisionSpheres = false;
-    sim_world.world_record.mBB9D = true;
+    sim_world.world_record.saved_game_speed = 0.0;
+    sim_world.world_record.ub58 = 2;
+    sim_world.world_record.current_player = 0;
+    sim_world.world_record.number_of_wonders_to_win = 1;
+    sim_world.world_record.scenario_manager = None;
+    sim_world.world_record.game_screen_active = false;
+    sim_world.world_record.max_players = 3;
+    sim_world.world_record.loading_saved_game = false;
+    sim_world.world_record.unit_improvements_allowed = true;
+    sim_world.world_record.cheats_enabled = true;
+    sim_world.world_record.teams_locked = false;
+    sim_world.world_record.clearing = false;
+    sim_world.world_record.start_time = 0;
+    sim_world.world_record.lag_status = 0;
+    sim_world.world_record.user_paused = false;
+    sim_world.world_record.using_carbon = false;
+    sim_world.world_record.in_cinematic = false;
+    sim_world.world_record.show_collision_spheres = false;
+    sim_world.world_record.bb9d = true;
     sim_world.stats_history = Default::default();
 }
 
 /// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
-///
-/// # Safety
-/// `player` must be a live `EEPlayer` pointer.
-///
-/// cbindgen:ignore
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(
-    player: P,
+    player: Option<PlayerHandle>,
     state: i32,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let Some(player) = PlayerHandle::from_raw(player) else { return };
+    let Some(player) = player else { return };
     finish_result(world_cell, ee_sim::units::game_over::SeatResult::set(player, state), sim_world);
 }
 
@@ -238,44 +232,35 @@ pub(crate) fn finish_result(
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
 pub fn clear_g_world(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    world_clear(owner, super::records::world_handle(&sim_world.shared), sim_world);
+    world_clear(owner, sim_world);
 }
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
-fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
-    sim_world.world_record.mClearing = true;
+fn world_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    sim_world.world_record.clearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let (session, class_count) = {
+    let (session, _) = {
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
     if !sim_world.shared.shutting_down() && map(sim_world).is_some() {
-        super::world_stats::record_statistics(w, sim_world);
+        super::world_stats::record_statistics(sim_world);
         super::picker::reset(owner);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
         super::ui_editor_clear_selection(owner, sim_world);
     }
-    if super::wstr::len(
-        w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
-            + super::global_objects::OPT_CAMPAIGN_NAME,
-    ) > 0
-        && crate::gamecpp::records::world_options(w).mCampaignChecksum > 0
-        && !sim_world.world_record.mLoadingSavedGame
-    {
+    if sim_world.game_options.is_campaign() && !sim_world.world_record.loading_saved_game {
         super::startup::update_data_paths(sim_world);
     }
     ee_sim::app::ghosts::clear_in(sim_world);
-    if let Some(manager) = sim_world.world_record.mEnvironmentManager {
+    if let Some(manager) = sim_world.world_record.environment_manager {
         super::weather::set_weather(owner, manager, false, sim_world);
         delete_environment(owner, sim_world);
     }
     super::app_direct::path_manager_call(4, sim_world, owner);
-    let effects = sim_world.world_record.mEffectManager as P;
-    if effects != 0 {
-        super::app_direct::clear_effects(effects, sim_world);
-    }
+    super::app_direct::clear_effects(owner, sim_world);
     world_remove_all_units(owner, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, true, sim_world);
     super::drop_world_scenario(sim_world);
@@ -286,13 +271,9 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     let n = num_players(sim_world);
     for i in 1..n {
         let Some(pi) = player(i, sim_world) else { continue };
-        if super::records::with_player(pi, |p| p.fields.mHackUnitClass, sim_world) as usize >= class_count {
-            continue;
-        }
-        // kNoUnitClass
-        super::records::with_player_mut(pi, |p| p.fields.mHackUnitClass = 0xffff_ffff, sim_world);
+        super::records::with_player_mut(pi, |p| p.fields.hack_unit_class = None, sim_world);
     }
-    rts::clear(owner, w, sim_world);
+    rts::clear(owner, sim_world);
     super::startup::stop_sounds(owner);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
@@ -300,7 +281,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
     set_calamity_helper(None, sim_world);
     sim_world.clear_influence_table();
-    sim_world.world_record.mLagStatus = 0;
+    sim_world.world_record.lag_status = 0;
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_muted(false);
     }
@@ -309,7 +290,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, false)
     });
-    sim_world.world_record.mClearing = false;
+    sim_world.world_record.clearing = false;
 }
 
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
@@ -347,7 +328,7 @@ fn repair_loaded_player(
             }
             RepairProgress::Blink => {
                 #[cfg(not(test))]
-                crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(true, sim_world);
+                crate::civilization::civ_whole_ffi::civ_builder_set_blinking(true, sim_world);
             }
             RepairProgress::Done => break,
         }
@@ -358,7 +339,6 @@ fn repair_loaded_player(
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(
     owner: &crate::sim_world::WorldCell,
-    w: P,
     index: u32,
     (major, minor): (u32, u32),
     map: Option<ee_sim::ids::MapHandle>,
@@ -368,7 +348,7 @@ fn world_replace_player(
     let file = memory.file();
     let replaced = player(index, sim_world).expect("replaced player");
     ee_sim::units::placement::flush_in(owner, sim_world);
-    let replacement = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world);
+    let replacement = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, None, sim_world);
     super::player_archive::save_base(
         owner,
         replaced,
@@ -396,7 +376,7 @@ fn world_replace_player(
     drop_queued(owner, sim_world);
     let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
     ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
-    let tech = set_player(owner, w, index as i32, replacement, pb::TreeBinding::Bind, sim_world);
+    let tech = set_player(owner, index as i32, replacement, pb::TreeBinding::Bind, sim_world);
     let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tech.expect("replacement technology tree"));
     let mut pending = ee_sim::units::player_units::PlayerStartup::new(replacement, tree, None);
     ({
@@ -405,7 +385,7 @@ fn world_replace_player(
     });
     rts_release_pending(owner, replacement, sim_world);
     #[cfg(not(test))]
-    pending.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
+    pending.apply_saved(owner, sim_world.world_record.loading_saved_game, sim_world);
     install_unit_models(owner, replacement, sim_world);
     repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual((major, minor)), sim_world);
 }
@@ -414,8 +394,8 @@ fn world_replace_player(
 /// dropped, the unit list emptied.
 fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let mut was_clear = false;
-    if !sim_world.world_record.mClearing {
-        sim_world.world_record.mClearing = true;
+    if !sim_world.world_record.clearing {
+        sim_world.world_record.clearing = true;
         was_clear = true;
     }
     let count = num_players(sim_world);
@@ -427,7 +407,7 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     drop_queued(owner, sim_world);
     ee_sim::units::placement::reset_in(sim_world);
     if was_clear {
-        sim_world.world_record.mClearing = false;
+        sim_world.world_record.clearing = false;
     }
 }
 
@@ -449,7 +429,7 @@ pub fn set_stance(
         stance: stance as u32,
         map: map(sim_world).is_some(),
     }
-    .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
+    .apply_with_redraw(owner, super::minimap::minimap_redraw, sim_world);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -487,21 +467,21 @@ pub fn dump_media(
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn ee_gamecpp_world_remove_player(
+pub fn world_remove_player(
     owner: &crate::sim_world::WorldCell,
     won: bool,
-    id: u32,
+    id: PlayerId,
     sim_world: &mut ee_sim::World,
 ) {
-    let w = super::records::world_handle(&sim_world.shared);
+    let scenario = sim_world.game_options.fields.is_scenario_game;
     let removed = {
         let arena = &mut *sim_world;
-        let pl = player(id, arena);
+        let pl = super::records::player_in(arena, id.index());
         let departure = ee_sim::units::player_diplomacy::Departure::Finished {
             won,
-            local: id as i32 == current(arena),
-            scenario: crate::gamecpp::records::world_options(w).mIsScenarioGame,
-            time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().mGameTime as u32 },
+            local: i32::from(id.raw()) == current(arena),
+            scenario,
+            time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().game_time as u32 },
         };
         pl.filter(|&player| departure.record(arena, player, id))
     };
@@ -515,7 +495,7 @@ pub fn ee_gamecpp_world_remove_player(
 /// game's saved options before any cinematic or minimap callbacks.
 pub(crate) fn publish_departure(
     owner: &crate::sim_world::WorldCell,
-    id: u32,
+    id: PlayerId,
     player: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
@@ -531,20 +511,20 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, out: PlayerHandle, sim_
 }
 
 pub(super) fn local_player_out(sim_world: &mut ee_sim::World) {
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+    super::minimap::minimap_redraw(sim_world);
     sim_world.shared.local_player_out.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
 /// colours and 999,999 of each resource (the scenario editor).
-fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
-    let name = super::str_new();
+fn world_add_computers(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let name = super::wstr::resource_text(ee_base::string_ids::IDS_COMPUTER.into()).unwrap_or_default();
     let mut used = [false; 17];
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         for c in 0..=16usize {
             let col = crate::gamecpp::database::data().player_color(c as usize, 0);
-            let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.mColor, sim_world);
+            let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.color, sim_world);
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
                 break;
@@ -558,8 +538,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mu
             i += 1;
             continue;
         }
-        super::wstr::resource(name, ee_base::string_ids::IDS_COMPUTER as i64);
-        let pl = super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, name, i as u32, sim_world);
+        let pl = super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, Some((&name, i)), sim_world);
         for c in 0..=16usize {
             if used[c] {
                 continue;
@@ -569,10 +548,9 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mu
             break;
         }
         ee_sim::units::player_rest::set_all_resources(sim_world, pl, 999999);
-        set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep, sim_world);
+        set_player(owner, i as i32, pl, pb::TreeBinding::Keep, sim_world);
         i += 1;
     }
-    super::str_free(name);
 }
 
 /// An .ees saved during a campaign still carries the scenario's load type.
@@ -591,27 +569,18 @@ pub(crate) fn apply_engines(
     start: Start,
     sim_world: &mut ee_sim::World,
 ) {
-    let w = super::records::world_handle(&sim_world.shared);
-    let load_type = crate::gamecpp::records::world_options(w).mLoadType;
-    if !fresh_engines(start, load_type) {
+    if !fresh_engines(start, sim_world.game_options.fields.load_type) {
         return;
     }
-    let opt = crate::gamecpp::records::world_options_ptr(w);
     for i in 1..num_players(sim_world) {
         let pl = player(i, sim_world);
         let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl) else {
             continue;
         };
-        // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
-        let id = super::records::player_rts(pl, sim_world).mPlayerID as u64;
-        if id == 0 || id > 16 {
-            continue;
-        }
-        let slot = super::global_objects::opt_slot(opt, (id - 1) as u32);
-        // SAFETY: a live game options slot
-        let choice = crate::gamecpp::records::options_player(slot).mEngine;
-        let picked =
-            crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, choice as u64, u64::from(seed), id - 1, id);
+        let id = super::records::player_rts(pl, sim_world).player_id as u64;
+        let Some(slot) = sim_world.game_options.player(id as usize) else { continue };
+        let choice = u64::from(slot.fields.engine);
+        let picked = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, choice, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }
 }
@@ -620,15 +589,10 @@ pub(crate) fn apply_engines(
 fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::Teams, sim_world: &mut ee_sim::World) {
     if !teams.is_empty() {
         ee_sim::app::teams_ffi::append_in(sim_world, teams);
-        let mut i = num_players(sim_world);
-        while i <= 16 {
-            if player(i, sim_world).is_none() {
-                ({
-                    let world = &mut *sim_world;
-                    ee_sim::app::teams_ffi::remove_player_in(world, i)
-                });
+        for id in (num_players(sim_world) as usize..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
+            if super::records::player_in(sim_world, id.index()).is_none() {
+                ee_sim::app::teams_ffi::remove_player_in(sim_world, id);
             }
-            i += 1;
         }
     } else {
         let players = num_players(sim_world);
@@ -647,31 +611,31 @@ pub(crate) fn start_game(
     launch: super::state::Launch,
     sim_world: &mut ee_sim::World,
 ) {
-    let w = super::records::world_handle(&sim_world.shared);
     let _simulating = crate::mods::running::Simulating::begin();
     crate::mods::running::install(owner, sim_world);
     let mut local: u32 = 0;
-    let loaded = sim_world.staged_game.fields.mIsLoadedGame;
+    let loaded = sim_world.staged_game.fields.is_loaded_game;
     let mut moved = false;
     sim_world.stats_history = Default::default();
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.5);
-    super::options::assign(owner, super::records::world_options_ptr(w), super::records::state_options_ptr(), sim_world);
+    let epochs = sim_world.tech().epoch_count();
+    super::options::assign(&mut sim_world.game_options, &sim_world.staged_game.options, epochs);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
-    let map_seed = sim_world.staged_game.fields.mRandomSeed;
+    let map_seed = sim_world.staged_game.fields.random_seed;
     set_ui_seed(map_seed);
-    super::world_set_map(owner, w, sim_world.staged_game.fields.mMap, sim_world);
+    super::world_set_map(owner, sim_world.staged_game.fields.map, sim_world);
     super::render_object::release_scene(owner, sim_world);
-    super::app_direct_ops::w_set_effect_manager(sim_world.staged_game.fields.mEffectManager as P, sim_world);
+    super::fx_world::install_manager(owner, sim_world.staged_game.fields.effect_manager, sim_world);
     install_roster_size(owner, sim_world);
     progress(16);
-    sim_world.world_record.mInCinematic = false;
-    sim_world.world_record.mSavedGameSpeed = 0.0;
-    sim_world.world_record.mMaxPlayers = sim_world.staged_game.fields.mNumPlayersMade;
+    sim_world.world_record.in_cinematic = false;
+    sim_world.world_record.saved_game_speed = 0.0;
+    sim_world.world_record.max_players = sim_world.staged_game.fields.num_players_made;
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds {
-        town: sim_world.staged_game.fields.mTownIDCounter,
-        herd: sim_world.staged_game.fields.mHerdIDCounter as u16,
+        town: sim_world.staged_game.fields.town_id_counter,
+        herd: sim_world.staged_game.fields.herd_id_counter as u16,
     };
     // Keep the pending continent block through map initialization.
     let (saved_regions, session) = {
@@ -684,7 +648,7 @@ pub(crate) fn start_game(
     let environment = &session.environment;
     sim_world.create_influence_table();
     progress(17);
-    if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
+    if crate::gamecpp::net::global().human_players() > 1 {
         let mut i: u32 = 0;
         while (i as usize) < sim_world.staged_game.players.len() {
             if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize, sim_world), sim_world) {
@@ -692,60 +656,60 @@ pub(crate) fn start_game(
                 continue;
             }
             local = i;
-            if sim_world.staged_game.fields.mLocalPlayer != i as i32 {
+            if sim_world.staged_game.fields.local_player != i as i32 {
                 moved = true;
             }
             break;
         }
     } else {
-        local = sim_world.staged_game.fields.mLocalPlayer as u32;
+        local = sim_world.staged_game.fields.local_player as u32;
     }
-    sim_world.world_record.mCurrentPlayer = local as i32;
-    crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
-    set_population_limit(owner, crate::gamecpp::records::state_options().mUnitLimit as u32, sim_world);
+    sim_world.world_record.current_player = local as i32;
+    crate::gamecpp::net::global().set_player_number(local as u32);
+    set_population_limit(owner, sim_world.staged_game.options.fields.unit_limit as u32, sim_world);
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
     progress(19);
     super::app_direct_ops::w_create_minimap(&owner.minimap, sim_world);
     progress(20);
-    sim_world.world_record.mUsingCarbon = sim_world.staged_game.fields.mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(sim_world);
-    world_create_players(owner, w, sim_world);
+    sim_world.world_record.using_carbon = sim_world.staged_game.fields.using_carbon;
+    ee_sim::ai::trace_stats::ai_new_game(sim_world);
+    world_create_players(owner, sim_world);
     progress(21);
     install_roster_size(owner, sim_world);
     for i in 0..num_players(sim_world) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(i, sim_world), sim_world);
+        crate::civilization::civ_apply_deferred(owner, player(i, sim_world), sim_world);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(owner, map_seed as u32, launch.start, sim_world);
     ee_sim::ai::next_game::schedule::collect_computer_players(sim_world);
     progress(22);
     start_teams(owner, launch.teams, sim_world);
-    let victory = crate::gamecpp::records::state_options();
-    sim_world.world_record.mNumberOfWondersToWin = victory.mWondersForVictory;
-    sim_world.world_record.mVictoryEnabled = victory.mVictory;
-    set_time_of_day(sim_world.staged_game.fields.mTimeOfDay, sim_world);
+    let victory = sim_world.staged_game.options.fields;
+    sim_world.world_record.number_of_wonders_to_win = victory.wonders_for_victory;
+    sim_world.world_record.victory_enabled = victory.victory;
+    set_time_of_day(sim_world.staged_game.fields.time_of_day, sim_world);
     super::app_direct::set_game_speed(
         owner,
         &session,
-        ee_sim::netmsg::bodies::GameSpeed(sim_world.staged_game.fields.mGameSpeed),
+        ee_sim::netmsg::bodies::GameSpeed(sim_world.staged_game.fields.game_speed),
         sim_world,
     );
-    let observer = super::records::player_rts(super::records::current_player_in(sim_world), sim_world).mObserverMode;
+    let observer = super::records::player_rts(super::records::current_player_in(sim_world), sim_world).observer_mode;
     session.local_player_out.store(observer, std::sync::atomic::Ordering::Release);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::drop_world_scenario(sim_world);
     let state = sim_world.staged_game.fields;
-    sim_world.world_record.mScenarioManager = state.mScenarioManager;
+    sim_world.world_record.scenario_manager = state.scenario_manager;
     delete_environment(owner, sim_world);
-    sim_world.world_record.mEnvironmentManager = state.mEnvironmentManager;
-    if let Some(manager) = state.mEnvironmentManager {
+    sim_world.world_record.environment_manager = state.environment_manager;
+    if let Some(manager) = state.environment_manager {
         super::weather::install_manager(owner, manager, sim_world);
     }
-    let options = crate::gamecpp::records::state_options();
-    sim_world.world_record.mTeamsLocked = options.mLockTeams;
-    sim_world.world_record.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
-    sim_world.world_record.mCheatsEnabled = options.mCheatCodes;
+    let options = sim_world.staged_game.options.fields;
+    sim_world.world_record.teams_locked = options.lock_teams;
+    sim_world.world_record.unit_improvements_allowed = state.unit_improvements_allowed;
+    sim_world.world_record.cheats_enabled = options.cheat_codes;
     let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
@@ -755,18 +719,18 @@ pub(crate) fn start_game(
         camera.set_location(center, true, true, sim_world);
     } else {
         // SAFETY: the state's record
-        let center = sim_world.staged_game.fields.mMapCenter;
+        let center = sim_world.staged_game.fields.map_center;
         camera.set_location(center, false, true, sim_world);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(owner, sim_world);
+    super::state::state_repair_restorables(owner, sim_world);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true, sim_world);
     if loaded {
         let checksum = sim_world.staged_game.checksum.clone();
-        super::utilities::report_load_failure(c"Game loaded.", false, Some(&checksum), sim_world);
+        super::utilities::report_load_failure(c"Game loaded.", Some(&checksum), sim_world);
     } else {
-        super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Game initialized.", None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
         super::map::map_set_player_count(
@@ -775,7 +739,7 @@ pub(crate) fn start_game(
             sim_world,
         );
     }
-    if sim_world.staged_game.fields.mRevealMap == true {
+    if sim_world.staged_game.fields.reveal_map == true {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
             ee_sim::app::sight_capture::whole(
                 scope.token(),
@@ -814,8 +778,8 @@ pub(crate) fn start_game(
         });
     }
     sight_all(owner, true, sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+    super::minimap::minimap_redraw_all(sim_world);
+    super::minimap::minimap_redraw(sim_world);
     progress(24);
     if let Some(block) = saved_regions {
         super::app_direct::continents_restore(owner, &block, sim_world); // port (0.263): the saved regions (it builds them itself if it cannot read them)
@@ -824,14 +788,14 @@ pub(crate) fn start_game(
     }
     super::app_direct::path_manager_call(2, sim_world, owner);
     progress(25);
-    if let Some(manager) = sim_world.world_record.mEnvironmentManager {
+    if let Some(manager) = sim_world.world_record.environment_manager {
         let enabled =
-            super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
+            super::records::with_settings(|s| s.display_weather_effects) && !super::cheats::multiplayer_session();
         super::weather::set_weather(owner, manager, enabled, sim_world);
     }
-    set_calamity_helper(sim_world.staged_game.fields.mCalamityHelper, sim_world);
+    set_calamity_helper(sim_world.staged_game.fields.calamity_helper, sim_world);
     // Installing the loaded casts reaches the world, so they are out of it meanwhile.
-    let helper = sim_world.world_record.mCalamityHelper.expect("the calamities of the game being started");
+    let helper = sim_world.world_record.calamity_helper.expect("the calamities of the game being started");
     let record = sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper");
     record.owner = Some(environment.clone());
     if let Some(mut list) = record.calamities.take() {
@@ -842,8 +806,8 @@ pub(crate) fn start_game(
     owner.music.intensity(1);
     #[cfg(not(test))]
     owner.music.start();
-    super::ambient_io::set_enabled_by_preference();
-    super::ambient_io::restart();
+    super::ambient_io::set_enabled_by_preference(owner);
+    super::ambient_io::restart(owner);
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
@@ -863,39 +827,32 @@ pub(crate) fn start_game(
         let world = &mut *sim_world;
         world.mark_game_started(&session)
     });
-    if sim_world.staged_game.fields.mMajorVersion == 0 && sim_world.staged_game.fields.mMinorVersion <= 0x98 {
+    if sim_world.staged_game.fields.major_version == 0 && sim_world.staged_game.fields.minor_version <= 0x98 {
         for i in 1..num_players(sim_world) {
             let pl = player(i, sim_world);
-            let color = super::records::with_player(pl, |p| p.objects.mColor, sim_world);
+            let color = super::records::with_player(pl, |p| p.objects.color, sim_world);
             let idx = super::database::data().find_player_color([color.red, color.green, color.blue]) as u32;
-            let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
-            super::records::edit_options_player(slot, |s| s.mColor = idx);
+            if let Some(slot) = sim_world.game_options.player_mut(i as usize) {
+                slot.fields.color = idx;
+            }
         }
     }
-    if super::wstr::len(
-        super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
-            + super::global_objects::OPT_CAMPAIGN_NAME,
-    ) > 0
-        && crate::gamecpp::records::lobby_options(&sim_world.shared).mCampaignChecksum > 0
-    {
+    if sim_world.lobby_options.is_campaign() {
         // Snapshot the state's names before restoration can reenter the world.
         #[cfg(not(test))]
         {
-            let opts = super::records::state_options_ptr();
-            let campaign = super::wstr::bytes(opts + super::global_objects::OPT_CAMPAIGN_NAME);
-            let scenario = super::wstr::bytes(opts + super::global_objects::OPT_SCENARIO_NAME);
-            let checksum = crate::gamecpp::records::state_options().mCampaignChecksum;
+            let options = &sim_world.staged_game.options;
+            let campaign = options.campaign_name.bytes_vec();
+            let scenario = options.scenario_name.bytes_vec();
+            let checksum = options.fields.campaign_checksum;
             crate::campaign::EeCampaignProgress::default()
                 .restore_civilization(owner, b"default", &campaign, &scenario, checksum, sim_world);
         }
     }
-    let civ_name = super::str_new();
-    let lobby = super::records::lobby_options_ptr(&sim_world.shared);
-    if super::options::campaign_map_name(lobby, civ_name) {
-        super::pl_civ_set_name(super::records::current_player_in(sim_world), civ_name, sim_world);
+    if let Some(name) = sim_world.lobby_options.campaign_map().map(WideText::bytes_vec) {
+        super::pl_civ_set_name(super::records::current_player_in(sim_world), &name, sim_world);
     }
-    let load_type = crate::gamecpp::records::state_options().mLoadType;
+    let load_type = sim_world.staged_game.options.fields.load_type;
     if load_type == 0 || load_type == 3 {
         crate::menu::chat_log_ffi::clear(owner);
     }
@@ -903,13 +860,13 @@ pub(crate) fn start_game(
     direct::apply_pending(owner, &session, sim_world);
     progress(29);
     rebuild_active(owner, sim_world);
-    if crate::ui_runtime::ui_objects::in_scenario_editor() && sim_world.world_record.mGameScreenActive == true {
-        set_player_count(owner, sim_world.staged_game.fields.mNumPlayersMade as u32, sim_world);
+    if crate::ui_runtime::ui_objects::in_scenario_editor() && sim_world.world_record.game_screen_active == true {
+        set_player_count(owner, sim_world.staged_game.fields.num_players_made as u32, sim_world);
     }
-    if sim_world.staged_game.fields.mIsLoadedGame == true {
+    if sim_world.staged_game.fields.is_loaded_game == true {
         world_notify_loaded(
-            sim_world.staged_game.fields.mMajorVersion as u32,
-            sim_world.staged_game.fields.mMinorVersion,
+            sim_world.staged_game.fields.major_version as u32,
+            sim_world.staged_game.fields.minor_version,
             sim_world,
         );
     }
@@ -933,9 +890,8 @@ pub(crate) fn start_game(
         }
     }
     update_land_continents(owner, sim_world);
-    sim_world.world_record.mUserPaused = false;
-    sim_world.world_record.mLagStatus = 0;
-    super::str_free(civ_name);
+    sim_world.world_record.user_paused = false;
+    sim_world.world_record.lag_status = 0;
     // The loading handshake also drains the normal input queue. Keep
     // saved orders on this server until its first playable tick.
     let pending = if matches!(launch.start, super::state::Start::Loaded(ee_sim::save_versions::LoadSource::SavedGame))
@@ -972,22 +928,22 @@ pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_wor
     let _ = owner;
 }
 
-fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
-    let loaded = sim_world.staged_game.fields.mIsLoadedGame;
-    let major = sim_world.staged_game.fields.mMajorVersion as i64;
-    let minor = sim_world.staged_game.fields.mMinorVersion as i64;
+fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let loaded = sim_world.staged_game.fields.is_loaded_game;
+    let major = sim_world.staged_game.fields.major_version as i64;
+    let minor = sim_world.staged_game.fields.minor_version as i64;
     let mut i: i64 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         let player = super::state::player(i as usize, sim_world).expect("loaded player");
-        let tree = set_player(owner, w, i as i32, player, pb::TreeBinding::Bind, sim_world);
+        let tree = set_player(owner, i as i32, player, pb::TreeBinding::Bind, sim_world);
         let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
         let epochs = {
-            let options = crate::gamecpp::records::state_options();
-            (options.mEpochStart, options.mEpochEnd)
+            let options = sim_world.staged_game.options.fields;
+            (options.epoch_start, options.epoch_end)
         };
         let mut startup = ee_sim::units::player_units::PlayerStartup::new(player, tree, Some(epochs));
         loop {
-            let (map, effects) = (sim_world.staged_game.fields.mMap, !sim_world.staged_game.fields.mIsLoadedGame);
+            let (map, effects) = (sim_world.staged_game.fields.map, !sim_world.staged_game.fields.is_loaded_game);
             let next = {
                 let world = &mut *sim_world;
                 startup.resume_in(world, map, effects)
@@ -999,7 +955,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
                 sim_world,
             );
         }
-        if sim_world.staged_game.fields.mIsLoadedGame {
+        if sim_world.staged_game.fields.is_loaded_game {
             rts_release_pending(owner, player, sim_world);
         } else {
             super::app_direct_ops::pl_add_pending_units(owner, player, false, true, sim_world);
@@ -1011,14 +967,14 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
         } {
             crate::ui_runtime::ui_objects::UiSignal::DockShortcut(dock).post();
         }
-        if sim_world.staged_game.fields.mIsLoadedGame
-            && (super::records::player_rts(player, sim_world).mPlayerID as i64)
-                < map_players(sim_world.staged_game.fields.mMap, sim_world)
+        if sim_world.staged_game.fields.is_loaded_game
+            && (super::records::player_rts(player, sim_world).player_id as i64)
+                < map_players(sim_world.staged_game.fields.map, sim_world)
         {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, Some(player), sim_world);
         }
         #[cfg(not(test))]
-        startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
+        startup.apply_saved(owner, sim_world.world_record.loading_saved_game, sim_world);
         ee_sim::units::uu_body::initialize_hit_points(owner, Some(player), sim_world);
         install_unit_models(owner, player, sim_world);
         i += 1;
@@ -1036,15 +992,15 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let player = sim_world.staged_game.players[i].expect("loaded player");
             repair_loaded_player(owner, player, &mut roster, sim_world);
             if pb::RosterRepair::needs_replacement(sim_world, player) {
-                world_replace_player(owner, w, i as u32, version, sim_world.staged_game.fields.mMap, sim_world);
+                world_replace_player(owner, i as u32, version, sim_world.staged_game.fields.map, sim_world);
             }
             i += 1;
         }
         roster.finish(owner, sim_world);
     }
     ee_sim::units::placement::flush_in(owner, sim_world);
-    if sim_world.staged_game.fields.mInScenarioEditor == true {
-        world_add_computers(owner, w, sim_world);
+    if sim_world.staged_game.fields.in_scenario_editor == true {
+        world_add_computers(owner, sim_world);
     } else {
         apply_standing_traits(owner, sim_world);
     }
@@ -1059,7 +1015,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
 /// when it is already paused.
 pub fn pause(pause: bool) -> i32 {
     let running = crate::gamecpp::net::global().is_server()
-        && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0
+        && crate::gamecpp::net::global().cts_processed() > 0
         && !super::cheats::multiplayer_session();
     if !running {
         return 0;
@@ -1072,7 +1028,7 @@ pub fn pause(pause: bool) -> i32 {
         ui_post_pause_information(false);
         return 0;
     }
-    if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
+    if !net.is_paused() {
         if let Some(s) = net.server {
             crate::gamecpp::net::pause_game(s, true);
         }
@@ -1107,8 +1063,7 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell, sim_world: &mu
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
 /// environment managers dropped.
 pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let w = super::records::world_handle(&sim_world.shared);
-    super::app_direct::clear_effects(sim_world.world_record.mEffectManager as P, sim_world);
+    super::app_direct::clear_effects(world, sim_world);
     let owner = super::persist_parts::calamity_owner(sim_world);
     if let Some(env) = &owner {
         if sim_world.calamity_classes.loaded() {
@@ -1120,7 +1075,7 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
     world_remove_all_units(world, sim_world);
     super::drop_world_scenario(sim_world);
     delete_environment(world, sim_world);
-    rts::reset(world, w, sim_world);
+    rts::reset(world, sim_world);
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
@@ -1136,8 +1091,8 @@ fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
 fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for i in 1..17 {
         if let Some(player) = player(i, sim_world) {
-            super::records::with_player_mut(player, |p| p.fields.mShareBonus = 0, sim_world);
-            crate::civilization::ee_gamecpp_civ_apply_level21(owner, player, sim_world);
+            super::records::with_player_mut(player, |p| p.fields.share_bonus = 0, sim_world);
+            crate::civilization::civ_apply_level21(owner, player, sim_world);
         }
     }
     #[cfg(not(test))]
@@ -1145,7 +1100,7 @@ fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: 
 }
 
 pub(crate) fn set_player_count(owner: &crate::sim_world::WorldCell, count: u32, world: &mut ee_sim::World) {
-    rts::set_num_players(owner, super::records::world_handle(&world.shared), count, world);
+    rts::set_num_players(owner, count, world);
     refresh_bonuses(owner, world);
 }
 
@@ -1154,43 +1109,36 @@ pub(crate) fn set_population_limit(
     limit: u32,
     world: &mut ee_sim::World,
 ) {
-    world.rts_record.mPopulationLimit = limit as _;
+    world.rts_record.population_limit = limit as _;
     refresh_bonuses(owner, world);
 }
 
 fn install_roster_size(owner: &crate::sim_world::WorldCell, world: &mut ee_sim::World) {
-    let count = if world.staged_game.fields.mInScenarioEditor { 17 } else { world.staged_game.players.len() as u32 };
+    let count = if world.staged_game.fields.in_scenario_editor { 17 } else { world.staged_game.players.len() as u32 };
     set_player_count(owner, count, world);
 }
 
 /// Mirror the departed seat in the game's saved options.
-pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
-    let entry = super::options_player_new();
-    let world = crate::gamecpp::records::world_handle(&sim_world.shared);
-    if id > 0 {
-        let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
-        super::opt_player_assign(entry, src);
+pub(super) fn mark_options_out(id: PlayerId, sim_world: &mut ee_sim::World) {
+    if let Some(slot) = sim_world.game_options.player_mut(id.index()) {
+        slot.fields.set_kind(PlayerKind::Observer);
     }
-    crate::gamecpp::records::edit_options_player(entry, |r| r.set_kind(PlayerKind::Observer));
-    let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
-    super::opt_player_assign(dst, entry);
-    super::options_player_delete(entry);
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
 pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     let (sun, moon) = ee_sim::scenario::player_effects::daylight(time_of_day);
-    sim_world.world_record.mTimeOfDay = time_of_day;
-    sim_world.world_record.mSunDirection = sun;
-    sim_world.world_record.mMoonDirection = moon;
+    sim_world.world_record.time_of_day = time_of_day;
+    sim_world.world_record.sun_direction = sun;
+    sim_world.world_record.moon_direction = moon;
 }
 
-/// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous
-/// holder; the local view switched to it when it takes the local slot.
+/// EEWorld::MovePlayerToSlot: the player to a new machine and name, its old ones to the player that had `slot`; the
+/// local view switched to it when it takes the local machine.
 pub fn move_to_slot(
     owner: &crate::sim_world::WorldCell,
-    slot: u8,
-    new_slot: u8,
+    slot: Option<NetSlot>,
+    new_slot: Option<NetSlot>,
     player_index: u8,
     name: &[u8],
     sim_world: &mut ee_sim::World,
@@ -1201,28 +1149,28 @@ pub fn move_to_slot(
         return;
     }
     let pl = player(index, sim_world).expect("live player");
-    let own_slot = super::records::player_rts(pl, sim_world).mSlot;
+    let own_slot = super::records::player_rts(pl, sim_world).slot;
     let human = super::records::player_is_human(pl, sim_world);
     let old_name = super::records::with_player_mut(
         pl,
         |player| {
-            player.rts.mSlot = new_slot;
+            player.rts.slot = NetSlot::to_wire(new_slot);
             if !human {
                 return Vec::new();
             }
-            let old = player.names.mHumanName.bytes().to_vec();
-            player.names.mHumanName.assign_bytes(name);
+            let old = player.names.human_name.bytes().to_vec();
+            player.names.human_name.assign_bytes(name);
             old
         },
         sim_world,
     );
-    if super::records::player_rts(pl, sim_world).mSlot
-        == super::records::player_rts(super::records::current_player_in(sim_world), sim_world).mSlot
+    if super::records::player_rts(pl, sim_world).slot
+        == super::records::player_rts(super::records::current_player_in(sim_world), sim_world).slot
     {
         // The old scan only assigned an unused local. No unit is selected
         // on a slot transfer; refresh the local player's UI directly.
-        sim_world.world_record.mCurrentPlayer = index as i32;
-        super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+        sim_world.world_record.current_player = index as i32;
+        super::minimap::minimap_redraw(sim_world);
         ({
             let world = &mut *sim_world;
             pb::refresh_terrain_visibility(world, pl);
@@ -1231,23 +1179,23 @@ pub fn move_to_slot(
         });
         owner.camera.set_following(false);
     }
-    super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
-    let id = super::records::player_rts(pl, sim_world).mPlayerID as u8 as usize;
+    super::records::with_player_mut(old, |p| p.rts.slot = own_slot, sim_world);
+    let id = super::records::player_rts(pl, sim_world).player_id as u8 as usize;
     if crate::gamecpp::net::global().is_server() {
-        super::session_objs::with_current_server(|t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_server(|t| t.fast_selection_id = t.fast_selection[id]);
     } else {
-        super::session_objs::with_current_client(|t| t.mFastSelectionID = t.mFastSelection[id]);
+        super::session_objs::with_current_client(|t| t.fast_selection_id = t.fast_selection[id]);
     }
     if crate::gamecpp::records::player_is_human(old, sim_world) {
-        super::records::with_player_mut(old, |p| p.names.mHumanName.assign_bytes(&old_name), sim_world);
+        super::records::with_player_mut(old, |p| p.names.human_name.assign_bytes(&old_name), sim_world);
     }
 }
 
-/// Find the player occupying a lobby slot, skipping Gaia.
-pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The player on a machine, or the first one without a machine. Gaia is left out.
+pub fn player_by_slot(slot: Option<NetSlot>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     (1..num_players(sim_world))
         .map(|i| player(i, sim_world))
-        .find(|&p| super::records::player_rts(p, sim_world).mSlot == slot)
+        .find(|&p| NetSlot::from_wire(super::records::player_rts(p, sim_world).slot) == slot)
         .flatten()
 }
 
@@ -1263,7 +1211,7 @@ pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]:
 }
 
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = sim_world.world_record.mEnvironmentManager.take() {
+    if let Some(manager) = sim_world.world_record.environment_manager.take() {
         super::delete_environment(owner, manager, sim_world);
     }
 }
@@ -1288,7 +1236,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            units::kinds::ObjectKind,
             world::{Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1303,7 +1251,7 @@ mod tests {
             let mut table = GraphicTable::default();
             let graphics = [(0, b"foundation".as_slice()), (1, b"capitol")].map(|(index, name)| {
                 let mut graphic = GraphicDefinition::default();
-                graphic.fields.mMediaIndex = index as i32 + 1;
+                graphic.fields.media_index = index as i32 + 1;
                 let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
                 models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
                 models.add_row(index, name, parts, &graphic.fields);
@@ -1316,12 +1264,12 @@ mod tests {
 
             let class = ClassId::new(41);
             let mut row = UnitClass::new();
-            row.fields.mUnitType = 41;
-            row.fields.mTileSize = 1;
+            row.fields.unit_type = ClassId::new(41);
+            row.fields.tile_size = 1;
             world.unit_classes_mut().insert(class, row);
             let upgrades = graphics.map(|graphic| {
                 let mut upgrade = UnitClassUpgrade::new(Some(class));
-                upgrade.links.mModel = graphic;
+                upgrade.links.model = graphic;
                 world.register_upgrade(upgrade)
             });
             let seat = PlayerId::new(1).unwrap();
@@ -1331,20 +1279,20 @@ mod tests {
             world.set_player(seat, start);
             let units = [false, true, false].map(|site| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-                unit.rts.mIsValid = true;
-                unit.rts.mPlayer = Some(seat);
-                unit.unit.mUnitClass = Some(class);
-                unit.unit.mStats = Some(upgrades[1]);
-                unit.complex.mIsFoundation = site;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
+                unit.rts.is_valid = true;
+                unit.rts.player = Some(seat);
+                unit.unit.unit_class = Some(class);
+                unit.unit.stats = Some(upgrades[1]);
+                unit.complex.is_foundation = site;
                 let (id, handle) = world.units_mut().insert(unit, false);
-                world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+                world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
                 (id, handle)
             });
             for pair in units.windows(2) {
-                world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
+                world.units_mut().get_mut(pair[0].0).unwrap().rts.next = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = Some(units[0].1);
+            world.player_mut(seat).unwrap().objects.first_unit = Some(units[0].1);
 
             let start = world.player_key(seat).unwrap();
             install_unit_models(owner, start, world);
@@ -1404,7 +1352,6 @@ mod tests {
 
 /// The Rust bodies the world calls directly (were Empire Earth.cpp's one-call cases). The tests run none of them (as
 /// the host's cases: a call there is a bug of the test).
-/// cbindgen:ignore
 pub(crate) mod direct {
     pub fn apply_pending(
         owner: &crate::sim_world::WorldCell,
@@ -1435,7 +1382,7 @@ pub(crate) mod direct {
 
 /// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
 fn set_calamity_helper(helper: Option<CalamityHelperHandle>, sim_world: &mut ee_sim::World) {
-    let old = sim_world.world_record.mCalamityHelper;
+    let old = sim_world.world_record.calamity_helper;
     if helper == old {
         return;
     }
@@ -1446,5 +1393,5 @@ fn set_calamity_helper(helper: Option<CalamityHelperHandle>, sim_world: &mut ee_
         None => Default::default(),
         Some(new) => sim_world.calamity_helpers.get_mut(new).expect("live calamity helper").take_contagions(),
     };
-    sim_world.world_record.mCalamityHelper = helper;
+    sim_world.world_record.calamity_helper = helper;
 }

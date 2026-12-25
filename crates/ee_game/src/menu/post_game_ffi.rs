@@ -57,7 +57,6 @@ impl PostGameHost for GameHost {
         sgvw::text("summary_campaign", 0, || post_game_calls::name(&self.archive.campaign_name))
     }
     fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        Ffi.tp_pgs_error_clear();
         Ffi.tp_pgs_campaign_load(EeScreensShimText::of(name), world) != 0
     }
     fn set_campaign_name(&mut self, name: &[u8]) {
@@ -88,7 +87,7 @@ impl PostGameHost for GameHost {
         let begun = sgvw::begin();
         let level = crate::ui_runtime::uit_direct::sbt_game_resources(sim_world) as i32 as usize;
         let levels =
-            crate::gamecpp::database::data().starting_resources(level).map_or([0; 5], |r| r.mAmounts.map(|v| v as u32));
+            crate::gamecpp::database::data().starting_resources(level).map_or([0; 5], |r| r.amounts.map(|v| v as u32));
         let out = post_game_calls::history(&self.archive, levels);
         if let Some(g) = begun {
             sgvw::record(g, &format!("PH {out:?}"));

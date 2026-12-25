@@ -1,6 +1,8 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::host::Numbered;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 /// The unit that shot the projectile.
 const OWNER: UnitHandle = UnitHandle::fixture(51);
@@ -68,7 +70,7 @@ impl Combatant for Mock {
 
 impl Mock {
     fn remember_enemy(&mut self, attacker: Option<UnitHandle>) -> Option<UnitHandle> {
-        if attacker != UnitHandle::from_raw(8) {
+        if attacker != Some(UnitHandle::fixture(8)) {
             return None;
         }
         self.events.push(Attacker(OWNER));
@@ -94,7 +96,7 @@ impl Mock {
             self.events.push(DamageEffect);
             return (Damage::Survived(points), tracers);
         }
-        let loss = super::Loss { credited_player: PlayerHandle::from_raw(player as usize), ..self.loss };
+        let loss = super::Loss { credited_player: Numbered::numbered(player as usize), ..self.loss };
         if let Some((player, series)) = loss.credit(player, complex) {
             self.events.push(Event::Loss(PlayerHandle::opt_raw(player) as u32, series));
         }
@@ -111,7 +113,7 @@ impl Mock {
         if damage.resets_timers(complex) {
             self.events.push(Timers);
         }
-        if damage.explodes(if self.icbm { CP_ICBM } else { 0 }) {
+        if damage.explodes(if self.icbm { known::unit::CP_ICBM } else { ClassId::new(0) }) {
             self.events.push(Explosion);
         }
         if self.local && self.loss.category != Some(EEUnitCategory::kUnitCategoryResource) {
@@ -230,26 +232,26 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     let mine = PlayerId::new(1).unwrap();
     let theirs = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 1;
-    player.saved.mEnemies[2] = 1;
+    player.rts.player_id = 1;
+    player.saved.enemies[2] = 1;
     world.set_player(mine, player);
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 2;
+    player.rts.player_id = 2;
     world.set_player(theirs, player);
     let ordinary = ClassId::new(1);
     let projectile = ClassId::new(2);
     world.unit_classes_mut().insert(ordinary, UnitClass::new());
     let mut shot_class = UnitClass::new();
-    shot_class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
+    shot_class.fields.category = EEUnitCategory::kUnitCategoryProjectile;
     world.unit_classes_mut().insert(projectile, shot_class);
     let mut add = |player, class| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        unit.rts.mPlayer = Some(player);
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.unit_class = Some(class);
+        unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+        unit.rts.player = Some(player);
         let (id, handle) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         (id, handle)
     };
     let (victim, defender) = add(mine, ordinary);
@@ -257,7 +259,7 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     let (missile, shot) = add(theirs, projectile);
     let select = |world: &crate::World| threat(world, world.units().get(victim).unwrap(), shot);
     assert!(select(&world).is_none());
-    world.units_mut().get_mut(missile).unwrap().complex.mOwner = Some(owner);
+    world.units_mut().get_mut(missile).unwrap().complex.owner = Some(owner);
     let target = select(&world).unwrap();
     assert_eq!((target.defender, target.attacker), (Some(defender), shooter));
     world.units_mut().remove(owner);
@@ -267,9 +269,9 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
 
 #[test]
 fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
-    assert!(!Damage::Depleted.explodes(CP_ICBM));
-    assert!(!Damage::Survived(2).explodes(CP_ICBM));
-    assert!(!Damage::Killed(-1).explodes(CP_ICBM));
+    assert!(!Damage::Depleted.explodes(known::unit::CP_ICBM));
+    assert!(!Damage::Survived(2).explodes(known::unit::CP_ICBM));
+    assert!(!Damage::Killed(-1).explodes(known::unit::CP_ICBM));
     assert!(!Damage::Survived(2).resets_timers(false));
     assert!(!Damage::Depleted.resets_timers(true));
 }
@@ -279,7 +281,7 @@ fn resource_and_friendly_losses_never_credit_an_attacker() {
     let mut loss = super::Loss {
         category: Some(EEUnitCategory::kUnitCategoryResource),
         owner: 1,
-        credited_player: PlayerHandle::from_raw(10),
+        credited_player: Some(PlayerHandle::fixture(10)),
         ..Default::default()
     };
     assert_eq!(loss.credit(2, true), None);
@@ -307,16 +309,16 @@ fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
     assert!(new.remember(&mut world).is_none());
     assert_eq!(world.units().holders(first), Some(1));
     assert_eq!(world.units().holders(second), Some(2));
-    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(second));
+    assert_eq!(world.units().get(victim).unwrap().complex.last_attacker, Some(second));
 
     assert_eq!(world.units_mut().release_holder(second), Some(1));
     let release = old.remember(&mut world).unwrap();
     assert_eq!(release.unit, Some(b));
-    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(second));
+    assert_eq!(world.units().get(victim).unwrap().complex.last_attacker, Some(second));
     assert_eq!(world.units().holders(first), Some(1));
     world.units_mut().remove(second);
     old.install(&mut world);
-    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(first));
+    assert_eq!(world.units().get(victim).unwrap().complex.last_attacker, Some(first));
     assert_eq!(world.units().holders(first), Some(2));
 }
 
@@ -327,26 +329,26 @@ fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
     let mut world = crate::World::new();
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
-    class.links.mImpactBloodEffect = GraphicEffectId::from_handle(21);
-    class.links.mDamageEffect = GraphicEffectId::from_handle(22);
+    class.links.impact_blood_effect = GraphicEffectId::from_handle(21);
+    class.links.damage_effect = GraphicEffectId::from_handle(22);
     let class = world.unit_classes_mut().insert(id, class);
     let (head, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (tail, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (other, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let record = world.units_mut().get_mut(head).unwrap();
-    record.unit.mComplexUnit = Some(head);
-    record.unit.mUnitClass = Some(id);
-    record.complex.mNextPart = Some(tail);
-    world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(head);
+    record.unit.complex_unit = Some(head);
+    record.unit.unit_class = Some(id);
+    record.complex.next_part = Some(tail);
+    world.units_mut().get_mut(tail).unwrap().complex.previous_part = Some(head);
     assert_eq!(
         Impact::Surface { sparks: true }.read(&world, unit),
         Some((Some(unit), GraphicEffectId::from_handle(21)))
     );
     assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(unit), GraphicEffectId::from_handle(22))));
-    world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(other);
+    world.units_mut().get_mut(tail).unwrap().complex.previous_part = Some(other);
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
-    links.mDamageEffect = GraphicEffectId::from_handle(23);
-    links.mImpactSparksEffect = GraphicEffectId::from_handle(24);
+    links.damage_effect = GraphicEffectId::from_handle(23);
+    links.impact_sparks_effect = GraphicEffectId::from_handle(24);
     assert_eq!(
         Impact::Surface { sparks: true }.read(&world, unit),
         Some((Some(unit), GraphicEffectId::from_handle(24)))

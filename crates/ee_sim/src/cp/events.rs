@@ -12,48 +12,50 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ai::switches::AiCheats;
+use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
 use ee_data::era::Era;
 
 use super::fields::EeCpFields;
-use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
+use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile};
 use super::player_ops::Domain;
+use crate::rmap::kinds::MapCharacteristics;
 
-/// cbindgen:ignore
 pub(crate) mod names {
-    pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
-    pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
-    pub(crate) const CP_TECH_NONE: i32 = 100000;
+    use crate::ids::ClassId;
+    use ee_data::known;
+
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
     /// the obsolete unit types the retire cheat kills
-    pub(crate) const CP_RETIRED_TYPES: [i32; 17] = [
-        ee_data::known::unit::ARCH06_CAVALRY_ARCHER,
-        ee_data::known::unit::GUN_SPEAR04_STONE_THROWER,
-        ee_data::known::unit::ARCH05_CROSS_BOW,
-        ee_data::known::unit::ARCH06_LONG_BOW,
-        ee_data::known::unit::INF04_PHALANX,
-        ee_data::known::unit::B_ARCHERY_RANGE,
-        ee_data::known::unit::B_STABLE,
-        ee_data::known::unit::INF05_PILUM,
-        ee_data::known::unit::GUN_SIEGE06_TREBUCHET,
-        ee_data::known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
-        ee_data::known::unit::CAV06_KNIGHT,
-        ee_data::known::unit::GUN_CANNON09_BRONZE_CANNON,
-        ee_data::known::unit::GUN_SPEAR06_BALISTAE,
-        ee_data::known::unit::S09_ROYAL_GALLEON,
-        ee_data::known::unit::CAV07_CARABINEERS_GUN,
-        ee_data::known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
-        ee_data::known::unit::INF08_HALBERDIER,
+    pub(crate) const CP_RETIRED_TYPES: [ClassId; 17] = [
+        known::unit::ARCH06_CAVALRY_ARCHER,
+        known::unit::GUN_SPEAR04_STONE_THROWER,
+        known::unit::ARCH05_CROSS_BOW,
+        known::unit::ARCH06_LONG_BOW,
+        known::unit::INF04_PHALANX,
+        known::unit::B_ARCHERY_RANGE,
+        known::unit::B_STABLE,
+        known::unit::INF05_PILUM,
+        known::unit::GUN_SIEGE06_TREBUCHET,
+        known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
+        known::unit::CAV06_KNIGHT,
+        known::unit::GUN_CANNON09_BRONZE_CANNON,
+        known::unit::GUN_SPEAR06_BALISTAE,
+        known::unit::S09_ROYAL_GALLEON,
+        known::unit::CAV07_CARABINEERS_GUN,
+        known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
+        known::unit::INF08_HALBERDIER,
     ];
 }
 pub(crate) use names::*;
@@ -75,7 +77,7 @@ impl PopulationPolicy {
         rival_has_wonders: impl FnOnce() -> bool,
         humans: impl FnOnce() -> Vec<PlayerHandle>,
     ) -> Self {
-        if fields.mIgnoreOthers {
+        if fields.ignore_others {
             Self::KeepCap
         } else if rival_has_wonders() || deathmatch {
             Self::OwnLimit(own)
@@ -92,7 +94,7 @@ pub trait PlayerHost: PlaceHost {
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: Option<UnitHandle>) -> CenterHandle;
     fn center_list(&mut self, center: CenterHandle, front: bool);
-    /// the C++ forwarders of a centre (their PLCE scopes)
+    /// a centre's captured calls (their PLCE scopes)
     fn center_is_within(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
     fn center_add(&mut self, center: CenterHandle, unit: UnitHandle);
     fn center_contains(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
@@ -150,13 +152,14 @@ pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     best.map_or(0, |b| b.0)
 }
 
-fn water_map(flags: u32) -> bool {
-    flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
+fn water_map(flags: MapCharacteristics) -> bool {
+    flags.has_any(MapCharacteristics::ISLANDS_OR_PLANETS)
 }
 
 /// Only the selected handles and layout cross the centre callbacks.
 pub struct Resources {
     pub layout: Layout,
+    pub town: Tile,
     pub units: Vec<UnitHandle>,
     pub fish: i32,
 }
@@ -168,10 +171,7 @@ pub(super) fn resources_near_town(
     resources: impl IntoIterator<Item = (UnitHandle, EeCpUnitInfo)>,
     mut reachable: impl FnMut(Tile, UnitHandle, Tile) -> bool,
 ) -> Option<Resources> {
-    let town = layout.town();
-    if town.contains(&CP_NO_TILE) {
-        return None;
-    }
+    let town = layout.town?;
     let any = water_map(layout.map_flags.unwrap_or_default());
     let mut out = Vec::new();
     let mut count = 0;
@@ -179,31 +179,30 @@ pub(super) fn resources_near_town(
         if i.resource_amount <= 0 {
             continue;
         }
-        if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
-            || i.unit_type == CP_TYPE_FORAGE
+        if matches!(i.resource_type, ResourceType::STONE | ResourceType::GOLD | ResourceType::IRON)
+            || i.unit_type == known::unit::RES_FORAGE_BUSH
         {
             if any || reachable(town, u, i.tile) {
                 out.push(u);
             }
-        } else if i.unit_type == CP_TYPE_FISH {
+        } else if i.unit_type == known::unit::RES_FISH {
             count += 1;
         }
     }
-    Some(Resources { layout, units: out, fish: count })
+    Some(Resources { layout, town, units: out, fish: count })
 }
 
 /// `Regroup`: the resource centres rebuilt round the nature resources, sorted by distance from the town centre, the
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
 pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
-    let Resources { layout, units, fish: count } = resources;
+    let Resources { layout, town, units, fish: count } = resources;
     if !layout.has_gaia {
         return;
     }
     let range = layout.drop_off_distance;
     let flags = layout.map_flags.unwrap_or_default();
     let water = water_map(flags);
-    let town = layout.town();
     for u in units {
         let mut found = false;
         for c in h.centers() {
@@ -222,7 +221,8 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     }
     h.centers_sort(town);
     let mut placements = h.owned_placements().into_iter();
-    let capitol = placements.find_map(|i| i.complex.filter(|_| i.unit_type == CP_TYPE_CAPITOL && i.hit_points > 0));
+    let capitol =
+        placements.find_map(|i| i.complex.filter(|_| i.unit_type == known::unit::B_CAPITOL && i.hit_points > 0));
     if let Some(capitol) = capitol {
         let centers = h.centers();
         let mut new = centers.is_empty();
@@ -245,16 +245,15 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
             && (!water || h.citizen_connected(center, CitizenTarget::Tile(town)));
         h.center_set_active(c, active);
     }
-    let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
-    rec_mut(h, |f| f.mUsesFishing = fishing);
+    let fishing = count >= 10 && flags.has_any(MapCharacteristics::ISLANDS);
+    rec_mut(h, |f| f.uses_fishing = fishing);
 }
 
 /// `UpdateGroups`: the ungrouped resources into the centres in whose radius they lie, new inactive centres for the
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
 pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
-    let Resources { layout, mut units, .. } = resources;
-    let town = layout.town();
+    let Resources { town, mut units, .. } = resources;
     let mut kept = Vec::with_capacity(units.len());
     for u in units {
         let mut found = false;
@@ -335,10 +334,10 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
 
 pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: Option<u32>) -> u32 {
     let slot = match domain {
-        Domain::Land => &mut fields.mFavoriteLandType,
-        Domain::Sea => &mut fields.mFavoriteSeaType,
-        Domain::Air => &mut fields.mFavoriteAirType,
-        Domain::Space => &mut fields.mFavoriteSpaceType,
+        Domain::Land => &mut fields.favorite_land_type,
+        Domain::Sea => &mut fields.favorite_sea_type,
+        Domain::Air => &mut fields.favorite_air_type,
+        Domain::Space => &mut fields.favorite_space_type,
     };
     if let Some(value) = selected {
         *slot = value;
@@ -358,7 +357,7 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = world.player_by_handle(self.player).expect("registered player");
-        let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+        let epoch = player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch);
         let player = world.player_by_handle_mut(self.player).expect("registered player");
         let fields = &mut player.computer_mut().expect("computer player").fields;
         let favorite = apply_favorite(fields, self.domain, self.selected);
@@ -366,7 +365,7 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
     }
 }
 
-/// The premade civilizations `ChooseCivilization` picks from (NUL-terminated for the C++).
+/// The premade civilizations `ChooseCivilization` picks from.
 pub(crate) const CP_CIVILIZATIONS: [&str; 23] = [
     "Babylon\0",
     "Classical Greece\0",
@@ -451,7 +450,7 @@ pub fn choose_civilization(
     let there = world.tech().civ_tables().premade_civilizations();
     list.retain(|&own| {
         let file = CP_CIVILIZATIONS[own].trim_end_matches('\0').as_bytes();
-        there.is_empty() || there.iter().any(|c| crate::tech::civ::c_bytes(&c.mFileName).eq_ignore_ascii_case(file))
+        there.is_empty() || there.iter().any(|c| crate::tech::civ::c_bytes(&c.file_name).eq_ignore_ascii_case(file))
     });
     let mods = world.data().civilizations.clone();
     let count = list.len() + mods.for_computers(epoch).count();
@@ -474,12 +473,12 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
         Some(view) if view.loading_saved_game() => return Vec::new(),
-        Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
+        Some(view) => (view.num_players() as u32, view.lobby_options().get().difficulty),
         None => {
             (crate::ids::PlayerId::MAX_SLOTS as u32, world.population_rules.map_or(0, |rules| rules.lobby_difficulty))
         }
     };
-    let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+    let epoch = player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch);
     if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, AiCheats::RETIRE)
         || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
@@ -489,10 +488,10 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
     let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
         let complex = u.complex_unit_in(world)?;
         let owner = complex.player_in(world)?.player();
-        let tree = owner.objects.mTechnologies?;
+        let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
-        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
-        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type() as i32))
+        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class())?)?;
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type()))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
         crate::combat::leaves::seen_by_in(world, Some(unit), Some(Some(viewer)), true)
@@ -501,7 +500,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
 
 pub(super) fn unseen_retirements(
     humans: &[PlayerHandle],
-    candidates: impl Iterator<Item = (UnitHandle, i32)>,
+    candidates: impl Iterator<Item = (UnitHandle, ClassId)>,
     mut seen: impl FnMut(UnitHandle, PlayerHandle) -> bool,
 ) -> Vec<UnitHandle> {
     if humans.is_empty() {
@@ -518,7 +517,7 @@ pub(super) fn unseen_retirements(
 
 /// Walk the owner's roster in order. The outer unit supplies health, while
 /// its complex link owns the research slot and production queue.
-pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32 {
+pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> Option<TechnologyId> {
     for unit in crate::world::PlayerView::from_player(player).units_in(world) {
         if unit.hit_points() <= 0 {
             continue;
@@ -528,15 +527,14 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
             continue;
         }
         let fields = complex.complex_fields();
-        let current = fields.mCurrentResearch;
-        if current != CP_TECH_NONE && world.tech().is_epoch_id(current) {
-            return current;
+        if let Some(current) = fields.current_research.filter(|&id| world.tech().is_epoch_id(id)) {
+            return Some(current);
         }
-        if let Some(entry) = fields.mBuildQueue.iter().find(|entry| world.tech().is_epoch_id(entry.mTechnology)) {
-            return entry.mTechnology;
+        if let Some(entry) = fields.build_queue.iter().find(|entry| world.tech().is_epoch_id(entry.technology)) {
+            return Some(entry.technology);
         }
     }
-    CP_TECH_NONE
+    None
 }
 
 /// A citizen, or a loaded transport carrying only citizens. A stale or

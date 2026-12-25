@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use super::host::{self, EeFixtureSink};
+use super::host;
 
 struct Pending {
     snapshot: String, // the last snapshot the lobby thread wrote
@@ -69,12 +69,35 @@ pub fn pump() {
 /// Run on the UI thread at the end of each pump: the lobby services' lines for the fixture's thread, which has no way
 /// to the services themselves. They are written while the lobby is hidden for its launched game too.
 #[cfg(not(test))]
-pub fn publish_services() {
+pub fn publish_services(sim_world: &ee_sim::World) {
     if !super::poll::is_on() {
         return;
     }
-    let lines = crate::iced_ui::lobbynet_line() + &crate::iced_ui::lannet_line();
+    let lines = crate::iced_ui::lobbynet_line() + &crate::iced_ui::lannet_line() + &seats(sim_world);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).services = lines;
+}
+
+/// The seats of the game's own network session, as this end has them: the host while it waits for its players, a client
+/// from its connection on. Empty without a session.
+#[cfg(not(test))]
+fn seats(sim_world: &ee_sim::World) -> String {
+    let net = crate::gamecpp::net::global();
+    if !net.is_server() && !net.is_client() {
+        return String::new();
+    }
+    let seats = sim_world.lobby_options.players[..8].iter();
+    let seats = seats.map(|player| (player.fields.kind, player.fields.is_ready, player.name.bytes_vec()));
+    seats_line(net.is_server(), net.game_state() as u32, seats)
+}
+
+/// `seats server <0/1> state <n>`, then for each seat its kind, whether its player is connected, and the name.
+fn seats_line(server: bool, state: u32, seats: impl Iterator<Item = (u32, bool, Vec<u8>)>) -> String {
+    let mut line = format!("seats server {} state {state}", u8::from(server));
+    for (kind, ready, name) in seats {
+        let name = String::from_utf8_lossy(&name);
+        line.push_str(&format!(" {kind}:{}:{}", u8::from(ready), lobby_gui_text(name.encode_utf16())));
+    }
+    line + "\n"
 }
 
 /// The lobby services' lines of the last pump.
@@ -108,30 +131,32 @@ fn model_snapshot() -> String {
     text
 }
 
-/// LobbyPost: the command `s` with sequence number i0 for the lobby thread -> 1, 0 the lobby is not open.
-pub(super) fn post(command: &str, seq: u64) -> i64 {
+/// Leaves `command` with its sequence number for the lobby's thread -> false when the lobby is not open.
+pub(super) fn post(command: &str, seq: u64) -> bool {
     if !crate::lobby::shell::is_open() {
-        return 0;
+        return false;
     }
     {
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        s.command = command.to_string();
+        s.command = without_nul(command);
         s.seq = seq;
     }
     REQUESTED.store(true, Ordering::Release);
-    1
+    true
 }
 
-/// LobbySnapshot: the last snapshot the lobby's own thread took into the sink, and a new one asked for -> 1,
-/// 0 the lobby is not open.
-pub(super) fn snapshot(sink: &mut EeFixtureSink) -> i64 {
+fn without_nul(command: &str) -> String {
+    command.replace('\0', "")
+}
+
+/// The last snapshot that the lobby's own thread took, None when the lobby is not open. Asks for a new one.
+pub(super) fn snapshot() -> Option<String> {
     if !crate::lobby::shell::is_open() {
-        return 0;
+        return None;
     }
     let text = STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot.clone();
-    sink.texts.push(text.into_bytes());
     REQUESTED.store(true, Ordering::Release);
-    1
+    Some(text)
 }
 
 #[cfg(test)]
@@ -149,12 +174,23 @@ mod tests {
     }
 
     #[test]
+    fn a_command_reaches_the_lobby_without_nul_characters() {
+        assert_eq!(without_nul("hello\0 player"), "hello player");
+    }
+
+    #[test]
     fn gui_texts_are_ascii_without_spaces_or_bars_and_at_most_sixty() {
         let text = |s: &str| lobby_gui_text(s.encode_utf16());
         assert_eq!(text(""), "-");
         assert_eq!(text("Join Game"), "Join_Game");
         assert_eq!(text("a|b\u{e9}"), "a_b_");
         assert_eq!(text(&"x".repeat(70)).len(), 60);
+    }
+
+    #[test]
+    fn the_seats_are_one_line() {
+        let seats = [(1, true, b"Ann B".to_vec()), (0, false, Vec::new())];
+        assert_eq!(seats_line(true, 0, seats.into_iter()), "seats server 1 state 0 1:1:Ann_B 0:0:-\n");
     }
 
     #[test]

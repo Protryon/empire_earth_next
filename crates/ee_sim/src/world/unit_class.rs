@@ -6,6 +6,8 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
 use std::mem::offset_of;
 
 use ee_base::ustring::{until_nul, ByteText};
@@ -28,10 +30,10 @@ pub struct UnitClass {
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
     // ---- Pure-Rust owned fields ----
-    /// Typed table id (`ClassId(mUnitType)`).
+    /// Typed table id (`ClassId(unit_type)`).
     pub id: ClassId,
     /// Owned list of research technology ids.
-    research_technologies: Vec<i32>,
+    research_technologies: Vec<TechnologyId>,
     /// Owned AI script name text.
     ai_script_name_text: String,
     /// The class name as the table holds it: lists sort by these bytes and the map scripts find classes by them.
@@ -98,34 +100,34 @@ impl UnitClass {
         &self.name
     }
 
-    /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
+    /// Sets `name` and `name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_name_bytes(&mut self, raw: &[u8]) {
         self.name.assign_bytes(raw);
         self.name_text = String::from_utf8_lossy(&self.name).into_owned();
     }
 
-    /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
+    /// Sets `ai_script_name` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
         self.ai_script_name_text = String::from_utf8_lossy(until_nul(raw)).into_owned();
     }
 
-    /// Length of `mAIScriptName`.
+    /// Length of `ai_script_name`.
     pub fn ai_script_name_len(&self) -> usize {
         self.ai_script_name_text.len()
     }
 
     /// Research technology ids for this class.
-    pub fn research_technologies(&self) -> &[i32] {
+    pub fn research_technologies(&self) -> &[TechnologyId] {
         &self.research_technologies
     }
 
     /// Resizes `research_technologies`.
     pub fn resize_research(&mut self, new_len: usize) {
-        self.research_technologies.resize(new_len, 0);
+        self.research_technologies.resize(new_len, TechnologyId::default());
     }
 
     /// Sets `research_technologies[index] = tech`.
-    pub fn set_research(&mut self, index: usize, tech: i32) {
+    pub fn set_research(&mut self, index: usize, tech: TechnologyId) {
         if let Some(slot) = self.research_technologies.get_mut(index) {
             *slot = tech;
         }
@@ -174,8 +176,8 @@ impl Drop for UnitClassTable {
 
 impl UnitClassTable {
     /// The multiplier for an attack against a unit family, or zero outside the database.
-    pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
-        self.damage.factor(family, ammo)
+    pub fn damage_factor(&self, family: FamilyId, ammo: i32) -> f32 {
+        self.damage.factor(family.raw(), ammo)
     }
 
     /// Creates an empty unit-class table.
@@ -202,14 +204,14 @@ impl UnitClassTable {
     /// type before moving the box into the indexed table and publishing it.
     pub(crate) fn register_pending(&mut self, handle: UnitClassHandle) {
         let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
-        let id = ClassId::new(class.fields.mUnitType as u16);
+        let id = class.fields.unit_type;
         if id.index() < self.slots.len() {
             self.set_slot(id, Some(handle));
             self.push_sorted_type(id);
         }
     }
 
-    /// Registers a class (previously allocated via [`alloc_pending`]) into slot `id`, or
+    /// Registers a class (previously allocated via [`Self::alloc_pending`]) into slot `id`, or
     /// releases slot `id` when there is no handle.
     pub fn set_slot(&mut self, id: ClassId, handle: Option<UnitClassHandle>) {
         let idx = id.index();
@@ -320,12 +322,12 @@ impl UnitClassTable {
         crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| name(*a) < name(*b));
     }
 
-    /// Sorts `sorted_types` by each class's localized resource name (`mNameStringID`) in MSVC sort order.
+    /// Sorts `sorted_types` by each class's localized resource name (`name_string_id`) in MSVC sort order.
     pub fn sort_types_by_resource_name(&mut self) {
         let slots = &self.slots;
         crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| {
             let name = |id: ClassId| {
-                let sid = slots.get(id.index()).and_then(|s| s.as_deref()).map_or(0, |c| c.fields.mNameStringID);
+                let sid = slots.get(id.index()).and_then(|s| s.as_deref()).map_or(0, |c| c.fields.name_string_id);
                 ee_base::util::strings::resource_string(sid as u16).unwrap_or("").as_bytes().to_vec()
             };
             name(*a) < name(*b)
@@ -409,9 +411,9 @@ mod tests {
         assert_eq!(table.id_of_handle(h), Some(ClassId::new(3)));
 
         table.get_mut(ClassId::new(3)).unwrap().resize_research(2);
-        table.get_mut(ClassId::new(3)).unwrap().set_research(0, 101);
-        table.get_mut(ClassId::new(3)).unwrap().set_research(1, 202);
-        assert_eq!(table.get(ClassId::new(3)).unwrap().research_technologies(), &[101, 202]);
+        table.get_mut(ClassId::new(3)).unwrap().set_research(0, TechnologyId::new(101));
+        table.get_mut(ClassId::new(3)).unwrap().set_research(1, TechnologyId::new(202));
+        assert_eq!(table.get(ClassId::new(3)).unwrap().research_technologies(), [101, 202].map(TechnologyId::new));
 
         table.set_slot(ClassId::new(3), None);
         assert!(table.get(ClassId::new(3)).is_none());
@@ -433,19 +435,19 @@ mod tests {
         let id = ClassId::new(4);
 
         let mut a = UnitClass::new();
-        a.fields.mUnitType = 17;
+        a.fields.unit_type = ClassId::new(17);
         a.set_name_bytes(b"Alpha\0");
         let handle_a = first.unit_classes_mut().insert(id, a);
 
         let mut b = UnitClass::new();
-        b.fields.mUnitType = 42;
+        b.fields.unit_type = ClassId::new(42);
         b.set_name_bytes(b"Bravo\0");
         let handle_b = second.unit_classes_mut().insert(id, b);
 
         assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
         assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
-        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.mUnitType, 17);
-        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, ClassId::new(17));
+        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, ClassId::new(42));
         assert!(ClassRef::Handle(Some(handle_a)).resolve(&second).is_none());
         assert!(ClassRef::Handle(Some(handle_b)).resolve(&first).is_none());
     }

@@ -102,15 +102,15 @@ fn the_scenario_start() {
     run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "options_write_lock()\noptions_set_defaults()\noptions_set_load_type(1)\nload_scenario_name_from_intro()\n\
-         options_map_type_from_intro()\noptions_set_multiplayer(false)\noptions_write_unlock()\n\
+        "options_set_defaults()\noptions_set_load_type(1)\nload_scenario_name_from_intro()\n\
+         options_map_type_from_intro()\noptions_set_multiplayer(false)\n\
          delete_communications()\nnew_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\n\
          server_stop_ping()\nserver_set_load_state(true)\nset_local_player_out(false)\nsend_scenario_start_loading()"
     );
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 1, 0, 0, sim_world);
     assert_eq!(
-        f.log[2..8],
+        f.log[1..7],
         [
             "options_set_load_type(4)",
             "options_campaign_difficulty()",
@@ -139,14 +139,12 @@ fn the_campaign_backdrop() {
 
 #[test]
 fn the_lobby() {
-    let sim_world = &mut ee_sim::World::new();
-    // the generator's line, bit 31 for none
+    let sim_world = &ee_sim::World::new();
     let mut f = Fake::default();
-    f.out("find_generator", 0x8000_0005u32 as i64);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(5));
-    let mut f = Fake::default();
+    f.out("find_generator", 5);
+    assert_eq!(le_find_generator(&mut f, LobbySource::Header, sim_world), Some(5));
     f.answer("find_generator", &[3]).out("find_generator", 6);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(0x8000_0006));
+    assert_eq!(le_find_generator(&mut f, LobbySource::Header, sim_world), None);
 }
 
 #[test]
@@ -156,7 +154,7 @@ fn the_lobby_start_and_boot() {
     run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "server_allow_new_players(false)\nserver_set_game_state(2)\n\
+        "server_allow_new_players(false)\nserver_set_loading()\n\
          server_set_load_responses(false)\nserver_stop_ping()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );
@@ -177,8 +175,8 @@ fn the_options_menu() {
     run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
-         form_set_music(20, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
+        "form_music(ScenarioPicker, out)\nform_set_music(ScenarioPicker, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
+         form_set_music(ScenarioPicker, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
          intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );
 }
@@ -212,81 +210,29 @@ fn the_small_ones() {
     run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "campaign_set_difficulty(2)\nset_difficulty_level(2)\nset_difficulty_level2(2)\noptions_write_lock()\n\
-         options_set_difficulty(2)\noptions_write_unlock()"
+        "campaign_set_difficulty(2)\nset_difficulty_level(2)\nset_difficulty_level2(2)\n\
+         options_set_difficulty(2)"
     );
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_LOCK, 3, 0, 0, sim_world);
-    assert_eq!(f.calls(), "options_write_unlock()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "set_game_view(0.0, 35.0, 1600.0, 1085.0)");
 }
 
 #[test]
-fn reentrant_lobby_options_release_in_reverse_order_on_unwind() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        with_lobby_options(
-            &mut f,
-            |c, sim_world| Cpp::options_write_lock(c, sim_world),
-            |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-            |c, sim_world| {
-                with_lobby_options(
-                    c,
-                    |c, sim_world| Cpp::options_read_lock(c, sim_world),
-                    |c, sim_world| Cpp::options_read_unlock(c, sim_world),
-                    |_, _| panic!("interrupted"),
-                    sim_world,
-                );
-            },
-            sim_world,
-        );
-    }));
-    assert!(result.is_err());
-    assert_eq!(f.calls(), "options_write_lock()\noptions_read_lock()\noptions_read_unlock()\noptions_write_unlock()");
-}
-
-#[test]
-fn random_map_hands_off_one_write_lock_to_fill_or_end() {
-    let sim_world = &mut ee_sim::World::new();
-    for valid in [false, true] {
-        let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
-        assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
-        if valid {
-            crate::lobby::lobby_calls::fill(
-                &mut f,
-                &crate::menu::single_player::RANDOM_MAP_SLOTS,
-                b"Me",
-                b"CPU",
-                sim_world,
-            );
-        } else {
-            assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
-        }
-        let calls = f.calls();
-        assert_eq!(calls.matches("lobby_options_write_unlock()").count(), 1);
-        assert!(calls.ends_with("lobby_options_write_unlock()"));
-    }
-}
-
-#[test]
 fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
-    let sim_world = &ee_sim::World::new();
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
-    assert_eq!(f.calls(), "lobby_header_options()", "nothing without a header");
+    assert_eq!(f.calls(), "lobby_has_save()", "nothing without a header");
 
     let mut f = Fake::default();
-    f.answer("lobby_header_options", &[7]);
+    f.answer("lobby_has_save", &[1]);
     f.options.map_size = 3;
     f.options.epoch_start = -2;
     f.options.victory = true;
     crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
     let calls = f.calls();
-    assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
+    assert_eq!(calls.matches("read_options(Header)").count(), 1, "{calls}");
     assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
     for (option, value) in [(LobbyOption::MapSize, 3), (LobbyOption::EpochStart, -2), (LobbyOption::Victory, 1)] {
         assert!(calls.contains(&format!("lobby_set_option({option:?}, {value})")), "{calls}");

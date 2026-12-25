@@ -204,11 +204,11 @@ fn a_save_loads_back_equal() {
     let a: Vec<_> = l.events.iter().map(|x| x.1).collect();
     let b: Vec<_> = m.events.iter().map(|x| x.1).collect();
     assert_eq!(a, b);
-    // a short file: the event pushed with what was read
+    // a short file is an error, and the event that it does not hold is left out
     let mut g = File { words: vec![1, 9, 8, 1], at: 0 };
     let mut n = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut n, &mut g), 0);
-    assert_eq!(n.events[0].1, EeUnitsPlayerEvent { source_x: 9, source_y: 8, kind: 1, ..Default::default() });
+    assert_eq!(load(&mut n, &mut g), 5);
+    assert!(n.events.is_empty());
 }
 
 #[test]
@@ -238,11 +238,8 @@ fn drive(owner: &dyn GameWorld, mut batch: EventBatch, sim_world: &mut crate::Wo
     batch.accepted
 }
 
-fn addition(owner: u64, add: DeferredAdd) -> EventBatch {
-    EventBatch {
-        next: Some(Delivery::Player(PlayerHandle::from_u64(owner).unwrap(), Edit::Add(add))),
-        ..EventBatch::default()
-    }
+fn addition(owner: PlayerHandle, add: DeferredAdd) -> EventBatch {
+    EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() }
 }
 
 /// Emulate the game boundary. The ping can trigger another alert only after
@@ -271,21 +268,13 @@ impl GameWorld for AddingOwner {
             if let PlayerAlert::Ping { x: 40, y: 40 } = alert {
                 let owner: &dyn GameWorld = self;
                 let slot = crate::ids::PlayerId::new(1).unwrap();
-                let player = sim_world.player_handle(slot);
+                let player = sim_world.player_key(slot).unwrap();
                 for tile in [(80, 80), (120, 120)] {
                     drive(
                         owner,
                         addition(
                             player,
-                            DeferredAdd {
-                                local: None,
-                                tile,
-                                from: NONE,
-                                kind: 3,
-                                player: PlayerHandle::from_u64(player).unwrap(),
-                                text: -1,
-                                force: false,
-                            },
+                            DeferredAdd { local: None, tile, from: NONE, kind: 3, player, text: -1, force: false },
                         ),
                         sim_world,
                     )
@@ -318,10 +307,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     // Unpublished worlds have no current viewer, so the outer alert is marked
     // as the viewer's own. Its nested add still looks the viewer up.
     let local = |tile| {
-        addition(
-            p.raw_u64(),
-            DeferredAdd { local: Some(true), tile, from: NONE, kind: 3, player: p, text: -1, force: false },
-        )
+        addition(p, DeferredAdd { local: Some(true), tile, from: NONE, kind: 3, player: p, text: -1, force: false })
     };
     owner.update(|sim_world| drive(owner, local((1, 1)), sim_world)).unwrap();
     let tiles = || {
@@ -424,20 +410,20 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
     let mut world = crate::World::default();
     let [a, b] = [1, 2].map(|id| {
         let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = id as _;
-        pl.saved.mSharedLOS = true;
-        pl.saved.mEnemies.fill(0);
+        pl.rts.player_id = id as _;
+        pl.saved.shared_los = true;
+        pl.saved.enemies.fill(0);
         let handle = world.name_player(&mut pl);
         world.set_player(PlayerId::new(id).unwrap(), pl);
         handle
     });
     assert!(allied_sight(&world, a, b));
     let id = PlayerId::new(2).unwrap();
-    world.player_mut(id).unwrap().saved.mEnemies[1] = 1;
+    world.player_mut(id).unwrap().saved.enemies[1] = 1;
     assert!(!allied_sight(&world, a, b));
     assert!(!allied_sight(&world, b, a));
-    world.player_mut(id).unwrap().saved.mEnemies[1] = 0;
-    world.player_mut(id).unwrap().saved.mSharedLOS = false;
+    world.player_mut(id).unwrap().saved.enemies[1] = 0;
+    world.player_mut(id).unwrap().saved.shared_los = false;
     assert!(!allied_sight(&world, a, b));
     world.take_player(id);
     assert!(!allied_sight(&world, a, b));
@@ -452,12 +438,10 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     w.set_player(slot, player);
     let mut victim = Unit::new(false);
-    victim.rts.mPlayer = Some(slot);
-    victim.rts.mTileX = 7;
-    victim.rts.mTileY = 8;
+    victim.rts.player = Some(slot);
+    victim.rts.tile_xy = Some([7, 8]);
     let mut source = Box::new(Unit::new(true));
-    source.rts.mTileX = -5;
-    source.rts.mTileY = 6;
+    source.rts.tile_xy = Some([-5, 6]);
     let (id, attacker) = w.units_mut().insert(source, false);
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
@@ -465,17 +449,16 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     assert_eq!((damage.tile, damage.from), ((7, 8), (7, 8)));
     assert_eq!(UnitAlert::Conversion(attacker).prepare(&w, &victim).unwrap().from, (-5, 6));
     let mut container = Box::new(Unit::new(true));
-    container.rts.mTileX = 21;
-    container.rts.mTileY = 22;
+    container.rts.tile_xy = Some([21, 22]);
     let carrier = w.units_mut().insert(container, false).0;
     let owner = w.units_mut().insert(Box::new(Unit::new(true)), false).0;
-    w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
+    w.units_mut().get_mut(owner).unwrap().complex.container = Some(carrier);
     let u = w.units_mut().get_mut(id).unwrap();
-    u.rts.mTileNode = Some(id);
-    u.unit.mComplexUnit = Some(id);
-    u.complex.mOwner = Some(owner);
+    u.rts.tile_node = Some(id);
+    u.unit.complex_unit = Some(id);
+    u.complex.owner = Some(owner);
     assert_eq!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap().from, (21, 22));
-    victim.rts.mTileX = -10000;
+    victim.rts.tile_xy = None;
     assert!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).is_none());
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_some());
     w.units_mut().remove(id);
@@ -492,9 +475,8 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     player.events = EeUnitsPlayerEventList::new(&mut w);
     w.set_player(slot, player);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mPlayer = Some(slot);
-    unit.rts.mTileX = 10;
-    unit.rts.mTileY = 11;
+    unit.rts.player = Some(slot);
+    unit.rts.tile_xy = Some([10, 11]);
     let (_, u) = w.units_mut().insert(unit, false);
     let missing = crate::ids::UnitHandle::fixture(usize::MAX);
     assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
@@ -519,9 +501,9 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     world.set_standalone_rate(2, 1.);
     let seats = [1, 2, 3].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = u32::from(id);
-        player.saved.mSharedLOS = id != 3;
-        player.saved.mEnemies.fill(0);
+        player.rts.player_id = u32::from(id);
+        player.saved.shared_los = id != 3;
+        player.saved.enemies.fill(0);
         player.lists = Some(Box::default());
         player.events.events = Some(Box::default());
         let seat = crate::ids::PlayerId::new(id).unwrap();
@@ -537,39 +519,31 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     map.set_grid_slot(4, 3, Some(index));
     world.install_map(map);
     let store = WorldStore::new(world);
-    let player = seats[0].raw_u64();
+    let player = seats[0];
     let counts = || {
         store.inspect(|w| {
             let tile = w.map().unwrap().tile(4, 3).unwrap();
             [1, 2, 3].map(|id| tile.visibility(id))
         })
     };
-    let attack = DeferredAdd {
-        local: None,
-        tile: (1, 1),
-        from: (4, 3),
-        kind: 1,
-        player: PlayerHandle::from_u64(player).unwrap(),
-        text: -1,
-        force: false,
-    };
+    let attack = DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player, text: -1, force: false };
     (&store as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| drive(&store, addition(player, attack), sim_world))
         .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     // Disabling sharing must hide the alert from the ally under the old
     // flag before restoring the owner's sight under the new one.
-    let refs = crate::units::player::refs_of(&store, PlayerHandle::from_u64(player)).unwrap();
+    let refs = crate::units::player::refs_of(&store, Some(player)).unwrap();
     store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, false, sim_world));
     assert_eq!(counts(), [2, 1, 0]);
     store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, true, sim_world));
     assert_eq!(counts(), [2, 2, 0]);
     (&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| drive(&store, EventBatch::tick(PlayerHandle::from_u64(player).unwrap(), 4999.), sim_world))
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 4999.), sim_world))
         .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     (&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| drive(&store, EventBatch::tick(PlayerHandle::from_u64(player).unwrap(), 2.), sim_world))
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 2.), sim_world))
         .unwrap();
     assert_eq!(counts(), [1, 1, 0]);
     assert!(store.update(crate::World::take_outputs).is_none());
@@ -592,29 +566,29 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = Some(published);
+    header.rts.map = Some(published);
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = id as _;
-        player.saved.mSharedLOS = true;
-        player.saved.mEnemies.fill(0);
+        player.rts.player_id = id as _;
+        player.saved.shared_los = true;
+        player.saved.enemies.fill(0);
         player.events.events = Some(Box::default());
         let handle = world.name_player(&mut player);
         world.set_player(PlayerId::new(id).unwrap(), player);
         handle
     });
-    header.fields.mCurrentPlayer = 1;
-    header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = Some(local);
-    header.rts.mPlayers[2] = Some(ally);
+    header.fields.current_player = 1;
+    header.rts.num_players = 3;
+    header.rts.players[1] = Some(local);
+    header.rts.players[2] = Some(ally);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 
     let attack = || {
         addition(
-            ally.raw_u64(),
+            ally,
             DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player: ally, text: -1, force: false },
         )
     };
@@ -641,7 +615,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     store.update(|sim_world| drive(&store, EventBatch::clear(ally, true), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
 
-    store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
+    store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.shared_los = false);
     store.update(|sim_world| drive(&store, attack(), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
     assert!(store.update(crate::World::take_outputs).is_none());
@@ -682,9 +656,8 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     let owner = world.name_player(&mut builder);
     world.set_player(slot, builder);
     let mut site = Box::new(crate::world::Unit::new(true));
-    site.rts.mPlayer = crate::ids::PlayerId::new(2);
-    site.rts.mTileX = 8;
-    site.rts.mTileY = 11;
+    site.rts.player = crate::ids::PlayerId::new(2);
+    site.rts.tile_xy = Some([8, 11]);
     let (_, handle) = world.units_mut().insert(site, false);
     for (target, repair) in [(Some(handle), false), (None, true)] {
         let mut batch = EventBatch::site(&world, owner, target, repair);
@@ -705,9 +678,8 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     let handle = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut u = Box::new(crate::world::Unit::new(false));
-    u.rts.mPlayer = Some(slot);
-    u.rts.mTileX = 8;
-    u.rts.mTileY = 9;
+    u.rts.player = Some(slot);
+    u.rts.tile_xy = Some([8, 9]);
     let (_, unit) = world.units_mut().insert(u, false);
     assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
     assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());

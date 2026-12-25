@@ -1,7 +1,6 @@
-//! The AI's hulls: `U2DPolygon<long>` and `U2DConvexHull<long>` (`lle/U2DPolygon.h`, the exe's view), the outline of
-//! every AI area (continents, path areas, hills, forests, choke points, towns, herds). The C++ class keeps its
-//! members (the points, the bounds, the center, the area) and its vtable; these are its algorithms. The convex hull
-//! itself and the scan lines are `ee_ge`'s (`ee_ge::hull`, shared with the engine's `float` hull).
+//! The AI's hulls: `U2DPolygon<long>` and `U2DConvexHull<long>`, the outline of every AI area (continents, path areas,
+//! hills, forests, choke points, towns, herds). These are its algorithms. The convex hull itself and the scan lines are
+//! `ee_ge`'s (`ee_ge::hull`, shared with the engine's `float` hull).
 //!
 //! The exe's arithmetic, RUST_PLAN 2.1: the distances as `long` (`DistanceToSquared`) or as `float`
 //! (`DistanceToSquaredF`: the two `long` squares converted and added; `DistanceToF` its square root), the edge and
@@ -12,7 +11,7 @@ use ee_base::math::hull::{self, HullPoint};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::sqrt;
 
-/// `U2DPoint<long>` (the C++ class's layout: two `long`s).
+/// `U2DPoint<long>`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeHullPoint {
     pub x: i32,
@@ -255,7 +254,7 @@ pub fn area(points: &[EeHullPoint]) -> f32 {
     let mut area = 0.0f32;
     for i in (2..points.len()).rev() {
         let j = i - 1;
-        // the C++'s `mArea = (...) * 0.5f + mArea`: the term first
+        // the C++'s `area = (...) * 0.5f + area`: the term first
         #[allow(clippy::assign_op_pattern)]
         {
             area = ((points[i].x as f32 - first_x) * (points[j].y as f32 - first_y)

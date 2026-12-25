@@ -5,29 +5,32 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredUnit {
     /// the handle of the unit the record is of
     pub object: Option<UnitHandle>,
-    /// `mPlayer` (the player object of the list that holds the unit: `RTSPlayer::InsertUnit` sets both)
+    /// `player` (the player object of the list that holds the unit: `RTSPlayer::InsertUnit` sets both)
     pub player: Option<PlayerHandle>,
     /// `RTSUnit::mUnitID`
     pub id: u32,
-    /// ee_units' `EE_OBJECT_*`
-    pub object_kind: u8,
-    /// `mComplexUnit`
+    /// the object's class
+    pub object_kind: crate::units::kinds::ObjectKind,
+    /// `complex_unit`
     pub complex: StoredComplex,
     pub built: u8,
-    /// `mIsCloakable`, `mIsCloaked`, `mHerd != NULL`, `mContainer != NULL`
+    /// `is_cloakable`, `is_cloaked`, `herd != NULL`, `container != NULL`
     pub cloakable: u8,
     pub cloaked: u8,
     pub herd: u8,
     pub container: u8,
-    /// the class's `IsCrusader()`, `mIsParatrooperBomber`, `mIsWall`, `mIsProjectile`, `mIsMelee`, `mDomains`,
+    /// the class's `IsCrusader()`, `is_paratrooper_bomber`, `is_wall`, `is_projectile`, `is_melee`, `domains`,
     /// `IsLandBuilding()` (0: no class)
     pub crusader: u8,
     pub paratrooper_bomber: u8,
@@ -37,60 +40,67 @@ pub struct EeCombatStoredUnit {
     pub domains: Domains,
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
-    pub goal_kind: i32,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
+    /// The tile, `None` off the map.
+    pub tile: Option<[i32; 2]>,
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
-    pub unit_type: Option<u32>,
+    pub unit_type: Option<ClassId>,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
-    pub command: u32,
+    pub command: EEUnitActionID,
     /// the location's x, y, z as float bits
     pub location: [u32; 3],
-    /// `mVelocity`, the class's `GetHealThreshold()` (0: no class) as float bits
+    /// `velocity`, the class's `GetHealThreshold()` (0: no class) as float bits
     pub velocity: u32,
     pub heal_threshold: u32,
     pub target_search_timer: i32,
     pub reload_timer: i32,
     pub rotting_away_time: i32,
     pub flight_time: i32,
-    /// `mCloaked` (the cloak's timer, an `unsigned long`)
+    /// `cloaked` (the cloak's timer, an `unsigned long`)
     pub cloak_timer: u32,
-    /// the class's `mFamily`, `mCloakRadius` (0: no class)
-    pub family: u32,
+    /// the class's `family`, `cloak_radius` (0: no class)
+    pub family: FamilyId,
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
-    /// `mStats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
+    /// `stats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
     pub stats: Option<StatsHandle>,
 }
 
 impl EeCombatStoredUnit {
+    /// The tile for what measures from it: far from everything off the map, (0, 0) for no unit (the empty record).
+    pub fn tile_or_far(&self) -> [i32; 2] {
+        let none = if self.object.is_some() { crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP } else { 0 };
+        self.tile.unwrap_or([none; 2])
+    }
+}
+
+impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        self.unit_type
-            .zip(self.category)
-            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type as i32, category as u32))
+        self.category.is_some()
+            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type, self.category))
     }
 }
 
 /// Stats used by combat, with floats represented by their bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredStats {
-    /// `mScale`, `mRange`, `mMaxVelocity`, `mAttack`
+    /// `scale`, `range`, `max_velocity`, `attack`
     pub scale: u32,
     pub range: u32,
     pub max_velocity: u32,
     pub attack: u32,
-    /// `mFlightTime`, `mReloadTime`, `mMaxHitPoints`, `mHealingPoints`
+    /// `flight_time`, `reload_time`, `max_hit_points`, `healing_points`
     pub flight_time: i32,
     pub reload_time: i32,
     pub max_hit_points: i32,
     pub healing_points: i32,
-    /// `mArmor[6]` (float bits)
+    /// `armor[6]` (float bits)
     pub armor: [u32; 6],
-    /// `mCanFireOverWalls`
+    /// `can_fire_over_walls`
     pub can_fire_over_walls: u8,
 }
 
@@ -105,7 +115,7 @@ pub enum StoredComplex {
     Other,
 }
 
-/// A player object's diplomacy table: `mPlayerID` and `mEnemies` (the 17 ids).
+/// A player object's diplomacy table: `player_id` and `enemies` (the 17 ids).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredPlayer {
     pub id: u32,
@@ -124,59 +134,55 @@ pub fn unit_of_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeComb
 
 /// The caller already resolved the arena generation in this borrow.
 pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatStoredUnit {
-    let object_kind = u.rts.mObjectKind.mValue;
+    let object_kind = u.rts.object_kind;
     let mut out = EeCombatStoredUnit {
         object: u.key(),
-        player: u.rts.mPlayer.and_then(|pid| w.player_key(pid)),
-        id: u.rts.mUnitID,
+        player: u.rts.player.and_then(|pid| w.player_key(pid)),
+        id: u.rts.unit_id,
         object_kind,
-        goal_kind: -1,
+        goal_kind: None,
         unit_type: None,
-        tile_x: u.rts.mTileX,
-        tile_y: u.rts.mTileY,
+        tile: u.rts.tile_xy,
         ..Default::default()
     };
-    if object_kind >= crate::units::kinds::EE_OBJECT_UNIT {
-        out.complex = if u.unit.mComplexUnit.is_some() { StoredComplex::Itself } else { StoredComplex::None };
-        out.hit_points = u.unit.mHitPoints;
-        out.resource_amount = u.unit.mResourceAmount;
-        out.stats = u.unit.mStats;
-        if let Some(cls) = u.unit.mUnitClass.and_then(|cid| w.class(cid)) {
+    if object_kind.is_unit() {
+        out.complex = if u.unit.complex_unit.is_some() { StoredComplex::Itself } else { StoredComplex::None };
+        out.hit_points = u.unit.hit_points;
+        out.resource_amount = u.unit.resource_amount;
+        out.stats = u.unit.stats;
+        if let Some(cls) = u.unit.unit_class.and_then(|cid| w.class(cid)) {
             let cf = &cls.fields;
-            out.category = Some(cf.mCategory);
-            out.unit_type = Some(cf.mUnitType);
-            out.set_roles = cf.mSetRoles;
-            out.domains = cf.mDomains;
-            out.land_building = u8::from(cf.mIsLandBuildingClass);
-            out.family = cf.mFamily;
-            out.cloak_radius = cf.mCloakRadius;
+            out.category = Some(cf.category);
+            out.unit_type = Some(cf.unit_type);
+            out.set_roles = cf.set_roles;
+            out.domains = cf.domains;
+            out.land_building = u8::from(cf.is_land_building_class);
+            out.family = cf.family;
+            out.cloak_radius = cf.cloak_radius;
             out.crusader = u8::from(cf.is_crusader());
-            out.paratrooper_bomber = u8::from(cf.mIsParatrooperBomber);
-            out.heal_threshold = cf.mHealThreshold.to_bits();
-            out.wall = cf.mIsWall;
-            out.projectile = cf.mIsProjectile;
-            out.melee = cf.mIsMelee;
+            out.paratrooper_bomber = u8::from(cf.is_paratrooper_bomber);
+            out.heal_threshold = cf.heal_threshold.to_bits();
+            out.wall = cf.is_wall;
+            out.projectile = cf.is_projectile;
+            out.melee = cf.is_melee;
         }
     }
-    if object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-        out.built = u8::from(u.complex.mIsBuilt);
-        out.cloakable = u8::from(u.complex.mIsCloakable);
-        out.cloaked = u8::from(u.complex.mIsCloaked);
-        out.herd = u8::from(u.complex.mHerd.is_some());
-        out.container = u8::from(u.complex.mContainer.is_some());
-        out.goal_kind = match u.complex.mGoalState {
-            None => -1,
-            Some(gid) => i32::from(w.goals().get(gid).map_or(0, |g| g.kind)),
-        };
-        out.command = crate::units::script::command_kind(w, u.complex.mCommand);
+    if object_kind.is_complex() {
+        out.built = u8::from(u.complex.is_built);
+        out.cloakable = u8::from(u.complex.is_cloakable);
+        out.cloaked = u8::from(u.complex.is_cloaked);
+        out.herd = u8::from(u.complex.herd.is_some());
+        out.container = u8::from(u.complex.container.is_some());
+        out.goal_kind = w.goals().kind(u.complex.goal_state);
+        out.command = crate::units::script::command_kind(w, u.complex.command);
         let m = u.physical_model.location.m;
         out.location = [m[0][3].to_bits(), m[1][3].to_bits(), m[2][3].to_bits()];
-        out.velocity = u.complex.mVelocity.to_bits();
-        out.target_search_timer = u.complex.mTargetSearchTimer;
-        out.reload_timer = u.complex.mReloadTimer;
-        out.rotting_away_time = u.complex.mRottingAwayTime;
-        out.flight_time = u.complex.mFlightTime;
-        out.cloak_timer = u.complex.mCloaked;
+        out.velocity = u.complex.velocity.to_bits();
+        out.target_search_timer = u.complex.target_search_timer;
+        out.reload_timer = u.complex.reload_timer;
+        out.rotting_away_time = u.complex.rotting_away_time;
+        out.flight_time = u.complex.flight_time;
+        out.cloak_timer = u.complex.cloaked;
     }
     out
 }
@@ -192,7 +198,7 @@ pub fn player_of_in(w: &crate::World, player: Option<PlayerHandle>) -> Option<Ee
         return Some(EeCombatStoredPlayer { id: p.id, enemies: p.enemies });
     }
     let pl = w.player_by_handle(player)?;
-    Some(EeCombatStoredPlayer { id: pl.rts.mPlayerID, enemies: pl.saved.mEnemies })
+    Some(EeCombatStoredPlayer { id: pl.rts.player_id, enemies: pl.saved.enemies })
 }
 
 /// The stats record of a stats object (`EEUnitClassUpgrade*` handle) in `w` (`None` without one).
@@ -204,16 +210,16 @@ pub fn stats_of_in(w: &crate::World, stats: Option<StatsHandle>) -> Option<EeCom
     }
     let s = &w.upgrade(stats)?.fields;
     Some(EeCombatStoredStats {
-        scale: s.mScale.to_bits(),
-        range: s.mRange.to_bits(),
-        max_velocity: s.mMaxVelocity.to_bits(),
-        attack: s.mAttack.to_bits(),
-        flight_time: s.mFlightTime,
-        reload_time: s.mReloadTime,
-        max_hit_points: s.mMaxHitPoints,
-        healing_points: s.mHealingPoints,
-        armor: s.mArmor.map(f32::to_bits),
-        can_fire_over_walls: u8::from(s.mCanFireOverWalls),
+        scale: s.scale.to_bits(),
+        range: s.range.to_bits(),
+        max_velocity: s.max_velocity.to_bits(),
+        attack: s.attack.to_bits(),
+        flight_time: s.flight_time,
+        reload_time: s.reload_time,
+        max_hit_points: s.max_hit_points,
+        healing_points: s.healing_points,
+        armor: s.armor.map(f32::to_bits),
+        can_fire_over_walls: u8::from(s.can_fire_over_walls),
     })
 }
 
@@ -222,7 +228,7 @@ pub fn unit_stats_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeC
     unit_of_in(w, object).and_then(|r| stats_of_in(w, r.stats))
 }
 
-/// `mEnemies[other] != 0` of the player object in `w` (false without its table).
+/// `enemies[other] != 0` of the player object in `w` (false without its table).
 fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: u32) -> bool {
     player_of_in(w, player).and_then(|p| p.enemies.get(other as usize).copied()).is_some_and(|e| e != 0)
 }
@@ -235,11 +241,12 @@ pub fn fill_condition(
     i: &mut EeCombatConditionIn,
     kind: i32,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     target: Option<UnitHandle>,
     complex: Option<UnitHandle>,
 ) {
-    *i = EeCombatConditionIn { kind, event, ..Default::default() };
+    // (without a target the record holds the tile (0, 0): no target is not one off the map)
+    *i = EeCombatConditionIn { kind, event, target_tile: Some([0; 2]), ..Default::default() };
     let u = unit_of_in(w, unit).unwrap_or_default();
     i.unit_id = u.id;
     i.goal_kind = u.goal_kind;
@@ -264,12 +271,12 @@ pub fn fill_condition(
     }
     i.target_id = t.id;
     i.target_hp = t.hit_points;
-    i.target_tile = [t.tile_x, t.tile_y];
+    i.target_tile = t.tile;
     if let Some(c) = unit_of_in(w, complex) {
         i.target_complex = 1;
         i.target_velocity = f32::from_bits(c.velocity);
         i.target_cloakable = i32::from(c.cloakable);
-        // `GetIsCloaked()`: `mIsCloakable ? mIsCloaked : false`
+        // `GetIsCloaked()`: `is_cloakable ? is_cloaked : false`
         i.target_cloaked = i32::from(c.cloakable != 0 && c.cloaked != 0);
         i.target_container = i32::from(c.container);
     }

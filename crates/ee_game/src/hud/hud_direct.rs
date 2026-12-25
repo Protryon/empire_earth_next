@@ -46,20 +46,19 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 // ---------------------------------------------------------------------------------------- the main game form
 
 /// One form action retains a posted dialog independently of its UI queue.
-#[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
-    pub(crate) mForm: Option<FormKey>,
-    pub mPicked: Option<ee_sim::ids::UnitId>,
-    pub mMessage: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
-    pub mNode: Option<ee_sim::ids::TechNodeId>,
-    pub mUnit: Option<ee_sim::ids::UnitId>,
-    pub mCaster: Option<ee_sim::ids::UnitId>,
-    pub mCalamity: Option<core::num::NonZeroUsize>,
-    pub mFirst: Option<ee_sim::ids::UnitId>,
-    pub mTile: Option<ee_sim::ids::TileHandle>,
-    pub mWall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
-    pub mGate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
+    pub(crate) form: Option<FormKey>,
+    pub picked: Option<ee_sim::ids::UnitId>,
+    pub message: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
+    pub node: Option<ee_sim::ids::TechNodeId>,
+    pub unit: Option<ee_sim::ids::UnitId>,
+    pub caster: Option<ee_sim::ids::UnitId>,
+    pub calamity: Option<ee_sim::ids::CalamityClassHandle>,
+    pub first: Option<ee_sim::ids::UnitId>,
+    pub tile: Option<ee_sim::ids::TileHandle>,
+    pub wall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
+    pub gate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
 }
 
 /// All commands within this form action share the enclosing access scope.
@@ -93,7 +92,7 @@ impl<'a> FormCallHead<'a> {
         &mut self,
         read: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R,
     ) -> Option<R> {
-        crate::hud::main_form_fields::with_registered_fields(self.o.mForm, |fields, owner, session| {
+        crate::hud::main_form_fields::with_registered_fields(self.o.form, |fields, owner, session| {
             self.owner.get_or_insert(owner);
             self.session.get_or_insert_with(|| session.clone());
             read(fields)
@@ -137,10 +136,10 @@ pub(crate) struct BoxCallHead {
 /// Each call borrows the shared status fields once and lets go: the box's other calls may call back into the UI.
 impl BoxCallHead {
     pub(crate) fn fields(&self) -> crate::hud::main_form_fields::EeScreensStatusBoxFields {
-        *self.o.mBox.borrow()
+        *self.o.status_box.borrow()
     }
     pub(crate) fn edit_fields(&self, edit: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensStatusBoxFields)) {
-        edit(&mut self.o.mBox.borrow_mut())
+        edit(&mut self.o.status_box.borrow_mut())
     }
     pub(crate) fn count(&self, which: IconCount) -> u32 {
         match which {
@@ -161,15 +160,15 @@ impl BoxCallHead {
 // The main game form's record (`main_form_fields`), `form` the event's. Without the record nothing is read or written.
 
 pub(crate) fn ui_state(form: Option<FormKey>) -> MouseMode {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or_default()
+    crate::hud::main_form_fields::with_fields(form, |r| r.ui_state).unwrap_or_default()
 }
 
 pub(crate) fn lock_cursor(form: Option<FormKey>, locked: bool) {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+    crate::hud::main_form_fields::with_fields(form, |r| r.is_cursor_locked = locked);
 }
 
 pub(crate) fn set_main_panel(form: Option<FormKey>, panel: crate::hud::main_form::MainPanel) {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = panel);
+    crate::hud::main_form_fields::with_fields(form, |r| r.current_group = panel);
 }
 
 // ------------------------------------------------------------------------------------------------ the cursor

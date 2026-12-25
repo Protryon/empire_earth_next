@@ -240,16 +240,16 @@ pub fn has_effect<H: CuHost + ?Sized>(
 
 /// `ClearGarrison()`.
 pub fn clear_garrison(fields: &mut EeUnitsComplexUnitFields) {
-    fields.mGarrisonPopulation = 0;
-    fields.mGarrisonCount = 0;
+    fields.garrison_population = 0;
+    fields.garrison_count = 0;
 }
 
 /// `ClearCollisionState()`: the state, the collision tile (off the map) and the resolution count.
 pub fn clear_collision_state(fields: &mut EeUnitsComplexUnitFields) {
-    fields.mCollisionState = 0;
-    fields.mCollisionTile.mX = -10000;
-    fields.mCollisionTile.mY = fields.mCollisionTile.mX;
-    fields.mCollisionResolutionCount = 0.0;
+    fields.collision_state = 0;
+    fields.collision_tile.x = -10000;
+    fields.collision_tile.y = fields.collision_tile.x;
+    fields.collision_resolution_count = 0.0;
 }
 
 /// `DistanceSquaredTo(unit)`: between two locations' x and y (the original's order: dy first, dx squared first).
@@ -436,9 +436,9 @@ mod tests {
                 assert_eq!(entry.pooled, pooled);
                 assert!(entry.unit.is_complex_alloc());
                 assert!(entry.unit.waypoints.is_some());
-                assert_eq!(entry.unit.rts.mUnitID, u32::MAX);
-                assert_eq!((entry.unit.rts.mTileX, entry.unit.rts.mTileY), (-10000, -10000));
-                assert!(entry.unit.rts.mIsNodeFreed);
+                assert_eq!(entry.unit.rts.unit_id, u32::MAX);
+                assert_eq!(entry.unit.rts.tile_xy, None);
+                assert!(entry.unit.rts.is_node_freed);
             }
         });
     }
@@ -490,14 +490,14 @@ mod tests {
 
     #[test]
     fn the_record_bodies_and_the_distances() {
-        let mut f = EeUnitsComplexUnitFields { mGarrisonCount: 3, mGarrisonPopulation: 4, ..Default::default() };
+        let mut f = EeUnitsComplexUnitFields { garrison_count: 3, garrison_population: 4, ..Default::default() };
         clear_garrison(&mut f);
-        assert_eq!((f.mGarrisonCount, f.mGarrisonPopulation), (0, 0));
-        f.mCollisionState = 2;
-        f.mCollisionResolutionCount = 1.5;
+        assert_eq!((f.garrison_count, f.garrison_population), (0, 0));
+        f.collision_state = 2;
+        f.collision_resolution_count = 1.5;
         clear_collision_state(&mut f);
-        assert_eq!((f.mCollisionState, f.mCollisionTile.mX, f.mCollisionTile.mY), (0, -10000, -10000));
-        assert_eq!(f.mCollisionResolutionCount, 0.0);
+        assert_eq!((f.collision_state, f.collision_tile.x, f.collision_tile.y), (0, -10000, -10000));
+        assert_eq!(f.collision_resolution_count, 0.0);
         assert_eq!(distance_squared([1.0, 2.0], [4.0, 6.0]), 25.0);
         assert_eq!(distance_squared_to_tile([1.5, 2.0], 4, 6), 22.25);
     }

@@ -12,6 +12,8 @@ use crate::combat::goal_attack::EeCombatAttackGoal;
 use crate::combat::goal_heal::EeCombatHealGoal;
 use crate::combat::goal_objects::GroundGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::build::Build;
 use crate::units::calamity::Cast;
 use crate::units::explore::Explore;
@@ -20,9 +22,6 @@ use crate::units::load::Load;
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::patrol::Patrol;
 use crate::units::unload::Unload;
-
-/// `kActionIdle`
-pub const ACTION_IDLE: u32 = 5000;
 
 /// Per-kind state owned by a [`Goal`].
 #[derive(Clone, Debug, Default)]
@@ -48,8 +47,8 @@ pub enum GoalKind {
 #[derive(Clone, Debug)]
 pub struct Goal {
     pub is_active: bool,
-    pub kind: u8,
-    pub action: u32,
+    pub kind: EEUnitGoalKind,
+    pub action: EEUnitActionID,
     pub start_time: u32,
     pub creation_time: u32,
     pub id: u32,
@@ -57,23 +56,6 @@ pub struct Goal {
     pub b1c: bool,
     pub b1d: bool,
     pub state: GoalKind,
-}
-
-impl Default for Goal {
-    fn default() -> Self {
-        Self {
-            is_active: false,
-            kind: 0,
-            action: 0,
-            start_time: 0,
-            creation_time: 0,
-            id: 0,
-            path_attempts: 0,
-            b1c: false,
-            b1d: false,
-            state: GoalKind::Empty,
-        }
-    }
 }
 
 /// Arena of live simulation goals and the monotonic `sGoalCounter` (H7).
@@ -120,13 +102,13 @@ impl Goals {
     }
 
     /// Allocates a new active, idle goal of `kind` with the next `sGoalCounter` id and `creation_time`.
-    pub fn alloc(&mut self, kind: u8, arg: bool, creation_time: u32) -> GoalId {
+    pub fn alloc(&mut self, kind: EEUnitGoalKind, arg: bool, creation_time: u32) -> GoalId {
         self.counter = self.counter.wrapping_add(1);
         let id = self.counter;
         self.arena.insert(Goal {
             is_active: true,
             kind,
-            action: ACTION_IDLE,
+            action: EEUnitActionID::kActionIdle,
             start_time: 0,
             creation_time,
             id,
@@ -147,8 +129,9 @@ impl Goals {
         self.arena.get_mut(goal.into()?)
     }
 
-    pub(crate) fn kind_id(&self, goal: impl Into<Option<GoalId>>) -> (u8, u32) {
-        self.get(goal).map_or((0, 0), |g| (g.kind, g.id))
+    /// The kind of the live goal for `goal`.
+    pub fn kind(&self, goal: impl Into<Option<GoalId>>) -> Option<EEUnitGoalKind> {
+        self.get(goal).map(|g| g.kind)
     }
 
     /// Loading a goal should not consume a new ID. Its saved record supplies
@@ -276,13 +259,20 @@ mod tests {
     fn goals_arena_alloc_counter_and_stale_key() {
         let mut goals = Goals::new();
         assert!(goals.is_empty());
-        let id1 = goals.alloc(1, true, 100);
-        let id2 = goals.alloc(4, false, 200);
+        let id1 = goals.alloc(EEUnitGoalKind::kGoalLocation, true, 100);
+        let id2 = goals.alloc(EEUnitGoalKind::kGoalBuildRepair, false, 200);
         assert_eq!(goals.len(), 2);
         assert_eq!(goals.counter(), 2);
 
         let g1 = goals.get(id1).unwrap();
-        assert!(g1.is_active && g1.b1c && !g1.b1d && g1.kind == 1 && g1.id == 1 && g1.creation_time == 100);
+        assert!(
+            g1.is_active
+                && g1.b1c
+                && !g1.b1d
+                && g1.kind == EEUnitGoalKind::kGoalLocation
+                && g1.id == 1
+                && g1.creation_time == 100
+        );
         let g2 = goals.get(id2).unwrap();
         assert_eq!(g2.id, 2);
 

@@ -19,16 +19,9 @@ use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 struct Host(&'static crate::sim_world::WorldCell);
 
-impl Host {
-    fn area(&self, area: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId> {
-        scenario_element(self.0, ScenarioElementKind::Areas, area, sim_world)
-    }
-}
-
 /// The mouse kept within `bounds`, the edge scrolling started at their last lines.
-fn set_bounds(bounds: [f32; 4]) {
-    let [left, top, right, bottom] = bounds;
-    Ffi.mouse_set_bounds(left, top, right, bottom);
+fn set_bounds(owner: &crate::sim_world::WorldCell, bounds: [f32; 4]) {
+    owner.mouse.set_bounds(bounds);
     let [left, top, right, bottom] = scroll_edges(bounds);
     crate::editor::editor_form_ffi::with_current_edge_scroll(|scroll| {
         crate::ui_host::ui15a_direct::ga_set_edges(scroll, left, top, right, bottom);
@@ -43,42 +36,40 @@ impl AreaHost for Host {
     fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World) {
         edit_scenario_list(ScenarioElementKind::Areas, edit, sim_world);
     }
-    fn load(&mut self, area: u32, sim_world: &mut ee_sim::World) -> Option<StoredArea> {
-        let id = self.area(area, sim_world)?;
+    fn area_at(&mut self, place: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId> {
+        scenario_element(self.0, ScenarioElementKind::Areas, place, sim_world)
+    }
+    fn load(&mut self, area: ScenarioElementId, sim_world: &mut ee_sim::World) -> StoredArea {
         trigger_command(TriggerCommand::ShowText(true), sim_world);
         for (description, text) in [(false, RecordText::AreaName), (true, RecordText::AreaText)] {
-            set_trigger_text(description, &text.read(self.0, id, sim_world).unwrap_or_default());
+            set_trigger_text(description, &text.read(self.0, area, sim_world).unwrap_or_default());
         }
-        let area = Fields::read(self.0, id, sim_world).and_then(Fields::area).unwrap_or_default();
-        let rectangle = area.mRect;
-        Some(StoredArea {
-            rectangle: [rectangle.mLeft, rectangle.mTop, rectangle.mRight, rectangle.mBottom],
-            anchor: [area.mAnchor.mX, area.mAnchor.mY],
-            has_rectangle: area.mHasRectangle,
-            has_anchor: area.mHasAnchor,
-            mode: AreaMode::from_index(area.mSelectMode),
-        })
+        let area = Fields::read(self.0, area, sim_world).and_then(Fields::area).unwrap_or_default();
+        let rectangle = area.rect;
+        StoredArea {
+            rectangle: [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom],
+            anchor: [area.anchor.x, area.anchor.y],
+            has_rectangle: area.has_rectangle,
+            has_anchor: area.has_anchor,
+            mode: AreaMode::from_index(area.select_mode),
+        }
     }
-    fn store(&mut self, area: u32, mode: AreaMode, sim_world: &mut ee_sim::World) {
-        let Some(id) = self.area(area, sim_world) else { return };
+    fn store(&mut self, area: ScenarioElementId, mode: AreaMode, sim_world: &mut ee_sim::World) {
         let draft = editor_snapshot().trigger_draft;
-        Edit::Text(RecordText::AreaName, until_nul(&draft.name)).commit(self.0, id, sim_world);
-        Edit::Text(RecordText::AreaText, until_nul(&draft.description)).commit(self.0, id, sim_world);
-        Edit::SelectMode(mode as u32).commit(self.0, id, sim_world);
+        Edit::Text(RecordText::AreaName, until_nul(&draft.name)).commit(self.0, area, sim_world);
+        Edit::Text(RecordText::AreaText, until_nul(&draft.description)).commit(self.0, area, sim_world);
+        Edit::SelectMode(mode as u32).commit(self.0, area, sim_world);
     }
-    fn set_rectangle(&mut self, area: u32, rectangle: [f32; 4], sim_world: &mut ee_sim::World) {
-        if let Some(id) = self.area(area, sim_world) {
-            Edit::Rectangle(rectangle).commit(self.0, id, sim_world);
-        }
+    fn set_rectangle(&mut self, area: ScenarioElementId, rectangle: [f32; 4], sim_world: &mut ee_sim::World) {
+        Edit::Rectangle(rectangle).commit(self.0, area, sim_world);
     }
-    fn set_anchor(&mut self, area: u32, anchor: [i32; 2], sim_world: &mut ee_sim::World) {
-        if let Some(id) = self.area(area, sim_world) {
-            Edit::Anchor(anchor).commit(self.0, id, sim_world);
-        }
+    fn set_anchor(&mut self, area: ScenarioElementId, anchor: [i32; 2], sim_world: &mut ee_sim::World) {
+        Edit::Anchor(anchor).commit(self.0, area, sim_world);
     }
 
     fn mouse(&self) -> [f32; 2] {
-        [Ffi.mouse_x(), Ffi.mouse_y()]
+        let at = self.0.mouse.position();
+        [at.x, at.y]
     }
     fn left_button(&self) -> LeftButton {
         LeftButton {
@@ -91,23 +82,25 @@ impl AreaHost for Host {
         Ffi.view_contains(x, y)
     }
     fn pick(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> Option<[i32; 2]> {
-        let (tile, at) = map_more::pick_tile(map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
+        let (tile, at) =
+            map_more::pick_tile(&self.0.camera, map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
         let (x, y) = at.unwrap_or_default();
         tile.map(|_| [x, y])
     }
     fn ground(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> [i32; 2] {
         let point = Ge2DPoint { x, y };
-        let (tile, _, _) = map::closest_tile(map::map_in(sim_world), point, sim_world);
+        let (tile, _, _) = map::closest_tile(&self.0.camera, map::map_in(sim_world), point, sim_world);
         let height = map::tile_height(tile, sim_world);
-        let at = map::screen_line(point).solve_for_z_point(height).map(|(_, at)| at).unwrap_or_default();
+        let at =
+            map::screen_line(&self.0.camera, point).solve_for_z_point(height).map(|(_, at)| at).unwrap_or_default();
         [at.x as i32, at.y as i32]
     }
     fn begin_paint(&mut self) {
-        set_bounds([Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
+        set_bounds(self.0, [Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
     }
     fn end_paint(&mut self) {
         use crate::ui_host::obj_direct::{gb_window_height, gb_window_width};
-        set_bounds([0.0, 0.0, gb_window_width(), gb_window_height()]);
+        set_bounds(self.0, [0.0, 0.0, gb_window_width(), gb_window_height()]);
     }
 }
 

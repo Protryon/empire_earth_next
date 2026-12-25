@@ -85,10 +85,10 @@ impl super::player::PlayerQuery for AirTraffic {
     type Output = Snapshot;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Snapshot {
         let id =
-            world.player_by_handle(player).and_then(|p| p.objects.mAirTraffic[self.0]).expect("player air traffic");
+            world.player_by_handle(player).and_then(|p| p.objects.air_traffic[self.0]).expect("player air traffic");
         let control = world.atcs().get(id).expect("live air traffic");
         Snapshot::capture(control, |listed| {
-            listed.live().and_then(|unit| world.units().get(unit)).map_or(0, |u| u.rts.mUnitID)
+            listed.live().and_then(|unit| world.units().get(unit)).map_or(0, |u| u.rts.unit_id)
         })
     }
 }
@@ -222,7 +222,7 @@ mod tests {
         let mut world = crate::World::new();
         let [airport, plane] = [41, 72].map(|id| {
             let mut u = Box::new(crate::world::unit::Unit::new(true));
-            u.rts.mUnitID = id;
+            u.rts.unit_id = id;
             world.units_mut().insert(u, false).0
         });
         let mut listed = Slot::new(airport);
@@ -230,7 +230,7 @@ mod tests {
         listed.takeoff.push_back(Item::new(SavedUnitId::new(0), 2));
         let control = world.atcs_mut().insert(EeUnitsAtc { slots: vec![listed], max_cargo: 14, used_cargo: 2 });
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.mAirTraffic[0] = Some(control);
+        p.objects.air_traffic[0] = Some(control);
         let player = world.register_unplaced_player(p);
         let snapshot = AirTraffic(0).read(&world, Some(player));
         drop(world);

@@ -1,8 +1,6 @@
-//! The player's economy and improvements (`EEPlayer`, EEPlayer.cpp): the members the C++ class kept after the saved
-//! record (`EeUnitsPlayerFields`, a record `EEPlayer` derives from: their C++ names and types, so every reader, the
-//! classic AI's among them, is unchanged), the queued improvements by unit type as a Rust map the record points to
-//! (`mQueued`), and the decisions over them as the C++ bodies in their order over one host ([`PlayerHost`], the
-//! C++ `EEPlayerHost`'s operations):
+//! The player's economy and improvements (`EEPlayer`, EEPlayer.cpp): the members after the saved record
+//! (`EeUnitsPlayerFields`), the queued improvements by unit type (`queued`), and the decisions over them in the
+//! original's order over one host ([`PlayerHost`]):
 //!
 //! - the costs: `CanAffordScaled`, `CanAffordSingleResource` (one resource, or iron and gold together with the
 //!   metallurgy power, and the required statistic), `CanAfford`, `CanAffordTechnology`, `CanProduce` (the
@@ -28,14 +26,15 @@
 //! draw; the map in key order (`std::map`'s). No Rust reference to the record or the queue lives across a host call
 //! that can reach them (the requeue and the tick take theirs again after each call).
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
+use crate::game_ids::{EEImprovementKind, ResourceType};
+use crate::ids::{ClassId, PlayerHandle, TechNodeId, TechnologyId, UnitHandle};
 use crate::tech::nodes::BoundTree;
 use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
@@ -46,39 +45,35 @@ use crate::units::save_prim::SaveIo;
 
 /// `kTributeFee`
 pub const EE_UNITS_PLAYER_TRIBUTE_FEE: f32 = 0.4;
-/// `kNoUnitClass`
-pub const EE_UNITS_PLAYER_NO_UNIT_CLASS: u32 = 0xffff_ffff;
-const GOLD: i32 = 5;
-const IRON: i32 = 6;
 
 /// `Reset`'s stores into the record (the queue untouched).
 pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_limit: i32) {
-    r.mConversionFactor = 1.0;
-    r.mNumHeroes = 0;
-    r.mHeroLimit = 1;
-    r.mNumHeroesInProduction = 0;
-    r.mTributeFee = EE_UNITS_PLAYER_TRIBUTE_FEE;
-    r.mTributeHeld = [0; 5];
-    r.mShareBonus = 0;
-    r.mPopulationLimitBonus = 0;
-    r.mBB44 = false;
-    r.mInstantBuild = false;
-    r.mJITManufacturing = false;
-    r.mLAF0 = 0;
-    r.mHealsUnits = false;
-    r.mMaxStartingCitizens = starting_citizens;
-    r.mMiningLimit = mining_limit;
-    r.mAreaConversion = false;
-    r.mBehindFirewall = false;
-    r.mBB42 = false;
-    r.mShiftMode = false;
-    r.mLastAcknowledgementTime = 0;
-    r.mLastAcknowledgedGroup = 0;
-    r.mEarthquakeShaken = false;
-    r.mNumTeleporters = 0;
-    r.mDamageFrom = [0; 17];
-    r.mNumAttacks = 0;
-    r.mHackUnitClass = EE_UNITS_PLAYER_NO_UNIT_CLASS;
+    r.conversion_factor = 1.0;
+    r.num_heroes = 0;
+    r.hero_limit = 1;
+    r.num_heroes_in_production = 0;
+    r.tribute_fee = EE_UNITS_PLAYER_TRIBUTE_FEE;
+    r.tribute_held = [0; 5];
+    r.share_bonus = 0;
+    r.population_limit_bonus = 0;
+    r.bb44 = false;
+    r.instant_build = false;
+    r.jit_manufacturing = false;
+    r.laf0 = 0;
+    r.heals_units = false;
+    r.max_starting_citizens = starting_citizens;
+    r.mining_limit = mining_limit;
+    r.area_conversion = false;
+    r.behind_firewall = false;
+    r.bb42 = false;
+    r.shift_mode = false;
+    r.last_acknowledgement_time = 0;
+    r.last_acknowledged_group = 0;
+    r.earthquake_shaken = false;
+    r.num_teleporters = 0;
+    r.damage_from = [0; 17];
+    r.num_attacks = 0;
+    r.hack_unit_class = None;
 }
 
 /// String table entries for rejected production and improvement requests.
@@ -103,7 +98,7 @@ pub trait PlayerHost {
     fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
 
     #[cfg(test)]
-    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
+    fn node(&mut self, tech: TechnologyId) -> Option<TechNodeId> {
         self.live().read(PlayerNode(tech))
     }
     #[cfg(test)]
@@ -119,20 +114,20 @@ pub trait PlayerHost {
         panic!("unexpected unit grant {unit}")
     }
     #[cfg(test)]
-    fn allow(&mut self, tech: i64, on: bool) {
-        panic!("unexpected tech change {tech} {on}");
+    fn allow(&mut self, tech: TechnologyId, on: bool) {
+        panic!("unexpected tech change {tech:?} {on}");
     }
     #[cfg(test)]
-    fn obsolete(&mut self, tech: i64) -> bool {
-        panic!("unexpected settlement check {tech}");
+    fn obsolete(&mut self, tech: TechnologyId) -> bool {
+        panic!("unexpected settlement check {tech:?}");
     }
     #[cfg(test)]
-    fn citizen_contains(&mut self, unit_type: u32) -> bool {
-        panic!("unexpected citizen check {unit_type}");
+    fn citizen_contains(&mut self, unit_type: ClassId) -> bool {
+        panic!("unexpected citizen check {unit_type:?}");
     }
     #[cfg(test)]
-    fn cost(&mut self, node: Option<TechNodeId>, resource: i32, unit_class: i32) -> i32 {
-        panic!("missing cost {node:?} {resource} {unit_class}")
+    fn cost(&mut self, node: Option<TechNodeId>, resource: ResourceType, unit_class: Option<ClassId>) -> i32 {
+        panic!("missing cost {node:?} {resource:?} {unit_class:?}")
     }
     #[cfg(test)]
     fn scale_cost(&mut self, cost: i32) -> i32 {
@@ -143,12 +138,12 @@ pub trait PlayerHost {
         panic!("missing test civilization power {power}")
     }
     #[cfg(test)]
-    fn take(&mut self, resource: i32, amount: i32) {
-        panic!("unexpected resource debit {resource} {amount}");
+    fn take(&mut self, resource: ResourceType, amount: i32) {
+        panic!("unexpected resource debit {resource:?} {amount}");
     }
     #[cfg(test)]
-    fn add(&mut self, resource: i32, amount: i32) {
-        panic!("unexpected resource credit {resource} {amount}");
+    fn add(&mut self, resource: ResourceType, amount: i32) {
+        panic!("unexpected resource credit {resource:?} {amount}");
     }
     #[cfg(test)]
     fn lower_stat(&mut self, series: i32, value: i32) {
@@ -209,38 +204,38 @@ pub trait PlayerHost {
             world
                 .units()
                 .get_by_handle(unit)
-                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                .is_some_and(|u| u.complex.mIsFoundation)
+                .and_then(|u| world.units().get(u.unit.complex_unit?))
+                .is_some_and(|u| u.complex.is_foundation)
         })
     }
     /// A level edit returns the old and new maximum only when hit points
     /// need a second pass through the unit callbacks.
     #[cfg(test)]
-    fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
-        panic!("unexpected improvement {unit_type} {improvement} {delta}")
+    fn change_level(&mut self, order: Order, delta: i32) -> Option<(i32, i32)> {
+        panic!("unexpected improvement {order:?} {delta}")
     }
     #[cfg(test)]
     fn share_bonus(&mut self, remove: bool) {
         panic!("unexpected share bonus {remove}");
     }
     #[cfg(test)]
-    fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
-        self.live().read(WonderFactors(unit_type as u32))
+    fn wonder_factors(&mut self, unit_type: ClassId) -> (f32, f32) {
+        self.live().read(WonderFactors(unit_type))
     }
     #[cfg(test)]
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
         panic!("unexpected upgrade {index} {value}");
     }
     #[cfg(test)]
-    fn class(&mut self, t: i64) -> Option<Class> {
-        self.live().read(super::player_upgrades::ClassAt(t as usize))
+    fn class(&mut self, t: ClassId) -> Option<Class> {
+        self.live().read(super::player_upgrades::ClassAt(t))
     }
     #[cfg(test)]
-    fn upgrade_values(&mut self, t: i32) -> Option<[i32; 4]> {
-        self.live().read(super::player_upgrades::UpgradeStats(t as usize))
+    fn upgrade_values(&mut self, t: ClassId) -> Option<[i32; 4]> {
+        self.live().read(super::player_upgrades::UpgradeStats(t))
     }
     #[cfg(test)]
-    fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
+    fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
     }
     #[cfg(test)]
@@ -248,7 +243,7 @@ pub trait PlayerHost {
         panic!("missing population limit")
     }
     #[cfg(test)]
-    fn extra_population(&mut self, _: i64) -> i32 {
+    fn extra_population(&mut self, _: ClassId) -> i32 {
         1
     }
     #[cfg(test)]
@@ -256,28 +251,28 @@ pub trait PlayerHost {
         panic!("missing hero count {living} {requests}")
     }
     #[cfg(test)]
-    fn can_afford(&mut self, node: Option<TechNodeId>, unit_type: i32, count: i32) -> bool {
-        panic!("missing affordability {node:?} {unit_type} {count}")
+    fn can_afford(&mut self, node: Option<TechNodeId>, unit_type: ClassId, count: i32) -> bool {
+        panic!("missing affordability {node:?} {unit_type:?} {count}")
     }
     #[cfg(test)]
-    fn level(&mut self, t: u32, index: i32) -> Option<i32> {
-        panic!("unexpected level {t} {index}")
+    fn level(&mut self, order: Order) -> Option<i32> {
+        panic!("unexpected level {order:?}")
     }
     #[cfg(test)]
-    fn improvement(&mut self, t: u32, index: i32) -> Option<Improvement> {
-        panic!("unexpected improvement {t} {index}")
+    fn improvement(&mut self, order: Order) -> Option<Improvement> {
+        panic!("unexpected improvement {order:?}")
     }
     #[cfg(test)]
-    fn queued_cost(&mut self, _: u32, index: i32) -> i32 {
-        super::improve::cost(index)
+    fn queued_cost(&mut self, order: Order) -> i32 {
+        super::improve::cost(order.kind)
     }
     #[cfg(test)]
-    fn improvement_time(&mut self, index: u32, second: bool) -> i32 {
-        panic!("unexpected improvement time {index} {second}")
+    fn improvement_time(&mut self, kind: EEImprovementKind, second: bool) -> i32 {
+        panic!("unexpected improvement time {kind:?} {second}")
     }
     #[cfg(test)]
-    fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
-        panic!("unexpected payment {t} {index}");
+    fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, order: Order) {
+        panic!("unexpected payment {order:?}");
     }
     #[cfg(test)]
     fn unit_node(&mut self, unit: UnitHandle) -> Option<TechNodeId> {
@@ -315,7 +310,7 @@ pub trait PlayerHost {
         panic!("no pending queue")
     }
     #[cfg(test)]
-    fn set_contains(&mut self, set: i32, t: u32) -> bool {
+    fn set_contains(&mut self, set: i32, t: ClassId) -> bool {
         self.live().read(super::player_views::InSet(set, t))
     }
     #[cfg(test)]
@@ -338,7 +333,7 @@ pub trait PlayerHost {
         unit.map(|unit| (unit, self.unit_info(unit)))
     }
     #[cfg(test)]
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(UnitHandle, super::player_units::EeUnitsPlayerUnit)> {
+    fn improved_units(&mut self, unit_type: ClassId) -> Vec<(UnitHandle, super::player_units::EeUnitsPlayerUnit)> {
         let mut units = Vec::new();
         let mut previous = None;
         while let Some((x, u)) = self.next_unit_info(previous) {
@@ -372,8 +367,8 @@ pub struct Approved {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Node {
     makes_unit: bool,
-    pub(crate) unit_class: i64,
-    cost_resource: i32,
+    pub(crate) unit_class: Option<ClassId>,
+    cost_resource: ResourceType,
     required_statistic: i32,
     required_value: i32,
     pub(crate) kind: Option<EETechKind>,
@@ -381,7 +376,7 @@ pub struct Node {
 }
 #[cfg(test)]
 impl Node {
-    pub(crate) fn for_test(kind: Option<EETechKind>, unit_class: i64) -> Self {
+    pub(crate) fn for_test(kind: Option<EETechKind>, unit_class: Option<ClassId>) -> Self {
         Self { kind, unit_class, ..Default::default() }
     }
 }
@@ -389,7 +384,7 @@ impl Node {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Class {
     pub(crate) handle: Option<crate::ids::UnitClassHandle>,
-    pub(crate) tech: i32,
+    pub(crate) tech: Option<TechnologyId>,
     pub(crate) weight: i64,
     pub(crate) population: i32,
     pub(crate) teleporter: bool,
@@ -433,7 +428,10 @@ struct Metals {
 
 impl Metals {
     fn read(saved: &EeUnitsPlayerSaved) -> Self {
-        Self { gold: saved.mResourceCaps[GOLD as usize], iron: saved.mResourceCaps[IRON as usize] }
+        Self {
+            gold: saved.resource_caps[ResourceType::GOLD.index()],
+            iron: saved.resource_caps[ResourceType::IRON.index()],
+        }
     }
 
     fn covers(&self, cost: i32) -> bool {
@@ -446,7 +444,7 @@ mod improvement;
 pub(super) use improvement::Advance;
 #[cfg(test)]
 use improvement::Offer;
-pub(crate) use improvement::Order as ImprovementOrder;
+pub use improvement::Order as ImprovementOrder;
 use improvement::Order;
 #[cfg(not(test))]
 pub(super) use improvement::{CheckBuy, Progress};
@@ -469,18 +467,18 @@ impl PlayerEdit<'_> {
     #[cfg(not(test))]
     pub(super) fn approved_production(
         &mut self,
-        (tech, unit_class, count): (i32, i32, i32),
+        (tech, unit_class, count): (Option<TechnologyId>, Option<ClassId>, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
     ) -> Option<Approved> {
         let price = check_cost.then_some((unit_class, count));
-        let candidate = Production(tech).read(self.world, Some(self.player))?;
+        let candidate = Production(tech?).read(self.world, Some(self.player))?;
         candidate.check(self, price, wonder_mode, reason)
     }
 
     #[cfg(not(test))]
-    pub(super) fn refund_technology(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32) {
+    pub(super) fn refund_technology(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, fraction: f32) {
         self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None });
     }
 
@@ -500,7 +498,7 @@ mod payment;
 /// Resolve the pre-decision technology ID before evaluating either price path.
 pub(crate) struct AffordQuote {
     pub node: Option<TechNodeId>,
-    pub unit_class: i32,
+    pub unit_class: Option<ClassId>,
     pub count: i32,
 }
 impl PlayerQuery for AffordQuote {
@@ -543,7 +541,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     #[cfg(test)]
     fn queued_ref<R>(&mut self, f: impl FnOnce(&EeUnitsQueued) -> R) -> R {
-        self.fields_ref(|fl| f(&fl.mQueued))
+        self.fields_ref(|fl| f(&fl.queued))
     }
     #[cfg(test)]
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R, sim_world: &mut crate::World) -> R {
@@ -552,7 +550,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue()), sim_world)
             }
             #[cfg(test)]
-            PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().mQueued),
+            PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().queued),
             #[cfg(not(test))]
             PlayerBacking::_Marker(_) => unreachable!(),
         }
@@ -572,38 +570,44 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    pub fn can_afford_scaled(&mut self, node: Option<TechNodeId>, unit_class: i32, scale: f32, count: i32) -> bool {
+    pub fn can_afford_scaled(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        scale: f32,
+        count: i32,
+    ) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Scaled(scale))
     }
 
     #[cfg(test)]
-    pub fn can_afford_single(&mut self, node: Option<TechNodeId>, unit_class: i32, count: i32) -> bool {
+    pub fn can_afford_single(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Single)
     }
 
     #[cfg(test)]
-    pub fn can_afford(&mut self, node: Option<TechNodeId>, unit_class: i32, count: i32) -> bool {
+    pub fn can_afford(&mut self, node: Option<TechNodeId>, unit_class: Option<ClassId>, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
 
     #[cfg(test)]
     pub fn approved_production(
         &mut self,
-        (tech, unit_class, count): (i32, i32, i32),
+        (tech, unit_class, count): (Option<TechnologyId>, Option<ClassId>, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
     ) -> Option<Approved> {
         let price = check_cost.then_some((unit_class, count));
         let candidate = match &self.backing {
-            PlayerBacking::World(_) => self.h.live().read(Production(tech))?,
+            PlayerBacking::World(_) => self.h.live().read(Production(tech?))?,
             PlayerBacking::Test { saved, fields, .. } => {
-                let node = self.h.node(tech);
+                let node = self.h.node(tech?);
                 if node.is_none() || !self.h.available(node) {
                     return None;
                 }
                 let info = self.h.node_info(node);
-                let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
+                let class = info.makes_unit.then(|| self.h.class(info.unit_class?)).flatten();
                 Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
             }
         };
@@ -633,7 +637,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// Test and debit a single reservation against the same player ledger.
-    pub fn try_pay(&mut self, node: Option<TechNodeId>, unit_class: i32, sim_world: &mut crate::World) -> bool {
+    pub fn try_pay(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        sim_world: &mut crate::World,
+    ) -> bool {
         if node.is_none() {
             return false;
         }
@@ -652,7 +661,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             sim_world,
         )
     }
-    pub fn pay(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32, sim_world: &mut crate::World) {
+    pub fn pay(
+        &mut self,
+        node: Option<TechNodeId>,
+        unit_class: Option<ClassId>,
+        fraction: f32,
+        sim_world: &mut crate::World,
+    ) {
         if node.is_some() {
             self.settle(Price { node, unit_class }, Payment::Technology(fraction), None, sim_world);
         }
@@ -662,7 +677,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        unit_class: i32,
+        unit_class: Option<ClassId>,
         fraction: f32,
         sim_world: &mut crate::World,
     ) {
@@ -674,18 +689,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         );
     }
 
-    /// The node and the cost scale of unit type `unit_type`'s improvement at its queued level (`PayImprovement`'s
+    /// The node and the cost scale of an improvement at its queued level (`PayImprovement`'s
     /// and `RefundImprovement`'s start), or None.
     #[cfg(test)]
-    fn improvement_scale(&mut self, unit_type: u32, improvement: i32) -> Option<(TechNodeId, f32)> {
-        let order = Order { unit_type, index: improvement };
+    fn improvement_scale(&mut self, order: Order) -> Option<(TechNodeId, f32)> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
-            let class = self.h.class(i64::from(unit_type))?;
-            if !class.improvements || class.tech == crate::tech::tree::TECH_NONE {
+            let class = self.h.class(order.unit_type)?;
+            if !class.improvements {
                 return None;
             }
-            let node = self.h.node(class.tech)?;
+            let node = self.h.node(class.tech?)?;
             let scale = self.offer(order).map_or(-0.0, |o| o.improvement.factor * o.level as f32);
             return Some((node, scale));
         }
@@ -696,23 +710,22 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub(super) fn pay_class_improvement(
         &mut self,
         class: crate::ids::UnitClassHandle,
-        index: i32,
+        kind: EEImprovementKind,
         sim_world: &mut crate::World,
-    ) -> u32 {
+    ) -> Option<ClassId> {
         let session = self.h.live();
-        PlayerEdit::run(session.owner, session.handle(), |edit| edit.pay_class(class, index), sim_world)
+        PlayerEdit::run(session.owner, session.handle(), |edit| edit.pay_class(class, kind), sim_world)
     }
 
-    pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32, sim_world: &mut crate::World) {
+    pub fn pay_improvement(&mut self, order: Order, sim_world: &mut crate::World) {
         if let PlayerBacking::World(player) = self.backing {
-            let order = Order { unit_type, index: improvement };
             PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order), sim_world);
             #[cfg(test)]
             return;
         }
         #[cfg(test)]
-        if let Some((node, scale)) = self.improvement_scale(unit_type, improvement) {
-            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale), None, sim_world);
+        if let Some((node, scale)) = self.improvement_scale(order) {
+            self.settle(Price { node: Some(node), unit_class: None }, Payment::Improvement(scale), None, sim_world);
         }
     }
 
@@ -720,14 +733,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn refund_improvement(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: u32,
-        improvement: i32,
+        order: Order,
         fraction: f32,
         sim_world: &mut crate::World,
     ) {
-        let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
+        let Some((node, scale)) = self.improvement_scale(order) else { return };
         self.settle(
-            Price { node: Some(node), unit_class: 0 },
+            Price { node: Some(node), unit_class: None },
             Payment::Refund { fraction, improvement: Some(scale) },
             Some(owner),
             sim_world,
@@ -739,7 +751,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn progress(&mut self, order: Order) -> Option<(i32, i32)> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
-            let base = self.h.level(order.unit_type, order.index)?;
+            let base = self.h.level(order)?;
             return Some(self.queued_ref(|q| {
                 let queue = q.map.get(&order.unit_type).map_or(&[][..], |entry| entry.1.as_slice());
                 order.progress(base, queue)
@@ -750,44 +762,41 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// Include the running upgrade in the level but skip it in CountQueued.
     #[cfg(test)]
-    pub fn level(&mut self, unit_type: u32, improvement: i32) -> i32 {
-        self.progress(Order { unit_type, index: improvement }).map_or(-1, |(level, _)| level)
+    pub fn level(&mut self, order: Order) -> i32 {
+        self.progress(order).map_or(-1, |(level, _)| level)
     }
 
     #[cfg(test)]
-    pub fn count_queued(&mut self, unit_type: u32, improvement: i32) -> i32 {
-        self.progress(Order { unit_type, index: improvement }).map_or(0, |(_, count)| count)
+    pub fn count_queued(&mut self, order: Order) -> i32 {
+        self.progress(order).map_or(0, |(_, count)| count)
     }
 
     #[cfg(test)]
     fn offer(&mut self, order: Order) -> Option<Offer> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
-            let Order { unit_type, index } = order;
-            let class = self.h.class(i64::from(unit_type))?;
-            let tech = class.tech;
-            if tech == crate::tech::tree::TECH_NONE {
-                return None;
-            }
-            let improvement = self.h.improvement(unit_type, index)?;
+            let unit_type = order.unit_type;
+            let class = self.h.class(unit_type)?;
+            let tech = class.tech?;
+            let improvement = self.h.improvement(order)?;
             let queue = self.queued_ref(|q| q.map.get(&unit_type).map(|e| e.1.clone()).unwrap_or_default());
             let (level, _) = order.progress(improvement.level, &queue);
-            let points = queue
-                .into_iter()
-                .fold(improvement.total, |total, item| total.wrapping_add(self.h.queued_cost(unit_type, item as i32)));
+            let points = queue.into_iter().fold(improvement.total, |total, kind| {
+                total.wrapping_add(self.h.queued_cost(Order { unit_type, kind }))
+            });
             return Some(Offer { class: class.handle?, tech, improvement, level, points });
         }
         self.h.live().read(order)
     }
 
     #[cfg(test)]
-    pub fn can_improve(&mut self, unit_type: u32, improvement: i32) -> bool {
-        self.offer(Order { unit_type, index: improvement }).as_ref().is_some_and(Offer::can_improve)
+    pub fn can_improve(&mut self, order: Order) -> bool {
+        self.offer(order).as_ref().is_some_and(Offer::can_improve)
     }
 
     #[cfg(test)]
-    pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: &mut Option<Rejection>) -> bool {
-        self.purchase_class(Order { unit_type, index: improvement }, reason).is_some()
+    pub fn can_buy(&mut self, order: Order, reason: &mut Option<Rejection>) -> bool {
+        self.purchase_class(order, reason).is_some()
     }
 
     #[cfg(test)]
@@ -799,7 +808,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let offer = self.offer(order)?;
                 offer.can_buy(|tech, scale| {
                     let node = self.h.node(tech);
-                    self.can_afford_scaled(node, 0, scale, 1)
+                    self.can_afford_scaled(node, None, scale, 1)
                 })
             }
             #[cfg(not(test))]
@@ -812,21 +821,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    pub fn is_improvement_maxed(&mut self, unit_type: u32, improvement: i32) -> bool {
-        self.offer(Order { unit_type, index: improvement }).as_ref().is_none_or(Offer::maxed)
+    pub fn is_improvement_maxed(&mut self, order: Order) -> bool {
+        self.offer(order).as_ref().is_none_or(Offer::maxed)
     }
 
     /// `QueueImprovement`: when it can be bought, paid (unless already) and queued at the back or the front.
     #[cfg(test)]
     pub fn queue_improvement(
         &mut self,
-        unit_type: u32,
-        improvement: u32,
+        order: Order,
         front: bool,
         charge: Option<&dyn crate::world::game_hooks::GameWorld>,
         sim_world: &mut crate::World,
     ) {
-        let order = Order { unit_type, index: improvement as i32 };
         if let (PlayerBacking::World(player), None) = (&self.backing, charge) {
             return PlayerEdit::run(
                 self.h.live().owner,
@@ -839,7 +846,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return;
         }
         if let Some(owner) = charge {
-            self.h.pay_upgrade(owner, unit_type, order.index);
+            self.h.pay_upgrade(owner, order);
         }
         self.queued_mut(|q| order.enqueue(q, front), sim_world);
     }
@@ -850,12 +857,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn remove_queued(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: u32,
-        improvement: i32,
+        order: Order,
         not_running: bool,
         sim_world: &mut crate::World,
     ) {
-        let order = Order { unit_type, index: improvement };
         if let PlayerBacking::World(player) = self.backing {
             // A caller may explicitly direct the refund to another session.
             // Keep that split path in its original order.
@@ -864,14 +869,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         let Some(at) = self.queued_mut(|queue| order.remove(queue, not_running), sim_world) else { return };
-        self.refund_improvement(owner, unit_type, improvement, 1.0, sim_world);
+        self.refund_improvement(owner, order, 1.0, sim_world);
         self.queued_mut(|queue| order.finish_removal(queue, at), sim_world);
     }
 
     /// `AdvanceImprovement`: the queue's first improvement started when it can be done (instantly with instant build,
     /// else the world's time for its level); true when the queue is empty.
     #[cfg(test)]
-    pub fn advance(&mut self, unit_type: u32, sim_world: &mut crate::World) -> bool {
+    pub fn advance(&mut self, unit_type: ClassId, sim_world: &mut crate::World) -> bool {
         match &self.backing {
             PlayerBacking::World(player) => {
                 match PlayerEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type), sim_world) {
@@ -885,15 +890,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let Some(first) = self.queued_ref(|q| q.map.get(&unit_type).map(|e| e.1.first().copied())) else {
                     return false;
                 };
-                let Some(improvement) = first.filter(|_| self.h.class(unit_type as i64).is_some()) else { return true };
-                if !self.can_improve(unit_type, improvement as i32) {
+                let Some(kind) = first.filter(|_| self.h.class(unit_type).is_some()) else { return true };
+                let order = Order { unit_type, kind };
+                if !self.can_improve(order) {
                     return false;
                 }
-                let time = if self.fields_ref(|f| f.mInstantBuild) {
+                let time = if self.fields_ref(|f| f.instant_build) {
                     1.0
                 } else {
-                    let second = self.h.level(unit_type, improvement as i32) != Some(1);
-                    self.h.improvement_time(improvement, second) as f32
+                    let second = self.h.level(order) != Some(1);
+                    self.h.improvement_time(kind, second) as f32
                 };
                 self.queued_mut(|q| q.entry(unit_type).0 = time, sim_world);
                 if self.h.local() {
@@ -909,14 +915,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `RepairPointers`' requeue: each entry's improvements queued again (already paid), an entry left empty erased.
     #[cfg(test)]
     fn requeue(&mut self, sim_world: &mut crate::World) {
-        let keys: Vec<u32> = self.queued_mut(|q| q.map.keys().copied().collect(), sim_world);
+        let keys: Vec<ClassId> = self.queued_mut(|q| q.map.keys().copied().collect(), sim_world);
         for key in keys {
             let Some(list) = self.queued_mut(|q| q.map.get_mut(&key).map(|e| std::mem::take(&mut e.1)), sim_world)
             else {
                 continue;
             };
-            for improvement in list {
-                let order = Order { unit_type: key, index: improvement as i32 };
+            for kind in list {
+                let order = Order { unit_type: key, kind };
                 if self.offer(order).as_ref().is_some_and(Offer::can_resume) {
                     self.queued_mut(|q| order.enqueue(q, false), sim_world);
                 }
@@ -934,31 +940,40 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 }
 
 // ---- the saved game's queue (player_save.rs's QUEUED operations) and the tick's walk
-/// `FSLoadVector<unsigned long>` into `list`: the size, then each element read into the last one's value.
-pub fn load_list(list: &mut Vec<u32>, file: &mut impl SaveIo) -> i32 {
+/// `FSLoadVector<unsigned long>` into `list`: the size, then each element, up to the first read error or a number
+/// that names no improvement.
+pub fn load_list(list: &mut Vec<EEImprovementKind>, file: &mut impl SaveIo) -> i32 {
     let mut size = 0;
     let mut result = file.read_ulong(&mut size);
     let mut element = 0;
     for _ in 0..size {
+        if result != 0 {
+            break;
+        }
         result = file.read_ulong(&mut element);
-        list.push(element);
+        if result == 0 {
+            match EEImprovementKind::from_id(element) {
+                Some(kind) => list.push(kind),
+                None => result = ee_base::fs::Error::Failed.code(),
+            }
+        }
     }
     result
 }
 
 /// `FSSaveVector<unsigned long>`: the size, then each element until a write fails.
-pub fn save_list(list: &[u32], file: &mut impl SaveIo) -> i32 {
+pub fn save_list(list: &[EEImprovementKind], file: &mut impl SaveIo) -> i32 {
     let mut result = file.write_ulong(list.len() as u32);
     for &x in list {
         if result != 0 {
             break;
         }
-        result = file.write_ulong(x);
+        result = file.write_ulong(x as u32);
     }
     result
 }
 
-// ---- the C ABI
+// ---- the game's inputs
 /// Game-owned inputs for the player. Every method finishes before the
 /// simulation borrows another player, unit or upgrade record.
 #[derive(Clone, Copy, Debug, Default)]
@@ -991,13 +1006,13 @@ impl PlayerQuery for PlayerSounds {
     }
 }
 
-pub(super) struct WonderFactors(pub u32);
+pub(super) struct WonderFactors(pub ClassId);
 impl PlayerQuery for WonderFactors {
     type Output = (f32, f32);
     fn read(self, world: &crate::World, _: Option<PlayerHandle>) -> Self::Output {
         let factor = super::player_civ::variant_factor(world, self.0);
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
-        (factor, world.data.entry(row as u32).mFloatValue)
+        (factor, world.data.entry(row as u32).float_value)
     }
 }
 
@@ -1009,19 +1024,20 @@ fn improvement_times_follow_the_player_session() {
     fn session(first: i32, second: u32) -> crate::World {
         let index = EEWorldConstant::kWorldImprovementTimeAreaEffect as usize + 2;
         let mut rows = vec![ee_data::tables::EeDataWorldEntry::default(); index + 1];
-        rows[index].mLongValue = first;
-        rows[index].mLongValue2 = second;
+        rows[index].long_value = first;
+        rows[index].long_value2 = second;
         let mut world = crate::World::new();
         world.install_data(SimulationData { world_entries: rows, ..Default::default() }.into());
         world
     }
 
+    let kind = EEImprovementKind::kImprovementArrowArmor;
     let first = session(7, 13);
     let second = session(21, 34);
-    assert_eq!(improvement::duration(&first, 2, false), 7);
-    assert_eq!(improvement::duration(&second, 2, true), 34);
-    assert_eq!(improvement::duration(&second, 2, false), 21);
-    assert_eq!(improvement::duration(&first, 2, true), 13);
+    assert_eq!(improvement::duration(&first, kind, false), 7);
+    assert_eq!(improvement::duration(&second, kind, true), 34);
+    assert_eq!(improvement::duration(&second, kind, false), 21);
+    assert_eq!(improvement::duration(&first, kind, true), 13);
 }
 
 #[test]
@@ -1153,10 +1169,10 @@ pub(super) struct Scenario;
 impl Scenario {
     pub(super) fn enabled(world: &crate::World, published: Option<crate::world::WorldView<'_>>) -> bool {
         match published {
-            Some(view) => view.game_options().get().mIsScenarioGame,
+            Some(view) => view.game_options().get().is_scenario_game,
             None => {
                 super::rec::standalone_orders(world)
-                    && world.standalone_options.is_some_and(|options| options.mIsScenarioGame)
+                    && world.standalone_options.is_some_and(|options| options.is_scenario_game)
             }
         }
     }
@@ -1185,7 +1201,7 @@ pub fn current_upgrade_name(world: &crate::World, key: super::rec::ClassRef) -> 
     let handle = super::player_units::Roster::Current.resolve_key(world);
     let player = world.player_by_handle(handle)?;
     let class = key.resolve(world)?;
-    let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+    let upgrade = *player.objects.upgrades.get(class.fields.unit_type.index())?;
     Some(world.upgrade(upgrade)?.name().bytes_vec())
 }
 
@@ -1199,15 +1215,15 @@ pub(crate) trait PlayerMutation: Sized {
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum UnitGrant {
     Begin,
-    Enabled { tech: i32, restore: bool },
-    Restore(i32),
+    Enabled { tech: TechnologyId, restore: bool },
+    Restore(TechnologyId),
     Done,
 }
 
 pub(super) enum GrantAction {
-    Enable(i32),
-    Research(i32),
-    Disable(i32),
+    Enable(TechnologyId),
+    Research(TechnologyId),
+    Disable(TechnologyId),
 }
 
 impl UnitGrant {
@@ -1219,14 +1235,21 @@ impl UnitGrant {
         player: PlayerHandle,
     ) -> Option<(BoundTree, GrantAction)> {
         let world = source.world;
-        let id = world.player_by_handle(player)?.objects.mTechnologies?;
+        let id = world.player_by_handle(player)?.objects.technologies?;
         let tree = BoundTree::resolve(world, id)?;
         let action = match *self {
             Self::Begin => {
-                let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
-                let tech = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
+                let class = source.unit().and_then(|u| world.class(u.unit.unit_class?));
+                let tech = class.map_or(Some(TechnologyId::of_epoch(0)), |class| {
+                    world.technology_of(world.player_by_handle(player), class)
+                });
+                // A class that no technology makes has nothing to grant.
+                let Some(tech) = tech else {
+                    *self = Self::Done;
+                    return None;
+                };
                 let restore =
-                    world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
+                    world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).is_available);
                 *self = Self::Enabled { tech, restore };
                 GrantAction::Enable(tech)
             }
@@ -1259,7 +1282,7 @@ impl PlayerQuery for CompletedWonder {
     type Output = Option<PlayerHandle>;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> Self::Output {
         use super::player_units::Roster;
-        let tech = super::player_views::unit_info(w, self.0).technology;
+        let tech = super::player_views::unit_info(w, self.0).technology?;
         let node = PlayerNode(tech).read(w, p).and_then(|id| NodeInfo(id).read(w, p));
         if node.is_some_and(|n| n.kind == Some(EETechKind::kTechKindWonder)) {
             Roster::OwnerOf(self.0).resolve_key(w)
@@ -1269,11 +1292,11 @@ impl PlayerQuery for CompletedWonder {
     }
 }
 
-struct PlayerNode(i32);
+struct PlayerNode(TechnologyId);
 impl PlayerQuery for PlayerNode {
     type Output = Option<TechNodeId>;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> Self::Output {
-        w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
+        w.tech().tree_get(w.player_by_handle(p)?.objects.technologies?, self.0)
     }
 }
 
@@ -1285,17 +1308,17 @@ pub(super) struct RepairCost {
     pub amount: u32,
 }
 impl PlayerQuery for RepairCost {
-    type Output = (i32, i32, bool);
+    type Output = (Option<ClassId>, Option<ClassId>, bool);
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let damaged = super::rec::unit_in(w, self.unit);
-        let maximum = damaged.and_then(|u| w.upgrade(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints as u32);
-        let class = damaged.and_then(|u| w.class(u.unit.mUnitClass?));
-        let tech = class.map_or(0, |c| c.fields.mTechnology);
-        let unit_type = class.map_or(0, |c| c.fields.mUnitType as i32);
-        let other_type = super::rec::unit_in(w, self.other)
-            .and_then(|u| w.class(u.unit.mUnitClass?))
-            .map_or(0, |c| c.fields.mUnitType as i32);
-        let affordable = PlayerNode(tech).read(w, player).is_some_and(|node| {
+        let maximum = damaged.and_then(|u| w.upgrade(u.unit.stats)).map_or(0, |s| s.fields.max_hit_points as u32);
+        let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
+        // A site that is gone is priced as the first epoch, not refused.
+        let tech = class.map_or(Some(TechnologyId::of_epoch(0)), |c| c.fields.technology);
+        let unit_type = class.map(|c| c.fields.unit_type);
+        let other_type =
+            super::rec::unit_in(w, self.other).and_then(|u| w.class(u.unit.unit_class?)).map(|c| c.fields.unit_type);
+        let affordable = tech.and_then(|id| PlayerNode(id).read(w, player)).is_some_and(|node| {
             let scale = self.amount as f32 / maximum as f32;
             let price = Price { node: Some(node), unit_class: other_type };
             Afford::Scaled(scale).test(&mut Account::new(w, player, price), 1)
@@ -1312,7 +1335,7 @@ impl PlayerQuery for RemovedWonder {
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
         super::player_upgrades::UnitTechnology(self.0)
             .read(w, p)
-            .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
+            .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology?))
             .and_then(|node| w.tech().node_data(node))
             .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWonder))
     }
@@ -1326,11 +1349,11 @@ impl PlayerQuery for NodeInfo {
         let data = store.node_data(self.0)?;
         let d = &data.fields;
         Some(Node {
-            makes_unit: d.mMakesUnit,
-            unit_class: d.mUnitClass as i64,
-            cost_resource: d.mCostResource as i32,
-            required_statistic: d.mRequiredStatistic as i32,
-            required_value: d.mRequiredStatisticValue as i32,
+            makes_unit: d.makes_unit,
+            unit_class: d.unit_class,
+            cost_resource: ResourceType::new(d.cost_resource as i32),
+            required_statistic: d.required_statistic as i32,
+            required_value: d.required_statistic_value as i32,
             kind: d.kind(),
             has_producer: !data.unit_classes().is_empty(),
         })
@@ -1339,7 +1362,7 @@ impl PlayerQuery for NodeInfo {
 
 /// Population recounts only change the computer's cap. The production
 /// counts remain valid until this check returns.
-struct Production(i32);
+struct Production(TechnologyId);
 struct Candidate {
     node: Option<TechNodeId>,
     info: Node,
@@ -1361,26 +1384,27 @@ impl Candidate {
             node,
             info,
             class,
-            population: saved.mPopulationCount,
-            teleporters: fields.mNumTeleporters,
-            hero_limit: fields.mHeroLimit,
+            population: saved.population_count,
+            teleporters: fields.num_teleporters,
+            hero_limit: fields.hero_limit,
         }
     }
 
     fn check(
         self,
         policy: &mut (impl ProductionPolicy + ?Sized),
-        price: Option<(i32, i32)>,
+        price: Option<(Option<ClassId>, i32)>,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
     ) -> Option<Approved> {
         if let Some(class) = self.class {
             let need = class.population.wrapping_add(self.population);
+            let made = self.info.unit_class.unwrap_or_default();
             // Preserve every cap check, including the original one-slot retry.
             if class.weight != 0
-                && need > policy.extra(self.info.unit_class).wrapping_add(policy.limit())
+                && need > policy.extra(made).wrapping_add(policy.limit())
                 && (self.population != policy.limit().wrapping_sub(1)
-                    || need > policy.extra(self.info.unit_class).wrapping_add(policy.limit()))
+                    || need > policy.extra(made).wrapping_add(policy.limit()))
             {
                 *reason = Some(Rejection::Population);
                 return None;
@@ -1414,21 +1438,23 @@ impl PlayerQuery for Production {
             return None;
         }
         let info = NodeInfo(id).read(w, p).unwrap_or_default();
-        let class =
-            if info.makes_unit { super::player_upgrades::ClassAt(info.unit_class as usize).read(w, p) } else { None };
+        let class = info
+            .unit_class
+            .filter(|_| info.makes_unit)
+            .and_then(|class| super::player_upgrades::ClassAt(class).read(w, p));
         let owner = w.player_by_handle(p).expect("production owner");
         Some(Candidate::new(Some(id), info, class, &owner.saved, &owner.fields))
     }
 }
 
 trait ProductionPolicy {
-    fn extra(&mut self, _: i64) -> i32 {
+    fn extra(&mut self, _: ClassId) -> i32 {
         1
     }
     fn limit(&mut self) -> i32;
     fn scenario(&self) -> bool;
     fn heroes(&mut self, living: bool, orders: bool) -> i32;
-    fn affordable(&mut self, node: Option<TechNodeId>, order: (i32, i32)) -> bool;
+    fn affordable(&mut self, node: Option<TechNodeId>, order: (Option<ClassId>, i32)) -> bool;
 }
 
 #[cfg(not(test))]
@@ -1443,7 +1469,7 @@ impl ProductionPolicy for PlayerEdit<'_> {
         super::player_econ::game::Heroes(super::player_units::HeroTotal { living, orders })
             .read(self.world, Some(self.player))
     }
-    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (i32, i32)) -> bool {
+    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (Option<ClassId>, i32)) -> bool {
         let query = crate::cp::player_game::AffordQuery { node, unit_type, count };
         super::player_econ::game::Purchase { query, base: false }.read(self.world, Some(self.player))
     }
@@ -1451,7 +1477,7 @@ impl ProductionPolicy for PlayerEdit<'_> {
 
 #[cfg(test)]
 impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
-    fn extra(&mut self, class: i64) -> i32 {
+    fn extra(&mut self, class: ClassId) -> i32 {
         self.extra_population(class)
     }
     fn limit(&mut self) -> i32 {
@@ -1463,8 +1489,8 @@ impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
     fn heroes(&mut self, living: bool, orders: bool) -> i32 {
         self.hero_count(living, orders)
     }
-    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (i32, i32)) -> bool {
-        self.can_afford(node, unit_type, count)
+    fn affordable(&mut self, node: Option<TechNodeId>, (unit_type, count): (Option<ClassId>, i32)) -> bool {
+        self.can_afford(node, unit_type.unwrap_or_default(), count)
     }
 }
 
@@ -1476,11 +1502,11 @@ impl PlayerQuery for NodeAvailable {
     }
 }
 
-pub(super) struct CitizenContains(pub(super) i32);
+pub(super) struct CitizenContains(pub(super) ClassId);
 impl PlayerQuery for CitizenContains {
     type Output = bool;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
-        let node = PlayerNode(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32).read(w, p);
+        let node = PlayerNode(known::tech::CITIZEN).read(w, p);
         // Standalone resource owners can have no technology tree. There
         // are then no citizen producers whose capitol permissions change.
         if super::rec::standalone_orders(w) {
@@ -1544,30 +1570,30 @@ pub fn with_ref<'a, R>(r: &EeUnitsPlayerRefs<'a>, body: impl FnOnce(&mut Player<
 }
 
 impl EeUnitsQueued {
-    pub fn erase(&mut self, unit_type: u32) {
+    pub fn erase(&mut self, unit_type: ClassId) {
         self.map.remove(&unit_type);
     }
 
-    pub fn move_improvements(&mut self, from: u32, to: u32) {
+    pub fn move_improvements(&mut self, from: ClassId, to: ClassId) {
         if let Some(entry) = self.map.remove(&from) {
             self.map.insert(to, entry);
         }
     }
 
-    /// The portrait uses 0x10 when no improvement is queued.
-    pub fn first_improvement(&self, unit_type: u32) -> u32 {
-        self.map.get(&unit_type).and_then(|entry| entry.1.first()).copied().unwrap_or(0x10)
+    /// The improvement the unit type works on, if any.
+    pub fn first_improvement(&self, unit_type: ClassId) -> Option<EEImprovementKind> {
+        self.map.get(&unit_type).and_then(|entry| entry.1.first()).copied()
     }
 }
 
 /// The portrait's progress of unit type `a` (its timer; 0 without an entry).
-pub fn ee_units_queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
+pub fn queued_timer(q: &EeUnitsQueued, a: ClassId) -> f32 {
     q.map.get(&a).map_or(0.0, |e| e.0)
 }
 
 /// TEST ONLY: the capture's digest of a queue (PLST): FNV-1a 64 of the count, then per entry its key, timer, count and
 /// improvements as words.
-pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
+pub fn queued_digest(q: &EeUnitsQueued) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut word = |w: u32| {
         for b in w.to_le_bytes() {
@@ -1576,11 +1602,11 @@ pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
     };
     word(q.map.len() as u32);
     for (&key, (time, list)) in &q.map {
-        word(key);
+        word(key.raw().into());
         word(time.to_bits());
         word(list.len() as u32);
         for &x in list {
-            word(x);
+            word(x as u32);
         }
     }
     h

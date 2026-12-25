@@ -19,6 +19,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [media-first-use.md](media-first-use.md) | The renderer loads what is drawn; the simulation no longer counts media |
 | [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
+| [base-class-calls.md](base-class-calls.md) | The C++'s calls of a base class's method by name, each with its place here: one was answered wrongly |
 | [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor, the HUD and the UI thread: what is done, what remains |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |

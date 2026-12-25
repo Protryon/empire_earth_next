@@ -4,20 +4,22 @@ use ee_net::lobby::discovery::wire::Message;
 use ee_net_tcp::cipher::Cipher;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult};
 use ee_net_tcp::{Connection, Server, Tcp};
+use ee_sim::message_ids::{GameMessageKind, MessageKind};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
-use ee_sim::netmsg::classes::CLASSES;
-use ee_sim::netmsg::engine::{EE_NETMSG_ENGINE_BASE, ENGINE_CLASSES};
+use ee_sim::netmsg::engine;
 use ee_sim::netmsg::ffi::{self, Imported, Incoming, Member, Outgoing};
-use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
+use ee_sim::netmsg::records::{self, EE_NETMSG_RECORD_BYTES};
 use ee_sim::netmsg::schema::{Kind, MsgClass};
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Mutex;
 
-/// The class ids and layouts of all messages, the game's then the engine's.
-pub fn classes() -> impl Iterator<Item = (u32, &'static MsgClass)> {
-    let game = CLASSES.iter().enumerate().map(|(i, c)| (i as u32, c));
-    game.chain(ENGINE_CLASSES.iter().enumerate().map(|(i, c)| (EE_NETMSG_ENGINE_BASE + i as u32, c)))
+/// The layout of a type's messages.
+pub fn class(kind: MessageKind) -> &'static MsgClass {
+    match kind {
+        MessageKind::Engine(kind) => &engine::info(kind).class,
+        MessageKind::Game(kind) => records::info(kind).class,
+    }
 }
 
 /// An import's members as the export takes them; None for a class whose import reads fewer than it writes, and for
@@ -44,31 +46,21 @@ fn outgoing<'a>(class: &MsgClass, imported: &Imported<'a>, data: &'a [u8]) -> Op
 
 /// Any received message by its type byte: the spans lie in the packet, and what was read exports to the same message.
 pub fn netmsg(data: &[u8]) {
-    let Some(&kind) = data.get(1) else { return };
-    let id = ffi::ee_netmsg_class_of_type(kind);
-    if id == u32::MAX {
-        return;
-    }
-    let Ok(imported) = ffi::try_import(id, data) else { return };
-    let class = classes().find(|c| c.0 == id).expect("a listed class").1;
+    let Some(kind) = data.get(1).and_then(|&byte| MessageKind::from_byte(byte)) else { return };
+    let class = class(kind);
+    let Ok(imported) = ffi::try_import(class, data) else { return };
     let Some(message) = outgoing(class, &imported, data) else { return };
-    let mut out = vec![0; ffi::export_size(id, &message) as usize];
-    let written = ffi::export(id, &message, &mut out) as usize;
+    let mut out = vec![0; ffi::export_size(class, &message) as usize];
+    let written = ffi::export(class, &message, &mut out) as usize;
     assert_eq!(written, out.len(), "{}: the export's size", class.name);
-    let again = ffi::try_import(id, out.as_slice()).expect("an exported message reads back");
+    let again = ffi::try_import(class, out.as_slice()).expect("an exported message reads back");
     let back = outgoing(class, &again, &out).expect("the same members");
     assert_eq!(format!("{message:?}"), format!("{back:?}"), "{}: a second trip", class.name);
 }
 
 /// The game's own factory over a received packet: nested inputs included.
 pub fn packet_factory(data: &[u8]) {
-    // the two factories `ee_game::lle::nemsg::convert_memory` picks from, by the same type byte
-    let message = match data.get(1) {
-        Some(0x20..=0x3a) => ee_game::lle::netrecord::build(data, None),
-        Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::ee_gamecpp_msg_build(data),
-        _ => None,
-    };
-    if let Some(message) = message {
+    if let Some(message) = ee_game::lle::nemsg::convert_memory(data, None) {
         let bytes = ee_game::lle::nemsg::export_msg_bytes(&message);
         assert_eq!(bytes.len(), ee_game::lle::nemsg::export_size(&message) as usize, "the export's size");
     }
@@ -81,7 +73,7 @@ pub fn unit_lists(data: &[u8]) {
     let n = rest.len().min(buffer.len());
     buffer[..n].copy_from_slice(&rest[..n]);
     let mut ids = [0i32; 256];
-    ffi::ee_netmsg_decompress_units(&buffer, size, &mut ids);
+    ffi::decompress_units(&buffer, size, &mut ids);
 
     let owner = u32::from(size % 16);
     let units: Vec<u32> = rest
@@ -92,8 +84,8 @@ pub fn unit_lists(data: &[u8]) {
         .map(|c| owner << 24 | u32::from_le_bytes([c[0], c[1], c[2], 0]))
         .collect();
     let mut packed = [0u8; 256];
-    let used = ffi::ee_netmsg_compress_units(&units, owner, &mut packed);
-    let count = ffi::ee_netmsg_decompress_units(&packed, used, &mut ids);
+    let used = ffi::compress_units(&units, owner, &mut packed);
+    let count = ffi::decompress_units(&packed, used, &mut ids);
     let mut want: Vec<i32> = units.iter().map(|&u| u as i32).collect();
     let mut got = ids[..count.min(ids.len())].to_vec();
     want.sort_unstable();
@@ -108,6 +100,7 @@ pub fn commands(data: &[u8]) {
         return;
     };
     let record: &[u8; EE_NETMSG_RECORD_BYTES] = record;
+    let Some(kind) = GameMessageKind::from_byte(kind) else { return };
     let _ = AcceptedCommand::decode(slot, kind, &mut { *record });
     let _ = AcceptedUnload::decode(kind, &mut { *record });
     for executing in [false, true] {

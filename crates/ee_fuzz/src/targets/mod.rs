@@ -3,7 +3,10 @@
 pub mod data;
 pub mod lobby;
 pub mod media;
+pub mod mods;
 pub mod network;
+pub mod orders;
+pub mod players;
 pub mod saves;
 
 use crate::{seeds, Target};
@@ -103,6 +106,8 @@ pub static TARGETS: &[Target] = &[
     target!("unit_lists", network::unit_lists, seeds::unit_lists, &[], 1024),
     target!("tcp_datagrams", network::tcp_datagrams, seeds::tcp_datagrams, &[], 1024),
     target!("commands", network::commands, seeds::commands, &[], 1024),
+    target!("run_messages", orders::run_messages, seeds::run_messages, &[], 4096),
+    target!("run_host_messages", orders::run_host_messages, seeds::run_host_messages, &[], 4096),
     target!("discovery", network::discovery, seeds::discovery, JSON, 1024),
     target!("compression", saves::compression, seeds::compression, &[], 2048),
     target!("chunk", saves::chunk, seeds::chunk, &[], 2048),
@@ -111,6 +116,9 @@ pub static TARGETS: &[Target] = &[
     target!("save_file", saves::save_file, seeds::save_file, &[], 2048),
     target!("save_start", saves::start, seeds::save_start, &[], 1024),
     target!("save_roster", saves::roster, seeds::save_roster, &[], 1024),
+    // (the small world is some 6 MiB)
+    target!("save_player", players::save_player, seeds::save_player, &[], 4096, 32 << 20),
+    target!("save_calamities", players::save_calamities, seeds::save_calamities, &[], 4096, 32 << 20),
     target!("save_terrain", saves::terrain, seeds::save_terrain, &[], 8192),
     target!("save_regions", saves::regions, seeds::save_regions, &[], 1024),
     target!("path_storage", saves::path_storage, seeds::path_storage, &[], 1024),
@@ -133,6 +141,8 @@ pub static TARGETS: &[Target] = &[
     target!("jpeg", media::jpeg, seeds::jpeg, &[], 65536, 256 << 20),
     target!("gltf", media::gltf, seeds::gltf, GLTF, 65536),
     target!("glb", media::glb, seeds::glb, &[], 65536),
+    target!("mod_models", mods::models, seeds::mod_models, &[], 65536),
+    target!("mod_textures", mods::textures, seeds::mod_textures, &[], 4096),
     target!("lobby_json", lobby::json, seeds::lobby_json, JSON, 4096),
     target!("relay_frame", lobby::relay_frame, seeds::relay_frame, &[], 1024),
 ];

@@ -57,7 +57,7 @@ pub struct Player {
     pub lists: Option<Box<crate::units::player_lists::EeUnitsPlayerLists>>,
     /// Running, pending and finished groups in command order.
     pub group_lists: Option<crate::units::group_obj::EeUnitsPlayerGroups>,
-    /// Present for computer players (`kind.mKind == EeUnitsPlayerKindTag::Computer`).
+    /// Present for computer players (`kind.kind == EeUnitsPlayerKindTag::Computer`).
     pub computer: Option<Box<ComputerPlayer>>,
     /// Issued by the world that first took the player in.
     pub(super) key: Option<PlayerHandle>,
@@ -116,9 +116,9 @@ impl Player {
         Self { computer: Some(Box::new(ComputerPlayer::new())), ..Self::default() }
     }
 
-    /// The player's slot id (`mPlayerID`), if within the valid `0..17` range.
+    /// The player's slot id (`player_id`), if within the valid `0..17` range.
     pub fn player_id(&self) -> Option<PlayerId> {
-        PlayerId::new(self.rts.mPlayerID as u8)
+        PlayerId::new(self.rts.player_id as u8)
     }
 
     /// The player's handle, once the player has been named.
@@ -127,34 +127,26 @@ impl Player {
         self.key
     }
 
-    /// The handle the player got when a world took it in, for callers that do not take a [`PlayerId`] yet. A detached
-    /// player that never was in a world has none.
-    #[inline]
-    pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.key.is_some(), "a player has no handle before a world registers it");
-        PlayerHandle::opt_u64(self.key)
-    }
-
     /// The handle the player got when a world took it in. No later player in its slot has the same.
     #[inline]
     pub fn handle(&self) -> PlayerHandle {
         self.key.expect("a player has no handle before a world takes it in")
     }
 
-    /// Raw `mPlayerID` value.
+    /// Raw `player_id` value.
     #[allow(clippy::unnecessary_cast)]
     pub fn raw_id(&self) -> u32 {
-        self.rts.mPlayerID as u32
+        self.rts.player_id as u32
     }
 
     /// Whether this player is human-controlled.
     pub fn is_human(&self) -> bool {
-        self.kind.mKind == EeUnitsPlayerKindTag::Human
+        self.kind.kind == EeUnitsPlayerKindTag::Human
     }
 
     /// Whether this player is computer-controlled.
     pub fn is_computer(&self) -> bool {
-        self.kind.mKind == EeUnitsPlayerKindTag::Computer
+        self.kind.kind == EeUnitsPlayerKindTag::Computer
     }
 
     /// Shared reference to the computer-player state, if present.
@@ -169,18 +161,18 @@ impl Player {
 
     /// Whether this player is allied with `other` (same player, or neither is at war with the other).
     pub fn is_allied_with(&self, other: &Player) -> bool {
-        let my_id = self.rts.mPlayerID as usize;
-        let other_id = other.rts.mPlayerID as usize;
+        let my_id = self.rts.player_id as usize;
+        let other_id = other.rts.player_id as usize;
         std::ptr::eq(self, other)
-            || (my_id < self.saved.mEnemies.len()
-                && other_id < self.saved.mEnemies.len()
-                && self.saved.mEnemies[other_id] == 0
-                && other.saved.mEnemies[my_id] == 0)
+            || (my_id < self.saved.enemies.len()
+                && other_id < self.saved.enemies.len()
+                && self.saved.enemies[other_id] == 0
+                && other.saved.enemies[my_id] == 0)
     }
 
     /// Whether this player is active (not an observer, or already has a game result).
     pub fn is_active(&self) -> bool {
-        !self.rts.mObserverMode || self.saved.mGameResult != 0
+        !self.rts.observer_mode || self.saved.game_result != 0
     }
 }
 
@@ -196,7 +188,7 @@ mod tests {
         assert!(p.computer().is_none());
 
         let mut cp = Player::new_computer();
-        cp.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        cp.kind.kind = EeUnitsPlayerKindTag::Computer;
         assert!(cp.is_computer());
         assert!(cp.computer().is_some());
         assert!(!cp.computer().unwrap().objects.has_strategy());
@@ -205,12 +197,12 @@ mod tests {
     #[test]
     fn player_alliance_check() {
         let mut p1 = Player::new();
-        p1.rts.mPlayerID = 1;
+        p1.rts.player_id = 1;
         let mut p2 = Player::new();
-        p2.rts.mPlayerID = 2;
+        p2.rts.player_id = 2;
         assert!(p1.is_allied_with(&p1));
         assert!(p1.is_allied_with(&p2));
-        p1.saved.mEnemies[2] = 1;
+        p1.saved.enemies[2] = 1;
         assert!(!p1.is_allied_with(&p2));
         assert!(!p2.is_allied_with(&p1));
     }

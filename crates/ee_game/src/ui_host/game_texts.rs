@@ -3,9 +3,7 @@
 
 use crate::gamecpp::persist_parts::Header;
 use crate::hud::main_game::QuickSave;
-use crate::lobby::lobby_calls::options_of;
-use crate::lobby::lobby_form::LobbySource;
-use crate::ui_host::game_calls::{new_local_server, with_lobby_options};
+use crate::ui_host::game_calls::new_local_server;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimText as Text};
 
 /// A shim's out text.
@@ -40,12 +38,6 @@ pub(crate) fn rasterizer_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8>
     } else {
         Vec::new()
     }
-}
-
-/// The name shown for the map type of the lobby options `source` names.
-pub(crate) fn map_display<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &ee_sim::World) -> Vec<u8> {
-    let options = options_of(c, source, sim_world);
-    out_text(|o| c.le_map_display(options, o))
 }
 
 /// Loads the last quick save, or the auto save; `not_found` is shown when its file is missing.
@@ -116,12 +108,12 @@ fn campaign_scenario<C: Cpp + ?Sized>(
     keep: Option<KeepScenario<C>>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let header = c.header_new(sim_world);
+    let mut header = c.header_new(sim_world);
     let prefix = out_text(|o| c.scenario_prefix(o));
     let extension = out_text(|o| c.scenario_extension(o));
     let name = [&b"Scenarios\\"[..], &prefix, name, &extension].concat();
     let Ok(mut file) = c.data_find_file(Text::of(&name)) else { return false };
-    let loaded = c.header_load(&header, &mut file, sim_world) == 0;
+    let loaded = c.header_load(&mut header, &mut file, sim_world) == 0;
     if let (Some(keep), true) = (keep, loaded) {
         keep(c, &header, file.name(), sim_world);
     }
@@ -161,10 +153,10 @@ pub(crate) fn load_intro<C: Cpp + ?Sized>(
     directory: &[u8],
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let header = c.header_new(sim_world);
+    let mut header = c.header_new(sim_world);
     let Ok(mut file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
-    c.header_set_versions(&header);
-    if c.header_load(&header, &mut file, sim_world) != 0 {
+    c.header_set_versions(&mut header);
+    if c.header_load(&mut header, &mut file, sim_world) != 0 {
         return false;
     }
     c.intro_media_from_header(&header);
@@ -187,27 +179,19 @@ pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
     if c.data_file_open(&mut file).is_err() {
         return false;
     }
-    c.shim_message_reset();
-    if !c.validate_save_game(&mut file, sim_world) {
-        c.display_shim_message();
+    let mut why = Vec::new();
+    if !c.validate_save_game(&mut file, Out::of(&mut why), sim_world) {
+        c.display_message(Text::of(&why), true);
         return false;
     }
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.lobby_options_set_defaults(sim_world);
-            c.lobby_options_set_load_type(2, sim_world);
-            c.lobby_options_set_map_type(Text::of(file.name()), sim_world);
-        },
-        sim_world,
-    );
+    c.lobby_options_set_defaults(sim_world);
+    c.lobby_options_set_load_type(2, sim_world);
+    c.lobby_options_set_map_type(Text::of(file.name()), sim_world);
     c.load_saved_game_name_from_file(Text::of(file.name()));
     drop(file);
-    c.game_state_single();
+    c.game_state_single(sim_world);
     new_local_server(c, world_cell);
-    c.set_game_state_load_type(2);
+    c.set_game_state_load_type(2, sim_world);
     c.server_stop_ping();
     c.server_set_load_state(true);
     c.send_scenario_start_loading();

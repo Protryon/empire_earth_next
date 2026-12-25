@@ -34,6 +34,19 @@ TRIAL = HOME | dict(policy="resumejob", order_ms="20000", original="stop n=1 fir
 
 
 class JobTests(unittest.TestCase):
+    def test_cutter_needs_a_prior_stop_and_the_same_tree(self):
+        note = event(30_000, "next next.print classic_lua return.tree worker=1 tree=42 since=10000 have=8 want=5")
+        case, = jobs.offers([note], 1, 500, 30_000, tree=True)
+        self.assertEqual((case["resource"], case["repeated_ms"]), ("wood", 20_000))
+        line = order(20_000, "gather", 42)
+        history = [order(8_000, "gather", 42), order(20_000, "stop"), line, credit(21_000, 5)]
+        row = jobs.follow(history, HOME, case)
+        self.assertEqual((row["prior_action"], row["target"], row["prior_credit"]), ("gather", 42, 5))
+        for seq in ([line], [order(19_999, "stop"), line], history + [order(29_000, "move", 42)],
+                    [order(20_000, "stop"), order(20_000, "gather", 52)]):
+            with self.assertRaises(ValueError):
+                jobs.follow(seq, HOME, case)
+
     def test_timing_and_overstaffing(self):
         lines = [offer(1000).replace("p1", "p2"), offer(20_000), offer(500_000)]
         case, = jobs.offers(lines, 1, 500, 20_000)

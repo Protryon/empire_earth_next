@@ -1,5 +1,7 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
 
 use super::*;
@@ -9,13 +11,13 @@ const SOLDIER: i64 = 0x0100_0002;
 const TREE: i64 = 0x0100_0001;
 
 /// Registers a live container unit matching `f.tree` in the global `World::units()` arena so `UnitView::container()`
-/// resolves `f.soldier.complex.mContainer` through the real `UnitId` path; removes it on drop.
+/// resolves `f.soldier.complex.container` through the real `UnitId` path; removes it on drop.
 struct ArenaContainerGuard;
 
 impl ArenaContainerGuard {
     fn install(f: &mut Fixture) -> Self {
         crate::scenario::world_views::write_world(|w| {
-            w.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = Some(f.tree_id);
+            w.units_mut().get_mut(f.soldier_id).unwrap().complex.container = Some(f.tree_id);
         });
         Self
     }
@@ -25,27 +27,27 @@ impl ArenaContainerGuard {
 fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     use crate::scenario::effect_types::Favorite::*;
     let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
-        mMaxVelocity: 1.,
-        mCategory: EEUnitCategory::kUnitCategoryLandCitizen,
+        max_velocity: 1.,
+        category: EEUnitCategory::kUnitCategoryLandCitizen,
         ..Default::default()
     };
     assert!(favorite_eligible(Land, &fields));
-    fields.mDomains = Domains::AIR;
+    fields.domains = Domains::AIR;
     assert!(!favorite_eligible(Air, &fields));
-    fields.mAttack = 1;
+    fields.attack = 1;
     assert!(favorite_eligible(Air, &fields));
-    fields.mDomains = Domains::SEA;
-    fields.mIsLandBuildingClass = true;
+    fields.domains = Domains::SEA;
+    fields.is_land_building_class = true;
     assert!(favorite_eligible(Sea, &fields));
-    fields.mIsProjectile = true;
+    fields.is_projectile = true;
     assert!(!favorite_eligible(Sea, &fields));
-    fields.mIsProjectile = false;
-    fields.mMaxVelocity = f32::NAN;
+    fields.is_projectile = false;
+    fields.max_velocity = f32::NAN;
     assert!(!favorite_eligible(Sea, &fields));
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
-    class.fields.mMaxVelocity = 1.;
+    class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+    class.fields.max_velocity = 1.;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let edit = ScenarioEdit::new(&mut world, None);
     assert_eq!(edit.favorite(Air, 1), None);
@@ -53,8 +55,8 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     assert_eq!(edit.favorite(Sea, -1), None);
 }
 
-fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
-    read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), handle as u64)).unwrap()
+fn effect_target(f: &Fixture, handle: crate::ids::UnitHandle) -> EffectUnit {
+    read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), handle)).unwrap()
 }
 
 #[test]
@@ -72,17 +74,17 @@ fn turn_eligibility_belongs_to_the_same_target_snapshot() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let id = write_world(|w| {
-        let id = w.units().get(f.soldier_id).unwrap().unit.mComplexUnit.unwrap();
+        let id = w.units().get(f.soldier_id).unwrap().unit.complex_unit.unwrap();
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxAngularVelocity = 1.;
+        stats.fields.max_angular_velocity = 1.;
         let stats = Some(w.register_upgrade(stats));
         let unit = w.units_mut().get_mut(id).unwrap();
-        unit.unit.mStats = stats;
-        unit.complex.mActiveGroup = None;
+        unit.unit.stats = stats;
+        unit.complex.active_group = None;
         id
     });
     let target = effect_target(&f, f.soldier_addr);
-    write_world(|w| w.units_mut().get_mut(id).unwrap().unit.mStats = None);
+    write_world(|w| w.units_mut().get_mut(id).unwrap().unit.stats = None);
     assert!(target.turns());
     assert!(!effect_target(&f, f.soldier_addr).turns());
 }
@@ -91,22 +93,27 @@ fn turn_eligibility_belongs_to_the_same_target_snapshot() {
 fn a_unit_s_values_by_id() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
-    write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
+    write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.container = None);
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
     assert_eq!(effect_target(&f, f.soldier_addr).container, None);
-    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((1, 1)));
-    assert_eq!(read_world(|w| flare_tile(w, 0u64)), None);
+    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr)), Some((1, 1)));
+    assert_eq!(read_world(|w| flare_tile(w, None::<crate::ids::UnitHandle>)), None);
     let _container = ArenaContainerGuard::install(&mut f);
-    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((0, 0)));
+    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr)), Some((0, 0)));
     let u = effect_target(&f, f.soldier_addr);
-    assert!(read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), 0u64)).is_none());
+    assert!(read_world(|world| effect_unit_in(
+        world,
+        Some(&WorldView::fixture(&f.world)),
+        None::<crate::ids::UnitHandle>
+    ))
+    .is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
     assert_eq!(u.hit_points, 90);
-    assert_eq!(u.tile, (1, 1));
+    assert_eq!(u.tile, Some((1, 1)));
     assert_eq!((u.player, u.player_index), (1, 1));
-    assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
-    assert_eq!(u.command, 5000);
+    assert_eq!((u.unit_type, u.category), (ClassId::new(0x2e7), Some(EEUnitCategory::kUnitCategoryLandCitizen)));
+    assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
     assert_eq!(u.container, Some(TREE as u32));
@@ -115,7 +122,7 @@ fn a_unit_s_values_by_id() {
     let tree = effect_target(&f, f.tree_addr);
     assert_eq!(tree.container, Some(0));
     assert!(!tree.complex());
-    assert_eq!((tree.unit_type, tree.hit_points), (0, 40));
+    assert_eq!((tree.unit_type, tree.hit_points), (ClassId::new(0), 40));
 }
 
 #[test]
@@ -124,21 +131,21 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture(sim_world);
     let _container = ArenaContainerGuard::install(&mut f);
     read_world(|world| {
-        let unit = UnitView::from_world_handle(world, f.soldier_addr as u64).unwrap();
+        let unit = UnitView::from_world_handle(world, f.soldier_addr).unwrap();
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
         assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
-        assert_eq!(complex.goal_in(world).unwrap().0, 11);
+        assert_eq!(complex.goal_in(world).unwrap().0, Some(EEUnitGoalKind::kGoalCastCalamity));
     });
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(None).records(
             |records| {
-                let soldier = f.soldier_addr as u64;
-                let (container, goal) = records.load_target(UnitHandle::from_u64(soldier).into());
-                assert_eq!(container, UnitHandle::from_u64(soldier));
-                assert_eq!(goal, Some((11, f.goal.unwrap())));
+                let soldier = f.soldier_addr;
+                let (container, goal) = records.load_target(Some(soldier).into());
+                assert_eq!(container, Some(soldier));
+                assert_eq!(goal, Some((EEUnitGoalKind::kGoalCastCalamity, f.goal.unwrap())));
                 assert_eq!(records.member_id(container), SOLDIER as u32);
-                assert_eq!(records.member_id(0u64), u32::MAX);
+                assert_eq!(records.member_id(None::<crate::ids::UnitHandle>), u32::MAX);
                 assert_eq!(records.complex_handle(u32::MAX), None);
                 assert_eq!(records.load_target(ScenarioUnit::Handle(None)), (None, None));
                 let slot = records.group_slot(None, 0);
@@ -147,18 +154,21 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
             sim_world,
         )
     });
-    let transform = read_world(|w| unit_transform(w, f.soldier_addr as u64)).unwrap();
+    let transform = read_world(|w| unit_transform(w, f.soldier_addr)).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
     assert_eq!(transform.m[2][3], 30.0);
-    assert!(read_world(|w| unit_transform(w, 0u64)).is_none());
+    assert!(read_world(|w| unit_transform(w, None::<crate::ids::UnitHandle>)).is_none());
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     read_world(|arena| {
         let map = WorldView::fixture(&f.world).in_arena(arena).map().unwrap();
         assert!(map.tile(0, 0).is_some());
         assert!(map.tile(1, 0).is_none());
         let water = map.tile(0, 0).unwrap();
-        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type()).z, 0.);
+        assert_eq!(
+            placement_point(3, 4, 2.5, TerrainType::LAND),
+            ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 }
+        );
         assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
@@ -177,14 +187,14 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     read_world(|w| {
         let world = world.in_arena(w);
         let owner = world.player(1).unwrap();
-        assert_eq!(owner.handle(), f.player_addr as u64);
+        assert_eq!(owner.key(), f.player_key);
         assert_eq!(owner.id(), 1);
         let tree = owner.first_unit_in(w).unwrap();
-        assert_eq!(tree.handle(), f.tree_addr as u64);
+        assert_eq!(tree.key(), f.tree_addr);
         assert_eq!(tree.complex_key_in(w), None);
         let soldier = tree.next_in(w).unwrap();
-        assert_eq!(soldier.handle(), f.soldier_addr as u64);
-        assert_eq!(soldier.class_in(w).unwrap().handle(), UnitClassHandle::from_u64(f.class_addr as u64).unwrap());
+        assert_eq!(soldier.key(), f.soldier_addr);
+        assert_eq!(soldier.class_in(w).unwrap().handle(), f.class_key);
         assert_eq!(soldier.id() as i64, SOLDIER);
         assert_eq!(world.map().unwrap().size(), 2);
     });
@@ -195,8 +205,8 @@ fn the_unit_change_reads_the_context_s_unit() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let soldier = f.soldier_addr;
-    let u = read_world(|w| change_state(w, soldier as u64)).unwrap();
-    assert!(read_world(|w| change_state(w, 0u64)).is_none());
+    let u = read_world(|w| change_state(w, soldier)).unwrap();
+    assert!(read_world(|w| change_state(w, None::<crate::ids::UnitHandle>)).is_none());
     assert_eq!((u.hp, u.max_hp), (90, 150));
     assert_eq!(u.power.1, -2);
     assert!(!u.resource);
@@ -206,11 +216,11 @@ fn the_unit_change_reads_the_context_s_unit() {
 fn a_player_s_index_is_the_last_slot_holding_it() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
-    let p = crate::ids::PlayerHandle::from_raw(f.player_addr);
-    f.world.rts.mPlayers[0] = p;
+    let p = Some(f.player_key);
+    f.world.rts.players[0] = p;
     let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
-    assert_eq!(player_index(&w, crate::ids::PlayerHandle::from_raw(0x10)), -1);
+    assert_eq!(player_index(&w, Some(crate::ids::PlayerHandle::fixture(0x10))), -1);
 }
 
 #[test]
@@ -220,32 +230,32 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let published = f.world.publish_installed();
     f.world.publish_in(sim_world);
     let world = Some(WorldView::fixture(&f.world));
-    let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr as u64, f.soldier_addr as u64);
+    let (player, tree, soldier) = (f.player_key, f.tree_addr, f.soldier_addr);
     read_world(|w| {
         let owner = WorldView::fixture(&f.world).in_arena(w).player(1).unwrap();
-        assert_eq!(owner.handle(), player);
+        assert_eq!(owner.key(), player);
         assert_eq!(owner.id(), 1);
-        assert_eq!(owner.first_unit_in(w).unwrap().handle(), tree);
+        assert_eq!(owner.first_unit_in(w).unwrap().key(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
-        assert_eq!(first.next, UnitHandle::from_u64(soldier));
+        assert_eq!(first.next, Some(soldier));
         assert_eq!(first.complex, None);
         let second = crate::scenario::event::EventUnit::read(w, soldier);
-        assert_eq!(second.view.unit_type, 0x2e7);
-        assert_eq!(second.complex, UnitHandle::from_u64(soldier));
+        assert_eq!(second.view.unit_type, ClassId::new(0x2e7));
+        assert_eq!(second.complex, Some(soldier));
     });
     let w = WorldView::fixture(&f.world);
     let state = ScenarioContext::from(published);
     read_world(|world| {
         assert!(state.manager(world).is_none());
-        assert_eq!(state.time_of_day(world), w.fields().get().mTimeOfDay);
+        assert_eq!(state.time_of_day(world), w.fields().get().time_of_day);
         assert_eq!(state.players(world), 2);
         let player = |index| state.roster_slot(index, world).and_then(|slot| slot.resolve(world));
         assert_eq!(player(0), None);
-        assert_eq!(player(1), crate::ids::PlayerHandle::from_raw(f.player_addr));
+        assert_eq!(player(1), Some(f.player_key));
         assert_eq!(player(usize::MAX), None);
     });
-    assert_eq!(w.player_handle(1), Some(player));
-    assert_eq!(w.player_handle(0), None);
+    assert_eq!(w.player_key(1), Some(player));
+    assert_eq!(w.player_key(0), None);
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
@@ -256,12 +266,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(round.view(world).num_players(), 2);
         assert_eq!(round.view(world).in_cinematic(), state.cinematic(world));
     });
-    assert_eq!(read_world(|world| object_unit(world, 0u64)), None);
-    assert!(!read_world(|world| object_unit(world, tree as u64)).unwrap().complex);
-    assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);
+    assert_eq!(read_world(|world| object_unit(world, None::<crate::ids::UnitHandle>)), None);
+    assert!(!read_world(|world| object_unit(world, tree)).unwrap().complex);
+    assert!(read_world(|world| object_unit(world, soldier)).unwrap().complex);
     write_world(|w| {
         let first = w.units().key_of(f.soldier_id);
-        let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
+        let player = w.player_by_handle_mut(f.player_key).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
     assert_eq!(
@@ -307,33 +317,32 @@ fn the_events_rounds_and_host_reads_from_the_views() {
                     records
                         .retained_unit(id)
                         .and_then(|unit| unit.class_in(records.world))
-                        .map_or(0, |class| class.unit_type())
+                        .map(|class| class.unit_type())
+                        .unwrap_or_default()
                 },
                 sim_world,
             )
         })
     };
-    assert_eq!(class(u32::MAX), 0);
-    assert_eq!(class(SOLDIER as u32 + 128), 0);
+    assert_eq!(class(u32::MAX), ClassId::new(0));
+    assert_eq!(class(SOLDIER as u32 + 128), ClassId::new(0));
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
-        crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
+        crate::app::unit_sets::DbUnitSet { id: 2, unit_types: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
     assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().stats_store.raise(
+        w.player_by_handle_mut(f.player_key).unwrap().stats_store.raise(
             5,
             19,
             1,
             crate::units::player_stats::Recording::On,
         )
     });
-    write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().saved.mPopulationCount = 13
-    });
+    write_world(|w| w.player_by_handle_mut(f.player_key).unwrap().saved.population_count = 13);
     assert_eq!(rd(ScenarioRead::Population(1)), Some(13));
     assert_eq!(rd(ScenarioRead::Population(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
@@ -346,17 +355,17 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(published)).records(
             |records| {
-                assert!(!records.matches_technology(&[-1, 12], 0, true));
-                assert!(!records.matches_technology(&[], 0, false));
+                assert!(!records.matches_technology(&[-1, 12], TechnologyId::new(0), true));
+                assert!(!records.matches_technology(&[], TechnologyId::new(0), false));
             },
             sim_world,
         )
     });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
-    assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
-    assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
-    assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::WOOD)), Some(500));
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(-1))), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
@@ -366,9 +375,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         );
         assert!(matching_player_units(arena, None, None, &[1], &filter, sim_world).is_empty());
     });
-    assert_eq!(read_world(|world| line_of_sight(world, 0u64)), 0.0);
-    assert_eq!(read_world(|world| unit_tile(world, soldier as u64)), (1, 1));
-    assert_eq!(class(SOLDIER as u32), 0x2e7);
+    assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
+    assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
+    assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
@@ -384,19 +393,18 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let soldier = f.soldier_addr as i64;
-    let locked =
-        || read_world(|world| UnitView::from_world_handle(world, soldier as u64).unwrap().complex_fields().mIsLocked);
+    let soldier = f.soldier_addr;
+    let locked = || read_world(|world| UnitView::from_world_handle(world, soldier).unwrap().complex_fields().is_locked);
     assert!(!locked());
     crate::scenario::world_views::write_world(|w| {
-        w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
+        w.units_mut().get_mut(f.soldier_id).unwrap().complex.is_locked = true;
     });
     assert!(locked());
     // Detached effects remain usable by their owners but cease to be scenario rows.
     let shared = crate::world::game_hooks::test_shared();
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3d, ..Default::default() },
         object: None,
         linked: [u32::MAX; 3],
     })]);
@@ -404,7 +412,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
-    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
+    assert_eq!(records.read(row, |r| r.fields.kind), Some(0x3d));
     assert!(records.id(0).is_none());
 }
 
@@ -412,16 +420,15 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
 fn capture_reads_owned_queues_tile_links_and_player_points() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let soldier = f.soldier_addr as u64;
-    let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
+    let soldier = f.soldier_addr;
+    let player = Some(f.player_key);
     write_world(|world| {
         let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-        civ.mAvailablePoints = 13;
-        civ.mMaxPoints = 27;
+        civ.available_points = 13;
+        civ.max_points = 27;
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-        unit.tile_node =
-            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_raw(f.tree_addr), prev: None });
+        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: Some(f.tree_addr), prev: None });
         unit.physical_model.location.m[2][3] = 14.25;
         unit.push_owned_goal_queue(Box::default());
         unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
@@ -434,15 +441,9 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     assert_eq!((state.available, state.maximum), (13, 27));
     assert_eq!(read_world(|world| capture_player(world, None, 0)).maximum, 0);
     use std::ops::ControlFlow::{Break, Continue};
-    assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(UnitHandle::from_u64(soldier).unwrap()));
-    assert_eq!(
-        read_world(|world| capture_placed_after(world, Some(UnitHandle::from_u64(soldier).unwrap()))),
-        Continue(UnitHandle::from_raw(f.tree_addr).unwrap())
-    );
-    assert_eq!(
-        read_world(|world| capture_placed_after(world, Some(UnitHandle::from_u64(f.tree_addr as u64).unwrap()))),
-        Break(0)
-    );
+    assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(soldier));
+    assert_eq!(read_world(|world| capture_placed_after(world, Some(soldier))), Continue(f.tree_addr));
+    assert_eq!(read_world(|world| capture_placed_after(world, Some(f.tree_addr))), Break(0));
     let complex = read_world(|world| capture_unit(world, soldier)).complex.unwrap();
     assert_eq!(complex.location[2][3], 14.25);
     let queues = complex.queues;
@@ -455,10 +456,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let sim_world = &mut crate::World::new();
     let _f = fixture(sim_world);
-    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, 0x2a, false, 0));
+    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, EEUnitGoalKind::kGoalHealUnit, false, 0));
     let kind = read_world(|world| capture_goal_kind(world, Some(goal)));
     write_world(|w| crate::units::goal_obj::dealloc_in(w, goal));
-    assert_eq!(kind, 0x2a);
+    assert_eq!(kind, 15);
     assert_eq!(read_world(|world| capture_goal_kind(world, None)), -1);
     assert_eq!(read_world(|world| capture_goal_kind(world, Some(goal))), 0);
 }
@@ -480,12 +481,12 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
 fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Unit::new(true));
-    owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    owner.complex.mUnitVariables = vec![8, 7];
+    owner.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    owner.complex.unit_variables = vec![8, 7];
     let (cid, _) = world.units_mut().insert(owner, false);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    part.unit.mComplexUnit = Some(cid);
+    part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+    part.unit.complex_unit = Some(cid);
     let (uid, handle) = world.units_mut().insert(part, false);
     for edit in [
         UnitEdit::ResourceAmount(-5),
@@ -496,17 +497,17 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
         UnitEdit::Power(8),
         UnitEdit::Rotting(91),
         UnitEdit::ReloadTimer(7),
-        UnitEdit::ResourceType(5),
+        UnitEdit::ResourceType(ResourceType::GOLD),
     ] {
         assert_eq!(edit.apply(&mut world, handle), Some(0));
     }
     let state = change_state(&world, handle).unwrap();
     assert_eq!((state.amount, state.flight, state.variables, state.ammo), (-5, 4000, [8, -12, 0], u32::MAX));
     assert_eq!((state.power.1, state.rotting.1, state.reload.1), (8, 91, 7));
-    assert_eq!(world.units().get(uid).unwrap().unit.mResourceType, 5);
-    assert_eq!(world.units().get(cid).unwrap().complex.mUnitVariables, [8, -12]);
-    assert_eq!(UnitEdit::Power(0).apply(&mut world, 0u64), None);
-    assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, 0u64), Some(0));
+    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, ResourceType::GOLD);
+    assert_eq!(world.units().get(cid).unwrap().complex.unit_variables, [8, -12]);
+    assert_eq!(UnitEdit::Power(0).apply(&mut world, None::<crate::ids::UnitHandle>), None);
+    assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, None::<crate::ids::UnitHandle>), Some(0));
 }
 
 #[test]
@@ -528,15 +529,15 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let mut fixture = fixture(sim_world);
     let (manager, id) = write_world(|world| {
         let first = world.units().key_of(fixture.soldier_id);
-        world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap().buckets
-            [SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+        world.player_by_handle_mut(fixture.player_key).unwrap().buckets[SOLDIER as usize & 0x7f] =
+            crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let id = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
         (manager, id)
     });
-    fixture.world.fields.mScenarioManager = Some(manager);
+    fixture.world.fields.scenario_manager = Some(manager);
     let header = fixture.world.publish_installed();
     let sim_manager =
         |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
@@ -568,9 +569,9 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let installed = current.new_manager();
     for (class, parent) in [(9, 1), (17, 0), (23, 2)] {
         let child = current.new_element(Objects);
-        let filter = &mut current.element_mut(child).unwrap().as_object_mut().unwrap().mFields;
-        filter.mClass = class;
-        filter.mParent = parent;
+        let filter = &mut current.element_mut(child).unwrap().as_object_mut().unwrap().fields;
+        filter.class = class;
+        filter.parent = parent;
         current.manager_mut(installed).unwrap().lists.list_mut(Objects).push(child);
     }
     let lists = ScenarioLists::new(&current, Some(installed));
@@ -581,7 +582,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
             scene.choose_class(pick, sim_world)
         })
     };
-    assert_eq!(pick(0), 9); // parent missing from retained manager
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9))); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
     write_world(|world| {
@@ -589,28 +590,28 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         let second = store.new_element(Objects);
         let third = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).extend([second, third]);
-        store.element_mut(second).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
-        store.element_mut(third).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
-        let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().mFields;
-        fields.mIsSelectOnMap = true;
-        fields.mSelectedByCheck = 3;
+        store.element_mut(second).unwrap().as_object_mut().unwrap().fields.is_select_on_map = false;
+        store.element_mut(third).unwrap().as_object_mut().unwrap().fields.is_select_on_map = false;
+        let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().fields;
+        fields.is_select_on_map = true;
+        fields.selected_by_check = 3;
     });
-    assert_eq!(pick(0), 17); // parent filter comes from installed manager
-    assert_eq!(pick(2), -1); // cycle in the installed list
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(17))); // parent filter comes from installed manager
+    assert_eq!(pick(2), None); // cycle in the installed list
     assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
     let parent = write_world(|world| {
         let store = world.scenario_mut();
         let parent = store.manager(manager).unwrap().lists.list(Objects)[1];
-        store.element_mut(parent).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = true;
+        store.element_mut(parent).unwrap().as_object_mut().unwrap().fields.is_select_on_map = true;
         parent
     });
-    assert_eq!(pick(0), -1);
+    assert_eq!(pick(0), None);
     write_world(|world| {
         for target in [id, parent] {
-            world.scenario_mut().element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items.push(SOLDIER as u32)
+            world.scenario_mut().element_mut(target).unwrap().as_object_mut().unwrap().units.items.push(SOLDIER as u32)
         }
     });
-    assert_eq!(pick(0), 0x2e7);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(0x2e7)));
     assert!(!fixture_scene(None)
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
@@ -621,7 +622,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         fixture_scene(Some(header)).records(
             |records| {
                 use crate::scenario::placement::PlacementSource;
-                assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
+                assert_eq!(records.live_lists().object(0).unwrap().units.items, [SOLDIER as u32]);
                 let selection = records.object_selection(id, Some(member));
                 assert_eq!(selection.count, 1);
                 // The header's roster names the player whose bucket holds the soldier.
@@ -634,7 +635,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         )
     });
     fixture_scene(None).owner().update(|sim_world| {
-        let player = sim_world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
+        let player = sim_world.player_by_handle_mut(fixture.player_key).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = Default::default();
         fixture_scene(Some(header)).records(
             |records| {
@@ -647,7 +648,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(pick(0), 9);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9)));
 }
 
 #[test]
@@ -661,22 +662,22 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     owner.update(|sim_world| scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3])), sim_world));
     owner.update(|world| {
         let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
-        assert_eq!(object.mUnits.items, [1, 2, 3]);
-        object.mFields.mIsDynamic = false;
-        object.mFields.mMaxCount = 1;
+        assert_eq!(object.units.items, [1, 2, 3]);
+        object.fields.is_dynamic = false;
+        object.fields.max_count = 1;
     });
     owner.update(|sim_world| scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild(vec![3, 1, 2])), sim_world));
     let replacement = owner.update(|world| {
         let store = world.scenario_mut();
         let object = store.element(id).unwrap().as_object().unwrap();
-        assert_eq!(object.mUnits.items, [3]);
-        assert!(object.mFields.mIsSelectOnMap);
+        assert_eq!(object.units.items, [3]);
+        assert!(object.fields.is_select_on_map);
         store.remove_element(id);
         store.new_element(Objects)
     });
     owner.update(|sim_world| scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9])), sim_world));
     owner.inspect(|world| {
-        assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
+        assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().units.items.is_empty())
     });
 }
 
@@ -686,13 +687,13 @@ fn player_effect_fixture(
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut p = Box::new(crate::world::Player::new());
-    p.rts.mPlayerID = 2;
-    p.fields.mShareBonus = 4;
+    p.rts.player_id = 2;
+    p.fields.share_bonus = 4;
     world.set_player(slot, p);
-    header.rts.mPlayers[2] = Some(world.player(slot).unwrap().handle());
-    header.rts.mPlayerPopulationLimit = 200;
+    header.rts.players[2] = Some(world.player(slot).unwrap().handle());
+    header.rts.player_population_limit = 200;
     let manager = world.scenario_mut().new_manager();
-    header.fields.mScenarioManager = Some(manager);
+    header.fields.scenario_manager = Some(manager);
     (header, world, slot, manager)
 }
 
@@ -702,11 +703,11 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let (_, mut second, _, _) = player_effect_fixture();
     second.skip_handles(9);
     let mut other = Box::new(crate::world::Player::new());
-    other.rts.mPlayerID = 2;
+    other.rts.player_id = 2;
     second.set_player(slot, other);
-    first.player_mut(slot).unwrap().objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
-    header.fields.mCurrentPlayer = 2;
-    header.rts.mNumPlayers = 3;
+    first.player_mut(slot).unwrap().objects.computer_player = Some(crate::ids::PlayerHandle::fixture(0x1234));
+    header.fields.current_player = 2;
+    header.rts.num_players = 3;
     let published = header.publish_in(&mut first);
     let view = WorldView::fixture(&header);
     let scene = ScenarioContext::from(published);
@@ -731,17 +732,17 @@ fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots()
     let (header, mut world, slot, manager) = player_effect_fixture();
     let published = header.publish_in(&mut world);
     let player = world.player_mut(slot).unwrap();
-    player.rts.mPlayerID = 3;
-    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    player.rts.player_id = 3;
+    player.kind.kind = EeUnitsPlayerKindTag::Human;
     let mut edit = ScenarioEdit::new(&mut world, Some(published));
     assert_eq!(edit.computer_target(2), None);
     assert_eq!(edit.computer_target(-1), None);
-    edit.player(2).unwrap().kind.mKind = EeUnitsPlayerKindTag::Plain;
+    edit.player(2).unwrap().kind.kind = EeUnitsPlayerKindTag::Plain;
     assert!(edit.computer_target(2).is_some());
     edit.defer_computer_effect(2, None);
     let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
     assert_eq!(pending.len(), 1);
-    assert_eq!(world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields.mPlayer, 9);
+    assert_eq!(world.scenario().element(pending[0]).unwrap().as_effect().unwrap().fields.player, 9);
 }
 
 #[test]
@@ -757,11 +758,11 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     assert!(matches!(request.plan(&world, Some(view), -1), Plan::Skip));
     let Plan::Apply(change) = request.plan(&world, Some(view), 2) else { panic!("expected population change") };
     ScenarioEdit::new(&mut world, Some(published)).attribute(2, None, change);
-    assert_eq!(world.player(slot).unwrap().fields.mShareBonus, 9);
+    assert_eq!(world.player(slot).unwrap().fields.share_bonus, 9);
     let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
     assert_eq!(pending.len(), 1);
-    let fields = &world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields;
-    assert_eq!((fields.mPlayer, fields.mPlayerAttributeMode, fields.mPlayerAttributeAmount), (8, 0, 209));
+    let fields = &world.scenario().element(pending[0]).unwrap().as_effect().unwrap().fields;
+    assert_eq!((fields.player, fields.player_attribute_mode, fields.player_attribute_amount), (8, 0, 209));
 }
 
 #[test]
@@ -774,7 +775,7 @@ fn installed_controller_snapshot_survives_a_reentrant_draw() {
     let manager = world.scenario_mut().new_manager();
     for (slot, kind) in [(1, Human), (3, Computer), (5, Human)] {
         let mut player = Box::new(Player::new());
-        player.kind.mKind = kind;
+        player.kind.kind = kind;
         world.set_player(PlayerId::new(slot).unwrap(), player);
     }
     let owner = WorldStore::new(world);
@@ -787,7 +788,7 @@ fn installed_controller_snapshot_survives_a_reentrant_draw() {
     let (player, slots) =
         owner.update(|sim_world| scene.player_choice(1.into(), sim_world)).resolve(true, |low, high| {
             assert_eq!((low, high), (0, 1));
-            owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().kind.mKind = Computer);
+            owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().kind.kind = Computer);
             0
         });
     assert_eq!((player, slots), (5, vec![5]));
@@ -848,9 +849,7 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
     };
     let recipient = owner.inspect(|world| scene.roster_slot(2, world)).unwrap();
     let mut replacement = Box::new(Player::new());
-    let handle =
-        crate::ids::PlayerHandle::from_u64((owner.update(|world| world.name_player(&mut replacement))).raw_u64())
-            .unwrap();
+    let handle = owner.update(|world| world.name_player(&mut replacement));
     let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
     assert_ne!(original.handle(), handle);
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(2), sim_world)), Some(handle));
@@ -866,12 +865,12 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
     let manager = store.new_manager();
     let id = store.new_element(Objects);
     store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
-    let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().mFields;
-    fields.mOwner = 7;
-    fields.mIsDynamic = true;
-    fields.mIsSelectOnMap = false;
-    fields.mParent = 0;
-    fields.mMinCount = 0;
+    let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().fields;
+    fields.owner = 7;
+    fields.is_dynamic = true;
+    fields.is_select_on_map = false;
+    fields.parent = 0;
+    fields.min_count = 0;
     let start = |world: &mut crate::World, seed| {
         let mut phase = ScenarioEdit::new(world, None);
         phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
@@ -879,19 +878,19 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
             .start_scan(false, seed, |records, seed| {
                 let lists = records.current_lists();
                 let selected = crate::scenario::objeval::Start::at(&lists, 0, seed)?;
-                Some((selected, lists.object(0)?.mUnits.items.len()))
+                Some((selected, lists.object(0)?.units.items.len()))
             })
             .unwrap()
     };
-    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(7);
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().units.items.push(7);
     let crate::scenario::objeval::Evaluation { start: snapshot, scan, boundary, inputs } = start(&mut world, Some(51));
     assert_eq!(inputs, 1);
-    assert_eq!(scan.area, snapshot.fields.mArea);
-    assert_eq!(snapshot.before.unwrap().mCount, 1);
-    assert!(world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.is_empty());
+    assert_eq!(scan.area, snapshot.fields.area);
+    assert_eq!(snapshot.before.unwrap().count, 1);
+    assert!(world.scenario().element(id).unwrap().as_object().unwrap().units.items.is_empty());
     assert!(matches!(boundary, Boundary::Owners { from_parent: false, choice: 7 }));
     assert!(matches!(start(&mut world, None).boundary, Boundary::Complete(false)));
-    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().fields.owner = 5;
     assert!(matches!(start(&mut world, None).boundary, Boundary::Owners { from_parent: false, choice: 5 }));
 }
 
@@ -915,12 +914,12 @@ fn task_area_requires_a_live_source_before_refreshing_tiles() {
         phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
         phase.area_target(0, AreaRequest::Task(source), None)
     };
-    let anchor = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor;
-    anchor.mX = -1;
-    anchor.mY = 3;
+    let anchor = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().fields.anchor;
+    anchor.x = -1;
+    anchor.y = 3;
     assert!(query(&mut world, 1).is_none());
     assert!(matches!(query(&mut world, 0), Some((AreaTarget::OffMap, None))));
-    world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor.mX = -10000;
+    world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().fields.anchor.x = -10000;
     assert!(matches!(query(&mut world, 0), Some((AreaTarget::Unset, None))));
 }
 
@@ -933,8 +932,8 @@ fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
         let manager = store.new_manager();
         let id = store.new_element(Areas);
         store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(id);
-        store.element_mut(id).unwrap().as_area_mut().unwrap().mFields.set_rectangle(
-            crate::scenario::area_fields::EeScenarioAreaRect { mLeft: 2., mTop: 1., mRight: 5., mBottom: 4. },
+        store.element_mut(id).unwrap().as_area_mut().unwrap().fields.set_rectangle(
+            crate::scenario::area_fields::EeScenarioAreaRect { left: 2., top: 1., right: 5., bottom: 4. },
         );
         manager
     });

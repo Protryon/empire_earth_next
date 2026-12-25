@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -533,4 +533,7 @@
+     if forecast.used or not forecast.keep then return false end
+     if not citizen then return false end
++    local land = M.workers(view, memory) - view.boats
++    local paid = production(view, C.citizen) + production(view, C.female_citizen)
++    if land + paid >= M.state(memory).workforce_peak then return false end
+     -- Other units can start in the same pass before this one.
+     local current = ai.stock()
+@@ -839,4 +842,6 @@
+     local um = M.state(memory)
+     observe_deliveries(view, um)
++    local land = M.workers(view, memory) - view.boats
++    um.workforce_peak = math.max(land, um.workforce_peak or 0)
+     local function can_train(q, cost, n)
+         return M.can_afford(view, memory, cost, n, q.class, false, true)

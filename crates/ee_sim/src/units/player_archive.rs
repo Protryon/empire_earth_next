@@ -1,6 +1,6 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
-use crate::ids::{HerdHandle, PlayerHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle};
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
@@ -137,7 +137,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     }
     fn clear_tech(&mut self) {
         if let Some(pl) = self.owner.player_by_handle_mut(self.player) {
-            pl.objects.mTechnologies = None;
+            pl.objects.technologies = None;
         }
     }
     fn create_tech(&mut self) -> Self::Tree {
@@ -273,7 +273,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = r.mUnit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
+                let id = r.unit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();
@@ -288,9 +288,10 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
         lists.wonder_ids.extend(wonders.into_iter().map(|id| id as u32));
     }
     fn load_queue(&mut self, id: u32) -> i32 {
-        let mut first = self.queued.entry(id).0;
+        let Some(class) = ClassId::from_record(id as i32) else { return ee_base::fs::Error::Failed.code() };
+        let mut first = self.queued.entry(class).0;
         let status = self.read_float(&mut first);
-        let entry = self.queued.entry(id);
+        let entry = self.queued.entry(class);
         entry.0 = first;
         if status != OK {
             return status;
@@ -302,7 +303,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     }
     fn queue_entry(&mut self, index: u32) -> (u32, f32) {
         let (&id, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");
-        (id, entry.0)
+        (id.raw().into(), entry.0)
     }
     fn save_queue_list(&mut self, index: u32) -> i32 {
         let (_, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");

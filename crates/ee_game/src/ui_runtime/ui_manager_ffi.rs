@@ -9,28 +9,27 @@ pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> std::sync::Arc<EeScreensUiManagerFields> {
+) -> &'static EeScreensUiManagerFields {
     let rec = ui_objects::new_manager(owner, session, sim_world);
-    ui_manager::construct(&mut ManagerCall::new(&mut Ffi, rec.key(), owner), sim_world);
+    ui_manager::construct(&mut ManagerCall::new(&mut Ffi, owner), sim_world);
     rec
 }
 
-pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
-    if let Some(record) = ui_objects::manager_for(manager) {
-        ui_manager::start_scenario_editor(&mut ManagerCall::new(&mut Ffi, manager, record.owner), sim_world);
+pub(crate) fn start_editor(sim_world: &mut ee_sim::World) {
+    if let Some(manager) = ui_objects::manager() {
+        ui_manager::start_scenario_editor(&mut ManagerCall::new(&mut Ffi, manager.owner), sim_world);
     }
 }
 
-// ---- the UI thread's calls of other units' functions whose bodies are Rust (UI round 16: the shim list names these
-// instead of a C++ shim calling the C++ forwarder)
+// ---- the UI thread's calls of other modules' functions
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
-pub fn ee_screens_reset_graphics_values() {
-    crate::gamecpp::render_object::post_render_objects(false);
+pub(crate) fn reset_graphics_values(owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::render_object::post_render_objects(&owner.graphics_thread, false);
 }
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
-pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool, sim_world: &mut ee_sim::World) {
+pub fn change_game_screen(width: u32, height: u32, flag: bool, sim_world: &mut ee_sim::World) {
     if let Some(manager) = ui_objects::manager() {
         crate::gamecpp::startup::change_screen(manager.owner, [width, height], flag, sim_world);
     }

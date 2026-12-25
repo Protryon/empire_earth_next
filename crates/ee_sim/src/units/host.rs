@@ -4,9 +4,13 @@
 //! generation while dry runs use a local vector of simulated goals.
 
 use crate::game_ids::EECalamityEnum;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{
+    CalamityClassHandle, ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle,
+};
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
@@ -14,6 +18,7 @@ use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
+use ee_data::known;
 
 /// A missing unit in a group command.
 pub const EE_UNIT_ID_NONE: u32 = u32::MAX;
@@ -32,7 +37,7 @@ pub enum EeGoalSpec {
     Location { point: [f32; 3], forced: bool, rotating: bool, facing: f32, group_movement: bool },
     Unload { first: u32, tile: [f32; 2], b1c: bool },
     Move { point: [f32; 2], b1c: bool },
-    Cast { caster: u32, target: u32, tile: [i32; 2], technology: i32, b1c: bool },
+    Cast { caster: u32, target: u32, tile: [i32; 2], technology: TechnologyId, b1c: bool },
     Build { target: u32, b1c: bool },
 }
 
@@ -107,7 +112,7 @@ impl Numbered for GroupRef {
 #[cfg(test)]
 impl Numbered for Option<PlayerHandle> {
     fn numbered(tag: usize) -> Self {
-        PlayerHandle::from_raw(tag)
+        (tag != 0).then(|| PlayerHandle::fixture(tag))
     }
 }
 #[cfg(test)]
@@ -305,8 +310,8 @@ impl BuildingRequest {
             Self::Preview(worker) => Some(worker),
         }
     }
-    pub(super) fn blocked(class: i32, capitols: i32) -> bool {
-        class == super::commands::EE_UNIT_TYPE_CAPITOL && capitols != 0
+    pub(super) fn blocked(class: ClassId, capitols: i32) -> bool {
+        class == known::unit::B_CAPITOL && capitols != 0
     }
 }
 
@@ -386,12 +391,17 @@ pub trait Host {
         sim_world: &mut crate::World,
     ) -> Option<(EeUnitRecord, bool)>;
     /// Resolve the selected part and then its complex building in the player's list.
-    fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
-        let part = self.unit(id, sim_world).filter(|u| u.owner == id >> 24)?;
+    fn rally_source(
+        &mut self,
+        id: SavedUnitId,
+        target: Option<SavedUnitId>,
+        sim_world: &crate::World,
+    ) -> Option<RallySource> {
+        let part = self.unit(id.raw(), sim_world).filter(|u| u.owner == u32::from(id.player_slot()))?;
         let complex = self.unit_complex_id(part.id, sim_world);
         let building = self.unit(complex, sim_world)?;
         let target = match target {
-            Some(id) => Some(self.command_unit(id, building.player, sim_world).target(id)?),
+            Some(id) => Some(self.command_unit(id.raw(), building.player, sim_world).target(id.raw())?),
             None => None,
         };
         Some(RallySource { building, target })
@@ -437,7 +447,7 @@ pub trait Host {
         group: GroupRef,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     );
@@ -479,12 +489,12 @@ pub trait Host {
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
     fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> Option<PatrolGroupId>;
     /// The listed type or the saved object's class when the unit has left its list.
-    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
         self.command_unit(unit, None, sim_world).unit_type
     }
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
     fn group_spread_around_tile(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
-    /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `mHasShiftQueuedBuild = true`
+    /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `has_shift_queued_build = true`
     fn unit_add_build_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->mComplexUnit`'s `OrderRepair(target)`, `StartAction(kActionIdle)`, `mUnitClass->ActionChanged(it)`
     fn unit_order_repair(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
@@ -548,7 +558,7 @@ pub trait Host {
     fn wall_plan(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         start: (f32, f32),
         end: (f32, f32),
         sim_world: &mut crate::World,
@@ -558,7 +568,7 @@ pub trait Host {
     /// `EEActiveGroup::SpreadForUnload(x, y)`
     fn group_spread_for_unload(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
-    /// mComplexUnit->GetNumCargoUnits() > 0`, read on the object
+    /// complex_unit->GetNumCargoUnits() > 0`, read on the object
     fn unit_can_unload(&mut self, unit: u32, sim_world: &mut crate::World) -> bool;
     /// Select the first carrier with cargo, and assign it to the goal if present.
     fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>, sim_world: &mut crate::World)
@@ -569,15 +579,15 @@ pub trait Host {
     fn building_technology(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         builder: BuildingRequest,
         sim_world: &mut crate::World,
-    ) -> Option<(u32, i32, i32)>;
+    ) -> Option<(u32, ClassId, i32)>;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
     fn can_place_on_tile(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         tile: [i64; 2],
         sim_world: &crate::World,
     ) -> bool;
@@ -593,7 +603,7 @@ pub trait Host {
     /// `unit->OrderRepair(target)`
     fn unit_order_build(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->StartAction(action)`, then `unit->mUnitClass->ActionChanged(unit)`
-    fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World);
+    fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, sim_world: &mut crate::World);
     /// Resolve the worker's gather goal and its farm's drop sites together.
     /// A farm without a usable site still has an ID for the order trace.
     fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32;
@@ -612,11 +622,11 @@ pub trait Host {
     /// Queue the group before retiring its goal and publishing completion.
     fn finish_pending_group(&mut self, player: Option<PlayerHandle>, group: GroupRef, sim_world: &mut crate::World);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
-    /// the class, its kind, its `mIsCastByAllSelected` (None: no node, or no class)
+    /// the class, its kind, its `is_cast_by_all_selected` (None: no node, or no class)
     fn calamity_of(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &crate::World,
     ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)>;
     /// Check the target and the selected caster before issuing the order.
@@ -630,7 +640,7 @@ pub trait Host {
     fn caster(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         unit: u32,
         check: CastCheck,
         sim_world: &crate::World,
@@ -643,7 +653,7 @@ pub trait Host {
         group: GroupRef,
         class: Option<CalamityClassHandle>,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         target: u32,
         sim_world: &mut crate::World,
     );
@@ -674,7 +684,7 @@ pub trait Host {
     fn next_rally_member(
         &mut self,
         units: &mut std::vec::IntoIter<u32>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         sim_world: &crate::World,
     ) -> Option<(u32, bool)>;
     /// `unit->ClearGoalQueue(queue)`
@@ -688,7 +698,7 @@ pub trait Host {
     /// `unit->mGoalState->Clone()` (the unit's active goal)
     fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// EEMSetRallyGoal's garrison: a new load garrison goal with no units (`EEUGRust::NewLoad`); when
-    /// `IsLoadGarrisonValid`, the garrison takes it (`SetGoal(goal, 0, 0)`, `StartAction(mMaxVelocity > 0 ?
+    /// `IsLoadGarrisonValid`, the garrison takes it (`SetGoal(goal, 0, 0)`, `StartAction(max_velocity > 0 ?
     /// PrepareToMove : PickedUpLoadableUnits)`, `ActionChanged`) and its clone comes back; else it is deleted (None)
     fn garrison_rally_load(&mut self, garrison: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// A unit the store does not hold, read on the object (a selected unit already out of its list): its id, hit
@@ -711,14 +721,14 @@ pub trait Host {
     /// What the load orders read on the object; nothing for no unit
     fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits;
     /// Resolve the complex carrier and its current load goal in one read.
-    fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier>;
+    fn load_carrier(&mut self, part: u32, kind: EEUnitGoalKind, sim_world: &crate::World) -> Option<LoadCarrier>;
     /// `goal->AddLoadUnits(units)` on a load goal
     fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], sim_world: &mut crate::World);
     /// `EEUGRust::NewLoad(kind, carrier, units, flag)` (the units sorted by id, no id twice): a goal the host keeps
     /// (the carrier takes it through `unit_take_load_goal`; an invalid garrison goal is never deleted, as the original)
     fn load_goal_new(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         units: &[u32],
         flag: bool,
@@ -750,17 +760,17 @@ pub trait Host {
         sim_world: &crate::World,
     );
     /// `unit->QueueResearch(technology, front)`
-    fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World);
+    fn unit_queue_research(&mut self, unit: u32, technology: TechnologyId, front: bool, sim_world: &mut crate::World);
     /// Resolve the cheat's effective class, player and optional valid footprint.
     fn hack_placement(
         &mut self,
         sender: Option<PlayerHandle>,
         request: hack::Request,
         sim_world: &crate::World,
-    ) -> (i32, Option<hack::Placement>);
+    ) -> (Option<ClassId>, Option<hack::Placement>);
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
-    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World);
+    fn hack_create_unit(&mut self, unit_type: ClassId, x: f32, y: f32, player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// Construction commands can create foundations and complete buildings.
@@ -777,13 +787,19 @@ pub trait ConstructionHost: Host {
     fn make_building(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         tile: [i64; 2],
         sim_world: &mut crate::World,
     ) -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
     /// current player)
-    fn hack_create_building(&mut self, unit_type: i32, tile: [i64; 2], player_id: i64, sim_world: &mut crate::World);
+    fn hack_create_building(
+        &mut self,
+        unit_type: ClassId,
+        tile: [i64; 2],
+        player: PlayerId,
+        sim_world: &mut crate::World,
+    );
 }
 
 /// What the load orders ask of a unit.
@@ -876,16 +892,16 @@ pub mod game {
 
     fn selected_object(world: &crate::World, unit: u32, u: &crate::world::UnitView) -> EeUnitRecord {
         let class = u.class_in(world);
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         EeUnitRecord {
             id: unit,
             hit_points: u.hit_points(),
             category: class.map(|c| c.category()),
-            unit_type: class.map_or(-1, |c| c.unit_type() as i64),
-            command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
+            unit_type: class.map(|c| c.unit_type()),
+            command: if u.is_complex() { u.command_type() } else { EEUnitActionID::kActionInvalid },
             tile_x: x,
             tile_y: y,
-            goal_kind: -1,
+            goal_kind: None,
             domains: class.map_or(Domains::NONE, |c| c.domains()),
             land_building: class.is_some_and(|c| c.land_building()),
             ..EeUnitRecord::default()
@@ -932,7 +948,12 @@ pub mod game {
             self.read_group(selection, ids, GroupRead::Airport { player, target, result: &mut result }, sim_world);
             result
         }
-        fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
+        fn rally_source(
+            &mut self,
+            id: SavedUnitId,
+            target: Option<SavedUnitId>,
+            sim_world: &crate::World,
+        ) -> Option<RallySource> {
             sim_world.rally_source(id, target)
         }
         fn unload_goal(
@@ -1043,7 +1064,7 @@ pub mod game {
             group: GroupRef,
             goal: GroupGoal,
             queued: bool,
-            action: i32,
+            action: EEUnitActionID,
             start: GroupStart,
             sim_world: &mut crate::World,
         ) {
@@ -1159,7 +1180,7 @@ pub mod game {
             self.route_leader(
                 member,
                 |unit, order| {
-                    if order.world.command_unit(unit, None).unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                    if order.world.command_unit(unit, None).unit_type == Some(known::unit::PATHPOINT) {
                         let route = order.world.command_member(unit).and_then(|u| u.patrol_group_id());
                         PatrolTarget::Insert(PatrolInsert {
                             unit,
@@ -1228,7 +1249,7 @@ pub mod game {
             )
         }
         fn unit_complex_id(&mut self, unit: u32, sim_world: &crate::World) -> u32 {
-            // `GetComplexUnit()`: `mComplexUnit`
+            // `GetComplexUnit()`: `complex_unit`
             self.view_of(unit, |world, u| u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id()), sim_world)
                 .unwrap_or(EE_UNIT_ID_NONE)
         }
@@ -1247,7 +1268,7 @@ pub mod game {
         fn wall_plan(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             start: (f32, f32),
             end: (f32, f32),
             sim_world: &mut crate::World,
@@ -1304,10 +1325,10 @@ pub mod game {
         fn building_technology(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             builder: BuildingRequest,
             sim_world: &mut crate::World,
-        ) -> Option<(u32, i32, i32)> {
+        ) -> Option<(u32, ClassId, i32)> {
             use std::ops::ControlFlow::{Break, Continue};
             let player = player?;
             sim_world.prepare_update(|world| {
@@ -1329,7 +1350,7 @@ pub mod game {
                     crate::units::player_kind::can_produce_in(
                         world,
                         player,
-                        (technology, ee_data::known::unit::CITIZEN as _, 1),
+                        (Some(technology), Some(known::unit::CITIZEN), 1),
                         true,
                         3,
                         None,
@@ -1341,7 +1362,7 @@ pub mod game {
         fn can_place_on_tile(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             sim_world: &crate::World,
         ) -> bool {
@@ -1375,7 +1396,7 @@ pub mod game {
             crate::units::cu_cargo::BuildOrder::Live { unit, target }
                 .repair(&mut crate::units::cu_body::game::Game::for_owner(self.owner), sim_world);
         }
-        fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World) {
+        fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, sim_world: &mut crate::World) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action, sim_world)
         }
         fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32 {
@@ -1390,7 +1411,7 @@ pub mod game {
                         sites.extend(
                             handles
                                 .iter()
-                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.mUnitID)),
+                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.unit_id)),
                         );
                     }
                     farm
@@ -1438,7 +1459,7 @@ pub mod game {
         fn calamity_of(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             sim_world: &crate::World,
         ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
             let (class, kind, all) = uh::calamity_of(&mut UhGame(self.owner), player, technology, sim_world);
@@ -1458,7 +1479,7 @@ pub mod game {
         fn caster(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             unit: u32,
             check: CastCheck,
             sim_world: &crate::World,
@@ -1469,7 +1490,7 @@ pub mod game {
             }
         }
         fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> Option<PlayerHandle> {
-            // the unit's mPlayer
+            // the unit's player
             self.view_of(unit, |world, u| u.player_in(world).map(|p| p.key()), sim_world).flatten()
         }
         fn group_split_calamity_casters(
@@ -1477,7 +1498,7 @@ pub mod game {
             group: GroupRef,
             class: Option<CalamityClassHandle>,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             target: u32,
             sim_world: &mut crate::World,
         ) {
@@ -1511,7 +1532,7 @@ pub mod game {
             {
                 let world = sim_world;
                 crate::world::PlayerView::from_world_handle(world, player).map_or(GroupRef::default(), |p| {
-                    p.player().objects.mActiveGroup.map_or(GroupRef::Missing, GroupRef::Live)
+                    p.player().objects.active_group.map_or(GroupRef::Missing, GroupRef::Live)
                 })
             }
         }
@@ -1529,12 +1550,13 @@ pub mod game {
             )
         }
         fn unit_max_hit_points(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
-            self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints), sim_world).unwrap_or(0)
+            self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.max_hit_points), sim_world)
+                .unwrap_or(0)
         }
         fn unit_garrison_capacity(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
             self.view_of(
                 unit,
-                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mGarrisonCapacity),
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.garrison_capacity),
                 sim_world,
             )
             .unwrap_or(0)
@@ -1545,7 +1567,7 @@ pub mod game {
         fn next_rally_member(
             &mut self,
             units: &mut std::vec::IntoIter<u32>,
-            building_type: i64,
+            building_type: Option<ClassId>,
             sim_world: &crate::World,
         ) -> Option<(u32, bool)> {
             if units.len() == 0 {
@@ -1595,7 +1617,7 @@ pub mod game {
             (unit, QueueCommand::Timer { index: queue as usize, update }).commit_for(self.owner, sim_world);
         }
         fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
-            // mGoalState->Clone()
+            // goal_state->Clone()
             let goal = self.view_of(unit, |_, u| u.goal_id(), sim_world).flatten()?;
             // SAFETY: the unit's live goal
             GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal, sim_world))
@@ -1609,7 +1631,7 @@ pub mod game {
         fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
             self.view_of(
                 unit,
-                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mAirTrafficType),
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.air_traffic_type),
                 sim_world,
             )
             .unwrap_or(0)
@@ -1655,7 +1677,7 @@ pub mod game {
         fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits {
             UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits(), sim_world)
         }
-        fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
+        fn load_carrier(&mut self, part: u32, kind: EEUnitGoalKind, sim_world: &crate::World) -> Option<LoadCarrier> {
             self.view_of(
                 part,
                 |world, unit| {
@@ -1686,7 +1708,7 @@ pub mod game {
         }
         fn load_goal_new(
             &mut self,
-            kind: u8,
+            kind: EEUnitGoalKind,
             carrier: u32,
             units: &[u32],
             flag: bool,
@@ -1743,7 +1765,13 @@ pub mod game {
             units.copy_from_slice(&kept[..n]);
             rejected.extend_from_slice(&buffer[..gone]);
         }
-        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World) {
+        fn unit_queue_research(
+            &mut self,
+            unit: u32,
+            technology: TechnologyId,
+            front: bool,
+            sim_world: &mut crate::World,
+        ) {
             crate::units::cu_cargo::queue_order(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
@@ -1757,11 +1785,18 @@ pub mod game {
             sender: Option<PlayerHandle>,
             request: hack::Request,
             sim_world: &crate::World,
-        ) -> (i32, Option<hack::Placement>) {
+        ) -> (Option<ClassId>, Option<hack::Placement>) {
             request.read(sim_world, sender)
         }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World) {
-            uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id, sim_world)
+        fn hack_create_unit(
+            &mut self,
+            unit_type: ClassId,
+            x: f32,
+            y: f32,
+            player: PlayerId,
+            sim_world: &mut crate::World,
+        ) {
+            uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player, sim_world)
         }
     }
 
@@ -1769,7 +1804,7 @@ pub mod game {
         fn research_node(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
         ) -> Option<crate::units::research::ResearchNode> {
             let world = *self;
             let node = uh::ResearchOptions(technology).read(world, player)?;
@@ -1782,7 +1817,11 @@ pub mod game {
                 epoch: node.epoch,
             })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+        fn research_candidate(
+            &mut self,
+            unit: u32,
+            building_type: Option<ClassId>,
+        ) -> crate::units::research::Candidate {
             let world = *self;
             world
                 .command_member(unit)
@@ -1795,7 +1834,10 @@ pub mod game {
                         building_type,
                         || {
                             u.class_in(world).is_some_and(|c| {
-                                crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
+                                crate::units::cls_answers::shares_research(
+                                    &c.unit_class().fields,
+                                    building_type.unwrap_or_default(),
+                                )
                             })
                         },
                         // The fallback object record deliberately is not built.
@@ -1804,15 +1846,18 @@ pub mod game {
                 })
                 .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
         }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
+        fn unit_research_state(&mut self, unit: u32) -> (usize, Option<TechnologyId>, bool) {
+            // GetBuildQueueSize(), current_research, is_disabled
             self.command_member(unit)
-                .map(|u| (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled))
-                .unwrap_or((0, 0, false))
+                .map(|u| {
+                    let complex = u.complex_fields();
+                    (u.build_queue_len(), complex.current_research, complex.is_disabled)
+                })
+                .unwrap_or_default()
         }
 
-        fn building(&mut self, id: u32) -> Option<i64> {
-            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).map(|u| u.unit_type)
+        fn building(&mut self, id: u32) -> Option<ClassId> {
+            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).and_then(|u| u.unit_type)
         }
         fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
             member_ids(self, selection, ids);
@@ -1831,7 +1876,7 @@ pub mod game {
         fn make_building(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             sim_world: &mut crate::World,
         ) -> u32 {
@@ -1843,16 +1888,16 @@ pub mod game {
             }
             UnitQueries { unit: building, class: None }.inspect_target_for(
                 self.owner,
-                |target| target.unit().map_or(0, |u| u.rts.mUnitID),
+                |target| target.unit().map_or(0, |u| u.rts.unit_id),
                 sim_world,
             )
         }
 
         fn hack_create_building(
             &mut self,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
-            player_id: i64,
+            player: PlayerId,
             sim_world: &mut crate::World,
         ) {
             uh::hack_create_building(
@@ -1860,7 +1905,7 @@ pub mod game {
                 unit_type,
                 x,
                 y,
-                player_id,
+                player,
                 |complex, sim_world| {
                     crate::units::cu_body::game::complete_building(self.owner, Some(complex), false, sim_world);
                 },
@@ -1887,7 +1932,7 @@ pub(crate) mod tests {
         ClearGoal(GroupRef),
         GoalNew(u32, u8),
         SetGoal(GroupRef, u8, bool),
-        SetAction(GroupRef, i32),
+        SetAction(GroupRef, EEUnitActionID),
         Plan(GroupRef),
         Random(i32, i32),
         Acknowledge(Option<PlayerHandle>, GroupRef, i32),
@@ -1929,13 +1974,13 @@ pub(crate) mod tests {
         TechClass(i32),
         Capitols,
         CanProduce(i32),
-        CanPlace(i32, i64, i64),
-        MakeBuilding(i32, i64, i64),
+        CanPlace(ClassId, i64, i64),
+        MakeBuilding(ClassId, i64, i64),
         FreeFarms(u32),
         SortFarms(Vec<u32>, i64, i64, bool),
         AddFarm(u32, u32),
         OrderBuild(u32, u32),
-        StartAction(u32, i32),
+        StartAction(u32, EEUnitActionID),
         LoadFarm(u32),
         DropSites(u32),
         CanTake(u32, u32),
@@ -1945,7 +1990,7 @@ pub(crate) mod tests {
         Finish(GroupRef),
         CalamityOf(i32),
         CanCast(u32, i32, i32, u32),
-        Contains(i64),
+        Contains(Option<ClassId>),
         Power(u32),
         Cost,
         UnitPlayer(u32),
@@ -1967,7 +2012,7 @@ pub(crate) mod tests {
         MaxHitPoints(u32),
         GarrisonCapacity(u32),
         TileNode(u32),
-        SharesRally(u32, i64),
+        SharesRally(u32, Option<ClassId>),
         NumQueues(u32),
         ClearQueue(u32, i64),
         ClearAllQueues(u32),
@@ -1984,17 +2029,17 @@ pub(crate) mod tests {
         ActionChanged(u32),
         Halt(u32),
         /// the load orders' calls (goals by address)
-        LoadGoal(u32, u8),
+        LoadGoal(u32, EEUnitGoalKind),
         AddLoadUnits(usize, Vec<u32>),
-        NewLoad(u8, u32, Vec<u32>, bool),
+        NewLoad(EEUnitGoalKind, u32, Vec<u32>, bool),
         TakeLoadGoal(u32, usize),
         Event(Option<PlayerHandle>, i64, i64, i32),
         AddUnit(GroupRef, u32),
         Filter(u32, Vec<u32>),
         QueueResearch(u32, i32, bool),
         /// the cheat's unit (type, the point's bits, player id) and building (type, corner, player id)
-        HackUnit(i32, u32, u32, i64),
-        HackBuilding(i32, i64, i64, i64),
+        HackUnit(u16, u32, u32, i64),
+        HackBuilding(u16, i64, i64, i64),
     }
 
     /// A host over plain values: groups as id lists (new ones at 0x1001, 0x1002, ...), goals as boxed kinds; Fill
@@ -2015,7 +2060,7 @@ pub(crate) mod tests {
         pub height: f32,
         pub town_point: Option<u32>,
         pub routes: BTreeMap<u32, usize>,
-        pub object_types: BTreeMap<u32, u32>,
+        pub object_types: BTreeMap<u32, ClassId>,
         /// KeepNonCitizens keeps these; the units' patrol goals' routes
         pub non_citizens: Vec<u32>,
         pub goal_routes: BTreeMap<u32, usize>,
@@ -2033,7 +2078,7 @@ pub(crate) mod tests {
         pub specs: bool,
         pub made: usize,
         /// the technologies' unit classes; the capitols; CanProduce's and EECanPlaceOnTile's answers; the new building
-        pub tech_classes: BTreeMap<i32, i32>,
+        pub tech_classes: BTreeMap<i32, ClassId>,
         pub capitols: i32,
         pub produce: bool,
         pub place: bool,
@@ -2049,7 +2094,7 @@ pub(crate) mod tests {
         /// contains; the units' power; the class's cost; hit points read on the objects
         pub calamity: Option<(usize, Option<EECalamityEnum>, bool)>,
         pub cast_at: BTreeMap<u32, i32>,
-        pub contains: Vec<i64>,
+        pub contains: Vec<ClassId>,
         pub power: BTreeMap<u32, i32>,
         pub cost: i32,
         pub object_hp: BTreeMap<u32, i32>,
@@ -2082,14 +2127,14 @@ pub(crate) mod tests {
         /// the research order: the technologies' nodes; the buildings' (queue, research, disabled) (absent: (0,
         /// kTechNone, false)); the units sharing the research; a scenario game
         pub research_nodes: BTreeMap<i32, crate::units::research::ResearchNode>,
-        pub research_states: BTreeMap<u32, (usize, i32, bool)>,
+        pub research_states: BTreeMap<u32, (usize, Option<TechnologyId>, bool)>,
         pub shares_research: Vec<u32>,
         pub scenario: bool,
         /// the cheat: the class table's size, its classes (category, land building), the sender's cheat class, the
         /// classes' scale, the map's size (tiles 0..size on both axes)
         pub class_count: usize,
         pub classes: BTreeMap<i32, (EEUnitCategory, bool)>,
-        pub hack_class: i32,
+        pub hack_class: Option<ClassId>,
         pub scale: f32,
         pub map_size: i64,
     }
@@ -2125,8 +2170,7 @@ pub(crate) mod tests {
                 .and_then(|u| u.player)
                 .zip(viewer)
                 .is_some_and(|(u, p)| u != p && crate::units::players::hostile_to(&self.players, u, p));
-            let unit_type =
-                record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
+            let unit_type = record.map_or_else(|| self.object_types.get(&id).copied(), |u| u.unit_type);
             crate::units::group::CommandUnit { record, hostile, unit_type }
         }
         fn read_group(
@@ -2157,7 +2201,7 @@ pub(crate) mod tests {
                         self.calls.push(Call::Location(facing.to_bits(), rotating as u8, group_movement as u8))
                     }
                     EeGoalSpec::Cast { tile: [x, y], technology, .. } => {
-                        self.calls.push(Call::Ints([x, y, technology].map(i64::from)))
+                        self.calls.push(Call::Ints([x, y, technology.raw()].map(i64::from)))
                     }
                     _ => {}
                 }
@@ -2230,7 +2274,7 @@ pub(crate) mod tests {
             group: GroupRef,
             goal: GroupGoal,
             queued: bool,
-            action: i32,
+            action: EEUnitActionID,
             start: GroupStart,
             sim_world: &mut crate::World,
         ) {
@@ -2312,12 +2356,12 @@ pub(crate) mod tests {
             self.calls.push(Call::Route(unit));
             self.routes.get(&unit).and_then(|&route| Numbered::numbered(route))
         }
-        fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+        fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
             if let Some(record) = self.unit(unit, sim_world) {
                 return record.unit_type;
             }
             self.calls.push(Call::ObjectType(unit));
-            self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
+            self.object_types.get(&unit).copied()
         }
         fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
             self.calls.push(Call::SpreadTile(group, x, y));
@@ -2349,7 +2393,7 @@ pub(crate) mod tests {
             sim_world: &crate::World,
         ) -> Option<PatrolTarget> {
             let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
-            if self.command_unit_type(unit, sim_world) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+            if self.command_unit_type(unit, sim_world) == Some(known::unit::PATHPOINT) {
                 return Some(PatrolTarget::Insert(PatrolInsert { unit, object: None, route: None, sender: 0 }));
             }
             self.calls.push(Call::GoalRoute(unit));
@@ -2427,13 +2471,13 @@ pub(crate) mod tests {
         fn wall_plan(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             start: (f32, f32),
             end: (f32, f32),
             _sim_world: &mut crate::World,
         ) -> Vec<Option<UnitHandle>> {
             let bits = [start.0.to_bits(), start.1.to_bits(), end.0.to_bits(), end.1.to_bits()];
-            self.calls.push(Call::WallPlan(player, technology, bits));
+            self.calls.push(Call::WallPlan(player, technology.raw(), bits));
             std::mem::take(&mut self.wall_pieces)
         }
         fn wall_build(&mut self, group: GroupRef, pieces: &[Option<UnitHandle>], _sim_world: &mut crate::World) {
@@ -2467,21 +2511,21 @@ pub(crate) mod tests {
         fn building_technology(
             &mut self,
             _player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             builder: BuildingRequest,
             _sim_world: &mut crate::World,
-        ) -> Option<(u32, i32, i32)> {
+        ) -> Option<(u32, ClassId, i32)> {
             let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
-            self.calls.push(Call::TechClass(technology));
-            let class = self.tech_classes.get(&technology).copied()?;
-            if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
+            self.calls.push(Call::TechClass(technology.raw()));
+            let class = self.tech_classes.get(&technology.raw()).copied()?;
+            if class == known::unit::B_CAPITOL {
                 self.calls.push(Call::Capitols);
             }
             if matches!(builder, BuildingRequest::Group(_)) {
                 if BuildingRequest::blocked(class, self.capitols) {
                     return None;
                 }
-                self.calls.push(Call::CanProduce(technology));
+                self.calls.push(Call::CanProduce(technology.raw()));
                 if !self.produce {
                     return None;
                 }
@@ -2491,7 +2535,7 @@ pub(crate) mod tests {
         fn can_place_on_tile(
             &mut self,
             _player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             _sim_world: &crate::World,
         ) -> bool {
@@ -2526,7 +2570,7 @@ pub(crate) mod tests {
             self.calls.push(Call::OrderBuild(unit, target));
             self.leave(unit);
         }
-        fn unit_start_action(&mut self, unit: u32, action: i32, _sim_world: &mut crate::World) {
+        fn unit_start_action(&mut self, unit: u32, action: EEUnitActionID, _sim_world: &mut crate::World) {
             self.calls.push(Call::StartAction(unit, action));
         }
         fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, _sim_world: &crate::World) -> u32 {
@@ -2566,10 +2610,10 @@ pub(crate) mod tests {
         fn calamity_of(
             &mut self,
             _player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             _sim_world: &crate::World,
         ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
-            self.calls.push(Call::CalamityOf(technology));
+            self.calls.push(Call::CalamityOf(technology.raw()));
             self.calamity.map(|(class, kind, all)| (CalamityClassHandle::from_raw(class), kind, all))
         }
         fn cast_member(
@@ -2584,13 +2628,13 @@ pub(crate) mod tests {
         fn caster(
             &mut self,
             _player: Option<PlayerHandle>,
-            _technology: i32,
+            _technology: TechnologyId,
             unit: u32,
             check: CastCheck,
             sim_world: &crate::World,
         ) -> Option<Eligibility> {
             let kind = if matches!(check, CastCheck::Split(_)) {
-                1
+                Some(ClassId::new(1))
             } else {
                 let hp = self.unit(unit, sim_world).map_or_else(
                     || {
@@ -2605,7 +2649,7 @@ pub(crate) mod tests {
                 self.command_unit_type(unit, sim_world)
             };
             self.calls.push(Call::Contains(kind));
-            let contains = self.contains.contains(&kind);
+            let contains = kind.is_some_and(|kind| self.contains.contains(&kind));
             let power = (contains && !matches!(check, CastCheck::All)).then(|| {
                 self.calls.push(Call::Power(unit));
                 self.calls.push(Call::Cost);
@@ -2622,7 +2666,7 @@ pub(crate) mod tests {
             group: GroupRef,
             _class: Option<CalamityClassHandle>,
             _player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             target: u32,
             _sim_world: &mut crate::World,
         ) {
@@ -2633,7 +2677,7 @@ pub(crate) mod tests {
                     ids.retain(|id| mobile.contains(id));
                 }
             }
-            self.calls.push(Call::Split(group, technology, target));
+            self.calls.push(Call::Split(group, technology.raw(), target));
         }
         fn goal_clone(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             let kind = self.goal_kind(goal);
@@ -2669,7 +2713,7 @@ pub(crate) mod tests {
                 self.group_ids(selection, ids, sim_world);
             }
             let request = target?;
-            let (target, hostile) = self.command_unit(request.id, player, sim_world).target(request.id)?;
+            let (target, hostile) = self.command_unit(request.id.raw(), player, sim_world).target(request.id.raw())?;
             let attack = hostile
                 && {
                     self.calls.push(Call::SeenBy(target.id, player));
@@ -2717,7 +2761,7 @@ pub(crate) mod tests {
         fn next_rally_member(
             &mut self,
             units: &mut std::vec::IntoIter<u32>,
-            building_type: i64,
+            building_type: Option<ClassId>,
             sim_world: &crate::World,
         ) -> Option<(u32, bool)> {
             units.find_map(|unit| {
@@ -2754,9 +2798,9 @@ pub(crate) mod tests {
         }
         fn unit_goal_clone(&mut self, unit: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             self.calls.push(Call::GoalStateClone(unit));
-            let kind = self.units.get(&unit).map_or(0, |u| u.goal_kind as u8);
+            let kind = self.units.get(&unit).and_then(|u| u.goal_kind).map_or(0, |kind| kind as usize);
             self.live += 1;
-            Some(GoalHandle::simulated(usize::from(kind)))
+            Some(GoalHandle::simulated(kind))
         }
         fn garrison_rally_load(&mut self, garrison: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             self.calls.push(Call::GarrisonLoad(garrison));
@@ -2794,7 +2838,7 @@ pub(crate) mod tests {
         fn unit_load_traits(&mut self, unit: u32, _sim_world: &crate::World) -> LoadTraits {
             self.load_traits.get(&unit).copied().unwrap_or_default()
         }
-        fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
+        fn load_carrier(&mut self, part: u32, kind: EEUnitGoalKind, sim_world: &crate::World) -> Option<LoadCarrier> {
             let id = self.unit_complex_id(part, sim_world);
             if id == EE_UNIT_ID_NONE {
                 return None;
@@ -2808,7 +2852,7 @@ pub(crate) mod tests {
         }
         fn load_goal_new(
             &mut self,
-            kind: u8,
+            kind: EEUnitGoalKind,
             carrier: u32,
             units: &[u32],
             flag: bool,
@@ -2858,19 +2902,24 @@ pub(crate) mod tests {
             units.retain(|u| !gone.contains(u));
             rejected.extend(gone);
         }
-        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, _sim_world: &mut crate::World) {
-            self.calls.push(Call::QueueResearch(unit, technology, front));
+        fn unit_queue_research(
+            &mut self,
+            unit: u32,
+            technology: TechnologyId,
+            front: bool,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::QueueResearch(unit, technology.raw(), front));
         }
         fn hack_placement(
             &mut self,
             _sender: Option<PlayerHandle>,
             request: hack::Request,
             _sim_world: &crate::World,
-        ) -> (i32, Option<hack::Placement>) {
-            let unit_type = request.class(|| self.hack_class);
-            let Some(&(category, building)) =
-                self.classes.get(&unit_type).filter(|_| (unit_type as u32 as usize) < self.class_count)
-            else {
+        ) -> (Option<ClassId>, Option<hack::Placement>) {
+            let unit_type = request.unit_type.or(self.hack_class);
+            let class = unit_type.filter(|class| class.index() < self.class_count);
+            let Some(&(category, building)) = class.and_then(|class| self.classes.get(&class.raw().into())) else {
                 return (unit_type, None);
             };
             let placement = request.placement(category, building, |_| {
@@ -2880,21 +2929,32 @@ pub(crate) mod tests {
             });
             (unit_type, placement)
         }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, _sim_world: &mut crate::World) {
-            self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
+        fn hack_create_unit(
+            &mut self,
+            unit_type: ClassId,
+            x: f32,
+            y: f32,
+            player: PlayerId,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::HackUnit(unit_type.raw(), x.to_bits(), y.to_bits(), player.raw().into()));
         }
     }
     impl crate::units::research::ResearchRead for MockHost {
         fn research_node(
             &mut self,
             _player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
         ) -> Option<crate::units::research::ResearchNode> {
             self.research_nodes
-                .get(&technology)
+                .get(&technology.raw())
                 .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+        fn research_candidate(
+            &mut self,
+            unit: u32,
+            building_type: Option<ClassId>,
+        ) -> crate::units::research::Candidate {
             let sim_world = &mut crate::World::new();
             let complex = self.unit_complex_id(unit, sim_world);
             let selected = crate::units::rally::selected(self, unit, sim_world);
@@ -2907,13 +2967,15 @@ pub(crate) mod tests {
                 || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built),
             )
         }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
+        fn unit_research_state(&mut self, unit: u32) -> (usize, Option<TechnologyId>, bool) {
+            self.research_states.get(&unit).copied().unwrap_or_default()
         }
 
-        fn building(&mut self, id: u32) -> Option<i64> {
+        fn building(&mut self, id: u32) -> Option<ClassId> {
             let sim_world = &mut crate::World::new();
-            crate::units::group::world_unit(self, id, sim_world).filter(|u| u.hit_points > 0).map(|u| u.unit_type)
+            crate::units::group::world_unit(self, SavedUnitId::new(id), sim_world)
+                .filter(|u| u.hit_points > 0)
+                .and_then(|u| u.unit_type)
         }
         fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
             let sim_world = &mut crate::World::new();
@@ -2929,7 +2991,7 @@ pub(crate) mod tests {
         fn make_building(
             &mut self,
             _player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             _sim_world: &mut crate::World,
         ) -> u32 {
@@ -2938,12 +3000,12 @@ pub(crate) mod tests {
         }
         fn hack_create_building(
             &mut self,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
-            player_id: i64,
+            player: PlayerId,
             _sim_world: &mut crate::World,
         ) {
-            self.calls.push(Call::HackBuilding(unit_type, x, y, player_id));
+            self.calls.push(Call::HackBuilding(unit_type.raw(), x, y, player.raw().into()));
         }
     }
 

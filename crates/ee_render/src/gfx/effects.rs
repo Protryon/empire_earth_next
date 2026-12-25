@@ -1,16 +1,16 @@
 //! The effects' quads (`src/Empire Earth/Graphics Thread/EEEffect.cpp`): the four vertices `AddGlowSprite`,
 //! `AddGroundSprite`, `AddGroundQuad`, `AddBlendedSprite` and `AddGroundStrip` add to the two quad batches (their
-//! colour, points, normal, texture coordinates and opacities), and `GetEffectFogFactor`'s fade. The C++ keeps the
-//! batches: their counts, the flush when full, the alpha reference and every `SetVertex`, in the original's order.
-//! And the two shared plane models (`CreateHorizontalPlaneModel`, `CreateStandingPlaneModel`): a unit square on the
-//! ground facing up and one standing facing -y, white, opaque, two triangles; the C++ creates and stores them.
+//! colour, points, normal, texture coordinates and opacities), and `GetEffectFogFactor`'s fade. The caller keeps the
+//! batches: their counts, the flush when full, the alpha reference and every `SetVertex`, in the original's order. And
+//! the two shared plane models (`CreateHorizontalPlaneModel`, `CreateStandingPlaneModel`): a unit square on the ground
+//! facing up and one standing facing -y, white, opaque, two triangles; the caller creates and stores them.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
 
 pub use ee_base::math::types::GeColor as EeGfxColor;
 
@@ -209,9 +209,9 @@ pub fn plane(standing: bool, mesh: &mut Mesh) {
 }
 
 /// `plane` into fixed arrays.
-pub fn plane_arrays(standing: bool) -> ([EeGfxMeshVertex; 4], [EeGfxMeshTriangle; 2]) {
-    let mut v = [EeGfxMeshVertex::default(); 4];
-    let mut t = [EeGfxMeshTriangle::default(); 2];
+pub fn plane_arrays(standing: bool) -> ([MeshVertex; 4], [MeshTriangle; 2]) {
+    let mut v = [MeshVertex::default(); 4];
+    let mut t = [None; 2];
     plane(standing, &mut Mesh::new(&mut v, &mut t));
     (v, t)
 }
@@ -219,20 +219,20 @@ pub fn plane_arrays(standing: bool) -> ([EeGfxMeshVertex; 4], [EeGfxMeshTriangle
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::EE_GFX_MESH_POINT;
 
     #[test]
     fn the_planes_are_unit_squares() {
         let (v, t) = plane_arrays(false);
-        assert!(v.iter().all(|x| x.set == 31 && x.opacity == 1.0 && x.color.red == 1.0));
-        assert_eq!(v[0].point, Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 });
-        assert_eq!(v[3].coord, EeGfxTexCoord { u: 1.0, v: 1.0 });
-        assert_eq!(v[1].normal, GeVector { x: 0.0, y: 0.0, z: 1.0 });
-        assert_eq!([t[0].v, t[1].v], [[0, 1, 2], [2, 1, 3]]);
+        assert!(v.iter().all(|x| x.opacity == Some(1.0) && x.color.is_some_and(|c| c.red == 1.0)));
+        assert!(v.iter().all(|x| x.point.is_some() && x.coord.is_some()));
+        let up = GeVector { x: 0.0, y: 0.0, z: 1.0 };
+        assert!(v.iter().all(|x| x.normal == Some(up)));
+        assert_eq!(v[0].point, Some(Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 }));
+        assert_eq!(v[3].coord, Some(EeGfxTexCoord { u: 1.0, v: 1.0 }));
+        assert_eq!(t, [Some([0, 1, 2]), Some([2, 1, 3])]);
         let (v, _) = plane_arrays(true);
-        assert_eq!(v[2].point, Ge3DPoint { x: -0.5, y: 0.0, z: -0.5 });
-        assert_eq!(v[2].normal.y, -1.0);
-        assert_ne!(v[0].set & EE_GFX_MESH_POINT, 0);
+        assert_eq!(v[2].point, Some(Ge3DPoint { x: -0.5, y: 0.0, z: -0.5 }));
+        assert_eq!(v[2].normal.map(|n| n.y), Some(-1.0));
     }
 
     #[test]

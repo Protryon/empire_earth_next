@@ -36,7 +36,7 @@ pub struct TextureSetId(pub u32);
 
 /// `GETextureSet`: a width x height grid of a terrain's textures.
 pub struct TerrainTextureSet {
-    /// `mTextures[x][y]` (`x * height + y`).
+    /// `textures[x][y]` (`x * height + y`).
     textures: Vec<Option<AnimatedTextureId>>,
     width: u32,
     height: u32,
@@ -85,7 +85,7 @@ impl TerrainTextureSet {
 const EMPTY_SET: GeTextureSetView<'static> = GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 };
 
 /// `sWaterLastTime`: the last water step's time, shared by every map's terrain as the original's file static (the
-/// scene keeps it: [`crate::renderer::scene_state::SceneState::terrain_water`]).
+/// scene keeps it: [`crate::renderer::scene_state::SceneView::terrain_water`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaterClock {
     /// The last step's time (0 at the start).

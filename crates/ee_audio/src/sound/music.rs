@@ -3,11 +3,10 @@
 //! same song), the fades, the intensity rules (a drop waits five seconds) and the time to the next song (five to
 //! seven minutes).
 //!
-//! Everything stays C++ but the decisions: the manager's members (the class layout is proven), the thread and its
-//! events, the conductor, the song objects (`EEMusicObject`), the world and the preferences are reached through
-//! [`Host`]. The manager has no Rust state, so the callers' threads (the intensity request comes from the render
-//! and simulation threads) and the music thread call in as they called the C++, reading and writing the members in
-//! the original's order.
+//! Only the decisions are here: the manager's members, the thread and its events, the conductor, the song objects
+//! (`EEMusicObject`), the world and the preferences are reached through [`Host`]. The manager has no Rust state, so the
+//! callers' threads (the intensity request comes from the render and simulation threads) and the music thread call in
+//! as they called the C++, reading and writing the members in the original's order.
 
 use ee_base::random::float_to_long;
 
@@ -17,7 +16,7 @@ use crate::sound::conductor::{ConductorError, Embellishment, ScoreId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Song(pub usize);
 
-/// `mState`.
+/// `state`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]
@@ -51,7 +50,7 @@ pub(crate) const FADE_SLEEP: u32 = 100;
 const MINIMUM_SONG_DELAY: f32 = 300000.0;
 const SONG_DELAY_RANGE: f32 = 120001.0;
 
-/// What the music manager asks of the C++ side. Nothing here calls back into this module.
+/// What the music manager asks of the game. Nothing here calls back into this module.
 pub trait Host {
     /// A loaded score of the conductor's.
     type Score;
@@ -77,7 +76,7 @@ pub trait Host {
 
     /// The current player's tech tree's epoch; None without a current player or tech tree.
     fn current_epoch(&mut self) -> Option<i32>;
-    /// `gGamePreferences.mSettings.GetMusicVolume()`.
+    /// `gGamePreferences.settings.GetMusicVolume()`.
     fn music_volume(&self) -> f32;
     fn sleep(&mut self, ms: u32);
 

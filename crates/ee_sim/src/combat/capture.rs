@@ -4,6 +4,8 @@
 
 use crate::combat::decide::*;
 use crate::combat::*;
+use crate::unit_ids::EEUnitGoalKind;
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
 use std::collections::BTreeMap;
 
 /// The tags (the little-endian u32 of the four letters) and their formulas' names.
@@ -167,6 +169,17 @@ macro_rules! plain_case {
 }
 
 /// A class's category by its number; none (no class) and a number of no category are `u32::MAX`.
+impl Plain for crate::ids::FamilyId {
+    const WIRE_SIZE: usize = i32::WIRE_SIZE;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        Self::new(i32::read_le(r))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.raw().write_le(out);
+    }
+}
+
 impl Plain for Option<crate::unit_ids::EEUnitCategory> {
     const WIRE_SIZE: usize = 4;
 
@@ -177,6 +190,74 @@ impl Plain for Option<crate::unit_ids::EEUnitCategory> {
         self.map_or(u32::MAX, |category| category as u32).write_le(out);
     }
 }
+
+/// The kind of a unit's goal by its number, -1 for none.
+impl Plain for Option<crate::unit_ids::EEUnitGoalKind> {
+    const WIRE_SIZE: usize = 4;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        EEUnitGoalKind::from_id(u32::read_le(r))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.map_or(-1, |kind| kind as i32).write_le(out);
+    }
+}
+
+/// A unit's tile, both numbers -10000 off the map.
+impl Plain for Option<[i32; 2]> {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let [x, y] = <[i32; 2]>::read_le(r);
+        EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.unwrap_or([EeUnitsRtsUnitFields::OFF_MAP; 2]).write_le(out);
+    }
+}
+
+/// A point to measure from, both numbers -10000 for none.
+impl Plain for Option<[f32; 2]> {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let point = <[f32; 2]>::read_le(r);
+        (point[0] != EeUnitsRtsUnitFields::OFF_MAP as f32).then_some(point)
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.unwrap_or([EeUnitsRtsUnitFields::OFF_MAP as f32; 2]).write_le(out);
+    }
+}
+
+impl Plain for crate::combat::impact::HeldGoal {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let (held, kind) = (i32::read_le(r), u32::read_le(r));
+        Self(crate::unit_ids::EEUnitGoalKind::from_id(kind).filter(|_| held != 0))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        i32::from(self.0.is_some()).write_le(out);
+        self.0.map_or(0, |kind| kind as i32).write_le(out);
+    }
+}
+
+/// An id by its number. A number of no case reads as the invalid one.
+macro_rules! plain_id {
+    ($($ty:ty),+) => {$(
+        impl Plain for $ty {
+            const WIRE_SIZE: usize = 4;
+
+            fn read_le(r: &mut &[u8]) -> Self {
+                Self::from_id(u32::read_le(r)).unwrap_or_default()
+            }
+            fn write_le(&self, out: &mut Vec<u8>) {
+                (*self as u32).write_le(out);
+            }
+        }
+    )+};
+}
+plain_id!(crate::unit_ids::EEUnitActionID, crate::unit_ids::EEUnitTriggerID);
 
 plain_case!(crate::combat::impact::ImpactKind:
     ProjectileGround, ProjectileWater, MissileGround, MissileWater, TorpedoGround; else TorpedoGround);
@@ -379,7 +460,7 @@ impl_plain!(crate::combat::flight::EeCombatFlightIn {
 });
 impl_plain!(crate::combat::flight::EeCombatFlightOut { moved, speed, matrix });
 impl_plain!(crate::combat::screen::EeCombatScreenIn { kind, hit_points, range, read, distance });
-impl_plain!(crate::combat::screen::EeCombatHitDistanceIn { from, to, x, y });
+impl_plain!(crate::combat::screen::EeCombatHitDistanceIn { from, to, center });
 impl_plain!(crate::combat::impact::EeCombatImpactIn {
     kind,
     bomb,
@@ -388,8 +469,7 @@ impl_plain!(crate::combat::impact::EeCombatImpactIn {
     position,
     tile_present,
     tile_height,
-    has_goal,
-    goal_kind,
+    goal,
     goal_location,
     target_building,
     target_tile,

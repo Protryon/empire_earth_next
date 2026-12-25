@@ -1,10 +1,13 @@
 //! The server's golden (`golden_server.txt`, recorded by tests/net/ne_server_test over the Rust side, whose world
 //! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code;
-//! the lines that give a tick answer's inputs their sender were added by hand): each recorded call is made again on a fresh Rust server whose hosts answer
+//! the lines that give a tick answer's inputs their sender were added by hand; an event is a value that
+//! goes with its server and a thread is named where it starts, so their freeing and naming were taken out, and the events
+//! are now made before Publish, for a server whose ports are taken as well): each recorded call is made again on a fresh Rust server whose hosts answer
 //! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main
 //! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,6 +21,7 @@ use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server::*;
 use crate::net::tests_held::{Held, Record};
+use ee_base::net_slot::NetSlot;
 
 const GOLDEN: &str = include_str!("golden_server.txt");
 
@@ -139,17 +143,14 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -170,9 +171,6 @@ impl QHost for Replay {
         });
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
-    }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
     }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
@@ -226,36 +224,43 @@ impl Replay {
 
 impl ManagerHost for Replay {
     type Msg = Held;
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.mm_msg(mm_op::MSG_TYPE, m) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.mm_msg(mm_op::MSG_TYPE, m) as u8)
     }
     fn msg_is_response(&self, sent: &Held, resp: &Held) -> bool {
         self.num(format!("x{} {sent} {resp}", mm_op::MSG_IS_RESPONSE)) != 0
     }
-    fn msg_slot(&self, m: &Held) -> u8 {
-        self.mm_msg(mm_op::MSG_SLOT, m) as u8
+    fn msg_slot(&self, m: &Held) -> Option<NetSlot> {
+        NetSlot::from_wire(self.mm_msg(mm_op::MSG_SLOT, m) as u8)
     }
-    fn msg_send_to(&self, slot: u8, m: &Held) -> Result<(), ProtocolError> {
+    fn msg_send_to(&self, slot: NetSlot, m: &Held) -> Result<(), ProtocolError> {
+        let slot = slot.raw();
         status(self.num(format!("x{} {slot} {m}", mm_op::MSG_SEND_TO)))
     }
     fn msg_tick(&self, m: &Held) -> u32 {
         self.mm_msg(mm_op::MSG_TICK, m) as u32
     }
-    fn new_response(&self, kind: u8, m: &Held) -> Held {
-        self.0.record.message(&self.op(format!("x{} {kind} {m}", mm_op::NEW_RESPONSE)))
+    fn new_response(&self, kind: Kind, m: &Held) -> Held {
+        self.0.record.message(&self.op(format!("x{} {} {m}", mm_op::NEW_RESPONSE, kind.byte())))
     }
     fn process_system_message(&self, m: &Held) {
         self.mm_msg(mm_op::PROCESS_SYSTEM_MESSAGE, m);
     }
-    fn reset_client_connection(&self, slot: u8) {
+    fn reset_client_connection(&self, slot: NetSlot) {
+        let slot = slot.raw();
         self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
     }
 }
 
+/// The seat of a number in the record.
+fn slot_of(number: u32) -> NetSlot {
+    NetSlot::from_wire(number as u8).expect("a seat")
+}
+
 impl ServerHost for Replay {
-    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&usize], timeout: Option<Duration>) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        recorded::wait_any(self.num(format!("s0 {} {timeout}", list.join(","))))
+        recorded::wait_any(self.num(format!("s0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("s1 t{t}"));
@@ -280,7 +285,8 @@ impl ServerHost for Replay {
     fn allow_new_connections(&self, allow: bool) {
         self.num(format!("s9 p v{} {}", self.published(), allow as u32));
     }
-    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
+    fn server_send_to(&self, slot: NetSlot, data: &mut [u8]) -> Result<(), ProtocolError> {
+        let slot = slot.raw();
         status(self.num(format!("s12 v{} {slot} {}", self.published(), hex(data))))
     }
     fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
@@ -295,27 +301,31 @@ impl ServerHost for Replay {
     fn server_close(&self) {
         self.num(format!("s14 v{}", self.published()));
     }
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.num(format!("s15 {m}")) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.num(format!("s15 {m}")) as u8)
     }
-    fn msg_set_slot(&self, m: &mut Held, originating: bool, slot: u8) {
-        self.num(format!("s16 {m} {} {slot}", originating as u32));
+    fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("s16 {m} 1 {}", NetSlot::to_wire(slot)));
     }
-    fn msg_from_client(&self, m: &mut Held, slot: u8) {
+    fn msg_set_receiver(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("s16 {m} 0 {}", NetSlot::to_wire(slot)));
+    }
+    fn msg_from_client(&self, m: &mut Held, slot: NetSlot) {
+        let slot = slot.raw();
         self.num(format!("s16 {m} 1 {slot}"));
     }
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("s17 {m} {}", f as u32)) != 0
     }
-    fn msg_slot(&self, m: &Held) -> u8 {
-        self.num(format!("s37 {m}")) as u8
+    fn msg_slot(&self, m: &Held) -> Option<NetSlot> {
+        NetSlot::from_wire(self.num(format!("s37 {m}")) as u8)
     }
     fn msg_get(&self, m: &Held, i: u32) -> u32 {
         self.num(format!("s18 {m} {i}")) as u32
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Held {
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> Held {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
-        self.0.record.message(&self.op(format!("s19 {message_type}{v}")))
+        self.0.record.message(&self.op(format!("s19 {}{v}", kind.byte())))
     }
     fn msg_tick_response_input(&self, m: &Held, i: u32) -> Option<Held> {
         let a = self.op(format!("s20 {m} {i}"));
@@ -336,7 +346,8 @@ impl ServerHost for Replay {
     fn bytes_free(&self) {
         self.num("s24".into());
     }
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
+    fn boot_player(&self, slot: NetSlot, was_booted: bool, game_is_exiting: bool) {
+        let slot = slot.raw();
         self.num(format!("s25 {slot} {} {}", was_booted as u32, game_is_exiting as u32));
     }
     fn server_slot28(&self) -> bool {
@@ -345,14 +356,18 @@ impl ServerHost for Replay {
     fn is_migrating(&self) -> bool {
         self.num("s27".into()) != 0
     }
+    /// The record asked for the type, up to twice: 0x7c and 0x91 were the two.
+    fn msg_goes_while_migrating(&self, m: &Held) -> bool {
+        [0x7c, 0x91].into_iter().any(|sent| self.num(format!("s15 {m}")) == sent)
+    }
     fn before_removing_players(&self) {
         self.num("s28".into());
     }
     fn handle_reconnect_wait_timed_out(&self) {
         self.num("s29".into());
     }
-    fn player_send_to_slot(&self, player: u8) -> u8 {
-        self.num(format!("s30 {player}")) as u8
+    fn player_send_to_slot(&self, player: u8) -> Option<NetSlot> {
+        NetSlot::from_wire(self.num(format!("s30 {player}")) as u8)
     }
     fn refuse_player_input(&self, m: &Held) {
         self.fail(format!("{m} came from a client without a seat"));
@@ -366,8 +381,8 @@ impl ServerHost for Replay {
     fn is_player_present(&self, player: u8) -> bool {
         self.num(format!("s33 {player}")) != 0
     }
-    fn report_laggers(&self, slots: &[u8], warning: bool) {
-        self.num(format!("s34 {} {}", hex(slots), warning as u32));
+    fn report_laggers(&self, slots: &[NetSlot], warning: bool) {
+        self.num(format!("s34 {} {}", hex(&slots.iter().map(|slot| slot.raw()).collect::<Vec<_>>()), warning as u32));
     }
     fn process_system_message(&self, m: &Held) {
         self.num(format!("s35 {m}"));
@@ -407,23 +422,7 @@ fn replay(lines: Vec<String>) {
         }
         if let Some(state) = line.strip_prefix("state ") {
             let s = server.as_ref().unwrap();
-            let fields = [
-                SvGet::CurrentCommunicationsTick,
-                SvGet::CurrentPhysicsTick,
-                SvGet::GameState,
-                SvGet::SendInterval,
-                SvGet::PTsPerCt,
-                SvGet::PTsPerSecond,
-                SvGet::LastCtMessageId,
-                SvGet::ProcessingSendToAllAndWait,
-                SvGet::IsOos,
-                SvGet::NextChecksumCt,
-                SvGet::ReconnectCount,
-                SvGet::LowestReconnectCt,
-                SvGet::WaitForReconnectsTime,
-                SvGet::GameWasPublished,
-            ];
-            let mut have: Vec<String> = fields.iter().map(|f| s.field(*f).to_string()).collect();
+            let mut have = s.recorded_state().map(|value| value.to_string()).to_vec();
             let (i, w) = s.queue_lengths();
             have.push(i.to_string());
             have.push(w.to_string());
@@ -458,7 +457,7 @@ fn replay(lines: Vec<String>) {
                 host.0.allow_duplicates.store(w[11] == "1", Ordering::SeqCst);
                 // the C++ base class's fields: the driver's (one human; the base takes the first tick)
                 let c = Arc::new(Comms::new(n(10)));
-                c.set(BaseField::NumHumanPlayers, 1);
+                c.set_human_players(1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
                 s.takes_from_all.store(true, Ordering::SeqCst);
@@ -472,47 +471,48 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the humans, multiplayer, paused, the average, the CTs processed
-                let f = [
-                    BaseField::NumHumanPlayers,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::IsGamePaused,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][n(1) as usize];
-                comms.as_ref().unwrap().set(f, w[2].parse::<i64>().unwrap() as u32);
+                let c = comms.as_ref().unwrap();
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match n(1) {
+                    0 => c.set_human_players(value as u8),
+                    1 => c.set_multiplayer(value != 0),
+                    2 => c.set_paused(value != 0),
+                    3 => c.set_average_physics_update(value),
+                    _ => c.set_cts_processed(value),
+                }
             }
             _ => {
                 let s = server.as_ref().unwrap();
                 match w[0] {
                     "startthreads" => s.start_threads(),
                     "stopthreads" => s.stop_threads(),
-                    "input" => s.process_local_user_input(message(w[1]), n(2) as u8),
+                    "input" => s.process_local_user_input(message(w[1]), NetSlot::from_wire(n(2) as u8)),
                     "start" => s.set_event(SvEvent::StartGame),
                     "stop" => s.set_event(SvEvent::StopGame),
                     "pause" => s.pause_game(true),
                     "unpause" => s.pause_game(false),
                     "s2aw" => {
                         // The send thread can wait for the world inside a tick, and the caller can hold the world.
-                        s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(message(w[1]), n(2), n(3)));
+                        s.while_a_tick_is_made(|| s.send_to_all_and_wait(message(w[1]), n(2), n(3)));
                     }
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),
                     "forcect" => s.set_event(SvEvent::ForceNextCt),
-                    "ping" => s.set_field(SvSet::Ping, n(1)),
+                    "ping" => s.set_ping(n(1) != 0),
                     "reconnects" => s.start_waiting_for_reconnects(n(1)),
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
-                    "setct" => s.set_field(SvSet::CurrentCommunicationsTick, n(1)),
-                    "checksum" => s.log_checksum_response(n(1), n(2), SLOT_SERVER),
+                    "setct" => s.set_current_communications_tick(n(1)),
+                    "checksum" => s.log_checksum_response(n(1), n(2), NetSlot::Host),
                     "broadcast" => r = status_code(s.broadcast_message(&message(w[1]))).into(),
                     "remove" => {
-                        s.remove_player_from_game_in_progress(n(1) as u8, w[2] == "1", w[3] == "1", w[4] == "1")
+                        s.remove_player_from_game_in_progress(slot_of(n(1)), w[2] == "1", w[3] == "1", w[4] == "1")
                     }
                     "send" => {
                         // the record has -1 for no number, a failed send's code in the number's place
                         r = if w[2] == "1" {
                             s.send_message_to_all(&message(w[1]), w[4] == "1").map_or(-1, i64::from)
                         } else {
-                            match s.send_message_to(n(3) as u8, &message(w[1]), w[4] == "1") {
+                            match s.send_message_to(slot_of(n(3)), &message(w[1]), w[4] == "1") {
                                 Ok(number) => i64::from(number),
                                 Err(NetError::Protocol(error)) => i64::from(error.code()),
                                 Err(_) => -1,
@@ -525,15 +525,21 @@ fn replay(lines: Vec<String>) {
                     }
                     "slot" => {
                         if w[2] == "1" {
-                            s.register_slot(n(1) as u8)
+                            s.register_slot(slot_of(n(1)))
                         } else {
-                            s.unregister_slot(n(1) as u8)
+                            s.unregister_slot(slot_of(n(1)))
                         }
                     }
-                    "state" => s.set_field(SvSet::GameState, n(1)),
+                    "state" => s.set_game_state(match n(1) {
+                        0 => GameState::Open,
+                        1 => GameState::Closed,
+                        2 => GameState::Loading,
+                        3 => GameState::Running,
+                        _ => GameState::Paused,
+                    }),
                     "sendtoslot" => match w[1] {
-                        "0" => s.set_send_to_slot_for_player(n(2) as u8, n(3) as u8),
-                        "1" => r = s.send_to_slot_for_player(n(2) as u8) as i64,
+                        "0" => s.set_send_to_slot_for_player(n(2) as u8, slot_of(n(3))),
+                        "1" => r = NetSlot::to_wire(s.send_to_slot_for_player(n(2) as u8)).into(),
                         _ => s.clear_send_to_slot_array(),
                     },
                     "lowestcts" => s.mm().set_lowest_cts(n(1)),
@@ -575,6 +581,51 @@ fn the_server_golden_replays() {
         assert!(r.is_ok(), "sequence {} failed", i + 1);
     }
 }
+
+/// A client out of sync is told of its removal while its connection still stands: no tick reaches it afterwards.
+#[test]
+fn a_removed_client_is_told_before_its_connection_goes() {
+    let mut lines: Vec<String> = sequences().swap_remove(0).into_iter().take_while(|line| line != "ret 0").collect();
+    lines.extend(TOLD_REMOVAL.lines().map(str::to_string));
+    std::thread::spawn(move || replay(lines)).join().expect("the removal's calls");
+}
+
+/// Player 2 of the client on slot 1 is removed as out of sync.
+const TOLD_REMOVAL: &str = "ret 0
+call slot 1 1
+ret 0
+call remove 1 1 1 0
+op s30 1
+= 0
+op s33 1
+= 1
+op s30 1
+= 0
+op s30 2
+= 1
+op s33 2
+= 1
+op s30 2
+= 1
+op s19 43 2 1 0 1
+= m1
+op x5 1 m1
+= 0
+op x5 1 m1
+= 0
+op x5 1 m1
+= 0
+op x17 1
+= 0
+op s17 m1 1
+= 0
+op 13 m1
+= 0
+ret 0
+call free
+op s14 v1
+= 0
+ret 0";
 
 #[test]
 fn the_record_reaches_the_lockstep_paths() {

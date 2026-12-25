@@ -4,9 +4,8 @@
 //! players' units, the ghosts the goals hold, the other systems' parts), with its two parts of this file (the tech
 //! nodes not allowed, 0.282; the tiles' terrain types, 0.283) and the loaded ghosts' making.
 //!
-//! The helper's plain members from `mTimeOfDay` to `mUsingCarbon` are read in place ([`EePWorldHelperFields`]).
+//! The helper's plain members from `time_of_day` to `using_carbon` are read in place ([`EePWorldHelperFields`]).
 
-#![allow(non_snake_case)]
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
@@ -16,31 +15,30 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
-use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
+use ee_sim::ids::{MapHandle, PlayerHandle, TechnologyId, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
-use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
+use ee_sim::unit_ids::EEUnitGoalKind;
+use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
 
-use super::P;
-
 /// World snapshot fields. The save codec determines their wire order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePWorldHelperFields {
-    pub mTimeOfDay: f32,
-    pub mZoom: f32,
-    pub mGameSpeed: f32,
-    pub mPopulationLimit: u32,
-    pub mNumberOfWondersToWin: u32,
-    pub mTownIDCounter: i32,
-    pub mHerdIDCounter: u16,
-    pub mC36: i8,
-    pub mVictoryEnabled: bool,
-    pub mUnitImprovementsAllowed: bool,
-    pub mTeamsLocked: bool,
-    pub mCheatsEnabled: bool,
-    pub mUsingCarbon: bool,
+    pub time_of_day: f32,
+    pub zoom: f32,
+    pub game_speed: f32,
+    pub population_limit: u32,
+    pub number_of_wonders_to_win: u32,
+    pub town_id_counter: i32,
+    pub herd_id_counter: u16,
+    pub c36: i8,
+    pub victory_enabled: bool,
+    pub unit_improvements_allowed: bool,
+    pub teams_locked: bool,
+    pub cheats_enabled: bool,
+    pub using_carbon: bool,
 }
 
 /// The file, version and session for one load or save.
@@ -61,7 +59,7 @@ impl<'a> PwCtx<'a> {
 }
 
 fn unit_id(u: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID, sim_world)
+    crate::gamecpp::records::with_unit(u, |rec| rec.rts.unit_id, sim_world)
 }
 
 /// A chunk owns the membership and area counters from a single world snapshot.
@@ -78,9 +76,9 @@ impl Default for SavedWorld {
     fn default() -> Self {
         Self {
             fields: EePWorldHelperFields {
-                mUnitImprovementsAllowed: true,
-                mTeamsLocked: true,
-                mCheatsEnabled: true,
+                unit_improvements_allowed: true,
+                teams_locked: true,
+                cheats_enabled: true,
                 ..Default::default()
             },
             teams: Default::default(),
@@ -100,19 +98,19 @@ impl SavedWorld {
             pending_replants: Vec::new(),
             tile_types: None,
             fields: EePWorldHelperFields {
-                mTimeOfDay: world.mTimeOfDay,
-                mZoom: zoom,
-                mGameSpeed: rts.mGameSpeed,
-                mPopulationLimit: rts.mPopulationLimit as u32,
-                mNumberOfWondersToWin: world.mNumberOfWondersToWin,
-                mC36: 0,
-                mVictoryEnabled: world.mVictoryEnabled,
-                mUnitImprovementsAllowed: world.mUnitImprovementsAllowed,
-                mTeamsLocked: world.mTeamsLocked,
-                mCheatsEnabled: world.mCheatsEnabled,
-                mTownIDCounter: snapshot.area_ids.town,
-                mHerdIDCounter: snapshot.area_ids.herd,
-                mUsingCarbon: world.mUsingCarbon,
+                time_of_day: world.time_of_day,
+                zoom,
+                game_speed: rts.game_speed,
+                population_limit: rts.population_limit as u32,
+                number_of_wonders_to_win: world.number_of_wonders_to_win,
+                c36: 0,
+                victory_enabled: world.victory_enabled,
+                unit_improvements_allowed: world.unit_improvements_allowed,
+                teams_locked: world.teams_locked,
+                cheats_enabled: world.cheats_enabled,
+                town_id_counter: snapshot.area_ids.town,
+                herd_id_counter: snapshot.area_ids.herd,
+                using_carbon: world.using_carbon,
             },
         }
     }
@@ -145,39 +143,39 @@ pub(super) fn load(
 }
 
 fn save_fields(f: EePWorldHelperFields, file: &mut GameFile) {
-    let _ = file.write_u32(f.mNumberOfWondersToWin);
-    let _ = file.write_f32(f.mTimeOfDay);
-    let _ = file.write_u8(f.mC36 as u8);
-    let _ = file.write_f32(f.mZoom);
-    let _ = file.write_u32(f.mPopulationLimit);
-    let _ = file.write_f32(f.mGameSpeed);
-    let _ = file.write_bool(f.mVictoryEnabled);
-    let _ = file.write_bool(f.mUnitImprovementsAllowed);
-    let _ = file.write_bool(f.mTeamsLocked);
-    let _ = file.write_bool(f.mCheatsEnabled);
-    let _ = file.write_i32(f.mTownIDCounter);
-    let _ = file.write_u16(f.mHerdIDCounter);
-    let _ = file.write_bool(f.mUsingCarbon);
+    let _ = file.write_u32(f.number_of_wonders_to_win);
+    let _ = file.write_f32(f.time_of_day);
+    let _ = file.write_u8(f.c36 as u8);
+    let _ = file.write_f32(f.zoom);
+    let _ = file.write_u32(f.population_limit);
+    let _ = file.write_f32(f.game_speed);
+    let _ = file.write_bool(f.victory_enabled);
+    let _ = file.write_bool(f.unit_improvements_allowed);
+    let _ = file.write_bool(f.teams_locked);
+    let _ = file.write_bool(f.cheats_enabled);
+    let _ = file.write_i32(f.town_id_counter);
+    let _ = file.write_u16(f.herd_id_counter);
+    let _ = file.write_bool(f.using_carbon);
 }
 
 /// The helper's plain members as Load reads them (the Carbon flag from 0.239 on).
 fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: &mut GameFile) {
-    file.read_u32().store_in(&mut f.mNumberOfWondersToWin);
-    file.read_f32().store_in(&mut f.mTimeOfDay);
-    file.read_u8().map(|byte| byte as i8).store_in(&mut f.mC36);
-    file.read_f32().store_in(&mut f.mZoom);
-    file.read_u32().store_in(&mut f.mPopulationLimit);
-    file.read_f32().store_in(&mut f.mGameSpeed);
-    file.read_bool().store_in(&mut f.mVictoryEnabled);
-    file.read_bool().store_in(&mut f.mUnitImprovementsAllowed);
-    file.read_bool().store_in(&mut f.mTeamsLocked);
-    file.read_bool().store_in(&mut f.mCheatsEnabled);
-    file.read_i32().store_in(&mut f.mTownIDCounter);
-    file.read_u16().store_in(&mut f.mHerdIDCounter);
+    file.read_u32().store_in(&mut f.number_of_wonders_to_win);
+    file.read_f32().store_in(&mut f.time_of_day);
+    file.read_u8().map(|byte| byte as i8).store_in(&mut f.c36);
+    file.read_f32().store_in(&mut f.zoom);
+    file.read_u32().store_in(&mut f.population_limit);
+    file.read_f32().store_in(&mut f.game_speed);
+    file.read_bool().store_in(&mut f.victory_enabled);
+    file.read_bool().store_in(&mut f.unit_improvements_allowed);
+    file.read_bool().store_in(&mut f.teams_locked);
+    file.read_bool().store_in(&mut f.cheats_enabled);
+    file.read_i32().store_in(&mut f.town_id_counter);
+    file.read_u16().store_in(&mut f.herd_id_counter);
     if major <= 0 && minor < 0xef {
-        f.mUsingCarbon = false;
+        f.using_carbon = false;
     } else {
-        file.read_bool().store_in(&mut f.mUsingCarbon);
+        file.read_bool().store_in(&mut f.using_carbon);
     }
 }
 
@@ -248,22 +246,21 @@ pub(super) fn save(
 /// has installed the players and cleared the previous world.
 pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
-    crate::gamecpp::records::edit_state_options(|o| {
-        o.mWondersForVictory = f.mNumberOfWondersToWin;
-        o.mUnitLimit = f.mPopulationLimit;
-        o.mVictory = f.mVictoryEnabled;
-        o.mCheatCodes = f.mCheatsEnabled;
-    });
+    let options = &mut sim_world.staged_game.options.fields;
+    options.wonders_for_victory = f.number_of_wonders_to_win;
+    options.unit_limit = f.population_limit;
+    options.victory = f.victory_enabled;
+    options.cheat_codes = f.cheats_enabled;
     let staged = &mut sim_world.staged_game.fields;
-    staged.mTimeOfDay = f.mTimeOfDay;
-    staged.mC4FA = f.mC36;
-    staged.mZoom = f.mZoom;
-    staged.mGameSpeed = f.mGameSpeed;
-    staged.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-    staged.mTeamsLocked = f.mTeamsLocked;
-    staged.mTownIDCounter = f.mTownIDCounter;
-    staged.mHerdIDCounter = f.mHerdIDCounter as i16;
-    staged.mUsingCarbon = f.mUsingCarbon;
+    staged.time_of_day = f.time_of_day;
+    staged.c4fa = f.c36;
+    staged.zoom = f.zoom;
+    staged.game_speed = f.game_speed;
+    staged.unit_improvements_allowed = f.unit_improvements_allowed;
+    staged.teams_locked = f.teams_locked;
+    staged.town_id_counter = f.town_id_counter;
+    staged.herd_id_counter = f.herd_id_counter as i16;
+    staged.using_carbon = f.using_carbon;
     std::sync::Arc::unwrap_or_clone(saved.teams)
 }
 
@@ -431,7 +428,7 @@ fn rust_part(
             read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(sim_world))
         }
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(owner, file, sim_world);
+            groups_save_active(owner, file, sim_world);
             0
         }
         _ => return None,
@@ -482,6 +479,10 @@ fn part(ctx: &mut PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim
 }
 
 impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
@@ -533,18 +534,19 @@ impl WorldHost for PwCtx<'_> {
     }
     fn ghost_fields(&self, unit: UnitHandle, complex: bool, sim_world: &ee_sim::World) -> EeUnitsWorldGhost {
         let r = crate::gamecpp::records::with_unit(unit, |rec| rec.rts, sim_world);
-        let unit_type = super::records::try_with_unit_class_in(unit, |class| class.fields.mUnitType, sim_world);
+        let unit_type = super::records::try_with_unit_class_in(unit, |class| class.fields.unit_type, sim_world);
         let pl = super::records::owner_of(unit, sim_world);
         let f = crate::gamecpp::records::with_unit(unit, |rec| rec.unit, sim_world);
+        let [tile_x, tile_y] = r.tile_or_far();
         let mut ghost = EeUnitsWorldGhost {
-            id: r.mUnitID as u32,
-            unit_type: unit_type.map_or(u32::MAX, |unit_type| unit_type as u32),
-            player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).mPlayerID as u32),
-            hit_points: f.mHitPoints as i32,
-            tile_x: r.mTileX as i32,
-            tile_y: r.mTileY as i32,
-            resource_type: f.mResourceType as u32,
-            resource_amount: f.mResourceAmount as i32,
+            id: r.unit_id as u32,
+            unit_type,
+            player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).player_id as u32),
+            hit_points: f.hit_points as i32,
+            tile_x,
+            tile_y,
+            resource_type: f.resource_type.saved(),
+            resource_amount: f.resource_amount as i32,
             is_complex: complex,
             ..Default::default()
         };
@@ -552,7 +554,7 @@ impl WorldHost for PwCtx<'_> {
             super::records::with_unit_in(
                 unit,
                 |unit| {
-                    ghost.is_built = unit.complex.mIsBuilt;
+                    ghost.is_built = unit.complex.is_built;
                     ghost.placement = unit.physical_model.location.m;
                     ghost.model_scale = Some(unit.physical_model.scale);
                 },
@@ -601,7 +603,7 @@ fn gather_ghosts(
         let mut next = super::records::first_unit(pl, sim_world);
         while let Some(u) = next {
             if let Some(cx) = crate::gamecpp::records::complex_unit(u, sim_world) {
-                let attacker = super::records::with_unit(cx, |rec| rec.complex.mLastAttacker, sim_world);
+                let attacker = super::records::with_unit(cx, |rec| rec.complex.last_attacker, sim_world);
                 if let Some(attacker) = key_of(attacker).filter(|&unit| !in_the_world(unit, sim_world)) {
                     if !dead.contains(&attacker) {
                         dead.push(attacker);
@@ -616,16 +618,16 @@ fn gather_ghosts(
         let mut next = super::records::first_unit(pl, sim_world);
         while let Some(u) = next {
             if let Some(cx) = crate::gamecpp::records::complex_unit(u, sim_world) {
-                let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
+                let launcher = super::records::with_unit(cx, |rec| rec.complex.owner, sim_world);
                 add_held_ghost(key_of(launcher), &mut dead, &mut simple, sim_world);
                 // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
-                let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
+                let last = super::records::with_unit(cx, |rec| rec.complex.last_resource, sim_world);
                 add_held_ghost(key_of(last), &mut dead, &mut simple, sim_world);
                 for q in 0..crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) {
                     let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
                     for g in 0..goals {
                         let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
-                        let attack = super::goal_cast(owner, goal, 2, sim_world);
+                        let attack = super::goal_cast(owner, goal, EEUnitGoalKind::kGoalAttackUnit, sim_world);
                         if attack.is_some() {
                             add_held_ghost(
                                 ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
@@ -649,30 +651,33 @@ fn gather_ghosts(
         }
     }
     for cast in sim_world.active_casts.iter() {
-        add_held_ghost(cast.links.mCasterUnit, &mut dead, &mut simple, sim_world);
-        add_held_ghost(cast.links.mTargetUnit, &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.caster_unit, &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.target_unit, &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }
 
-/// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+/// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree.
+fn tree_ids(
+    pl: Option<PlayerHandle>,
+    sim_world: &ee_sim::World,
+) -> (Option<ee_sim::ids::TechTreeId>, Vec<TechnologyId>) {
     let tree = crate::tech_tree::objects::player_tree(pl, sim_world);
-    let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
+    let ids = tree.map_or_else(Vec::new, |tree| crate::tech_tree::host::node_ids(tree, sim_world));
     (tree, ids)
 }
 
 /// 0.282 (EESaveHasTechAllowed): per player, the sorted ids of its tech nodes that are not allowed (EETechTreeNode::
-/// mIsAllowed false); they go back at the first tick, after the load's own passes.
+/// is_allowed false); they go back at the first tick, after the load's own passes.
 fn save_tech_allowed(file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
     let roster = super::records::PublishedWorld::from_world(sim_world);
     let players = roster.count;
     file.write_u32(players)?;
     for p in 0..players {
         let (tree, ids) = tree_ids(roster.at(p as i64), sim_world);
-        let mut off: Vec<i32> = Vec::new();
+        let mut off: Vec<TechnologyId> = Vec::new();
         for &id in &ids {
-            let node = crate::tech_tree::objects::get(tree, id as i32, sim_world);
+            let node = crate::tech_tree::objects::get(tree, id, sim_world);
             if node.is_some_and(|n| !crate::tech_tree::objects::allowed(n, sim_world)) {
                 off.push(id);
             }
@@ -680,7 +685,7 @@ fn save_tech_allowed(file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Resu
         off.sort();
         file.write_u32(off.len() as u32)?;
         for id in off {
-            file.write_i32(id)?;
+            file.write_i32(id.raw())?;
         }
     }
     Ok(())
@@ -756,18 +761,19 @@ pub(super) fn install_tile_types(world: &mut ee_sim::World, map: Option<MapHandl
 mod tests {
     use super::*;
     use ee_sim::game_ids::EECalamityEnum as Calamity;
+    use ee_sim::game_ids::TerrainType;
 
     #[test]
     fn saved_tile_types_reach_the_staged_map_before_stranded_unit_checks() {
         let mut world = ee_sim::World::new();
         let mut map = || {
             let mut m = Box::new(ee_sim::world::Map::new(1.0));
-            m.rts.mSize = 1;
+            m.rts.size = 1;
             m.reserve_tiles(1);
             m.reset_grid(1);
             let (i, _) = m.take_next_tile(0.0).unwrap();
             m.set_grid_slot(0, 0, Some(i));
-            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
+            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(TerrainType::CLIFF);
             Some(world.install_map(m))
         };
         let staged = map();
@@ -820,29 +826,29 @@ mod tests {
 
     #[test]
     fn the_dead_units_of_a_cast_are_saved_the_complex_ones_first() {
-        use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        use ee_sim::units::kinds::ObjectKind;
         let sim_world = &mut ee_sim::World::new();
         let mut dead = |id, complex| {
             let mut unit = Box::new(ee_sim::world::Unit::new(complex));
-            unit.rts.mUnitID = id;
-            unit.rts.mObjectKind.mValue = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
-            unit.unit.mHitPoints = -5;
-            unit.complex.mIsBuilt = complex;
+            unit.rts.unit_id = id;
+            unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
+            unit.unit.hit_points = -5;
+            unit.complex.is_built = complex;
             unit.physical_model.scale = 1.25;
             sim_world.units_mut().insert(unit, false).1
         };
         let (tree, caster) = (dead(41, false), dead(40, true));
         let fields = ee_sim::tech::calamity_class::EeCalamityClassFields {
-            mClassEnum: Some(Calamity::kCalamityMorale),
+            class_enum: Some(Calamity::kCalamityMorale),
             ..Default::default()
         };
         let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
         // A second cast at the same tree does not save it twice.
         for caster in [Some(caster), None] {
             let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
-            record.links.mClass = class.handle;
-            record.links.mCasterUnit = caster;
-            record.links.mTargetUnit = Some(tree);
+            record.links.class = class.handle;
+            record.links.caster_unit = caster;
+            record.links.target_unit = Some(tree);
             sim_world.active_casts.activate_order(record, &class);
         }
         let mut file = super::super::persistent::MemFile::new(1, 1);
@@ -860,13 +866,13 @@ mod tests {
     fn world_field_bytes_preserve_the_versioned_carbon_flag() {
         let mut memory = super::super::persistent::MemFile::new(64, 1);
         let fields = EePWorldHelperFields {
-            mNumberOfWondersToWin: 2,
-            mTimeOfDay: 1.0,
-            mC36: -1,
-            mVictoryEnabled: true,
-            mTownIDCounter: -2,
-            mHerdIDCounter: 0x1234,
-            mUsingCarbon: true,
+            number_of_wonders_to_win: 2,
+            time_of_day: 1.0,
+            c36: -1,
+            victory_enabled: true,
+            town_id_counter: -2,
+            herd_id_counter: 0x1234,
+            using_carbon: true,
             ..Default::default()
         };
         save_fields(fields, memory.file());
@@ -881,7 +887,7 @@ mod tests {
             memory.with_state(|f| f.set_position(0, 0).unwrap());
             let mut loaded = EePWorldHelperFields::default();
             load_fields(&mut loaded, 0, minor, memory.file());
-            assert_eq!(loaded, EePWorldHelperFields { mUsingCarbon: minor >= 239, ..fields });
+            assert_eq!(loaded, EePWorldHelperFields { using_carbon: minor >= 239, ..fields });
         }
     }
 

@@ -1,7 +1,7 @@
 //! The computer player's lists as Rust's (the AI Thread cluster, round 2): the resource centres (`EECPResourceCenter`
 //! whole: its members are [`CpCenter`], its members' bodies the forwarders below with their PLCE records), the
 //! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record owns them
-//! ([`super::fields::EeCpFields::mLists`], made after `Init`).
+//! ([`super::fields::EeCpFields::lists`], made after `Init`).
 //!
 //! [`Centers`] gives each centre a key when it joins the list, and the bodies (`resource_center`) hand that key round
 //! as the C++ did the `EECPResourceCenter*`. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
@@ -13,7 +13,7 @@
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
-use crate::ids::{CenterHandle, KeyIssuer, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, KeyIssuer, UnitHandle};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -222,7 +222,7 @@ impl EeCpLists {
     }
 }
 
-// ---- the forwarders (the C++ members' PLCE scopes: the scope's words only when it records)
+// ---- the captured calls (the members' PLCE scopes: the scope's words only when it records)
 
 struct Scope(u64);
 
@@ -432,6 +432,6 @@ pub fn lists_digest(l: &EeCpLists) -> [u32; 6] {
 /// A favourite types' history entry: (unit type, epoch).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpHistoryEntry {
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub epoch: i32,
 }

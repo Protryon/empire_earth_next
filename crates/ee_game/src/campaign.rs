@@ -8,6 +8,7 @@ use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, GameFile};
 use ee_base::plat_core::utf8::compare_folded;
+use ee_base::string_ids;
 use ee_base::ustring::{find, load_text, save_wide_text, ByteText};
 use std::ffi::{CStr, CString};
 
@@ -47,16 +48,6 @@ use EeCampaignCpp as O;
 
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
-
-/// Run a campaign operation, then put the error text it left in the wide string `out`.
-pub(crate) fn with_error(out: usize, run: impl FnOnce(&mut ErrorText) -> bool) -> bool {
-    let mut error = None;
-    let result = run(&mut error);
-    if let Some(text) = error {
-        crate::gamecpp::wstr::assign(out, &text);
-    }
-    result
-}
 
 #[cfg(test)]
 fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
@@ -138,7 +129,7 @@ fn indexed(name: &str, index: u32) -> Vec<u8> {
     format!("{}{:03}", name, index as i32).into_bytes()
 }
 
-/// `EECampaignProgress`' lists (the C++ class's handle).
+/// `EECampaignProgress`' lists.
 #[derive(Debug, Default)]
 pub struct EeCampaignProgress {
     pub completed: Vec<Vec<u8>>,
@@ -619,7 +610,7 @@ pub(crate) fn campaign_load(
                         if check {
                             let path = c_string(&cat(&[b"Scenarios\\", &line]));
                             if h(O::DataPathExists(&path), sim_world) == 0 {
-                                format_error(error, IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line]);
+                                format_error(error, string_ids::IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line]);
                                 names.clear();
                                 result = false;
                                 break;
@@ -629,32 +620,21 @@ pub(crate) fn campaign_load(
                     }
                     campaign.set_scenarios(names);
                 } else {
-                    set_error(error, IDS_THERE_WAS_ERROR_READING_TAG);
+                    set_error(error, string_ids::IDS_THERE_WAS_ERROR_READING_TAG);
                 }
             } else {
-                set_error(error, IDS_THERE_WAS_ERROR_READING_TAG);
+                set_error(error, string_ids::IDS_THERE_WAS_ERROR_READING_TAG);
             }
         } else {
-            set_error(error, IDS_FILE_COULDNT_BE_OPENED);
+            set_error(error, string_ids::IDS_FILE_COULDNT_BE_OPENED);
         }
     } else {
-        set_error(error, IDS_FILE_COULDNT_BE_OPENED);
+        set_error(error, string_ids::IDS_FILE_COULDNT_BE_OPENED);
     }
     result
 }
 
 // ---- EECampaign's editor side (the campaign editor's Save and file list)
-
-/// The string ids the editor side reads (ee/EEStringIDs.h).
-const IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN: i64 = 7115;
-const IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN: i64 = 7120;
-const IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING: i64 = 7125;
-const IDS_FILES_BELOW_ARE_USED_IN_SCENARIO: i64 = 7126;
-const IDS_SCENARIO_DIDNT_EXIST_ON_DISK: i64 = 7163;
-const IDS_FILE_COULDNT_BE_OPENED: i64 = 7152;
-const IDS_THERE_WAS_ERROR_READING_TAG: i64 = 7164;
-const IDS_SE_MAP_NONE: i64 = 20009;
-const IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS: i64 = 31847;
 
 /// The archive's tag keys (the original's kEECampaign*Key).
 const TAG_REQUIRED_CIV: &[u8] = b"RequiredCivName";
@@ -705,15 +685,15 @@ fn lower(text: &[u8]) -> Vec<u8> {
 }
 
 /// `gResource->GetString(id, *error)`: a missing string leaves the text as it was.
-fn set_error(error: &mut ErrorText, id: i64) {
-    if let Some(text) = crate::gamecpp::wstr::resource_text(id) {
+fn set_error(error: &mut ErrorText, id: u32) {
+    if let Some(text) = crate::gamecpp::wstr::resource_text(id.into()) {
         *error = Some(text);
     }
 }
 
 /// `sprintf(*error, <string id>, args...)` (at most two `%s` arguments).
-fn format_error(error: &mut ErrorText, id: i64, args: &[&[u8]]) {
-    let format = crate::gamecpp::wstr::resource_text(id).unwrap_or_default();
+fn format_error(error: &mut ErrorText, id: u32, args: &[&[u8]]) {
+    let format = crate::gamecpp::wstr::resource_text(id.into()).unwrap_or_default();
     let arg = |i: usize| list_name(args.get(i).copied().unwrap_or(b""));
     *error = Some(format_two_s(&format, arg(0), arg(1)));
 }
@@ -860,13 +840,12 @@ fn list_effect_sounds(
 /// Resolve a scenario header's sound and map together. Only a complete list
 /// is used, but both missing names must be reported in order.
 fn header_media(
-    scenario: &[u8],
     names: [Vec<u8>; 2],
     prefix: Option<&[u8]>,
     find: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Vec<Vec<u8>>, Vec<u8>> {
     use ee_sim::scenario::entry::media_file;
-    let none = ee_base::util::strings::resource_string(ee_base::string_ids::IDS_SE_MAP_NONE as u16).unwrap_or("");
+    let none = ee_base::util::strings::resource_string(string_ids::IDS_SE_MAP_NONE as u16).unwrap_or("");
     let prefix = prefix.map(String::from_utf8_lossy);
     let mut files = Vec::new();
     let mut missing = Vec::new();
@@ -876,13 +855,6 @@ fn header_media(
             Ok(Some(file)) => files.push(file.to_ascii_lowercase().into_bytes()),
             Ok(None) => {}
             Err(first) => {
-                if ee_base::ustring::tokenize(list_name(scenario), b"/.\\").len() != 3 {
-                    ee_base::error::verify_bytes(
-                        b"C:\\EEX\\Empire Earth\\Scenario Manager\\EESMMediaStrings.cpp",
-                        182,
-                        b"theTokens.size() == 3",
-                    );
-                }
                 missing.extend_from_slice(first.as_bytes());
                 missing.push(b'\n');
             }
@@ -909,13 +881,14 @@ fn list_scenario_media(
     let mut result = false;
     let mut media_failed = false;
     if let Some(mut spec) = find_data(file) {
-        let header = crate::gamecpp::persist_parts::Header::new(sim_world);
-        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, GameFile::of_temp(&mut spec), sim_world);
+        let mut header = crate::gamecpp::persist_parts::Header::new(sim_world);
+        let loaded =
+            crate::gamecpp::persist_parts::load_header_file(&mut header, GameFile::of_temp(&mut spec), sim_world);
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
-            let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);
+            let names = [&header.media.sound_file, &header.media.map_file].map(|name| name.bytes().to_vec());
             let prefix = prefixed.then(|| text(O::ScenarioPrefix, sim_world));
-            match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
+            match header_media(names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {
                     for item in media {
                         if !not_archived(&item, sim_world) {
@@ -939,13 +912,13 @@ fn list_scenario_media(
     }
     if !result {
         if media_failed {
-            format_error(error, IDS_FILES_BELOW_ARE_USED_IN_SCENARIO, &[file]);
+            format_error(error, string_ids::IDS_FILES_BELOW_ARE_USED_IN_SCENARIO, &[file]);
             if let Some(text) = error {
                 text.extend_from_slice(&cat(&[b"\n\n", list_name(&media_error)]));
             }
         } else {
             let name = campaign.field(Field::Name);
-            format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[name, file]);
+            format_error(error, string_ids::IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[name, file]);
         }
     }
     result
@@ -977,7 +950,7 @@ pub(crate) fn list_scenario_files(
             break;
         }
     }
-    let none = crate::gamecpp::wstr::resource_text(IDS_SE_MAP_NONE).unwrap_or_default();
+    let none = crate::gamecpp::wstr::resource_text(string_ids::IDS_SE_MAP_NONE.into()).unwrap_or_default();
     let background = campaign.field(Field::Background);
     if !background.is_empty() && background != none.as_slice() {
         list_push(files, &cat(&[b"Scenarios\\", if prefixed { &prefix } else { b"" }, background]));
@@ -1034,10 +1007,10 @@ fn create_scenario_list(
             }
         }
         if result.is_err() {
-            set_error(error, IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN);
+            set_error(error, string_ids::IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN);
         }
     } else {
-        set_error(error, IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING);
+        set_error(error, string_ids::IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING);
     }
     result.is_ok() && spec.as_file_mut().close().is_ok()
 }
@@ -1063,7 +1036,7 @@ fn save_archive(
                 if create_archive(archive, &directory.0, names) == ERROR_OK {
                     result = true;
                 } else {
-                    set_error(error, IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN);
+                    set_error(error, string_ids::IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN);
                 }
             }
             if !list_file.is_empty() {
@@ -1084,7 +1057,7 @@ fn save_archive(
 pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_world: &mut ee_sim::World) -> bool {
     let info = &campaign.info;
     if info.name.is_empty() {
-        set_error(error, IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN);
+        set_error(error, string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN);
         return false;
     }
     let extension = text(O::CampaignExtension, sim_world);
@@ -1123,12 +1096,28 @@ pub fn built_in_campaign(name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
     result
 }
 
+/// The string resources that name the built-in campaigns' checksums, in `BuiltInName`'s order.
+const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
+
+/// The checksum a built-in campaign's file must have (EELoadNetworkSettings); 1 when the string is missing. The
+/// catalog is fixed for the process, so there is nothing to keep.
+pub(crate) fn built_in_checksum(index: usize) -> i32 {
+    ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
+        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()) as i32)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_built_in_checksums_come_from_their_strings() {
+        let sums: Vec<u32> = (0..5).map(|index| built_in_checksum(index) as u32).collect();
+        assert_eq!(sums, [3681773574, 2426336588, 3616364484, 3229516276, 4065261160]);
+    }
+
+    #[test]
     fn an_error_text_keeps_the_last_resource_that_exists() {
         let mut error = None;
-        set_error(&mut error, IDS_FILE_COULDNT_BE_OPENED);
+        set_error(&mut error, string_ids::IDS_FILE_COULDNT_BE_OPENED);
         let text = error.clone();
         assert!(text.as_ref().is_some_and(|t| !t.is_empty() && !t.contains(&0)));
         set_error(&mut error, 0xffff);
@@ -1306,12 +1295,11 @@ mod tests {
     #[test]
     fn scenario_header_keeps_sound_before_map_and_reports_all_missing_files() {
         let names = [b"Voice".to_vec(), b"Island".to_vec()];
-        let scenario = b"Scenarios\\test.scn";
-        let files = header_media(scenario, names.clone(), Some(b"Pre_"), &mut |path| {
+        let files = header_media(names.clone(), Some(b"Pre_"), &mut |path| {
             matches!(path, "Sounds\\Voice.mp3" | "Scenarios\\Island.jpg")
         });
         assert_eq!(files, Ok(vec![b"sounds\\pre_voice.mp3".to_vec(), b"scenarios\\pre_island.jpg".to_vec()]));
-        assert_eq!(header_media(scenario, names, None, &mut |_| false), Err(b"Voice.wav\nIsland.jpg\n".to_vec()));
+        assert_eq!(header_media(names, None, &mut |_| false), Err(b"Voice.wav\nIsland.jpg\n".to_vec()));
     }
 
     #[test]

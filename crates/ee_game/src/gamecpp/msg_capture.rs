@@ -15,17 +15,15 @@
 //! as the C++'s were: each record is committed when it is complete.
 
 use ee_sim::app::capture::Recording;
+use ee_sim::ids::NetSlot;
 
 use ee_base::plat_core::utf8;
-use ee_sim::netmsg::capture::{
-    ee_netmsg_capture_sweep, lobby_extension, EE_NETMSG_SWEEP_ITEM_ENGINE, EE_NETMSG_SWEEP_ITEM_GAME,
-    EE_NETMSG_SWEEP_NMCU,
-};
-use ee_sim::netmsg::classes::EE_NETMSG_SELECT_UNITS;
-use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_import_fields, Member};
-use ee_sim::netmsg::ne_records::{
-    ee_netmsg_ne_field, ee_netmsg_ne_type, EE_NETMSG_NE_FIELD_INPUTS, EE_NETMSG_NE_FIELD_STRING,
-};
+use ee_sim::message_ids::MessageKind;
+use ee_sim::netmsg::capture::{capture_sweep, lobby_extension, SweepItem, EE_NETMSG_SWEEP_NMCU};
+use ee_sim::netmsg::classes::SELECT_UNITS;
+use ee_sim::netmsg::engine;
+use ee_sim::netmsg::ffi::Member;
+use ee_sim::netmsg::records::FieldKind;
 
 use super::calamity_capture::Record;
 use crate::lle::nemsg::NetMessage;
@@ -48,15 +46,15 @@ fn exported_bytes(r: &mut Record, m: &NetMessage) -> Vec<u8> {
 /// selection's unit ids.
 fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
     let message_type = crate::lle::nemsg::message_type(m);
-    r.u32(message_type as u32);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
-    if !crate::lle::nemsg::is_game(m) || ee_netmsg_class_of_type(message_type) == u32::MAX {
+    r.u32(u32::from(message_type.byte()));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
+    if !message_type.game().is_some_and(|kind| kind.is_received()) {
         r.u32(u32::MAX);
         return;
     }
-    let class = super::mrecord::with_outgoing(m, |class, msg| {
-        let mut count = ee_netmsg_import_fields(class) as usize;
+    let selects = super::mrecord::with_outgoing(m, |class, msg| {
+        let mut count = class.import_fields;
         if !extension.is_empty() {
             count -= 1;
             assert!(matches!(&msg.members[count], Member::Fixed(value) if *value == extension));
@@ -76,9 +74,9 @@ fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
                 Member::Inputs(_) => {}
             }
         }
-        class
+        class.name == SELECT_UNITS.name
     });
-    if class == EE_NETMSG_SELECT_UNITS {
+    if selects {
         let ids = super::msg_objs::selection_ids(m);
         r.u32(ids.len() as u32);
         for id in ids {
@@ -93,10 +91,10 @@ pub(crate) fn record_import(recording: &Recording, m: &NetMessage, data: &[u8], 
         return;
     }
     let mut r = Record::default();
-    let ty = crate::lle::nemsg::message_type(m);
-    let extension = if sweeping { lobby_extension(ty) } else { &[] };
+    let MessageKind::Game(kind) = crate::lle::nemsg::message_type(m) else { return };
+    let extension = if sweeping { lobby_extension(kind) } else { &[] };
     let size = crate::lle::nemsg::export_size(m) as usize;
-    r.u32(u32::from(ty));
+    r.u32(u32::from(kind.byte()));
     r.u32((size - extension.len()) as u32);
     r.bytes(&data[..data.len().min(size - extension.len())]);
     // Verify the live codec's extra field on import and export. Only the
@@ -113,22 +111,19 @@ pub(crate) fn record_import(recording: &Recording, m: &NetMessage, data: &[u8], 
 fn build_game(recording: &Recording, data: &[u8], sweeping: bool) {
     let mut copy = data.to_vec();
     copy.resize(copy.len() + 64, 0);
-    if let Some(message) = super::msg_objs::ee_gamecpp_msg_build(&copy) {
+    if let Some(message) = crate::lle::nemsg::convert_memory(&copy, None).filter(crate::lle::nemsg::is_game) {
         record_import(recording, &message, &copy, sweeping);
     }
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: &NetMessage) {
+pub fn capture_executed_message(recording: &Recording, m: &NetMessage) {
     if !recording.active() {
         return;
     }
-    let message_type = i64::from(crate::lle::nemsg::message_type(m));
-    if !(0x41..=0xfd).contains(&message_type) {
-        return;
-    }
+    let MessageKind::Game(kind) = crate::lle::nemsg::message_type(m) else { return };
     let mut r = Record::default();
-    r.u32(message_type as u32);
+    r.u32(u32::from(kind.byte()));
     r.u32(crate::lle::nemsg::export_size(m) as u32);
     let copy = exported_bytes(&mut r, m);
     members(&mut r, m, &[]);
@@ -138,7 +133,7 @@ pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: &NetMessage) {
 
 /// An engine message's export: its type, ExportSize, the export's bytes.
 fn exported(r: &mut Record, m: &NetMessage) {
-    r.u32(u32::from(crate::lle::nemsg::message_type(m)));
+    r.u32(u32::from(crate::lle::nemsg::message_type(m).byte()));
     r.u32(crate::lle::nemsg::export_size(m) as u32);
     exported_bytes(r, m);
 }
@@ -150,8 +145,7 @@ fn inputs(r: &mut Record, m: &NetMessage) {
     r.u32(n as u32);
     for i in 0..n {
         let input = crate::lle::netrecord::input_at(m, i);
-        let input_type = i64::from(crate::lle::nemsg::message_type(input));
-        if (0x20..=0x3a).contains(&input_type) {
+        if !crate::lle::nemsg::is_game(input) {
             engine_message(r, input);
         } else {
             exported(r, input);
@@ -163,20 +157,20 @@ fn inputs(r: &mut Record, m: &NetMessage) {
 /// An engine message: its export, its slots, its wire members (strings, inputs, raw bytes).
 fn engine_message(r: &mut Record, m: &NetMessage) {
     exported(r, m);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
-    let message_type = crate::lle::nemsg::message_type(m);
-    for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
-        let field = ee_netmsg_ne_field(message_type, i);
-        if field.kind == EE_NETMSG_NE_FIELD_STRING {
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
+    let MessageKind::Engine(kind) = crate::lle::nemsg::message_type(m) else { return };
+    let on_wire = 0..engine::info(kind).class.fields.len() as u32;
+    for (i, field) in on_wire.filter_map(|index| Some((index, engine::field(kind, index)?))) {
+        if field.kind == FieldKind::Text {
             let bytes = crate::lle::netrecord::string(m, i);
             r.u32(bytes.len() as u32);
             r.bytes(&bytes);
             r.u32(utf8::char_len(&bytes) as u32);
-        } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
+        } else if field.kind == FieldKind::Inputs {
             inputs(r, m);
         } else {
-            r.bytes(crate::lle::netrecord::fixed(m, i, field.size as usize));
+            r.bytes(crate::lle::netrecord::fixed(m, i, field.size));
         }
     }
 }
@@ -189,7 +183,7 @@ fn build_engine(recording: &Recording, data: &[u8]) {
     r.u32(data.len() as u32);
     r.bytes(data);
     // The engine record includes its nested inputs, so do not emit separate import records.
-    if let Some(m) = crate::lle::netrecord::build(&copy, None) {
+    if let Some(m) = crate::lle::nemsg::convert_memory(&copy, None) {
         engine_message(&mut r, &m);
     } else {
         r.u32(u32::MAX);
@@ -198,24 +192,24 @@ fn build_engine(recording: &Recording, data: &[u8]) {
 }
 
 /// One item of the sweep: a game message (NMSW), an engine message (NMNE) or a packing record (NMCU) of its bytes.
-fn sweep_item(recording: &Recording, kind: u8, data: &[u8]) {
-    if kind == EE_NETMSG_SWEEP_ITEM_GAME {
-        build_game(recording, data, true);
-    } else if kind == EE_NETMSG_SWEEP_ITEM_ENGINE {
-        build_engine(recording, data);
-    } else {
-        let mut r = Record::default();
-        r.bytes(data);
-        r.commit_to(recording, EE_NETMSG_SWEEP_NMCU);
+fn sweep_item(recording: &Recording, item: SweepItem, data: &[u8]) {
+    match item {
+        SweepItem::Game => build_game(recording, data, true),
+        SweepItem::Engine => build_engine(recording, data),
+        SweepItem::Compress => {
+            let mut r = Record::default();
+            r.bytes(data);
+            r.commit_to(recording, EE_NETMSG_SWEEP_NMCU);
+        }
     }
 }
 
 /// The sweep (EEMessageCaptureSweep): ee_sim's edge payloads, each item built.
-pub fn ee_gamecpp_msgcap_sweep(recording: &Recording) {
+pub fn capture_message_sweep(recording: &Recording) {
     if !recording.active() {
         return;
     }
-    ee_netmsg_capture_sweep(|kind, data| sweep_item(recording, kind, data));
+    capture_sweep(|item, data| sweep_item(recording, item, data));
 }
 
 #[cfg(test)]

@@ -11,10 +11,8 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::{
-    kUnitTypeAirport, kUnitTypeCameraObject, kUnitTypeGranary, kUnitTypeGranaryImproved,
-};
 use ee_sim::units::cls_dispatch::{class_flies_over, class_is_land_building};
 use ee_sim::world::Unit;
 use ee_sim::World;
@@ -58,21 +56,21 @@ impl Ghost {
     /// The ghost at `index`; none past the last one.
     pub(crate) fn read(world: &World, index: usize) -> Option<Self> {
         let ghost = ee_sim::units::obj_fields::GhostKey::Index(index).snapshot_in(world)?;
-        let id = ClassId::new(ghost.class.kind as u16);
+        let id = ghost.class.kind;
         let class = world.class(id)?;
         let (fields, handle) = (&class.fields, class.as_handle());
-        let kind = fields.mUnitType;
+        let kind = fields.unit_type;
         Some(Self {
-            can_place: ghost.fields.mCanPlace,
+            can_place: ghost.fields.can_place,
             class: id,
-            tile: [ghost.fields.mTileX, ghost.fields.mTileY],
+            tile: [ghost.fields.tile_x, ghost.fields.tile_y],
             tile_size: ghost.class.size as i32,
-            animation: ghost.fields.mAnimation,
+            animation: ghost.fields.animation,
             t: ghost.transformation,
-            small: fields.mTileSize <= 1 && !class_is_land_building(Some(handle), world),
-            airport: kind == kUnitTypeAirport as u32,
-            granary: kind == kUnitTypeGranary as u32 || kind == kUnitTypeGranaryImproved as u32,
-            altitude: class_flies_over(Some(handle), world).then_some(fields.mCruiseAltitude),
+            small: fields.tile_size <= 1 && !class_is_land_building(Some(handle), world),
+            airport: kind == known::unit::B_AIRPORT,
+            granary: kind == known::unit::B_GRANARY || kind == known::unit::B_GRANARY_IMPROVED,
+            altitude: class_flies_over(Some(handle), world).then_some(fields.cruise_altitude),
         })
     }
 }
@@ -87,16 +85,13 @@ pub enum Boarding {
 
 /// The complex unit of `under` when a unit of `class` may board it: a transport of `player` with room for the class.
 pub(crate) fn transport(world: &World, under: &Unit, player: Option<PlayerId>, class: ClassId) -> Option<UnitId> {
-    let id = under.unit.mComplexUnit?;
+    let id = under.unit.complex_unit?;
     let carrier = world.units().get(id)?;
     let passenger = &world.class(class)?.fields;
-    let fits = carrier.rts.mPlayer == player
-        && world.class(under.unit.mUnitClass?)?.fields.mTransportCapacity > 0
-        && carrier.complex.mCargoRoom >= passenger.mWeight
-        && ee_sim::units::cls_answers::ee_units_cls_can_enter(
-            passenger,
-            &world.class(carrier.unit.mUnitClass?)?.fields,
-        ) != 0;
+    let fits = carrier.rts.player == player
+        && world.class(under.unit.unit_class?)?.fields.transport_capacity > 0
+        && carrier.complex.cargo_room >= passenger.weight
+        && ee_sim::units::cls_answers::class_can_enter(passenger, &world.class(carrier.unit.unit_class?)?.fields) != 0;
     fits.then_some(id)
 }
 
@@ -114,36 +109,36 @@ pub struct MovedUnit {
 impl MovedUnit {
     /// None for a simple unit.
     pub(crate) fn read(world: &World, unit: &Unit) -> Option<Self> {
-        let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
-        let complex = world.units().get(unit.unit.mComplexUnit?)?;
-        let complex_class = complex.unit.mUnitClass.and_then(|class| world.class(class));
-        let is = |kind: u32| complex_class.is_some_and(|class| class.fields.mUnitType == kind);
+        let class = unit.unit.unit_class.and_then(|class| world.class(class));
+        let complex = world.units().get(unit.unit.complex_unit?)?;
+        let complex_class = complex.unit.unit_class.and_then(|class| world.class(class));
+        let is = |kind: ClassId| complex_class.is_some_and(|class| class.fields.unit_type == kind);
         Some(Self {
             location: complex.physical_model.location,
             pitches: class.is_some_and(|class| {
-                class.fields.mPitchesWithTerrain && !class_flies_over(Some(class.as_handle()), world)
+                class.fields.pitches_with_terrain && !class_flies_over(Some(class.as_handle()), world)
             }),
-            airport: is(kUnitTypeAirport as u32),
+            airport: is(known::unit::B_AIRPORT),
             building: complex_class.is_some_and(|class| class_is_land_building(Some(class.as_handle()), world))
-                && !is(kUnitTypeCameraObject as u32),
+                && !is(known::unit::X_CAMERA_OBJECT),
         })
     }
 }
 
 /// Every part of the unit, or the simple unit itself.
 pub(crate) fn parts(world: &World, unit: &Unit) -> Vec<UnitId> {
-    let Some(first) = unit.unit.mComplexUnit else {
+    let Some(first) = unit.unit.complex_unit else {
         return world.units().id_of_handle(unit.key()).into_iter().collect();
     };
-    std::iter::successors(Some(first), |&part| world.units().get(part)?.complex.mNextPart).collect()
+    std::iter::successors(Some(first), |&part| world.units().get(part)?.complex.next_part).collect()
 }
 
 /// The complex unit of a new unit with the power of the unit's own stats, when they have any: a linked part can carry
 /// stats of its own.
 pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
     let unit = &world.units().get(id)?.unit;
-    let power = world.upgrade(unit.mStats)?.fields.mPower;
-    (power > 0).then_some((unit.mComplexUnit?, power))
+    let power = world.upgrade(unit.stats)?.fields.power;
+    (power > 0).then_some((unit.complex_unit?, power))
 }
 
 /// The world as a placement or a move needs it.
@@ -650,13 +645,12 @@ mod tests {
         assert_eq!(snapped(10, 4), 8.5);
     }
 
-    fn class(world: &mut World, id: u16, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
+    fn class(world: &mut World, id: ClassId, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
         let mut class = UnitClass::new();
-        class.fields.mUnitType = id.into();
-        class.fields.mCategory = category;
-        class.fields.mTileSize = 1;
+        class.fields.unit_type = id;
+        class.fields.category = category;
+        class.fields.tile_size = 1;
         edit(&mut class);
-        let id = ClassId::new(id);
         world.unit_classes_mut().insert(id, class);
         id
     }
@@ -664,24 +658,26 @@ mod tests {
     /// A complex unit made of itself.
     fn complex(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(class);
+        unit.unit.unit_class = Some(class);
         edit(&mut unit);
         let (id, _) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         id
     }
 
     #[test]
     fn a_ghost_carries_the_facts_of_its_class() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |_| {});
-        class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| class.fields.mCruiseAltitude = 9.0);
-        for kind in [airport, 9] {
+        class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| {
+            class.fields.cruise_altitude = 9.0
+        });
+        for kind in [airport, ClassId::new(9)] {
             let mut ghost = ee_sim::units::obj_fields::GhostObj::default();
-            ghost.fields.mUnitClass = Some(ClassId::new(kind));
-            ghost.fields.mCanPlace = true;
-            (ghost.fields.mTileX, ghost.fields.mTileY, ghost.fields.mAnimation) = (5, 6, 2);
+            ghost.fields.unit_class = Some(kind);
+            ghost.fields.can_place = true;
+            (ghost.fields.tile_x, ghost.fields.tile_y, ghost.fields.animation) = (5, 6, 2);
             ghost.transformation.m[0][3] = 42.0;
             let id = world.register_ghost(ghost);
             ee_sim::app::ghosts::push_in(&mut world, id);
@@ -699,42 +695,42 @@ mod tests {
     #[test]
     fn only_the_players_own_transport_with_room_is_boarded() {
         let mut world = World::new();
-        let land = class(&mut world, 1, EEUnitCategory::kUnitCategoryLand, |class| {
-            class.fields.mWeight = 2;
-            class.fields.mCanEnterLandTransports = true;
+        let land = class(&mut world, ClassId::new(1), EEUnitCategory::kUnitCategoryLand, |class| {
+            class.fields.weight = 2;
+            class.fields.can_enter_land_transports = true;
         });
-        let carrier = class(&mut world, 2, EEUnitCategory::kUnitCategoryLandTransport, |class| {
-            class.fields.mTransportCapacity = 4;
+        let carrier = class(&mut world, ClassId::new(2), EEUnitCategory::kUnitCategoryLandTransport, |class| {
+            class.fields.transport_capacity = 4;
         });
         let ship = complex(&mut world, carrier, |unit| {
-            unit.rts.mPlayer = Some(player(1));
-            unit.complex.mCargoRoom = 2;
+            unit.rts.player = Some(player(1));
+            unit.complex.cargo_room = 2;
         });
-        let soldier = complex(&mut world, land, |unit| unit.rts.mPlayer = Some(player(1)));
+        let soldier = complex(&mut world, land, |unit| unit.rts.player = Some(player(1)));
         let boards = |world: &World, under: UnitId, owner| {
             transport(world, world.units().get(under).unwrap(), Some(player(owner)), land)
         };
         assert_eq!(boards(&world, ship, 1), Some(ship));
         assert_eq!(boards(&world, ship, 2), None, "another player's");
         assert_eq!(boards(&world, soldier, 1), None, "carries nothing");
-        world.units_mut().get_mut(ship).unwrap().complex.mCargoRoom = 1;
+        world.units_mut().get_mut(ship).unwrap().complex.cargo_room = 1;
         assert_eq!(boards(&world, ship, 1), None, "no room");
     }
 
     #[test]
     fn a_moved_unit_and_its_parts() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         let airport = class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |class| {
-            class.fields.mPitchesWithTerrain = true;
+            class.fields.pitches_with_terrain = true;
         });
-        let camera = kUnitTypeCameraObject as u16;
+        let camera = known::unit::X_CAMERA_OBJECT;
         let camera = class(&mut world, camera, EEUnitCategory::kUnitCategoryBuilding, |_| {});
-        let helicopter = class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| {
-            class.fields.mPitchesWithTerrain = true;
+        let helicopter = class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| {
+            class.fields.pitches_with_terrain = true;
         });
         let second = complex(&mut world, airport, |_| {});
-        let first = complex(&mut world, airport, |unit| unit.complex.mNextPart = Some(second));
+        let first = complex(&mut world, airport, |unit| unit.complex.next_part = Some(second));
         let read = |world: &World, id| MovedUnit::read(world, world.units().get(id).unwrap()).unwrap();
         let unit = read(&world, first);
         assert!(unit.airport && unit.building && unit.pitches);
@@ -752,12 +748,12 @@ mod tests {
     fn power_comes_from_the_selected_part_and_goes_to_its_complex_unit() {
         let mut world = World::new();
         let mut stats = ee_sim::world::UnitClassUpgrade::new(None);
-        stats.fields.mPower = 37;
+        stats.fields.power = 37;
         let handle = world.register_upgrade(stats);
         let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(target);
-        part.unit.mStats = Some(handle);
+        part.unit.complex_unit = Some(target);
+        part.unit.stats = Some(handle);
         let (source, _) = world.units_mut().insert(part, false);
         assert_eq!(unit_power(&world, source), Some((target, 37)));
         world.remove_upgrade(handle);

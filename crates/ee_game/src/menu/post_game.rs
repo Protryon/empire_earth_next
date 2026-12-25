@@ -1,13 +1,10 @@
-//! The post-game summary's history, match reports, saved page and exit navigation.
-//! The iced screen owns its controls and builds graphs from the recorded statistics.
-//! The original form events are compiled only for the C++ host replay.
+//! The post-game summary's history, match reports, saved page and exit navigation. The iced screen owns its controls
+//! and builds graphs from the recorded statistics. The original's recording is compared with the screen's
+//! (`iced_ui/post_game_recording_tests.rs`).
 
 use crate::iced_ui::ScreenId;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
-
-#[cfg(test)]
-mod legacy;
 
 /// A page of the summary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,19 +90,6 @@ impl PostGameEvent {
     }
 }
 
-// ---- the numbers of the shared view's reads (`ui_host::game_view`) and the world trace
-
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
-/// Record `i`'s name; the history's campaign name.
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_PGS_NAME: u32 = 0x88;
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_PGS_CAMPAIGN: u32 = 0x89;
-
-#[cfg(test)]
-pub(crate) use legacy::numbers::*;
-
 /// Archived match metadata and starting resource levels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensPgsHistory {
@@ -118,7 +102,7 @@ pub struct EeScreensPgsHistory {
     pub victory_enabled: bool,
     pub is_scenario: bool,
     pub is_campaign: bool,
-    /// The current record's slot (`GetCurrentRecord().mSlot`).
+    /// The current record's slot (`GetCurrentRecord().slot`).
     pub current_slot: u8,
     /// The starting resources' level amounts (`EEGetResourceLevel(gGameResources)->mAmounts[0..5]`).
     pub levels: [u32; 5],
@@ -231,6 +215,8 @@ pub trait PostGameHost {
 }
 
 pub(super) const EPOCHS: u32 = 12;
+pub(crate) const UNITS_KILLED: u32 = 3;
+pub(crate) const UNITS_LOST: u32 = 4;
 const MILITARY: u32 = 13;
 const CITIZENS: u32 = 14;
 const POPULATION: u32 = 23;
@@ -372,8 +358,8 @@ fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
         return;
     };
     for (record, report) in (1..history.records).zip(&mut reports) {
-        report.units_killed = history_series(h, record, 3).range().max_y;
-        report.units_lost = history_series(h, record, 4).range().max_y;
+        report.units_killed = history_series(h, record, UNITS_KILLED).range().max_y;
+        report.units_lost = history_series(h, record, UNITS_LOST).range().max_y;
     }
     send_reports(h, &server, &game, &reports);
 }
@@ -436,31 +422,8 @@ pub(crate) fn dispatch(h: &mut impl PostGameHost, event: PostGameEvent, sim_worl
 }
 
 #[cfg(test)]
-mod golden;
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use legacy::{format_x, format_y, truncate};
-
-    /// The line graph's axis texts against the real C++ (`build/sc11/lg_driver.cpp` over the unmodified
-    /// `EEUIPGSLineGraph.cpp`: 3,000 drawn floats, the conversions' edges, NaN and infinities, the physics' game time;
-    /// `golden_pgs_axes.txt`). The driver relinked over the new unit prints the same, and on seeds 2-4 at 30,000.
-    #[test]
-    fn golden_axes() {
-        let text = String::from_utf8(include_bytes!("golden_pgs_axes.txt").to_vec()).unwrap().replace("\r\n", "\n");
-        let mut n = 0;
-        for line in text.lines() {
-            let q: Vec<&str> = line.split('\'').collect();
-            let head: Vec<&str> = q[0].split_whitespace().collect();
-            let value = f32::from_bits(u32::from_str_radix(head[0], 16).unwrap());
-            let time: u32 = head[1].parse().unwrap();
-            assert_eq!(String::from_utf8(format_y(value)).unwrap(), q[1], "{line}");
-            assert_eq!(String::from_utf8(format_x(value, time)).unwrap(), q[3], "{line}");
-            n += 1;
-        }
-        assert_eq!(n, 3000);
-    }
 
     #[test]
     fn events_and_messages() {
@@ -494,6 +457,5 @@ mod tests {
         assert_eq!(&m[..8], &[0xe9, 3, 0, 0, 1, 0, 0, 0]);
         assert_eq!(game_message(&GameReport::default()).len(), 20);
         assert_eq!(atoi(b" 6667x"), 6667);
-        assert_eq!(truncate(f32::NAN), i32::MIN);
     }
 }

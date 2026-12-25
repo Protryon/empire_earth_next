@@ -1,13 +1,13 @@
-//! The path requests (`EEAutoPathRequest`, a C++ class of EEPathManager.cpp until the paths lane's round 2): a
-//! player's graph path request between two tiles with its walker flags, its found path (the sub sectors' tiles),
-//! its summed length and whether it is done. A request is a Rust record behind the `EEAutoPathRequest*` handle the
-//! C++ keeps (an opaque type: ee/EEAutoPathRequest.h), reference counted as the `UReferenceCounter` was (one
-//! reference at creation, freed at the last `Dereference`).
+//! The path requests (`EEAutoPathRequest`, a C++ class of EEPathManager.cpp until the paths lane's round 2): a player's
+//! graph path request between two tiles with its walker flags, its found path (the sub sectors' tiles), its summed
+//! length and whether it is done. A request is reference counted as the `UReferenceCounter` was (one reference at
+//! creation, freed at the last `Dereference`).
 //!
 //! Also the owners waiting for a loaded request (`EEAwaitAutoPathRequest`: the saved game's graph searches give
 //! their requests back at the loaded game's first tick) and the request's saved record (`EESaveAutoPathRequest`,
 //! `EELoadAutoPathRequest`; save 0.277).
 
+use crate::astar::kinds::MachineType;
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
@@ -157,7 +157,7 @@ impl NodeRequests {
             return Some(EE_PATH_NO_UNIT);
         };
         let key = world.units().id_of_handle(walker)?;
-        let id = world.units().get(key)?.rts.mUnitID;
+        let id = world.units().get(key)?.rts.unit_id;
         if id == EE_PATH_NO_UNIT {
             return None;
         }
@@ -359,7 +359,7 @@ pub fn request_path(
     from: (i64, i64),
     to: (i64, i64),
     flags: &EePathAsgFlags,
-    kind: i64,
+    kind: MachineType,
     revs: i64,
     modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
@@ -423,7 +423,7 @@ pub(crate) fn probe_exploration(
                         from,
                         to,
                         flags,
-                        kind: 1,
+                        kind: MachineType::LAND,
                         revs: 10,
                         modifier: None,
                         unlimited: true,
@@ -508,7 +508,7 @@ mod tests {
     fn restoring_a_walker_only_exchanges_requests_for_a_live_handle() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 17;
+        unit.rts.unit_id = 17;
         let (key, walker) = world.units_mut().insert(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());

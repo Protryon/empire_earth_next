@@ -8,6 +8,13 @@
 use super::*;
 use crate::iced_ui::modal_dialog as iced;
 
+// the numbers of the original's controls, in the order it added them to its form
+const LABEL: u32 = 0;
+const OK: u32 = 1;
+const NO: u32 = 2;
+const CANCEL: u32 = 3;
+const EDIT: u32 = 4;
+
 const GOLDEN: &str = include_str!("../golden_dialog.txt");
 const CONSTRUCT: &str = include_str!("../golden_dialog_construct.txt");
 
@@ -104,7 +111,7 @@ fn each_kind_shows_what_the_original_showed() {
                     let button = Button { caption: b >> 2, reply: reply(b & 3) };
                     buttons[a as usize - 1] = Some((true, Some(button)));
                 }
-                op::SHOW if a == iced::CTL_EDIT => edit = Some(b == 1),
+                op::SHOW if a == EDIT => edit = Some(b == 1),
                 op::SHOW => {
                     let button = &mut buttons[a as usize - 1];
                     *button = Some((b == 1, button.and_then(|(_, button)| button)));
@@ -132,7 +139,6 @@ fn each_kind_shows_what_the_original_showed() {
 /// The original's layout (left, top, right, bottom as shares of the window) for each mode, against iced's.
 #[test]
 fn each_mode_is_laid_out_as_the_original() {
-    use iced::{CTL_CANCEL, CTL_EDIT, CTL_LABEL, CTL_NO, CTL_OK};
     let mut modes = [0u32; 7];
     let (mut centred, mut not_centred) = (0, 0);
     for (header, calls) in &blocks() {
@@ -153,18 +159,16 @@ fn each_mode_is_laid_out_as_the_original() {
             }
         }
         let expected: &[(u32, [f32; 4])] = match mode {
-            0 => &[(CTL_OK, iced::RECT_BTN_CENTER), (CTL_LABEL, iced::RECT_LABEL)],
-            1 => &[(CTL_OK, iced::RECT_BTN_Q_YES), (CTL_NO, iced::RECT_BTN_Q_NO), (CTL_LABEL, iced::RECT_LABEL)],
+            0 => &[(OK, iced::RECT_BTN_CENTER), (LABEL, iced::RECT_LABEL)],
+            1 => &[(OK, iced::RECT_BTN_Q_YES), (NO, iced::RECT_BTN_Q_NO), (LABEL, iced::RECT_LABEL)],
             2 => &[
-                (CTL_OK, iced::RECT_BTN_YNC_YES),
-                (CTL_NO, iced::RECT_BTN_YNC_NO),
-                (CTL_CANCEL, iced::RECT_BTN_YNC_CANCEL),
-                (CTL_LABEL, iced::RECT_LABEL),
+                (OK, iced::RECT_BTN_YNC_YES),
+                (NO, iced::RECT_BTN_YNC_NO),
+                (CANCEL, iced::RECT_BTN_YNC_CANCEL),
+                (LABEL, iced::RECT_LABEL),
             ],
-            3 => {
-                &[(CTL_OK, iced::RECT_BTN_CENTER), (CTL_LABEL, iced::RECT_LABEL_PASSWORD), (CTL_EDIT, iced::RECT_EDIT)]
-            }
-            4 => &[(CTL_CANCEL, iced::RECT_BTN_CENTER), (CTL_LABEL, iced::RECT_LABEL)],
+            3 => &[(OK, iced::RECT_BTN_CENTER), (LABEL, iced::RECT_LABEL_PASSWORD), (EDIT, iced::RECT_EDIT)],
+            4 => &[(CANCEL, iced::RECT_BTN_CENTER), (LABEL, iced::RECT_LABEL)],
             // (no kind's mode)
             _ => &[],
         };

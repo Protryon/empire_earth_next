@@ -22,8 +22,9 @@ use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_base::string_ids;
+use ee_data::known;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -269,7 +270,7 @@ pub(crate) trait FormHost {
     fn resource(&mut self, resource: Resource, world: &mut World) -> i32;
     fn population(&mut self, world: &mut World) -> i32;
     fn population_limit(&mut self, world: &mut World) -> i32;
-    /// The current player's `mGameResult`: 0 none yet, 1 won.
+    /// The current player's `game_result`: 0 none yet, 1 won.
     fn game_result(&mut self, world: &mut World) -> i32;
     /// The current player has a tech tree.
     fn has_technologies(&mut self, world: &mut World) -> bool;
@@ -278,20 +279,20 @@ pub(crate) trait FormHost {
 
     // ---- the form's record
 
-    /// `mElapsed`.
+    /// `elapsed`.
     fn elapsed(&mut self) -> u32;
     fn set_elapsed(&mut self, ticks: u32);
-    /// `mRefreshGroup`.
+    /// `refresh_group`.
     fn refresh_group_wanted(&mut self) -> bool;
     fn set_refresh_group_wanted(&mut self, wanted: bool);
     /// `gUIManager->mMainGameForm->mRefreshGroup = true` when there is a main game form.
     fn refresh_main_form(&mut self);
-    /// `mUIState`.
+    /// `ui_state`.
     fn ui_state(&mut self) -> MouseMode;
     fn set_ui_state_field(&mut self, mode: MouseMode);
     fn clock_mode(&mut self) -> ClockMode;
     fn set_clock_mode(&mut self, mode: ClockMode);
-    /// `mIsCursorLocked`.
+    /// `is_cursor_locked`.
     fn cursor_locked(&mut self) -> bool;
     fn set_cursor_locked(&mut self, locked: bool);
     /// `mInfoBlinking`.
@@ -307,11 +308,11 @@ pub(crate) trait FormHost {
     fn set_entity_group_field(&mut self, group: ControlGroup);
     fn clear_entity_group(&mut self);
     fn set_main_panel(&mut self, panel: MainPanel);
-    /// `mB5F0`.
+    /// `b5f0`.
     fn set_b5f0(&mut self, value: bool);
     fn hot_key_mode(&mut self) -> HotKeyMode;
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode);
-    fn set_build_technology(&mut self, technology: i64);
+    fn set_build_technology(&mut self, technology: TechnologyId);
 
     // ---- the frame
 
@@ -330,7 +331,7 @@ pub(crate) trait FormHost {
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
     fn update_jit(&mut self);
 
-    // ---- the current panel group (`mGroups[mCurrentGroup]`) and the main one
+    // ---- the current panel group (`groups[current_group]`) and the main one
 
     fn reset_group(&mut self, world: &mut World);
     fn refresh_group(&mut self, world: &mut World);
@@ -338,7 +339,7 @@ pub(crate) trait FormHost {
     fn select_group(&mut self, world: &mut World);
     /// The main panel group's `Open(this)`.
     fn open_main_group(&mut self, world: &mut World);
-    /// The main panel group's `mL20 = 0`.
+    /// The main panel group's `l20 = 0`.
     fn clear_main_group_kind(&mut self);
 
     // ---- the previews
@@ -361,9 +362,9 @@ pub(crate) trait FormHost {
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64;
     /// `gWorld.ClearGhostUnits()`.
     fn clear_ghosts(&mut self, world: &mut World);
-    /// The wall mode's `mState`: 0 no start, 1 dragging.
+    /// The wall mode's `state`: 0 no start, 1 dragging.
     fn wall_state(&mut self) -> i64;
-    /// The wall mode's `mStart`.
+    /// The wall mode's `start`.
     fn wall_start(&mut self) -> [f32; 2];
     /// `EEPreviewWall` of `tiles` for the wall mode's technology and player.
     fn preview_wall(&mut self, tiles: &[[i32; 2]], world: &mut World);
@@ -372,9 +373,9 @@ pub(crate) trait FormHost {
 
     // ---- the game's state
 
-    /// `gWorld.mVictoryEnabled`.
+    /// `gWorld.victory_enabled`.
     fn victory_enabled(&mut self, world: &mut World) -> bool;
-    /// `gWorld.mInCinematic`.
+    /// `gWorld.in_cinematic`.
     fn in_cinematic(&mut self, world: &mut World) -> bool;
     /// `gRasterizer->GetFramesPerSecond(...)`.
     fn frames_per_second(&mut self) -> f32;
@@ -382,7 +383,7 @@ pub(crate) trait FormHost {
     fn has_communications(&mut self) -> bool;
     /// `gCommunications->GetIsGamePaused()`.
     fn game_paused(&mut self) -> bool;
-    /// `gWorld.mUserPaused`.
+    /// `gWorld.user_paused`.
     fn user_paused(&mut self, world: &mut World) -> bool;
     /// `gCommunications->IsServer() == true`.
     fn is_server(&mut self) -> bool;
@@ -390,7 +391,7 @@ pub(crate) trait FormHost {
     fn unpause(&mut self);
     /// `gWorld.mTeams.size() > 0`.
     fn has_teams(&mut self, world: &mut World) -> bool;
-    /// `gWorld.mLagStatus`: a bit for each player, player 1's the lowest.
+    /// `gWorld.lag_status`: a bit for each player, player 1's the lowest.
     fn lag_status(&mut self, world: &mut World) -> u16;
     /// The scenario's instructions are not empty.
     fn has_instructions(&mut self, world: &mut World) -> bool;
@@ -425,7 +426,7 @@ pub(crate) trait FormHost {
     fn show_message_portrait(&mut self, world: &mut World);
     /// The message's sound loaded and played.
     fn load_message_sound(&mut self) -> Option<SampleId>;
-    /// The message's `mDuration`.
+    /// The message's `duration`.
     fn message_duration(&mut self) -> u32;
     /// The scrolling text's `ScrollText(time, delay)`.
     fn scroll_message(&mut self, time: u32, delay: u32);
@@ -486,15 +487,15 @@ pub(crate) trait FormHost {
     // ---- the build, gate, wall and calamity modes
 
     /// The current player's tech tree node of `technology`, held: it exists.
-    fn hold_node(&mut self, technology: i64, world: &mut World) -> bool;
+    fn hold_node(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// The held node exists and its unit class too.
     fn node_has_class(&mut self, world: &mut World) -> bool;
     /// The held node's `mData->mCalamity`.
-    fn node_calamity(&mut self, world: &mut World) -> i32;
+    fn node_calamity(&mut self, world: &mut World) -> Option<CalamityId>;
     /// The current player's unit, held.
     fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit;
     /// `CanProduce(technology, the held unit's complex class's type, 1, true, 3, &error)`, the error the held text.
-    fn can_produce(&mut self, technology: i64, world: &mut World) -> bool;
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// `gUserInterface->AddChatLogEntry(held text, 0)`.
     fn log_held_text(&mut self);
     /// A ghost at the mouse of the held node's unit class.
@@ -502,9 +503,9 @@ pub(crate) trait FormHost {
     /// A ghost at the mouse of the held calamity's volcano class.
     fn ghost_of_calamity(&mut self, world: &mut World);
     /// `mBuildGate`'s technology, wall type and class, then `Initialize(the player's id)`.
-    fn begin_gate(&mut self, technology: i64, world: &mut World);
-    /// `mBuildWall.mTechnology`, then `Initialize(the player's id)`.
-    fn begin_wall(&mut self, technology: i64, world: &mut World);
+    fn begin_gate(&mut self, technology: TechnologyId, world: &mut World);
+    /// `mBuildWall.technology`, then `Initialize(the player's id)`.
+    fn begin_wall(&mut self, technology: TechnologyId, world: &mut World);
     /// `mBuildGate.Terminate()`.
     fn end_gate(&mut self, world: &mut World);
     /// `mBuildWall.Terminate()`.
@@ -512,10 +513,10 @@ pub(crate) trait FormHost {
     /// The caster (the selected group's first unit when it has units), held: it exists.
     fn hold_caster(&mut self, world: &mut World) -> bool;
     /// The calamity manager's class of the calamity, held: it exists.
-    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool;
+    fn hold_calamity(&mut self, calamity: CalamityId, world: &mut World) -> bool;
     /// `mCalamity->SetCalamity(technology, the held class)`, `SetCasterID(the caster's id)`: the class's
     /// `GetTargetKind()`.
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind>;
+    fn set_calamity(&mut self, technology: TechnologyId, world: &mut World) -> Option<TargetKind>;
     /// `mCalamity->Cast(GetMouseLocation())`.
     fn cast_calamity(&mut self, world: &mut World);
 
@@ -528,7 +529,7 @@ pub(crate) trait FormHost {
     fn base_close(&mut self);
     /// `gMouse->mIsFrozen = frozen`.
     fn freeze_mouse(&mut self, frozen: bool);
-    /// `gMouse`'s `mShiftMode = false`, `mPointer = 0`, `SetBounds(bounds)`.
+    /// `gMouse`'s `shift_mode = false`, `mPointer = 0`, `SetBounds(bounds)`.
     fn reset_mouse(&mut self, bounds: [f32; 4]);
     /// `gMouse->SetPosition(x, y)`.
     fn place_mouse(&mut self, at: [f32; 2]);
@@ -571,7 +572,7 @@ pub enum Retired {
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
-    /// `mMediaID = -1`.
+    /// `media_id = -1`.
     NoBackgroundMedia,
     /// `UpdateBackgroundMedia`: the epoch's pictures behind the panels. The HUD draws its own.
     BackgroundMedia {
@@ -819,26 +820,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
-const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
-const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
-const T_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const T_TEMPLE: i32 = ee_data::known::unit::B_TEMPLE;
-const T_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-const T_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const T_ARCHERY_RANGE: i32 = ee_data::known::unit::B_ARCHERY_RANGE;
-const T_UNIVERSITY: i32 = ee_data::known::unit::B_UNIVERSITY;
-const T_HOSPITAL: i32 = ee_data::known::unit::B_HOSPITAL;
-const T_SIEGE_FACTORY: i32 = ee_data::known::unit::B_SIEGE_FACTORY;
-const T_STABLE: i32 = ee_data::known::unit::B_STABLE;
-const T_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
-const T_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const T_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
-const T_TANK_FACTORY: i32 = ee_data::known::unit::B_TANK_FACTORY;
-const T_CYBER_FACTORY: i32 = ee_data::known::unit::B_CYBER_FACTORY;
-const T_CYBER_LABORATORY: i32 = ee_data::known::unit::B_CYBER_LABORATORY;
-const T_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
-const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
-const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
 /// One hot key of the form: the key, its modifiers, its four events (just pressed, pressed, just unpressed,
 /// double pressed) and whether it always fires (group 0).
@@ -861,7 +842,7 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         |k: KeyCode, m: Option<KeyCode>, event: ScreenEvent| key(k, m, None, [Some(event), None, None, None], false);
     let held =
         |k: KeyCode, event: CameraEvent| key(k, None, None, [None, Some(ScreenEvent::Camera(event)), None, None], true);
-    let select = |t: i32, workers: bool, military: bool, all: bool| {
+    let select = |t: Option<ClassId>, workers: bool, military: bool, all: bool| {
         ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
     };
     let game = ScreenEvent::Game;
@@ -917,9 +898,9 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     out.push(press(KeyCode::NumpadEnter, None, game(MainGameEvent::Chat)));
     out.push(held(KeyCode::RBracket, CameraEvent::Zoom { out: false }));
     out.push(held(KeyCode::LBracket, CameraEvent::Zoom { out: true }));
-    out.push(press(KeyCode::Comma, None, select(0, false, true, false)));
-    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(0, false, true, false)));
-    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(0, false, true, true)));
+    out.push(press(KeyCode::Comma, None, select(None, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(None, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(None, false, true, true)));
     out.push(key(
         KeyCode::Grave,
         None,
@@ -929,22 +910,22 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         true,
     ));
     out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
-    let building = |k: KeyCode, t: i32| press(k, Some(KeyCode::Control), select(t, false, false, false));
-    out.push(building(KeyCode::A, T_ARCHERY_RANGE));
-    out.push(building(KeyCode::B, T_BARRACKS));
-    out.push(building(KeyCode::C, T_SIEGE_FACTORY));
+    let building = |k: KeyCode, t: ClassId| press(k, Some(KeyCode::Control), select(Some(t), false, false, false));
+    out.push(building(KeyCode::A, known::unit::B_ARCHERY_RANGE));
+    out.push(building(KeyCode::B, known::unit::B_BARRACKS));
+    out.push(building(KeyCode::C, known::unit::B_SIEGE_FACTORY));
     out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
-    out.push(building(KeyCode::F, T_TANK_FACTORY));
-    out.push(building(KeyCode::G, T_GRANARY));
-    out.push(press(KeyCode::H, None, select(T_TOWN_CENTER, false, false, false)));
-    out.push(building(KeyCode::I, T_MISSILE_BASE));
-    out.push(building(KeyCode::N, T_SETTLEMENT));
-    out.push(building(KeyCode::Q, T_AIRPORT));
-    out.push(building(KeyCode::R, T_CYBER_FACTORY));
-    out.push(building(KeyCode::S, T_STABLE));
-    out.push(building(KeyCode::V, T_NAVY_YARD));
-    out.push(building(KeyCode::X, T_CYBER_LABORATORY));
-    out.push(building(KeyCode::Y, T_TEMPLE));
+    out.push(building(KeyCode::F, known::unit::B_TANK_FACTORY));
+    out.push(building(KeyCode::G, known::unit::B_GRANARY));
+    out.push(press(KeyCode::H, None, select(Some(known::unit::B_TOWN_CENTER), false, false, false)));
+    out.push(building(KeyCode::I, known::unit::X_MISSILE_BASE));
+    out.push(building(KeyCode::N, known::unit::B_SETTLEMENT));
+    out.push(building(KeyCode::Q, known::unit::B_AIRPORT));
+    out.push(building(KeyCode::R, known::unit::B_CYBER_FACTORY));
+    out.push(building(KeyCode::S, known::unit::B_STABLE));
+    out.push(building(KeyCode::V, known::unit::B_NAVY_YARD));
+    out.push(building(KeyCode::X, known::unit::B_CYBER_LABORATORY));
+    out.push(building(KeyCode::Y, known::unit::B_TEMPLE));
     out.push(key(
         KeyCode::Z,
         Some(KeyCode::Control),
@@ -959,18 +940,18 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
         false,
     ));
-    out.push(press(KeyCode::Tab, None, select(T_CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(T_CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(T_CITIZEN, true, false, true)));
+    out.push(press(KeyCode::Tab, None, select(Some(known::unit::CITIZEN), true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(Some(known::unit::CITIZEN), true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(Some(known::unit::CITIZEN), true, false, true)));
     out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
     out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
     out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
     out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
-    out.push(building(KeyCode::Backslash, T_CP_MISSILE_BASE));
-    out.push(building(KeyCode::Slash, T_PRIEST_TOWER));
-    out.push(building(KeyCode::M, T_MARKET_CP));
-    out.push(building(KeyCode::U, T_UNIVERSITY));
-    out.push(building(KeyCode::Z, T_HOSPITAL));
+    out.push(building(KeyCode::Backslash, known::unit::CP_MISSILE_BASE));
+    out.push(building(KeyCode::Slash, known::unit::B_PRIEST_TOWER));
+    out.push(building(KeyCode::M, known::unit::B_MARKET_CP));
+    out.push(building(KeyCode::U, known::unit::B_UNIVERSITY));
+    out.push(building(KeyCode::Z, known::unit::B_HOSPITAL));
     out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
     out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
     out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));
@@ -1076,7 +1057,7 @@ pub(crate) fn set_entity_group(h: &mut impl FormHost, group: ControlGroup, world
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
 /// the tech, mode 1, the building's ghost at the mouse), else the refusal's sound and its text in the chat log.
-pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World) {
+pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: TechnologyId, world: &mut World) {
     let node = h.hold_node(tech, world);
     let unit = h.hold_unit(unit, world);
     if unit != HeldUnit::Complex || !node {
@@ -1094,13 +1075,13 @@ pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mu
 }
 
 /// The tech's node is held and has a unit class.
-fn hold_node_with_class(h: &mut impl FormHost, tech: i64, world: &mut World) -> bool {
+fn hold_node_with_class(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) -> bool {
     let node = h.hold_node(tech, world);
     h.node_has_class(world) && node
 }
 
 /// `EEUIFMainGame::StartGate` (0x2664b4): the gate placement (mode 0xb) of a tech whose node has a unit class.
-pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_gate(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
@@ -1111,7 +1092,7 @@ pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
-pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_wall(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
@@ -1124,13 +1105,13 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
 /// at once at the mouse when it targets nothing, else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
-pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_calamity(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     let node = h.hold_node(tech, world);
     if !h.hold_caster(world) || !node {
         return;
     }
-    let calamity = h.node_calamity(world);
-    if calamity <= 0 || !h.hold_calamity(calamity, world) {
+    let Some(calamity) = h.node_calamity(world) else { return };
+    if !h.hold_calamity(calamity, world) {
         return;
     }
     if h.set_calamity(tech, world) == Some(TargetKind::Global) {
@@ -1140,7 +1121,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
     set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(HudControl::CancelMode, true);
     // the volcano stays where it is cast: its ghost is shown
-    if tech == i64::from(ee_data::known::tech::ZZZVOLCANO) {
+    if tech == known::tech::ZZZVOLCANO {
         h.ghost_of_calamity(world);
     }
     h.refresh_main_form();

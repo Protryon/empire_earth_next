@@ -1,20 +1,18 @@
-//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data records pilot, player/tech
-//! round 5): the fourth record base of `class EEPlayer` (ee/EEPlayer.h), after [`EeUnitsRtsPlayerFields`],
-//! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
-//! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
+//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data
+//! records pilot, player/tech round 5), after `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and
+//! `EeUnitsPlayerFields` (`world/player_fields.rs`).
 //!
 //! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 
-#![allow(non_snake_case)]
-
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::wide_text::WideText;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::{load_text, save_wide_text};
 
-/// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
+/// The saved (hot-key) groups: one per digit key and the extra ones (`groups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
-/// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
+/// The air traffic controls, one per airport kind (`air_traffic`, indexed by a class's `air_traffic_type - 1`)
 pub const EE_UNITS_PLAYER_AIR_TRAFFIC: usize = 4;
 
 /// A player's owned narrow civilization filename. A missing record in an
@@ -65,29 +63,29 @@ impl CivilizationFile {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
-    pub mFirstUnit: Option<UnitHandle>,
-    pub mLastUnit: Option<UnitHandle>,
+    pub first_unit: Option<UnitHandle>,
+    pub last_unit: Option<UnitHandle>,
     /// the saved (hot-key) groups, indexed by a byte
-    pub mGroups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+    pub groups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
     /// EEHumanPlayer is folded into EEPlayer)
-    pub mComputerPlayer: Option<crate::ids::PlayerHandle>,
-    pub mHumanPlayer: Option<crate::ids::PlayerHandle>,
+    pub computer_player: Option<crate::ids::PlayerHandle>,
+    pub human_player: Option<crate::ids::PlayerHandle>,
     /// the selection the messages act on, the selected group
-    pub mActiveGroup: Option<crate::ids::GroupId>,
-    pub mSelectedGroup: Option<crate::ids::GroupId>,
+    pub active_group: Option<crate::ids::GroupId>,
+    pub selected_group: Option<crate::ids::GroupId>,
     /// the unit types its healing heals (`ComputeLoadDistance`)
-    pub mHealedUnitSet: Option<crate::ids::UnitSetHandle>,
+    pub healed_unit_set: Option<crate::ids::UnitSetHandle>,
     /// the air traffic controls (atc.rs)
-    pub mAirTraffic: [Option<crate::ids::AtcId>; EE_UNITS_PLAYER_AIR_TRAFFIC],
+    pub air_traffic: [Option<crate::ids::AtcId>; EE_UNITS_PLAYER_AIR_TRAFFIC],
     /// its tech tree
-    pub mTechnologies: Option<crate::ids::TechTreeId>,
+    pub technologies: Option<crate::ids::TechTreeId>,
     /// the unit the interface views, and the selected one (referenced)
-    pub mViewedUnit: Option<UnitHandle>,
-    pub mSelectedViewedUnit: Option<UnitHandle>,
+    pub viewed_unit: Option<UnitHandle>,
+    pub selected_viewed_unit: Option<UnitHandle>,
     /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
-    pub mColor: GeColor,
-    pub mShadeColor: GeColor,
+    pub color: GeColor,
+    pub shade_color: GeColor,
     /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`),
     /// resized by `Reset` and cleared on destroy.
     pub upgrades: Vec<Option<crate::ids::StatsHandle>>,
@@ -100,20 +98,20 @@ impl Default for EeUnitsPlayerObjects {
     /// every handle null, the colours white (the constructors' state before `Reset`)
     fn default() -> Self {
         EeUnitsPlayerObjects {
-            mFirstUnit: None,
-            mLastUnit: None,
-            mGroups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
-            mComputerPlayer: None,
-            mHumanPlayer: None,
-            mActiveGroup: None,
-            mSelectedGroup: None,
-            mHealedUnitSet: None,
-            mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
-            mTechnologies: None,
-            mViewedUnit: None,
-            mSelectedViewedUnit: None,
-            mColor: WHITE,
-            mShadeColor: WHITE,
+            first_unit: None,
+            last_unit: None,
+            groups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+            computer_player: None,
+            human_player: None,
+            active_group: None,
+            selected_group: None,
+            healed_unit_set: None,
+            air_traffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
+            technologies: None,
+            viewed_unit: None,
+            selected_viewed_unit: None,
+            color: WHITE,
+            shade_color: WHITE,
             upgrades: Vec::new(),
         }
     }
@@ -124,20 +122,20 @@ impl Default for EeUnitsPlayerObjects {
 #[derive(Debug)]
 pub struct EeUnitsPlayerNames {
     /// the player's name (saved; the chat log compares senders with it)
-    pub mName: WideText,
+    pub name: WideText,
     /// the civilization file it plays (saved)
-    pub mCivilizationFile: CivilizationFile,
+    pub civilization_file: CivilizationFile,
     /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
-    pub mHumanName: WideText,
+    pub human_name: WideText,
 }
 
 impl Default for EeUnitsPlayerNames {
     /// null handles (no text: the test fakes' state; the constructors make the records)
     fn default() -> Self {
         EeUnitsPlayerNames {
-            mName: WideText::null(),
-            mCivilizationFile: CivilizationFile::default(),
-            mHumanName: WideText::null(),
+            name: WideText::null(),
+            civilization_file: CivilizationFile::default(),
+            human_name: WideText::null(),
         }
     }
 }
@@ -158,18 +156,18 @@ pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
 /// Reset the series owned by this player without following the compatibility
 /// pointer exported to the game.
 pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
-    pl.statistics.mName.assign_str("");
-    pl.statistics.mEndTime = 0;
+    pl.statistics.name.assign_str("");
+    pl.statistics.end_time = 0;
     pl.stats_store.clear();
 }
 
 /// Debit a human directly. Return true when the caller should charge the
 /// computer player's installed slot within the same world edit.
-pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
-    if pl.objects.mComputerPlayer.is_some() {
+pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: ResourceType, amount: i32) -> bool {
+    if pl.objects.computer_player.is_some() {
         return true;
     }
-    pl.saved.mResourceCaps[resource as usize] -= amount;
+    pl.saved.resource_caps[resource.index()] -= amount;
     false
 }
 
@@ -194,7 +192,7 @@ impl CivRefusal {
         local: Option<crate::ids::PlayerHandle>,
     ) -> Self {
         let name = |handle: Option<crate::ids::PlayerHandle>| {
-            world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default()
+            world.player_by_handle(handle).map(|p| p.names.name.bytes_vec()).unwrap_or_default()
         };
         Self { draw: world.defer_gameplay_draw(), requester: name(requester), local: name(local) }
     }
@@ -204,10 +202,10 @@ impl CivRefusal {
 pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
     if file.is_empty() {
         let civ = &mut pl.civilization;
-        crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.mPurchasedUpgrades);
-        civ.mAvailablePoints = civ.mMaxPoints;
+        crate::units::player_civ::civ_upgrades_clear(&mut civ.purchased_upgrades);
+        civ.available_points = civ.max_points;
     }
-    pl.names.mCivilizationFile.assign_bytes(file);
+    pl.names.civilization_file.assign_bytes(file);
 }
 
 #[cfg(test)]
@@ -217,25 +215,25 @@ mod tests {
     #[test]
     fn clearing_statistics_resets_the_owned_store_with_no_legacy_pointer() {
         let mut player = crate::world::Player::new();
-        player.statistics.mName = crate::wide_text::WideText::from_bytes(b"player");
-        player.statistics.mEndTime = 12;
+        player.statistics.name = crate::wide_text::WideText::from_bytes(b"player");
+        player.statistics.end_time = 12;
         player.stats_store.set(3, 17, 5, crate::units::player_stats::Recording::On);
         assert_eq!(player.stats_store.last(3), 17);
         clear_statistics(&mut player);
         assert_eq!(player.stats_store.last(3), 0);
-        assert_eq!(player.statistics.mName.length(), 0);
-        assert_eq!(player.statistics.mEndTime, 0);
+        assert_eq!(player.statistics.name.length(), 0);
+        assert_eq!(player.statistics.end_time, 0);
     }
 
     #[test]
     fn only_the_human_resource_path_debits_before_dispatch() {
         let mut player = crate::world::Player::new();
-        player.saved.mResourceCaps[2] = 43;
-        assert!(!take_resource(&mut player, 2, 7));
-        assert_eq!(player.saved.mResourceCaps[2], 36);
-        player.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
-        assert!(take_resource(&mut player, 2, 7));
-        assert_eq!(player.saved.mResourceCaps[2], 36);
+        player.saved.resource_caps[2] = 43;
+        assert!(!take_resource(&mut player, ResourceType::FOOD, 7));
+        assert_eq!(player.saved.resource_caps[2], 36);
+        player.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
+        assert!(take_resource(&mut player, ResourceType::FOOD, 7));
+        assert_eq!(player.saved.resource_caps[2], 36);
     }
 
     #[test]
@@ -287,30 +285,30 @@ mod tests {
     #[test]
     fn clearing_the_civilization_refunds_purchased_upgrades_only() {
         let mut player = crate::world::player::Player::default();
-        player.civilization.mMaxPoints = 100;
-        player.civilization.mAvailablePoints = 40;
-        player.civilization.mPurchasedUpgrades.push(10);
-        player.civilization.mDeferredUpgrades.push(11);
+        player.civilization.max_points = 100;
+        player.civilization.available_points = 40;
+        player.civilization.purchased_upgrades.push(10);
+        player.civilization.deferred_upgrades.push(11);
         assign_civ_file(&mut player, b"new.civ");
-        assert_eq!(player.civilization.mAvailablePoints, 40);
-        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[10]);
+        assert_eq!(player.civilization.available_points, 40);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[10]);
         assign_civ_file(&mut player, b"");
-        assert_eq!(player.civilization.mAvailablePoints, 100);
-        assert_eq!(player.civilization.mPurchasedUpgrades.mCount, 0);
-        assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
-        assert_eq!(player.civilization.mDeferredUpgrades.as_slice(), &[11]);
+        assert_eq!(player.civilization.available_points, 100);
+        assert_eq!(player.civilization.purchased_upgrades.count, 0);
+        assert!(player.civilization.purchased_upgrades.as_slice().is_empty());
+        assert_eq!(player.civilization.deferred_upgrades.as_slice(), &[11]);
     }
 
     #[test]
     fn refusal_draws_from_the_requesting_session_after_chat_callbacks() {
         let mut game = crate::World::new();
         let mut requester = Box::<crate::world::Player>::default();
-        requester.names.mName = WideText::new();
-        requester.names.mName.assign_bytes(b"requester");
+        requester.names.name = WideText::new();
+        requester.names.name.assign_bytes(b"requester");
         let remote = game.register_unplaced_player(requester);
         let mut local = Box::<crate::world::Player>::default();
-        local.names.mName = WideText::new();
-        local.names.mName.assign_bytes(b"local");
+        local.names.name = WideText::new();
+        local.names.name.assign_bytes(b"local");
         let current = game.register_unplaced_player(local);
         use crate::world::game_hooks::WorldStore;
         game.restore_gameplay_seed(43);
@@ -337,9 +335,9 @@ mod tests {
     #[test]
     fn default_player_objects_have_white_colors() {
         let o = EeUnitsPlayerObjects::default();
-        assert_eq!(o.mColor, WHITE);
-        assert_eq!(o.mShadeColor, WHITE);
-        assert!(o.mFirstUnit.is_none());
-        assert!(o.mComputerPlayer.is_none());
+        assert_eq!(o.color, WHITE);
+        assert_eq!(o.shade_color, WHITE);
+        assert!(o.first_unit.is_none());
+        assert!(o.computer_player.is_none());
     }
 }

@@ -3,8 +3,12 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -43,13 +47,13 @@ impl ag::AgRecords for crate::World {
             self.groups().get(g).map(|group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
         EeUnitsAgGroup {
             goal,
-            goal_kind: if goal.is_none() { -1 } else { i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal)) },
-            action: f.mAction as i32,
+            goal_kind: self.goals().kind(goal),
+            action: f.action,
             count,
-            speed: f.mSpeed,
-            queued: f.mIsQueued as u8,
-            moves_together: f.mMovesTogether as u8,
-            special_attack: f.mIsSpecialAttack as u8,
+            speed: f.speed,
+            queued: f.is_queued as u8,
+            moves_together: f.moves_together as u8,
+            special_attack: f.is_special_attack as u8,
         }
     }
     fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> Option<UnitHandle> {
@@ -61,11 +65,10 @@ impl ag::AgRecords for crate::World {
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId> {
         super::goals::with_queue_in(self, u, q as usize, |q| q.goals.first().copied().flatten()).flatten()
     }
-    fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool {
-        const RESOURCE_ANY: u64 = 1;
+    fn can_take(&self, storage: UnitHandle, resource_type: ResourceType) -> bool {
         super::rec::unit_in(self, storage).is_some_and(|unit| {
-            let accepted = unit.unit.mResourceType as u64;
-            accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
+            let accepted = unit.unit.resource_type;
+            accepted == ResourceType::ANY || accepted == resource_type
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
@@ -75,7 +78,7 @@ impl ag::AgRecords for crate::World {
     fn has_tile(&self, x: i32, y: i32) -> bool {
         super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
-    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
+    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, TerrainType)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
         let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
@@ -85,7 +88,7 @@ impl ag::AgRecords for crate::World {
         attack_class(self, Some(u), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
-        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
+        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.cargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         super::rec::MapSource::Active(None)
@@ -104,10 +107,9 @@ impl ag::AgRecords for crate::World {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u) else { return false };
         let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
-        unit.complex.mPower >= cost
+        unit.complex.power >= cost
             && class.is_some_and(|ty| {
-                node.and_then(|id| self.tech().node_data(id))
-                    .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
+                node.and_then(|id| self.tech().node_data(id)).is_some_and(|d| d.contains_class(ty.fields.unit_type))
             })
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
@@ -128,7 +130,7 @@ impl ag::AgRecords for crate::World {
     }
     fn gather_targets(&self, goal: Option<GoalId>) -> Option<(Option<UnitHandle>, Option<UnitHandle>)> {
         let record = self.goals().get(goal?)?;
-        if i32::from(record.kind) != ag::GOAL_GATHER {
+        if record.kind != EEUnitGoalKind::kGoalGather {
             return None;
         }
         Some(match &record.state {
@@ -139,7 +141,7 @@ impl ag::AgRecords for crate::World {
             _ => (None, None),
         })
     }
-    fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
+    fn has_action(&self, class: Option<UnitClassHandle>, action: EEUnitActionID) -> bool {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action).is_some())
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
@@ -184,7 +186,7 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
 
 struct Assignment {
     goal: GroupGoal,
-    action: i32,
+    action: EEUnitActionID,
     queued: bool,
     pending: Option<PlayerHandle>,
     phase: AssignmentPhase,
@@ -269,7 +271,7 @@ impl AgGame<'_> {
         group: crate::ids::GroupId,
         goal: GroupGoal,
         queued: bool,
-        action: i32,
+        action: EEUnitActionID,
         start: GroupStart,
         sim_world: &mut crate::World,
     ) {
@@ -418,8 +420,8 @@ impl AgHost for AgGame<'_> {
             sim_world,
         );
     }
-    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32 {
-        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
+    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID {
+        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command()
     }
     fn set_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
         goals::unit_set_goal_in(self.owner, u, entry, false, sim_world);
@@ -431,13 +433,8 @@ impl AgHost for AgGame<'_> {
     fn add_time(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
         goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
     }
-    fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World) {
-        super::cu_body::start_action(
-            &mut ComplexUnitGame::for_owner(self.owner),
-            Some(u),
-            i64::from(action),
-            sim_world,
-        );
+    fn act(&mut self, u: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
+        super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), Some(u), action, sim_world);
         super::uck_kinds::game::current_action(self.owner, Some(u), true, sim_world);
     }
     fn squadron(
@@ -629,18 +626,19 @@ const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
 fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUnit {
-    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return EeUnitsAgUnit::default() };
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else {
+        // (no unit: all zeros, its tile too)
+        return EeUnitsAgUnit { tile: Some((0, 0)), ..Default::default() };
+    };
     let class = u.class_in(world);
-    let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         class_obj: class.map(|c| c.handle()),
         complex: u.complex_key_in(world),
         player: u.player_in(world).map(|p| p.key()),
-        tile_x: x as i32,
-        tile_y: y as i32,
+        tile: u.rts_fields().tile_xy.map(Into::into),
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as u32,
+        resource_type: u.resource_type(),
         is_valid: u8::from(u.valid()),
         tile_height: u.tile_in(world).map_or(0.0, |t| t.height()),
         ..EeUnitsAgUnit::default()
@@ -648,43 +646,43 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     if let Some(x) = u.complex_unit_in(world) {
         let c = x.complex_fields();
         o.goal_state = x.goal_id();
-        o.container = c.mContainer.and_then(|id| world.units().key_of(id));
+        o.container = c.container.and_then(|id| world.units().key_of(id));
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;
-        o.velocity = c.mVelocity;
+        o.velocity = c.velocity;
         o.location = x.location();
         o.commandable = u8::from(x.commandable());
         o.is_built = u8::from(x.is_built());
-        o.detached = u8::from(c.mIsDetachedFromAI);
+        o.detached = u8::from(c.is_detached_from_ai);
     }
     if let Some(c) = class {
         let f = &c.unit_class().fields;
         o.category = c.category();
-        o.unit_type = c.unit_type() as u32;
-        o.set_roles = f.mSetRoles;
+        o.unit_type = c.unit_type();
+        o.set_roles = f.set_roles;
         o.ai_kind = c.ai_kind();
-        o.family = c.family() as u32;
+        o.family = c.family();
         o.tile_size = c.tile_size() as i32;
-        o.air_traffic_type = f.mAirTrafficType;
-        o.class_max_velocity = f.mMaxVelocity;
-        o.inner_sphere = f.mInnerCollisionSphere;
-        o.can_attack_ground = u8::from(f.mCanAttackGround);
-        o.paratrooper_bomber = u8::from(f.mIsParatrooperBomber);
-        o.can_patrol = u8::from(f.mCanPatrol);
-        o.has_special_attack = u8::from(f.mHasSpecialAttack);
+        o.air_traffic_type = f.air_traffic_type;
+        o.class_max_velocity = f.max_velocity;
+        o.inner_sphere = f.inner_collision_sphere;
+        o.can_attack_ground = u8::from(f.can_attack_ground);
+        o.paratrooper_bomber = u8::from(f.is_paratrooper_bomber);
+        o.can_patrol = u8::from(f.can_patrol);
+        o.has_special_attack = u8::from(f.has_special_attack);
         o.is_priest = u8::from(f.is_priest());
         o.is_crusader = u8::from(f.is_crusader());
         o.is_transport = u8::from(TRANSPORT_CATEGORIES.contains(&c.category()));
     }
     if let Some(s) = u.stats() {
         let f = &s.upgrade().fields;
-        o.max_velocity = f.mMaxVelocity;
-        o.acceleration = f.mAcceleration;
-        o.max_angular_velocity = f.mMaxAngularVelocity;
-        o.angular_acceleration = f.mAngularAcceleration;
-        o.range = f.mRange;
-        o.line_of_sight = f.mLineOfSight;
-        o.attack = f.mAttack;
+        o.max_velocity = f.max_velocity;
+        o.acceleration = f.acceleration;
+        o.max_angular_velocity = f.max_angular_velocity;
+        o.angular_acceleration = f.angular_acceleration;
+        o.range = f.range;
+        o.line_of_sight = f.line_of_sight;
+        o.attack = f.attack;
     }
     o
 }

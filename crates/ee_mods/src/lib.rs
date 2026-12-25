@@ -43,7 +43,7 @@ mod rules;
 mod script;
 pub mod strings;
 mod table;
-mod texture;
+pub mod texture;
 mod things;
 pub mod ui;
 mod upgrade_line;

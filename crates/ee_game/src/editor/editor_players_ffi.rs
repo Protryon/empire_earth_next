@@ -4,7 +4,6 @@ use crate::editor::editor_players::*;
 use crate::editor::editor_seplx::CivHost;
 use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
-use crate::gamecpp::global_objects::with_world_options;
 use crate::gamecpp::records::player_in;
 use crate::ui_host::sgvw::{EditorOp, TracedPlayer, TracedWorld};
 use crate::ui_runtime::world_form::FormKey;
@@ -89,11 +88,11 @@ fn set_world(world: &mut ee_sim::World, what: TracedWorld, to: i32, run: impl Fn
 
 fn world_rule(fields: &mut EeWorldFields, rule: Rule) -> &mut bool {
     match rule {
-        Rule::Victory => &mut fields.mVictoryEnabled,
-        Rule::TeamsLocked => &mut fields.mTeamsLocked,
-        Rule::Cheats => &mut fields.mCheatsEnabled,
-        Rule::UnitImprovements => &mut fields.mUnitImprovementsAllowed,
-        Rule::Carbon => &mut fields.mUsingCarbon,
+        Rule::Victory => &mut fields.victory_enabled,
+        Rule::TeamsLocked => &mut fields.teams_locked,
+        Rule::Cheats => &mut fields.cheats_enabled,
+        Rule::UnitImprovements => &mut fields.unit_improvements_allowed,
+        Rule::Carbon => &mut fields.using_carbon,
     }
 }
 
@@ -118,7 +117,7 @@ impl PlayersHost for Host {
     }
 
     fn engine_count(&mut self) -> u32 {
-        crate::cp_engine::ee_cp_engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count() as u32
     }
 
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
@@ -155,7 +154,7 @@ impl PlayersHost for Host {
     }
 
     fn max_players(&mut self, sim_world: &ee_sim::World) -> u32 {
-        traced(sim_world, EditorOp::MaxPlayers, [0; 4], |world| world.world_record.mMaxPlayers as u32)
+        traced(sim_world, EditorOp::MaxPlayers, [0; 4], |world| world.world_record.max_players as u32)
     }
 
     fn player_exists(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool {
@@ -253,8 +252,8 @@ impl PlayersHost for Host {
                 player,
                 |p| {
                     let pl = &mut p.objects;
-                    let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
-                    ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+                    let changed = [pl.color.red, pl.color.green, pl.color.blue] != rgb;
+                    ee_sim::units::player_rest::set_player_color(&mut pl.color, &mut pl.shade_color, rgb);
                     changed
                 },
                 world,
@@ -264,51 +263,43 @@ impl PlayersHost for Host {
 
     fn option_color(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (TracedPlayer::OptionsColor, 0), |world| {
-            with_world_options(&world.shared, |o| o.player_mut(slot(player)).map_or(0, |p| p.mColor))
+            world.game_options.player(player.index()).map_or(0, |p| p.fields.color)
         })
     }
 
     fn set_option_color(&mut self, player: PlayerId, color: u32, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (TracedPlayer::OptionsColor, 0, color as i32), |world| {
-            with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player)).map_or(0, |p| {
-                    p.mColor = color;
-                    color
-                })
+            world.game_options.player_mut(player.index()).map_or(0, |p| {
+                p.fields.color = color;
+                color
             })
         });
     }
 
     fn option_cpu_only(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool {
         read(sim_world, player, (TracedPlayer::OptionsCpu, 0), |world| {
-            with_world_options(&world.shared, |o| o.player_mut(slot(player)).is_some_and(|p| p.mB36))
+            world.game_options.player(player.index()).is_some_and(|p| p.fields.b36)
         })
     }
 
     fn set_option_cpu_only(&mut self, player: PlayerId, cpu_only: bool, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (TracedPlayer::OptionsCpu, 0, i32::from(cpu_only)), |world| {
-            with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player)).is_some_and(|p| {
-                    p.mB36 = cpu_only;
-                    cpu_only
-                })
+            world.game_options.player_mut(player.index()).is_some_and(|p| {
+                p.fields.b36 = cpu_only;
+                cpu_only
             })
         });
     }
 
     fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (TracedPlayer::OptionsEngine, 0), |world| {
-            with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player).max(1)).expect("clamped editor player").mEngine
-            })
+            world.game_options.player(player.index().max(1)).expect("clamped editor player").fields.engine
         })
     }
 
     fn set_option_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (TracedPlayer::OptionsEngine, 0, engine as i32), |world| {
-            with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player).max(1)).expect("clamped editor player").mEngine = engine;
-            });
+            world.game_options.player_mut(player.index().max(1)).expect("clamped editor player").fields.engine = engine;
             engine
         });
     }
@@ -376,7 +367,7 @@ impl PlayersHost for Host {
 
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EditorOp::WorldGet, [TracedWorld::Population.number(), 0, 0, 0], |world| {
-            world.rts_record.mPopulationLimit
+            world.rts_record.population_limit
         })
     }
 
@@ -386,13 +377,13 @@ impl PlayersHost for Host {
 
     fn wonders_to_win(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EditorOp::WorldGet, [TracedWorld::Wonders.number(), 0, 0, 0], |world| {
-            world.world_record.mNumberOfWondersToWin as i32
+            world.world_record.number_of_wonders_to_win as i32
         })
     }
 
     fn set_wonders_to_win(&mut self, wonders: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::Wonders, wonders, |world| {
-            world.world_record.mNumberOfWondersToWin = wonders as u32;
+            world.world_record.number_of_wonders_to_win = wonders as u32;
         });
     }
 
@@ -409,27 +400,25 @@ impl PlayersHost for Host {
 
     fn set_option_unit_limit(&mut self, limit: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::OptionUnitLimit, limit, |world| {
-            with_world_options(&world.shared, |o| o.fields_mut().mUnitLimit = limit as u32);
+            world.game_options.fields.unit_limit = limit as u32;
         });
     }
 
     fn set_option_wonders(&mut self, wonders: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::OptionWonders, wonders, |world| {
-            with_world_options(&world.shared, |o| o.fields_mut().mWondersForVictory = wonders as u32);
+            world.game_options.fields.wonders_for_victory = wonders as u32;
         });
     }
 
     fn set_option_rule(&mut self, rule: Rule, on: bool, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::OptionRule(rule), i32::from(on), |world| {
-            with_world_options(&world.shared, |options| {
-                let options = options.fields_mut();
-                match rule {
-                    Rule::Victory => options.mVictory = on,
-                    Rule::TeamsLocked => options.mLockTeams = on,
-                    Rule::Cheats => options.mCheatCodes = on,
-                    Rule::UnitImprovements | Rule::Carbon => {}
-                }
-            });
+            let options = &mut world.game_options.fields;
+            match rule {
+                Rule::Victory => options.victory = on,
+                Rule::TeamsLocked => options.lock_teams = on,
+                Rule::Cheats => options.cheat_codes = on,
+                Rule::UnitImprovements | Rule::Carbon => {}
+            }
         });
     }
 
@@ -445,12 +434,12 @@ impl PlayersHost for Host {
 
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World) {
         if sim_world.minimap.installed() {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
+            crate::gamecpp::minimap::minimap_redraw(sim_world);
         }
     }
 
     fn recolor_minimap(&mut self, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(sim_world);
+        crate::gamecpp::minimap::minimap_recolor(sim_world);
     }
 }
 

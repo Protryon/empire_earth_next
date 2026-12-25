@@ -10,6 +10,8 @@ use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::World;
+#[cfg(test)]
+use ee_data::known;
 
 /// One accepted queue entry. The driver consumes it at its original input
 /// position, after fast-selection checks. Equal farm IDs in separate accepted
@@ -21,7 +23,7 @@ pub struct AcceptedReplant {
 }
 
 impl AcceptedReplant {
-    /// The two fields of an accepted kMessageReplantFarms. The high bits
+    /// The two fields of an accepted ReplantFarms. The high bits
     /// of a saved unit ID are significant. Only all ones means selection.
     pub fn new(slot: u8, target: u32) -> Self {
         Self { slot, target }
@@ -30,7 +32,7 @@ impl AcceptedReplant {
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
             let player = super::accepted::sender(world, self.slot)?;
-            (Some(player.handle()), player.objects.mActiveGroup)
+            (Some(player.handle()), player.objects.active_group)
         } else {
             (None, None)
         };
@@ -166,16 +168,16 @@ mod tests {
         let class = ClassId::new(1);
         if world.class(class).is_none() {
             let mut building = UnitClass::new();
-            building.fields.mUnitType = super::super::UNIT_TYPE_GRANARY;
+            building.fields.unit_type = known::unit::B_GRANARY;
             world.unit_classes_mut().insert(class, building);
         }
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mUnitID = id;
-        unit.rts.mPlayer = Some(player);
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
+        unit.rts.unit_id = id;
+        unit.rts.player = Some(player);
+        unit.unit.unit_class = Some(class);
+        unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id as usize & 0x7f];
         bucket.first = Some(handle);
         bucket.count = 1;
@@ -201,7 +203,7 @@ mod tests {
         // A single accepted command arrives later. Its originating slot is
         // immaterial for a named granary. No address survived the delay.
         let delayed = AcceptedReplant::new(0xff, id.raw());
-        world.units_mut().get_by_handle_mut(farm).unwrap().rts.mPlayer = Some(current);
+        world.units_mut().get_by_handle_mut(farm).unwrap().rts.player = Some(current);
         let mut orders = delayed.resolve(&world).unwrap();
         assert_eq!(orders.player, world.player_key(current));
         assert_eq!(orders.next_member(&world), Some(farm));
@@ -211,7 +213,7 @@ mod tests {
         // A distinct later queue entry can name the same farm. Its state
         // must be checked again, including removal from the tile.
         assert!(AcceptedReplant::new(3, id.raw()).resolve(&world).is_some());
-        world.units_mut().get_by_handle_mut(farm).unwrap().rts.mTileNode = None;
+        world.units_mut().get_by_handle_mut(farm).unwrap().rts.tile_node = None;
         assert!(AcceptedReplant::new(3, id.raw()).resolve(&world).is_none());
         assert!(AcceptedReplant::new(3, 0x8000_0007).resolve(&world).is_none());
     }
@@ -221,11 +223,11 @@ mod tests {
         let mut world = World::new();
         let id = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 8;
+        player.rts.slot = 8;
         assert!(world.set_player(id, player).is_none());
         let [a, b, c] = [1, 2, 3].map(|n| granary(&mut world, id, SavedUnitId::from_parts(id, n).raw()));
-        let group = world.groups_mut().alloc(Group { units: [a, b].map(|unit| unit).to_vec(), ..Default::default() });
-        world.player_mut(id).unwrap().objects.mActiveGroup = Some(group);
+        let group = world.groups_mut().alloc(Group { units: [a, b].to_vec(), ..Default::default() });
+        world.player_mut(id).unwrap().objects.active_group = Some(group);
         assert!(AcceptedReplant::new(7, u32::MAX).resolve(&world).is_none());
         let mut orders = AcceptedReplant::new(8, u32::MAX).resolve(&world).unwrap();
         assert_eq!(orders.player, world.player_key(id));
@@ -241,7 +243,7 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().units = vec![a];
         let (_, second) = ReplantPass::Selected(batch).advance(&world).unwrap();
         assert!(second.is_none());
-        world.groups_mut().get_mut(group).unwrap().units = [a, c, b].map(|unit| unit).to_vec();
+        world.groups_mut().get_mut(group).unwrap().units = [a, c, b].to_vec();
         assert_eq!(orders.next_member(&world), Some(c));
         assert_eq!(orders.next_member(&world), None);
         assert_eq!(orders.next_member(&world), None);

@@ -67,7 +67,7 @@ pub(crate) struct Admission<'a> {
 
 impl Admission<'_> {
     pub(crate) fn after_repairs(self, world: &mut crate::World) {
-        if self.has_batch && world.saved_physics().mTicksToProcess != 0 {
+        if self.has_batch && world.saved_physics().ticks_to_process != 0 {
             *self.valid = Err(ServerError::OutstandingTicks);
             return;
         }

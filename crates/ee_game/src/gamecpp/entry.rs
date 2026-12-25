@@ -1,8 +1,7 @@
 //! The game's entry wiring that was left in Empire Earth.cpp and EECommandLine.cpp (game core round 9): the data
 //! checksum of a directory's files (EEGetFileChecksum), the network's start and the game version's checksum suffix
 //! (EEInitializeNetwork), and the command line's commands (EEParseCommandLine: hostgame, joinbyip, update_saved_games,
-//! loadgame, balancer; the client and the main menu without one). Each C++ call or member is a case of Empire
-//! Earth.cpp's `EEStartupOp`; the C++ functions forward here.
+//! loadgame, balancer; the client and the main menu without one).
 //!
 //! The checksum runs at every start (EE-SIM too: the oracle starts the network); the command line's no-command path
 //! at every game's start (the tour, gates.sh); its commands only from a command line no gate passes.
@@ -15,7 +14,6 @@ use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
-use super::wstr;
 use crate::commands::game_actions::{ActionKind, Join};
 
 /// The checksum's read size.
@@ -54,7 +52,7 @@ pub fn entry_excluded_name() -> CString {
     CString::new(&text[..end]).unwrap_or_default()
 }
 
-/// A C string the C++ reads for the call's duration.
+/// A C string for the call's duration.
 fn cstr(s: &[u8]) -> CString {
     CString::new(s.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).unwrap_or_default()
 }
@@ -173,9 +171,12 @@ impl BuildIdentity {
 /// registered, then the lobby checksum (the build's commit, the db tables, the unit AI scripts, the models, the
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
-pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
-    let started = ee_net::net::protocol::initialize(net_handle);
+pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
+    let started = ee_net::net::protocol::Protocol::start(net_handle);
     crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
+    if let Ok(protocol) = started {
+        cell.set_network(protocol);
+    }
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -201,7 +202,7 @@ fn data_checksum() -> u32 {
     checksum = checksum.wrapping_add(folder_checksum(NET_MODELS, c"*.bin"));
     // port: the computer players' AIs (Data\ai: the manifest ais.json and every Lua script), so a joiner whose AI
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
-    checksum = checksum.wrapping_add(crate::cp_engine::ee_cp_engine_folder_hash());
+    checksum = checksum.wrapping_add(crate::cp_engine::folder_hash());
     // the mods the simulation depends on and what they made of the tables (0 without mods)
     checksum = checksum.wrapping_add(crate::mods::active().checksum);
     let mut timestamp: i32 = 0;
@@ -317,9 +318,9 @@ fn host_or_join(
     start_client(tries, world_cell);
     let player_c = cstr(player);
     let other_c = cstr(other);
-    gobj::set_network_name(gobj::NetworkName::Player, player_c.to_bytes());
+    gobj::set_settings_text(|texts| &mut texts.player_name, player_c.to_bytes());
     if join == Join::Host {
-        gobj::set_network_name(gobj::NetworkName::Host, other_c.to_bytes());
+        gobj::set_settings_text(|texts| &mut texts.host_game_name, other_c.to_bytes());
     }
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
@@ -333,7 +334,7 @@ fn host_or_join(
         )
     });
     super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
-        action.mJoin = join;
+        action.join = join;
         action.data.player_name = player_c.to_bytes().to_vec();
         action.data.game_name = other_c.to_bytes().to_vec();
     }));
@@ -349,30 +350,26 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     // the found file's name (the file itself is not kept)
     let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
     if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
-        owner.lobby_lock.write_lock();
-        super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
-        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
-        let map_type = super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
-            + gobj::OPT_MAP_TYPE;
-        wstr::assign(map_type, &file_bytes);
-        owner.lobby_lock.write_unlock();
-        crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
+        let epochs = sim_world.tech().epoch_count();
+        super::options::set_lobby_defaults(&mut sim_world.lobby_options, epochs);
+        sim_world.lobby_options.fields.load_type = 2;
+        sim_world.lobby_options.map_type.assign_bytes(&file_bytes);
+        sim_world.staged_game.options.fields.is_multiplayer = false;
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
-        super::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
-        crate::gamecpp::records::edit_state_options(|r| r.mLoadType = 2);
-        super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
-        super::session_objs::with_current_server(|t| t.mLoadState = 1);
+        super::session_objs::with_current_server(|t| t.num_load_responses = 0);
+        sim_world.staged_game.options.fields.load_type = 2;
+        super::net::global().set_ping(false);
+        super::session_objs::with_current_server(|t| t.load_state = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false, sim_world);
         }
-        // kMessageStartLoading {1, TMGetTime()} to the local input
+        // StartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
-        let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff).ok();
+        let message = super::mrecord::new_record(ee_sim::message_ids::GameMessageKind::StartLoading, &values);
+        super::net::global().local_input(message, None).ok();
     } else {
         start_client(None, owner);
     }
@@ -381,7 +378,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
 /// the game should quit (update_saved_games).
-pub fn ee_gamecpp_entry_parse_command_line(
+pub fn entry_parse_command_line(
     owner: &'static crate::sim_world::WorldCell,
     line: &[u8],
     session: &ee_sim::world::game_hooks::SharedWorld,
@@ -398,7 +395,7 @@ pub fn ee_gamecpp_entry_parse_command_line(
                 host_or_join(Join::Address, player, address, Some(*tries), sim_world, owner);
             }),
             EntryCommand::UpdateSavedGames => {
-                super::saved_games::ee_gamecpp_update_saved_games(owner, session, world);
+                super::saved_games::update_saved_games(owner, session, world);
                 result = false;
             }
             EntryCommand::LoadGame(name) => world.command(|sim_world| load_game(owner, name, sim_world)),
@@ -416,7 +413,6 @@ pub fn ee_gamecpp_entry_parse_command_line(
 }
 
 /// The platform's window system and paths.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
 
@@ -425,7 +421,6 @@ mod run_sys {
 }
 
 /// The tests run no platform: a call is a bug of the test.
-/// cbindgen:ignore
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod run_sys {
@@ -490,10 +485,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         ee_game_platform::load_test_presentation();
         #[cfg(not(test))]
         {
-            // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
-            // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-            super::rast::update_game_viewport(|viewport| *viewport = Default::default());
-            world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
+            world.command(|sim_world| crate::fixture::ffi::fixture_configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
         let sim = ee_base::plat_core::sim::SIM_MODE.get();
@@ -517,7 +509,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let _ = enter_data_root();
             let (volume, directory) = ee_base::fs::spec::current_startup_paths();
             ee_base::ustring::set_startup_paths(volume, directory);
-            super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
             });
@@ -552,14 +543,14 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     splash.stop();
                 }
                 world.command(|sim_world| super::startup::initialize_runtime(world, &mut shutdown, sim_world));
-                world.command(|sim_world| crate::fixture::ffi::ee_fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
+                crate::fixture::poll::start(world); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
-                    crate::sim_driver::ffi::ee_sim_driver_start(world); // TEST ONLY: the simulation driver's thread
+                    crate::sim_driver::ffi::sim_driver_start(world); // TEST ONLY: the simulation driver's thread
                 }
                 let released = &mut crate::sim_world::ReleasedWorld::new(world);
-                if ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared, released) {
+                if entry_parse_command_line(world, command_line.as_bytes(), &shared, released) {
                     #[cfg(not(test))]
-                    crate::ui_runtime::ui_game_ffi::ee_screens_ui_run();
+                    crate::ui_runtime::ui_game_ffi::ui_run();
                     super::startup::clear_game(world, &mut crate::sim_world::ReleasedWorld::new(world));
                     shared.begin_shutdown();
                     shutdown.run();
@@ -767,15 +758,15 @@ mod tests {
 fn sim_preferences() {
     let (pt_rate, autosave) = crate::sim_driver::driver::driver().map_or((40, 0), |d| d.preferences());
     gobj::with_settings_mut(|s| {
-        s.mFullScreen = false;
-        s.mGameBitDepth = 32;
-        s.mTextureBitDepth = 32;
-        s.mGameWindowWidth = 800;
-        s.mGameWindowHeight = 600;
-        s.mMinPTsPerSecond = pt_rate;
-        s.mMaxPTsPerSecond = pt_rate;
-        s.mAutoSaveInMilliseconds = autosave as u32;
-        s.mMusicEnabled = false;
-        s.mWaitForVSync = false;
+        s.full_screen = false;
+        s.game_bit_depth = 32;
+        s.texture_bit_depth = 32;
+        s.game_window_width = 800;
+        s.game_window_height = 600;
+        s.min_pts_per_second = pt_rate;
+        s.max_pts_per_second = pt_rate;
+        s.auto_save_in_milliseconds = autosave as u32;
+        s.music_enabled = false;
+        s.wait_for_vsync = false;
     });
 }

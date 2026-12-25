@@ -11,6 +11,9 @@
                                        [--game-seconds 2700] [--jobs 3] [--data open]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
+  python -I tools/sim_oracle.py crossings NAME [--exe EXE] [--base-exe EXE] [--maps space,sea] [--seed 2] [--data open]
+                                          [--dump-every SECONDS]
+  python -I tools/sim_oracle.py noweather NAME [--exe EXE] [--seed 2] [--data open]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -46,6 +49,15 @@ Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads 
 `reload` finds what the computer players' scripts keep outside their memory, without a save: per engine and seed it
 plays the game twice, the second time with EE_AI_RELOAD=1 (a new script host at every turn, restored from the memory a
 save would hold), and compares the checksum lines. The two must be identical.
+
+`crossings` plays what the computer players' own games never reach, in two games of six minutes, one with
+space between the towns and one with the sea (tests/ai_units/crossings.lua): troops loaded into transports of the
+space, the sea and the air, carried to the enemy's shore and unloaded there, twice; the big ships' battle; and the
+units' powers, all but the flaming arrows and the pilum. It fails when a game reached less than CROSSINGS lists. With
+--base-exe it plays them with that program too, on the same data, and every checksum line must be the same.
+
+`noweather` loads a save that holds no weather (older files may hold none), saves that game and loads it again: the new
+file must hold none either and continue identically. About a minute.
 
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
@@ -562,6 +574,101 @@ def reload(a):
     return compare_kinds(a, {"kept": {"EE_AI_RELOAD": "0"}, "new": {"EE_AI_RELOAD": "1"}})
 
 
+# The crossings' games: the map, the start epoch, and what each must reach: how often its trace has a line
+# "crossings.<start>" (tests/ai_units/crossings.lua; both players' together)
+CROSSINGS = {
+    "space": (["--map-type", "Planets Small", "--lobby", "183=#14"], {
+        "landed sp15_space_transport trip=1": 2, "landed sp15_space_transport trip=2": 2, "fleet made=7": 2, "battle": 2,
+        **{f"cast {power}": 2 for power in (
+            "pulse_cannon", "shield_battery", "nano_virus", "time_warp", "teleport", "anti_matter_storm", "inferno",
+            "mind_control", "logic_bomb", "meteor_storm", "capital_ship_weapon")}}),
+    "sea": (["--map-type", "Small Islands", "--lobby", "183=#9"], {
+        "landed s10_atomic_age_transport trip=1": 2, "landed s10_atomic_age_transport trip=2": 2,
+        "landed a_helicopterxprt12_chinook_transport_12 trip=1": 2,
+        "landed a_helicopterxprt12_chinook_transport_12 trip=2": 1, "fleet made=6": 2, "battle": 2,
+        **{f"cast {power}": 2 for power in (
+            "zzzvolcano", "zzzfire", "zzzplague", "conscription", "sas_explosive_bomb", "call_for_paratroopers",
+            "zzzfamine", "zzzearthquake", "zzzhurricane")}}),
+}
+CROSSING_SECONDS = 360
+
+
+def crossings_reached(trace):
+    """The script's lines of a trace, without what comes before "crossings."."""
+    return [line.split("crossings.", 1)[1] for line in trace.read_text(errors="replace").splitlines() if "crossings." in line]
+
+
+def crossings(a):
+    env = {"EE_AI_SCRIPTS": str(ROOT / "tests" / "ai_units"), "EE_AI_NEXT_SCRIPT": "crossings", "EE_AI_TEST_SPAWN": "1"}
+    maps = a.maps.split(",")
+    sides = [(a.name, a.exe)] + ([(f"{a.name}-base", a.base_exe)] if a.base_exe else [])
+
+    def play(job):
+        (name, exe), kind = job
+        start = time.time()
+        # EE-SIM writes them in the order given: the earliest first
+        last = CROSSING_SECONDS - 10
+        dumps = [(t, f"dump-{a.seed}-{kind}-{t:03}.txt") for t in range(40, last, a.dump_every or last) if a.dump_every]
+        dumps.append((last, f"dump-{a.seed}-{kind}.txt"))
+        _, code, _ = one(name, exe, a.seed, a.data, True, suffix=f"-{kind}", unstage=True, env=env,
+                         game_seconds=CROSSING_SECONDS, settings=["--engine", "next", *CROSSINGS[kind][0]],
+                         extra=[arg for at, file in dumps for arg in ("--dump-at", f"{at * 1000}={OUT / name / file}")])
+        return name, kind, code, time.time() - start
+
+    bad = 0
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+        for name, kind, code, seconds in ex.map(play, [(side, kind) for side in sides for kind in maps]):
+            trace = OUT / name / f"trace-{a.seed}-{kind}.txt"
+            lines = crossings_reached(trace) if trace.exists() else []
+            missing = [f"{what} ({sum(line.startswith(what) for line in lines)} of {n})"
+                       for what, n in CROSSINGS[kind][1].items() if sum(line.startswith(what) for line in lines) < n]
+            print(f"{name} {kind}: exit {code}, {seconds:.0f} s, {len(lines)} lines of the script, "
+                  + (f"NOT REACHED: {', '.join(missing)}" if missing else "everything reached"), flush=True)
+            bad += code != 0 or not lines or bool(missing)
+    if a.base_exe:
+        bad += compare_ticks(OUT / f"{a.name}-base", OUT / a.name, [f"{a.seed}-{kind}" for kind in maps])
+    print("crossings:", "PASS" if not bad else f"FAIL ({bad})")
+    return 1 if bad else 0
+
+
+WEATHER = 12  # its chunk's tag
+
+
+def noweather(a):
+    """noweather: a game loaded from a save without weather, saved and loaded again. -> the exit code."""
+    sys.path.insert(0, str(ROOT / "tools" / "harness"))
+    import savefile
+    d = OUT / a.name
+    d.mkdir(parents=True, exist_ok=True)
+    whole, bare, again = (d / f"save-{a.seed}{kind}.ees" for kind in ("", "-bare", "-again"))
+    for path in (whole, bare, again):
+        path.unlink(missing_ok=True)
+
+    def play(suffix, seconds, *extra):
+        _, code, _ = one(a.name, a.exe, a.seed, a.data, True, suffix=suffix, unstage=True, game_seconds=seconds,
+                         extra=[str(x) for x in extra])
+        print(f"{a.name} seed {a.seed}{suffix}: exit {code}", flush=True)
+        return code == 0
+
+    def tags(path):
+        return [chunk["tag"] for chunk in savefile.parse(path)["chunks"]]
+
+    ok = play("", 90, "--save-at", f"60000={whole}") and WEATHER in tags(whole)
+    if ok:
+        bare.write_bytes(savefile.without(whole, WEATHER))
+        ok = play("-bare", 240, "--load-save", bare, "--save-at", f"120000={again}") and again.exists()
+    if ok and tags(again) != tags(bare):
+        print(f"the save of the loaded game holds the chunks {tags(again)}, not {tags(bare)}")
+        ok = False
+    ok = ok and play("-again", 240, "--load-save", again)
+    if ok:
+        status, detail = load_difference(tick_lines(d / f"ct-{a.seed}-bare.txt"), tick_lines(d / f"ct-{a.seed}-again.txt"))
+        print(f"the game loaded again: {status} {detail}")
+        ok = status == "ok"
+    print("noweather:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
 def scripts(a):
     """scripts: each engine's games with the scripts of the first folder and with those of each other. -> the exit
     code."""
@@ -797,6 +904,20 @@ def main():
         e.add_argument("--game-seconds", type=int, default=GAME_SECONDS)
         e.add_argument("--jobs", type=int, default=3)
         e.add_argument("--data", default="open")
+    x = sub.add_parser("crossings", help="transports, big ships and powers, which no other game reaches")
+    x.add_argument("name")
+    x.add_argument("--exe", default=r.get_default("exe"))
+    x.add_argument("--base-exe", help="play them with this program too, and compare")
+    x.add_argument("--maps", default=",".join(CROSSINGS))
+    x.add_argument("--seed", type=int, default=2)
+    x.add_argument("--jobs", type=int, default=2)
+    x.add_argument("--data", default="open")
+    x.add_argument("--dump-every", type=int, help="a state dump every so many seconds, dump-<seed>-<map>-<second>.txt")
+    w = sub.add_parser("noweather", help="load a save without weather, save that game and load it again")
+    w.add_argument("name")
+    w.add_argument("--exe", default=r.get_default("exe"))
+    w.add_argument("--seed", type=int, default=2)
+    w.add_argument("--data", default="open")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -814,6 +935,10 @@ def main():
         return with_steady_data(reload, a)
     if a.cmd == "scripts":
         return with_steady_data(scripts, a)
+    if a.cmd == "crossings":
+        return with_steady_data(crossings, a)
+    if a.cmd == "noweather":
+        return with_steady_data(noweather, a)
     if a.cmd == "saveload":
         return with_steady_data(saveload, a)
     if a.cmd == "run":

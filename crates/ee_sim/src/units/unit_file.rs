@@ -77,6 +77,10 @@ pub(super) fn load_unit(
 }
 
 impl SaveIo for Context<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -92,6 +96,10 @@ struct SaveRecords<'w> {
 }
 
 impl SaveIo for SaveRecords<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -117,7 +125,7 @@ impl QueueWriter for SaveRecords<'_> {
     }
     fn prepare_entry(&self, goal: Option<crate::ids::GoalId>) -> (u8, Self::Entry) {
         let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
-        (kind, call)
+        (kind.map_or(0, |kind| kind as u8), call)
     }
 }
 
@@ -254,7 +262,7 @@ impl Writer for SaveRecords<'_> {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let queue = self.record.map_or(&[][..], |u| u.complex.mCitizenBuildQueue.as_slice());
+        let queue = self.record.map_or(&[][..], |u| u.complex.citizen_build_queue.as_slice());
         let counts = dop_save::citizen_count(self.world, queue);
         dop_save::citizens(self, counts, |ctx, slot| dop_save::citizen_id(ctx.world, queue[slot]))
     }
@@ -272,7 +280,7 @@ impl Writer for SaveRecords<'_> {
         let model = crate::units::host_fwd::UnitModel::linked(self.world, self.record);
         let count = model.graphics.turret_count(model.handle) as i32;
         let record = self.record;
-        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.mTurretAngles[i]))
+        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.turret_angles[i]))
     }
     fn queue_count(&self) -> usize {
         self.record.map_or(0, |u| u.goal_queue_count())

@@ -4,6 +4,7 @@
 //! handles. Helper bodies use the save revision with both spread timers.
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};
@@ -145,13 +146,17 @@ impl CalamityFile for Order<'_, '_> {
         status(values.iter_mut().try_for_each(|v| self.stream.word(*v as u32).map(|n| *v = n as i32)))
     }
     fn class(&mut self) -> i32 {
-        status(self.stream.word(self.row.class_index).map(|n| self.row.class_index = n))
+        let row = self
+            .stream
+            .word(self.row.calamity.raw().into())
+            .and_then(|n| u16::try_from(n).map_err(|_| Error::MissingClass));
+        status(row.map(|n| self.row.calamity = CalamityId::new(n)))
     }
     fn tile_x(&mut self) -> i32 {
-        status(self.stream.word(self.row.tile.mX).map(|n| self.row.tile.mX = n))
+        status(self.stream.word(self.row.tile.x).map(|n| self.row.tile.x = n))
     }
     fn tile_y(&mut self) -> i32 {
-        status(self.stream.word(self.row.tile.mY).map(|n| self.row.tile.mY = n))
+        status(self.stream.word(self.row.tile.y).map(|n| self.row.tile.y = n))
     }
     fn effect_handle(&mut self) -> i32 {
         if self.layout == Layout::Native {
@@ -160,10 +165,10 @@ impl CalamityFile for Order<'_, '_> {
         0
     }
     fn target_id(&mut self, _sim_world: &crate::World) -> u32 {
-        self.row.fields.mTargetUnitID
+        self.row.fields.target_unit_id
     }
     fn caster_id(&mut self, _sim_world: &crate::World) -> u32 {
-        self.row.fields.mOriginatingUnitID
+        self.row.fields.originating_unit_id
     }
 }
 
@@ -188,7 +193,7 @@ impl CalamityCheckpoint {
             u32::try_from(helper.units.len()).map_err(|_| Error::Oversized)?;
             let ids: Vec<_> = helper.units.iter().map(|id| id.raw()).collect();
             if ids.contains(&u32::MAX) {
-                return Err(Error::InvalidHelper(helper.fields.mHelperID));
+                return Err(Error::InvalidHelper(helper.fields.helper_id));
             }
             if contagion_save::helper_save(&mut stream, &ids, &helper.fields) != 0 {
                 return Err(Error::InvalidBytes);
@@ -208,7 +213,7 @@ impl CalamityCheckpoint {
                 kind: Calamity::from_id(stream.word(0)?),
                 target: stream.link(None)?,
                 caster: stream.link(None)?,
-                class_index: 0,
+                calamity: CalamityId::new(0),
                 fields: Default::default(),
                 location: Default::default(),
                 rectangle: Default::default(),
@@ -229,7 +234,7 @@ impl CalamityCheckpoint {
                 return Err(Error::InvalidBytes);
             }
             if ids.contains(&u32::MAX) {
-                return Err(Error::InvalidHelper(fields.mHelperID));
+                return Err(Error::InvalidHelper(fields.helper_id));
             }
             let units = ids.into_iter().map(SavedUnitId::new).collect();
             checkpoint.helpers.push(SavedContagion { order, fields, units });
@@ -266,7 +271,7 @@ impl CalamityCheckpoint {
                 kind: None,
                 target: None,
                 caster: None,
-                class_index: 0,
+                calamity: CalamityId::new(0),
                 fields: Default::default(),
                 location: Default::default(),
                 rectangle: Default::default(),
@@ -277,12 +282,12 @@ impl CalamityCheckpoint {
             let mut fields = Default::default();
             record::load_fields(&mut file, &mut fields).map_err(|_| Error::InvalidBytes)?;
             let mut row = file.row;
-            let class = classes.class(ClassKey::Index(row.class_index)).ok_or(Error::MissingClass)?;
+            let class = classes.class(ClassKey::Index(row.calamity)).ok_or(Error::MissingClass)?;
             row.kind = class.kind;
             row.fields = fields;
-            row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));
-            row.fields.mTargetUnitID = class.named_target(fields.mTargetUnitID);
-            row.caster = (fields.mOriginatingUnitID != u32::MAX).then(|| SavedUnitId::new(fields.mOriginatingUnitID));
+            row.target = fields.has_target_unit.then(|| SavedUnitId::new(fields.target_unit_id));
+            row.fields.target_unit_id = class.named_target(fields.target_unit_id);
+            row.caster = (fields.originating_unit_id != u32::MAX).then(|| SavedUnitId::new(fields.originating_unit_id));
             // A cast may hold dead units, which the save lists as ghosts.
             // Native repair deletes casts whose references disappeared. Do
             // not shift later contagion indices when a record is discarded.
@@ -304,13 +309,13 @@ impl CalamityCheckpoint {
                 return Err(Error::InvalidBytes);
             }
             let Some(&order) = slots.get(slot) else {
-                return Err(Error::InvalidHelper(fields.mHelperID));
+                return Err(Error::InvalidHelper(fields.helper_id));
             };
             let Some(order) = order else {
                 continue;
             };
             let units = ids.into_iter().map(SavedUnitId::new).filter(|&id| live(id)).collect();
-            checkpoint.next_helper_id = checkpoint.next_helper_id.max(fields.mHelperID);
+            checkpoint.next_helper_id = checkpoint.next_helper_id.max(fields.helper_id);
             checkpoint.helpers.push(SavedContagion { order, fields, units });
         }
         if crate::save_versions::EESaveHasContagionCounter(version.0, version.1) {

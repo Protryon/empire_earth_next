@@ -1,14 +1,14 @@
-//! A continent's record (`EEAIContinent`, `ee/EEAIContinent.h`): the continent's own members (the area's are
-//! `area`'s), the C++ class's first base: its shore tiles, its choke point indices, its seven id lists (forests,
-//! path areas, hills and the four region id lists the path area fill collects), the seven chain counts, the
-//! category and the id. The lists' upkeep (`AddPathAreaID`, `RemovePathAreaID`, `AddChokePoint`, `AddForestID`,
-//! `AddHillID`, `RemoveForestID`, `AddIDBC`..`AddIDEC`) is here; the C++ keeps the neighbours (pointers to its
-//! objects) and reads the lists through views of these vectors.
+//! A continent's record (`EEAIContinent`, `ee/EEAIContinent.h`): the continent's own members (the area's are `area`'s),
+//! its shore tiles, its choke point indices, its seven id lists (forests, path areas, hills and the four region id
+//! lists the path area fill collects), the seven chain counts, the category and the id. The lists' upkeep
+//! (`AddPathAreaID`, `RemovePathAreaID`, `AddChokePoint`, `AddForestID`, `AddHillID`, `RemoveForestID`,
+//! `AddIDBC`..`AddIDEC`) is here.
 //!
 //! RUST_PLAN 2.1: the sorts are the C++'s `std::sort` over `unsigned short`s and `long`s (a total order: any sort
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
 
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::AreaHandle;
 
 /// The id lists, by `EeAStarContinentList`'s numbers.
@@ -30,7 +30,7 @@ pub enum EeAStarContinentList {
     IdsEc = 6,
 }
 
-/// The lists (opaque to C++).
+/// The lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentLists {
     shore: Vec<EeHullPoint>,
@@ -47,9 +47,9 @@ pub struct EeAStarContinentRecord {
     pub lists: Option<Box<EeAStarContinentLists>>,
     /// `mCounts`: the continental chain numbers by chain kind (`NumberContinentChains`)
     pub counts: [u16; 7],
-    /// `mCategory`: land, water, space, cliff, map edge (`kContinentCategory*`)
-    pub category: u8,
-    /// `mID`: the index in the manager's `mContinents`
+    /// `category`: land, water, space, cliff, map edge
+    pub category: Option<ContinentCategory>,
+    /// `id`: the index in the manager's `mContinents`
     pub id: u16,
 }
 
@@ -157,9 +157,9 @@ impl EeAStarContinentRecord {
 // ---- the C interface (EEAIContinent's ctor, dtor, list upkeep and views) ----
 
 impl EeAStarContinentRecord {
-    /// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
+    /// The record of a new continent: no lists, counts zero, no category, id 0 (the ctor 0x41d846).
     pub fn new() -> Self {
-        Self { lists: None, counts: [0; 7], category: 0, id: 0 }
+        Self { lists: None, counts: [0; 7], category: None, id: 0 }
     }
 }
 
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn a_new_continent_has_no_lists() {
         let mut r = EeAStarContinentRecord::new();
-        assert!(r.lists.is_none() && r.counts == [0; 7] && r.category == 0 && r.id == 0);
+        assert!(r.lists.is_none() && r.counts == [0; 7] && r.category.is_none() && r.id == 0);
         assert!(r.lists().is_none());
         assert!(ids(&r, L::Hills).is_empty());
         r.free();

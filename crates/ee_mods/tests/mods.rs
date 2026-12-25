@@ -3,8 +3,11 @@
 
 use ee_data::content::Content;
 use ee_data::generated::rules_gen::DOCUMENTS;
+use ee_data::ids::ClassId;
+use ee_data::known;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
+use ee_data::unit_category::EEUnitCategory;
 use ee_data::unit_roles::Roles;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use std::fs;
@@ -140,8 +143,8 @@ fn a_units_line_for_the_computer_players_may_be_a_new_number() {
     let objects = Content::new(Box::new(move |name| source(name))).compile(table("dbobjects")).expect("compiles");
     let tank = &objects[objects.len() - EE_DATA_OBJECT_RECORD..];
     let number = |at: usize| i32::from_le_bytes(tank[at..at + 4].try_into().unwrap());
-    assert_eq!(number(offset_of!(DbUnitClass, mAIKind)), 4000);
-    assert_eq!(number(offset_of!(DbUnitClass, mCounterKind2)), 4001);
+    assert_eq!(number(offset_of!(DbUnitClass, ai_kind)), 4000);
+    assert_eq!(number(offset_of!(DbUnitClass, counter_kind2)), 4001);
 }
 
 /// The epochs of the merged epochs.yaml, in order.
@@ -653,11 +656,12 @@ fn roles_go_by_the_unit_type() {
     assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
     let why = |folder: &str| &loaded.left_out.iter().find(|(m, _)| m.folder == folder).unwrap().1;
     assert!(why("three").contains("cosmetic mod and sets a unit's roles"), "{}", why("three"));
-    let names = |unit_type: i32| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
-    let unit = ee_data::known::unit::B_FARM;
-    let farm: Vec<_> = Roles::given(unit, 2).iter().map(|r| r.name()).collect();
-    assert_eq!((names(unit), names(5000)), (farm, vec!["farm"]));
-    assert_eq!(names(ee_data::known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
+    let names = |unit_type: ClassId| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
+    let unit = known::unit::B_FARM;
+    let farm: Vec<_> =
+        Roles::given(unit, Some(EEUnitCategory::kUnitCategoryBuilding)).iter().map(|r| r.name()).collect();
+    assert_eq!((names(unit), names(ClassId::new(5000))), (farm, vec!["farm"]));
+    assert_eq!(names(known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
     assert_eq!(loaded.roles.len(), 3);
 }
 
@@ -730,10 +734,11 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
         let found = objects.lines().find(|l| l.split(',').nth(1) == Some(id)).map(|l| l.split(',').next().unwrap());
         found.unwrap_or_else(|| panic!("{id}")).parse::<i32>().unwrap()
     };
+    let class = |id: &str| ee_data::ids::ClassId::from_record(place(id)).unwrap();
     // (the epoch's change writes dbobjects too: its numbers are the places)
-    let new = place("x04_royal_guard");
+    let new = class("x04_royal_guard");
     let first = guard.replacements[0];
-    assert_eq!((first.old, first.new), (place("inf04_short_sword"), new));
+    assert_eq!((first.old, first.new), (class("inf04_short_sword"), new));
     // the new unit's picture at the old one's place, and the name of an upgrade into it
     let buttons = text(&loaded, "dbbuttons");
     assert!(buttons.lines().any(|l| l.starts_with(&format!("{},", first.button.unwrap()))));
@@ -742,7 +747,7 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
     assert!(guard.looks[0].button.is_some() && guard.looks[1].button.is_none());
     assert_eq!(
         (guard.looks[0].model, &guard.looks[0].epochs[..]),
-        (LookModel::Unit(place("x_house_asian")), &[15][..])
+        (LookModel::Unit(class("x_house_asian")), &[15][..])
     );
     assert_eq!((guard.looks[1].model, &guard.looks[1].epochs[..]), (LookModel::Graphic(5), &[1, 2][..]));
     let asian = &mods.traits[1];
@@ -812,7 +817,7 @@ fn a_trait_s_units_have_another_texture_with_layers_on_it() {
     let loaded = run_one("both", lua);
     let [red] = &loaded.civilizations.traits[..] else { panic!("{:?}", loaded.log) };
     let ([painted], [skin]) = (&red.retextures[..], &red.layers[..]) else { panic!("{red:?}") };
-    assert!(skin.units.contains(&painted.unit) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
+    assert!(skin.units.contains(&painted.unit.raw().into()) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
 }
 
 #[test]

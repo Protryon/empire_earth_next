@@ -1,8 +1,8 @@
 //! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets.
 
+use ee_render::renderer::recorders::{DrawView, SceneSettings};
 use ee_render::renderer::system::{log_line, System};
-use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins. A map destroyed since the last frame has its dynamic/procedural CPU/GPU
 /// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
@@ -16,8 +16,20 @@ pub fn begin(g: &mut System) {
         r.clear_dynamic_meshes();
         r.forget_ground();
     }
+    let orthographic = r.media().camera.orthographic();
+    r.set_scene_settings(scene_settings(orthographic));
     let size = r.last_size();
     r.begin_frame(size);
+}
+
+/// What the player's settings ask of the 3D scene now.
+fn scene_settings(orthographic: bool) -> SceneSettings {
+    crate::gamecpp::global_objects::with_settings(|p| SceneSettings {
+        view: DrawView::for_settings(orthographic, p.trilinear_filter, p.texture_filtering as u32),
+        unit_lighting: p.unit_lighting,
+        zoom_lock: p.zoom_lock,
+        fog_start: crate::mods::active().camera.fog_start,
+    })
 }
 
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).
@@ -34,24 +46,10 @@ pub fn release_map(owner: &crate::sim_world::WorldCell) {
     owner.graphics().settings().release_map();
 }
 
-/// Runs `pass` on the wgpu renderer into the current frame's targets.
-pub fn run_pass(g: &mut System, pass: Pass) {
-    g.draw_into_frame(&mut |r, targets| {
-        r.run_pass(pass, Some(targets));
-    });
-}
-
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
 /// pointer; false when there is no frame.
 pub fn overlay(g: &mut System, draw: &mut dyn FnMut(&ee_render::renderer::system::OverlayTarget<'_>)) -> bool {
     g.draw_overlay(draw)
-}
-
-/// Flushes any recorded in-world 2D draws (`Pass::World2d`).
-pub fn flush_world2d(g: &mut System) {
-    if g.renderer().frame_mut().is_some_and(|f| !f.world2d.is_empty()) {
-        run_pass(g, Pass::World2d);
-    }
 }
 
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
@@ -141,8 +139,8 @@ pub struct Pointer {
 
 /// The mouse's pointer (None with no mouse or no pointer file).
 #[cfg(not(test))]
-pub fn pointer() -> Option<Pointer> {
-    let (position, ptr_idx, ov_idx, shift_mode) = crate::rts::mouse::with(|m| m.pointer_state())?;
+pub(crate) fn pointer(mouse: &super::mouse::GameMouse) -> Option<Pointer> {
+    let (position, ptr_idx, ov_idx, shift_mode) = mouse.with(|m| m.pointer_state())?;
     let file = super::mouse::pointer_file(ptr_idx)?;
     let overlay = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
     Some(Pointer { position, file, overlay })
@@ -168,7 +166,7 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
             overlay,
         });
     }
-    run_pass(g, Pass::Pointer);
+    g.run_pass(ee_render::renderer::Pass::Pointer);
 }
 
 /// The pointer's picture: the texture pack's (`textures-4x\<name>`, drawn at the same 32 x 32 logical size, so only

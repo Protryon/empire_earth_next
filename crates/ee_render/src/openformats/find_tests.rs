@@ -716,7 +716,7 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
 /// A catalog of one graphic, whose shared model is `model`.
 fn catalog_of(model: &CemModel) -> ModelCatalog {
     let mut fields = ee_data::tables::graphic_object_default();
-    fields.mMediaIndex = 1;
+    fields.media_index = 1;
     let mut catalog = ee_sim::geom::catalog::CatalogBuilder::default();
     let tree = ee_sim::geom::model_tree::ModelTree::from_cem(model, &[]);
     catalog.add_model(ModelKey::unshared(b"model"), tree);

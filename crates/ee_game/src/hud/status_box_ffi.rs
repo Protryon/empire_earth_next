@@ -1,6 +1,8 @@
 //! The status box's live host: its unit in the world, its fields in the call's record and its controls in the HUD
 //! model (or the scenario editor's own).
 
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::ClassId;
 use ee_sim::World;
 
 use crate::hud::attributes::EeScreensHudUnit;
@@ -21,7 +23,7 @@ impl Host<'_> {
         hud::with_status_model(self.editor.as_deref_mut(), f)
     }
     fn write(&mut self, control: BoxControl, write: BoxWrite) {
-        self.model(|model| model.write_box(crate::iced_ui::hud::FORM_MAIN_GAME, control, write))
+        self.model(|model| model.write_box(control, write))
     }
     fn write_bar(&mut self, bar: BoxBar, write: BarWrite) {
         self.write(BoxControl::Bar(bar), BoxWrite::Bar(write));
@@ -61,10 +63,10 @@ impl StatusBoxHost for Host<'_> {
             stats_class: Ffi.sb_stats_class_armor(self.call, kind, world) as i32,
         }
     }
-    fn unit_type(&mut self, world: &World) -> i64 {
+    fn unit_type(&mut self, world: &World) -> Option<ClassId> {
         Ffi.sb_complex_unit_type(self.call, world)
     }
-    fn count_queued(&mut self, unit_type: i64, improvement: i64, world: &World) -> i64 {
+    fn count_queued(&mut self, unit_type: ClassId, improvement: EEImprovementKind, world: &World) -> i64 {
         Ffi.sb_count_queued(self.call, unit_type, improvement, world)
     }
     fn in_cinematic(&mut self, world: &World) -> bool {
@@ -108,10 +110,10 @@ impl StatusBoxHost for Host<'_> {
             self.model(|m| m.set_label(index, text.to_owned()));
         }
     }
-    fn improvement(&mut self, control: BoxControl) -> i64 {
-        hud::box_index(control).map_or(0, |index| self.model(|m| m.box_attribute(index)))
+    fn improvement(&mut self, control: BoxControl) -> Option<EEImprovementKind> {
+        hud::box_index(control).and_then(|index| self.model(|m| m.box_attribute(index)))
     }
-    fn set_improvement(&mut self, control: BoxControl, improvement: i32) {
+    fn set_improvement(&mut self, control: BoxControl, improvement: EEImprovementKind) {
         self.write(control, BoxWrite::Improvement(improvement));
     }
     /// The HUD does not show how often an improvement is queued.
@@ -188,7 +190,7 @@ impl StatusBoxHost for Host<'_> {
 }
 
 /// A new selection (`unit`: the call's unit is set).
-pub fn ee_screens_status_box_fill(call: &mut BoxCallHead, unit: bool, sim_world: &World) {
+pub fn status_box_fill(call: &mut BoxCallHead, unit: bool, sim_world: &World) {
     status_box::fill(&mut Host { call, editor: None }, unit, sim_world);
 }
 
@@ -197,14 +199,14 @@ pub(crate) fn fill_editor(call: &mut BoxCallHead, unit: bool, model: &mut HudMod
     status_box::fill(&mut Host { call, editor: Some(model) }, unit, sim_world);
 }
 
-pub fn ee_screens_status_box_refresh(call: &mut BoxCallHead, sim_world: &World) {
+pub fn status_box_refresh(call: &mut BoxCallHead, sim_world: &World) {
     status_box::refresh(&mut Host { call, editor: None }, sim_world);
 }
 
-pub fn ee_screens_status_box_update_queued(call: &mut BoxCallHead, sim_world: &World) {
+pub fn status_box_update_queued(call: &mut BoxCallHead, sim_world: &World) {
     status_box::update_queued_counts(&mut Host { call, editor: None }, sim_world);
 }
 
-pub fn ee_screens_status_box_hide_backgrounds(call: &mut BoxCallHead) {
+pub fn status_box_hide_backgrounds(call: &mut BoxCallHead) {
     status_box::hide_backgrounds(&mut Host { call, editor: None });
 }

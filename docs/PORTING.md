@@ -59,50 +59,122 @@ A lane's own figures are in its progress file (below).
 
 ## The fields' new names
 
-The records' fields had the C++ names (`mPlayerID`). They get Rust's (`player_id`), one commit for each crate that
-defines them: `ee_render`, `ee_game`, `ee_data`, `ee_sim`. Each commit changes hundreds of files, so an ordinary merge
-into a branch with work of its own conflicts wherever that branch changed a line beside a renamed one. Such a branch
-takes the names over with one command, from a clean work tree:
+The records' fields had the C++ names (`mPlayerID`). They have Rust's now (`player_id`), given in one commit for each
+crate that defines them: `ee_render`, `ee_game`, `ee_data`, `ee_sim`. Each commit changes hundreds of files. A branch
+from before them has two ways over. Both start from a clean work tree, and neither loses the branch's history.
+
+**First see whether an ordinary merge conflicts.** This changes nothing in your files:
 
 ```
 git fetch origin
-git show origin/rust:tools/port/snake_fields.py > build/snake_fields.py
-python -I build/snake_fields.py follow origin/rust
+git merge-tree --write-tree --name-only HEAD origin/rust
 ```
 
-For each rename listed in `tools/port/snake_fields.txt` on `origin/rust` it merges the commit before the rename, still
-with the old names, gives the branch's own code the new names, compiles all of it, and only then merges the rename. The
-branch keeps its history. Several renames in a row take one call; the ones the branch has already are left out. What
-came to `rust` after the last rename is an ordinary merge afterwards. A pause for the compiler is normal: it names the
-uses of a field name that several crates have.
+It prints one line (a tree's id) when there is no conflict, and otherwise the files that conflict, too.
 
-It stops, with the reason, when:
+| Result | What to do |
+|---|---|
+| No conflict | Merge `origin/rust` as usual, then compile (below). If the compiler finds old names, see "After an ordinary merge". |
+| Conflicts | `git merge` would conflict wherever the branch changed a line beside a renamed one. Use `follow`. |
 
-- the work tree has changes: commit them, since the tool writes to the same files;
-- the commit before the rename conflicts with the branch: solve it as usual, commit, and run the command again;
-- the compiler finds an error that is no old name: the merge before it left the branch broken; repair that first;
+### `follow`: the tool brings the branch over
+
+In bash, in the branch's worktree (`python3` where there is no `python`):
+
+```
+mkdir -p build
+git show origin/rust:tools/port/snake_fields.py > build/snake_fields.py
+python -I build/snake_fields.py follow --trailer "Co-Authored-By: ..." origin/rust
+```
+
+- `git show` is there because an older branch does not have the tool, or not the newest one.
+- `--trailer` is the last line of the commit messages it writes. Without it they have no co-author line. `--jobs N`
+  limits the compiler.
+
+For each rename listed in `tools/port/snake_fields.txt` on `origin/rust` it:
+
+1. merges the commit before the rename, still with the old names, and commits that merge;
+2. gives the branch's own code the new names, by compiling again and again until no old name is left. The compiler has
+   to name the uses of a field name that several crates have. `here, round 1: 42 errors, 27 uses in 7 files` is this
+   work and no failure;
+3. compiles the code for Windows and macOS too, where the target is installed
+   (`rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin`). It says which it left out;
+4. commits the new names and merges the rename.
+
+One call does all renames in a row and leaves out those that the branch has. A rename is done at `ee_render: FOLLOWED`,
+the whole run when the last line is `DONE`. A `DONE` before that ends only a step.
+
+**It takes long**: two renames took 90 minutes on a busy machine with 12 cores, nearly all of it some 30 compiler runs.
+Start it in the background with its output in a file. The compiler's output goes to the worktree's `build/` (2.3 GB).
+Don't edit, switch branches or build in that worktree meanwhile.
+
+**Afterwards**, merge what came to `rust` after the last rename, and check:
+
+```
+git merge origin/rust
+cargo check --workspace --all-targets --features ee_sim/test-rng
+```
+
+The tool only compiles. The tests and the rest of the branch's checks are still yours to run.
+
+**What was tried with the functions' names** (2026-12-24, on an older branch): `ee_audio` went through by itself. In
+`ee_game` (118 functions, 95 files) the first pass was done and compiled on all three systems, but the job reached its
+limit of two hours during the second, confirming pass. The rest of `ee_game` was done by hand: the comparison that only
+names differ, the commit and the merge. `ee_sim`'s functions were not tried. On a busy machine allow more than two hours,
+or start the command again after each crate.
+
+It stops, with the reason (`NOT DONE: ...`), when:
+
+- the work tree has changes: commit them, since the tool writes to the same files. A merge still open counts too;
+- the commit before the rename conflicts with the branch: the merge is left open. Solve it as usual, commit it, and run
+  the command again;
+- the compiler finds an error that is no old name: the merge before it left the branch broken; repair and commit that;
 - the branch has a field with the new name beside the old one, in the same struct: rename one of them by hand;
 - a rename has anything in it but names, or the tool changed anything but names on the branch.
 
-After a stop in the middle, `git checkout -f` puts the files back; nothing was committed.
+**To go on after a stop, or after you stopped it yourself:** `git checkout -f` puts back the files it was changing (not
+while you are solving a conflict: it would throw that away). Then run the same command again. The merges and renames it
+has committed stay, and it goes on from there. To undo everything, note `git rev-parse HEAD` before the first run and
+`git reset --hard` to it.
+
+### After an ordinary merge
+
+Code that only the branch has keeps the old names, and the branch does not compile:
+
+```
+error[E0609]: no field `mGameWindowWidth` on type `&EeAppSettingsFields`
+error[E0560]: struct `LoadedGraphic` has no field named `mModel`
+```
+
+- With the merge still open, because it conflicts: `git merge --abort`, then `follow` as above.
+- With the merge committed, all four renames in it: one run for all crates, about 6 to 10 minutes. Then look at
+  `git diff` and commit it:
+
+  ```
+  python -I tools/port/snake_fields.py rename ee_sim --target x86_64-pc-windows-msvc --target aarch64-apple-darwin
+  ```
+
+  It may end with `NOT DONE: these errors name no old field`. The names are changed all the same; the errors it prints
+  are what else the merge broke, such as a function with another name or a field with another type. Repair those by
+  hand and run it once more.
+
+  Give both targets. The tool also takes away each `allow(non_snake_case)` that nothing needs any more. Without the
+  targets it does not see the names in code for other systems and takes away some that are still needed.
+  It says `0 names` when the crate's own fields are all renamed; it still repairs the uses.
+
+### The functions' new names
+
+Functions such as `ee_units_map_load` lose the `ee_` and the old crate's word: `map_load`. The names are in
+`tools/port/ee_functions.txt`, and each crate's commit is listed in `snake_fields.txt` like the fields', so `follow` takes
+a branch over both. After an ordinary merge run `snake_fields.py functions CRATE`, with the two targets as above, for each
+crate whose functions the merge renamed. It stops when a file of the branch has something else with the new name:
+rename that by hand.
+
+### Rules
 
 - **Don't merge a rename by hand with `-s ours`.** It drops whatever else is in the merged commit, without a word.
 - New fields get Rust's names. Texts keep the old ones, because others read them: the columns of `data/db`, what Lua and
   mods see, saves and dumps.
-- On another system than the one you work on, code for that system is compiled only when its target is installed
-  (`rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin`). The tool says which it left out.
-
-**If you merged a rename the ordinary way**, nothing is lost, but the branch does not compile. Lines that the branch
-changed beside a renamed one conflict, and code that only the branch has keeps the old names:
-
-```
-error[E0609]: no field `mGameSpeed` on type `EeAppSettingsFields`
-error[E0560]: struct `LoadedGraphic` has no field named `mModel`
-```
-
-- With the merge still open: `git merge --abort`, then `follow` as above. It has none of these conflicts.
-- With the merge committed: `python -I tools/port/snake_fields.py rename CRATE` for each crate in
-  `tools/port/snake_fields.txt`. It finds the old names that are left; commit what it changed.
 
 ## How a round works
 
@@ -257,13 +329,15 @@ The **full check** before a `main` merge runs all of them.
 | Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | `saveload: PASS`, all 18 `identical` (since save 0.299) |
 | Many saves of one game (when saved state or an AI's Lua changed) | `python -I tools/sim_oracle.py saveload NAME --settings S --seeds N --at 270-2670:150 --play 45 --clean` | `saveload: PASS`. For a failure add `--dump-tick MS` at the tick it names (`--world` for every field, to compare with `cargo run -p xtask -- world-diff A B`). |
 | AI scripts | `python -I tools/sim_oracle.py reload NAME --seeds 2-4` (a new script host every turn), `... scripts NAME OLD NEW` (two `data/ai` folders with one program) | `PASS`. For `scripts`, a declared change of play may part the games. |
+| Crossings | `python -I tools/sim_oracle.py crossings NAME --base-exe OLD_EE_SIM` (transports of space, sea and air loading and unloading, big ships' battles, 20 powers: no other game reaches them; under a minute) | `crossings: PASS`: everything on its list was reached, and every checksum line equals the old program's. For a deliberate change of play leave `--base-exe` out. |
+| A game without weather | `python -I tools/sim_oracle.py noweather NAME` (loads a save that holds none, saves that game and loads it again; under a minute) | `noweather: PASS` |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
 | Editor (when editor code changed) | `python -I tools/sim_editor.py` | PASS |
 | Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
 | Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
-| Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
-| UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
+| Live gates | `bash tools/gates.sh` | `GATES PASS` (its head lists the runs: the tour, orders and building, the screens, both editors, a 2-AI game, a LAN game) |
+| UI tours alone (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --build --scroll-check --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS`. The live gates have both. |
 | LAN pictures (when the lobby's screens changed) | `python -I tools/lan_capture_compare.py A B` with the baseline and candidate `lan_game.py --out` directories | Inspect any reported lobby differences. Only the blinking caret and the slot digit in the game name should vary. |
 
 The Rust gate starts with `python -I tools/rust_build.py sim-deps`. Run it separately to check the
@@ -335,6 +409,7 @@ These are the ones that keep coming back:
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). `test_sim_globals.py` allows none at all; the Rust gate runs it. |
 | `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
+| `tools/port/silent_tests.py` | Every `#[test]` is compiled by some test build: none under `#[cfg(not(test))]`, in an example or bench without `test = true`, or in a file of no target. Every `.rs` file belongs to a target. `--list` prints the tests under other conditions. Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
-| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
+| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `silent_tests.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |

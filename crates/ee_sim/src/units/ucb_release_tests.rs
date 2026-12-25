@@ -1,44 +1,53 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
+
+/// A unit that no table holds.
+const fn u(number: usize) -> Option<UnitHandle> {
+    Some(UnitHandle::fixture(number))
+}
+
+type ClassAndUnit = (Option<UnitClassHandle>, Option<UnitHandle>);
 
 #[derive(Default)]
 pub(crate) struct Building {
-    passengers: Vec<(u64, Passenger)>,
-    queues: std::collections::BTreeMap<(u64, usize), Vec<Option<GoalId>>>,
+    passengers: Vec<(Option<UnitHandle>, Passenger)>,
+    queues: std::collections::BTreeMap<(Option<UnitHandle>, usize), Vec<Option<GoalId>>>,
     kind: Rally,
     exit: Exit,
-    clears: Vec<(u64, bool)>,
-    returned: Option<(u64, u64)>,
-    home: Option<(u64, u64, usize)>,
-    scale: Option<(u64, f32)>,
-    unloaded: Option<(u64, u32, [f32; 3])>,
-    drop: Option<(u64, [i32; 2])>,
-    built: Option<u64>,
+    clears: Vec<(Option<UnitHandle>, bool)>,
+    returned: Option<(Option<UnitHandle>, Option<UnitHandle>)>,
+    home: Option<(Option<UnitHandle>, Option<UnitHandle>, usize)>,
+    scale: Option<(Option<UnitHandle>, f32)>,
+    unloaded: Option<(Option<UnitHandle>, u32, [f32; 3])>,
+    drop: Option<(Option<UnitHandle>, [i32; 2])>,
+    built: Option<Option<UnitHandle>>,
     quarter: i32,
     disabled: bool,
     turned: bool,
-    pub(crate) power: Option<(u64, u64)>,
-    healing: Option<(u64, u64)>,
+    pub(crate) power: Option<(Option<UnitClassHandle>, Option<UnitHandle>)>,
+    healing: Option<(Option<UnitClassHandle>, Option<UnitHandle>)>,
     converting: bool,
-    ended: Option<(u64, u64)>,
-    mine: Option<(u64, u64)>,
+    ended: Option<(Option<UnitClassHandle>, Option<UnitHandle>)>,
+    mine: Option<(Option<UnitHandle>, Option<UnitHandle>)>,
     runway: ([i32; 2], i32),
-    base: Option<((Option<UnitClassHandle>, u64), i64, bool)>,
+    base: Option<(ClassAndUnit, i64, bool)>,
     rings: Vec<(i32, [i32; 4], bool)>,
 }
 impl BuildingActions for Mock {
     fn try_mine(&mut self, mine: Option<UnitHandle>, other: Option<UnitHandle>) -> bool {
-        self.building.mine = Some((UnitHandle::opt_u64(mine), UnitHandle::opt_u64(other)));
+        self.building.mine = Some((mine, other));
         true
     }
 
     fn return_to_base(&mut self, unit: Option<UnitHandle>, cargo: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.building.returned = Some((UnitHandle::opt_u64(unit), UnitHandle::opt_u64(cargo)))
+        self.building.returned = Some((unit, cargo))
     }
     fn update_healing(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> bool {
         assert!(self.building.power.is_none());
-        self.building.healing = Some((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
+        self.building.healing = Some((class, unit));
         false
     }
 }
@@ -49,7 +58,7 @@ impl Garrison for Mock {
     }
     fn occupant(&self, _: Option<UnitHandle>, index: usize) -> Option<(Option<UnitHandle>, Passenger)> {
         let (unit, passenger) = self.building.passengers[index];
-        Some((UnitHandle::from_u64(unit), passenger))
+        Some((unit, passenger))
     }
     fn computer(&self, _: Option<UnitHandle>) -> bool {
         false
@@ -73,20 +82,20 @@ impl UcbRust for Mock {
         self.choose(unit, naval)
     }
     fn passenger(&self, cargo: Option<UnitHandle>) -> Passenger {
-        self.building.passengers.iter().find(|p| p.0 == UnitHandle::opt_u64(cargo)).unwrap().1
+        self.building.passengers.iter().find(|p| p.0 == cargo).unwrap().1
     }
     fn clear_orders(&mut self, cargo: Option<UnitHandle>, refresh: bool) {
-        self.building.clears.push((UnitHandle::opt_u64(cargo), refresh))
+        self.building.clears.push((cargo, refresh))
     }
     fn queued_order(&self, unit: Option<UnitHandle>, (queue, index): (usize, usize)) -> Option<RallyOrder> {
-        let orders = self.building.queues.get(&(UnitHandle::opt_u64(unit), queue))?;
+        let orders = self.building.queues.get(&(unit, queue))?;
         Some(RallyOrder { goal: *orders.get(index)?, rally: self.building.kind, last: index + 1 == orders.len() })
     }
     fn alive(&self, _: Option<UnitHandle>) -> bool {
         true
     }
     fn unload_goal(&mut self, cargo: Option<UnitHandle>, at: [i32; 2], _sim_world: &mut crate::World) -> GoalId {
-        self.building.drop = Some((UnitHandle::opt_u64(cargo), at));
+        self.building.drop = Some((cargo, at));
         GoalId::fixture(66)
     }
     fn exit(&self, _: Option<UnitHandle>) -> Exit {
@@ -103,7 +112,7 @@ impl UcbRust for Mock {
         let points = self.weapon_count;
         let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
         if points.is_some() {
-            assert_eq!((unit, cargo), (UnitHandle::from_raw(2), 70));
+            assert_eq!((unit, cargo), (u(2), u(70)));
             *position = [4.0, 5.0, 2.75];
         }
         self.building.scale = Some((cargo, position[2]));
@@ -116,31 +125,30 @@ impl UcbRust for Mock {
         yaw: f32,
         sim_world: &mut crate::World,
     ) -> (Option<UnitHandle>, ReleaseOrders) {
-        self.building.unloaded =
-            Some((UnitHandle::opt_u64(unit), id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
+        self.building.unloaded = Some((unit, id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
         let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
         self.edit_unit(
             cargo,
             UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }),
             sim_world,
         );
-        self.set_land_planet(UnitHandle::from_u64(cargo));
-        let orders = if let Some(first) = self.queued_order(UnitHandle::from_u64(cargo), (1, 0)) {
+        self.set_land_planet(cargo);
+        let orders = if let Some(first) = self.queued_order(cargo, (1, 0)) {
             ReleaseOrders::Own(first)
         } else {
-            ReleaseOrders::for_passenger(self.exit(unit), self.passenger(UnitHandle::from_u64(cargo)), |queue| {
+            ReleaseOrders::for_passenger(self.exit(unit), self.passenger(cargo), |queue| {
                 self.first_queued_goal(unit, queue, sim_world)
             })
         };
-        (UnitHandle::from_u64(cargo), orders)
+        (cargo, orders)
     }
 
     fn set_home(&mut self, cargo: Option<UnitHandle>, base: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.building.home = Some((UnitHandle::opt_u64(cargo), UnitHandle::opt_u64(base), self.log.len()))
+        self.building.home = Some((cargo, base, self.log.len()))
     }
 
     fn clear_built(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.building.built = Some(UnitHandle::opt_u64(unit));
+        self.building.built = Some(unit);
     }
     fn finish_building(
         &mut self,
@@ -154,16 +162,16 @@ impl UcbRust for Mock {
             unit,
             |(h, world), unit, edit| h.edit_unit(unit, edit, world),
             |(h, sim_world)| match h.class_profile(class, sim_world).unit_type {
-                UNIT_TYPE_AIRPORT | UNIT_TYPE_SPACE_DOCK => {
+                known::unit::B_AIRPORT | known::unit::B_SPACE_DOCK => {
                     let mut t = GeTransformation::IDENTITY;
                     h.read_transform(unit, &mut t.m, sim_world);
-                    if h.creation.unit_type == UNIT_TYPE_AIRPORT {
+                    if h.creation.unit_type == known::unit::B_AIRPORT {
                         BuildingFacing::Airport(t, h.building.quarter)
                     } else {
                         BuildingFacing::Dock(t, 0.75)
                     }
                 }
-                UNIT_TYPE_NAVY_YARD => BuildingFacing::NavyYard(3),
+                known::unit::B_NAVY_YARD => BuildingFacing::NavyYard(3),
                 _ => BuildingFacing::Unchanged,
             },
         );
@@ -181,7 +189,7 @@ impl UcbRust for Mock {
         corners: i64,
         append: bool,
     ) {
-        self.building.base = Some(((objects.0, UnitHandle::opt_u64(objects.1)), corners, append))
+        self.building.base = Some(((objects.0, objects.1), corners, append))
     }
     fn disabled(&mut self, _: Option<UnitHandle>) -> bool {
         self.building.disabled
@@ -201,7 +209,7 @@ impl UcbRust for Mock {
         unit: Option<UnitHandle>,
         _sim_world: &mut crate::World,
     ) {
-        self.building.ended = Some((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)))
+        self.building.ended = Some((class, unit))
     }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], _: &mut Vec<[i32; 2]>, append: bool) {
         self.building.rings.push((corners, ring, append));
@@ -212,11 +220,11 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(2);
     h.building.passengers = vec![
-        (70, Passenger { goal: Some(GoalId::fixture(8)), ..Default::default() }),
-        (71, Passenger { id: 333, goal: Some(GoalId::fixture(9)), healed: true, ..Default::default() }),
+        (u(70), Passenger { goal: Some(GoalId::fixture(8)), ..Default::default() }),
+        (u(71), Passenger { id: 333, goal: Some(GoalId::fixture(9)), healed: true, ..Default::default() }),
     ];
-    assert!(select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
-    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::ExitingUnit(333)));
+    assert!(select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
+    assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::ExitingUnit(333)));
     // a computer player's unit keeps its goals
     assert!(h.building.clears.is_empty());
 }
@@ -226,10 +234,10 @@ fn a_human_bomber_leaves_by_its_rally_queue() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(1).with_first_goal(Some(GoalId::fixture(5)));
     h.building.passengers.push((
-        70,
-        Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
+        u(70),
+        Passenger { healed: true, human: true, family: known::family::BOMBER, paratrooper: true, ..Default::default() },
     ));
-    assert!(select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
+    assert!(select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
     assert_eq!(h.queue_reads, [(2, 4)]);
 }
 
@@ -237,19 +245,29 @@ fn a_human_bomber_leaves_by_its_rally_queue() {
 fn nobody_leaves_an_empty_building() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(!select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
-    assert!(!naval_select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
+    assert!(!select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
+    assert!(!naval_select_to_release(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        Some(UnitHandle::fixture(2)),
+        sim_world
+    ));
 }
 
 #[test]
 fn a_human_ship_with_a_move_goal_leaves_the_dock() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(1);
-    h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
-    h.building.queues.insert((70, 1), [44].map(GoalId::tagged).to_vec());
+    h.building.passengers.push((u(70), Passenger { id: 7, healed: true, human: true, ..Default::default() }));
+    h.building.queues.insert((u(70), 1), [44].map(GoalId::tagged).to_vec());
     h.building.kind = Rally::Location;
-    assert!(naval_select_to_release(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
-    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::ExitingUnit(7)));
+    assert!(naval_select_to_release(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        Some(UnitHandle::fixture(2)),
+        sim_world
+    ));
+    assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::ExitingUnit(7)));
 }
 
 #[test]
@@ -257,13 +275,13 @@ fn no_exiting_unit_releases_nothing() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.building.exit.id = u32::MAX;
-    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.building.unloaded.is_none());
 }
 
 fn airfield(mut h: Mock) -> Mock {
     h.building.exit = Exit { id: 12, traffic: 1, ..Default::default() };
-    h.building.passengers.push((70, Passenger { id: 12, ..Default::default() }));
+    h.building.passengers.push((u(70), Passenger { id: 12, ..Default::default() }));
     h
 }
 #[test]
@@ -272,19 +290,19 @@ fn a_release_uses_the_passenger_frame_and_the_projected_height() {
     let mut h = airfield(Mock::default());
     h.weapon_count = Some(1);
     h.building.exit.traffic = 0;
-    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert_eq!(h.building.scale, Some((70, 2.75)));
+    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert_eq!(h.building.scale, Some((u(70), 2.75)));
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.planet_units, [70]);
-    assert_eq!(h.building.unloaded, Some((2, 12, [4.0, 5.0, 2.75])));
+    assert_eq!(h.building.unloaded, Some((u(2), 12, [4.0, 5.0, 2.75])));
 }
 
 #[test]
 fn a_released_unit_without_goals_goes_back_in() {
     let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default());
-    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert_eq!(h.building.returned, Some((2, 70)));
+    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert_eq!(h.building.returned, Some((u(2), u(70))));
     assert_eq!(h.edits.last(), Some(&(h.log.len(), 2, UnitEdit::ExitingUnit(-1))));
     assert!(h.building.home.is_none());
 }
@@ -295,12 +313,12 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
     let mut h = airfield(Mock::default());
     h.copied_goal = Some(GoalId::fixture(88));
     h.building.exit.facing = 1;
-    h.building.queues.insert((70, 1), [42, 43].map(GoalId::tagged).to_vec());
-    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert_eq!(h.orientation(UnitHandle::from_raw(70)).yaw, std::f32::consts::PI);
+    h.building.queues.insert((u(70), 1), [42, 43].map(GoalId::tagged).to_vec());
+    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert_eq!(h.orientation(Some(UnitHandle::fixture(70))).yaw, std::f32::consts::PI);
     assert_eq!(h.goals_queued, [(70, GoalId::tagged(88)), (70, GoalId::tagged(88))]);
-    assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
-    assert_eq!(h.building.home, Some((70, 2, h.action_at)));
+    assert_eq!(h.start_actions, [(70, EEUnitActionID::kActionTakeoff)]);
+    assert_eq!(h.building.home, Some((u(70), u(2), h.action_at)));
 }
 
 #[test]
@@ -312,25 +330,25 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
         id: 12,
         human: true,
         airplane: true,
-        family: FAMILY_BOMBER,
+        family: known::family::BOMBER,
         paratrooper: true,
         ..Default::default()
     };
-    h.building.queues.insert((2, 4), [40, 41].map(GoalId::tagged).to_vec());
-    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    h.building.queues.insert((u(2), 4), [40, 41].map(GoalId::tagged).to_vec());
+    release_unit(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.goals_queued, [(70, GoalId::tagged(55)), (70, GoalId::tagged(66))]);
-    assert_eq!(h.building.drop, Some((70, [0, 0])));
+    assert_eq!(h.building.drop, Some((u(70), [0, 0])));
 }
 
 #[test]
 fn an_airport_faces_its_quarter() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    let mut h = Mock::default().unit_type(known::unit::B_AIRPORT);
     h.building.quarter = 2;
-    unit_created(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert_eq!(h.building.built, Some(2));
-    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
-    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::Facing(2)));
+    unit_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert_eq!(h.building.built, Some(u(2)));
+    assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::Facing(2)));
     assert!(h.edits.iter().any(|(_, unit, edit)| *unit == 2 && matches!(edit, UnitEdit::Transform(_))));
     // BaseUnitCreated's statements ran before the resource stock
     assert!(
@@ -342,13 +360,13 @@ fn an_airport_faces_its_quarter() {
 #[test]
 fn naval_buildings_store_facing_and_space_docks_only_turn_the_model() {
     let sim_world = &mut crate::World::new();
-    let mut navy = Mock::default().unit_type(UNIT_TYPE_NAVY_YARD);
-    unit_created(&mut navy, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert!(navy.edited(UnitHandle::from_raw(2), UnitEdit::Facing(3)));
+    let mut navy = Mock::default().unit_type(known::unit::B_NAVY_YARD);
+    unit_created(&mut navy, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert!(navy.edited(Some(UnitHandle::fixture(2)), UnitEdit::Facing(3)));
     assert!(navy.transform_reads.is_empty());
-    let mut dock = Mock::default().unit_type(UNIT_TYPE_SPACE_DOCK);
-    unit_created(&mut dock, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
-    assert!(dock.edited(UnitHandle::from_raw(2), UnitEdit::RegenerationTimer(1000)));
+    let mut dock = Mock::default().unit_type(known::unit::B_SPACE_DOCK);
+    unit_created(&mut dock, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
+    assert!(dock.edited(Some(UnitHandle::fixture(2)), UnitEdit::RegenerationTimer(1000)));
     assert!(dock.edits.iter().any(|(_, unit, edit)| *unit == 2 && matches!(edit, UnitEdit::Transform(_))));
     assert!(!dock.edits.iter().any(|(_, _, edit)| matches!(edit, UnitEdit::Facing(_))));
 }
@@ -358,24 +376,24 @@ fn a_disabled_armed_building_skips_its_tick() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_life(&[true]);
     h.building.disabled = true;
-    update_armed(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    update_armed(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.ticks.is_empty());
 }
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
-    update_armed(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
+    let mut h = Mock::default().physics().with_command(EEUnitActionID::kActionUnitRotting);
+    update_armed(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.building.turned);
     assert_eq!(
         h.ticks,
         [
-            TickCall::Physics(Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2)),
-            TickCall::Orbitals(UnitHandle::from_raw(2)),
-            TickCall::Camouflage(UnitClassHandle::from_raw(1), UnitHandle::from_raw(2)),
-            TickCall::CombatTimers(UnitHandle::from_raw(2)),
-            TickCall::Rot(UnitHandle::from_raw(2))
+            TickCall::Physics(Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))),
+            TickCall::Orbitals(Some(UnitHandle::fixture(2))),
+            TickCall::Camouflage(Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))),
+            TickCall::CombatTimers(Some(UnitHandle::fixture(2))),
+            TickCall::Rot(Some(UnitHandle::fixture(2)))
         ]
     );
     assert!(h.timers_at <= h.command_reads[0].1);
@@ -384,16 +402,16 @@ fn an_armed_building_ticks_and_rots() {
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
-    assert!(priest_update(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
-    assert_eq!(h.building.healing, Some((1, 2)));
-    assert_eq!(h.building.power, Some((1, 2)));
+    let mut h = Mock::default().with_command(EEUnitActionID::kActionConvertEnemyUnit);
+    assert!(priest_update(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
+    assert_eq!(h.building.healing, Some((Some(UnitClassHandle::fixture(1)), u(2))));
+    assert_eq!(h.building.power, Some((Some(UnitClassHandle::fixture(1)), u(2))));
     assert!(h.building.ended.is_none());
     let mut h = Mock::default();
     h.building.converting = true;
-    assert!(!priest_update(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world));
-    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::ClearConversionStart));
-    assert_eq!(h.building.ended, Some((1, 2)));
+    assert!(!priest_update(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world));
+    assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::ClearConversionStart));
+    assert_eq!(h.building.ended, Some((Some(UnitClassHandle::fixture(1)), u(2))));
 }
 
 #[test]
@@ -405,7 +423,7 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
-    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
+    let mut h = Mock::default().unit_type(known::unit::B_DOCK).complex(1);
     create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
     assert_eq!(h.levels[0], 0.0);
 }
@@ -421,7 +439,8 @@ fn an_off_map_building_gets_the_sentinel() {
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().tile_size(2).allocating(UnitHandle::from_raw(50)).with_tile(9).units_at(9, &[77, 78]);
+    let mut h =
+        Mock::default().tile_size(2).allocating(Some(UnitHandle::fixture(50))).with_tile(9).units_at(9, &[77, 78]);
     let mine = mining_create_unit_at(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
@@ -431,19 +450,19 @@ fn a_mine_ties_to_the_first_resource_it_can_gather() {
         None,
         sim_world,
     );
-    assert_eq!(mine, UnitHandle::from_raw(50));
-    assert_eq!(h.building.mine, Some((50, 77)));
+    assert_eq!(mine, Some(UnitHandle::fixture(50)));
+    assert_eq!(h.building.mine, Some((u(50), u(77))));
 }
 
 #[test]
 fn an_airport_ring_runs_along_its_runway() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    let mut h = Mock::default().unit_type(known::unit::B_AIRPORT);
     h.building.runway = ([10, 20], 3);
     let mut tiles = vec![[1, 1]];
     surrounding_tiles(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
+        Some(UnitHandle::fixture(2)),
         &mut tiles,
         1,
         false,
@@ -455,13 +474,13 @@ fn an_airport_ring_runs_along_its_runway() {
     surrounding_tiles(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        UnitHandle::from_raw(2),
+        Some(UnitHandle::fixture(2)),
         &mut tiles,
         1,
         true,
         &mut crate::World::new(),
     );
-    assert_eq!(h.building.base, Some(((Some(UnitClassHandle::fixture(1)), 2), 1, true)));
+    assert_eq!(h.building.base, Some(((Some(UnitClassHandle::fixture(1)), u(2)), 1, true)));
 }
 
 #[test]
@@ -479,18 +498,18 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     use crate::units::goals::grow_unit_goal_queues;
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0);
+    let goal = world.goals_mut().alloc(K::kGoalExplore, false, 0);
     let mut damaged = Box::new(Unit::new(true));
-    damaged.unit.mHitPoints = 1;
+    damaged.unit.hit_points = 1;
     let (damaged, _) = world.units_mut().insert(damaged, true);
     let mut plane = Box::new(Unit::new(true));
-    plane.unit.mHitPoints = 0;
+    plane.unit.hit_points = 0;
     world.units_mut().name(&mut plane);
     grow_unit_goal_queues(&mut plane, 2);
     plane.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
     let (plane_id, plane) = world.units_mut().insert(plane, true);
     let mut base = Box::new(Unit::new(true));
-    base.complex.mCargo.extend([None, Some(damaged), Some(plane_id)]);
+    base.complex.cargo.extend([None, Some(damaged), Some(plane_id)]);
     let (_, base) = world.units_mut().insert(base, true);
     let choice = (&world).choose(Some(base), false).unwrap();
     assert_eq!(choice.cargo, Some(plane));
@@ -507,24 +526,24 @@ fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let mut plane = Box::new(Unit::new(true));
-    plane.rts.mUnitID = 52;
-    plane.unit.mHitPoints = 0;
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0);
-    plane.complex.mGoalState = Some(goal);
+    plane.rts.unit_id = 52;
+    plane.unit.hit_points = 0;
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore, false, 0);
+    plane.complex.goal_state = Some(goal);
     world.units_mut().name(&mut plane);
     crate::units::goals::grow_unit_goal_queues(&mut plane, 2);
     let (key, cargo) = world.units_mut().insert(plane, true);
     let mut base = Box::new(Unit::new(true));
-    base.complex.mCargo.push(Some(key));
+    base.complex.cargo.push(Some(key));
     let (base_key, unit) = world.units_mut().insert(base, true);
     assert_eq!(reserve_departure(&mut world, Some(unit), false).unwrap().cargo, Some(cargo));
-    assert_eq!(world.units().get(base_key).unwrap().complex.mExitingUnitID, 52);
-    world.units_mut().get_mut(base_key).unwrap().complex.mCargo.clear();
+    assert_eq!(world.units().get(base_key).unwrap().complex.exiting_unit_id, 52);
+    world.units_mut().get_mut(base_key).unwrap().complex.cargo.clear();
     assert!(matches!(ReleaseOrders::landed(&mut world, Some(unit), Some(cargo), 0.5), ReleaseOrders::Takeoff));
     let passenger = world.units().get(key).unwrap();
-    assert_eq!(passenger.complex.mPlanetID, 1);
-    assert!((passenger.complex.mOrientation.yaw - 0.5).abs() < 1e-5);
-    world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
+    assert_eq!(passenger.complex.planet_id, 1);
+    assert!((passenger.complex.orientation.yaw - 0.5).abs() < 1e-5);
+    world.units_mut().get_mut(key).unwrap().complex.goal_state = None;
     assert!(matches!(ReleaseOrders::read(&world, Some(unit), Some(cargo)), ReleaseOrders::Return));
     world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
     assert!(matches!(
@@ -544,12 +563,12 @@ fn mine_scan_uses_widened_bounds_and_skips_an_absent_map() {
 
 #[test]
 fn water_buildings_skip_terrain_and_only_on_map_buildings_get_lift() {
-    for kind in [UNIT_TYPE_DOCK, UNIT_TYPE_NAVY_YARD] {
+    for kind in [known::unit::B_DOCK, known::unit::B_NAVY_YARD] {
         assert_eq!(building_site(kind, [2, 3], |_| unreachable!()), [2.5, 3.5, 0.]);
     }
-    assert_eq!(building_site(0, [2, 3], |_| None), [-10000., -10000., 0.]);
+    assert_eq!(building_site(ClassId::new(0), [2, 3], |_| None), [-10000., -10000., 0.]);
     assert_eq!(
-        building_site(0, [2, 3], |center| {
+        building_site(ClassId::new(0), [2, 3], |center| {
             assert_eq!(center, [2.5, 3.5, 0.]);
             Some([2., 3., -1.])
         }),
@@ -561,29 +580,33 @@ fn water_buildings_skip_terrain_and_only_on_map_buildings_get_lift() {
 fn passenger_projection_uses_the_current_manifest_and_passenger_frame() {
     let mut world = crate::World::new();
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.mUnitID = 19;
+    plane.rts.unit_id = 19;
     plane.physical_model.frame = 8;
     let (id, handle) = world.units_mut().insert(plane, true);
     let mut building = Box::new(crate::world::Unit::new(true));
-    building.complex.mCargo.push(Some(id));
+    building.complex.cargo.push(Some(id));
     let (base, unit) = world.units_mut().insert(building, true);
     let exit = PassengerExit::read(&world, Some(unit), 19).unwrap();
     assert_eq!((exit.cargo, exit.frame), (Some(handle), 8));
     assert!(exit.carrier_scale.is_none() && exit.flight.is_none());
-    world.units_mut().get_mut(base).unwrap().complex.mCargo.clear();
+    world.units_mut().get_mut(base).unwrap().complex.cargo.clear();
     assert!(PassengerExit::read(&world, Some(unit), 19).is_none());
 }
 
 #[test]
 fn a_tiled_mine_uses_terrain_height_before_scanning_its_new_footprint() {
     let sim_world = &mut crate::World::new();
-    let mut h =
-        Mock::default().complex(1).tile_size(1).allocating(UnitHandle::from_raw(50)).with_tile(9).units_at(9, &[77]);
+    let mut h = Mock::default()
+        .complex(1)
+        .tile_size(1)
+        .allocating(Some(UnitHandle::fixture(50)))
+        .with_tile(9)
+        .units_at(9, &[77]);
     h.elevation = 2.0;
     let mine = mining_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, None, sim_world);
-    assert_eq!(mine, UnitHandle::from_raw(50));
+    assert_eq!(mine, Some(UnitHandle::fixture(50)));
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
-    assert_eq!(h.building.mine, Some((50, 77)));
+    assert_eq!(h.building.mine, Some((u(50), u(77))));
     assert_eq!(h.tile_queries, [[3, 4], [3, 4]]);
 }
 
@@ -603,19 +626,18 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     use crate::unit_ids::EEUnitGoalKind;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mTileX = 9;
-    unit.rts.mTileY = 3;
-    unit.unit.mHitPoints = 1;
+    unit.rts.tile_xy = Some([9, 3]);
+    unit.unit.hit_points = 1;
     unit.physical_model.location.m[0][3] = 4.;
     let (id, target) = world.units_mut().insert(unit, false);
-    let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
+    let kind = EEUnitGoalKind::kGoalAttackUnit;
     let goal = world.goals_mut().alloc(kind, false, 0);
     let attack = crate::combat::goal_attack::EeCombatAttackGoal { target: Some(target), ..Default::default() };
     world.goals_mut().set_kind_state(goal, crate::world::GoalKind::AttackUnit(attack));
-    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
-    assert_eq!(crate::units::uc_rest::flight_origin(&world, Some(target)), ([4., 0., 0.], Some(goal), kind));
+    world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
+    assert_eq!(crate::units::uc_rest::flight_origin(&world, Some(target)), ([4., 0., 0.], Some(goal), Some(kind)));
     assert_eq!(attack_destination(&world, Some(goal), true), None);
     assert_eq!(attack_destination(&world, Some(goal), false), Some([9, 3]));
-    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert_eq!(attack_destination(&world, Some(goal), true), Some([9, 3]));
 }

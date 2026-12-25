@@ -14,6 +14,11 @@ impl ButtonHandle {
 }
 
 impl UpgradeDataHandle {
+    /// The table of this number. A class without one has a negative number or an empty row.
+    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Option<Self> {
+        Self::from_raw(data.upgrade_handle(usize::try_from(index).ok()?))
+    }
+
     /// The levels, factors and limits of the table.
     pub fn fields(self, data: &ee_data::tables::SimulationData) -> Option<ee_data::tables::EeDataUpgradeFields> {
         data.upgrade_by_addr(self.raw())
@@ -115,7 +120,7 @@ impl GroupCue {
                 // A command consumes its turn even for remote players or missing media.
                 let slot = world.sound_turns.next(selection);
                 let unit = world.units().get_by_handle(unit)?;
-                return world.upgrade(unit.unit.mStats)?.links.sound(slot);
+                return world.upgrade(unit.unit.stats)?.links.sound(slot);
             }
             Self::SavedSelection(unit) => {
                 if !world.executing_local_selection {
@@ -126,7 +131,7 @@ impl GroupCue {
             Self::ScenarioOrder(group) => (Some(*world.groups().get(group)?.units.first()?), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
-        let stats = world.units().get_by_handle(unit)?.unit.mStats;
+        let stats = world.units().get_by_handle(unit)?.unit.stats;
         world.upgrade_sound(stats, selection, -1)
     }
 }
@@ -170,8 +175,8 @@ mod tests {
         use ee_data::tables::SimulationData;
         let first = SimulationData { media: vec![17], ..Default::default() };
         let second = SimulationData { media: vec![19], ..Default::default() };
-        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0), GraphicObjectHandle::from_raw(17));
-        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0), GraphicObjectHandle::from_raw(19));
+        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0), Some(GraphicObjectHandle::fixture(17)));
+        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0), Some(GraphicObjectHandle::fixture(19)));
     }
 
     #[test]
@@ -194,7 +199,7 @@ mod tests {
         links.set_media(MediaLink::Sound(SoundSlot::AcknowledgeFirst, sound(101)));
         links.set_media(MediaLink::Sound(SoundSlot::AcknowledgeSecond, sound(102)));
         links.set_media(MediaLink::Sound(SoundSlot::SelectionFirst, sound(103)));
-        world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
+        world.units_mut().get_mut(id).unwrap().unit.stats = Some(upgrade);
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(sound(101)));
         let remote = LocalCue {
             source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Acknowledgement },

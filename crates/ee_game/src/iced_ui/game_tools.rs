@@ -2,6 +2,7 @@
 //! buttons (Civilization Builder, Scenario Editor, Campaign Editor, Return to Main Menu) and hover help banner.
 //! All button presses dispatch through `menu::menus::execute`.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, text, Stack};
@@ -22,7 +23,6 @@ struct ButtonDef {
 }
 
 /// Title label (`eee_game_tools_label`, control 0, `dbuicontrols.csv`).
-const TITLE_STRING: u32 = 7108;
 const TITLE_RECT: [f32; 4] = [0.30498534, 0.02607562, 0.69501466, 0.0821382];
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
@@ -30,29 +30,29 @@ const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 const BUTTONS: [ButtonDef; 4] = [
     ButtonDef {
         key: "civ_builder",
-        label: 30617,
-        help: 8575,
+        label: string_ids::IDS_CIVILIZATION_BUILDER,
+        help: string_ids::IDS_CREATE_YOUR_OWN_CIVILIZATION,
         command: MenuCommand::CivilizationBuilder,
         rect: [0.30498534, 0.29335073, 0.69501466, 0.40156454],
     },
     ButtonDef {
         key: "scenario_editor",
-        label: 30202,
-        help: 8573,
+        label: string_ids::IDS_SCENARIO_EDITOR,
+        help: string_ids::IDS_START_SCENARIO_EDITOR,
         command: MenuCommand::ScenarioEditor,
         rect: [0.30498534, 0.42764017, 0.69501466, 0.535854],
     },
     ButtonDef {
         key: "campaign_editor",
-        label: 7046,
-        help: 8574,
+        label: string_ids::IDS_CAMPAIGN_EDITOR,
+        help: string_ids::IDS_GO_TO_CAMPAIGN_EDITOR,
         command: MenuCommand::CampaignEditor,
         rect: [0.30498534, 0.5619296, 0.69501466, 0.6701434],
     },
     ButtonDef {
         key: "return_to_main",
-        label: 7061,
-        help: 8576,
+        label: string_ids::IDS_MAIN_MENU,
+        help: string_ids::IDS_RETURN_TO_MAIN_MENU,
         command: MenuCommand::LeaveTools,
         rect: [0.30498534, 0.8305085, 0.69501466, 0.9387223],
     },
@@ -86,7 +86,7 @@ impl Texts {
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(TITLE_STRING, sim_world);
+        let title = string(string_ids::IDS_GAME_TOOLS, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
         Texts { title, labels, helps }

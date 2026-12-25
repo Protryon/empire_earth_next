@@ -2,7 +2,6 @@
 //! membership flags share the same mutable borrow, including saved-ID synchronization.
 
 use crate::ids::{PlayerHandle, UnitHandle};
-use crate::units::kinds::EE_OBJECT_UNIT;
 use crate::units::players::EE_UNITS_PLAYER_COUNT;
 use crate::units::store::Listing;
 use crate::world::unit::Unit;
@@ -16,18 +15,13 @@ pub(super) struct Roster {
 
 impl Roster {
     pub(super) fn read(p: &crate::world::player::Player) -> Self {
-        Self {
-            player: Some(p.handle()),
-            owner: p.rts.mPlayerID,
-            first: p.objects.mFirstUnit,
-            enemies: p.saved.mEnemies,
-        }
+        Self { player: Some(p.handle()), owner: p.rts.player_id, first: p.objects.first_unit, enemies: p.saved.enemies }
     }
 }
 
 /// The previous link distinguishes a member of the map chain from a detached node.
 pub(super) fn tile_link(units: &crate::world::unit::Units, u: &Unit) -> Option<crate::world::unit::RtsUnitLink> {
-    units.get(u.rts.mTileNode?)?.tile_node
+    units.get(u.rts.tile_node?)?.tile_node
 }
 
 /// The entry of a unit and the next unit of its list. A listed unit uses its list's owner, even when its own
@@ -40,11 +34,11 @@ pub(super) fn listing(
     let unit = world.units().id_of_handle(object)?;
     let rts = &world.units().get(unit)?.rts;
     let (owner, player) = list.unwrap_or_else(|| {
-        let player = rts.mPlayer.filter(|_| rts.mObjectKind.mValue >= EE_OBJECT_UNIT);
+        let player = rts.player.filter(|_| rts.object_kind.is_unit());
         let player = player.and_then(|id| world.player_key(id));
-        (world.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID), player)
+        (world.player_by_handle(player).map_or(0, |p| p.rts.player_id), player)
     });
-    Some((Listing { unit, object, owner, player }, rts.mNext.and_then(|next| world.units().key_of(next))))
+    Some((Listing { unit, object, owner, player }, rts.next.and_then(|next| world.units().key_of(next))))
 }
 
 /// Publish the entry and mark its unit as stored. A listed unit
@@ -52,11 +46,11 @@ pub(super) fn listing(
 pub(crate) fn insert(world: &mut crate::World, object: UnitHandle, list: Option<(u32, Option<PlayerHandle>)>) {
     let Some((entry, _)) = listing(world, object, list) else { return };
     let rts = &mut world.units_mut().get_mut(entry.unit).expect("the unit just read").rts;
-    let id = rts.mUnitID;
-    if list.is_none() && (rts.mInUnitStore || id != crate::units::store::EE_UNIT_ID_UNLISTED) {
+    let id = rts.unit_id;
+    if list.is_none() && (rts.in_unit_store || id != crate::units::store::EE_UNIT_ID_UNLISTED) {
         return;
     }
-    rts.mInUnitStore = true;
+    rts.in_unit_store = true;
     world.insert_listing(id, entry);
 }
 
@@ -70,7 +64,7 @@ pub(super) fn clear_player(world: &mut crate::World, player: PlayerHandle) -> u3
 
 pub(super) fn publish_player(world: &mut crate::World, player: PlayerHandle) {
     let record = world.player_by_handle(player).map_or_else(Default::default, |p| {
-        crate::units::players::PlayerRecord { id: p.rts.mPlayerID, enemies: p.saved.mEnemies }
+        crate::units::players::PlayerRecord { id: p.rts.player_id, enemies: p.saved.enemies }
     });
     world.unit_players.set(player, record);
 }
@@ -85,6 +79,7 @@ pub fn detach_player(world: &mut crate::World, player: PlayerHandle) -> Option<B
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::player::Player;
 
     fn new_unit(w: &mut crate::World, complex: bool) -> (crate::ids::UnitId, UnitHandle) {
@@ -97,11 +92,11 @@ mod tests {
         let mut world = crate::World::new();
         let [first, second] = [1, 2].map(|id| {
             let mut owner = Box::new(Player::new());
-            owner.rts.mPlayerID = 1;
+            owner.rts.player_id = 1;
             let handle = world.register_unplaced_player(owner);
             publish_player(&mut world, handle);
             let (unit, object) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(unit).unwrap().rts.mUnitID = id;
+            world.units_mut().get_mut(unit).unwrap().rts.unit_id = id;
             insert(&mut world, object, Some((1, Some(handle))));
             handle
         });
@@ -121,8 +116,8 @@ mod tests {
         crate::app::active_ffi::active_set_list_in(&mut w, crate::app::active::StepList::Update, &[10, 11, 12]);
         assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Update), [10, 11, 12]);
         let mut p = Player::new();
-        p.rts.mPlayerID = 2;
-        p.saved.mEnemies[3] = 1;
+        p.rts.player_id = 2;
+        p.saved.enemies[3] = 1;
         w.name_player(&mut p);
         let table = Roster::read(&p);
         assert_eq!((table.player, table.owner, table.enemies[3], table.enemies[0]), (Some(p.handle()), 2, 1, 0));
@@ -134,21 +129,21 @@ mod tests {
         let mut w = crate::World::new();
         let (id, unit) = new_unit(&mut w, false);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-        u.rts.mUnitID = 42;
-        u.unit.mHitPoints = 71;
+        u.rts.object_kind = ObjectKind::Unit;
+        u.rts.unit_id = 42;
+        u.unit.hit_points = 71;
         let saved = crate::ids::SavedUnitId::new(42);
         w.remove_stored_unit(unit);
         assert!(w.unit_store.is_empty());
-        insert(&mut w, unit, Some((3, PlayerHandle::from_raw(0x80))));
-        assert!(w.units().get(id).unwrap().rts.mInUnitStore);
+        insert(&mut w, unit, Some((3, Some(PlayerHandle::fixture(0x80)))));
+        assert!(w.units().get(id).unwrap().rts.in_unit_store);
         assert_eq!(w.units().id_by_saved(saved), Some(id));
         assert_eq!(w.unit_store.object_of(42), Some(unit));
         let record = w.unit_record(42).unwrap();
-        assert_eq!((record.owner, record.player, record.hit_points), (3, PlayerHandle::from_raw(0x80), 71));
+        assert_eq!((record.owner, record.player, record.hit_points), (3, Some(PlayerHandle::fixture(0x80)), 71));
         w.remove_stored_unit(unit);
         assert!(w.unit_store.is_empty());
-        assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
+        assert!(!w.units().get(id).unwrap().rts.in_unit_store);
         assert_eq!(w.units().id_by_saved(saved), None);
     }
     #[test]
@@ -156,31 +151,31 @@ mod tests {
         let mut w = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = 2;
+        p.rts.player_id = 2;
         let handle = w.name_player(&mut p);
         w.set_player(player, p);
         let (id, unit) = new_unit(&mut w, false);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-        u.rts.mPlayer = Some(player);
-        u.rts.mUnitID = 42;
+        u.rts.object_kind = ObjectKind::Unit;
+        u.rts.player = Some(player);
+        u.rts.unit_id = 42;
         insert(&mut w, unit, None);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.mUnitID = u32::MAX;
-        u.rts.mInUnitStore = true;
+        u.rts.unit_id = u32::MAX;
+        u.rts.in_unit_store = true;
         insert(&mut w, unit, None);
         assert!(w.unit_store.unlisted_objects().is_empty());
-        w.units_mut().get_mut(id).unwrap().rts.mInUnitStore = false;
+        w.units_mut().get_mut(id).unwrap().rts.in_unit_store = false;
         insert(&mut w, unit, None);
         assert_eq!(w.unit_store.unlisted_objects(), [unit]);
         let entry = |list| listing(&w, unit, list).unwrap().0;
         assert_eq!(entry(None), Listing { unit: id, object: unit, owner: 2, player: Some(handle) });
         assert_eq!(
-            entry(Some((5, PlayerHandle::from_raw(0x80)))),
-            Listing { unit: id, object: unit, owner: 5, player: PlayerHandle::from_raw(0x80) }
+            entry(Some((5, Some(PlayerHandle::fixture(0x80))))),
+            Listing { unit: id, object: unit, owner: 5, player: Some(PlayerHandle::fixture(0x80)) }
         );
         // An object below EEUnit has no owner of its own.
-        w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+        w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         assert_eq!(listing(&w, unit, None).unwrap().0.player, None);
     }
 
@@ -188,7 +183,7 @@ mod tests {
     fn a_listing_gives_the_next_unit_of_its_list() {
         let mut w = crate::World::new();
         let [first, second] = [(); 2].map(|_| new_unit(&mut w, true));
-        w.units_mut().get_mut(first.0).unwrap().rts.mNext = Some(second.0);
+        w.units_mut().get_mut(first.0).unwrap().rts.next = Some(second.0);
         assert_eq!(listing(&w, first.1, Some((1, None))).unwrap().1, Some(second.1));
         assert_eq!(listing(&w, second.1, Some((1, None))).unwrap().1, None);
         w.units_mut().remove(second.0);

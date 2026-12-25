@@ -1,7 +1,7 @@
 //! Tracer beam geometry, saved state and tick events. The caller supplies the
 //! endpoints before each step and applies impact before hit, even on expiry.
 
-use crate::world::graphic_effects::GraphicEffectId;
+use crate::world::graphic_effects::{GraphicEffectId, GraphicKind};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -35,17 +35,17 @@ impl ProjectileLaunch {
     pub fn prepare(
         world: &crate::World,
         entry: super::EffectEntry,
-        kind: super::GraphicKind,
+        kind: GraphicKind,
         from: Option<&crate::world::UnitView<'_>>,
         to: Option<&crate::world::UnitView<'_>>,
     ) -> Option<Self> {
         use super::EffectEntry::{BetweenUnits, UnitToPoint};
-        match (entry, kind.0) {
-            (UnitToPoint | BetweenUnits, 0x40) => {
+        match (entry, kind) {
+            (UnitToPoint | BetweenUnits, GraphicKind::TRACER_BEAM) => {
                 let shooter = from.expect("beam source").complex_unit_in(world).expect("beam shooter");
-                Some(Self::Beam { tag: shooter.complex_fields().mWeaponTagPoint as i32 })
+                Some(Self::Beam { tag: shooter.complex_fields().weapon_tag_point as i32 })
             }
-            (BetweenUnits, 0x21 | 0x26) => {
+            (BetweenUnits, GraphicKind::TRACERS | GraphicKind::SHELLS) => {
                 let target = to.expect("shot target").complex_unit_in(world).expect("complex target");
                 Some(Self::Shot {
                     target: ShotTarget {
@@ -192,7 +192,7 @@ pub struct Tracer {
     pub timed: bool,
     /// `mIsImpactCreated`
     pub impact_created: bool,
-    /// `mWeaponTagPoint`: the shooter's (saved from 0.250)
+    /// `weapon_tag_point`: the shooter's (saved from 0.250)
     pub weapon_tag_point: i32,
 }
 
@@ -386,9 +386,9 @@ impl ProjectileClock {
         Self::Beam(BeamClock::new(
             beam,
             &TracerTick {
-                duration: fields.mDuration,
-                hit_age: fields.mParam5,
-                impact_age: fields.mParam7,
+                duration: fields.duration,
+                hit_age: fields.param5,
+                impact_age: fields.param7,
                 has_impact,
                 ..Default::default()
             },
@@ -399,15 +399,15 @@ impl ProjectileClock {
     /// media error. Use the record's kind, since a borrowed table row can
     /// revert to a different kind after construction.
     pub fn admit(
-        kind: super::GraphicKind,
+        kind: GraphicKind,
         shot: ShotFlight,
         beam: &Tracer,
         table: &crate::world::graphic_effects::GraphicEffects,
         graphic: Option<GraphicEffectId>,
     ) -> Option<Self> {
-        match kind.0 {
-            0x21 | 0x26 => Some(Self::Shot(shot)),
-            0x40 => Some(
+        match kind {
+            GraphicKind::TRACERS | GraphicKind::SHELLS => Some(Self::Shot(shot)),
+            GraphicKind::TRACER_BEAM => Some(
                 graphic
                     .and_then(|id| table.read(id, |row| Self::beam(beam, &row.fields, row.linked_id(0).is_some())))
                     .unwrap_or_else(|| Self::Beam(BeamClock::new(beam, &TracerTick::default()))),

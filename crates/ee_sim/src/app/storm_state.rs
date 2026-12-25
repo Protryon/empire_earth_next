@@ -91,9 +91,9 @@ impl StormState {
         let fields = &self.fields;
         let mut record = Payload::default();
         record.u32(u32::from(tick.is_some())).u32(tick.unwrap_or_default());
-        record.i32(fields.mType).i32(fields.mState);
-        record.f32(fields.mTargetIntensity).f32(fields.mIntensity).f32(fields.mStep);
-        record.u32(fields.mNextMoveTime).u32(fields.mEndTime).u32(u32::from(fields.mIsSevere));
+        record.i32(super::StormKind::saved(fields.kind)).i32(fields.state);
+        record.f32(fields.target_intensity).f32(fields.intensity).f32(fields.step);
+        record.u32(fields.next_move_time).u32(fields.end_time).u32(u32::from(fields.is_severe));
         for [x, y] in [self.route.start, self.route.goal] {
             record.i32(x).i32(y);
         }
@@ -121,13 +121,13 @@ impl StormState {
     pub fn restore(&mut self, center: [i32; 2], tiles: &[[i32; 2]]) {
         self.center = center;
         self.tiles = tiles.to_vec();
-        if self.fields.mState == 2 {
-            self.fields.mState = 8;
+        if self.fields.state == 2 {
+            self.fields.state = 8;
         }
     }
 
     pub fn is_over(&self) -> bool {
-        self.fields.mState == 6
+        self.fields.state == 6
     }
 
     pub fn cancel(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
@@ -139,8 +139,8 @@ impl StormState {
 
     pub(crate) fn request_route(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         self.cancel(owner, sim_world);
-        self.request = self.route.request(owner, self.fields.mType.into(), sim_world);
-        self.fields.mState = 2;
+        self.request = self.route.request(owner, self.fields.kind.into(), sim_world);
+        self.fields.state = 2;
     }
 
     fn recenter(&mut self, origin: [i32; 2]) {
@@ -162,18 +162,18 @@ impl StormState {
     /// Consume a request only in its routing phase. The new path is
     /// eligible for movement on the following weather tick.
     pub fn resolve_route(&mut self, world: &mut crate::World) {
-        if self.fields.mState != 2 {
+        if self.fields.state != 2 {
             return;
         }
         let Some(request) = self.request else {
-            self.fields.mState = 3;
+            self.fields.state = 3;
             return;
         };
         if let Some(mut path) = request::take_completed(world, request) {
             path.reverse();
             self.path = path;
             self.request = None;
-            self.fields.mState = 3;
+            self.fields.state = 3;
         }
     }
 
@@ -221,15 +221,15 @@ impl StormState {
     /// The driver publishes the footprint and releases the world before
     /// drawing. The observer sees the motion but not the new deadline.
     pub(crate) fn draw_delay(&mut self, world: &mut crate::World) -> f32 {
-        if self.fields.mState == 4 {
+        if self.fields.state == 4 {
             if world.draw() <= 0.4 {
-                self.fields.mState = 3;
+                self.fields.state = 3;
             }
         } else if near(self.center, self.route.goal) {
-            self.fields.mState = 7;
+            self.fields.state = 7;
             return world.draw() * (super::MAXIMUM_STAY - 15000.) + 15000.;
         } else if world.draw() <= 0.25 {
-            self.fields.mState = 4;
+            self.fields.state = 4;
         }
         15000.
     }
@@ -243,8 +243,8 @@ impl StormState {
         recording: &Recording,
     ) -> std::ops::ControlFlow<StormAction, StormInput> {
         use std::ops::ControlFlow::{Break, Continue};
-        match self.fields.mState {
-            3 if self.fields.mNextMoveTime <= time => {
+        match self.fields.state {
+            3 if self.fields.next_move_time <= time => {
                 let Some(index) = self.start_motion().checked_sub(1) else {
                     return Break(StormAction::Draw { moved: false });
                 };
@@ -272,39 +272,39 @@ impl StormState {
         match input {
             StormInput::Clip { index, at } => return self.clip(world, recording, index, at),
             StormInput::Delay { delay, moving } => {
-                self.fields.mNextMoveTime = later_in(world, time, delay);
+                self.fields.next_move_time = later_in(world, time, delay);
                 if moving && self.tiles.len() < 45 {
-                    self.fields.mState = 5;
+                    self.fields.state = 5;
                 }
             }
             StormInput::Requested => {}
-            StormInput::Start => match self.fields.mState {
+            StormInput::Start => match self.fields.state {
                 2 => self.resolve_route(world),
-                3 if self.tiles.len() < 45 => self.fields.mState = 5,
+                3 if self.tiles.len() < 45 => self.fields.state = 5,
                 5 => {
                     intensity = 0.;
-                    self.fields.mState = 6;
+                    self.fields.state = 6;
                 }
                 6 => {
                     intensity = 0.;
                     output.end_effect = true;
                 }
-                7 if self.fields.mNextMoveTime <= time => self.fields.mState = 5,
+                7 if self.fields.next_move_time <= time => self.fields.state = 5,
                 _ => {}
             },
         }
         let fields = &mut self.fields;
-        if fields.mEndTime <= time {
-            output.reset_color = super::is_rain(fields.mType);
-            fields.mState = 5;
+        if fields.end_time <= time {
+            output.reset_color = fields.kind.is_some_and(super::StormKind::is_rain);
+            fields.state = 5;
         }
         super::set_target_intensity(fields, intensity);
-        if fields.mIntensity < fields.mTargetIntensity {
+        if fields.intensity < fields.target_intensity {
             super::grow(fields);
-            output.intensity = Some(fields.mIntensity);
-        } else if fields.mIntensity > fields.mTargetIntensity {
+            output.intensity = Some(fields.intensity);
+        } else if fields.intensity > fields.target_intensity {
             super::shrink(fields);
-            output.intensity = Some(fields.mIntensity);
+            output.intensity = Some(fields.intensity);
         }
         StormAction::Complete(output)
     }
@@ -315,17 +315,17 @@ mod tests {
     use super::*;
     use crate::app::{
         capture::tests::recorded,
-        storm::{new_fields, STORM_BLIZZARD},
+        storm::{new_fields, StormKind},
     };
 
     #[test]
     fn capture_keeps_legacy_field_order_and_distinguishes_the_first_tick_from_creation() {
         let mut storm = StormState {
             fields: EeAppStormFields {
-                mTargetIntensity: 0.25,
-                mIntensity: 0.5,
-                mNextMoveTime: 123,
-                ..new_fields(STORM_BLIZZARD)
+                target_intensity: 0.25,
+                intensity: 0.5,
+                next_move_time: 123,
+                ..new_fields(StormKind::Blizzard)
             },
             path: vec![[9, -10], [11, 12]],
             route: StormRoute { start: [1, -2], goal: [3, 4] },

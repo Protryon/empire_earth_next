@@ -1,11 +1,9 @@
 //! Pre-boarding orders. The carrier and each passenger can own separate
 //! copies. Each copy retains its own carrier and its ordered passengers.
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::{SavedUnitId, UnitHandle},
-    units::{
-        load::{Load, GOAL_LOAD_TRANSPORT},
-        rust_goal::Held,
-    },
+    units::{load::Load, rust_goal::Held},
     world::unit::UnitsById,
     World,
 };
@@ -26,7 +24,7 @@ pub(super) struct Manifest {
 }
 
 impl Manifest {
-    pub fn capture(world: &World, ids: &UnitsById, kind: u8, load: &Load) -> Result<Self, &'static str> {
+    pub fn capture(world: &World, ids: &UnitsById, kind: EEUnitGoalKind, load: &Load) -> Result<Self, &'static str> {
         if load.kind != kind || !load.unit_ids.is_empty() {
             return Err("unresolved load order");
         }
@@ -39,12 +37,12 @@ impl Manifest {
             container_tile: load.container_tile,
             unit_tile: load.unit_tile,
             distance: load.distance,
-            upgrade: load.upgrade,
+            upgrade: load.upgrade_number(),
             cost: load.cost,
             valid: load.valid,
         })
     }
-    pub fn validate(&self, owner: SavedUnitId, kind: u8) -> Result<(), &'static str> {
+    pub fn validate(&self, owner: SavedUnitId, kind: EEUnitGoalKind) -> Result<(), &'static str> {
         let mut participants = BTreeSet::from([self.container]);
         if self.units.iter().any(|&unit| !participants.insert(unit)) || !participants.contains(&owner) {
             return Err("invalid boarding participants");
@@ -52,13 +50,13 @@ impl Manifest {
         if !self.destination.into_iter().all(f32::is_finite)
             || !self.distance.is_finite()
             || self.distance < 0.
-            || (kind == GOAL_LOAD_TRANSPORT && (self.valid || self.cost != 0 || self.upgrade != 0))
+            || (kind == EEUnitGoalKind::kGoalLoadTransport && (self.valid || self.cost != 0 || self.upgrade != 0))
         {
             return Err("invalid boarding state");
         }
         Ok(())
     }
-    pub fn bind(&self, world: &mut World, ids: &UnitsById, kind: u8, fresh: bool) -> Load {
+    pub fn bind(&self, world: &mut World, ids: &UnitsById, kind: EEUnitGoalKind, fresh: bool) -> Load {
         // Repeating the constructor here would re-sort appended passengers
         // and choose new rendezvous tiles from the current unit positions.
         let mut restore = |id| {
@@ -77,7 +75,7 @@ impl Manifest {
             container_tile: self.container_tile,
             unit_tile: self.unit_tile,
             distance: self.distance,
-            upgrade: self.upgrade,
+            upgrade: Load::upgrade_from_number(self.upgrade),
             cost: self.cost,
             valid: self.valid,
         }

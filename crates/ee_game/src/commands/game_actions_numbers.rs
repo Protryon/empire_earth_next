@@ -4,13 +4,14 @@
 //!
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
-use core::num::NonZeroUsize;
-
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
-use ee_net::msgid::NESlot;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::FamilyId;
+use ee_sim::ids::{
+    CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
+    UnitHandle,
+};
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
@@ -143,7 +144,7 @@ pub(super) struct Pointed {
 /// The message that stands for the log's message `number` (0: none).
 pub(super) fn numbered(number: usize) -> Option<NetMessage> {
     let value = mrecord::EeGamecppMrValue::integer(number as i64);
-    (number != 0).then(|| mrecord::new_record(EEMessageID::kMessageReplantFarms as u8, &[value]))
+    (number != 0).then(|| mrecord::new_record(GameMessageKind::ReplantFarms, &[value]))
 }
 
 pub(super) fn number_of(message: &NetMessage) -> usize {
@@ -157,7 +158,7 @@ pub(super) trait Numbered {
     fn pointed(&mut self) -> &mut Pointed;
     fn view(&mut self, command: ViewCommand);
     fn zoom(&mut self) -> f32;
-    fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize;
+    fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize;
     fn editor(&mut self, call: EditorCall) -> i64;
     /// An action put in the queue, after the question that stands for it in the log.
     fn posted(&mut self, action: GameAction);
@@ -189,7 +190,7 @@ pub(super) trait Numbered {
 }
 
 impl<T: Numbered> SelectHost for T {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
         numbered(self.message(kind as u32, values)).unwrap()
     }
     fn select_units(
@@ -197,7 +198,7 @@ impl<T: Numbered> SelectHost for T {
         _: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         _: &mut World,
     ) -> Option<NetMessage> {
         numbered(self.select(rectangle, class, kind))
@@ -236,20 +237,20 @@ impl<T: Numbered> OrderHost for T {
         on: Option<UnitHandle>,
         at: [f32; 3],
         effect: EEGraphicEffectID,
-        player: u32,
+        player: PlayerId,
         _: &mut World,
     ) {
-        self.call(EFFECT, UnitHandle::opt_raw(on), &[effect as i64, player.into()], &at);
+        self.call(EFFECT, UnitHandle::opt_raw(on), &[effect as i64, player.raw().into()], &at);
     }
 
     fn player(&mut self, _: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(self.ask(PLAYER, 0, &[P_HANDLE]) as usize)
     }
-    fn player_id(&mut self, _: &World) -> u32 {
-        self.ask(PLAYER, 0, &[P_ID]) as u32
+    fn player_id(&mut self, _: &World) -> Option<PlayerId> {
+        PlayerId::from_index(self.ask(PLAYER, 0, &[P_ID]) as usize)
     }
-    fn is_enemy(&mut self, player: u32, _: &World) -> bool {
-        self.ask(PLAYER, 0, &[P_ENEMY, player.into()]) != 0
+    fn is_enemy(&mut self, player: PlayerId, _: &World) -> bool {
+        self.ask(PLAYER, 0, &[P_ENEMY, player.raw().into()]) != 0
     }
 
     fn group_size(&mut self, _: &World) -> usize {
@@ -264,8 +265,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_unit(&mut self, index: usize, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[3, index as i64])
     }
-    fn group_type_count(&mut self, unit_type: i64, _: &World) -> i64 {
-        self.ask(GROUP, 0, &[4, unit_type])
+    fn group_type_count(&mut self, unit_type: ClassId, _: &World) -> i64 {
+        self.ask(GROUP, 0, &[4, unit_type.raw().into()])
     }
     fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[5, category as i64])
@@ -297,8 +298,8 @@ impl<T: Numbered> OrderHost for T {
     fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as usize)
     }
-    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
-        self.of_unit(unit, U_PLAYER_ID) as u32
+    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> PlayerId {
+        PlayerId::from_index(self.of_unit(unit, U_PLAYER_ID) as usize).expect("a player's number")
     }
     fn complex_unit(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
         self.found_unit(UNIT, unit.raw(), &[U_COMPLEX])
@@ -366,14 +367,14 @@ impl<T: Numbered> OrderHost for T {
     fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
         UnitClassHandle::from_raw(self.of_unit(unit, 19) as usize)
     }
-    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, C_TYPE)
+    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> ClassId {
+        ClassId::from_record(self.of_class(unit, C_TYPE) as i32).unwrap_or_default()
     }
     fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
         EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
     }
-    fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, 2)
+    fn family(&mut self, unit: UnitHandle, _: &World) -> FamilyId {
+        FamilyId::new(self.of_class(unit, 2) as i32)
     }
     fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL
@@ -448,14 +449,14 @@ impl<T: Numbered> OrderHost for T {
 }
 
 impl<T: Numbered> CalamityHost for T {
-    fn can_produce(&mut self, technology: i32, _: &mut World) -> bool {
-        self.ask(TECH, 0, &[K_CAN_PRODUCE, technology.into()]) != 0
+    fn can_produce(&mut self, technology: TechnologyId, _: &mut World) -> bool {
+        self.ask(TECH, 0, &[K_CAN_PRODUCE, technology.raw().into()]) != 0
     }
-    fn tile_size(&mut self, technology: i32, _: &World) -> Option<i64> {
-        Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.into()]))
+    fn tile_size(&mut self, technology: TechnologyId, _: &World) -> Option<i64> {
+        Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.raw().into()]))
     }
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, _: &World) -> bool {
-        self.ask(TECH, 0, &[2, technology.into(), unit_type]) != 0
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, _: &World) -> bool {
+        self.ask(TECH, 0, &[2, technology.raw().into(), unit_type.raw().into()]) != 0
     }
     fn world_point(&mut self, screen: [f32; 2], _: &World) -> [f32; 3] {
         let (_, _, f) = self.call(CALAMITY, 0, &[A_WORLD_POINT], &screen);
@@ -463,9 +464,9 @@ impl<T: Numbered> CalamityHost for T {
         (self.pointed().world, self.pointed().moved) = (point, point);
         point
     }
-    fn default_target(&mut self, class: Option<NonZeroUsize>, _: &mut World) -> i32 {
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, _: &mut World) -> i32 {
         let Pointed { tile: PointedTile { hit, at: [x, y], .. }, moved, .. } = *self.pointed();
-        let class = class.map_or(0, NonZeroUsize::get);
+        let class = CalamityClassHandle::opt_raw(class);
         let (id, _, f) = self.call(CALAMITY, class, &[1, x.into(), y.into(), hit.into()], &moved);
         self.pointed().moved = [f[0], f[1], f[2]];
         id as i32
@@ -473,13 +474,13 @@ impl<T: Numbered> CalamityHost for T {
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, _: &mut World) {
         self.call(CALAMITY, 0, &[2, UnitHandle::opt_raw(unit) as i64], &at);
     }
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, _: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, _: &World) -> i32 {
         let Pointed { world, moved, .. } = *self.pointed();
         assert_eq!(cast.point, world, "a cast is checked at the pointed place");
         let CastAt { caster, tile: [x, y], on_unit, target, .. } = *cast;
         let target = UnitHandle::opt_raw(target) as i64;
         let i = [3, caster.raw() as i64, x.into(), y.into(), on_unit.into(), target];
-        let (valid, _, f) = self.call(CALAMITY, class.map_or(0, NonZeroUsize::get), &i, &moved);
+        let (valid, _, f) = self.call(CALAMITY, CalamityClassHandle::opt_raw(class), &i, &moved);
         self.pointed().moved = [f[0], f[1], f[2]];
         valid as i32
     }
@@ -513,7 +514,8 @@ impl<T: Numbered> ViewHost for T {
     }
     fn next_event(&mut self, _: &mut World) -> Option<[i32; 2]> {
         let (found, i, _) = self.call(PLAYER, 0, &[4], &[]);
-        (found != 0).then_some([i[0] as i32, i[1] as i32])
+        // (the recordings hold -10000 for the event of a unit off the map)
+        (found != 0 && !i[..2].contains(&-10000)).then_some([i[0] as i32, i[1] as i32])
     }
     fn container(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
         self.found_unit(UNIT, unit.raw(), &[U_CONTAINER, 1])
@@ -560,7 +562,7 @@ impl<T: Numbered> SessionHost for T {
     fn is_server(&mut self) -> bool {
         self.net(&[7]) != 0
     }
-    fn boot_player(&mut self, _: u8, _: bool, _: bool) {
+    fn boot_player(&mut self, _: NetSlot, _: bool, _: bool, _: &mut World) {
         self.net(&[8]);
     }
     fn turns_processed(&mut self) -> bool {
@@ -619,7 +621,7 @@ impl<T: Numbered> SessionHost for T {
     fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
         let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
         MigrationPlayer {
-            slot: MigrationSlot::of(i[0] as u8),
+            slot: MigrationSlot::of(NetSlot::from_wire(i[0] as u8)),
             behind_firewall: i[1] != 0,
             human: i[2] != 0,
             current: i[3] != 0,
@@ -631,8 +633,8 @@ impl<T: Numbered> SessionHost for T {
     fn clear_selections(&mut self, _: &mut World) {
         self.net(&[34]);
     }
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, _: &mut World) {
-        self.net(&[35, index as i64, slot as i64]);
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, _: &mut World) {
+        self.net(&[35, index as i64, NetSlot::to_wire(slot).into()]);
     }
     fn player_name(&mut self, index: usize, _: &World) -> Vec<u8> {
         self.net(&[36, index as i64, 0]);
@@ -677,13 +679,13 @@ impl<T: Numbered> EditorHost for T {
         self.call(EDITOR, 0, &[16], &[volumes.master, volumes.music]);
     }
 
-    fn save_game(&mut self, _: GameSave<'_>, _: &mut World) -> bool {
-        self.ask(EDITOR, 0, &[7]) == 0
+    fn save_game(&mut self, _: GameSave<'_>, _: &mut World) -> Result<(), Vec<u8>> {
+        (self.ask(EDITOR, 0, &[7]) == 0).then_some(()).ok_or_else(Vec::new)
     }
     fn close_form(&mut self) {
         self.ask(EDITOR, 0, &[8]);
     }
-    fn show_save_error(&mut self) {
+    fn show_save_error(&mut self, _: &[u8]) {
         self.ask(EDITOR, 0, &[9]);
     }
     fn quick_load(&mut self, file: &[u8], _: &mut crate::sim_world::ReleasedWorld<'_>) {
@@ -708,10 +710,10 @@ impl<T: Numbered> EditorHost for T {
     fn unit_hold_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
         self.of_unit(unit, 23) as u32
     }
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, _: &World) -> i32 {
-        self.ask(UNIT, unit.raw(), &[22, 0, improvement.into()]) as i32
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, _: &World) -> i32 {
+        self.ask(UNIT, unit.raw(), &[22, 0, improvement as i64]) as i32
     }
-    fn improve(&mut self, unit: UnitHandle, _: i32, lower: bool, _: &mut World) {
+    fn improve(&mut self, unit: UnitHandle, _: EEImprovementKind, lower: bool, _: &mut World) {
         self.ask(EDITOR, unit.raw(), &[1, lower.into()]);
     }
     fn button_sound(&mut self, sound: EESoundID) {

@@ -1,7 +1,7 @@
 //! Read database epochs, node data and unit-class costs. Player tree ownership
 //! and save streams are handled by ee_sim::tech.
 
-use ee_sim::ids::{ButtonHandle, TechTreeId};
+use ee_sim::ids::{ButtonHandle, ClassId, TechTreeId};
 use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 
@@ -9,7 +9,7 @@ use ee_base::fs::{FsFile as _, GameFile, ResultCode as _};
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
-/// `kTechFirstNodeID` (static_assert'd in EETechTreeEpoch.cpp): the first id of a node (an epoch's ids are below).
+/// `kTechFirstNodeID`: the first id of a node (an epoch's ids are below).
 const TB_FIRST_NODE_ID: i32 = 1000;
 
 /// Read the complete entry before borrowing the database. As in the original,
@@ -20,12 +20,15 @@ fn read_record(data: &ee_data::tables::SimulationData, f: &mut GameFile) -> (Dat
     let record = EeTechTreeRecord::from_db_bytes(&bytes);
     let mut count: u32 = 0;
     let result = i64::from(f.read_u32().store_in(&mut count));
-    // each class read in place (its read's result ignored, as the original's)
-    let mut classes: Vec<u32> = vec![0; count as usize];
-    for class in classes.iter_mut() {
-        f.read_u32().store_in(class);
-    }
-    let button = ButtonHandle::from_index(data, record.mButton);
+    // Each class keeps its place, on which its price depends. The compiled table names only rows that are there.
+    let classes = (0..count)
+        .map(|_| {
+            let mut class = 0;
+            f.read_u32().store_in(&mut class);
+            ClassId::from_record(class as i32).unwrap_or_default()
+        })
+        .collect();
+    let button = ButtonHandle::from_index(data, record.button);
     (DatabaseEntry { record, classes, button }, result)
 }
 
@@ -46,7 +49,7 @@ pub(super) fn load_epoch(
     let mut node_count = 0;
     file.read_u32().store_in(&mut node_count);
     let (entry, mut result) = read_record(&data, file);
-    let epoch_id = entry.record.mID;
+    let epoch_id = entry.record.id;
     ({
         let w = &mut *sim_world;
         w.tech_mut().load_database_epoch(epoch, entry)
@@ -61,7 +64,7 @@ pub(super) fn load_epoch(
         };
         let (entry, status) = read_record(&data, file);
         result = status as i32 as i64;
-        let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
+        let valid = result == TB_OK && entry.record.id >= TB_FIRST_NODE_ID;
         ({
             let w = &mut *sim_world;
             let s = w.tech_mut();

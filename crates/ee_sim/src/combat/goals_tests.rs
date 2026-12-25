@@ -91,14 +91,14 @@ impl Triggers for Answers {
     }
 }
 fn rec(kind: CombatGoal, event: Trigger) -> EeCombatConditionIn {
-    EeCombatConditionIn { kind: kind as i32, event: event as u32, goal_kind: -1, ..Default::default() }
+    EeCombatConditionIn { kind: kind as i32, event, goal_kind: None, ..Default::default() }
 }
 
 fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
     r.has_target = 1;
     r.target_hp = 100;
     r.target_max_hp = 200;
-    r.target_tile = [10, 12];
+    r.target_tile = Some([10, 12]);
     r.goal_tile = [10, 12];
     r.target_complex = 1;
     r
@@ -158,7 +158,7 @@ fn a_destroyed_target_and_the_hidden_test_it_falls_into() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::AttackUnit, Trigger::kTriggerEnemyUnitDestroyed));
     assert_eq!(result(EeCombatConditionIn { target_hp: 0, ..base }, &[], sim_world), 1);
-    assert_eq!(result(EeCombatConditionIn { target_tile: [OFF_MAP, 3], ..base }, &[], sim_world), 1);
+    assert_eq!(result(EeCombatConditionIn { target_tile: None, ..base }, &[], sim_world), 1);
     assert_eq!(result(base, &[], sim_world), 0);
     let hidden = EeCombatConditionIn { target_cloakable: 1, target_cloaked: 1, target_enemy: 1, ..base };
     assert_eq!(result(hidden, &[], sim_world), 1, "a living cloaked enemy counts as destroyed");
@@ -166,12 +166,12 @@ fn a_destroyed_target_and_the_hidden_test_it_falls_into() {
     assert_eq!(result(EeCombatConditionIn { target_same_player: 1, ..hidden }, &[], sim_world), 0);
     assert_eq!(result(EeCombatConditionIn { target_enemy: 0, ..hidden }, &[], sim_world), 0);
     assert_eq!(
-        result(EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable as u32, ..hidden }, &[], sim_world),
+        result(EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable, ..hidden }, &[], sim_world),
         1
     );
     assert_eq!(
         result(
-            EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable as u32, has_target: 0, ..hidden },
+            EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable, has_target: 0, ..hidden },
             &[],
             sim_world
         ),
@@ -209,7 +209,7 @@ fn the_sight_tests_read_the_line_of_sight_only_when_the_original_does() {
     let (out, asked, _) = run(EeCombatConditionIn { range: 4.0, ..base }, &[los], sim_world);
     assert_eq!((out.result, asked), (0, vec![Read::LineOfSight]));
     // left the line of sight: the seen test past it, else the squared distance against its square
-    let left = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitLeftLOS as u32, ..base };
+    let left = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitLeftLOS, ..base };
     let (out, asked, _) = run(EeCombatConditionIn { range: 5.0, ..left }, &[los], sim_world);
     assert_eq!((out.result, asked), (1, vec![Read::LineOfSight, Read::Seen]));
     let far = (Read::DistanceSquared, 16.5f32.to_bits());
@@ -230,12 +230,9 @@ fn the_attack_goals_plain_triggers() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::AttackUnit, Trigger::kTriggerInvalid));
     let at = |sim_world: &mut crate::World, event: Trigger, r: EeCombatConditionIn| {
-        result(EeCombatConditionIn { event: event as u32, ..r }, &[(Read::LineBlocked, 1)], sim_world)
+        result(EeCombatConditionIn { event, ..r }, &[(Read::LineBlocked, 1)], sim_world)
     };
-    assert_eq!(
-        at(sim_world, Trigger::kTriggerUnitNotOnMap, EeCombatConditionIn { target_tile: [OFF_MAP, 0], ..base }),
-        1
-    );
+    assert_eq!(at(sim_world, Trigger::kTriggerUnitNotOnMap, EeCombatConditionIn { target_tile: None, ..base }), 1);
     assert_eq!(at(sim_world, Trigger::kTriggerUnitNotOnMap, base), 0);
     assert_eq!(
         at(
@@ -270,17 +267,14 @@ fn the_attack_goals_plain_triggers() {
         0
     );
     assert_eq!(at(sim_world, Trigger::kTriggerBlockedByWall, base), 1);
-    let (out, asked, _) = run(
-        EeCombatConditionIn { event: Trigger::kTriggerBlockedByWall as u32, fire_over_walls: 1, ..base },
-        &[],
-        sim_world,
-    );
+    let (out, asked, _) =
+        run(EeCombatConditionIn { event: Trigger::kTriggerBlockedByWall, fire_over_walls: 1, ..base }, &[], sim_world);
     assert_eq!((out.result, asked.len()), (0, 0), "a unit firing over walls asks nothing");
     assert_eq!(
         at(
             sim_world,
             Trigger::kTriggerEnemyIsBuilding,
-            EeCombatConditionIn { target_family: EEUnitFamily::kUnitFamilyBuilding as u32, ..base }
+            EeCombatConditionIn { target_family: ee_data::known::family::BUILDING, ..base }
         ),
         1
     );
@@ -291,7 +285,7 @@ fn the_attack_goals_plain_triggers() {
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, base), 1);
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, EeCombatConditionIn { herd: 1, ..base }), 0);
     assert_eq!(at(sim_world, Trigger::kTriggerCeaseFire, EeCombatConditionIn { target_same_player: 1, ..enemy }), 1);
-    let moved = EeCombatConditionIn { target_tile: [11, 12], ..base };
+    let moved = EeCombatConditionIn { target_tile: Some([11, 12]), ..base };
     assert_eq!(
         (at(sim_world, Trigger::kTriggerEnemyUnitMoved, moved), at(sim_world, Trigger::kTriggerEnemyUnitMoved, base)),
         (1, 0)
@@ -304,7 +298,7 @@ fn the_attack_goals_plain_triggers() {
         (0, 1)
     );
     // moving: a living complex target with speed the unit does not face
-    let moving = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitMoving as u32, target_velocity: 0.5, ..base };
+    let moving = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitMoving, target_velocity: 0.5, ..base };
     assert_eq!(run(moving, &[], sim_world).1, vec![Read::FacesMoving]);
     assert_eq!(result(moving, &[], sim_world), 1);
     assert_eq!(result(moving, &[(Read::FacesMoving, 1)], sim_world), 0);
@@ -312,7 +306,7 @@ fn the_attack_goals_plain_triggers() {
     assert!(run(EeCombatConditionIn { target_complex: 0, ..moving }, &[], sim_world).1.is_empty());
     // the common goal: only the facing-not-required trigger
     assert_eq!(at(sim_world, Trigger::kTriggerUnitFacingNotRequired, base), 1);
-    assert_eq!(result(EeCombatConditionIn { event: 77, ..base }, &[], sim_world), 0);
+    assert_eq!(result(EeCombatConditionIn { event: Trigger::kTriggerInvalid, ..base }, &[], sim_world), 0);
 }
 
 #[test]
@@ -367,7 +361,7 @@ fn the_attack_ground_goals_triggers() {
     let sim_world = &mut crate::World::new();
     let base = rec(CombatGoal::AttackGround, Trigger::kTriggerInvalid);
     let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-        run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+        run(EeCombatConditionIn { event, ..r }, a, sim_world)
     };
     assert_eq!(at(Trigger::kTriggerLocationInWeaponRange, base, &[(Read::CanReachTile, 1)]).0.result, 1);
     assert_eq!(at(Trigger::kTriggerLocationInsideFiringArch, base, &[]).1, vec![Read::FacesPoint]);
@@ -393,7 +387,7 @@ fn the_heal_goals_triggers() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::Heal, Trigger::kTriggerInvalid));
     let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-        run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+        run(EeCombatConditionIn { event, ..r }, a, sim_world)
     };
     // out of sight: only a human player's healer asks
     assert_eq!(at(Trigger::kTriggerHealeeNoLongerVisible, base, &[]).1.len(), 0);
@@ -453,14 +447,14 @@ fn the_shots_other_triggers() {
     for kind in [CombatGoal::Projectile, CombatGoal::Missile] {
         let base = rec(kind, Trigger::kTriggerInvalid);
         let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-            run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+            run(EeCombatConditionIn { event, ..r }, a, sim_world)
         };
         for event in [
             Trigger::kTriggerDyingAnimationFinished,
             Trigger::kTriggerResourcesRottedAway,
             Trigger::kTriggerUnitRottedAway,
         ] {
-            let attacking = EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base };
+            let attacking = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base };
             let (out, asked, _) = at(event, attacking, &[]);
             assert_eq!((out.result, asked.len()), (1, 0));
             assert_eq!(at(event, base, &[(Read::Base, 5)]).0.result, 1, "the base test's long as a flag");
@@ -470,7 +464,7 @@ fn the_shots_other_triggers() {
         assert_eq!(at(Trigger::kTriggerProjectileHitWater, base, &[]).1, vec![Read::WaterImpact]);
         assert_eq!(at(Trigger::kTriggerNewTargetSelected, base, &[]).0.result, 1);
         // a target no longer valid: dead, or put into a container; only under an attack-unit goal
-        let goal = target(EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base });
+        let goal = target(EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base });
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, goal, &[]).0.result, 0);
         assert_eq!(
             at(Trigger::kTriggerUnitTargetNoLongerValid, EeCombatConditionIn { target_hp: 0, ..goal }, &[]).0.result,
@@ -482,15 +476,16 @@ fn the_shots_other_triggers() {
                 .result,
             1
         );
-        let other = EeCombatConditionIn { goal_kind: 3, target_hp: 0, ..goal };
+        let other = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackGround), target_hp: 0, ..goal };
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, other, &[]).0.result, 0);
         // the base class's long, returned as it is
-        let (out, asked, _) = run(EeCombatConditionIn { event: 4242, ..base }, &[(Read::Base, 7)], sim_world);
+        let (out, asked, _) =
+            run(EeCombatConditionIn { event: Trigger::kTriggerInvalid, ..base }, &[(Read::Base, 7)], sim_world);
         assert_eq!((out.result, asked), (7, vec![Read::Base]));
     }
     // the flight time: the projectile's own test, the missile's goes to the base class
     let p = EeCombatConditionIn {
-        event: Trigger::kTriggerFlightTimeAlarm as u32,
+        event: Trigger::kTriggerFlightTimeAlarm,
         flight_time: 3,
         flight_time_max: 3,
         ..rec(CombatGoal::Projectile, Trigger::kTriggerInvalid)
@@ -514,11 +509,11 @@ fn the_torpedo_ignores_water_and_hands_the_rest_to_the_missile() {
     let sim_world = &mut crate::World::new();
     let base = rec(CombatGoal::Torpedo, Trigger::kTriggerInvalid);
     let (out, asked, _) =
-        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitWater as u32, ..base }, &[], sim_world);
+        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitWater, ..base }, &[], sim_world);
     assert_eq!((out.result, asked.len()), (0, 0));
     assert_eq!(
         run(
-            EeCombatConditionIn { event: Trigger::kTriggerProjectileHitGround as u32, ..base },
+            EeCombatConditionIn { event: Trigger::kTriggerProjectileHitGround, ..base },
             &[(Read::GroundImpact, 1)],
             sim_world
         )
@@ -526,11 +521,8 @@ fn the_torpedo_ignores_water_and_hands_the_rest_to_the_missile() {
         .result,
         1
     );
-    let (out, asked, _) = run(
-        EeCombatConditionIn { event: Trigger::kTriggerProjectileHitUnit as u32, ..base },
-        &[(Read::Base, 1)],
-        sim_world,
-    );
+    let (out, asked, _) =
+        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitUnit, ..base }, &[(Read::Base, 1)], sim_world);
     assert_eq!((out, asked), (EeCombatConditionOut { result: 1, action: TriggerAction::None }, vec![Read::Base]));
 }
 
@@ -618,13 +610,7 @@ fn plan(
     answers: &[(Step, i32)],
     sim_world: &mut crate::World,
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
-    let mut r = EeCombatStepIn {
-        kind: kind as i32,
-        command: command as u32,
-        reload_time: 1500,
-        fire_over_walls,
-        ..Default::default()
-    };
+    let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
     step(StepAction::select(kind, &r), &mut r, &mut world, sim_world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
@@ -636,25 +622,25 @@ fn plan(
 fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 9);
     world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.complex.mCurrentPhysicsAction = 2;
-    unit.complex.mTargetSearchTimer = 17;
-    unit.complex.mCollisionResolutionCount = 5.;
+    unit.complex.current_physics_action = 2;
+    unit.complex.target_search_timer = 17;
+    unit.complex.collision_resolution_count = 5.;
     let (id, _) = world.units_mut().insert(unit, false);
     PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
-    assert_eq!(record.mCurrentPhysicsAction, 1);
-    assert_eq!(record.mCollisionResolutionCount, 0.);
-    assert_eq!(record.mTargetSearchTimer, 17);
+    assert_eq!(record.current_physics_action, 1);
+    assert_eq!(record.collision_resolution_count, 0.);
+    assert_eq!(record.target_search_timer, 17);
     assert_eq!(world.goals().get(goal).unwrap().path_attempts, 3);
 
-    world.units_mut().get_mut(id).unwrap().complex.mCurrentPhysicsAction = 2;
+    world.units_mut().get_mut(id).unwrap().complex.current_physics_action = 2;
     PathEnd::Attack.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
-    assert_eq!(record.mCurrentPhysicsAction, 2);
-    assert_eq!(record.mTargetSearchTimer, 0);
+    assert_eq!(record.current_physics_action, 2);
+    assert_eq!(record.target_search_timer, 0);
     assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
 }
 
@@ -783,12 +769,12 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         (CombatGoal::Heal, Command::kActionAttackLocation, false),
     ] {
         let row = world.units_mut().get_mut(key).unwrap();
-        row.complex.mAnimation = 6;
-        row.complex.mCurrentPhysicsAction = 3;
-        let action = StepAction::select(kind, &EeCombatStepIn { command: command as u32, ..Default::default() });
+        row.complex.animation = 6;
+        row.complex.current_physics_action = 3;
+        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, if stops { 1 } else { 3 });
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, if stops { 1 } else { 3 });
     }
 }
 

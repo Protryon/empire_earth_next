@@ -34,7 +34,7 @@ fn load<'a>(row: &Row, path: Option<&FsPath>, cache: &'a ModelCache) -> Live<'a>
         definition.names[3 + 2 * part] = name[..].into();
     }
     let loaded = LoadedGraphic::load(&definition, &load);
-    Live { cache, model: loaded.mModel, models: loaded.mModels }
+    Live { cache, model: loaded.model, models: loaded.models }
 }
 
 /// The loaded nodes and the catalog's, paired from the roots down.
@@ -101,12 +101,12 @@ fn a_catalog_row_holds_what_the_first_use_of_its_graphic_loads() {
     let walk = body.replace("weapon_mountA", "status bar");
     let host = TestHost::new(&[("body.gltf", body.as_bytes()), ("walk.gltf", walk.as_bytes())]);
     let mut shares = ee_data::tables::graphic_object_default();
-    shares.mMediaIndex = 1;
-    shares.mFrameCounts[2] = 5;
-    shares.mSharesFrames[2] = true;
-    shares.mLastFrames[2] = 4;
-    shares.mLastFrames[5] = 1;
-    let own = EeDataGraphicObjectFields { mSharesFrames: [false; PARTS], ..shares };
+    shares.media_index = 1;
+    shares.frame_counts[2] = 5;
+    shares.shares_frames[2] = true;
+    shares.last_frames[2] = 4;
+    shares.last_frames[5] = 1;
+    let own = EeDataGraphicObjectFields { shares_frames: [false; PARTS], ..shares };
     let mut parts: [Vec<u8>; PARTS] = Default::default();
     parts[2] = b"walk".to_vec();
     parts[4] = b"gone".to_vec();
@@ -166,7 +166,7 @@ fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     let mut lists = BTreeMap::<Vec<u8>, FrameLists>::new();
     let mut compared = 0;
     let cache = ModelCache::new();
-    for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.fields.mMediaIndex != 0) {
+    for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.fields.media_index != 0) {
         same_row(&load(row, Some(&path), &cache), &catalog, index);
         compared += 1;
         let (main, named) = row_models(&row.shared, std::array::from_fn(|i| &row.parts[i][..]), &row.fields);

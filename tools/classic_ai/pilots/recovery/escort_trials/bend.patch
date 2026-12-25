@@ -1,0 +1,33 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -287,6 +287,18 @@
+                     local dx, dy = u.x-t.x, u.y-t.y
+                     if dx == 0 and dy == 0 then dx, dy = view.town_x-u.x, view.town_y-u.y end
+                     local len = math.max(1, math.sqrt(dx*dx+dy*dy))
++                    local defs = G.defences_near(u.x, u.y, 24, 2)
++                    local closest, space
++                    for _, d in ipairs(defs) do
++                        local diff = math.sqrt(d2(u.x, u.y, d.x, d.y))-d.r
++                        if diff < 4 and (not space or diff < space) then closest, space = d, diff end
++                    end
++                    if closest then
++                        local tx, ty = u.x-closest.x, u.y-closest.y
++                        local dist = math.max(1, math.sqrt(tx*tx+ty*ty))
++                        dx, dy = dx/len+tx/dist, dy/len+ty/dist
++                        len = math.max(0.01, math.sqrt(dx*dx+dy*dy))
++                    end
+                     local x, y = u.x+round(4*dx/len), u.y+round(4*dy/len)
+                     local n = 0
+                     for _, w in ipairs(recs) do
+@@ -294,8 +306,9 @@
+                                 and ai.can_hurt(w.type, t.type) then n = n+1 end
+                     end
+                     local tile = n >= 2 and x >= 0 and y >= 0 and ai.tile(x, y)
+-                    if tile and tile.explored and (x ~= u.x or y ~= u.y)
+-                            and not G.defended(G.defences_near(x, y, 24, 1), x, y)
++                    if tile and tile.explored and d2(x,y,t.x,t.y)>d2(u.x,u.y,t.x,t.y)
++                            and not G.defended(defs, x, y)
++                            and not G.defended(defs, (x+u.x)/2, (y+u.y)/2)
+                             and ai.reach(u.x, u.y, x, y) and ai.move({u.id}, x, y, {forced=true}) == "ok" then
+                         if not steps then
+                             steps = {gx=g.x, gy=g.y, task=g.task, guns={}}

@@ -9,6 +9,7 @@
 //!
 //! The UI thread applies edits to the navigation model and dispatches events through the campaign editor host.
 
+use super::ScreenId;
 use ee_base::plat_ui::rect::{UiPoint, UiRect};
 use ee_base::plat_ui::text_box::{self, BarInput, TextBoxGeometry};
 use ee_base::string_ids;
@@ -21,9 +22,6 @@ use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::campaign_editor::{CampaignEditorEvent, Control};
-
-/// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
-pub const FORM_CAMPAIGN_EDITOR: u32 = 24;
 
 /// The screen event of the editor form's button `control` (its form index: the fixture's `click`, EE-SIM's), as the
 /// button's trigger fired it (`dbuicontrolevents` 190..202).
@@ -311,7 +309,7 @@ pub(crate) fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         36,
         41,
     ]);
-    db.screen_fonts(&[(FORM_CAMPAIGN_EDITOR, &controls)])
+    db.screen_fonts(&[(ScreenId::CampaignEditor, &controls)])
 }
 
 fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
@@ -338,10 +336,10 @@ impl CampaignEditorScreen {
     /// (`dbuicontrols` form 24 control 11, its offsets on the 1024 x 768 form, rounded), its border and its font's
     /// height; `None` when the font is not registered.
     fn description_geometry(&self) -> Option<(TextBoxGeometry, std::rc::Rc<toolkit_text::ToolkitFont>)> {
-        let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, Control::Description.number());
+        let font = self.assets.fonts.of(ScreenId::CampaignEditor, Control::Description.number());
         let rect = UiRect::new(573.0, 135.0, 1013.0, 385.0);
         let bounds = Rectangle { x: rect.left, y: rect.top, width: rect.width() + 1.0, height: rect.height() + 1.0 };
-        let designed = self.assets.fonts.designed_height(FORM_CAMPAIGN_EDITOR);
+        let designed = self.assets.fonts.designed_height(ScreenId::CampaignEditor);
         let font = self.fonts.control(font, bounds, 2.0, designed, designed)?;
         Some((TextBoxGeometry { rect, border: 2, font_height: font.line_height() }, font))
     }
@@ -566,11 +564,11 @@ impl CampaignEditorScreen {
         let input_font = theme::sans(iced_core::font::Weight::Normal);
         let flat = self.flat_skin(sy);
         let fonts = &self.assets.fonts;
-        let font = |index: u32| fonts.of(FORM_CAMPAIGN_EDITOR, index);
+        let font = |index: u32| fonts.of(ScreenId::CampaignEditor, index);
         let tk = TextLayout {
             fonts: &self.fonts,
             window_height: size.height,
-            designed_height: fonts.designed_height(FORM_CAMPAIGN_EDITOR),
+            designed_height: fonts.designed_height(ScreenId::CampaignEditor),
         };
         let list_font = |index: u32| {
             let rect = Rectangle::new(iced_core::Point::ORIGIN, size);
@@ -907,7 +905,7 @@ impl CampaignEditorScreen {
             (41, [0.7790811, 0.547588, 0.9892473, 0.87222946], "", 0.5),
         ] {
             let rect = theme::scale_frac_rect(frac, size);
-            let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, id);
+            let font = self.assets.fonts.of(ScreenId::CampaignEditor, id);
             let label = if id == Control::DescriptionLabel.number() {
                 tk.multi_line(caption, rect, font, 2.0, Color::WHITE)
             } else {

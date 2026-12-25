@@ -2,6 +2,7 @@
 //! each typed call into them.
 
 use super::*;
+use ee_sim::game_ids::ResourceType;
 
 /// The icons `mIcons[0..9]` are controls 0..8.
 const CTL_ICON: i64 = 0;
@@ -30,7 +31,7 @@ const FIELD_COUNT: i64 = 0;
 const FIELD_ARMOR_COUNT: i64 = 1;
 /// `mIsResourceShown`.
 const FIELD_RESOURCE_SHOWN: i64 = 2;
-/// `mAttributes[i]` is field 16 + i.
+/// `attributes[i]` is field 16 + i.
 const FIELD_ATTRIBUTES: i64 = 16;
 
 /// The member a (`FIELD_*`).
@@ -45,9 +46,9 @@ const OP_MODE: u32 = 4;
 const OP_SET_MODE: u32 = 5;
 /// Button a's queued count b: `SetDirty(true)` when it changes, then `mNumQueued = b`.
 const OP_QUEUED: u32 = 6;
-/// Button a's `mAttribute`.
+/// Button a's `attribute`.
 const OP_ATTRIBUTE: u32 = 7;
-/// Button a's `mAttribute = b`.
+/// Button a's `attribute = b`.
 const OP_SET_ATTRIBUTE: u32 = 8;
 /// Button a's `mCostLabel` = control b (-1: NULL).
 const OP_COST_LABEL: u32 = 9;
@@ -86,7 +87,7 @@ const OP_PORTRAIT: u32 = 24;
 const OP_PORTRAIT_UPDATE: u32 = 25;
 /// The original's `ESVerify` at line a (367: the armor count, 708: the attribute count).
 const OP_VERIFY: u32 = 26;
-/// `gWorld.mInCinematic`.
+/// `gWorld.in_cinematic`.
 const OP_IN_CINEMATIC: u32 = 27;
 /// The main game form's background a made visible (b != 0) or hidden, when it has one.
 const OP_BACKGROUND: u32 = 28;
@@ -100,7 +101,7 @@ const OP_SET_VALUE: u32 = 31;
 const OP_UPDATE_COST: u32 = 32;
 /// Armor kind a of the unit's stats (b = 0, f32 bits), its class (1) or the stats' class (2).
 const OP_ARMOR: u32 = 33;
-/// The complex unit's class's `mUnitType`.
+/// The complex unit's class's `unit_type`.
 const OP_UNIT_TYPE: u32 = 34;
 /// The complex unit's player's `CountQueuedImprovements(a, b)`.
 const OP_COUNT_QUEUED: u32 = 35;
@@ -110,7 +111,7 @@ const OP_NEW_BITMAP: u32 = 36;
 const OP_DESCRIPTION: u32 = 37;
 /// Texture a (1..3) loaded with the description, its seven stage modes set.
 const OP_LOAD_TEXTURE: u32 = 38;
-/// `sIconBitmaps[a].mRectangle` from the corners b and c (two f32s each, x low).
+/// `sIconBitmaps[a].rectangle` from the corners b and c (two f32s each, x low).
 const OP_SET_RECT: u32 = 39;
 /// Texture a's surface's width (high 32 bits) and height (low).
 const OP_TEXTURE_SIZE: u32 = 40;
@@ -215,11 +216,11 @@ impl<T: Numbered> StatusBoxHost for T {
             stats_class: self.ab(OP_ARMOR, kind.into(), 2) as i32,
         }
     }
-    fn unit_type(&mut self, _: &World) -> i64 {
-        self.a(OP_UNIT_TYPE, 0)
+    fn unit_type(&mut self, _: &World) -> Option<ClassId> {
+        Some(ClassId::new(self.a(OP_UNIT_TYPE, 0) as u16))
     }
-    fn count_queued(&mut self, unit_type: i64, improvement: i64, _: &World) -> i64 {
-        self.ab(OP_COUNT_QUEUED, unit_type, improvement)
+    fn count_queued(&mut self, unit_type: ClassId, improvement: EEImprovementKind, _: &World) -> i64 {
+        self.ab(OP_COUNT_QUEUED, unit_type.raw().into(), improvement as i64)
     }
     fn in_cinematic(&mut self, _: &World) -> bool {
         self.a(OP_IN_CINEMATIC, 0) != 0
@@ -262,11 +263,11 @@ impl<T: Numbered> StatusBoxHost for T {
     fn set_text(&mut self, control: BoxControl, _: &str) {
         self.a(OP_SET_TEXT, number(control));
     }
-    fn improvement(&mut self, control: BoxControl) -> i64 {
-        self.a(OP_ATTRIBUTE, number(control))
+    fn improvement(&mut self, control: BoxControl) -> Option<EEImprovementKind> {
+        EEImprovementKind::from_id(self.a(OP_ATTRIBUTE, number(control)) as u32)
     }
-    fn set_improvement(&mut self, control: BoxControl, improvement: i32) {
-        self.ab(OP_SET_ATTRIBUTE, number(control), improvement.into());
+    fn set_improvement(&mut self, control: BoxControl, improvement: EEImprovementKind) {
+        self.ab(OP_SET_ATTRIBUTE, number(control), improvement as i64);
     }
     fn set_queued(&mut self, control: BoxControl, count: i64) {
         self.ab(OP_QUEUED, number(control), count);
@@ -375,6 +376,18 @@ impl Numbered for Replay<'_> {
     }
 }
 
+/// The driver gave its buttons any of 16 improvements, but 13 is none and nothing sets it. An operation of the recording
+/// that has it is read as one of the area effect: the box passes on what the button holds, whichever it is.
+fn named_improvement(op: (u32, i64, i64, i64, i64)) -> (u32, i64, i64, i64, i64) {
+    const NAMELESS: i64 = 13;
+    let named = EEImprovementKind::kImprovementAreaEffect as i64;
+    match op {
+        (OP_ATTRIBUTE, a, b, c, NAMELESS) => (OP_ATTRIBUTE, a, b, c, named),
+        (OP_COUNT_QUEUED, a, NAMELESS, c, r) => (OP_COUNT_QUEUED, a, named, c, r),
+        op => op,
+    }
+}
+
 /// Two f32s as one argument (`lo` in the low 32 bits).
 fn pack(lo: f32, hi: f32) -> i64 {
     ((hi.to_bits() as u64) << 32 | lo.to_bits() as u64) as i64
@@ -405,77 +418,96 @@ fn load_icons(h: &mut impl Numbered) {
     h.a(OP_ICONS_LOADED, 0);
 }
 
-fn decode_view(hex: &str) -> EeScreensHudUnit {
-    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-    assert_eq!(bytes.len(), core::mem::size_of::<EeScreensHudUnit>());
-    // The SC23 driver wrote little-endian fields plus C layout padding.
-    // Decode only the fields and reject invalid bools before constructing
-    // a Rust value. Padding bytes carry no information.
-    use core::mem::offset_of;
-    let word = |at: usize| -> [u8; 4] { bytes[at..at + 4].try_into().unwrap() };
-    let flag = |at: usize| match bytes[at] {
-        0 => false,
-        1 => true,
-        v => panic!("invalid HUD flag {v} at offset {at}"),
-    };
-    EeScreensHudUnit {
-        category: ee_sim::unit_ids::EEUnitCategory::from_id(u32::from_le_bytes(word(offset_of!(
-            EeScreensHudUnit,
-            category
-        ))))
-        .unwrap(),
-        unit_type: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, unit_type))),
-        class_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_hit_points))),
-        hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, hit_points))),
-        max_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, max_hit_points))),
-        stats_class_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_hit_points))),
-        class_attack: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_attack))),
-        stats_attack: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_attack))),
-        stats_class_attack: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_attack))),
-        class_range: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_range))),
-        stats_range: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_range))),
-        stats_class_range: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_range))),
-        class_speed: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_speed))),
-        stats_speed: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_speed))),
-        stats_class_speed: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_speed))),
-        class_area_effect: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_area_effect))),
-        stats_area_effect: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_area_effect))),
-        stats_class_area_effect: f32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_area_effect))),
-        class_repair: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_repair))),
-        stats_repair: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_repair))),
-        stats_class_repair: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_repair))),
-        upgrades_range: flag(offset_of!(EeScreensHudUnit, upgrades_range)),
-        upgrades_area_effect: flag(offset_of!(EeScreensHudUnit, upgrades_area_effect)),
-        upgrades_repair: flag(offset_of!(EeScreensHudUnit, upgrades_repair)),
-        upgrades_armor: core::array::from_fn(|i| flag(offset_of!(EeScreensHudUnit, upgrades_armor) + i)),
-        class_transport: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_transport))),
-        class_flight_time: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_flight_time))),
-        class_garrison: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_garrison))),
-        friendly: flag(offset_of!(EeScreensHudUnit, friendly)),
-        complex: flag(offset_of!(EeScreensHudUnit, complex)),
-        complex_class_transport: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, complex_class_transport))),
-        complex_class_garrison: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, complex_class_garrison))),
-        cargo_room: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, cargo_room))),
-        flight_time: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, flight_time))),
-        stats_flight_time: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_flight_time))),
-        stats_class_flight_time: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_flight_time))),
-        power: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, power))),
-        stats_power: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_power))),
-        stats_class_power: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_power))),
-        garrison_count: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, garrison_count))),
-        two_bars: flag(offset_of!(EeScreensHudUnit, two_bars)),
-        resource_type: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, resource_type))),
-        resource_amount: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, resource_amount))),
-        carry_amount: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, carry_amount))),
-        using_carbon: flag(offset_of!(EeScreensHudUnit, using_carbon)),
+/// A unit as the SC23 driver wrote it: little-endian fields in the order of [`EeScreensHudUnit`], each at a multiple
+/// of its size, with a word for the category and for the type. The padding carries nothing.
+struct Record {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Record {
+    const BYTES: usize = 172;
+
+    fn word(&mut self) -> [u8; 4] {
+        let at = self.at.next_multiple_of(4);
+        self.at = at + 4;
+        self.bytes[at..self.at].try_into().unwrap()
+    }
+
+    /// Reject an invalid bool before constructing a Rust value.
+    fn flag(&mut self) -> bool {
+        let at = self.at;
+        self.at += 1;
+        match self.bytes[at] {
+            0 => false,
+            1 => true,
+            v => panic!("invalid HUD flag {v} at offset {at}"),
+        }
     }
 }
 
+fn decode_view(hex: &str) -> EeScreensHudUnit {
+    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    assert_eq!(bytes.len(), Record::BYTES);
+    let mut record = Record { bytes, at: 0 };
+    // The fields are read in the order in which they stand here.
+    let unit = EeScreensHudUnit {
+        category: ee_sim::unit_ids::EEUnitCategory::from_id(u32::from_le_bytes(record.word())).unwrap(),
+        unit_type: ClassId::new(u32::from_le_bytes(record.word()) as u16),
+        class_hit_points: i32::from_le_bytes(record.word()),
+        hit_points: i32::from_le_bytes(record.word()),
+        max_hit_points: i32::from_le_bytes(record.word()),
+        stats_class_hit_points: i32::from_le_bytes(record.word()),
+        class_attack: i32::from_le_bytes(record.word()),
+        stats_attack: f32::from_le_bytes(record.word()),
+        stats_class_attack: i32::from_le_bytes(record.word()),
+        class_range: f32::from_le_bytes(record.word()),
+        stats_range: f32::from_le_bytes(record.word()),
+        stats_class_range: f32::from_le_bytes(record.word()),
+        class_speed: f32::from_le_bytes(record.word()),
+        stats_speed: f32::from_le_bytes(record.word()),
+        stats_class_speed: f32::from_le_bytes(record.word()),
+        class_area_effect: f32::from_le_bytes(record.word()),
+        stats_area_effect: f32::from_le_bytes(record.word()),
+        stats_class_area_effect: f32::from_le_bytes(record.word()),
+        class_repair: i32::from_le_bytes(record.word()),
+        stats_repair: i32::from_le_bytes(record.word()),
+        stats_class_repair: i32::from_le_bytes(record.word()),
+        upgrades_range: record.flag(),
+        upgrades_area_effect: record.flag(),
+        upgrades_repair: record.flag(),
+        upgrades_armor: core::array::from_fn(|_| record.flag()),
+        class_transport: i32::from_le_bytes(record.word()),
+        class_flight_time: i32::from_le_bytes(record.word()),
+        class_garrison: i32::from_le_bytes(record.word()),
+        friendly: record.flag(),
+        complex: record.flag(),
+        complex_class_transport: i32::from_le_bytes(record.word()),
+        complex_class_garrison: i32::from_le_bytes(record.word()),
+        cargo_room: i32::from_le_bytes(record.word()),
+        flight_time: i32::from_le_bytes(record.word()),
+        stats_flight_time: i32::from_le_bytes(record.word()),
+        stats_class_flight_time: i32::from_le_bytes(record.word()),
+        power: i32::from_le_bytes(record.word()),
+        stats_power: i32::from_le_bytes(record.word()),
+        stats_class_power: i32::from_le_bytes(record.word()),
+        garrison_count: i32::from_le_bytes(record.word()),
+        two_bars: record.flag(),
+        resource_type: ResourceType::new(i32::from_le_bytes(record.word())),
+        resource_amount: i32::from_le_bytes(record.word()),
+        carry_amount: i32::from_le_bytes(record.word()),
+        using_carbon: record.flag(),
+    };
+    assert_eq!(record.at.next_multiple_of(4), Record::BYTES);
+    unit
+}
+
 #[test]
-#[should_panic(expected = "invalid HUD flag")]
+#[should_panic(expected = "invalid HUD flag 2 at offset 91")]
 fn corrupt_bool_in_status_box_record_is_rejected() {
-    let mut bytes = vec![0; core::mem::size_of::<EeScreensHudUnit>()];
-    bytes[core::mem::offset_of!(EeScreensHudUnit, upgrades_armor) + 4] = 2;
+    let mut bytes = vec![0; Record::BYTES];
+    // the fifth flag of `upgrades_armor`
+    bytes[91] = 2;
     let hex = bytes.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().concat();
     decode_view(&hex);
 }
@@ -500,7 +532,7 @@ fn golden_status_box() {
                 ops.push((0, 0, 0, 0, 0));
             } else {
                 let v: Vec<i64> = f.iter().map(|s| s.parse().unwrap()).collect();
-                ops.push((v[0] as u32, v[1], v[2], v[3], v[4]));
+                ops.push(named_improvement((v[0] as u32, v[1], v[2], v[3], v[4])));
             }
         }
         let mut h = Replay { ops: ops.into_iter(), views: views.into_iter(), line, held: None };

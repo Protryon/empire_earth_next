@@ -1,20 +1,15 @@
-//! `EEUnitClass::ProduceUnit` over its C++ statements (the units' lane, round 6; was EEUnitClass.cpp): the
-//! population check, an aircraft or projectile loaded into its producer (or the air traffic's cargo), any other
-//! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
-//! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
-//! ground, a citizen's attack turned into gathering), the creation sound and effect.
+//! `EEUnitClass::ProduceUnit` over its host (the units' lane, round 6; was EEUnitClass.cpp): the population check, an
+//! aircraft or projectile loaded into its producer (or the air traffic's cargo), any other unit placed by the producer
+//! (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and the producer's queued goals handed
+//! on (clones, build targets, garrisons, a location moved onto standable ground, a citizen's attack turned into
+//! gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
+use ee_data::known;
 
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const FAMILY_HELICOPTER: i64 = 0x10;
-const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-const GOAL_BUILD_REPAIR: u8 = crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8;
-const GOAL_LOAD_GARRISON: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -116,22 +111,22 @@ impl Boarding {
         let product = product?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
         let base = producer.and_then(|(_, class)| class);
-        let category = product.fields.mCategory;
+        let category = product.fields.category;
         let missile = category == EEUnitCategory::kUnitCategoryMissile
-            && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
+            && base.is_some_and(|c| c.fields.unit_type == known::unit::CP_MISSILE_BASE);
         if !missile
             && !crate::units::cls_dispatch::is_aircraft(product)
             && category != EEUnitCategory::kUnitCategoryProjectile
         {
             return None;
         }
-        let traffic = product.fields.mAirTrafficType;
+        let traffic = product.fields.air_traffic_type;
         Some(if traffic != 0 {
             Self::Airport(TrafficLoad::read(world, unit, traffic))
         } else {
             Self::Local {
-                capacity: base.map_or(0, |c| c.fields.mTransportCapacity),
-                room: producer.map_or(0, |(u, _)| u.complex.mCargoRoom),
+                capacity: base.map_or(0, |c| c.fields.transport_capacity),
+                room: producer.map_or(0, |(u, _)| u.complex.cargo_room),
             }
         })
     }
@@ -150,8 +145,8 @@ impl Orientation {
     fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
-            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
-        if !airport || super::goal_obj::goal_kind_at_in(world, first) != GOAL_ATTACK_UNIT {
+            world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
+        if !airport || super::goal_obj::goal_kind_at_in(world, first) != Some(EEUnitGoalKind::kGoalAttackUnit) {
             return Self::Goal { first, face: !airport };
         }
         let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
@@ -162,7 +157,7 @@ impl Orientation {
         };
         let complex = super::rec::complex_of(world, Some(target));
         let container = super::rec::unit_in(world, complex)
-            .and_then(|u| u.complex.mContainer)
+            .and_then(|u| u.complex.container)
             .and_then(|id| world.units().key_of(id));
         Self::Attack(super::unit_geom::position_of_in(world, container.unwrap_or(target)))
     }
@@ -201,9 +196,9 @@ impl ProductionSite {
     fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
         let target = producer.resolve(world);
         Self {
-            domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.mDomains),
-            tile: target.unit().map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
-            size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.mTileSize),
+            domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.domains),
+            tile: target.unit().map_or([0; 2], |u| u.rts.tile_or_far()),
+            size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.tile_size),
             human: target.owner().is_some_and(crate::world::Player::is_human),
         }
     }
@@ -227,7 +222,7 @@ impl ProductionRoute {
     ) -> Option<Self> {
         let unit = producer.unit;
         let product = world.unit_classes().by_handle(made);
-        let weight = product.map_or(0, |c| c.fields.mWeight);
+        let weight = product.map_or(0, |c| c.fields.weight);
         if population.wrapping_add(weight) > limit {
             return None;
         }
@@ -236,9 +231,9 @@ impl ProductionRoute {
             return fits.then_some(Self::Aboard);
         }
         let target = producer.resolve(world);
-        let base = target.unit().and_then(|u| world.class(u.unit.mUnitClass?));
-        let queue = if product.is_some_and(|c| i64::from(c.fields.mFamily) == FAMILY_HELICOPTER)
-            && base.is_none_or(|c| c.fields.mUnitType != UNIT_TYPE_NAVY_YARD)
+        let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
+        let queue = if product.is_some_and(|c| c.fields.family == ee_data::known::family::HELICOPTER)
+            && base.is_none_or(|c| c.fields.unit_type != known::unit::B_NAVY_YARD)
         {
             2
         } else {
@@ -252,7 +247,7 @@ impl ProductionRoute {
 
 #[derive(Debug, PartialEq)]
 pub enum Inheritance {
-    Finished(Option<u32>),
+    Finished(Option<EEUnitActionID>),
     Build(Option<UnitHandle>),
     Board(Option<GoalId>),
     Approach([f32; 3]),
@@ -267,13 +262,13 @@ impl Inheritance {
     fn suitable(world: &crate::World, queued: Option<GoalId>, created: Option<UnitHandle>) -> Self {
         let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
-            GOAL_BUILD_REPAIR => Self::Build(match &order.state {
+            EEUnitGoalKind::kGoalBuildRepair => Self::Build(match &order.state {
                 crate::world::GoalKind::Build(build) => build.target(),
                 _ => None,
             }),
-            GOAL_LOAD_GARRISON => {
+            EEUnitGoalKind::kGoalLoadGarrison => {
                 if crate::units::rec::unit_and_class_in(world, created)
-                    .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.mCanGarrison))
+                    .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.can_garrison))
                 {
                     return Self::Board(queued);
                 }
@@ -321,7 +316,7 @@ impl SpawnAlignment {
             return Some(transform);
         }
         let unit = crate::world::UnitView::from_world_handle(world, created)?;
-        let (x, y) = unit.tile_xy();
+        let (x, y) = unit.tile_or_far();
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
@@ -344,14 +339,14 @@ impl SpawnAlignment {
             let align = match self {
                 Self::Ship => {
                     *self = Self::Flight;
-                    world.unit_classes().by_handle(product.class).is_some_and(|c| c.fields.mDomains.has(Domains::SEA))
+                    world.unit_classes().by_handle(product.class).is_some_and(|c| c.fields.domains.has(Domains::SEA))
                 }
                 Self::Flight => {
                     *self = Self::Done;
                     world
                         .unit_classes()
                         .by_handle_or_pending(product.class)
-                        .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.fields.mCategory, c.fields.mDomains))
+                        .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.fields.category, c.fields.domains))
                 }
                 Self::Done => return None,
             };
@@ -576,7 +571,7 @@ pub fn produce_unit<H: Production + ?Sized>(
     } else if matches!(route, ProductionRoute::Place { .. }) {
         if let Some(goal) = default_fishing_order(sim_world, created) {
             h.queue_goal(created, Some(goal), sim_world);
-            h.start_unit_action(created, super::gather::ACTION_FIND_NEW_RESOURCE as u32, sim_world);
+            h.start_unit_action(created, EEUnitActionID::kActionFindNewResource, sim_world);
             h.unit_action_changed(created, sim_world);
         }
     }
@@ -591,8 +586,8 @@ pub fn produce_unit<H: Production + ?Sized>(
 /// rally orders. This is a launch decision, so Stop and move remain final.
 fn default_fishing_order(world: &mut crate::World, created: Option<UnitHandle>) -> Option<GoalId> {
     let (boat, class) = rec::unit_and_class_in(world, created)?;
-    if class?.fields.mCategory != EEUnitCategory::kUnitCategoryNavalCitizen
-        || !world.player(boat.rts.mPlayer?)?.is_human()
+    if class?.fields.category != EEUnitCategory::kUnitCategoryNavalCitizen
+        || !world.player(boat.rts.player?)?.is_human()
         || !boat.owned_goal_queue(0)?.is_empty()
     {
         return None;
@@ -627,7 +622,7 @@ impl QueueStep {
         if let Some(goal) = queued {
             return Self::Test(goal, goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::Suits).2);
         }
-        let goal = rec::unit_in(world, created).and_then(|u| u.complex.mGoalState);
+        let goal = rec::unit_in(world, created).and_then(|u| u.complex.goal_state);
         if goal.is_none() {
             return Self::Assign(Inheritance::Finished(None));
         }
@@ -641,12 +636,14 @@ pub(crate) mod game {
 
     fn active_load(world: &crate::World, queued: Option<GoalId>) -> Option<goal_obj::GoalCall> {
         let source = world.goals().get(queued)?;
-        let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
+        let (EEUnitGoalKind::kGoalLoadGarrison, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state)
+        else {
             return None;
         };
-        let active = rec::unit_in(world, manifest.container())?.complex.mActiveGoal?;
+        let active = rec::unit_in(world, manifest.container())?.complex.active_goal?;
         let order = goal_obj::GoalRecord::in_world(world, active);
-        (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
+        (order.base?.kind == EEUnitGoalKind::kGoalLoadGarrison)
+            .then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
     }
 
     fn gather_target(
@@ -656,7 +653,7 @@ pub(crate) mod game {
     ) -> Option<Option<UnitHandle>> {
         let (_, class) = rec::unit_and_class_in(world, created)?;
         if !matches!(
-            class?.fields.mCategory,
+            class?.fields.category,
             EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
         ) {
             return None;
@@ -664,7 +661,7 @@ pub(crate) mod game {
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
         let target = attack.target;
         let record = rec::unit_in(world, target)?;
-        let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
+        let tile = record.rts.tile_or_far().map(i64::from).into();
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
         Some(target)
     }
@@ -684,7 +681,7 @@ pub(crate) mod game {
     ) -> Option<FindPlacement> {
         use crate::units::uu::PlacementReader;
         let view = &mut crate::units::uu_cases::View(world);
-        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| u.rts.tile_or_far());
         let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
         let line = crate::units::uu_line::tile_line_recorded(
             crate::app::capture_record::Record::commit,
@@ -701,7 +698,7 @@ pub(crate) mod game {
         })?;
         let radius = rec::unit_and_class_in(view.0, created)
             .and_then(|(_, class)| class)
-            .map_or(0., |class| class.fields.mOuterCollisionSphere);
+            .map_or(0., |class| class.fields.outer_collision_sphere);
         let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
@@ -818,11 +815,8 @@ pub(crate) mod game {
                 match phase {
                     QueueStep::Assign(order) => return order,
                     QueueStep::Start(call) => {
-                        return Inheritance::Finished(Some(call.invoke_in(
-                            owner,
-                            crate::units::rust_goal::GoalArgs::None,
-                            sim_world,
-                        ) as u32))
+                        let action = call.invoke_in(owner, crate::units::rust_goal::GoalArgs::None, sim_world);
+                        return Inheritance::Finished(EEUnitActionID::from_id(action as u32));
                     }
                     QueueStep::Test(goal, suits) => {
                         *index += 1;
@@ -853,7 +847,7 @@ pub(crate) mod game {
                             let order = goal_obj::GoalRecord::in_world(world, copy);
                             if matches!(
                                 order.base.map(|base| base.kind),
-                                Some(crate::units::load::GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)
+                                Some(EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison)
                             ) {
                                 return Some(order.prepare(copy, GoalAction::AddCreatedUnit).2);
                             }
@@ -893,10 +887,10 @@ pub(crate) mod game {
                     };
                     let order = goal_obj::GoalRecord::in_world(world, goal);
                     match order.base.map(|g| g.kind) {
-                        Some(GOAL_LOCATION) => {
+                        Some(EEUnitGoalKind::kGoalLocation) => {
                             (seed.map(|point| (point, order.prepare(goal, GoalAction::Location).2)), None)
                         }
-                        Some(GOAL_ATTACK_UNIT) => {
+                        Some(EEUnitGoalKind::kGoalAttackUnit) => {
                             let gather = gather_target(world, created, order).map(|resource| {
                                 goal_obj::GoalSeed::Gather { resource, storage: None }
                                     .insert_in(world, true)
@@ -925,9 +919,10 @@ pub(crate) mod game {
             use crate::units::eu_more::UnitRecords;
             self.records.records(
                 |world| {
-                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.player));
                     // Production records any computer cap recount before population.
-                    // The original grants one extra slot for every product.
+                    // One extra slot for every product, as the original's EEPlayer. Its computer player had 50 for
+                    // citizens while it filled a garrison or a fortress was due (docs/progress/base-class-calls.md).
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
                     let population = crate::units::player_econ::game::population_in(
                         world,
@@ -965,7 +960,7 @@ pub(crate) mod game {
                     let (_, class) = rec::unit_and_class_in(world, carrier)?;
                     class?
                         .fields
-                        .mIsParatrooperBomber
+                        .is_paratrooper_bomber
                         .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
                 },
                 sim_world,

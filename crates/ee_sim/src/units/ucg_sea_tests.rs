@@ -1,5 +1,6 @@
 use super::*;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[derive(Default)]
 pub(crate) struct Sea {
@@ -24,7 +25,7 @@ impl SeaPlacement for Mock {
         self.sea.creation = Some((player, foundation, crate::ids::UnitHandle::opt_u64(creator)));
         self.sea.created_at = self.ground_calls.len();
         self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
-        crate::ids::UnitHandle::from_raw(40)
+        Some(crate::ids::UnitHandle::fixture(40))
     }
 }
 impl SeabedHost for Mock {
@@ -46,8 +47,8 @@ impl UcgSeaRust for Mock {
 #[test]
 fn only_cattails_find_their_water_tile() {
     use crate::units::kinds::ClassKinds;
-    assert!(Projection::for_class(ClassKinds::AMBIENT, 7, 0.0).is_none());
-    let cattails = Projection::for_class(ClassKinds::AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
+    assert!(Projection::for_class(ClassKinds::AMBIENT, ClassId::new(7), 0.0).is_none());
+    let cattails = Projection::for_class(ClassKinds::AMBIENT, known::unit::AMB_CATTAILS_1, 0.0).unwrap();
     assert_eq!(cattails.tile(Ge3DLine::default(), [2.5, 3.5, 4.0], |_| panic!("no terrain projection")), [0, 0]);
 }
 
@@ -70,7 +71,8 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let projection = Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, 0, 1.0).unwrap();
+    let projection =
+        Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, ClassId::new(0), 1.0).unwrap();
     let tile = projection.tile(sloped_line(), [6.5, 7.5, 3.0], |p| {
         assert_eq!([p.x, p.y, p.z], [10.5, 3.5, -1.0]);
         0.5
@@ -81,7 +83,7 @@ fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
 #[test]
 fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(41));
+    let mut h = Mock::default().with_complex(Some(crate::ids::UnitHandle::fixture(41)));
     h.grounded = Some([1.0, 2.0, -0.5]);
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
@@ -92,10 +94,10 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
         &m,
         -1,
         true,
-        crate::ids::UnitHandle::from_raw(9),
+        Some(crate::ids::UnitHandle::fixture(9)),
         sim_world,
     );
-    assert_eq!(unit, crate::ids::UnitHandle::from_raw(40));
+    assert_eq!(unit, Some(crate::ids::UnitHandle::fixture(40)));
     assert_eq!(h.sea.creation, Some((-1, true, 9)));
     assert_eq!(h.sea.seabed, Some((41, [1.0, 2.0, -0.5])));
     assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
@@ -109,11 +111,21 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 #[test]
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8)).with_tile(5);
-    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::from_raw(7), sim_world);
+    let mut h = Mock::default().with_complex(Some(crate::ids::UnitHandle::fixture(8))).with_tile(5);
+    submerged_add_to_tile(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        Some(crate::ids::UnitHandle::fixture(7)),
+        sim_world,
+    );
     assert_eq!(h.ground.tiles, [(5, 8, true)]);
-    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8));
-    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::from_raw(7), sim_world);
+    let mut h = Mock::default().with_complex(Some(crate::ids::UnitHandle::fixture(8)));
+    submerged_add_to_tile(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        Some(crate::ids::UnitHandle::fixture(7)),
+        sim_world,
+    );
     assert!(h.ground.tiles.is_empty());
 }
 
@@ -125,7 +137,7 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     assert!(submerged_has_arrived(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        crate::ids::UnitHandle::from_raw(2),
+        Some(crate::ids::UnitHandle::fixture(2)),
         9.0,
         sim_world
     ));
@@ -133,14 +145,14 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     assert!(submerged_has_arrived(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        crate::ids::UnitHandle::from_raw(2),
+        Some(crate::ids::UnitHandle::fixture(2)),
         0.05,
         sim_world
     ));
     assert!(!submerged_has_arrived(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        crate::ids::UnitHandle::from_raw(2),
+        Some(crate::ids::UnitHandle::fixture(2)),
         0.06,
         sim_world
     ));
@@ -150,14 +162,14 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     assert!(submerged_has_arrived(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        crate::ids::UnitHandle::from_raw(2),
+        Some(crate::ids::UnitHandle::fixture(2)),
         1.0,
         sim_world
     ));
     assert!(!submerged_has_arrived(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        crate::ids::UnitHandle::from_raw(2),
+        Some(crate::ids::UnitHandle::fixture(2)),
         1.5,
         sim_world
     ));
@@ -179,7 +191,7 @@ fn adjust_depth(
             Ok((self.1)(low, high))
         }
     }
-    let kind = if dolphin { UNIT_TYPE_RES_DOLPHIN as u32 } else { 0 };
+    let kind = if dolphin { known::unit::RES_DOLPHIN } else { ClassId::new(0) };
     assert!(SeaDepth::new(depth, kind, path.len()).adjust(&mut Source(ground, draw), path, None).is_ok());
 }
 
@@ -235,16 +247,16 @@ fn each_wheel_updates() {
     use crate::world::unit_fields::EeUnitsWheel;
     let mut w = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mMaxVelocity = 4.0;
-    stats.fields.mInverseMaxVelocity = 0.25;
+    stats.fields.max_velocity = 4.0;
+    stats.fields.inverse_max_velocity = 0.25;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = Some(stats);
+    unit.unit.stats = Some(stats);
     unit.physical_model.scale = 2.0;
-    unit.complex.mCurrentPhysicsAction = 0;
-    unit.complex.mVelocity = 2.0;
-    unit.complex.mNumWheels = 3;
-    unit.complex.mWheels =
+    unit.complex.current_physics_action = 0;
+    unit.complex.velocity = 2.0;
+    unit.complex.num_wheels = 3;
+    unit.complex.wheels =
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
     w.set_physics_rate(2, 1.);
@@ -253,8 +265,8 @@ fn each_wheel_updates() {
     update_wheels(&mut h, Some(handle), sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
-    edit.apply_in(&mut w, target).unwrap();
-    let angles: Vec<_> = w.units().get(id).unwrap().complex.mWheels.iter().map(|x| x.angle).collect();
+    edit.apply_in(&mut w, UnitHandle::from_u64(target)).unwrap();
+    let angles: Vec<_> = w.units().get(id).unwrap().complex.wheels.iter().map(|x| x.angle).collect();
     assert_eq!(angles, [0.5, 0.75, 1.0, 1.0]);
 }
 
@@ -262,7 +274,7 @@ fn each_wheel_updates() {
 fn the_water_and_cruise_tiles() {
     use crate::units::kinds::ClassKinds;
     for (kind, expected) in [(ClassKinds::SPACE_BUILDING, [6, 7]), (ClassKinds::NAVAL, [9, 4])] {
-        let p = Projection::for_class(kind, 0, 3.0).unwrap();
+        let p = Projection::for_class(kind, ClassId::new(0), 3.0).unwrap();
         assert_eq!(p.tile(sloped_line(), [6.5, 7.5, 3.0], |_| panic!("no terrain projection")), expected);
     }
 }
@@ -279,10 +291,10 @@ fn water_units_are_made_on_the_water_plane() {
             4,
             2,
             true,
-            crate::ids::UnitHandle::from_raw(9),
+            Some(crate::ids::UnitHandle::fixture(9)),
             sim_world
         ),
-        crate::ids::UnitHandle::from_raw(40)
+        Some(crate::ids::UnitHandle::fixture(40))
     );
     assert_eq!(h.sea.creation, Some((2, true, 9)));
     assert_eq!(h.sea.location, [3.0, 4.0, 0.0]);
@@ -295,10 +307,10 @@ fn water_units_are_made_on_the_water_plane() {
             &m,
             2,
             false,
-            crate::ids::UnitHandle::from_raw(9),
+            Some(crate::ids::UnitHandle::fixture(9)),
             sim_world
         ),
-        crate::ids::UnitHandle::from_raw(40)
+        Some(crate::ids::UnitHandle::fixture(40))
     );
     assert_eq!(h.sea.location[2], 0.0);
 }
@@ -307,7 +319,7 @@ fn water_units_are_made_on_the_water_plane() {
 fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     let sim_world = &mut crate::World::new();
     let mut p = [1.0f32, 2.0, 3.0];
-    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK);
+    let mut h = Mock::default().unit_type(known::unit::B_DOCK);
     building_ground_location(&mut h, UnitClassHandle::fixture(1), &mut p, sim_world);
     assert_eq!(p[2], 0.0);
     let mut h = Mock::default();
@@ -330,7 +342,7 @@ fn sea_animal_paths_use_the_installed_seabed_without_extra_draws() {
     let mut random = ee_base::random::URandom::new(23);
     world.restore_gameplay_seed(random.seed);
     let mut path = [[2.5, 3.5, 0.], [4.5, 3.5, 0.]];
-    assert!(SeaDepth::new(-1., 0, path.len()).advance(&mut world, &mut path, None).is_ok());
+    assert!(SeaDepth::new(-1., ClassId::new(0), path.len()).advance(&mut world, &mut path, None).is_ok());
     assert_eq!(path[0][2], -0.25 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     assert_eq!(path[1][2], -0.5 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     for _ in 0..4 {

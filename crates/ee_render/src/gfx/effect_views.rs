@@ -1,10 +1,11 @@
 //! The effects' plain reads of their unit through `ee_sim::world`'s views (the object plan's Lane R): what
 //! `EEEffectHost.cpp`'s `Ask` answered with a field or two of the unit, its class, stats or owner. The 3D and 2D FFI
-//! hosts (effect_rising.rs, effect_2d.rs) borrow `&World` via `with_world` and pass typed [`UnitView`] /
+//! hosts (effect_live.rs) borrow `&World` via `with_world` and pass typed [`UnitView`] /
 //! [`PlayerView`] handles here; every reader in this module is safe.
 
 use ee_base::math::types::GeTransformation;
 use ee_data::unit_roles::Role;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::world::{PlayerView, UnitView};
 use ee_sim::World;
 
@@ -12,8 +13,6 @@ use crate::gfx::effect_farm::EeGfxFarmUnit;
 use crate::gfx::effect_nuclear::EeGfxUnitTile;
 use crate::gfx::effect_vent::EeGfxVentUnit;
 use crate::gfx::effects::EeGfxColor;
-
-const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")
@@ -32,7 +31,7 @@ fn hidden(world: &World, c: UnitView<'_>, current: Option<PlayerView<'_>>) -> bo
     }
     let owner = c.player_in(world).expect("a unit's owner");
     let current = current.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0
 }
 
 /// `mUnit->mStats->GetScale()` (also the 2D `mStats->mScale`)
@@ -45,7 +44,7 @@ pub fn unit_location(world: &World, unit: Option<UnitView<'_>>) -> GeTransformat
     GeTransformation { m: complex(world, unit).transform_in(world) }
 }
 
-/// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(mUnit)`) is hidden.
+/// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(unit)`) is hidden.
 pub fn beam_hidden(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
     let u = the(unit);
     debug_assert!(u.is_complex(), "the beam's unit is a complex unit");
@@ -66,52 +65,54 @@ pub fn player_color(world: &World, unit: Option<UnitView<'_>>) -> EeGfxColor {
 /// The nuclear explosion's place off the map: whether the unit is on it, its class's tile size, its tile.
 pub fn unit_tile(world: &World, unit: Option<UnitView<'_>>) -> EeGfxUnitTile {
     let u = the(unit);
-    let size = u.class_in(world).expect("a unit's class").unit_class().fields.mTileSize;
-    let (x, y) = u.tile_xy();
+    let size = u.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
+    let (x, y) = u.tile_or_far();
     EeGfxUnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as i32 as f32, y: y as i32 as f32 }
 }
 
 /// The damage vent's unit: dead (its complex unit's command), its stats' maximum hit points.
 pub fn vent_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxVentUnit {
     let max = the(unit).stats().expect("a unit's stats").max_hit_points() as i32;
-    EeGfxVentUnit { dead: complex(world, unit).command_type() == EE_GFX_FILL_ACTION_DEAD, max_hit_points: max as f32 }
+    EeGfxVentUnit {
+        dead: complex(world, unit).command_type() == EEUnitActionID::kActionDead,
+        max_hit_points: max as f32,
+    }
 }
 
 /// `mUnit->GetClass()->GetScale()`
 pub fn unit_class_scale(world: &World, unit: Option<UnitView<'_>>) -> f32 {
-    the(unit).class_in(world).expect("a unit's class").unit_class().fields.mScale
+    the(unit).class_in(world).expect("a unit's class").unit_class().fields.scale
 }
 
 /// The icon is not shown over an unbuilt market: the unit is a complex unit of the market type, neither built nor a
 /// foundation.
 pub fn market_unbuilt(world: &World, unit: Option<UnitView<'_>>) -> bool {
     let Some(u) = unit.filter(|u| u.is_complex()) else { return false };
-    let foundation = u.complex_fields().mIsFoundation;
+    let foundation = u.complex_fields().is_foundation;
     u.class_in(world).expect("a unit's class").unit_class().fields.has_role(Role::HidesIconUntilBuilt)
         && !u.is_built()
         && !foundation
 }
 
-/// The farm's unit: its tile, its class's tile size, its complex unit's build state and crop variant (`mCloaked`).
+/// The farm's unit: its tile, its class's tile size, its complex unit's build state and crop variant (`cloaked`).
 pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxFarmUnit {
     let unit = the(unit);
     let c = complex(world, Some(unit));
-    let (x, y) = unit.tile_xy();
-    let size = unit.class_in(world).expect("a unit's class").unit_class().fields.mTileSize;
-    let variant = c.complex_fields().mCloaked;
-    EeGfxFarmUnit { tile_x: x as i32, tile_y: y as i32, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
+    let size = unit.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
+    let variant = c.complex_fields().cloaked;
+    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
 }
 
 /// `mUnit->mUnitClass->mSelectionSize`
 pub fn selection_size(world: &World, unit: Option<UnitView<'_>>) -> f32 {
-    the(unit).class_in(world).expect("a unit's class").unit_class().fields.mSelectionSize
+    the(unit).class_in(world).expect("a unit's class").unit_class().fields.selection_size
 }
 
 /// An attack's target belongs to another player, not player 0, the current player's enemy.
 pub fn confirm_enemy(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
     let owner = the(unit).player_in(world).expect("a unit's owner");
     let current = player.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
 }
 
 /// The effect has a unit with a complex unit.

@@ -16,9 +16,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::player::PlayerMutation;
+use crate::ids::FamilyId;
 use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use std::collections::VecDeque;
 
 /// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its id.
@@ -36,9 +39,9 @@ pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option
 /// Traffic types are one-based. The player may still be in a staging
 /// slot during construction or teardown, so resolve its published handle.
 pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
-    let player = world.player_by_handle(world.player_key(unit.rts.mPlayer?))?;
+    let player = world.player_by_handle(world.player_key(unit.rts.player?))?;
     let index = usize::try_from(kind.checked_sub(1)?).ok()?;
-    *player.objects.mAirTraffic.get(index)?
+    *player.objects.air_traffic.get(index)?
 }
 
 /// Resolve a single slot and the aircraft's container together. Setting a
@@ -50,7 +53,7 @@ pub(super) fn airport_slot(
     aircraft: UnitHandle,
 ) -> Option<(Option<UnitHandle>, Option<UnitHandle>)> {
     let slot = world.atcs().get(control)?.slots.get(index as usize)?;
-    let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.mContainer);
+    let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.container);
     let key = |id: Option<UnitId>| world.units().key_of(id?);
     Some((key(slot.airport.live()), key(container)))
 }
@@ -158,11 +161,6 @@ pub struct Candidate {
 }
 
 // the families and the command `ClearAirportQueue` tests (ee/EEUnitKind.h, ee/EEUnit.h)
-const FAMILY_AIRCRAFT: i64 = 5;
-const FAMILY_SPACE_FIGHTER: i64 = 0x39;
-const FAMILY_BOMBER: i64 = 0x14;
-const FAMILY_ATOMIC_BOMBER: i64 = 0x2a;
-const ACTION_IDLE: i64 = 5000;
 
 /// Queue decisions access only the supplied simulation records. The live
 /// implementation must not reenter the controller or invoke a unit action.
@@ -183,8 +181,8 @@ pub trait PlaneRecords {
     fn traffic_type(&self, world: &crate::World, unit: UnitId) -> i64;
     fn cruise_altitude(&self, world: &crate::World, unit: UnitId) -> f32;
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32;
-    fn command_type(&self, world: &crate::World, unit: UnitId) -> i64;
-    fn family(&self, world: &crate::World, unit: UnitId) -> i64;
+    fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID;
+    fn family(&self, world: &crate::World, unit: UnitId) -> FamilyId;
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool;
     fn unit_id(&self, world: &crate::World, unit: UnitId) -> u32;
     fn weight(&self, world: &crate::World, unit: UnitId) -> i32;
@@ -259,8 +257,8 @@ trait Phase {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
 pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::AtcId> {
-    let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
-    let atc = u.player()?.player().objects.mAirTraffic;
+    let kind: i32 = u.class()?.unit_class().fields.air_traffic_type;
+    let atc = u.player()?.player().objects.air_traffic;
     usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
 }
 
@@ -290,7 +288,7 @@ impl Controller {
                 let record = world.units().get_by_handle(unit)?;
                 let kind = match traffic {
                     Some(kind) => kind,
-                    None => i64::from(world.class(record.unit.mUnitClass?)?.fields.mAirTrafficType),
+                    None => i64::from(world.class(record.unit.unit_class?)?.fields.air_traffic_type),
                 };
                 AtcRef(controller(world, record, kind)?)
             }
@@ -415,7 +413,7 @@ impl<P: Phase<Output = ()>> TrafficJob for PlayerTraffic<P> {
         while let Some(phase) = self.phases.get_mut(self.index) {
             if self.active.is_none() {
                 self.active =
-                    super::player::with_player_in(world, self.player, |pl| pl.objects.mAirTraffic[self.index])
+                    super::player::with_player_in(world, self.player, |pl| pl.objects.air_traffic[self.index])
                         .flatten()
                         .map(AtcRef);
             }
@@ -685,13 +683,13 @@ impl Phase for Departures {
                 let matched = match filter {
                     DepartureFilter::All => true,
                     DepartureFilter::Fighters => {
-                        matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER)
+                        matches!(t.planes.family(t.world, unit), known::family::AIRCRAFT | known::family::SPACE_FIGHTER)
                     }
-                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == FAMILY_BOMBER,
-                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
+                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == known::family::BOMBER,
+                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == known::family::ATOMIC_BOMBER,
                     DepartureFilter::None => false,
                 };
-                if !matched || t.planes.command_type(t.world, unit) != ACTION_IDLE {
+                if !matched || t.planes.command_type(t.world, unit) != EEUnitActionID::kActionIdle {
                     i += 1;
                     continue;
                 }
@@ -1051,8 +1049,8 @@ impl EeUnitsAtc {
             listed
                 .live()
                 .and_then(|unit| world.units().get(unit))
-                .filter(|unit| unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                .map_or(0, |unit| unit.rts.mUnitID)
+                .filter(|unit| unit.rts.object_kind.is_complex())
+                .map_or(0, |unit| unit.rts.unit_id)
         })
     }
 }
@@ -1146,7 +1144,7 @@ impl GameWorld for Fixture {
 pub(super) fn initialize_player(world: &mut crate::World, player: PlayerHandle) {
     let controls = std::array::from_fn(|_| Some(world.atcs_mut().insert(EeUnitsAtc::default())));
     if let Some(player) = world.player_by_handle_mut(player) {
-        player.objects.mAirTraffic = controls;
+        player.objects.air_traffic = controls;
     }
 }
 
@@ -1166,7 +1164,7 @@ impl super::player::PlayerMutation for &mut RetireControl {
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let id = match self.controller {
             Some(id) => id,
-            None => world.player_by_handle(self.player)?.objects.mAirTraffic[self.index]?,
+            None => world.player_by_handle(self.player)?.objects.air_traffic[self.index]?,
         };
         if let Some(control) = world.atcs().get(id) {
             if self.slot < control.slots.len() {
@@ -1176,7 +1174,7 @@ impl super::player::PlayerMutation for &mut RetireControl {
             world.atcs_mut().remove(id);
         }
         if let Some(player) = world.player_by_handle_mut(self.player) {
-            player.objects.mAirTraffic[self.index] = None;
+            player.objects.air_traffic[self.index] = None;
         }
         None
     }
@@ -1239,7 +1237,7 @@ impl TrafficLoss {
         let id = world.units().id_of_handle(self.unit)?;
         let (unit, class) = super::rec::unit_and_class_in(world, self.unit)?;
         let class = class?;
-        let control = AtcRef(controller(world, unit, i64::from(class.fields.mAirTrafficType))?);
+        let control = AtcRef(controller(world, unit, i64::from(class.fields.air_traffic_type))?);
         if !class.fields.is_air_base() {
             Traffic { world, control, planes: &mut Planes }.remove_weight(id);
             return None;
@@ -1280,13 +1278,13 @@ impl Airport {
     /// Traffic type belongs to the part. The complex unit owns the air base.
     pub(crate) fn resolve(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = world.units().get_by_handle(handle)?;
-        let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
-        let id = unit.unit.mComplexUnit?;
+        let kind = world.class(unit.unit.unit_class?)?.fields.air_traffic_type as usize;
+        let id = unit.unit.complex_unit?;
         let complex = world.units().get(id)?;
-        if !world.class(complex.unit.mUnitClass?)?.fields.is_air_base() {
+        if !world.class(complex.unit.unit_class?)?.fields.is_air_base() {
             return None;
         }
-        let control = (*world.player(complex.rts.mPlayer?)?.objects.mAirTraffic.get(kind.checked_sub(1)?)?)?;
+        let control = (*world.player(complex.rts.player?)?.objects.air_traffic.get(kind.checked_sub(1)?)?)?;
         Some(Self { control, unit: id })
     }
 
@@ -1298,7 +1296,7 @@ impl Airport {
 
     pub(crate) fn remove(self, owner: &dyn GameWorld, world: &mut crate::World) {
         if world.units().contains(self.unit) {
-            ee_units_atc_remove_airport(owner, self.control, self.unit, world);
+            airport_removed(owner, self.control, self.unit, world);
         }
     }
 }
@@ -1362,10 +1360,10 @@ struct ClearOrder {
 impl ClearOrder {
     fn select(&self, world: &crate::World) -> Option<OneController<Departures>> {
         let order = super::unit_queries::UnitQueries::order(self.id).resolve(world);
-        let class = order.unit()?.unit.mUnitClass.and_then(|id| world.class(id));
+        let class = order.unit()?.unit.unit_class.and_then(|id| world.class(id));
         // An unclassified airport historically uses the first control.
-        let index = class.map_or(1, |class| class.fields.mAirTrafficType as usize).checked_sub(1)?;
-        let control = (*order.owner()?.objects.mAirTraffic.get(index)?)?;
+        let index = class.map_or(1, |class| class.fields.air_traffic_type as usize).checked_sub(1)?;
+        let control = (*order.owner()?.objects.air_traffic.get(index)?)?;
         let airport = world.units().id_of_handle(order.handle)?;
         Some(OneController {
             source: Controller::Known(AtcRef(control)),
@@ -1404,7 +1402,7 @@ pub(super) fn restore_native(
     player: PlayerHandle,
     saved: &[EeUnitsAtc; crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC],
 ) -> Result<(), &'static str> {
-    let controls = world.player_by_handle(player).ok_or("missing native air traffic owner")?.objects.mAirTraffic;
+    let controls = world.player_by_handle(player).ok_or("missing native air traffic owner")?.objects.air_traffic;
     for (control, records) in controls.into_iter().zip(saved) {
         let current = control.and_then(|id| world.atcs().get(id)).ok_or("missing native air traffic control")?;
         if !current.slots.is_empty() {
@@ -1430,7 +1428,7 @@ pub(super) fn restore_native(
 /// Pointer repair only retains units. No callback can change the controls.
 pub(super) fn repair_player(world: &mut crate::World, player: PlayerHandle) {
     let Some(pl) = world.player_by_handle(player) else { return };
-    for id in pl.objects.mAirTraffic.into_iter().flatten() {
+    for id in pl.objects.air_traffic.into_iter().flatten() {
         Traffic { world, control: AtcRef(id), planes: &mut Planes }.repair();
     }
 }
@@ -1458,17 +1456,17 @@ impl PendingTraffic {
     }
 }
 
-// ---- external C ABI entry points
+// ---- the entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
+pub fn airport_removed(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {
     run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() }, sim_world);
 }
 /// Air traffic in the player's out-of-sync report, in controller slot order.
 pub fn dump_player(world: &crate::World, player: PlayerHandle) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(p) = world.player_by_handle(player) {
-        for control in p.objects.mAirTraffic.into_iter().flatten() {
+        for control in p.objects.air_traffic.into_iter().flatten() {
             dump(world, AtcRef(control), &Planes, &mut lines);
         }
     }

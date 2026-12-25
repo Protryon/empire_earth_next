@@ -7,7 +7,9 @@
 use super::*;
 use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 
 /// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
 const FLEE_RANGE: i32 = 8;
@@ -34,7 +36,7 @@ struct Retreat {
 impl PlayerMutation for Retreat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        let time = self.published_time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+        let time = self.published_time.unwrap_or_else(|| world.saved_physics().game_time as u32);
         self.me.report_danger(world, self.tile, time, DANGER_RANGE);
     }
 }
@@ -59,7 +61,7 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
+            if owner.computer()?.fields.lists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
                 return None;
             }
         }
@@ -163,7 +165,7 @@ impl PlayerMutation for CitizenHit<'_> {
         }
         let g = &G::for_seat(t, me, world)?;
         let attacker =
-            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().last_attacker?;
         let raider = UnitView::from_world_id(world, attacker)?;
         if hp(&raider) <= 0 {
             return None;
@@ -178,7 +180,7 @@ impl PlayerMutation for CitizenHit<'_> {
             if !rm_soldier(world, &u)
                 || disabled(&c)
                 || detached(&c)
-                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT)
+                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == Some(EEUnitGoalKind::kGoalAttackUnit))
             {
                 continue;
             }
@@ -218,11 +220,11 @@ fn attack_f(u: &UnitView<'_>) -> f32 {
 }
 
 fn disabled(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDisabled
+    c.complex_fields().is_disabled
 }
 
 fn detached(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDetachedFromAI
+    c.complex_fields().is_detached_from_ai
 }
 
 fn format_f2(v: f32) -> String {
@@ -281,14 +283,14 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                 }
                 if category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
                     && rm_near(&u, x, y, MILITIA_RANGE)
-                    && c.complex_fields().mCitizenBuildQueue.is_empty()
+                    && c.complex_fields().citizen_build_queue.is_empty()
                 {
                     citizens.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
                     attack_sum += attack_f(&u);
                 } else if rm_soldier(world, &u)
                     && rm_near(&u, x, y, DEFEND_RANGE)
-                    && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
+                    && c.active_goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalAttackUnit))
                 {
                     soldiers.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
@@ -457,7 +459,7 @@ fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_worl
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub(crate) fn ee_ai_next_note_danger(
+pub(crate) fn next_note_danger(
     cp: &Cp<'_>,
     t: &WorldRead<'_>,
     me: CpHandle,
@@ -519,7 +521,7 @@ pub(crate) fn naval_flight_in(
     }
     let docks = boat.then(|| {
         let mut handles = Vec::new();
-        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, TYPE_DOCK as i32, id as i32, &mut handles);
+        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, known::unit::B_DOCK, id as i32, &mut handles);
         let mut best = -1;
         let mut refuge = None;
         for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
@@ -578,7 +580,7 @@ impl PlayerMutation for NavalRetreat<'_> {
             leaves.then(|| c.complex_key_in(world)).flatten()
         });
         if next.is_none() && moved {
-            let time = time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+            let time = time.unwrap_or_else(|| world.saved_physics().game_time as u32);
             me.report_danger(world, [x, y], time, DANGER_RANGE);
         }
         next
@@ -587,7 +589,7 @@ impl PlayerMutation for NavalRetreat<'_> {
 
 /// Emit the dock search even when it found no refuge. Once movement
 /// starts, resume each roster scan after the preceding order's callbacks.
-pub(crate) fn ee_ai_next_naval_flee(
+pub(crate) fn next_naval_flee(
     cp: &Cp<'_>,
     t: &WorldRead<'_>,
     me: CpHandle,
@@ -651,7 +653,7 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
         if c.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || disabled(&c)
             || hp(&u) <= 0
-            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalGather))
             || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
         {
             continue;

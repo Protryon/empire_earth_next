@@ -1,7 +1,6 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
 //! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
-use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
@@ -50,10 +49,10 @@ fn opponent() -> PlayerId {
 const DESTINATION: [f32; 3] = [10.5, 9.5, 0.];
 const BATTLE_POSITION: [f32; 3] = [10.5, 6.5, 0.];
 
-fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> u64 {
+fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> ee_sim::ids::UnitHandle {
     use ee_sim::{
         ids::TilePos,
-        units::{goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player},
+        units::{goals::grow_unit_goal_queues, kinds::ObjectKind, placement, player},
         world::Unit,
     };
     let [x, y] = tile;
@@ -61,24 +60,23 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         let owner = id.player().unwrap();
         let stats = world.player(owner).unwrap().objects.upgrades[class.index()];
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mPlayer = Some(owner);
-        unit.rts.mUnitID = id.raw();
-        unit.rts.mIsValid = true;
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = i32::from(x);
-        unit.rts.mTileY = i32::from(y);
-        unit.rts.mTile = Some(TilePos::new(x, y));
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mStats = stats;
-        unit.unit.mHitPoints = 50;
-        unit.complex.mIsBuilt = true;
-        unit.complex.mIsCommandable = true;
-        unit.complex.mIsDeletable = true;
-        unit.complex.mCurrentPhysicsAction = 3;
+        unit.rts.player = Some(owner);
+        unit.rts.unit_id = id.raw();
+        unit.rts.is_valid = true;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
+        unit.rts.tile_xy = Some([i32::from(x), i32::from(y)]);
+        unit.rts.tile = Some(TilePos::new(x, y));
+        unit.unit.unit_class = Some(class);
+        unit.unit.stats = stats;
+        unit.unit.hit_points = 50;
+        unit.complex.is_built = true;
+        unit.complex.is_commandable = true;
+        unit.complex.is_deletable = true;
+        unit.complex.current_physics_action = 3;
         // Action changes release both optional effects. The complex-unit
         // constructor uses the all-ones sentinel for an absent handle.
-        unit.complex.mHealEffect.mValue = u32::MAX;
-        unit.complex.mConversionEffect.mValue = u32::MAX;
+        unit.complex.heal_effect.value = u32::MAX;
+        unit.complex.conversion_effect.value = u32::MAX;
         unit.physical_model.location.m[0][3] = f32::from(x) + 0.5;
         unit.physical_model.location.m[1][3] = f32::from(y) + 0.5;
         unit.waypoints = Some(Box::default());
@@ -86,20 +84,20 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         grow_unit_goal_queues(&mut unit, 1);
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();
-        actor.unit.mComplexUnit = Some(key);
-        actor.rts.mTileNode = Some(key);
+        actor.unit.complex_unit = Some(key);
+        actor.rts.tile_node = Some(key);
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().key().unwrap();
         placement::link_in(world, handle, ee_sim::world::unit::Before::Unit(after));
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(handle);
-        (world.player_handle(owner), handle)
+        (world.player_key(owner), handle)
     });
-    let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
+    let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
     let owner = driver.store.as_ref();
     player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
-    worker.raw_u64()
+    worker
 }
 
 /// Issue an independent location goal once. The worker script has to
@@ -139,7 +137,7 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
             owner,
             goal,
             GoalAction::Start,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(worker)),
             sim_world,
         )
     });
@@ -147,7 +145,7 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
 
 fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {
     let actor = world.units().get_by_saved(WORKER).expect("registered worker");
-    let tile = actor.rts.mTile.expect("worker on terrain");
+    let tile = actor.rts.tile.expect("worker on terrain");
     let map = world.map().unwrap();
     assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.key().unwrap()]);
     assert_eq!(tile.x, destination[0] as u16);
@@ -156,29 +154,29 @@ fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {
     let route = actor.waypoints.as_ref().unwrap();
     let queue = actor.owned_goal_queue(0).unwrap();
     if matches!(tick, 8 | 12 | 24) {
-        let goal = actor.complex.mActiveGoal.expect("active movement goal");
+        let goal = actor.complex.active_goal.expect("active movement goal");
         assert!(queue.goals.contains(&Some(goal)));
         assert_eq!(ee_sim::units::location::get_in(world, goal).location, destination);
-        assert_eq!(actor.complex.mNumPathRequests, 1, "worker requested a replacement route at tick {tick}");
-        assert!(actor.complex.mIsPathDone);
+        assert_eq!(actor.complex.num_path_requests, 1, "worker requested a replacement route at tick {tick}");
+        assert!(actor.complex.is_path_done);
         // A straight one-tile leg takes four ticks. At each checkpoint
         // the actor still holds the waypoint it has just reached.
         assert_eq!(route.len(), 9 - tick as usize / 4, "worker route at tick {tick}");
         assert_eq!(y, 1.5 + tick as f32 * 0.25, "worker progress at tick {tick}");
-        assert_eq!(actor.complex.mVelocity, 0.25);
+        assert_eq!(actor.complex.velocity, 0.25);
         assert!(map.tile(10, 1).unwrap().is_units_empty());
     }
     if tick >= 40 {
         assert_eq!(tile.y, destination[1] as u16, "worker destination at tick {tick}");
         assert!((y - destination[1]).abs() < 0.1, "worker arrival at tick {tick}, y={y}");
         assert!(route.is_empty() && queue.goals.is_empty());
-        assert!(actor.complex.mActiveGoal.is_none());
+        assert!(actor.complex.active_goal.is_none());
         assert_eq!(
-            ee_sim::units::script::registered_command(world, actor.complex.mCommand),
-            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle as u32)
+            ee_sim::units::script::registered_command(world, actor.complex.command),
+            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle)
         );
-        assert_eq!(actor.complex.mVelocity, 0.);
-        assert_eq!(actor.complex.mCurrentPhysicsAction, 3);
+        assert_eq!(actor.complex.velocity, 0.);
+        assert_eq!(actor.complex.current_physics_action, 3);
     }
 }
 
@@ -220,9 +218,9 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
         let mut first = Seat::human(id);
         let player = world.player(id).unwrap();
         first.saved = player.saved;
-        first.next_unit = player.rts.mNextUniqueID;
+        first.next_unit = player.rts.next_unique_id;
         first.heals_units = true;
-        first.saved.mEndOfGameCount = 1;
+        first.saved.end_of_game_count = 1;
         let mut second = Seat::computer(
             opponent(),
             ComputerSeat {
@@ -233,11 +231,11 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
                 next_population_time: i32::MAX,
             },
         );
-        second.saved.mEndOfGameCount = 1;
-        second.saved.mResourceCaps[5] = 1_000_000;
+        second.saved.end_of_game_count = 1;
+        second.saved.resource_caps[5] = 1_000_000;
         if guard.is_some() {
-            first.saved.mEnemies[2] = 1;
-            second.saved.mEnemies[1] = 1;
+            first.saved.enemies[2] = 1;
+            second.saved.enemies[1] = 1;
             second.next_unit = 2;
         }
         let roster = Roster { seats: vec![first, second], teams: vec![vec![id], vec![opponent()]] };
@@ -247,23 +245,23 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             let id = new_offline_manager(store);
             let trigger = store.new_element(Triggers);
             let condition = store.new_element(Conditions);
-            let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-            fields.mType = ee_sim::scenario::kinds::ConditionKind::GameAttribute.code();
-            fields.mUsesDifficulty = true;
-            fields.mDifficulty = 1;
+            let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().fields;
+            fields.kind = ee_sim::scenario::kinds::ConditionKind::GameAttribute.code();
+            fields.uses_difficulty = true;
+            fields.difficulty = 1;
             let grant = store.new_element(Effects);
             let win = store.new_element(Effects);
-            let fields = &mut store.element_mut(grant).unwrap().as_effect_mut().unwrap().mFields;
-            fields.mType = 2;
-            fields.mPlayer = 8;
-            fields.mPlayerAction = 4;
-            fields.mPlayerAttribute = 4;
-            fields.mPlayerAttributeMode = 1;
-            fields.mPlayerAttributeAmount = 17;
-            let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().mFields;
-            fields.mType = 2;
-            fields.mPlayer = 7;
-            fields.mPlayerAction = 0;
+            let fields = &mut store.element_mut(grant).unwrap().as_effect_mut().unwrap().fields;
+            fields.kind = 2;
+            fields.player = 8;
+            fields.player_action = 4;
+            fields.player_attribute = 4;
+            fields.player_attribute_mode = 1;
+            fields.player_attribute_amount = 17;
+            let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().fields;
+            fields.kind = 2;
+            fields.player = 7;
+            fields.player_action = 0;
             let manager = store.manager_mut(id).unwrap();
             manager.lists.list_mut(Effects).extend([grant, win]);
             manager.lists.list_mut(Triggers).push(trigger);
@@ -340,19 +338,19 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
         emit(round.victory.scenario.into());
         emit(round.victory.local.map_or(u32::MAX, |id| id.raw().into()));
         let manager = world.scenario().manager(round.victory.manager).unwrap();
-        emit(manager.fields.mTime.to_bits());
-        emit(manager.fields.mTriggerTimer.to_bits());
+        emit(manager.fields.time.to_bits());
+        emit(manager.fields.trigger_timer.to_bits());
         emit(manager.timed.entries.len() as u32);
         for entry in &manager.timed.entries {
-            emit(entry.mTime);
-            emit(entry.mEffectIndex);
-            emit(entry.mIsInCinematic.into());
-            emit(entry.mHasRun.into());
+            emit(entry.time);
+            emit(entry.effect_index);
+            emit(entry.is_in_cinematic.into());
+            emit(entry.has_run.into());
         }
         for (_, player) in world.players() {
-            emit(player.rts.mPlayerID);
-            emit(player.saved.mGameResult);
-            emit(player.statistics.mEndTime);
+            emit(player.rts.player_id);
+            emit(player.saved.game_result);
+            emit(player.statistics.end_time);
         }
     });
 }
@@ -362,16 +360,12 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
 fn check_selection(world: &ee_sim::World, tick: u32) {
     use ee_sim::formations::units::formation_fields_in;
     let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
-    let active = world.groups().get(player.mActiveGroup).unwrap();
-    let hotkey = player.mGroups[3];
+    let active = world.groups().get(player.active_group).unwrap();
+    let hotkey = player.groups[3];
     let saved = world.groups().get(hotkey).unwrap();
-    let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
+    let worker = world.units().get_by_saved(WORKER).unwrap().key().unwrap();
     if tick >= 9 {
-        assert_eq!(
-            saved.units,
-            [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()),
-            "saved worker at tick {tick}"
-        );
+        assert_eq!(saved.units, [worker], "saved worker at tick {tick}");
     } else {
         assert!(saved.units.is_empty());
     }
@@ -379,11 +373,7 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
         assert!(active.units.is_empty(), "cleared selection at tick {tick}");
         return;
     }
-    assert_eq!(
-        active.units,
-        [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()),
-        "network selection at tick {tick}"
-    );
+    assert_eq!(active.units, [worker], "network selection at tick {tick}");
     if tick >= 9 {
         assert_eq!(
             active.saved_group,
@@ -394,7 +384,7 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
     if tick >= 15 {
         assert_eq!(active.formation, saved.formation, "shared formation at tick {tick}");
         let shape = formation_fields_in(world, saved.formation);
-        assert_eq!(shape.mType, if tick < 25 { 6 } else { 2 }, "formation command at tick {tick}");
+        assert_eq!(shape.kind, if tick < 25 { 6 } else { 2 }, "formation command at tick {tick}");
     }
 }
 
@@ -410,9 +400,9 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         assert!(world.published_physics().is_none());
         world.saved_physics()
     });
-    assert_eq!(saved.mCurrentTick, tick);
+    assert_eq!(saved.current_tick, tick);
     assert_eq!(state.cursor.pending_daylight.len(), usize::from(matches!(tick, 8 | 9)));
-    assert_eq!(saved.mTimeOfDayRuns, tick != 9);
+    assert_eq!(saved.time_of_day_runs, tick != 9);
     if tick == 9 {
         assert_eq!(state.round.time_of_day, 0.35);
     }
@@ -421,12 +411,12 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         check_walk(world, tick, DESTINATION);
         check_selection(world, tick);
         let terminal = tick == END;
-        assert_eq!(world.saved_physics().mGameOver, terminal, "game over at tick {tick}");
+        assert_eq!(world.saved_physics().game_over, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!(winner.saved.mGameResult, u32::from(terminal), "winner at tick {tick}");
+        assert_eq!(winner.saved.game_result, u32::from(terminal), "winner at tick {tick}");
         let other = world.player(opponent()).unwrap();
-        assert_eq!(other.saved.mGameResult, if terminal { 2 } else { 0 }, "opponent at tick {tick}");
-        assert_eq!(other.saved.mResourceCaps[3], if tick >= 16 { 17 } else { 0 }, "wood at tick {tick}");
+        assert_eq!(other.saved.game_result, if terminal { 2 } else { 0 }, "opponent at tick {tick}");
+        assert_eq!(other.saved.resource_caps[3], if tick >= 16 { 17 } else { 0 }, "wood at tick {tick}");
     });
 }
 
@@ -446,8 +436,8 @@ impl MatchRun {
         driver.store.update(|world| {
             let queue = &mut world.scenario_mut().manager_mut(state.round.victory.manager).unwrap().messages;
             queue.resize(2);
-            queue.items[0].mText.assign_bytes(b"Scout the river");
-            queue.items[1].mText.assign_bytes(b"Return to camp");
+            queue.items[0].text.assign_bytes(b"Scout the river");
+            queue.items[1].text.assign_bytes(b"Return to camp");
         });
         Ok(Self { driver, state })
     }
@@ -466,7 +456,7 @@ impl MatchRun {
         use ee_sim::units::sync_checksum::ChecksumParts;
         self.driver.store.inspect(|world| {
             let human = world.player(PlayerId::new(1).unwrap()).unwrap();
-            assert_eq!(human.fields.mShiftMode, (8..14).contains(&tick), "shift mode at {tick}");
+            assert_eq!(human.fields.shift_mode, (8..14).contains(&tick), "shift mode at {tick}");
             let parts = ChecksumParts::read(world, 1, self.state.cursor.processed as u32);
             (parts.finish_in(world, 0), parts)
         })
@@ -516,11 +506,11 @@ impl MatchRun {
                     panic!("expected one dialog at tick {tick}")
                 };
                 let expected: &[u8] = if tick == 1 { b"Scout the river" } else { b"Return to camp" };
-                assert_eq!(message.mText.bytes(), expected);
+                assert_eq!(message.text.bytes(), expected);
                 Some(*id)
             }
             END => {
-                assert_eq!(shown, [&Notice(SeatOut(1)), &Notice(LocalPlayerOut)]);
+                assert_eq!(shown, [&Notice(SeatOut(PlayerId::new(1).unwrap())), &Notice(LocalPlayerOut)]);
                 None
             }
             _ => {
@@ -530,7 +520,7 @@ impl MatchRun {
         };
         driver.store.inspect(|world| {
             let manager = world.scenario().manager(state.round.victory.manager).unwrap();
-            assert_eq!(manager.fields.mShowingDialog.is_some(), tick < 13, "dialog at tick {tick}");
+            assert_eq!(manager.fields.showing_dialog.is_some(), tick < 13, "dialog at tick {tick}");
             assert_eq!(manager.messages.items.len(), usize::from(tick < 9), "queued at tick {tick}");
         });
         let outcome = step.tick.expect("admitted server turn").expect("one tick");
@@ -644,7 +634,7 @@ fn admitted_batches_restore_worker_selection_formation_and_opponent_trade() {
 
 #[cfg(test)]
 use ee_sim::{
-    message_ids::EEMessageID,
+    message_ids::GameMessageKind,
     netmsg::{
         batch::TickHeader,
         bodies::{replay::Message, Record},
@@ -689,7 +679,7 @@ fn battle() -> io::Result<(MatchRun, SavedUnitId)> {
     reference.driver.store.inspect(|world| {
         check_walk(world, 40, BATTLE_POSITION);
         check_selection(world, 40);
-        assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 50);
+        assert_eq!(world.units().get_by_saved(guard).unwrap().unit.hit_points, 50);
     });
     Ok((reference, guard))
 }
@@ -705,23 +695,20 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let (player, group) = replay.driver.store.inspect(|world| {
         let seat = world.player(WORKER.player().unwrap()).unwrap();
         assert!(!world.map().unwrap().terrain.is_valid_tile(9, 9));
-        (Some(seat.handle()), seat.objects.mActiveGroup)
+        (Some(seat.handle()), seat.objects.active_group)
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
-        ee_sim::units::ffi::unit_order(
-            replay.driver.store.as_ref(),
-            player,
-            group,
-            ee_sim::netmsg::bodies::Order::AttackGround { x, y },
-        );
+        let store = replay.driver.store.as_ref();
+        let order = ee_sim::netmsg::bodies::Order::AttackGround { x, y };
+        store.update(|world| ee_sim::units::ffi::unit_order(store, player, group, order, world));
     }
     assert_eq!(save(&replay.driver, &replay.state)?, before);
-    let kind = EEMessageID::kMessageAttackGround as u8;
+    let kind = GameMessageKind::AttackGround;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_f32(1, 9.5);
     record.set_f32(2, 6.5);
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     compare_orders(&mut reference, &mut replay, 41, &mut orders)?;
     let snapshot = save(&replay.driver, &replay.state)?;
     replay = MatchRun::load(&snapshot)?;
@@ -730,8 +717,8 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let worker = world.units().get_by_saved(WORKER).unwrap();
-            let group = world.groups().get(worker.complex.mActiveGroup).unwrap();
-            let member = worker.complex.mActiveGoal;
+            let group = world.groups().get(worker.complex.active_group).unwrap();
+            let member = worker.complex.active_goal;
             assert_ne!(group.goal, member);
             for goal in [group.goal, member] {
                 let GoalKind::AttackGround(point) = &world.goals().get(goal).unwrap().state else {
@@ -740,25 +727,25 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
                 assert_eq!(point.target.map(f32::from_bits), [9.5, 6.5, 0.]);
             }
             assert_eq!(
-                ee_sim::units::script::registered_command(world, worker.complex.mCommand),
-                Some(EEUnitActionID::kActionAttackLocation as u32)
+                ee_sim::units::script::registered_command(world, worker.complex.command),
+                Some(EEUnitActionID::kActionAttackLocation)
             );
-            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 46);
-            assert_eq!(worker.unit.mHitPoints, 50);
+            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.hit_points, 46);
+            assert_eq!(worker.unit.hit_points, 50);
         });
     }
     compare_orders(&mut reference, &mut replay, 42, &mut [])?;
     // Replace the location order with a targeted attack. The direct target
     // must be excluded from splash damage on the second hit.
-    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let kind = GameMessageKind::AttackUnit;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     Record::new(kind, &mut fields).set_u32(1, guard.raw());
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     compare_orders(&mut reference, &mut replay, 43, &mut orders)?;
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
-            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 42);
-            assert_eq!(world.player(opponent()).unwrap().fields.mDamageFrom[1], 8);
+            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.hit_points, 42);
+            assert_eq!(world.player(opponent()).unwrap().fields.damage_from[1], 8);
         });
     }
     Ok(())
@@ -769,18 +756,18 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
     let (mut reference, guard) = battle()?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
     assert_eq!(reference.lockstep(40), replay.lockstep(40), "town immediately after reload");
-    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let kind = GameMessageKind::AttackUnit;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     Record::new(kind, &mut fields).set_u32(1, guard.raw());
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     for tick in 41..=44 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
         compare_orders(&mut reference, &mut replay, tick, messages)?;
         if tick == 41 {
             replay.driver.store.inspect(|world| {
                 let worker = world.units().get_by_saved(WORKER).unwrap();
-                assert!(worker.complex.mActiveGoal.is_some());
-                assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 46);
+                assert!(worker.complex.active_goal.is_some());
+                assert_eq!(world.units().get_by_saved(guard).unwrap().unit.hit_points, 46);
             });
             let snapshot = save(&replay.driver, &replay.state)?;
             replay = MatchRun::load(&snapshot)?;
@@ -792,14 +779,14 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
         line.driver.store.inspect(|world| {
             let worker = world.units().get_by_saved(WORKER).unwrap();
             let target = world.units().get_by_saved(guard).unwrap();
-            assert_eq!(worker.unit.mHitPoints, 50);
-            assert_eq!(target.unit.mHitPoints, 46);
-            assert_eq!(world.player(WORKER.player().unwrap()).unwrap().fields.mNumAttacks, 2);
-            assert_eq!(target.complex.mLastAttacker, world.units().id_by_saved(WORKER));
+            assert_eq!(worker.unit.hit_points, 50);
+            assert_eq!(target.unit.hit_points, 46);
+            assert_eq!(world.player(WORKER.player().unwrap()).unwrap().fields.num_attacks, 2);
+            assert_eq!(target.complex.last_attacker, world.units().id_by_saved(WORKER));
             let enemy = world.player(opponent()).unwrap();
-            assert_eq!(enemy.fields.mDamageFrom[1], 4);
+            assert_eq!(enemy.fields.damage_from[1], 4);
             let cp = enemy.computer().unwrap();
-            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 6]);
+            assert_eq!(cp.objects.placement.as_ref().unwrap().town, Some([9, 6]));
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }
@@ -809,9 +796,9 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let target = world.units().get_by_saved(guard).unwrap();
-            assert_eq!(target.unit.mHitPoints, 42);
-            assert_eq!(world.player(opponent()).unwrap().fields.mDamageFrom[1], 8);
-            assert_eq!(target.complex.mLastAttacker, world.units().id_by_saved(WORKER));
+            assert_eq!(target.unit.hit_points, 42);
+            assert_eq!(world.player(opponent()).unwrap().fields.damage_from[1], 8);
+            assert_eq!(target.complex.last_attacker, world.units().id_by_saved(WORKER));
         });
     }
     Ok(())
@@ -824,7 +811,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     let delete = Message {
         slot: 1,
         target: u8::MAX,
-        kind: EEMessageID::kMessageKillUnit as u8,
+        kind: GameMessageKind::KillUnit.into(),
         fast: 8,
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
@@ -833,12 +820,12 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let p = &world.player(WORKER.player().unwrap()).unwrap().objects;
-            assert!(world.groups().get(p.mActiveGroup).unwrap().units.is_empty());
-            assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.mHitPoints, 50);
+            assert!(world.groups().get(p.active_group).unwrap().units.is_empty());
+            assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.hit_points, 50);
         });
     }
-    let mut recall = Message { kind: EEMessageID::kMessageSavedGroupSelect as u8, fast: 9, ..delete };
-    recall.fields[record_member(recall.kind, 1).offset as usize] = 3;
+    let mut recall = Message { kind: GameMessageKind::SavedGroupSelect.into(), fast: 9, ..delete };
+    recall.fields[record_member(recall.kind.game().unwrap(), 1).unwrap().offset] = 3;
     compare_orders(&mut reference, &mut replay, 42, &mut [recall])?;
     let bytes = save(&replay.driver, &replay.state)?;
     assert_eq!(bytes, save(&reference.driver, &reference.state)?);
@@ -847,9 +834,9 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     compare_orders(&mut reference, &mut replay, 43, &mut [Message { fast: 9, ..delete }])?;
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
-            assert!(world.units().get_by_saved(WORKER).is_none_or(|worker| worker.unit.mHitPoints == 0));
-            let other = world.player(opponent()).unwrap().objects.mFirstUnit;
-            assert_eq!(world.units().get_by_handle(other).unwrap().unit.mHitPoints, 10);
+            assert!(world.units().get_by_saved(WORKER).is_none_or(|worker| worker.unit.hit_points == 0));
+            let other = world.player(opponent()).unwrap().objects.first_unit;
+            assert_eq!(world.units().get_by_handle(other).unwrap().unit.hit_points, 10);
         });
     }
     Ok(())
@@ -861,13 +848,13 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
 fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()> {
     let mut reference = run_server(40)?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
-    let kind = EEMessageID::kMessagePathTo as u8;
+    let kind = GameMessageKind::PathTo;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_f32(2, 10.5);
     record.set_f32(3, 1.5);
-    fields[record_member(kind, 4).offset as usize] = 1; // forced move
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    fields[record_member(kind, 4).unwrap().offset] = 1; // forced move
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     for tick in 41..=96 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
         compare_orders(&mut reference, &mut replay, tick, messages)?;
@@ -883,13 +870,13 @@ fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()
                 let y = worker.physical_model.location.m[1][3];
                 if tick == 54 {
                     assert!(1.5 < y && y < 9.5, "expected a return trip in progress, y={y}");
-                    assert!(worker.complex.mActiveGoal.is_some());
+                    assert!(worker.complex.active_goal.is_some());
                     assert!(!worker.waypoints.as_ref().unwrap().is_empty());
                 } else {
                     assert!((y - 1.5).abs() < 0.1, "worker back at camp, y={y}");
-                    assert!(worker.complex.mActiveGoal.is_none());
+                    assert!(worker.complex.active_goal.is_none());
                     assert!(worker.waypoints.as_ref().unwrap().is_empty());
-                    assert_eq!(world.map().unwrap().tile(10, 1).unwrap().units(), &[worker.as_handle()]);
+                    assert_eq!(world.map().unwrap().tile(10, 1).unwrap().units(), &[worker.key().unwrap()]);
                 }
             });
         }

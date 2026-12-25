@@ -5,7 +5,7 @@
 //! full a citizen's mining or chopping took the channel of a selection or acknowledgement sound about to end (cutting
 //! it short), and a short selection click found no channel it was allowed to take (it did not play). The policy
 //! below ranks the categories, so a work sound can never take the channel of a unit's voice, and caps the work sounds
-//! (each also limited per sound by its `mMaxInstances`) to a share of the channels.
+//! (each also limited per sound by its `max_instances`) to a share of the channels.
 
 use crate::sound::manager::CategoryId;
 

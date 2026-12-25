@@ -1,6 +1,7 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
@@ -40,8 +41,8 @@ impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: UnitHandle) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
-        let model = record.and_then(|u| world.upgrade(u.unit.mStats));
-        host_fwd::UnitModel::from_record(world, record, model.and_then(|stats| stats.links.mModel))
+        let model = record.and_then(|u| world.upgrade(u.unit.stats));
+        host_fwd::UnitModel::from_record(world, record, model.and_then(|stats| stats.links.model))
     }
     fn repair_model(world: &mut crate::World, unit: UnitHandle) -> Option<i64> {
         let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
@@ -53,7 +54,7 @@ impl Repair {
         let (start, last) = model
             .graphics
             .fields(model.handle)
-            .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
+            .map(|g| (g.start_frames[model.animation], g.last_frames[model.animation]))
             .unwrap_or_default();
         (last <= model.frame).then_some(i64::from(start))
     }
@@ -63,7 +64,7 @@ impl Repair {
             return;
         };
         let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
-        let player = rec::player_key_in(world, u.rts.mPlayer);
+        let player = rec::player_key_in(world, u.rts.player);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;
         };
@@ -159,7 +160,7 @@ impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
+            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), EEUnitActionID::kActionIdle, sim_world);
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
@@ -187,7 +188,12 @@ impl PendingRepair {
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
+                    cu_body::start_action(
+                        &mut Game::for_owner(owner),
+                        Some(unit),
+                        EEUnitActionID::kActionIdle,
+                        sim_world,
+                    );
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {

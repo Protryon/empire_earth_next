@@ -22,11 +22,16 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 
 /// What `EvaluateCondition` answers for a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,18 +92,16 @@ impl MapCheck {
             }
             Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
-                let point = Ge3DPoint::new(u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, u.complex.mHeight);
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                let point = Ge3DPoint::new(x, y, u.complex.height);
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
-                    .mFloatValue;
+                    .float_value;
                 u.physical_model.location.distance_to_point(point) > distance
             }),
             Self::BelowGround => {
-                let [x, y, z] = source
-                    .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                    .map(position)
-                    .unwrap_or_default();
+                let [x, y, z] = source.filter(|u| u.rts.object_kind.is_complex()).map(position).unwrap_or_default();
                 let map = MapSource::Order.select(world).expect("terrain map");
                 z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
             }
@@ -130,17 +133,17 @@ impl CondUnit {
     ) -> Self {
         Self {
             sinks: class.is_none_or(|c| c.has_role(ee_data::unit_roles::Role::SinksOnDeath)),
-            built: cx.mIsBuilt,
-            open: cx.mOpenFraction,
-            locked: cx.mIsLocked,
-            empty_ammo: cx.mAmmunition == 0 && class.is_some_and(|c| c.mUsesAmmunition),
-            reloaded: cx.mReloadTimer == 0,
-            heading: cx.mInitialContactHeading,
-            damaged: cx.mLastHitPoints as i32 > unit.mHitPoints as i32,
-            rotted: cx.mRottingAwayTime == 0,
-            exhausted: unit.mResourceAmount == 0,
-            growth: cx.mGrowth,
-            can_heal: cx.mHealSearchTimer == 0.,
+            built: cx.is_built,
+            open: cx.open_fraction,
+            locked: cx.is_locked,
+            empty_ammo: cx.ammunition == 0 && class.is_some_and(|c| c.uses_ammunition),
+            reloaded: cx.reload_timer == 0,
+            heading: cx.initial_contact_heading,
+            damaged: cx.last_hit_points as i32 > unit.hit_points as i32,
+            rotted: cx.rotting_away_time == 0,
+            exhausted: unit.resource_amount == 0,
+            growth: cx.growth,
+            can_heal: cx.heal_search_timer == 0.,
         }
     }
 }
@@ -168,9 +171,13 @@ pub struct ActiveGoal {
 }
 
 impl ActiveGoal {
-    pub(super) fn read(world: &crate::World, source: Option<&crate::world::Unit>, event: u32) -> Option<Self> {
-        let unit = source.filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)?;
-        let id = unit.complex.mActiveGoal?;
+    pub(super) fn read(
+        world: &crate::World,
+        source: Option<&crate::world::Unit>,
+        event: EEUnitTriggerID,
+    ) -> Option<Self> {
+        let unit = source.filter(|u| u.rts.object_kind.is_complex())?;
+        let id = unit.complex.active_goal?;
         let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
         Some(Self { goal: Goal::from_record(id, link.record), trigger: link.evaluate(unit, event) })
     }
@@ -180,14 +187,14 @@ impl ActiveGoal {
 #[derive(Clone, Copy, Default)]
 pub struct ClassFacts {
     kinds: ClassKinds,
-    unit_type: u32,
+    unit_type: ClassId,
     heal_delay: f32,
     min_range: f32,
 }
 
 impl From<&EeUnitsUnitClassFields> for ClassFacts {
     fn from(cls: &EeUnitsUnitClassFields) -> Self {
-        Self { kinds: class_kinds(cls), unit_type: cls.mUnitType, heal_delay: cls.mHealDelay, min_range: cls.mMinRange }
+        Self { kinds: class_kinds(cls), unit_type: cls.unit_type, heal_delay: cls.heal_delay, min_range: cls.min_range }
     }
 }
 
@@ -229,7 +236,7 @@ pub struct TriggerState {
     pub map_match: bool,
     pub build_queued: bool,
     pub distance_squared: f32,
-    pub tile: (i32, f32),
+    pub tile: (TerrainType, f32),
     pub crusader: bool,
     pub attack: Option<AttackGoal>,
     pub mine_depleted: bool,
@@ -250,35 +257,35 @@ pub struct HerdTrigger {
 impl HerdTrigger {
     fn new(animal: ee_data::tables::EeDataAnimalFields, can_attack: bool) -> Self {
         Self {
-            group_attack: animal.mHasGroupAttack,
-            group_flee: animal.mHasGroupFlee,
-            vengeance: animal.mHasParentalVengeance && can_attack,
+            group_attack: animal.has_group_attack,
+            group_flee: animal.has_group_flee,
+            vengeance: animal.has_parental_vengeance && can_attack,
         }
     }
 }
 
 /// A secondary target only counts for a live attack goal with a surviving target.
 fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
-    let Some(goal) = u.complex.mGoalState.and_then(|id| world.goals().get(id)) else { return false };
-    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+    let Some(goal) = u.complex.goal_state.and_then(|id| world.goals().get(id)) else { return false };
+    if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
         return false;
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
-    world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+    world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.hit_points > 0)
 }
 
 /// Resolve both the goal and its target against the same unit generation.
 fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Option<AttackGoal> {
     use crate::units::{cu_records::Query, rec};
     let goal = world.goals().get(id)?;
-    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+    if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
         return None;
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
         return Some(AttackGoal::default());
     };
     let target = attack.target;
-    let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
+    let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.tile_node.is_some());
     Some(AttackGoal {
         valid: target.is_some()
             && (!on_map
@@ -307,7 +314,7 @@ impl TriggerState {
             Focus::Map(test) => return Self { map_match: test.matches(world, source), ..Default::default() },
             Focus::BuildQueue => {
                 return Self {
-                    build_queued: source.is_some_and(|u| !u.complex.mCitizenBuildQueue.is_empty()),
+                    build_queued: source.is_some_and(|u| !u.complex.citizen_build_queue.is_empty()),
                     ..Default::default()
                 }
             }
@@ -318,20 +325,20 @@ impl TriggerState {
         // same generation. Resolve the animal flags in that same read.
         if matches!(focus, Focus::Herd) {
             let herd = {
-                u.complex.mHerd.map(|handle| {
-                    let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal);
+                u.complex.herd.map(|handle| {
+                    let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.animal);
                     let can_attack =
-                        u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mAttack > 0);
+                        u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.attack > 0);
                     HerdTrigger::new(world.data.animal_fields(animal).unwrap_or_default(), can_attack)
                 })
             };
             return TriggerState { herd, ..Default::default() };
         }
         if matches!(focus, Focus::DeathAnimation) {
-            let animation_finished = u.complex.mIsAnimationPaused || {
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let animation_finished = u.complex.is_animation_paused || {
+                let class = u.unit.unit_class.and_then(|id| world.class(id));
                 let handle = super::uu_body::linked_graphic(world, u, class);
-                world.graphics().fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                world.graphics().fields(handle).is_some_and(|g| g.frame_counts[u.complex.animation as usize] == 1)
             };
             return Self { animation_finished, ..Default::default() };
         }
@@ -351,46 +358,46 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !u.rts.object_kind.is_complex() {
             return TriggerState::default();
         }
         let cx = &u.complex;
         let mut state = TriggerState {
-            state_goal: cx.mGoalState,
-            power: cx.mPower,
-            last_attacker: cx.mLastAttacker.and_then(|id| world.units().key_of(id)),
-            cargo: cx.mCargo.len(),
+            state_goal: cx.goal_state,
+            power: cx.power,
+            last_attacker: cx.last_attacker.and_then(|id| world.units().key_of(id)),
+            cargo: cx.cargo.len(),
             ..Default::default()
         };
         match focus {
             Focus::CurrentGoal | Focus::ActiveGoal => {
                 let id = match focus {
-                    Focus::CurrentGoal => cx.mGoalState,
-                    _ => cx.mActiveGoal,
+                    Focus::CurrentGoal => cx.goal_state,
+                    _ => cx.active_goal,
                 };
                 state.goal = id.map(|id| Goal::from_world(world, id));
             }
             Focus::Terrain => {
                 let m = &u.physical_model.location.m;
                 state.position = [m[0][3], m[1][3], m[2][3]];
-                if let Some(tile) = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) {
+                if let Some(tile) = u.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)) {
                     state.tile = (tile.terrain_type(), tile.height());
                 }
                 state.mine_depleted = cx
-                    .mMine
+                    .mine
                     .and_then(|id| world.units().get(id))
-                    .is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0);
+                    .is_none_or(|m| !m.rts.is_valid || m.unit.resource_amount <= 0);
             }
             Focus::Contact => {
-                let base = u.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.mLineOfSight);
-                state.line_of_sight = base + cx.mSight;
-                let p = cx.mInitialContactLocation;
+                let base = u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.line_of_sight);
+                state.line_of_sight = base + cx.sight;
+                let p = cx.initial_contact_location;
                 state.initial_contact = [p.x, p.y, p.z];
             }
             Focus::Attack => {
-                state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.key(), id));
+                state.attack = cx.goal_state.and_then(|id| attack_goal(world, u.key(), id));
                 state.crusader =
-                    u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_crusader());
+                    u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_crusader());
             }
             Focus::Response(target) => {
                 let target = target.unwrap_or(state.last_attacker);
@@ -398,7 +405,7 @@ impl TriggerState {
                     return state;
                 }
                 let owner = super::uai_cond::OwnerState::read(world, Some(u));
-                state.response_range = owner.response(|| world.data.cp_behavior(48).mFloatValue);
+                state.response_range = owner.response(|| world.data.cp_behavior(48).float_value);
                 if let Some(other) = world.units().get_by_handle(target) {
                     state.distance_squared = crate::units::unit_geom::distance_squared_y_first(
                         crate::units::unit_geom::physical_xy(Some(u)),
@@ -452,15 +459,15 @@ pub enum OrderRule {
 impl OrderRule {
     fn allows(self, b: ee_data::tables::EeDataUnitBehaviorFields, queued: impl FnOnce() -> bool) -> bool {
         match self {
-            Self::Target => b.mCanTargetEnemies || queued(),
-            Self::Flee => b.mCanFlee && !queued(),
-            Self::Pursue => b.mCanPursuePastInitialContactLOS || queued(),
-            Self::Return => b.mReturnsToInitialContactLocation && !queued(),
-            Self::Guard => b.mReturnsToInitialContactLocation && b.mCanTargetEnemies,
+            Self::Target => b.can_target_enemies || queued(),
+            Self::Flee => b.can_flee && !queued(),
+            Self::Pursue => b.can_pursue_past_initial_contact_los || queued(),
+            Self::Return => b.returns_to_initial_contact_location && !queued(),
+            Self::Guard => b.returns_to_initial_contact_location && b.can_target_enemies,
         }
     }
     pub(super) fn read(self, world: &crate::World, unit: Option<&crate::world::Unit>) -> bool {
-        let behavior = crate::world::unit_fields::behavior_fields(world, unit.and_then(|u| u.complex.mBehavior))
+        let behavior = crate::world::unit_fields::behavior_fields(world, unit.and_then(|u| u.complex.behavior))
             .unwrap_or_default();
         self.allows(behavior, || unit.is_some_and(|u| location_queued(world, u)))
     }
@@ -476,7 +483,7 @@ pub struct NearbyRequest {
 #[derive(Default)]
 pub struct Combatant {
     class: Option<UnitClassHandle>,
-    family: u32,
+    family: FamilyId,
     ammo: i32,
     building: bool,
     armed: bool,
@@ -492,7 +499,7 @@ pub trait TriggerRecords {
     fn altitude(&mut self, unit: Option<UnitHandle>) -> f32;
     fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit;
     fn goal_info(&mut self, unit: Option<UnitHandle>, state: bool) -> Option<Goal>;
-    fn active(&mut self, unit: Option<UnitHandle>, event: u32, flags: bool) -> Option<ActiveGoal>;
+    fn active(&mut self, unit: Option<UnitHandle>, event: EEUnitTriggerID, flags: bool) -> Option<ActiveGoal>;
     fn goal_elapsed(&mut self, unit: Option<UnitHandle>, goal: GoalId, ms: u32) -> bool;
     fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool;
     fn state(&mut self, unit: Option<UnitHandle>, focus: Focus) -> TriggerState;
@@ -547,7 +554,7 @@ impl TriggerRecords for Records<'_> {
     fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts {
         let world = self.world;
         // It is nearly always the class of the unit already at hand.
-        let own = self.last.1.and_then(|u| world.class(u.unit.mUnitClass?)).filter(|c| Some(c.as_handle()) == class);
+        let own = self.last.1.and_then(|u| world.class(u.unit.unit_class?)).filter(|c| Some(c.as_handle()) == class);
         // A missing class has the fields' defaults, and category 0 has kinds.
         own.or_else(|| super::rec::ClassRef::Handle(class).resolve(world))
             .map_or_else(|| ClassFacts::from(&EeUnitsUnitClassFields::default()), |c| ClassFacts::from(&c.fields))
@@ -558,7 +565,7 @@ impl TriggerRecords for Records<'_> {
     }
     fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit {
         if let Some(u) = self.unit(obj) {
-            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+            let class = u.unit.unit_class.and_then(|id| self.world.class(id));
             CondUnit::read(&u.complex, &u.unit, class.map(|c| &c.fields))
         } else {
             CondUnit::read(&Default::default(), &Default::default(), None)
@@ -567,7 +574,7 @@ impl TriggerRecords for Records<'_> {
     fn goal_info(&mut self, unit: Option<UnitHandle>, state: bool) -> Option<Goal> {
         self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
     }
-    fn active(&mut self, unit: Option<UnitHandle>, event: u32, _flags: bool) -> Option<ActiveGoal> {
+    fn active(&mut self, unit: Option<UnitHandle>, event: EEUnitTriggerID, _flags: bool) -> Option<ActiveGoal> {
         ActiveGoal::read(self.world, self.unit(unit), event)
     }
     fn goal_elapsed(&mut self, unit: Option<UnitHandle>, goal: GoalId, ms: u32) -> bool {
@@ -575,7 +582,7 @@ impl TriggerRecords for Records<'_> {
     }
     fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool {
         self.unit(unit).is_some_and(|u| {
-            (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
+            (!require_done || u.complex.is_path_done) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
         })
     }
 
@@ -597,21 +604,21 @@ impl TriggerRecords for Records<'_> {
         let class = source.class_in(world);
         let armed = source
             .complex_unit_in(world)
-            .and_then(|u| world.upgrade(u.unit_fields().mStats))
-            .is_some_and(|stats| stats.fields.mAttack != 0.);
+            .and_then(|u| world.upgrade(u.unit_fields().stats))
+            .is_some_and(|stats| stats.fields.attack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),
-            family: class.as_ref().map_or(0, |c| c.unit_class().fields.mFamily),
-            ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.mAmmoType),
+            family: class.as_ref().map(|c| c.unit_class().fields.family).unwrap_or_default(),
+            ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.ammo_type),
             building: class.as_ref().is_some_and(|c| super::uu::class_flags(c).0 != 0),
             armed,
-            alive: source.unit_fields().mHitPoints as i32 > 0,
+            alive: source.unit_fields().hit_points as i32 > 0,
         }
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
-        super::rec::ClassRef::Handle(target.class).resolve(self.world).is_some_and(|c| {
-            !c.fields.mIsFlare && self.world.unit_classes().damage_factor(target.family as i32, ammo) != 0.
-        })
+        super::rec::ClassRef::Handle(target.class)
+            .resolve(self.world)
+            .is_some_and(|c| !c.fields.is_flare && self.world.unit_classes().damage_factor(target.family, ammo) != 0.)
     }
 }
 
@@ -625,7 +632,7 @@ pub trait CondHost {
     fn invoke_goal(
         &mut self,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         active: ActiveGoal,
         sim_world: &mut crate::World,
     ) -> bool;
@@ -686,147 +693,35 @@ pub trait CondHost {
     ) -> bool;
 }
 
-// the triggers
-const TRIGGER_CAN_I_TARGET_ENEMIES: u32 = 2047;
-const TRIGGER_AM_I_UNDER_ATTACK: u32 = 2037;
-const TRIGGER_ATTACK_MOVE_ENABLED: u32 = 2029;
-const TRIGGER_AMMO_EXHAUSTED: u32 = 2058;
-const TRIGGER_RELOADED: u32 = 2044;
-const TRIGGER_ATTACKER_IS_NOT_BUILDING: u32 = 2043;
-const TRIGGER_ATTACKER_IS_REACHABLE: u32 = 2040;
-const TRIGGER_CAN_DAMAGE_ATTACKER: u32 = 2041;
-const TRIGGER_CAN_FLEE: u32 = 2045;
-const TRIGGER_CAN_I_MOVE_FREELY: u32 = 2050;
-const TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS: u32 = 2051;
-const TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS: u32 = 2048;
-const TRIGGER_ENEMY_WITHIN_MINIMUM_RANGE: u32 = 2035;
-const TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION: u32 = 2052;
-const TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE: u32 = 2039;
-const TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION: u32 = 2049;
-const TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING: u32 = 2057;
-const TRIGGER_ATTACKER_IN_WEAPON_RANGE: u32 = 2060;
-const TRIGGER_GOAL_IS_LOCATION: u32 = 5009;
-const TRIGGER_SAFE_LOCATION_FOUND: u32 = 11001;
-const TRIGGER_TAKING_LIGHT_DAMAGE: u32 = 5000;
-const TRIGGER_GOAL_IS_UNIT: u32 = 5010;
-const TRIGGER_ENEMY_UNIT_IN_LOS: u32 = 5015;
-const TRIGGER_OWNER_IS_COMPUTER: u32 = 5014;
-const TRIGGER_OWNER_IS_HUMAN: u32 = 5013;
-const TRIGGER_GOAL_IS_PLAYER_INITIATED: u32 = 5016;
-const TRIGGER_ONE_SECOND_ELAPSED: u32 = 5024;
-const TRIGGER_GOAL_IS_ATTACK_LOCATION: u32 = 5023;
-const TRIGGER_UNIT_HAS_GOAL: u32 = 5022;
-const TRIGGER_GOAL_IS_CALAMITY: u32 = 5020;
-const TRIGGER_GOAL_IS_EXPLORE: u32 = 5017;
-const TRIGGER_TWO_SECONDS_ELAPSED: u32 = 5025;
-const TRIGGER_LOCATION_OFF_MAP: u32 = 5027;
-const TRIGGER_LOCATION_IN_SPACE: u32 = 5031;
-const TRIGGER_GOAL_IS_NOT_CALAMITY: u32 = 5030;
-const TRIGGER_LOCATION_WAY_OFF_MAP: u32 = 5028;
-const TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED: u32 = 5029;
-const TRIGGER_THREE_SECONDS_ELAPSED: u32 = 5026;
-const TRIGGER_CARGO_IS_EMPTY: u32 = 5032;
-const TRIGGER_UNIT_HIT_SPACE: u32 = 5033;
-const TRIGGER_REACHED_BOTTOM_OF_SPACE: u32 = 5034;
-const TRIGGER_DYING_ANIMATION_FINISHED: u32 = 6000;
-const TRIGGER_CAN_I_MOVE: u32 = 8012;
-const TRIGGER_MOVE_PREPARATION_COMPLETE: u32 = 8000;
-const TRIGGER_UNIT_ROTTED_AWAY: u32 = 6002;
-const TRIGGER_RESOURCE_DEPLETED: u32 = 4008;
-const TRIGGER_RESOURCES_ROTTED_AWAY: u32 = 6001;
-const TRIGGER_OBSTACLE_DETECTED: u32 = 9000;
-const TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT: u32 = 9016;
-const TRIGGER_GOAL_IS_PATROL: u32 = 9013;
-const TRIGGER_NO_MORE_WAYPOINTS: u32 = 9006;
-const TRIGGER_NEXT_WAYPOINT_RETRIEVED: u32 = 9005;
-const TRIGGER_NEXT_PATROL_POINT_RETRIEVED: u32 = 8010;
-const TRIGGER_ARRIVED_AT_MOVE_WAYPOINT: u32 = 9004;
-const TRIGGER_ONE_WAYPOINT_REMAINING: u32 = 9017;
-const TRIGGER_IS_ADULT: u32 = 19005;
-const TRIGGER_IS_BABY: u32 = 19004;
-const TRIGGER_HEAL_SEARCH_TIME_ELAPSED: u32 = 18000;
-const TRIGGER_GOAL_IS_NOT_ATTACK: u32 = 12014;
-const TRIGGER_HAS_GROUP_ATTACK: u32 = 19006;
-const TRIGGER_CAN_I_SEE_ENEMY: u32 = 20002;
-const TRIGGER_ENEMY_UNIT_SPOTTED: u32 = 5004;
-const TRIGGER_SHOULD_I_RETALIATE: u32 = 20001;
-const TRIGGER_SHOULD_I_RUN: u32 = 20000;
-const TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED: u32 = 5021;
-const TRIGGER_HAS_PARENTAL_VENGANCE: u32 = 19008;
-const TRIGGER_HAS_GROUP_FLEE: u32 = 19007;
-const TRIGGER_ALWAYS_TRUE: u32 = 5018;
-// the citizens'
-const TRIGGER_BUILDING_IN_BUILD_QUEUE: u32 = 4024;
-const TRIGGER_BUILD_QUEUE_EMPTY: u32 = 4032;
-const TRIGGER_SMART_TASK_NOT_ASSIGNED: u32 = 4033;
-const TRIGGER_GOAL_IS_REPAIR_SITE: u32 = 5011;
 /// Whether a citizen's trigger is one its active goal answers.
-fn asks_citizen_goal(event: u32) -> bool {
+fn asks_citizen_goal(event: EEUnitTriggerID) -> bool {
     matches!(
         event,
-        2001 // BuildingDestroyed
-        | 4001 // BuildingRepaired
-        | 4003 // ResourceCapacityFilled
-        | 4005 // ResourceCapacityEmpty
-        | 4006 // NewResourceFound
-        | 4008 // ResourceDepleted
-        | 4009 // ResourceInRange
-        | 4010 // StorageInRange
-        | 4011 // StorageFound
-        | 4014 // RepairSiteInRange
-        | 4020 // StorageDestroyed
-        | 4021 // BuildSiteClear
-        | 4022 // BuildSiteVisible
-        | 4023 // BuildSiteValid
-        | 4026 // ResourceAccessible
-        | 4027 // WaitingAreaInRange
-        | 4028 // ResourceTargetIsTree
-        | 4029 // OpenPositionAvailable
-        | 4031 // GoalIsBuild
-        | 5007 // GoalIsResource
-        | 5008 // GoalIsStorage
-        | 5019 // GoalIsWaitingArea
+        EEUnitTriggerID::kTriggerBuildingDestroyed
+            | EEUnitTriggerID::kTriggerBuildingRepaired
+            | EEUnitTriggerID::kTriggerResourceCapacityFilled
+            | EEUnitTriggerID::kTriggerResourceCapacityEmpty
+            | EEUnitTriggerID::kTriggerNewResourceFound
+            | EEUnitTriggerID::kTriggerResourceDepleted
+            | EEUnitTriggerID::kTriggerResourceInRange
+            | EEUnitTriggerID::kTriggerStorageInRange
+            | EEUnitTriggerID::kTriggerStorageFound
+            | EEUnitTriggerID::kTriggerRepairSiteInRange
+            | EEUnitTriggerID::kTriggerStorageDestroyed
+            | EEUnitTriggerID::kTriggerBuildSiteClear
+            | EEUnitTriggerID::kTriggerBuildSiteVisible
+            | EEUnitTriggerID::kTriggerBuildSiteValid
+            | EEUnitTriggerID::kTriggerResourceAccessible
+            | EEUnitTriggerID::kTriggerWaitingAreaInRange
+            | EEUnitTriggerID::kTriggerResourceTargetIsTree
+            | EEUnitTriggerID::kTriggerOpenPositionAvailable
+            | EEUnitTriggerID::kTriggerGoalIsBuild
+            | EEUnitTriggerID::kTriggerGoalIsResource
+            | EEUnitTriggerID::kTriggerGoalIsStorage
+            | EEUnitTriggerID::kTriggerGoalIsWaitingArea
     )
 }
-// the priests'
-const TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET: u32 = 15009;
-const TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION: u32 = 15008;
-const TRIGGER_CONVERT_GOAL_STILL_VALID: u32 = 15006;
-const TRIGGER_GOAL_IS_NOT_CONVERSION: u32 = 15005;
-const TRIGGER_GOAL_IS_CONVERSION: u32 = 15004;
-const TRIGGER_ENEMY_UNIT_CONVERTED: u32 = 15001;
-// the buildings'
-const TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH: u32 = 13000;
-const TRIGGER_CHOOSE_RANDOM_VOLCANO_TARGET: u32 = 2030;
-const TRIGGER_SECONDARY_TARGET_FOUND: u32 = 1004;
-const TRIGGER_CALAMITY_TARGET_STILL_VALID: u32 = 15007;
-const TRIGGER_NO_LAUNCH_REQUESTS: u32 = 13003;
-const TRIGGER_TAKEOFF_CLEARANCE_GRANTED: u32 = 13001;
-const TRIGGER_LAUNCHED_AIRPLANE: u32 = 13002;
-const TRIGGER_FIGHTER_HAS_GOAL: u32 = 16000;
-// the gate's
-const TRIGGER_IS_OPEN: u32 = 17000;
-const TRIGGER_IS_CLOSED: u32 = 17001;
-const TRIGGER_LOCKED: u32 = 17004;
-const TRIGGER_NOT_LOCKED: u32 = 17005;
-const TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE: u32 = 17006;
-const TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE: u32 = 17007;
-const TRIGGER_UNIT_IN_OPENING_RANGE: u32 = 17002;
-const TRIGGER_UNIT_NOT_IN_OPENING_RANGE: u32 = 17003;
-
-const GOAL_LOCATION: u32 = 1;
-const GOAL_ATTACK_UNIT: u32 = 2;
-const GOAL_ATTACK_GROUND: u32 = 3;
-const GOAL_BUILD_REPAIR: u32 = 4;
-const GOAL_PATROL: u32 = 9;
-const GOAL_EXPLORE: u32 = 10;
-const GOAL_CAST_CALAMITY: u32 = 11;
-const FAMILY_BUILDING: u32 = 3;
-const TERRAIN_SPACE: i32 = 12;
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-#[cfg(test)]
-const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
-/// the "no heading" marker of `mInitialContactHeading` (EEUnitAI.cpp `kUnitAINoHeading`)
+/// the "no heading" marker of `initial_contact_heading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space
 const DIVE_DEPTH: f32 = -6.0;
@@ -840,14 +735,14 @@ const GATE_CLOSED: f32 = 0.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
     pub(super) obj: GoalId,
-    kind: u32,
+    kind: Option<EEUnitGoalKind>,
     b1c: bool,
     forced: bool,
 }
 
 impl Goal {
     pub(crate) fn is_unforced_location(self) -> bool {
-        self.kind == GOAL_LOCATION && !self.forced
+        self.kind == Some(EEUnitGoalKind::kGoalLocation) && !self.forced
     }
 
     pub(crate) fn from_world(world: &crate::World, obj: GoalId) -> Self {
@@ -856,12 +751,11 @@ impl Goal {
 
     pub(super) fn from_record(obj: GoalId, record: Option<&crate::world::Goal>) -> Self {
         let Some(goal) = record else {
-            return Self { obj, kind: 0, b1c: false, forced: false };
+            return Self { obj, kind: None, b1c: false, forced: false };
         };
-        let kind = u32::from(goal.kind);
-        let forced =
-            kind == GOAL_LOCATION && matches!(&goal.state, crate::world::GoalKind::Location(l) if l.forced_move);
-        Self { obj, kind, b1c: goal.b1c, forced }
+        let forced = goal.kind == EEUnitGoalKind::kGoalLocation
+            && matches!(&goal.state, crate::world::GoalKind::Location(l) if l.forced_move);
+        Self { obj, kind: Some(goal.kind), b1c: goal.b1c, forced }
     }
 }
 
@@ -870,12 +764,12 @@ pub struct Condition {
     pub class: Option<UnitClassHandle>,
     pub cls: ClassFacts,
     pub unit: Option<UnitHandle>,
-    pub event: u32,
+    pub event: EEUnitTriggerID,
 }
 
 /// The class's kinds (its category's entry).
 pub fn class_kinds(cls: &EeUnitsUnitClassFields) -> ClassKinds {
-    class_kinds_of(cls.mCategory)
+    class_kinds_of(cls.category)
 }
 
 /// `EEUnitClass::CanAttackMove()` by the kinds.
@@ -910,7 +804,7 @@ impl<'w> TriggerReader<'w> {
     }
 
     /// The trigger's answer, or what the records said to it when the world's operations have to decide.
-    pub(super) fn ask(&mut self, event: u32) -> std::ops::ControlFlow<i32, Asked> {
+    pub(super) fn ask(&mut self, event: EEUnitTriggerID) -> std::ops::ControlFlow<i32, Asked> {
         let x = Condition { class: self.class, cls: self.cls, unit: self.unit, event };
         let world = self.records.world;
         let check = specialized(&mut self.records, &x, world);
@@ -955,7 +849,7 @@ pub fn base<H: CondHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     sim_world: &mut crate::World,
 ) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
@@ -1152,7 +1046,7 @@ fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition, sim_world: &crate::W
 
 /// `FortressEvaluateCondition`: sunk below -2 when dying.
 fn fortress(r: &mut impl TriggerRecords, x: &Condition) -> Check {
-    if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
+    if x.event != EEUnitTriggerID::kTriggerDyingAnimationFinished {
         return Check::Base;
     }
     Check::Known(r.altitude(x.unit) < BUILDING_SUNK)
@@ -1162,11 +1056,11 @@ fn fortress(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// its tile's height, the move prepared with waypoints; the others the priest's or the common answer.
 fn helicopter(r: &mut impl TriggerRecords, x: &Condition, is_priest: bool) -> Check {
     match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => {
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => {
             let terrain = r.state(x.unit, Focus::Terrain);
             Check::Known(terrain.position[2] < terrain.tile.1)
         }
-        TRIGGER_MOVE_PREPARATION_COMPLETE => Check::Known(r.path_ready(x.unit, false)),
+        EEUnitTriggerID::kTriggerMovePreparationComplete => Check::Known(r.path_ready(x.unit, false)),
         _ if is_priest => priest(r, x),
         _ => Check::Base,
     }
@@ -1176,8 +1070,8 @@ fn helicopter(r: &mut impl TriggerRecords, x: &Condition, is_priest: bool) -> Ch
 /// prepared with waypoints.
 fn spaceship(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => Check::Known(true),
-        TRIGGER_MOVE_PREPARATION_COMPLETE => Check::Known(r.path_ready(x.unit, false)),
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => Check::Known(true),
+        EEUnitTriggerID::kTriggerMovePreparationComplete => Check::Known(r.path_ready(x.unit, false)),
         _ => Check::Base,
     }
 }
@@ -1185,7 +1079,7 @@ fn spaceship(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// The ships' (naval, naval transport, naval citizen and priest): dying done once sunk below the water; the others
 /// `other`'s.
 fn ship<T: TriggerRecords>(r: &mut T, x: &Condition, other: fn(&mut T, &Condition) -> Check) -> Check {
-    if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
+    if x.event != EEUnitTriggerID::kTriggerDyingAnimationFinished {
         return other(r, x);
     }
     Check::Sunk
@@ -1214,7 +1108,7 @@ pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, si
 
 /// `SubmergedNavalEvaluateCondition`: dying done below the ground.
 fn submerged_naval(r: &mut impl TriggerRecords, x: &Condition) -> Check {
-    if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
+    if x.event != EEUnitTriggerID::kTriggerDyingAnimationFinished {
         return Check::Base;
     }
     Check::Known(r.state(x.unit, Focus::Map(MapCheck::BelowGround)).map_match)
@@ -1223,16 +1117,18 @@ fn submerged_naval(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// `BasicCitizenEvaluateCondition`.
 fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
-        TRIGGER_BUILDING_IN_BUILD_QUEUE => {
+        EEUnitTriggerID::kTriggerBuildingInBuildQueue => {
             if r.state(x.unit, Focus::BuildQueue).build_queued {
                 return Check::StartBuild;
             }
             false
         }
-        TRIGGER_BUILD_QUEUE_EMPTY => !r.state(x.unit, Focus::BuildQueue).build_queued,
+        EEUnitTriggerID::kTriggerBuildQueueEmpty => !r.state(x.unit, Focus::BuildQueue).build_queued,
         // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
-        TRIGGER_SMART_TASK_NOT_ASSIGNED => r.goal_info(x.unit, true).is_some(),
-        TRIGGER_GOAL_IS_REPAIR_SITE => r.goal_info(x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR),
+        EEUnitTriggerID::kTriggerSmartTaskNotAssigned => r.goal_info(x.unit, true).is_some(),
+        EEUnitTriggerID::kTriggerGoalIsRepairSite => {
+            r.goal_info(x.unit, false).is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalBuildRepair))
+        }
         e if asks_citizen_goal(e) => return Check::CitizenGoal,
         _ => return Check::Base,
     };
@@ -1243,29 +1139,33 @@ fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let u = x.unit;
     let flag = match x.event {
-        TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => {
+        EEUnitTriggerID::kTriggerAttackerIsLegalConversionTarget => {
             let attacker = r.state(u, Focus::Unit).last_attacker;
             if attacker.is_some() {
                 return Check::Convert(attacker);
             }
             false
         }
-        TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
+        EEUnitTriggerID::kTriggerHasEnoughManaForConversion => {
             let state = r.state(u, Focus::Unit);
             if state.last_attacker.is_some() {
                 return Check::Mana(state.power);
             }
             false
         }
-        TRIGGER_CONVERT_GOAL_STILL_VALID
-        | TRIGGER_GOAL_IS_NOT_CONVERSION
-        | TRIGGER_GOAL_IS_CONVERSION
-        | TRIGGER_ENEMY_UNIT_CONVERTED => {
+        EEUnitTriggerID::kTriggerConvertGoalStillValid
+        | EEUnitTriggerID::kTriggerGoalIsNotConversion
+        | EEUnitTriggerID::kTriggerGoalIsConversion
+        | EEUnitTriggerID::kTriggerEnemyUnitConverted => {
             let state = r.state(u, Focus::Attack);
             match x.event {
-                TRIGGER_CONVERT_GOAL_STILL_VALID => state.attack.is_some_and(|g| g.valid),
-                TRIGGER_GOAL_IS_NOT_CONVERSION => state.attack.is_none_or(|g| state.crusader && !g.conversion),
-                TRIGGER_GOAL_IS_CONVERSION => state.attack.is_some_and(|g| !state.crusader || g.conversion),
+                EEUnitTriggerID::kTriggerConvertGoalStillValid => state.attack.is_some_and(|g| g.valid),
+                EEUnitTriggerID::kTriggerGoalIsNotConversion => {
+                    state.attack.is_none_or(|g| state.crusader && !g.conversion)
+                }
+                EEUnitTriggerID::kTriggerGoalIsConversion => {
+                    state.attack.is_some_and(|g| !state.crusader || g.conversion)
+                }
                 _ => state.attack.is_some_and(|g| g.friendly),
             }
         }
@@ -1278,20 +1178,20 @@ fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let u = x.unit;
     let flag = match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => !r.unit_snap(u).sinks || r.altitude(u) < BUILDING_SUNK,
-        TRIGGER_ENEMY_UNIT_SPOTTED => {
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => !r.unit_snap(u).sinks || r.altitude(u) < BUILDING_SUNK,
+        EEUnitTriggerID::kTriggerEnemyUnitSpotted => {
             if r.unit_snap(u).built {
                 return Check::Base;
             }
             false
         }
-        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => return Check::Member(Member::SelectRelease),
-        TRIGGER_CHOOSE_RANDOM_VOLCANO_TARGET => return Check::Member(Member::EruptVolcano),
-        TRIGGER_SECONDARY_TARGET_FOUND => r.state(u, Focus::Orders).secondary_target,
-        TRIGGER_CALAMITY_TARGET_STILL_VALID => x.cls.unit_type == UNIT_TYPE_CAPITOL,
-        TRIGGER_NO_LAUNCH_REQUESTS => return Check::Launch { clearance: false },
-        TRIGGER_TAKEOFF_CLEARANCE_GRANTED => return Check::Launch { clearance: true },
-        TRIGGER_LAUNCHED_AIRPLANE => true,
+        EEUnitTriggerID::kTriggerAirplaneAvailableToLaunch => return Check::Member(Member::SelectRelease),
+        EEUnitTriggerID::kTriggerChooseRandomVolcanoTarget => return Check::Member(Member::EruptVolcano),
+        EEUnitTriggerID::kTriggerSecondaryTargetFound => r.state(u, Focus::Orders).secondary_target,
+        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == known::unit::B_CAPITOL,
+        EEUnitTriggerID::kTriggerNoLaunchRequests => return Check::Launch { clearance: false },
+        EEUnitTriggerID::kTriggerTakeoffClearanceGranted => return Check::Launch { clearance: true },
+        EEUnitTriggerID::kTriggerLaunchedAirplane => true,
         _ => return Check::Base,
     };
     Check::Known(flag)
@@ -1300,11 +1200,11 @@ fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// `BuildingPriestEvaluateCondition`: the building's answer, the conversion triggers the priest's (both asked).
 fn building_priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
-        TRIGGER_ENEMY_UNIT_CONVERTED
-        | TRIGGER_GOAL_IS_CONVERSION
-        | TRIGGER_CONVERT_GOAL_STILL_VALID
-        | TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION
-        | TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => Check::TempleConversion,
+        EEUnitTriggerID::kTriggerEnemyUnitConverted
+        | EEUnitTriggerID::kTriggerGoalIsConversion
+        | EEUnitTriggerID::kTriggerConvertGoalStillValid
+        | EEUnitTriggerID::kTriggerHasEnoughManaForConversion
+        | EEUnitTriggerID::kTriggerAttackerIsLegalConversionTarget => Check::TempleConversion,
         _ => building(r, x),
     }
 }
@@ -1312,19 +1212,22 @@ fn building_priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// `GateEvaluateCondition`.
 fn gate(r: &mut impl TriggerRecords, x: &Condition, sim_world: &crate::World) -> Check {
     let flag = match x.event {
-        TRIGGER_IS_OPEN | TRIGGER_IS_CLOSED | TRIGGER_LOCKED | TRIGGER_NOT_LOCKED => {
+        EEUnitTriggerID::kTriggerIsOpen
+        | EEUnitTriggerID::kTriggerIsClosed
+        | EEUnitTriggerID::kTriggerLocked
+        | EEUnitTriggerID::kTriggerNotLocked => {
             let gate = r.unit_snap(x.unit);
             match x.event {
-                TRIGGER_IS_OPEN => gate.open == GATE_OPEN,
-                TRIGGER_IS_CLOSED => gate.open == GATE_CLOSED,
-                TRIGGER_LOCKED => gate.locked,
+                EEUnitTriggerID::kTriggerIsOpen => gate.open == GATE_OPEN,
+                EEUnitTriggerID::kTriggerIsClosed => gate.open == GATE_CLOSED,
+                EEUnitTriggerID::kTriggerLocked => gate.locked,
                 _ => !gate.locked,
             }
         }
-        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => r.gate_near(x, false, sim_world),
-        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, false, sim_world),
-        TRIGGER_UNIT_IN_OPENING_RANGE => r.gate_near(x, true, sim_world),
-        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, true, sim_world),
+        EEUnitTriggerID::kTriggerSpecialUnitInOpeningRange => r.gate_near(x, false, sim_world),
+        EEUnitTriggerID::kTriggerSpecialUnitNotInOpeningRange => !r.gate_near(x, false, sim_world),
+        EEUnitTriggerID::kTriggerUnitInOpeningRange => r.gate_near(x, true, sim_world),
+        EEUnitTriggerID::kTriggerUnitNotInOpeningRange => !r.gate_near(x, true, sim_world),
         _ => return building(r, x),
     };
     Check::Known(flag)
@@ -1332,7 +1235,7 @@ fn gate(r: &mut impl TriggerRecords, x: &Condition, sim_world: &crate::World) ->
 
 /// `MiningBuildingEvaluateCondition`: the resource depleted when its mine is gone or empty.
 fn mining_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
-    if x.event != TRIGGER_RESOURCE_DEPLETED {
+    if x.event != EEUnitTriggerID::kTriggerResourceDepleted {
         return building(r, x);
     }
     Check::Known(r.state(x.unit, Focus::Terrain).mine_depleted)
@@ -1341,9 +1244,9 @@ fn mining_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 /// `NavalBuildingEvaluateCondition` (the space buildings' too).
 fn naval_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
-        TRIGGER_FIGHTER_HAS_GOAL => r.state(x.unit, Focus::Orders).fighter_goal,
-        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => return Check::Member(Member::SelectRelease),
-        TRIGGER_DYING_ANIMATION_FINISHED => return Check::Member(Member::HasSunk),
+        EEUnitTriggerID::kTriggerFighterHasGoal => r.state(x.unit, Focus::Orders).fighter_goal,
+        EEUnitTriggerID::kTriggerAirplaneAvailableToLaunch => return Check::Member(Member::SelectRelease),
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => return Check::Member(Member::HasSunk),
         _ => return building(r, x),
     };
     Check::Known(flag)
@@ -1391,64 +1294,70 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
     let Condition { unit: u, event, ref cls, .. } = *x;
     let last_attacker = |r: &mut T| r.state(u, Focus::Unit).last_attacker;
     let elapsed = |r: &mut T, ms: u32| g.is_some_and(|g| r.goal_elapsed(u, g.obj, ms));
-    let is_goal = |kind: u32| g.is_some_and(|g| g.kind == kind);
-    let attacks = is_goal(GOAL_ATTACK_UNIT) || is_goal(GOAL_ATTACK_GROUND);
+    let is_goal = |kind: EEUnitGoalKind| g.is_some_and(|g| g.kind == Some(kind));
+    let attacks = is_goal(EEUnitGoalKind::kGoalAttackUnit) || is_goal(EEUnitGoalKind::kGoalAttackGround);
     let player_initiated = g.is_some_and(|g| g.b1c);
     BasePredicate::Known(match event {
-        TRIGGER_ENEMY_UNIT_IN_LOS
-        | TRIGGER_OBSTACLE_DETECTED
-        | TRIGGER_NO_MORE_WAYPOINTS
-        | TRIGGER_NEXT_WAYPOINT_RETRIEVED
-        | TRIGGER_ARRIVED_AT_MOVE_WAYPOINT
-        | TRIGGER_ONE_WAYPOINT_REMAINING
-        | TRIGGER_CAN_I_SEE_ENEMY
-        | TRIGGER_ENEMY_UNIT_SPOTTED => return BasePredicate::Ask,
-        TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS | TRIGGER_ENEMY_WITHIN_MINIMUM_RANGE if attacks => {
+        EEUnitTriggerID::kTriggerEnemyUnitInLOS
+        | EEUnitTriggerID::kTriggerObstacleDetected
+        | EEUnitTriggerID::kTriggerNoMoreWaypoints
+        | EEUnitTriggerID::kTriggerNextWaypointRetrieved
+        | EEUnitTriggerID::kTriggerArrivedAtMoveWaypoint
+        | EEUnitTriggerID::kTriggerOneWaypointRemaining
+        | EEUnitTriggerID::kTriggerCanISeeEnemy
+        | EEUnitTriggerID::kTriggerEnemyUnitSpotted => return BasePredicate::Ask,
+        EEUnitTriggerID::kTriggerEnemyInsideInitialContactLOS | EEUnitTriggerID::kTriggerEnemyWithinMinimumRange
+            if attacks =>
+        {
             return BasePredicate::Ask
         }
-        TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT if g.is_some() => return BasePredicate::Ask,
+        EEUnitTriggerID::kTriggerShouldMoveToNextAutoWaypoint if g.is_some() => return BasePredicate::Ask,
         // Goal flags belong to the original generation, even if the callback replaced it.
-        TRIGGER_ATTACK_MOVE_ENABLED => {
-            g.is_some_and(|g| g.kind == GOAL_LOCATION && !g.forced) && can_attack_move(cls.kinds)
+        EEUnitTriggerID::kTriggerAttackMoveEnabled => {
+            g.is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalLocation) && !g.forced) && can_attack_move(cls.kinds)
         }
-        TRIGGER_GOAL_IS_LOCATION | TRIGGER_SAFE_LOCATION_FOUND => is_goal(GOAL_LOCATION),
-        TRIGGER_GOAL_IS_UNIT => is_goal(GOAL_ATTACK_UNIT),
-        TRIGGER_GOAL_IS_PLAYER_INITIATED => player_initiated,
-        TRIGGER_GOAL_IS_ATTACK_LOCATION => is_goal(GOAL_ATTACK_GROUND),
-        TRIGGER_UNIT_HAS_GOAL => g.is_some(),
-        TRIGGER_GOAL_IS_CALAMITY => is_goal(GOAL_CAST_CALAMITY),
-        TRIGGER_GOAL_IS_EXPLORE => is_goal(GOAL_EXPLORE),
-        TRIGGER_GOAL_IS_NOT_CALAMITY => !is_goal(GOAL_CAST_CALAMITY),
-        TRIGGER_GOAL_IS_PATROL => is_goal(GOAL_PATROL),
-        TRIGGER_GOAL_IS_NOT_ATTACK => !attacks,
-        TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !player_initiated,
-        TRIGGER_ALWAYS_TRUE => true,
-        TRIGGER_AM_I_UNDER_ATTACK
-        | TRIGGER_ATTACKER_IS_REACHABLE
-        | TRIGGER_ATTACKER_IN_WEAPON_RANGE
-        | TRIGGER_SHOULD_I_RETALIATE => {
+        EEUnitTriggerID::kTriggerGoalIsLocation | EEUnitTriggerID::kTriggerSafeLocationFound => {
+            is_goal(EEUnitGoalKind::kGoalLocation)
+        }
+        EEUnitTriggerID::kTriggerGoalIsUnit => is_goal(EEUnitGoalKind::kGoalAttackUnit),
+        EEUnitTriggerID::kTriggerGoalIsPlayerInitiated => player_initiated,
+        EEUnitTriggerID::kTriggerGoalIsAttackLocation => is_goal(EEUnitGoalKind::kGoalAttackGround),
+        EEUnitTriggerID::kTriggerUnitHasGoal => g.is_some(),
+        EEUnitTriggerID::kTriggerGoalIsCalamity => is_goal(EEUnitGoalKind::kGoalCastCalamity),
+        EEUnitTriggerID::kTriggerGoalIsExplore => is_goal(EEUnitGoalKind::kGoalExplore),
+        EEUnitTriggerID::kTriggerGoalIsNotCalamity => !is_goal(EEUnitGoalKind::kGoalCastCalamity),
+        EEUnitTriggerID::kTriggerGoalIsPatrol => is_goal(EEUnitGoalKind::kGoalPatrol),
+        EEUnitTriggerID::kTriggerGoalIsNotAttack => !attacks,
+        EEUnitTriggerID::kTriggerGoalIsNotPlayerInitiated => !player_initiated,
+        EEUnitTriggerID::kTriggerAlwaysTrue => true,
+        EEUnitTriggerID::kTriggerAmIUnderAttack
+        | EEUnitTriggerID::kTriggerAttackerIsReachable
+        | EEUnitTriggerID::kTriggerAttackerInWeaponRange
+        | EEUnitTriggerID::kTriggerShouldIRetaliate => {
             let attacker = last_attacker(r);
             if attacker.is_some() {
                 return match event {
-                    TRIGGER_AM_I_UNDER_ATTACK => BasePredicate::CheckTarget,
-                    TRIGGER_ATTACKER_IS_REACHABLE => BasePredicate::CanReach(attacker),
-                    TRIGGER_ATTACKER_IN_WEAPON_RANGE => BasePredicate::InWeaponRange(attacker),
+                    EEUnitTriggerID::kTriggerAmIUnderAttack => BasePredicate::CheckTarget,
+                    EEUnitTriggerID::kTriggerAttackerIsReachable => BasePredicate::CanReach(attacker),
+                    EEUnitTriggerID::kTriggerAttackerInWeaponRange => BasePredicate::InWeaponRange(attacker),
                     _ => BasePredicate::Retaliate,
                 };
             }
             false
         }
-        TRIGGER_SHOULD_I_RUN => {
+        EEUnitTriggerID::kTriggerShouldIRun => {
             if r.permits(u, OrderRule::Flee) && last_attacker(r).is_some() {
                 return BasePredicate::Flee;
             }
             false
         }
-        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => return idle_or_defenseless(r, u, g),
-        TRIGGER_CAN_I_MOVE_FREELY => {
+        EEUnitTriggerID::kTriggerUnitIdleOrAttackingDefenselessBuilding => return idle_or_defenseless(r, u, g),
+        EEUnitTriggerID::kTriggerCanIMoveFreely => {
             if r.move_freely(u) || r.state(u, Focus::Orders).location_queued {
                 true
-            } else if r.permits(u, OrderRule::Guard) && g.is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+            } else if r.permits(u, OrderRule::Guard)
+                && g.is_some_and(|goal| goal.kind == Some(EEUnitGoalKind::kGoalAttackUnit))
+            {
                 // A guard closes on a live attacker only while that unit
                 // remains the target of the goal we evaluated.
                 let attacker = last_attacker(r);
@@ -1459,57 +1368,61 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
                 false
             }
         }
-        TRIGGER_CAN_I_TARGET_ENEMIES => r.permits(u, OrderRule::Target),
-        TRIGGER_AMMO_EXHAUSTED => r.unit_snap(u).empty_ammo,
-        TRIGGER_RELOADED => r.unit_snap(u).reloaded,
-        TRIGGER_ATTACKER_IS_NOT_BUILDING => {
+        EEUnitTriggerID::kTriggerCanITargetEnemies => r.permits(u, OrderRule::Target),
+        EEUnitTriggerID::kTriggerAmmoExhausted => r.unit_snap(u).empty_ammo,
+        EEUnitTriggerID::kTriggerReloaded => r.unit_snap(u).reloaded,
+        EEUnitTriggerID::kTriggerAttackerIsNotBuilding => {
             let attacker = last_attacker(r);
-            attacker.is_some() && r.combatant(attacker).family != FAMILY_BUILDING
+            attacker.is_some() && r.combatant(attacker).family != ee_data::known::family::BUILDING
         }
-        TRIGGER_CAN_DAMAGE_ATTACKER => {
+        EEUnitTriggerID::kTriggerCanDamageAttacker => {
             let attacker = last_attacker(r);
             attacker.is_some() && can_damage_attacker(r, u, attacker)
         }
-        TRIGGER_CAN_FLEE => r.permits(u, OrderRule::Flee),
-        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => r.permits(u, OrderRule::Pursue),
-        TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION => r.unit_snap(u).heading != NO_HEADING,
-        TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE => {
+        EEUnitTriggerID::kTriggerCanFlee => r.permits(u, OrderRule::Flee),
+        EEUnitTriggerID::kTriggerCanIPursuePastInitialContactLOS => r.permits(u, OrderRule::Pursue),
+        EEUnitTriggerID::kTriggerHasValidInitialContactLocation => r.unit_snap(u).heading != NO_HEADING,
+        EEUnitTriggerID::kTriggerIsAttackerInRetaliationRange => {
             let state = r.state(u, Focus::Response(None));
             state.last_attacker.is_some() && state.distance_squared < state.response_range
         }
-        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => r.permits(u, OrderRule::Return),
-        TRIGGER_TAKING_LIGHT_DAMAGE => r.unit_snap(u).damaged,
-        TRIGGER_OWNER_IS_COMPUTER => r.state(u, Focus::Owner).owner.computer,
-        TRIGGER_OWNER_IS_HUMAN => r.state(u, Focus::Owner).owner.human,
-        TRIGGER_ONE_SECOND_ELAPSED => elapsed(r, 1000),
-        TRIGGER_TWO_SECONDS_ELAPSED => elapsed(r, 2000),
-        TRIGGER_LOCATION_OFF_MAP => r.state(u, Focus::Map(MapCheck::OffMap)).map_match,
-        TRIGGER_LOCATION_IN_SPACE => r.state(u, Focus::Map(MapCheck::Space)).map_match,
-        TRIGGER_LOCATION_WAY_OFF_MAP => r.state(u, Focus::Map(MapCheck::Stray)).map_match,
-        TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(r, 1500),
-        TRIGGER_THREE_SECONDS_ELAPSED => elapsed(r, 3000),
-        TRIGGER_CARGO_IS_EMPTY => r.state(u, Focus::Unit).cargo == 0,
-        TRIGGER_UNIT_HIT_SPACE => {
+        EEUnitTriggerID::kTriggerReturnsToInitialContactLocation => r.permits(u, OrderRule::Return),
+        EEUnitTriggerID::kTriggerTakingLightDamage => r.unit_snap(u).damaged,
+        EEUnitTriggerID::kTriggerOwnerIsComputer => r.state(u, Focus::Owner).owner.computer,
+        EEUnitTriggerID::kTriggerOwnerIsHuman => r.state(u, Focus::Owner).owner.human,
+        EEUnitTriggerID::kTriggerOneSecondElapsed => elapsed(r, 1000),
+        EEUnitTriggerID::kTriggerTwoSecondsElapsed => elapsed(r, 2000),
+        EEUnitTriggerID::kTriggerLocationOffMap => r.state(u, Focus::Map(MapCheck::OffMap)).map_match,
+        EEUnitTriggerID::kTriggerLocationInSpace => r.state(u, Focus::Map(MapCheck::Space)).map_match,
+        EEUnitTriggerID::kTriggerLocationWayOffMap => r.state(u, Focus::Map(MapCheck::Stray)).map_match,
+        EEUnitTriggerID::kTriggerOneAndAHalfSecondsElapsed => elapsed(r, 1500),
+        EEUnitTriggerID::kTriggerThreeSecondsElapsed => elapsed(r, 3000),
+        EEUnitTriggerID::kTriggerCargoIsEmpty => r.state(u, Focus::Unit).cargo == 0,
+        EEUnitTriggerID::kTriggerUnitHitSpace => {
             let state = r.state(u, Focus::Terrain);
-            state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
+            state.tile.0 == TerrainType::SPACE && state.position[2] <= 0.0
         }
-        TRIGGER_REACHED_BOTTOM_OF_SPACE => {
+        EEUnitTriggerID::kTriggerReachedBottomOfSpace => {
             let point = r.state(u, Focus::Terrain).position;
             point[2] <= DIVE_DEPTH
         }
-        TRIGGER_DYING_ANIMATION_FINISHED => r.state(u, Focus::DeathAnimation).animation_finished,
-        TRIGGER_CAN_I_MOVE => r.state(u, Focus::Motion).max_velocity > 0.1,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => r.path_ready(u, true),
-        TRIGGER_UNIT_ROTTED_AWAY => r.unit_snap(u).rotted,
-        TRIGGER_RESOURCE_DEPLETED | TRIGGER_RESOURCES_ROTTED_AWAY => r.unit_snap(u).exhausted,
-        TRIGGER_NEXT_PATROL_POINT_RETRIEVED => r.path_ready(u, false),
-        TRIGGER_IS_ADULT => r.unit_snap(u).growth >= 1.0,
-        TRIGGER_IS_BABY => r.unit_snap(u).growth < 1.0,
-        TRIGGER_HEAL_SEARCH_TIME_ELAPSED => cls.heal_delay != 0.0 && r.unit_snap(u).can_heal,
-        TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => r.state(u, Focus::DeathAnimation).animation_finished,
+        EEUnitTriggerID::kTriggerCanIMove => r.state(u, Focus::Motion).max_velocity > 0.1,
+        EEUnitTriggerID::kTriggerMovePreparationComplete => r.path_ready(u, true),
+        EEUnitTriggerID::kTriggerUnitRottedAway => r.unit_snap(u).rotted,
+        EEUnitTriggerID::kTriggerResourceDepleted | EEUnitTriggerID::kTriggerResourcesRottedAway => {
+            r.unit_snap(u).exhausted
+        }
+        EEUnitTriggerID::kTriggerNextPatrolPointRetrieved => r.path_ready(u, false),
+        EEUnitTriggerID::kTriggerIsAdult => r.unit_snap(u).growth >= 1.0,
+        EEUnitTriggerID::kTriggerIsBaby => r.unit_snap(u).growth < 1.0,
+        EEUnitTriggerID::kTriggerHealSearchTimeElapsed => cls.heal_delay != 0.0 && r.unit_snap(u).can_heal,
+        EEUnitTriggerID::kTriggerHasGroupAttack
+        | EEUnitTriggerID::kTriggerHasGroupFlee
+        | EEUnitTriggerID::kTriggerHasParentalVengance => {
             r.state(u, Focus::Herd).herd.is_some_and(|herd| match event {
-                TRIGGER_HAS_GROUP_ATTACK => herd.group_attack,
-                TRIGGER_HAS_GROUP_FLEE => herd.group_flee,
+                EEUnitTriggerID::kTriggerHasGroupAttack => herd.group_attack,
+                EEUnitTriggerID::kTriggerHasGroupFlee => herd.group_flee,
                 _ => herd.vengeance,
             })
         }
@@ -1531,7 +1444,7 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer, s
 fn ask<H: CondHost + ?Sized>(h: &mut H, x: &Condition, g: Option<Goal>, sim_world: &mut crate::World) -> bool {
     let Condition { unit: u, class, ref cls, event } = *x;
     match event {
-        TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS => {
+        EEUnitTriggerID::kTriggerEnemyInsideInitialContactLOS => {
             let (_, drop) = h.drop_location(u, sim_world);
             let location = Ge3DPoint { x: drop[0], y: drop[1], z: 0.0 };
             let state = h.assess(|r| r.state(u, Focus::Contact), sim_world);
@@ -1540,30 +1453,30 @@ fn ask<H: CondHost + ?Sized>(h: &mut H, x: &Condition, g: Option<Goal>, sim_worl
             let contact = Ge3DPoint { x, y, z };
             contact.distance_to_squared(location) <= range * range
         }
-        TRIGGER_ENEMY_WITHIN_MINIMUM_RANGE => {
+        EEUnitTriggerID::kTriggerEnemyWithinMinimumRange => {
             let (target, drop) = h.drop_location(u, sim_world);
             let range = cls.min_range;
-            let distance = if g.is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
+            let distance = if g.is_some_and(|g| g.kind == Some(EEUnitGoalKind::kGoalAttackUnit)) {
                 h.hit_distance(u, target, sim_world)
             } else {
                 h.distance_3d(u, drop, sim_world)
             };
             distance < range * range
         }
-        TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u, sim_world),
-        TRIGGER_OBSTACLE_DETECTED => h.obstacle(u, sim_world),
-        TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT => h.waypoint_step(u, WaypointCheck::Advance, sim_world),
-        TRIGGER_NO_MORE_WAYPOINTS => h.waypoint_step(u, WaypointCheck::Empty, sim_world),
-        TRIGGER_NEXT_WAYPOINT_RETRIEVED => h.waypoint_step(u, WaypointCheck::Next, sim_world),
-        TRIGGER_ARRIVED_AT_MOVE_WAYPOINT => h.waypoint_step(u, WaypointCheck::Arrived, sim_world),
-        TRIGGER_ONE_WAYPOINT_REMAINING => h.waypoint_step(u, WaypointCheck::Last, sim_world),
-        TRIGGER_CAN_I_SEE_ENEMY | TRIGGER_ENEMY_UNIT_SPOTTED => h.attack_nearby(
+        EEUnitTriggerID::kTriggerEnemyUnitInLOS => h.enemy_in_range(u, sim_world),
+        EEUnitTriggerID::kTriggerObstacleDetected => h.obstacle(u, sim_world),
+        EEUnitTriggerID::kTriggerShouldMoveToNextAutoWaypoint => h.waypoint_step(u, WaypointCheck::Advance, sim_world),
+        EEUnitTriggerID::kTriggerNoMoreWaypoints => h.waypoint_step(u, WaypointCheck::Empty, sim_world),
+        EEUnitTriggerID::kTriggerNextWaypointRetrieved => h.waypoint_step(u, WaypointCheck::Next, sim_world),
+        EEUnitTriggerID::kTriggerArrivedAtMoveWaypoint => h.waypoint_step(u, WaypointCheck::Arrived, sim_world),
+        EEUnitTriggerID::kTriggerOneWaypointRemaining => h.waypoint_step(u, WaypointCheck::Last, sim_world),
+        EEUnitTriggerID::kTriggerCanISeeEnemy | EEUnitTriggerID::kTriggerEnemyUnitSpotted => h.attack_nearby(
             u,
             class,
-            NearbyRequest { goal: g.map(|g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
+            NearbyRequest { goal: g.map(|g| g.obj), check_targeting: event == EEUnitTriggerID::kTriggerCanISeeEnemy },
             sim_world,
         ),
-        _ => unreachable!("read_base answers trigger {event} or names its predicate"),
+        _ => unreachable!("read_base answers trigger {event:?} or names its predicate"),
     }
 }
 
@@ -1585,7 +1498,7 @@ fn defenseless(r: &mut impl TriggerRecords, unit: Option<UnitHandle>, building: 
 /// unit when another attacker hits it. Reach is tested after releasing the read.
 fn idle_or_defenseless(r: &mut impl TriggerRecords, u: Option<UnitHandle>, g: Option<Goal>) -> BasePredicate {
     let Some(g) = g else { return BasePredicate::Known(true) };
-    if g.kind != GOAL_ATTACK_UNIT {
+    if g.kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
         return BasePredicate::Known(false);
     }
     let target = r.goal_target(u, g.obj);
@@ -1618,7 +1531,7 @@ fn should_retaliate<H: CondHost + ?Sized>(
                     return false;
                 }
                 if let Some(g) = g {
-                    if g.kind != GOAL_ATTACK_UNIT {
+                    if g.kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
                         return false;
                     }
                     let target = r.goal_target(u, g.obj);

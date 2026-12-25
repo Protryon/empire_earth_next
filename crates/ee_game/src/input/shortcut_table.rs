@@ -77,7 +77,7 @@ pub trait KeysHost {
     /// `mModifierState`.
     fn state(&self, key: Self::Key) -> u32;
     fn set_state(&mut self, key: Self::Key, state: u32);
-    /// `mModifiers[slot] = NULL`.
+    /// `modifiers[slot] = NULL`.
     fn clear_modifier(&mut self, key: Self::Key, slot: usize);
     /// `CalculateKeyCount`.
     fn count_keys(&mut self, key: Self::Key);

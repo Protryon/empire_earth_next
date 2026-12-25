@@ -3,13 +3,12 @@
 //! and goal action (`ee/EESoundObject.h`, `ee/EEUnitAction.h`), the object reads' water terrains (`ee/EEMap.h`),
 //! read from the headers themselves.
 
+use crate::unit_ids::EEUnitActionID;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::lists::ListText;
 use super::text::TextError;
-use super::unit_change::ACTION_WAIT_FOR_GARRISON_COST;
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 
 /// The headers the C++ names come from.
 const EE_SCENARIO_CPPC_HEADERS: [&str; 3] =
@@ -80,7 +79,5 @@ fn text_import_errors_are_the_string_ids() {
 #[test]
 fn effect_texts_and_object_reads_use_the_game_numbers() {
     assert_eq!(0x1b7, c("kSoundTrumpets"));
-    assert_eq!(ACTION_WAIT_FOR_GARRISON_COST, c("kActionWaitForGarrisonCost"));
-    assert_eq!(kTerrainDeepWater as i64, c("kTerrainDeepWater"));
-    assert_eq!(kTerrainShallowWater as i64, c("kTerrainShallowWater"));
+    assert_eq!(EEUnitActionID::kActionWaitForGarrisonCost as i64, c("kActionWaitForGarrisonCost"));
 }

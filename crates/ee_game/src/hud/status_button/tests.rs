@@ -100,20 +100,20 @@ impl<T: Numbered> ButtonHost for T {
     fn node_makes_unit(&mut self, _: &World) -> bool {
         self.o(34) != 0
     }
-    fn node_contains(&mut self, unit_type: i64, _: &World) -> bool {
-        self.a(45, unit_type) != 0
+    fn node_contains(&mut self, unit_type: ClassId, _: &World) -> bool {
+        self.a(45, unit_type.raw().into()) != 0
     }
     fn node_name_id(&mut self, _: &World) -> i32 {
         self.o(72) as i32
     }
-    fn node_calamity(&mut self, _: &World) -> u32 {
-        self.o(54) as u32
+    fn node_calamity(&mut self, _: &World) -> Option<CalamityId> {
+        CalamityId::from_record(self.o(54) as i32)
     }
     fn node_calamity_cost(&mut self, _: &World) -> i64 {
         self.o(44)
     }
-    fn calamity_cost(&mut self, calamity: u32, _: &World) -> i32 {
-        self.a(55, calamity.into()) as i32
+    fn calamity_cost(&mut self, calamity: CalamityId, _: &World) -> i32 {
+        self.a(55, calamity.raw().into()) as i32
     }
     fn class_present(&mut self, class: ClassId, _: &World) -> bool {
         self.a(CLASS_PRESENT, class.raw().into()) != 0
@@ -140,8 +140,8 @@ impl<T: Numbered> ButtonHost for T {
     fn has_unit(&mut self, index: u32, _: &World) -> bool {
         self.a(6, index.into()) != 0
     }
-    fn unit_type(&mut self, index: u32, _: &World) -> i64 {
-        self.a(7, index.into())
+    fn unit_type(&mut self, index: u32, _: &World) -> ClassId {
+        ClassId::new(self.a(7, index.into()) as u16)
     }
     fn held_power(&mut self, index: u32, _: &World) -> i64 {
         self.op(8, index.into(), 0, 0)
@@ -158,8 +158,8 @@ impl<T: Numbered> ButtonHost for T {
     fn conversion_cost(&mut self, index: u32, _: &World) -> i32 {
         self.a(70, index.into()) as i32
     }
-    fn in_fanatic_set(&mut self, unit_type: i64, _: &World) -> bool {
-        self.a(56, unit_type) != 0
+    fn in_fanatic_set(&mut self, unit_type: ClassId, _: &World) -> bool {
+        self.a(56, unit_type.raw().into()) != 0
     }
     fn find_transport(&mut self, _: &mut World) -> bool {
         self.o(10) != 0
@@ -167,8 +167,8 @@ impl<T: Numbered> ButtonHost for T {
     fn transport_category(&mut self, _: &World) -> EEUnitCategory {
         EEUnitCategory::from_id(self.o(11) as u32).unwrap_or_default()
     }
-    fn transport_type(&mut self, _: &World) -> i64 {
-        self.o(12)
+    fn transport_type(&mut self, _: &World) -> ClassId {
+        ClassId::new(self.o(12) as u16)
     }
     fn unload_cost(&mut self) -> i64 {
         self.o(9)

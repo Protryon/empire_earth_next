@@ -5,6 +5,8 @@
 //! All button presses dispatch through `menu::main_game_options::dispatch` over `OptionsHost`, so pause state,
 //! confirmation dialogs, save/load transitions, settings, and editor return behave identically to the toolkit form.
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
@@ -49,8 +51,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 0,
         key: "return_to_game",
-        label_id: 7129,
-        help_id: 8539,
+        label_id: string_ids::IDS_RETURN_TO_GAME,
+        help_id: string_ids::IDS_CONTINUE_PLAYING_CURRENT_GAME,
         event: OptionsEvent::ReturnToGame,
         default_visible: true,
         rect: [0.3755, 0.4524, 0.6245, 0.4975],
@@ -58,8 +60,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 1,
         key: "resign",
-        label_id: 7130,
-        help_id: 8540,
+        label_id: string_ids::IDS_RESIGN,
+        help_id: string_ids::IDS_RESIGN_CURRENT_GAME_AND_BECOME_OBSERVER,
         event: OptionsEvent::Resign,
         default_visible: true,
         rect: [0.2378, 0.3189, 0.4869, 0.3639],
@@ -67,8 +69,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 2,
         key: "pause_unpause",
-        label_id: 7131,
-        help_id: 8541,
+        label_id: string_ids::IDS_PAUSE_GAME,
+        help_id: string_ids::IDS_PAUSE_UNPAUSE_GAME,
         event: OptionsEvent::Pause,
         default_visible: true,
         rect: [0.2378, 0.3856, 0.4869, 0.4307],
@@ -76,8 +78,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 3,
         key: "restart_game",
-        label_id: 7132,
-        help_id: 8542,
+        label_id: string_ids::IDS_RESTART_GAME,
+        help_id: string_ids::IDS_RESTART_CURRENT_GAME,
         event: OptionsEvent::Restart,
         default_visible: true,
         rect: [0.5131, 0.3189, 0.7622, 0.3639],
@@ -85,8 +87,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 4,
         key: "prev_messages",
-        label_id: 7133,
-        help_id: 8543,
+        label_id: string_ids::IDS_PREVIOUS_MESSAGES,
+        help_id: string_ids::IDS_DISPLAY_PREVIOUSLY_SENT_MESSAGES,
         event: OptionsEvent::PreviousMessages,
         default_visible: false,
         rect: [0.5131, 0.2354, 0.7622, 0.2805],
@@ -94,8 +96,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 5,
         key: "play_saved_game",
-        label_id: 7059,
-        help_id: 8544,
+        label_id: string_ids::IDS_PLAY_SAVED_GAME,
+        help_id: string_ids::IDS_LOAD_PREVIOUSLY_SAVED_GAME,
         event: OptionsEvent::LoadSavedGame,
         default_visible: true,
         rect: [0.5131, 0.2521, 0.7622, 0.2972],
@@ -103,8 +105,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 6,
         key: "play_scenario",
-        label_id: 7082,
-        help_id: 8545,
+        label_id: string_ids::IDS_PLAY_SCENARIO,
+        help_id: string_ids::IDS_HELP_LOAD_SCENARIO,
         event: OptionsEvent::LoadScenario,
         default_visible: true,
         rect: [0.5131, 0.3856, 0.7622, 0.4307],
@@ -112,8 +114,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 7,
         key: "save_game",
-        label_id: 30618,
-        help_id: 8546,
+        label_id: string_ids::IDS_SAVE_GAME,
+        help_id: string_ids::IDS_SAVE_CURRENT_GAME_PLAY_CONTINUES,
         event: OptionsEvent::SaveGame,
         default_visible: true,
         rect: [0.2378, 0.2521, 0.4869, 0.2972],
@@ -121,8 +123,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 8,
         key: "game_briefing",
-        label_id: 7146,
-        help_id: 8547,
+        label_id: string_ids::IDS_GAME_BRIEFING,
+        help_id: string_ids::IDS_DISPLAY_OBJECTIVES_FOR_CURRENT_GAME,
         event: OptionsEvent::Briefing,
         default_visible: false,
         rect: [0.5131, 0.3689, 0.7622, 0.4140],
@@ -130,8 +132,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 9,
         key: "game_settings",
-        label_id: 7060,
-        help_id: 8548,
+        label_id: string_ids::IDS_MENU_GAME_SETTINGS,
+        help_id: string_ids::IDS_CHANGE_GAME_SETTINGS,
         event: OptionsEvent::Settings,
         default_visible: true,
         rect: [0.3755, 0.1853, 0.6245, 0.2304],
@@ -139,8 +141,8 @@ pub const BUTTONS: [ButtonDef; 11] = [
     ButtonDef {
         control: 10,
         key: "exit_game",
-        label_id: 7134,
-        help_id: 8549,
+        label_id: string_ids::IDS_QUIT_THIS_GAME,
+        help_id: string_ids::IDS_QUIT_CURRENT_GAME_AND_VIEW,
         event: OptionsEvent::Exit,
         default_visible: true,
         rect: [0.3755, 0.1018, 0.6245, 0.1469],
@@ -257,13 +259,9 @@ pub struct PauseMenu {
     fonts: FontCache,
 }
 
-/// The buttons' font (`dbuicontrols.csv` form 28: `tahoma_14`, scaled to the button) and border.
-/// The form (`dbuiforms`).
-pub const FORM_PAUSE_MENU: u32 = 28;
-
 /// The fonts of the menu's buttons, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_PAUSE_MENU, &BUTTONS.map(|b| b.control))])
+    db.screen_fonts(&[(ScreenId::PauseMenu, &BUTTONS.map(|b| b.control))])
 }
 const BUTTON_BORDER: f32 = 2.0;
 
@@ -370,7 +368,7 @@ impl PauseMenu {
             focus_color: BUTTON_FOCUS_COLOR,
         };
 
-        let designed_height = self.assets.fonts.designed_height(FORM_PAUSE_MENU);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::PauseMenu);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         for (n, b) in BUTTONS.iter().enumerate() {
             if !self.texts.visible[n] {
@@ -386,7 +384,7 @@ impl PauseMenu {
             let placed = tk.button(
                 &label,
                 r,
-                self.assets.fonts.of(FORM_PAUSE_MENU, b.control),
+                self.assets.fonts.of(ScreenId::PauseMenu, b.control),
                 BUTTON_BORDER,
                 btn_skin.text_color,
             );

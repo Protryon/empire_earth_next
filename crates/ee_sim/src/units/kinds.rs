@@ -1,8 +1,8 @@
 //! The classes a unit class and a unit object are: their own and their bases, as data.
 //!
 //! - A unit class's follow from its category: the class is built from the record's category alone, and only the
-//!   constructor writes `mCategory`.
-//! - A unit object's follow from `mObjectKind`. `mComplexUnit` does not tell: `Init` sets it, a reset clears it, and a
+//!   constructor writes `category`.
+//! - A unit object's follow from `object_kind`. `complex_unit` does not tell: `Init` sets it, a reset clears it, and a
 //!   load builds orphans of either class.
 
 use crate::unit_ids::EEUnitCategory;
@@ -109,58 +109,40 @@ pub const fn class_kinds_of(category: EEUnitCategory) -> ClassKinds {
     }
 }
 
-/// The unit object classes (`EEUnit`, `EEComplexUnit`).
-pub const EE_OBJECT_KIND_UNIT: u32 = 0x1;
-pub const EE_OBJECT_KIND_COMPLEX_UNIT: u32 = 0x2;
-
-/// `RTSUnit::mObjectKind`'s values: an `RTSUnit` alone (only while its base part is built or destroyed), an
-/// `EEUnit`, an `EEComplexUnit`.
-pub const EE_OBJECT_RTS_UNIT: u8 = 0;
-pub const EE_OBJECT_UNIT: u8 = 1;
-pub const EE_OBJECT_COMPLEX_UNIT: u8 = 2;
-
-/// The unit object classes of an `RTSUnit::mObjectKind` value; 0 for a value no constructor sets.
-pub const fn object_kinds_of(kind: u8) -> u32 {
-    match kind {
-        EE_OBJECT_UNIT => EE_OBJECT_KIND_UNIT,
-        EE_OBJECT_COMPLEX_UNIT => EE_OBJECT_KIND_COMPLEX_UNIT | EE_OBJECT_KIND_UNIT,
-        _ => 0,
-    }
+/// The class of a unit object. An `RtsUnit` alone exists only while its base part is built or taken apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ObjectKind {
+    #[default]
+    RtsUnit = 0,
+    /// An `EEUnit`.
+    Unit = 1,
+    /// An `EEComplexUnit`, which is an `EEUnit` too.
+    ComplexUnit = 2,
 }
 
-const fn object_table() -> [u32; 256] {
-    let mut t = [0u32; 256];
-    let mut i = 0;
-    while i < 256 {
-        t[i] = object_kinds_of(i as u8);
-        i += 1;
+impl ObjectKind {
+    /// An `EEUnit`, complex or not.
+    pub const fn is_unit(self) -> bool {
+        !matches!(self, Self::RtsUnit)
     }
-    t
-}
 
-/// The unit object classes by `RTSUnit::mObjectKind`, read by `EEUnitCast<T>` (ee/EEUnitKind.h).
-pub static EE_UNIT_OBJECT_KINDS: [u32; 256] = object_table();
+    pub const fn is_complex(self) -> bool {
+        matches!(self, Self::ComplexUnit)
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_object_kind_is_its_class_and_its_bases() {
-        // an EEComplexUnit is an EEUnit; an EEUnit is not complex; an RTSUnit alone is neither
-        assert_eq!(
-            EE_UNIT_OBJECT_KINDS[EE_OBJECT_COMPLEX_UNIT as usize],
-            EE_OBJECT_KIND_COMPLEX_UNIT | EE_OBJECT_KIND_UNIT
-        );
-        assert_eq!(EE_UNIT_OBJECT_KINDS[EE_OBJECT_UNIT as usize], EE_OBJECT_KIND_UNIT);
-        assert_eq!(EE_UNIT_OBJECT_KINDS[EE_OBJECT_RTS_UNIT as usize], 0);
-        for (k, kinds) in EE_UNIT_OBJECT_KINDS.iter().enumerate().skip(3) {
-            assert_eq!(*kinds, 0, "{k}");
-        }
-        // the dynamic_cast<EEComplexUnit*> answers: only the complex objects
-        let complex: Vec<u8> =
-            (0..=255u8).filter(|&k| EE_UNIT_OBJECT_KINDS[k as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0).collect();
-        assert_eq!(complex, [EE_OBJECT_COMPLEX_UNIT]);
+    fn the_object_kinds_keep_their_numbers_and_their_bases() {
+        // The dumps write the number.
+        let all = [ObjectKind::RtsUnit, ObjectKind::Unit, ObjectKind::ComplexUnit];
+        assert_eq!(all.map(|kind| kind as u8), [0, 1, 2]);
+        assert_eq!(all.map(ObjectKind::is_unit), [false, true, true]);
+        assert_eq!(all.map(ObjectKind::is_complex), [false, false, true]);
+        assert_eq!(ObjectKind::default(), ObjectKind::RtsUnit);
     }
 
     #[test]

@@ -1,12 +1,16 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
+#[cfg(test)]
+use ee_data::known;
 
 pub(crate) struct CargoLaunch {
     class: Option<UnitClassHandle>,
@@ -209,11 +213,11 @@ fn projectile_input(
 ) -> (GeTransformation, Option<crate::combat::EeCombatBallisticIn>) {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
     let transform = u.physical_model.location;
-    let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
-    let player = crate::units::rec::player_key_in(world, u.rts.mPlayer);
+    let Some(launcher) = u.complex.launcher_class.and_then(|id| world.class(id)) else { return (transform, None) };
+    let player = crate::units::rec::player_key_in(world, u.rts.player);
     let stats =
-        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.mUnitType as usize)?);
-    let source = world.units().key_of_opt(u.complex.mOwner);
+        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.unit_type.index())?);
+    let source = world.units().key_of_opt(u.complex.owner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
@@ -225,7 +229,7 @@ pub(crate) trait ShotHost: PlacementHost {
         let [x, y, z] = self.physical_position(unit, sim_world);
         self.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }), sim_world);
         self.edit_unit(unit, if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed }, sim_world);
-        !missile || self.unit_type_id(unit, sim_world) != UNIT_TYPE_CP_ICBM
+        !missile || self.unit_type_id(unit, sim_world) != known::unit::CP_ICBM
     }
 
     fn resolve_arc(
@@ -243,12 +247,6 @@ pub(crate) trait ShotHost: PlacementHost {
     fn footprint(&mut self, unit: Option<UnitHandle>) -> Footprint;
 }
 
-const ACTION_ADVANCE: u32 = 10003;
-#[cfg(test)]
-const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-#[cfg(test)]
-const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
 const ANIMATION_FLIGHT: u32 = 0xd;
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
@@ -274,7 +272,7 @@ fn initialize_flight_in(world: &mut crate::World, unit: Option<UnitHandle>, miss
 /// The flight's start: the flight animation, advancing
 fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, sim_world: &mut crate::World) {
     s.h.play_animation(s.unit, ANIMATION_FLIGHT, sim_world);
-    s.h.start_unit_action(s.unit, ACTION_ADVANCE, sim_world);
+    s.h.start_unit_action(s.unit, EEUnitActionID::kActionAdvance, sim_world);
     s.h.class_action_changed(s.class, s.unit, sim_world);
 }
 
@@ -324,12 +322,12 @@ impl ProjectileEffects {
         unit: &crate::world::Unit,
         class: &crate::world::UnitClass,
     ) -> Option<Self> {
-        if unit.unit.mHitPoints <= 0 {
+        if unit.unit.hit_points <= 0 {
             return None;
         }
-        let trail = class.links.mTrailEffect;
+        let trail = class.links.trail_effect;
         let trail =
-            (trail.is_some() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
+            (trail.is_some() && unit.complex.velocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
         Some(Self { trail })
     }
 
@@ -366,8 +364,8 @@ impl BombBlink {
         if !class.fields.has_role(ee_data::unit_roles::Role::TintsTarget) {
             return None;
         }
-        let goal = world.goals().get(unit.complex.mGoalState?)?;
-        if goal.kind != GOAL_ATTACK_UNIT {
+        let goal = world.goals().get(unit.complex.goal_state?)?;
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
@@ -375,10 +373,10 @@ impl BombBlink {
         };
         let target = attack.target;
         let victim = world.units().get_by_handle(target)?;
-        if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !victim.rts.object_kind.is_complex() {
             return None;
         }
-        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+        Some(Self { target, tinted: (unit.complex.flight_time as u32) % 1000 > 500 })
     }
 
     pub(super) fn apply(self, world: &mut crate::World) {
@@ -415,7 +413,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
     let cargo = s.h.unload_first(unit, sim_world);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo }, sim_world);
     s.h.play_animation(cargo, ANIMATION_FLIGHT, sim_world);
-    s.h.start_unit_action(cargo, ACTION_ADVANCE, sim_world);
+    s.h.start_unit_action(cargo, EEUnitActionID::kActionAdvance, sim_world);
     s.h.unit_action_changed(cargo, sim_world);
 }
 

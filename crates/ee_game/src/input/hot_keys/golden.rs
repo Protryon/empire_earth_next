@@ -4,11 +4,12 @@
 //! and the group buttons), the keyboard's Shift, the map under the view's centre, the camera, the mini map, the
 //! alarm sound (loaded for the second half) and the communications: one session of 2,000 cases, each perturbing the
 //! units (printed), then firing one event drawn from the creators' arguments and a few more (`golden_hot_keys.txt`).
-//! The replay builds the host's unit records from the printed units the way `ee_screenscpp_hot_key_units` does and
+//! The replay builds the host's unit records from the printed units the way `hud_views::hot_key_units` does and
 //! prints what the driver's fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate
 //! prints the same file, and the same on seeds 2-4 at 25,000 cases.
 
 use super::*;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_hot_keys.txt");
@@ -20,9 +21,9 @@ struct Unit {
     hp: i32,
     tile: bool,
     id: u32,
-    unit_type: i32,
+    unit_type: ClassId,
     category: EEUnitCategory,
-    family: u32,
+    family: FamilyId,
     ammo: u32,
     command: i64,
     velocity: u32,
@@ -31,8 +32,7 @@ struct Unit {
     tile_x: i64,
     disabled: bool,
     previous: i64,
-    goal: bool,
-    goal_kind: u32,
+    goal: Option<EEUnitGoalKind>,
     container: i64,
     at: [u32; 3],
     selected: bool,
@@ -124,7 +124,7 @@ impl HotKeyHost for World {
                     r.complex_id = c.id;
                     r.unit_type = u.unit_type;
                     r.category = u.category;
-                    r.command = c.command.max(0) as u32;
+                    r.command = EEUnitActionID::from_id(c.command.max(0) as u32).unwrap_or_default();
                     r.max_velocity = f32::from_bits(u.velocity);
                 }
                 r.selected = c.selected;
@@ -138,7 +138,7 @@ impl HotKeyHost for World {
                 r.c_contained = c.container >= 0;
                 r.c_disabled = c.disabled;
                 r.c_has_previous_part = c.previous >= 0;
-                r.c_goal_kind = c.goal.then_some(c.goal_kind);
+                r.c_goal_kind = c.goal.map(Some);
                 r.c_family = c.family;
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;
@@ -166,9 +166,9 @@ fn read_unit(text: &str) -> Unit {
         hp: n(v[2], "hp") as i32,
         tile: n(v[3], "t") != 0,
         id: n(v[4], "id") as u32,
-        unit_type: n(v[5], "ty") as i32,
+        unit_type: ClassId::new(n(v[5], "ty") as u16),
         category: EEUnitCategory::from_id(n(v[6], "ca") as u32).unwrap(),
-        family: n(v[7], "fa") as u32,
+        family: FamilyId::new(n(v[7], "fa") as i32),
         ammo: n(v[8], "am") as u32,
         command: n(v[9], "cmd"),
         velocity: hex(v[10].strip_prefix('v').unwrap()),
@@ -177,8 +177,7 @@ fn read_unit(text: &str) -> Unit {
         tile_x: n(v[13], "tx"),
         disabled: n(v[14], "di") != 0,
         previous: n(v[15], "pp"),
-        goal: n(v[16], "g") != 0,
-        goal_kind: n(v[17], "gk") as u32,
+        goal: (n(v[16], "g") != 0).then(|| EEUnitGoalKind::from_id(n(v[17], "gk") as u32).unwrap()),
         container: n(v[18], "in"),
         at: [hex(v[20]), hex(v[21]), hex(v[22])],
         selected: n(v[23], "sel") != 0,
@@ -209,7 +208,7 @@ fn shortcut_of(kind: &[&str]) -> Shortcut {
         "create_group" => group(GroupAction::Create),
         "player_event" => Shortcut::PlayerEvent,
         "aircraft" => Shortcut::Aircraft(Aircraft::ALL[n(1) as usize]),
-        "unit_selection" => Shortcut::units(n(1) as i32, n(2) != 0, n(3) != 0, n(4) != 0),
+        "unit_selection" => Shortcut::units(Some(ClassId::new(n(1) as u16)), n(2) != 0, n(3) != 0, n(4) != 0),
         other => panic!("kind {other}"),
     }
 }

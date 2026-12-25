@@ -16,6 +16,8 @@
 #[derive(Debug)]
 pub struct StagedGame {
     pub fields: crate::records::EeGameStateFields,
+    /// What it is made from. They outlast the game: the next one starts from them.
+    pub options: crate::app::options::GameOptions,
     /// What a loaded game's save holds; a new game's has no entries.
     pub checksum: ee_base::error::checksum::ErrorChecksum,
     /// The players by slot.
@@ -28,6 +30,7 @@ impl Default for StagedGame {
     fn default() -> Self {
         Self {
             fields: Default::default(),
+            options: Default::default(),
             checksum: ee_base::error::checksum::ErrorChecksum::new(true),
             players: Vec::new(),
             closed: Vec::new(),
@@ -45,6 +48,7 @@ use crate::ids::{
 };
 use crate::scenario::store::ScenarioStore;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -64,6 +68,10 @@ pub struct World {
     pub rts_record: crate::records::EeRtsWorldFields,
     /// The original's `EEWorld` record.
     pub world_record: crate::records::EeWorldFields,
+    /// The options of the running game.
+    pub game_options: crate::app::options::GameOptions,
+    /// The options of the lobby: what the next game is made from. A running game reads a few of them too.
+    pub lobby_options: crate::app::options::GameOptions,
     /// Set when a game publishes the two records above. Standalone worlds can run without them.
     pub(super) publication: Option<super::view::Publication>,
     /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
@@ -84,7 +92,7 @@ pub struct World {
     pub(super) last_alert_channel: u64,
     pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
-    /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
+    /// Owned per-player unit-class upgrades (`stats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
     upgrades: HandleMap<StatsHandle, Box<UnitClassUpgrade>>,
     upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
@@ -228,8 +236,6 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
-    /// Pending edict proposal. The server tallies votes separately.
-    pub voting: crate::app::voting::EeAppVoting,
     /// Per-match inputs for sessions without published population and lobby records.
     /// Set after loading the roster. Published records always take priority.
     pub population_rules: Option<crate::units::player_econ::PopulationRules>,
@@ -290,7 +296,7 @@ pub struct World {
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
-    pub(crate) tech_class_info: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>,
+    pub(crate) tech_class_info: std::collections::BTreeMap<ClassId, crate::tech::nodes::UnitClassInfo>,
 }
 
 impl Default for World {
@@ -331,7 +337,7 @@ impl World {
     /// Published options take precedence. Clearing the match resets it to zero.
     pub fn set_game_variant(&mut self, index: u32) {
         if let Some(options) = &mut self.standalone_options {
-            options.mVariant = index;
+            options.variant = index;
         }
         self.standalone_variant = index;
     }
@@ -399,6 +405,8 @@ impl World {
             shared,
             rts_record: Default::default(),
             world_record: Default::default(),
+            game_options: Default::default(),
+            lobby_options: Default::default(),
             publication: None,
             live_influence: None,
             ai_session,
@@ -427,7 +435,6 @@ impl World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
-            voting: Default::default(),
             population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
@@ -565,7 +572,6 @@ impl World {
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
-        self.voting = Default::default();
         self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;
@@ -742,11 +748,6 @@ impl World {
         }
     }
 
-    /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
-    pub fn player_handle(&self, id: PlayerId) -> u64 {
-        PlayerHandle::opt_u64(self.player_key(id))
-    }
-
     /// The handle of the player in slot `id`, or of the one staged for it.
     pub fn player_key(&self, id: PlayerId) -> Option<PlayerHandle> {
         let idx = id.index();
@@ -835,12 +836,9 @@ impl World {
     }
 
     /// Whether units of the type have the role.
-    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
-        let category = u16::try_from(unit_type)
-            .ok()
-            .and_then(|id| self.class(ClassId::new(id)))
-            .map_or(EEUnitCategory::default(), |c| c.fields.mCategory);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
+    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: ClassId) -> bool {
+        let category = self.class(unit_type).map_or(EEUnitCategory::default(), |c| c.fields.category);
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, Some(category))
     }
 
     /// Looks up a unit class by [`ClassId`].
@@ -936,7 +934,7 @@ impl World {
     pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
         if !on {
             self.maps.append(&mut self.incoming_maps);
-        } else if let Some(current) = self.maps.iter().position(|m| m.key() == self.rts_record.mMap) {
+        } else if let Some(current) = self.maps.iter().position(|m| m.key() == self.rts_record.map) {
             self.incoming_maps = self.maps.split_off(current + 1);
         }
     }
@@ -981,8 +979,8 @@ impl World {
     }
 
     /// Returns the kind tag of a live goal, if present.
-    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
-        self.goals.get(id).map(|goal| goal.kind)
+    pub fn goal_kind(&self, id: GoalId) -> Option<EEUnitGoalKind> {
+        self.goals.kind(id)
     }
 
     /// Returns the monotonic `sGoalCounter` value.
@@ -1207,7 +1205,7 @@ mod tests {
         let mut world = World::new();
         let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
         let maps = |world: &World| world.maps.iter().filter_map(|m| m.key()).collect::<Vec<_>>();
-        world.rts_record.mMap = Some(test);
+        world.rts_record.map = Some(test);
         world.set_aside_incoming_maps(true);
         assert_eq!(maps(&world), [editor, test]);
         // The current map can outlive the clear: the newest map is active again, as before.
@@ -1226,7 +1224,7 @@ mod tests {
         let other = world.install_map(Box::new(Map::new(1.0)));
         assert!(world.remove_map(other).is_some());
         for current in [None, Some(other)] {
-            world.rts_record.mMap = current;
+            world.rts_record.map = current;
             world.set_aside_incoming_maps(true);
             assert_eq!(world.map().and_then(Map::key), Some(map));
             world.set_aside_incoming_maps(false);
@@ -1270,7 +1268,7 @@ mod tests {
         use std::sync::Arc;
         let rows = |value| {
             Arc::new(SimulationData {
-                world_entries: vec![EeDataWorldEntry { mFloatValue: value, ..Default::default() }],
+                world_entries: vec![EeDataWorldEntry { float_value: value, ..Default::default() }],
                 ..Default::default()
             })
         };
@@ -1326,14 +1324,14 @@ mod tests {
         w.stage_player(slot, first);
         w.stage_player(other, second);
         let detached = w.take_player_by_addr(first).unwrap();
-        assert_eq!(w.player_handle(slot), 0);
+        assert_eq!(w.player_key(slot), None);
         assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.register_unplaced_player(detached), first);
         assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.player_key(other), Some(second));
 
         w.install_player_from_handle(slot, second);
-        assert_eq!(w.player_handle(other), 0);
+        assert_eq!(w.player_key(other), None);
         assert_eq!(w.player_key(slot), Some(second));
         assert_eq!(w.player_id_of_addr(second), Some(slot));
     }
@@ -1363,11 +1361,11 @@ mod tests {
         assert!(w.player(p0).is_none());
 
         let mut human = Box::new(Player::new());
-        human.rts.mPlayerID = 0;
+        human.rts.player_id = 0;
         assert!(w.set_player(p0, human).is_none());
 
         let mut ai = Box::new(Player::new_computer());
-        ai.rts.mPlayerID = 2;
+        ai.rts.player_id = 2;
         assert!(w.set_player(p2, ai).is_none());
 
         assert_eq!(w.player(p0).unwrap().raw_id(), 0);
@@ -1384,8 +1382,8 @@ mod tests {
     #[test]
     fn world_owns_goals_groups_and_patrol_groups() {
         let mut w = World::new();
-        let gid = w.goals_mut().alloc(4, true, 123);
-        assert_eq!(w.goal_kind(gid), Some(4));
+        let gid = w.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 123);
+        assert_eq!(w.goal_kind(gid), Some(crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair));
         assert_eq!(w.goal_counter(), 1);
 
         let group_id = w.groups_mut().alloc(crate::world::Group {

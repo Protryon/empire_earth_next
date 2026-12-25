@@ -1,6 +1,5 @@
-//! `GEVector` (`GE2DPoint.cpp`'s vector block, `GEVector.cpp`): magnitude, cross product, the header's `Normalize`
-//! and `DotProduct` (re-stated for the Rust algorithms; the C++ inlines stay C++), and the cube-face quantization
-//! (`GetQuantizedVersion`, the table `QuantizedVectorArray` builds).
+//! `GEVector` (`GE2DPoint.cpp`'s vector block, `GEVector.cpp`): magnitude, cross product, the header's `Normalize` and
+//! `DotProduct`, and the cube-face quantization (`GetQuantizedVersion`, the table `QuantizedVectorArray` builds).
 
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use crate::math::um::{lrintf, sqrt};
@@ -16,7 +15,7 @@ const QUANT_SIZE: f32 = 40.0;
 pub const QUANT_ZERO: i32 = -1;
 /// No face was hit (only a NaN component gets here; the C++ returns NULL after its ESVERIFY).
 pub const QUANT_NONE: i32 = -2;
-const _: () = assert!(QUANT_ZERO == -1 && QUANT_NONE == -2); // the C ABI's documented values
+const _: () = assert!(QUANT_ZERO == -1 && QUANT_NONE == -2); // the documented values
 
 impl GeVector {
     /// `GetMagnitudeSquared`.
@@ -59,31 +58,6 @@ impl GeVector {
             y: other.x * self.z - self.x * other.z,
             z: other.y * self.x - other.x * self.y,
         }
-    }
-
-    /// `CrossProduct(other, this)` when the output aliases `this` (stores each component before computing the next).
-    #[inline]
-    pub fn cross_aliased_left(&mut self, other: GeVector) {
-        self.x = self.y * other.z - other.y * self.z;
-        self.y = other.x * self.z - self.x * other.z;
-        self.z = other.y * self.x - other.x * self.y;
-    }
-
-    /// `CrossProduct(other, other)` when the output aliases `other`.
-    #[inline]
-    pub fn cross_aliased_right(this: GeVector, other: &mut GeVector) {
-        other.x = this.y * other.z - other.y * this.z;
-        other.y = other.x * this.z - this.x * other.z;
-        other.z = other.y * this.x - other.x * this.y;
-    }
-
-    /// `CrossProduct(this, this)` when all three arguments alias.
-    #[inline]
-    #[allow(clippy::eq_op)]
-    pub fn cross_aliased_both(&mut self) {
-        self.x = self.y * self.z - self.y * self.z;
-        self.y = self.x * self.z - self.x * self.z;
-        self.z = self.y * self.x - self.x * self.y;
     }
 }
 
@@ -195,19 +169,6 @@ mod tests {
         let y = GeVector::new(0.0, 1.0, 0.0);
         assert_eq!(x.cross(y), GeVector::new(0.0, 0.0, 1.0));
         assert_eq!(y.cross(x), GeVector::new(0.0, 0.0, -1.0));
-    }
-
-    #[test]
-    fn cross_product_in_place_reads_the_stored_components() {
-        // out == this: x is stored first, then y reads the new x
-        let mut a = GeVector::new(1.0, 2.0, 3.0);
-        let b = GeVector::new(4.0, 5.0, 6.0);
-        a.cross_aliased_left(b);
-        let x = 2.0 * 6.0 - 5.0 * 3.0; // -3
-        let y = 4.0 * 3.0 - x * 6.0; // the stored x
-        assert_eq!(a.x, x);
-        assert_eq!(a.y, y);
-        assert_ne!(a, GeVector::new(1.0, 2.0, 3.0).cross(b));
     }
 
     #[test]

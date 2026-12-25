@@ -14,7 +14,7 @@ impl NativeSetup {
         // is independent of effect handles and never appears on disk.
         let manager = EnvironmentHandle::from_raw(1).expect("not zero");
         let footprints: Vec<_> = self.footprints.iter().map(|saved| saved.geometry()).collect();
-        let enabled = display_weather && !chunks.header.options.mIsMultiplayer;
+        let enabled = display_weather && !chunks.header.options.is_multiplayer;
         let pending = StormSchedule::read_native(
             manager,
             enabled,

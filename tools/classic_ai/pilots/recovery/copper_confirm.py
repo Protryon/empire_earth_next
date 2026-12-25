@@ -15,10 +15,14 @@ import copper_structures as structures
 import response_orders as response
 
 OFFSETS = (0, 1, 5, 10)
-PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua",
-           "fed": "civ.lua", "nearhand": "lib/groups.lua"}
-OBSERVATIONS = {"mining": "mining.request", "fed": "repair.supply"}
-LATE_AGES = {"mining", "fed", "nearhand"}
+PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua", "paymine": "research.lua",
+           "fed": "civ.lua", "nearhand": "lib/groups.lua", "weapons": "lib/groups.lua", "jobpay": "units.lua",
+           "screenwall": "build.lua", "bridge": "units.lua", "livegun": "units.lua"}
+OBSERVATIONS = {"mining": "mining.request", "paymine": "mining.request", "fed": "repair.supply",
+                "jobpay": ("budget.target", "budget.offer"), "bridge": "guard.rearm", "screenwall": "fort.face"}
+LATE_AGES = {"mining", "paymine", "fed", "nearhand", "weapons", "jobpay", "bridge", "screenwall", "livegun"}
+SIEGE = ("guns_paid", "reserve_orders", "guns_trained", "guns_dead", "shot_fort", "shot_tower",
+         "gun_hits", "gun_hitpoints", "gun_damage_received", "passages")
 KILLERS = ("tower", "building", "naval", "troop", "civilian", "other")
 
 
@@ -86,6 +90,9 @@ def compare(root, seed, seat, trial="call"):
         lines = list(panel.audit.LOG.path_lines(g.path/"game.log"))
         if trial != "call":
             events = military(lines, row, prices, ships)
+            if trial == "livegun":
+                import copper_fort
+                events.update(copper_fort.battery_score(lines, row))
         else:
             events = calls(lines, seat, row["sample_ms"])
             if events["calls"] != (row.get("calls") or 0) or (events["calls"] and g.arm != "call"):
@@ -168,6 +175,8 @@ def join(parts, out, expected, change, roots):
             fields.extend(prefix+"military_to_"+k for prefix in ("", "enemy_") for k in KILLERS)
         if change in LATE_AGES:
             fields.extend(["metal", "enemy_metal", "dark", "middle", "renaissance"])
+        if change == "livegun":
+            fields.extend(SIEGE)
     else:
         fields.extend(["attacks", "solo_attacks", "explores", "dog_lost_45"])
     out.mkdir(exist_ok=True, parents=True)

@@ -15,8 +15,16 @@ Keep the default unchanged.
 soldiers whose last confirmed order came from an ordinary
 attack group. This experiment changes those groups only,
 from Copper in a normal game. It leaves raids, garrisons,
-fleets, town assaults and groups with siege or a Samson
-on their current rules.
+fleets and town assaults on their current rules.
+
+**Correction.** Both overlays also changed ordinary groups
+with siege. The [Lua binding](../../crates/ee_sim/src/ai/units_bind.rs)
+reports a soldier for these units. The game spells the
+unit `inf02_sampson`. The original tests supplied the
+nonexistent category `siege` and the spelling `samson`.
+The revised tests exercise the real classes against both
+overlays and the [separate siege check](CLASSIC_ROLL_DEVELOPMENT.md#is-a-protected-civilian-still-worth-chasing-with-siege).
+The numbers below remain the measurements of the original rules.
 
 * [Shade](../../tools/classic_ai/pilots/recovery/roll-shade.patch)
   removes a worker or fishing boat from the local target
@@ -199,3 +207,49 @@ cmp "$work/shadeNext/casualties.csv" docs/Ai/results/classic_roll_cover_next_cas
 cmp "$work/shadeNext/shade.csv" docs/Ai/results/classic_roll_cover_next_shade.csv
 cmp "$work/shadeNext/structures.csv" docs/Ai/results/classic_roll_cover_next_structures.csv
 ```
+
+## Test the real siege exception
+
+The [corrected exception](../../tools/classic_ai/pilots/recovery/roll-coverkind.patch)
+uses the same unit kinds as Classic's counter-siege rule
+(16 and 20). Compare it to `shade` on each pair's common
+clock. These [24 comparisons](results/classic_roll_cover_siege.csv)
+test whether to exempt an ordinary group backed by siege
+when workers run under a tower. They do not test whether
+to avoid an impossible attack with a specific weapon.
+
+| Change from `shade` | 1601–02, both seats, four draws | 1713–20, one seat, ordinary draw |
+| --- | ---: | ---: |
+| Groups saw an exemption, by game | 2/16 | 3/8 |
+| Games with different orders | 1/16 | 3/8 |
+| Citizen combat deaths | +1 | +10 |
+| Enemy citizen combat deaths | −83 | +69 |
+| Cost of troops killed by towers | −4,140 | +9,830 |
+| Enemy completed towers lost | −3 | −4 |
+| Remaining troops | +34 | −111 |
+| Military exchange | +4,090 | −10,475 |
+| Delivery lead after losses | −7,072 | +10,230 |
+
+On 1601 P2, draw 5, at 7,141,931 ms, `shade` sent 12
+soldiers at Bronze guard tower 16778604. With heavy ram
+support the exception sent six after citizen 16780199 and
+six after 16780377. Both citizens died within 5.2 seconds.
+The tower went down after 46.4 seconds against 34.5 seconds.
+On 1602 P2, draw 10, a Sampson qualified eight times without
+changing a command. The second set gained 16,212 lead on
+1714 and lost 4,349 and 1,633 on the other changed maps.
+The direction changes across the two sets and hinges on a
+single game. Keep the corrected exception experimental.
+
+For the first two maps use the screen setup above at
+`21cd0102dd`. Copy the `shade` variant to `coverkind`
+and apply `roll-coverkind.patch` to `classic_lua/lib/groups.lua`
+in its staging directory before making the four draw
+variants. Play both variants with `run_game` on both
+seats, storing the seats separately. For the last eight,
+use the [mining control setup](CLASSIC_STRATEGY_REVIEW.md#reproduce-the-new-pilots)
+with `home`, `shade` and `coverkind`. In each bank run
+[the decision check](../../tools/classic_ai/pilots/recovery/copper_decisions.py)
+with the matching seat and offsets. The combined table
+uses the two earlier seats first and adds `revision` to
+each row.

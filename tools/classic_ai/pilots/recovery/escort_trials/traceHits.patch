@@ -1,0 +1,43 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -436,4 +436,40 @@
+     if not towers then return crossing(g, now) end
+ end
+
++-- A read-only observation after the battery decides whether to take over.
++local battery = M.battery
++function M.battery(g, recs, view)
++    local result, x, y = battery(g, recs, view)
++    if not view.guard_hits then return result, x, y end
++    local ours = {}
++    for _, u in ipairs(recs) do ours[u.id] = true end
++    for _, u in ipairs(recs) do
++        local by = view.guard_hits[u.id]
++        local t = by and ai.unit(by)
++        if t and t.armed and t.type:find("^b_guard_tower_") then
++            local gun, dd, same, own, sd = nil, nil, 0, nil, nil
++            for _, kind in ipairs({"siege", "soldier"}) do
++                for _, id in ipairs(ai.units{category=kind}) do
++                    local v = ai.unit(id)
++                    if v and weapon[v.type] and not v.inside and not G.committed[id]
++                            and (v.range or 0) > t.range+50 and ai.can_hurt(v.type, t.type) then
++                        local d = d2(t.x,t.y,v.x,v.y)
++                        if not dd or d < dd then gun, dd = v, d end
++                        if ours[id] and (not sd or d < sd) then own, sd = v, d end
++                    end
++                end
++            end
++            if gun and ours[gun.id] then same = 1 end
++            print(string.format("classic_lua fort.exposure group=%d task=%s id=%d type=%s hp=%d at=%d,%d"
++                .. " tower=%d post=%d,%d reply=%d order=%s near=%d d2=%d own=%d own_d2=%d"
++                .. " same=%d target=%d line=%d done=%d",
++                g.id, g.task, u.id, u.type, u.hp, u.x, u.y, t.id, t.x, t.y, t.range,
++                result or "none", gun and gun.id or 0, dd or -1, own and own.id or 0,
++                sd or -1, same, gun and gun.target or -1, g.line and g.line.id or 0,
++                G.committed[u.id] and 1 or 0))
++        end
++    end
++    return result, x, y
++end
++
+ return M

@@ -1,19 +1,35 @@
-//! The rows of dbobjects, dbtechtree, dbcalamity and dbareaeffect that the code itself names: each by its id in the
-//! data, with the number the game knows it by. A technology's number is its `mID`, any other row's its place; neither
+//! The rows of dbobjects, dbtechtree, dbcalamity, dbareaeffect and dbfamily that the code itself names: each by its id in the
+//! data, with the number the game knows it by. A technology's number is its `id`, any other row's its place; neither
 //! moves when a mod adds rows.
 //!
 //! This is the only place that ties the two together. Code names a row as `known::unit::B_DOCK`, never as a number,
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
+use crate::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
+
+/// A row's number that has no type of its own yet.
+const fn number(number: i32) -> i32 {
+    number
+}
+
+const fn class_number(class: ClassId) -> i32 {
+    class.raw() as i32
+}
+
+const fn calamity_number(calamity: CalamityId) -> i32 {
+    calamity.raw() as i32
+}
 
 macro_rules! known {
-    ($(#[$doc:meta])* $module:ident: $($name:ident = $number:literal, $id:literal;)*) => {
+    ($(#[$doc:meta])* $module:ident: $type:ty, $new:expr, $raw:expr; $($name:ident = $number:literal, $id:literal;)*) => {
         $(#[$doc])*
         pub mod $module {
-            $(pub const $name: i32 = $number;)*
+            #[allow(unused_imports)]
+            use super::*;
+            $(pub const $name: $type = $new($number);)*
             /// Every row above: its number and its id.
-            pub const ALL: &[(i32, &str)] = &[$(($name, $id)),*];
+            pub const ALL: &[(i32, &str)] = &[$(($raw($name), $id)),*];
             /// Their names here, in the same order.
             pub(super) const NAMES: &[&str] = &[$(stringify!($name)),*];
         }
@@ -22,7 +38,7 @@ macro_rules! known {
 
 known! {
     /// The units, by their unit type.
-    unit:
+    unit: ClassId, ClassId::new, class_number;
     PRIEST = 1, "priest";
     ARCH03_SIMPLE_BOWMAN = 10, "arch03_simple_bowman";
     ARCH06_CAVALRY_ARCHER = 11, "arch06_cavalry_archer";
@@ -86,6 +102,7 @@ known! {
     PARACHUTE_BOMB = 213, "parachute_bomb";
     PROPHET = 216, "prophet";
     PATHPOINT = 223, "pathpoint";
+    RES_IRON = 224, "res_iron";
     CAV07_ROYAL_CUIRASSIER_SWORD = 236, "cav07_royal_cuirassier_sword";
     TREE_01_MAPLE = 238, "tree_01_maple";
     TREE_02_MAPLE = 239, "tree_02_maple";
@@ -208,8 +225,8 @@ known! {
 }
 
 known! {
-    /// The technologies, by their `mID`. The epochs are not here: their numbers move.
-    tech:
+    /// The technologies, by their `id`. The epochs are not here: their numbers move.
+    tech: TechnologyId, TechnologyId::new, TechnologyId::raw;
     ZZZVOLCANO = 1017, "zzzvolcano";
     ZZZHURRICANE = 1022, "zzzhurricane";
     B_TOWN_CENTER = 1025, "b_town_center";
@@ -227,6 +244,7 @@ known! {
     SIMPLE_BOWMAN_RESEARCH = 3060, "simple_bowman_research";
     SHORTSWORD_UPGRADE_CRUSADERS = 4080, "shortsword_upgrade_crusaders";
     SHORTSWORD_UPGRADE = 4081, "shortsword_upgrade";
+    CONSCRIPTION_UPGRADE = 5005, "conscription_upgrade";
     COMPOSITE_BOW_UPGRADE = 5080, "composite_bow_upgrade";
     COMPOSITE_BOW_FLAMING_UPGRADE = 5081, "composite_bow_flaming_upgrade";
     LONG_BOW_FLAMING_UPGRADE = 6078, "long_bow_flaming_upgrade";
@@ -252,17 +270,43 @@ known! {
 
 known! {
     /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
-    calamity:
+    calamity: CalamityId, CalamityId::new, calamity_number;
+    VOLCANO = 9, "volcano";
     TIME_WARP = 15, "time_warp";
     TELEPORT = 16, "teleport";
+    FLAMING_ARROWS = 23, "flaming_arrows";
+    FA_FIRE = 24, "fa_fire";
     MIND_CONTROL = 26, "mind_control";
     LOGIC_BOMB = 28, "logic_bomb";
 }
 
 known! {
     /// The area effects, by their row in dbareaeffect.
-    area_effect:
+    area_effect: i32, number, number;
     CLOAKING_FROM_CAPITOL = 46, "cloaking_from_capitol";
+}
+
+known! {
+    /// The unit families, by their row in dbfamily.
+    family: FamilyId, FamilyId::new, FamilyId::raw;
+    RESOURCE = 1, "resource";
+    BUILDING = 3, "building";
+    AIRCRAFT = 5, "aircraft";
+    HERO = 8, "hero";
+    SHIP = 9, "ship";
+    HELICOPTER = 16, "helicopter";
+    ANIMAL = 17, "animal";
+    FISH = 18, "fish";
+    BOMBER = 20, "bomber";
+    MINES = 22, "mines";
+    AMBIENT = 35, "ambient";
+    TOWERS = 37, "towers";
+    ATOMIC_BOMBER = 42, "atomic_bomber";
+    WALLS = 44, "walls";
+    AA_BUILDING = 46, "aa_building";
+    ICBM = 55, "icbm";
+    SPACE_FIGHTER = 57, "space_fighter";
+    TOWER_SPACE_TURRET = 59, "tower_space_turret";
 }
 
 /// Whether the rows the code names are where it takes them to be. A row that the data does not have is no fault: what
@@ -273,6 +317,7 @@ pub fn check(table: &str, index: &Index) -> Result<(), String> {
         "dbtechtree" => tech::ALL,
         "dbcalamity" => calamity::ALL,
         "dbareaeffect" => area_effect::ALL,
+        "dbfamily" => family::ALL,
         _ => return Ok(()),
     };
     for (number, id) in known {
@@ -294,6 +339,7 @@ pub fn number_of_path(path: &str) -> Option<i64> {
         ("tech", name) => (tech::ALL, tech::NAMES, name),
         ("calamity", name) => (calamity::ALL, calamity::NAMES, name),
         ("area_effect", name) => (area_effect::ALL, area_effect::NAMES, name),
+        ("family", name) => (family::ALL, family::NAMES, name),
         _ => return None,
     };
     names.iter().position(|known| *known == name).map(|at| i64::from(rows[at].0))
@@ -318,6 +364,7 @@ mod tests {
             ("dbtechtree", tech::ALL),
             ("dbcalamity", calamity::ALL),
             ("dbareaeffect", area_effect::ALL),
+            ("dbfamily", family::ALL),
         ] {
             let index = index(table);
             check(table, &index).unwrap();
@@ -337,7 +384,7 @@ mod tests {
             }
             check("dbobjects", &index)
         };
-        let dock = i64::from(unit::B_DOCK);
+        let dock = i64::from(unit::B_DOCK.raw());
         assert_eq!(named(&[]), Ok(()));
         assert_eq!(named(&[(dock, "b_dock")]), Ok(()));
         assert!(named(&[(dock + 5000, "b_dock")]).unwrap_err().contains("b_dock to be number 36"));

@@ -1,15 +1,16 @@
 //! The path sectors' and sub sectors' records (`EEAIPathSector`, `EEAIPathSubSector`): every member but the sub
-//! sector's tile set, the C++ classes' private bases. A sector holds its sub sectors by id (`std::map<unsigned
-//! short, EEAIPathSubSector*>`: an insert of a present id keeps the old one), the continents touching it
-//! (`AddNeighbor`: `std::find`, then `push_back`) and its sorted path area ids (`AddPathAreaID`: `binary_search`,
-//! `push_back`, `std::sort`; `RemovePathAreaID`: `lower_bound`, erase when equal). A sub sector holds its links
-//! (`std::multimap<unsigned short, pair<sub, sub>>`: by id, an insert after the equal ones) and its neighbours. The
-//! objects are handles; the continents' neighbours are `continent`'s.
+//! sector's tile set. A sector holds its sub sectors by id (`std::map<unsigned short, EEAIPathSubSector*>`: an insert
+//! of a present id keeps the old one), the continents touching it (`AddNeighbor`: `std::find`, then `push_back`) and
+//! its sorted path area ids (`AddPathAreaID`: `binary_search`, `push_back`, `std::sort`; `RemovePathAreaID`:
+//! `lower_bound`, erase when equal). A sub sector holds its links (`std::multimap<unsigned short, pair<sub, sub>>`: by
+//! id, an insert after the equal ones) and its neighbours. The objects are handles; the continents' neighbours are
+//! `continent`'s.
 //!
 //! RUST_PLAN 2.1: the containers' orders exactly the C++'s.
 
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::TileKind;
 use crate::ids::AreaHandle;
 
 /// One sub sector of a sector (`mSubSectors`' entry).
@@ -28,7 +29,7 @@ pub struct EeAStarSubSectorLink {
     pub second: Option<AreaHandle>,
 }
 
-/// A sector's lists (opaque to C++).
+/// A sector's lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSectorLists {
     pub sub_sectors: Vec<EeAStarSectorSub>,
@@ -36,7 +37,7 @@ pub struct EeAStarSectorLists {
     pub path_area_ids: Vec<u16>,
 }
 
-/// A sub sector's lists (opaque to C++).
+/// A sub sector's lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSubSectorLists {
     pub links: Vec<EeAStarSubSectorLink>,
@@ -50,9 +51,9 @@ pub struct EeAStarSectorRecord {
     pub lists: EeAStarSectorLists,
     /// `mBounds` (`U2DRectangle<long>`'s layout)
     pub bounds: EeHullRect,
-    /// `mCenter` (`U2DPoint<long>`'s layout)
+    /// `center` (`U2DPoint<long>`'s layout)
     pub center: EeHullPoint,
-    /// `mID`: its index in the manager's sectors
+    /// `id`: its index in the manager's sectors
     pub id: u16,
 }
 
@@ -61,19 +62,19 @@ pub struct EeAStarSectorRecord {
 pub struct EeAStarSubSectorRecord {
     /// the lists (`ee_astar_sub_sector_*`)
     pub lists: EeAStarSubSectorLists,
-    /// `mLocation`: the tiles' center
+    /// `location`: the tiles' center
     pub location: EeHullPoint,
     /// `mSector`: the `EEAIPathSector*`
     pub sector: Option<AreaHandle>,
     /// `mNumTiles`
     pub num_tiles: i32,
-    /// `mContinentID`, `mPathAreaID`, `mID`
+    /// `mContinentID`, `mPathAreaID`, `id`
     pub continent_id: u16,
     pub path_area_id: u16,
     pub id: u16,
-    /// `mKind`: the tile kind
-    pub kind: i32,
-    /// `mPlayerID`
+    /// `kind`: the tile kind
+    pub kind: Option<TileKind>,
+    /// `player_id`
     pub player_id: i32,
     /// `mIsStale`: its path area is being repaired
     pub is_stale: bool,
@@ -212,7 +213,7 @@ impl EeAStarSubSectorRecord {
             continent_id: 0,
             path_area_id: 0,
             id: 0,
-            kind: 0,
+            kind: None,
             player_id: 0,
             is_stale: false,
         }

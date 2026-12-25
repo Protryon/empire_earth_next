@@ -76,7 +76,7 @@ impl MainGameHost for Form {
         hud_model::record_visible(hud::CTL_CANCEL_UI_MODE, shown);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
     }
     fn set_main_panel(&mut self, panel: MainPanel) {
         hud_direct::set_main_panel(self.0, panel);
@@ -108,7 +108,7 @@ impl MainGameHost for Form {
         Ffi.tp_mg_chat_log(crate::ui_host::game_cpp::EeScreensShimText::of(text));
     }
     fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32 {
-        let player = WorldView::from_world(world).map_or(0, |w| w.current_player_index());
+        let player = WorldView::from_world(world).and_then(|w| w.current_player_id());
         hud_sends::send(&hud_sends::main_game(message, player)) as i32
     }
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]) {
@@ -125,7 +125,7 @@ impl MainGameHost for Form {
         game_calls::mg_set_ui_state(&mut Ffi, self.0, mode, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
-        game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal);
+        game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal, event_owner());
     }
     fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32 {
         game_calls::mg_dump_media(&mut Ffi, replace, leaks, world, event_owner()) as i32

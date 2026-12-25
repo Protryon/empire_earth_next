@@ -37,7 +37,7 @@ pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Rc<MapTab> {
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize).filter_map(|index| {
         let slot = crate::gamecpp::db_media::terrain_slot(index)?;
         let t = crate::gamecpp::records::terrain_record(slot);
-        Some((t.mID, t.mNameID as u32, t.mIsInEditor))
+        Some((t.id, t.name_id as u32, t.is_in_editor))
     });
     let tab = MapTab::from_tables(model.clone(), rows);
     let catalog = crate::ui_runtime::ui_objects::map_generators();
@@ -95,7 +95,8 @@ pub(crate) fn create_after(after: Option<usize>, sim_world: &mut ee_sim::World) 
         let model = tab.model.edit();
         (model.map_mode, model.map.size_line())
     };
-    if crate::mods::editor::creates_map(sim_world, mode, size, after) {
+    let Some(requests) = crate::editor::editor_open::requests() else { return };
+    if crate::mods::editor::creates_map(&requests, sim_world, mode, size, after) {
         tab.create_from_model(&mut Host(sim_world));
     }
 }

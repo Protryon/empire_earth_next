@@ -4,7 +4,7 @@ use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
-    kinds::EE_OBJECT_COMPLEX_UNIT,
+    kinds::ObjectKind,
     placement,
     world_save::{OrderSection, SavedOrder},
 };
@@ -22,14 +22,14 @@ fn session(ids: [u32; 2]) -> WorldStore {
     let mut world = World::new();
     let slot = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 2;
-    player.rts.mUnitCount = 2;
+    player.rts.player_id = 2;
+    player.rts.unit_count = 2;
     let [(first, a), (last, b)] = ids.map(|id| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mPlayer = Some(slot);
-        unit.rts.mIsValid = true;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
+        unit.rts.unit_id = id;
+        unit.rts.player = Some(slot);
+        unit.rts.is_valid = true;
         unit.tile_node = Some(Default::default());
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
@@ -37,15 +37,15 @@ fn session(ids: [u32; 2]) -> WorldStore {
         bucket.count = 1;
         (key, handle)
     });
-    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
-    world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
-    player.objects.mFirstUnit = Some(a);
-    player.objects.mLastUnit = Some(b);
+    world.units_mut().get_mut(first).unwrap().rts.next = Some(last);
+    world.units_mut().get_mut(last).unwrap().rts.previous = Some(first);
+    player.objects.first_unit = Some(a);
+    player.objects.last_unit = Some(b);
     world.set_player(slot, player);
     placement::link_in(&mut world, a, Before::Head);
     placement::link_in(&mut world, b, Before::Unit(a));
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 1;
+    map.rts.size = 1;
     map.reserve_tiles(1);
     map.reset_grid(1);
     let (tile, _) = map.take_next_tile(0.).unwrap();

@@ -10,8 +10,8 @@ fn controls_take_their_font_record_and_scaling_from_the_tables() {
     let db = UiDb::repo();
     // form 18 (chat pop-up): the title is tahoma_16_bold scaled to its control
     assert_eq!(db.control_font("chat_title"), Ok(ControlFont::tahoma(16, true, FontScale::Control)));
-    assert_eq!(db.control_at(18, 0).map(|c| c.alignment), Ok(2));
-    assert_eq!(db.control_font_at(18, 0), db.control_font("chat_title"));
+    assert_eq!(db.control_at(ScreenId::ChatInput, 0).map(|c| c.alignment), Ok(2));
+    assert_eq!(db.control_font_at(ScreenId::ChatInput, 0), db.control_font("chat_title"));
     // a combo box scales to the window (a control with lines of text)
     let combo = db.control("chat_text_edit_box").unwrap();
     assert_eq!(combo.border, 2);
@@ -23,8 +23,8 @@ fn controls_take_their_font_record_and_scaling_from_the_tables() {
     assert_eq!(db.font("times_new_roman36_bold").map(|f| f.face), Some(Face::Serif));
     assert_eq!(db.font("no_font"), None);
     // forms: their designed size
-    assert_eq!(db.form(11).map(|f| (f.designed_width, f.designed_height)), Some((1600.0, 1200.0)));
-    assert_eq!(db.form(18).map(|f| f.designed_height), Some(600.0));
+    assert_eq!(db.form(ScreenId::Hud).map(|f| (f.designed_width, f.designed_height)), Some((1600.0, 1200.0)));
+    assert_eq!(db.form(ScreenId::ChatInput).map(|f| f.designed_height), Some(600.0));
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn unknown_controls_and_fontless_controls_are_errors() {
     // form 11's plain bitmap buttons have no font
     let fontless = db.controls.iter().find(|c| c.font == 0).expect("a control without a font");
     assert_eq!(db.record_font(fontless), None);
-    assert!(db.control_at(18, 99).is_err());
+    assert!(db.control_at(ScreenId::ChatInput, 99).is_err());
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn an_edited_table_reaches_the_screens_at_run_time() {
         let s = String::from_utf8(text).ok()?;
         let line = s.lines().find(|l| l.contains(",tahoma_16_bold,"))?.to_owned();
         let mut cells: Vec<&str> = line.split(',').collect();
-        // row,id,mFontName,mStringID,mSize,mQuality,mBold,mItalic,mUnderline,mStyle10,mStyle08
+        // row,id,mFontName,string_id,size,mQuality,mBold,mItalic,mUnderline,mStyle10,mStyle08
         cells[4] = "20";
         cells[6] = "0";
         cells[9] = "1";
@@ -86,7 +86,8 @@ fn no_remaining_toolkit_form_uses_a_database_lifecycle_event() {
         let event = field(table, rec, "mEventID").unwrap() as i32;
         if event >= 0 {
             let form = field(table, rec, "mOwnerID").unwrap();
-            assert!(!crate::iced_ui::creates_toolkit_form(form), "form {form} event {event}");
+            let live = ScreenId::from_form(form).is_some_and(crate::iced_ui::has_world_form);
+            assert!(!live, "form {form} event {event}");
         }
     }
 }
@@ -94,7 +95,7 @@ fn no_remaining_toolkit_form_uses_a_database_lifecycle_event() {
 #[test]
 fn only_gameplay_needs_a_form_from_the_retail_database() {
     let db = UiDb::repo();
-    let mut live: Vec<_> = db.forms.keys().copied().filter(|&id| crate::iced_ui::creates_toolkit_form(id)).collect();
-    live.sort_unstable();
-    assert_eq!(live, [11]);
+    let screens = db.forms.keys().filter_map(|&form| ScreenId::from_form(form));
+    let live: Vec<_> = screens.filter(|&screen| crate::iced_ui::has_world_form(screen)).collect();
+    assert_eq!(live, [ScreenId::Hud]);
 }

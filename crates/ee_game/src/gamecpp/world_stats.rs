@@ -6,9 +6,6 @@ use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
-use super::preferences::get_text;
-use super::{global_objects as gobj, P};
-
 /// Sample related series from the same player record. Missing players
 /// and series have initial value zero.
 pub(crate) fn player_last<const N: usize>(
@@ -33,9 +30,9 @@ pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
     let world = sim_world.world_record;
     RecordContext {
         shutdown: sim_world.shared.shutting_down(),
-        loading: world.mLoadingSavedGame,
+        loading: world.loading_saved_game,
         editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
-        game_screen_active: world.mGameScreenActive,
+        game_screen_active: world.game_screen_active,
     }
 }
 
@@ -58,28 +55,26 @@ fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<Option<PlayerHandle>> 
 
 /// Publish a complete summary in one replacement. Any open UI reader
 /// retains the previous result, including its original series and names.
-pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
-    let options = super::records::world_options_ptr(w);
-    // SAFETY: the options' plain members, copied
-    let fields = crate::gamecpp::records::options(options);
-    let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
-    let scenario = fields.mIsScenarioGame || campaign;
+pub(crate) fn record_statistics(sim_world: &mut ee_sim::World) {
+    let options = &sim_world.game_options;
+    let fields = options.fields;
+    let campaign = options.is_campaign();
+    let campaign_name = campaign.then(|| options.campaign_name.bytes_vec());
+    let teams = options.players.each_ref().map(|player| player.fields.team);
+    let scenario = fields.is_scenario_game || campaign;
     let world = sim_world.world_record;
-    let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
+    let (start_time, victory_enabled, teams_locked) = (world.start_time, world.victory_enabled, world.teams_locked);
     let tile_count =
-        crate::gamecpp::map::map_tile_count(sim_world.rts_record.mMap.expect("installed map"), sim_world) as i32;
-    let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
-    let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
-    super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
-    let default_text = super::wstr::c_string(default_name.0);
-    let count = sim_world.rts_record.mNumPlayers as usize;
+        crate::gamecpp::map::map_tile_count(sim_world.rts_record.map.expect("installed map"), sim_world) as i32;
+    let default_name = super::wstr::text(ee_base::string_ids::IDS_COMPUTER);
+    let count = sim_world.rts_record.num_players as usize;
     let settings = ScoreSettings {
-        current: sim_world.world_record.mCurrentPlayer,
+        current: sim_world.world_record.current_player,
         is_scenario: scenario,
         starting_resources: super::database::data()
-            .starting_resources(fields.mResources as usize)
-            .map_or([0; 5], |row| row.mAmounts),
-        default_name: default_text.as_ref().map(|text| text.as_bytes()),
+            .starting_resources(fields.resources as usize)
+            .map_or([0; 5], |row| row.amounts),
+        default_name: Some(&default_name),
         recording: record_context(sim_world),
     };
     let players = roster(count, sim_world);
@@ -87,12 +82,7 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let end_time = sheet.end_time();
     let scores = sheet.calculate(sim_world);
     let players = roster(count, sim_world);
-    let archive = ArchiveSettings {
-        teams: std::array::from_fn(|i| {
-            crate::gamecpp::records::options_player(gobj::opt_slot(options, i as u32)).mTeam
-        }),
-        recording: record_context(sim_world),
-    };
+    let archive = ArchiveSettings { teams, recording: record_context(sim_world) };
     let result = scores.publish(sim_world, &players, archive);
     let records = result.records.into_iter().map(record_of).collect();
     let previous = &sim_world.stats_history;
@@ -129,7 +119,7 @@ mod tests {
         let mut player = Box::new(ee_sim::world::Player::new());
         player.stats_store.set(0x15, 9, 1, ee_sim::units::player_stats::Recording::On);
         player.stats_store.set(0x14, 7, 1, ee_sim::units::player_stats::Recording::On);
-        let handle = world.name_player(&mut player).raw();
+        let handle = world.name_player(&mut player);
         world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         let owner = WorldStore::new(world);
         assert_eq!(

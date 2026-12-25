@@ -3,66 +3,27 @@
 pub(crate) mod database;
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
-use crate::ui_runtime::ui_ids::EEFormID;
 use crate::ui_runtime::ui_manager::*;
-use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::World;
 
-/// Only gameplay loads its world input layout from the forms file.
-pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
-/// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
-#[cfg(test)]
-pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
-
 /// One synchronous manager operation owns both localized editor player names.
 pub(crate) struct ManagerCall<'a, C: Cpp> {
     c: &'a mut C,
-    manager: ManagerKey,
     owner: &'static crate::sim_world::WorldCell,
     names: [Vec<u8>; 2],
 }
 
 impl<'a, C: Cpp> ManagerCall<'a, C> {
-    pub(crate) fn new(c: &'a mut C, manager: ManagerKey, owner: &'static crate::sim_world::WorldCell) -> Self {
-        Self { c, manager, owner, names: Default::default() }
+    pub(crate) fn new(c: &'a mut C, owner: &'static crate::sim_world::WorldCell) -> Self {
+        Self { c, owner, names: Default::default() }
     }
 }
 
 impl<C: Cpp> ManagerHost for ManagerCall<'_, C> {
     fn load_database(&mut self, world: &mut World) {
-        self.c.um_load_database(self.manager, world);
+        self.c.um_load_database(world);
     }
     fn attach_forms(&mut self, world: &mut World) {
         self.c.um_attach_forms(world);
@@ -73,15 +34,9 @@ impl<C: Cpp> ManagerHost for ManagerCall<'_, C> {
 }
 
 impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
-    fn lock_options(&mut self, world: &mut World) {
-        self.c.lobby_options_write_lock(world);
-    }
-    fn unlock_options(&mut self, world: &mut World) {
-        self.c.lobby_options_write_unlock(world);
-    }
     fn enter_editor(&mut self, world: &mut World) {
-        self.c.um_set_in_editor(self.manager, world);
-        self.c.um_clear_multiplayer();
+        self.c.um_set_in_editor(world);
+        self.c.um_clear_multiplayer(world);
     }
     fn replace_server(&mut self) {
         if self.c.comms_present() {
@@ -110,18 +65,18 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
     fn starting_citizens(&mut self) -> u32 {
         self.c.sbt_world_long(EEWorldConstant::kWorldStartingCitizensDefault as i64) as u32
     }
-    fn set_player(&mut self, player: EditorPlayer, world: &World) {
-        let EditorPlayer { slot, human, starting_citizens } = player;
+    fn set_player(&mut self, player: EditorPlayer, world: &mut World) {
+        let EditorPlayer { seat, human, starting_citizens } = player;
         let name = if human { EditorName::Human } else { EditorName::Computer };
-        self.c.lobby_player_reset(slot, world);
+        self.c.lobby_player_reset(seat, world);
         let kind = if human { PlayerKind::Human } else { PlayerKind::Computer };
-        self.c.lobby_player_set_type(slot, kind, world);
-        self.c.lobby_player_set_name(slot, EeScreensShimText::of(&self.names[name as usize]), world);
-        self.c.lobby_player_set_slot(slot, slot, world);
-        self.c.lobby_player_set_color(slot, slot, world);
-        self.c.lobby_player_set_citizens(slot, starting_citizens, world);
-        self.c.lobby_player_set_local(slot, human, world);
-        self.c.lobby_player_set_ready(slot, true, world);
+        self.c.lobby_player_set_type(seat, kind, world);
+        self.c.lobby_player_set_name(seat, EeScreensShimText::of(&self.names[name as usize]), world);
+        self.c.lobby_player_set_slot(seat, seat.raw().into(), world);
+        self.c.lobby_player_set_color(seat, seat.raw().into(), world);
+        self.c.lobby_player_set_citizens(seat, starting_citizens, world);
+        self.c.lobby_player_set_local(seat, human, world);
+        self.c.lobby_player_set_ready(seat, true, world);
     }
     fn start_loading(&mut self) {
         self.c.server_stop_ping();
@@ -131,30 +86,28 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
 }
 
 /// `EEUIManager::CreateScenarioEditor`: the editor form on first use.
-pub(crate) fn create_editor(c: &mut impl Cpp, m: ManagerKey, sim_world: &mut ee_sim::World) {
-    if c.um_editor_form(m).is_none() {
-        c.um_new_editor(m, sim_world);
+pub(crate) fn create_editor(c: &mut impl Cpp, sim_world: &mut ee_sim::World) {
+    if c.um_editor_form().is_none() {
+        c.um_new_editor(sim_world);
     }
 }
 
 /// `EEUIManager::DeleteScenarioEditor`.
-pub(crate) fn delete_editor(c: &mut impl Cpp, m: ManagerKey, sim_world: &mut ee_sim::World) {
-    c.um_delete_editor(m, sim_world);
-    c.um_clear_editor(m);
+pub(crate) fn delete_editor(c: &mut impl Cpp, sim_world: &mut ee_sim::World) {
+    c.um_delete_editor(sim_world);
+    c.um_clear_editor();
 }
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use crate::ui_host::game_cpp::Ffi;
-    use crate::ui_runtime::ui_objects::ManagerKey;
-
     /// `EEUIManager::CreateScenarioEditor`.
-    pub fn ee_screens_um_create_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
-        super::create_editor(&mut Ffi, manager, sim_world)
+    pub fn create_scenario_editor(sim_world: &mut ee_sim::World) {
+        super::create_editor(&mut Ffi, sim_world)
     }
     /// `EEUIManager::DeleteScenarioEditor`.
-    pub fn ee_screens_um_delete_editor(manager: ManagerKey, sim_world: &mut ee_sim::World) {
-        super::delete_editor(&mut Ffi, manager, sim_world)
+    pub fn delete_scenario_editor(sim_world: &mut ee_sim::World) {
+        super::delete_editor(&mut Ffi, sim_world)
     }
 }
 

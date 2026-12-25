@@ -66,47 +66,55 @@ fn farm_surface(input: &mut NativeFields<'_>) -> Result<bool> {
 }
 
 fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) -> Result<()> {
-    match kind.0 {
-        2 | 0x3c => {
+    match kind {
+        GraphicKind::ICON | GraphicKind::GOAL => {
             // icon or goal
             skip(input, 4)?;
             if !input.flag()? {
                 skip(input, 12)?;
             }
-            if kind == GraphicKind(0x3c) {
+            if kind == GraphicKind::GOAL {
                 skip(input, 4)?;
             }
         }
-        3 | 0x18 => {
+        GraphicKind::EXHAUST_TRAIL | GraphicKind::BLAST_WAVE => {
             skip(input, 4)?;
             input.flag()?;
         } // exhaust or blast
-        4 | 0x27 | 0x35 => {} // explosion, additive pass and damage vent have no tail
-        5 | 0xd | 0x12 | 0x1b | 0x3f | 0x44 | 0x46 => skip(input, 4)?, // fire part or age
-        6 | 7 | 9 => skip(input, 28)?, // impact, blood or muzzle flash
-        8 | 0xa | 0xe | 0x31 => skip(input, 8)?, // lightning, plasma, fire trail or vortex
-        0xb => skip(input, 24)?, // plume
-        0xc => skip(input, 36)?, // plume with velocity
-        0x14 => skip(input, 20)?, // smoke muzzle blast
-        0x16 => skip(input, 56)?, // winter breath
-        0x1a => {
+        GraphicKind::EXPLOSION | GraphicKind::ADDITIVE_PASS | GraphicKind::DAMAGE_VENT => {}
+        GraphicKind::FIRE
+        | GraphicKind::LIGHT_GLOW
+        | GraphicKind::SHOCKWAVE
+        | GraphicKind::WATER_SPLASH
+        | GraphicKind::TELEPORT
+        | GraphicKind::TIME_WARP
+        | GraphicKind::SCREEN_FLASH => skip(input, 4)?, // fire part or age
+        GraphicKind::IMPACT | GraphicKind::IMPACT_BLOOD | GraphicKind::MUZZLE_FLASH => skip(input, 28)?,
+        GraphicKind::LIGHTNING | GraphicKind::PLASMA_PULSE | GraphicKind::FIRE_TRAIL | GraphicKind::VORTEX => {
+            skip(input, 8)?
+        }
+        GraphicKind::SMOKE_PLUME => skip(input, 24)?,
+        GraphicKind::VELOCITY_PARTICLE => skip(input, 36)?,
+        GraphicKind::SMOKE_MUZZLE_BLAST => skip(input, 20)?,
+        GraphicKind::WINTER_BREATH => skip(input, 56)?,
+        GraphicKind::EARTHQUAKE => {
             // earthquake
             skip(input, 16)?;
             input.flag()?;
             input.flag()?;
         }
-        0x1e => skip(input, 12)?, // destruction smoke
-        0x20 => {
+        GraphicKind::DESTRUCTION_SMOKE => skip(input, 12)?,
+        GraphicKind::VOLCANO => {
             // volcano
             skip(input, 40)?;
             input.flag()?;
         }
-        0x22 => skip(input, 68)?,       // ripple transform and age
-        0x23 => skip(input, 12)?,       // disease
-        0x24 => skip(input, 20)?,       // hurricane
-        0x25 => skip(input, 32)?,       // linear projectile with no hit callback
-        0x28 | 0x47 => skip(input, 8)?, // nuclear blast or energy wave
-        0x29 => {
+        GraphicKind::WATER_RIPPLE => skip(input, 68)?, // ripple transform and age
+        GraphicKind::DISEASE => skip(input, 12)?,
+        GraphicKind::HURRICANE => skip(input, 20)?,
+        GraphicKind::LINEAR_PROJECTILE => skip(input, 32)?, // linear projectile with no hit callback
+        GraphicKind::NUCLEAR_EXPLOSION | GraphicKind::ENERGY_WAVE => skip(input, 8)?,
+        GraphicKind::FARM => {
             // The standalone attachment tracks lifetime only. Consume the
             // complete game record, including the pose even for an orphan.
             skip(input, 28)?; // rectangle and center
@@ -121,8 +129,8 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
                 farm_surface(input)?; // Only the ground exists during construction.
             }
         }
-        0x2b | 0x2c => skip(input, 8)?, // smoke generators
-        0x2d => {
+        GraphicKind::SMOKE_GENERATOR | GraphicKind::DAMAGE_SMOKE => skip(input, 8)?,
+        GraphicKind::MARCHING_LINE => {
             // marching line, optionally one unit at each end
             skip(input, 8)?;
             for _ in 0..2 {
@@ -131,28 +139,28 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
                 }
             }
         }
-        0x2e => skip(input, 28)?, // 2D particle
-        0x2f => {
+        GraphicKind::PARTICLE_2D => skip(input, 28)?,
+        GraphicKind::PULSE_WAVE => {
             // pulse wave
             skip(input, 12)?;
             input.flag()?;
         }
-        0x30 => skip(input, 64)?,  // 2D trail
-        0x32 => skip(input, 144)?, // ambient decal including four corners
-        0x33 => {
+        GraphicKind::PROJECTILE_2D => skip(input, 64)?,
+        GraphicKind::DECAL => skip(input, 144)?, // ambient decal including four corners
+        GraphicKind::CITIZEN_BEAM => {
             // citizen beam
             skip(input, 52)?;
             input.flag()?;
         }
-        0x34 => {
+        GraphicKind::ENERGY_WALL => {
             // wall gate flag, ten points, segment count, timer and placed flag
             input.flag()?;
             skip(input, 128)?;
             input.flag()?;
         }
-        0x39 => skip(input, 36)?, // 3D particle
-        0x3a => skip(input, 24)?, // emitter
-        0x3e => {
+        GraphicKind::PARTICLE_3D => skip(input, 36)?,
+        GraphicKind::EMITTER => skip(input, 24)?,
+        GraphicKind::DAMAGED => {
             // damage controller, one or two child handles per part
             let width = if input.flag()? { 8 } else { 4 };
             for _ in 0..input.number()? {
@@ -160,13 +168,13 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
             }
             input.flag()?;
         }
-        0x42 => skip(input, 16)?, // virus
-        0x45 => {
+        GraphicKind::VIRUS => skip(input, 16)?,
+        GraphicKind::SHIELD => {
             // shield
             skip(input, 16)?;
             input.flag()?;
         }
-        0x43 => skip(input, 40)?, // pulse ball, including its two scales
+        GraphicKind::PULSE_CANNON_BALL => skip(input, 40)?,
         _ => return Err("unsupported native effect kind"),
     }
     Ok(())
@@ -202,12 +210,13 @@ fn admission(
     let mut shot = ShotFlight { position: 0., speed: 0. };
     let mut path = Ge3DLine::default();
     let mut beam = Tracer::default();
-    match kind.0 {
-        0xd | 0x29 => {
+    match kind {
+        GraphicKind::LIGHT_GLOW | GraphicKind::FARM => {
             visual(input, kind, version)?;
-            binding.attachment = Some(if kind.0 == 0xd { Attachment::Glow } else { Attachment::Farm });
+            binding.attachment =
+                Some(if kind == GraphicKind::LIGHT_GLOW { Attachment::Glow } else { Attachment::Farm });
         }
-        0x2e => {
+        GraphicKind::PARTICLE_2D => {
             skip(input, 12)?;
             let age = scalar(input)?;
             skip(input, 8)?;
@@ -215,16 +224,16 @@ fn admission(
             let duration = world
                 .shared
                 .graphic_effects
-                .read(graphic, |row| row.fields.mDuration)
+                .read(graphic, |row| row.fields.duration)
                 .ok_or("missing native particle definition")?;
             binding.attachment = Some(Attachment::Particle { age, last_time, duration });
         }
-        0x3a => {
+        GraphicKind::EMITTER => {
             skip(input, 12)?;
             binding.attachment = Some(Attachment::Emitter { time: scalar(input)? });
             skip(input, 8)?;
         }
-        0x3e => {
+        GraphicKind::DAMAGED => {
             let paired = input.flag()?;
             let mut children = crate::world::effect_store::damage::Children::default();
             for _ in 0..input.number()? {
@@ -235,7 +244,7 @@ fn admission(
             }
             binding.attachment = Some(Attachment::Damage { finished: input.flag()?, children });
         }
-        0x21 | 0x26 => {
+        GraphicKind::TRACERS | GraphicKind::SHELLS => {
             shot.position = scalar(input)?;
             shot.speed = scalar(input)?;
             if !(0.0..=1.0).contains(&shot.position) || shot.speed <= 0. {
@@ -244,7 +253,7 @@ fn admission(
             path.start = point(input)?;
             path.direction = GeVector { x: scalar(input)?, y: scalar(input)?, z: scalar(input)? };
         }
-        0x40 => {
+        GraphicKind::TRACER_BEAM => {
             target = input.number()?;
             beam.age = scalar(input)?;
             beam.timed = input.flag()?;
@@ -258,7 +267,7 @@ fn admission(
     }
     let table = &world.shared.graphic_effects;
     let (detail, linked) = table
-        .read(graphic, |row| (row.fields.mDetailLevel as u32, row.linked_id(0)))
+        .read(graphic, |row| (row.fields.detail_level as u32, row.linked_id(0)))
         .ok_or("missing native effect definition")?;
     if !kind.is_area_icon() && detail > table.detail() {
         return Ok(None);
@@ -307,33 +316,39 @@ impl World {
                 return Err("invalid native effect handle order");
             }
             previous = handle;
-            let at = match kind.0 {
-                3..=0x10 | 0x12 | 0x14 | 0x16 | 0x22 | 0x2e..=0x32 | 0x3e => {
-                    sprites(&mut input)?;
-                    Ge3DPoint::default()
-                }
-                2
-                | 0x18
-                | 0x1a
-                | 0x1b
-                | 0x1e
-                | 0x20
-                | 0x21
-                | 0x23..=0x2d
-                | 0x33..=0x35
-                | 0x39
-                | 0x3a
-                | 0x3c
-                | 0x3d
-                | 0x3f
-                | 0x40
-                | 0x42..=0x47 => transform(&mut input)?,
-                _ => return Err("unsupported native effect kind"),
+            if !kind.loadable() {
+                return Err("unsupported native effect kind");
+            }
+            let at = if kind.is_2d() {
+                sprites(&mut input)?;
+                Ge3DPoint::default()
+            } else {
+                transform(&mut input)?
             };
-            match kind.0 {
-                0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
-                0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e | 0x3a | 0x3e => {
-                    if unit == u32::MAX && matches!(kind.0, 0x2e | 0xd | 0x29 | 0x3a | 0x3e) {
+            match kind {
+                GraphicKind::RAIN | GraphicKind::SNOW => {
+                    footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?)
+                }
+                GraphicKind::TRACERS
+                | GraphicKind::SHELLS
+                | GraphicKind::TRACER_BEAM
+                | GraphicKind::SQUARE_ICONS
+                | GraphicKind::CIRCULAR_ICONS
+                | GraphicKind::LIGHT_GLOW
+                | GraphicKind::FARM
+                | GraphicKind::PARTICLE_2D
+                | GraphicKind::EMITTER
+                | GraphicKind::DAMAGED => {
+                    if unit == u32::MAX
+                        && matches!(
+                            kind,
+                            GraphicKind::PARTICLE_2D
+                                | GraphicKind::LIGHT_GLOW
+                                | GraphicKind::FARM
+                                | GraphicKind::EMITTER
+                                | GraphicKind::DAMAGED
+                        )
+                    {
                         visual(&mut input, kind, version)?;
                         continue;
                     }

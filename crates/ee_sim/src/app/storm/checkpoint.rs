@@ -5,7 +5,7 @@
 #[path = "checkpoint_requests.rs"]
 mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord, WeatherArchive};
-use super::{is_rain, is_snow, StormSchedule, StormState};
+use super::{StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
 use crate::ids::{EnvironmentHandle, PathRequestId};
 #[cfg(not(test))]
@@ -46,13 +46,13 @@ impl StormSchedule {
             let bounds = s.area.bounds();
             if record.effect == 0
                 || !ids.insert(record.effect)
-                || !(is_rain(f.mType) || is_snow(f.mType))
-                || !(1..=8).contains(&f.mState)
-                || ![f.mIntensity, f.mTargetIntensity, f.mStep].into_iter().all(f32::is_finite)
+                || f.kind.is_none()
+                || !(1..=8).contains(&f.state)
+                || ![f.intensity, f.target_intensity, f.step].into_iter().all(f32::is_finite)
                 || bounds.left < 0
                 || bounds.top < 0
-                || bounds.right > map.rts.mSize
-                || bounds.bottom > map.rts.mSize
+                || bounds.right > map.rts.size
+                || bounds.bottom > map.rts.size
                 || bounds.left > bounds.right
                 || bounds.top > bounds.bottom
                 || ![s.route.start, s.route.goal, s.center].iter().all(on_map)
@@ -377,7 +377,7 @@ fn restore_routes(
                         return Err(Error::Failed);
                     }
                 }
-                if !searches.is_empty() || records.iter().any(|r| r.state.fields.mState == 2) {
+                if !searches.is_empty() || records.iter().any(|r| r.state.fields.state == 2) {
                     // Reject invalid land data before graph requests consume
                     // IDs or emit captures. Those requests can reenter.
                     if let Some(bytes) = land {
@@ -500,7 +500,7 @@ impl Continuation {
             let Some(id) = state.request else { continue };
             let search = request::get_in(world, id).ok_or(Error::Failed)?;
             if !search.r.done
-                && (state.fields.mState != 2
+                && (state.fields.state != 2
                     || state.route.start != search.r.from
                     || state.route.goal != search.r.to
                     || weather.insert(id, record.effect).is_some())
@@ -612,7 +612,7 @@ fn issue_weather(
     passes: Option<i32>,
     sim_world: &mut crate::World,
 ) -> Result<()> {
-    state.request = state.route.request(store, state.fields.mType.into(), sim_world);
+    state.request = state.route.request(store, state.fields.kind.into(), sim_world);
     match state.request {
         Some(request) if pm::replay_graph(store, request, passes, sim_world) => Ok(()),
         _ => Err(Error::Failed),
@@ -630,7 +630,7 @@ fn rebuild_routes(
     let mut issued: BTreeMap<_, _> = records
         .iter()
         .enumerate()
-        .filter(|(_, r)| r.state.fields.mState == 2)
+        .filter(|(_, r)| r.state.fields.state == 2)
         .map(|(index, r)| (r.effect, index))
         .collect();
     let mut pending = BTreeMap::new();
@@ -714,11 +714,11 @@ impl StormSchedule {
 fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
     use crate::app::storm::{
         archive::{save_storms, NativeFootprint},
-        new_fields, STORM_SNOW,
+        new_fields, StormKind,
     };
     let mut file = MemoryBuffer::new(256, true, 1);
-    let mut state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
-    state.fields.mState = 2;
+    let mut state = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
+    state.fields.state = 2;
     save_storms(&mut file, std::iter::once(StormRecord { effect: 23, state })).unwrap();
     crate::records::EeEnvironmentFields::default().save_weather_fields(&mut file).unwrap();
     let footprints = [
@@ -734,7 +734,7 @@ fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
     assert_eq!(pending.records.len(), 1);
     let storm = &pending.records[0];
     assert_eq!(storm.effect, 23);
-    assert_eq!((storm.state.fields.mType, storm.state.fields.mState), (STORM_SNOW, 8));
+    assert_eq!((storm.state.fields.kind, storm.state.fields.state), (Some(StormKind::Snow), 8));
     assert_eq!(storm.state.center, footprints[1].center);
     assert_eq!(storm.state.tiles, footprints[1].tiles);
 }

@@ -66,17 +66,17 @@ fn pair(
     other: Option<UnitHandle>,
     sim_world: &ee_sim::World,
 ) {
-    use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    use ee_sim::units::uu_fill::game::unit_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
     let Some(id) = a.unit_id() else { return };
     let (Some(ac), Some(bc)) = (a.class_in(sim_world), b.class_in(sim_world)) else {
         return;
     };
-    ee_units_lf_can_heal(owner, a.key(), b.key(), sim_world);
-    ee_units_lf_can_heal(owner, b.key(), a.key(), sim_world);
-    ee_units_lf_can_heal(owner, a.key(), a.key(), sim_world);
+    unit_can_heal(owner, a.key(), b.key(), sim_world);
+    unit_can_heal(owner, b.key(), a.key(), sim_world);
+    unit_can_heal(owner, a.key(), a.key(), sim_world);
     if let Some(o) = other {
-        ee_units_lf_can_heal(owner, a.key(), o, sim_world);
+        unit_can_heal(owner, a.key(), o, sim_world);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;
@@ -85,9 +85,9 @@ fn pair(
     let hit_points = a.hit_points() as i32;
     let max = s.max_hit_points() as i32;
     let complex = a.complex_fields();
-    let regeneration_timer: i32 = complex.mRegenerationTimer;
-    let work_timer: i32 = complex.mWorkTimer;
-    let regeneration: i32 = sf.mRegeneration;
+    let regeneration_timer: i32 = complex.regeneration_timer;
+    let work_timer: i32 = complex.work_timer;
+    let regeneration: i32 = sf.regeneration;
     let timers = [regeneration_timer as i32, 0, i.tick_ms, 1000];
     let hits = [hit_points, 0, max, max / 3 + 1];
     for timer_val in timers {
@@ -107,7 +107,7 @@ fn pair(
             i.record(b"CBRG", &r, &regenerate(&r));
         }
     }
-    let healing: i32 = tf.mHealingPoints;
+    let healing: i32 = tf.healing_points;
     let t_max = t.max_hit_points() as i32;
     for hp in hits {
         let mut heal_in = EeCombatHealIn { hit_points: hp, healing, max_hit_points: max };
@@ -128,12 +128,12 @@ fn pair(
         step.tick_ms = 0;
         i.record(b"CBHS", &step, &heal_step(&step));
     }
-    let power: i32 = sf.mPower;
+    let power: i32 = sf.power;
     let cost = EeCombatConversionCostIn { cost: i.conversion_faith_cost, power };
     i.record(b"CBCC", &cost, &conversion_cost(&cost));
-    let resistance: f32 = tf.mConversionResistance;
-    let rate: f32 = sf.mConversionRate;
-    let factor: f32 = b.player().map(|p| p.player().fields.mConversionFactor).unwrap_or(0.0);
+    let resistance: f32 = tf.conversion_resistance;
+    let rate: f32 = sf.conversion_rate;
+    let factor: f32 = b.player().map(|p| p.player().fields.conversion_factor).unwrap_or(0.0);
     for work in [work_timer, 950, 999, -5] {
         for adaptation in 0..2 {
             let mut v = EeCombatConversionIn {
@@ -151,12 +151,12 @@ fn pair(
         }
     }
     let distance = distance_squared(a.location(), b.location());
-    let heal_range: f32 = af.mHealRange;
-    let range_val: f32 = sf.mRange;
+    let heal_range: f32 = af.heal_range;
+    let range_val: f32 = sf.range;
     for r in [heal_range, range_val] {
         i.record(b"CBHR", &[distance, r], &within_range(distance, r));
     }
-    let b_inner: f32 = bf.mInnerCollisionSphere;
+    let b_inner: f32 = bf.inner_collision_sphere;
     for crusader in 0..2 {
         let g = EeCombatRangeIn {
             range: range_val,
@@ -168,7 +168,7 @@ fn pair(
         };
         i.record(b"CBRH", &g, &range(&g));
     }
-    let a_inner: f32 = af.mInnerCollisionSphere;
+    let a_inner: f32 = af.inner_collision_sphere;
     for flags in 0..4 {
         let q = EeCombatReachIn {
             distance_squared: distance,
@@ -187,12 +187,12 @@ fn pair(
         UnitKey::Id(id),
         |world, _| {
             let (_, projectile) = s.upgrade().linked_classes(world.unit_classes());
-            Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
+            Some((projectile?.fields.acceleration, a.location_in(world), b.location_in(world)))
         },
         sim_world,
     );
     if let Some((acceleration, from, to)) = shot {
-        let speed: f32 = sf.mLaunchSpeed;
+        let speed: f32 = sf.launch_speed;
         for high in 0..2 {
             let p = EeCombatBallisticIn {
                 from_x: from[0],
@@ -211,7 +211,7 @@ fn pair(
 }
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
-pub fn ee_sim_driver_combat_sweep(
+pub fn sim_driver_combat_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     input: &EeSimDriverCombatSweep<'_>,
     world: WorldView<'_>,

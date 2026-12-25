@@ -53,17 +53,17 @@ impl ScenarioRecords for Scenario {
     }
     fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper> {
         let entry = |&[not, value, operator]: &[i32; 3]| EeScenarioTConditionWrapper {
-            mIsNot: not != 0,
-            mValue: value as u32,
-            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
+            is_not: not != 0,
+            value: value as u32,
+            operator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].3.iter().map(entry).collect()
     }
     fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper> {
         let entry = |&[delay, effect, operator]: &[i32; 3]| EeScenarioTEffectWrapper {
-            mDelay: delay as u32,
-            mEffectIndex: effect as u32,
-            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
+            delay: delay as u32,
+            effect_index: effect as u32,
+            operator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].4.iter().map(entry).collect()
     }
@@ -73,19 +73,19 @@ impl ScenarioRecords for Scenario {
 }
 
 fn trigger(on: bool, duration: u32, looping: bool) -> EeScenarioTriggerFields {
-    EeScenarioTriggerFields { mIsOn: on, mConditionDuration: duration, mIsLooping: looping, ..Default::default() }
+    EeScenarioTriggerFields { is_on: on, condition_duration: duration, is_looping: looping, ..Default::default() }
 }
 
 fn condition(ty: u32, object: u32) -> EeScenarioConditionFields {
-    EeScenarioConditionFields { mType: ty, mObjectIndex: object, ..Default::default() }
+    EeScenarioConditionFields { kind: ty, object_index: object, ..Default::default() }
 }
 
 fn effect(ty: u32, object_action: u32) -> EeScenarioEffectFields {
-    EeScenarioEffectFields { mType: ty, mObjectAction: object_action, ..Default::default() }
+    EeScenarioEffectFields { kind: ty, object_action, ..Default::default() }
 }
 
 fn object(parent: u32, area: u32) -> EeScenarioObjectFields {
-    EeScenarioObjectFields { mParent: parent, mArea: area, ..Default::default() }
+    EeScenarioObjectFields { parent, area, ..Default::default() }
 }
 
 /// The original's report over a scenario with a described, off, timed and looping trigger (a NOT, an OR, a delay, an
@@ -94,7 +94,7 @@ fn object(parent: u32, area: u32) -> EeScenarioObjectFields {
 #[test]
 fn trigger_report_matches_the_original() {
     let mut e3 = effect(2, 0);
-    e3.mTaskArea = 3;
+    e3.task_area = 3;
     let s = Scenario {
         triggers: vec![
             (trigger(false, 7, true), "Alpha", "Desc", vec![[1, 1, 2], [0, 9, 0]], vec![[4, 1, 1], [0, 9, 0]]),
@@ -254,7 +254,7 @@ impl EditorFormHost for Rec {
     }
 
     fn edge_scroll(&mut self, scroll: &mut GameAction, _: &mut ee_sim::World) {
-        self.number(842, scroll.mX as usize, 0);
+        self.number(842, scroll.x as usize, 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
@@ -354,7 +354,7 @@ fn build_makes_the_controls_in_order() {
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
-    assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.mAccelerate)));
+    assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.accelerate)));
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
@@ -383,7 +383,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.mX = 0x44)));
+    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.x = 0x44)));
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);

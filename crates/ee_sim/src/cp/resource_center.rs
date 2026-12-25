@@ -5,36 +5,29 @@
 //! Loaded centres keep their handles. Restore resolves saved IDs and
 //! retains the surviving units in the same world as the placement record.
 
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
+use ee_data::known;
 
 use super::file::{SaveFile, OK};
-use super::place_host::{
-    distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile, CP_NO_TILE,
-};
-use super::placement::{
-    can_build_at, has_tower_near, tower_class, CP_RESOURCE_FOOD, CP_RESOURCE_GOLD, CP_RESOURCE_IRON,
-    CP_TYPE_ARCHERY_RANGE, CP_TYPE_BARRACKS, CP_TYPE_CP_MISSILE_BASE, CP_TYPE_CYBER_FACTORY, CP_TYPE_CYBER_LABORATORY,
-    CP_TYPE_GRANARY, CP_TYPE_HOSPITAL, CP_TYPE_HOUSE, CP_TYPE_MISSILE_BASE, CP_TYPE_PRIEST_TOWER, CP_TYPE_SETTLEMENT,
-    CP_TYPE_SIEGE_FACTORY, CP_TYPE_STABLE, CP_TYPE_TANK_FACTORY, CP_TYPE_TEMPLE, CP_TYPE_UNIVERSITY,
-};
+use super::place_host::{distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile};
+use super::placement::{can_build_at, has_tower_near, tower_class};
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
-/// cbindgen:ignore
 pub(crate) const CP_EFFECT_MORALE_FROM_BUILDINGS: i32 = 5;
 /// The save version (minor) from which a centre saves its active flag.
-/// cbindgen:ignore
 pub const CP_ACTIVE_FLAG_VERSION: u32 = 0x8d;
 
 // ---- the centre operations of a saved game's file host (beyond the primitives; `index` 0)
 
-/// The centre's resource units' handles (`mUnits`, resolved in order).
+/// The centre's resource units' handles (`units`, resolved in order).
 fn units<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Vec<Option<UnitHandle>> {
     let ids = h.center_units(c);
     ids.into_iter().map(|id| h.resolve(id)).collect()
 }
 
-/// `mUnit` resolved.
+/// `unit` resolved.
 fn main_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Option<UnitHandle> {
     let id = h.center_unit(c);
     h.resolve(id)
@@ -54,7 +47,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
     if main_unit(h, c).is_some()
         || i.player != Some(h.player_handle())
         || i.drop_site == 0
-        || i.unit_type == CP_TYPE_GRANARY
+        || i.unit_type == known::unit::B_GRANARY
     {
         return false;
     }
@@ -63,7 +56,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
 }
 
 /// `GetMinEffectRadius`: the smallest area effect template radius of the class's upgrade (0: none).
-pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
+pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId) -> i32 {
     let mut radius = 0;
     for r in h.effect_radii(class).into_iter().flatten() {
         if radius == 0 || r < radius as f32 {
@@ -224,10 +217,14 @@ pub(super) fn center_radius(
 }
 
 /// `FindResourceUnit`: the first unit of the resource type with some left.
-pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, resource: u32) -> Option<UnitHandle> {
+pub fn find_resource_unit<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    resource: ResourceType,
+) -> Option<UnitHandle> {
     for u in units(h, c) {
         let i = h.unit(u);
-        if i.resource_type as u32 == resource && i.resource_amount > 0 {
+        if i.resource_type == resource && i.resource_amount > 0 {
             return u;
         }
     }
@@ -235,7 +232,7 @@ pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, res
 }
 
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
-pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, kind: i32) -> bool {
+pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: ClassId, kind: i32) -> bool {
     let player = h.player_id();
     kind != 0 && h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player)
 }
@@ -266,25 +263,25 @@ fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[Option<UnitHandle>],
     found
 }
 
-fn is_production(class: i32) -> bool {
+fn is_production(class: ClassId) -> bool {
     matches!(
         class,
-        CP_TYPE_BARRACKS
-            | CP_TYPE_ARCHERY_RANGE
-            | CP_TYPE_SIEGE_FACTORY
-            | CP_TYPE_STABLE
-            | CP_TYPE_MISSILE_BASE
-            | CP_TYPE_TANK_FACTORY
-            | CP_TYPE_CYBER_FACTORY
-            | CP_TYPE_CYBER_LABORATORY
-            | CP_TYPE_CP_MISSILE_BASE
+        known::unit::B_BARRACKS
+            | known::unit::B_ARCHERY_RANGE
+            | known::unit::B_SIEGE_FACTORY
+            | known::unit::B_STABLE
+            | known::unit::X_MISSILE_BASE
+            | known::unit::B_TANK_FACTORY
+            | known::unit::B_CYBER_FACTORY
+            | known::unit::B_CYBER_LABORATORY
+            | known::unit::CP_MISSILE_BASE
     )
 }
 
 /// `FindBuildSite`: towers by gold or iron (and a worked centre's food), houses in the main building's morale area,
 /// temples, universities and hospitals clear of their effects, settlements and production buildings in rings round
 /// the centre.
-pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, out: &mut Tile) -> bool {
+pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: ClassId, out: &mut Tile) -> bool {
     let layout = h.layout();
     let building = h.building(class);
     let range = layout.drop_off_distance;
@@ -293,7 +290,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
     let mut center: Tile = [0, 0];
     let era = layout.era;
     let main = main_unit(h, c);
-    if let Some(main) = main.filter(|_| class == tower_class(era) || class == CP_TYPE_PRIEST_TOWER) {
+    if let Some(main) = main.filter(|_| class == tower_class(era) || class == known::unit::B_PRIEST_TOWER) {
         let radius = layout.tower_spacing * building.range;
         let squared = radius * radius;
         let main_info = h.unit(main);
@@ -305,7 +302,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
             let u = h.unit(list[i]);
             i += 1;
             let rt = u.resource_type;
-            if rt != CP_RESOURCE_GOLD && rt != CP_RESOURCE_IRON && !(rt == CP_RESOURCE_FOOD && active) {
+            if rt != ResourceType::GOLD && rt != ResourceType::IRON && !(rt == ResourceType::FOOD && active) {
                 continue;
             }
             let mut ring = 2;
@@ -333,7 +330,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
         return found;
     }
     match class {
-        CP_TYPE_SETTLEMENT => {
+        known::unit::B_SETTLEMENT => {
             get_center(h, c, &mut center);
             let continent = h.tile_continent(center);
             let mut ring = 2;
@@ -343,7 +340,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
                     if found {
                         break;
                     }
-                    found = can_build_at(h, continent, CP_TYPE_SETTLEMENT, t, size, true, true, center);
+                    found = can_build_at(h, continent, known::unit::B_SETTLEMENT, t, size, true, true, center);
                     if found {
                         *out = t;
                     }
@@ -352,16 +349,16 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
             }
         }
         // Without a main building there is no area to search.
-        CP_TYPE_HOUSE => found = main.is_some_and(|main| find_house_site(h, c, main, size, out)),
+        known::unit::B_HOUSE => found = main.is_some_and(|main| find_house_site(h, c, main, size, out)),
         _ if is_production(class) => {
             if main.is_some() {
                 if h.center_units(c).is_empty() {
-                    center = h.layout().town();
+                    center = h.layout().town_or_far();
                 } else {
                     get_center(h, c, &mut center);
                 }
                 let continent = h.tile_continent(center);
-                if center[0] != CP_NO_TILE && center[1] != CP_NO_TILE {
+                if super::placement::named_tile(center).is_some() {
                     let mut ring = range + 5;
                     while ring > 1 && !found {
                         let tiles = h.square_ring_tiles(center, ring);
@@ -379,7 +376,9 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
                 }
             }
         }
-        CP_TYPE_TEMPLE | CP_TYPE_UNIVERSITY | CP_TYPE_HOSPITAL => found = find_effect_site(h, c, class, size, out),
+        known::unit::B_TEMPLE | known::unit::B_UNIVERSITY | known::unit::B_HOSPITAL => {
+            found = find_effect_site(h, c, class, size, out)
+        }
         _ => {}
     }
     found
@@ -402,7 +401,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
     let mut tiles: Vec<Tile> = Vec::new();
     for bt in houses {
         for site in [[bt[0] - size, bt[1]], [bt[0] + size, bt[1]], [bt[0], bt[1] - size], [bt[0], bt[1] + size]] {
-            if is_in_area_effect(h, site, CP_TYPE_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
+            if is_in_area_effect(h, site, known::unit::B_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
                 tiles.push(site);
             }
         }
@@ -414,7 +413,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
         if found {
             break;
         }
-        found = can_build_at(h, continent, CP_TYPE_HOUSE, t, size, false, true, [-1, -1]);
+        found = can_build_at(h, continent, known::unit::B_HOUSE, t, size, false, true, [-1, -1]);
         if !found {
             continue;
         }
@@ -431,7 +430,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(
                 if found {
                     break;
                 }
-                found = can_build_at(h, continent, CP_TYPE_HOUSE, t, size, false, true, unit_tile);
+                found = can_build_at(h, continent, known::unit::B_HOUSE, t, size, false, true, unit_tile);
                 if !found {
                     continue;
                 }
@@ -449,17 +448,23 @@ fn find_house_site<H: PlaceHost + ?Sized>(
 /// FindBuildSite's temples, universities and hospitals: when none of the class (or the paired one) is being built
 /// in the effect's radius of the centre, square rings round its units (those in fewer effects of the kind first;
 /// the centre's units stay in that order), shuffled, clear of the kinds' effects.
-fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, size: i32, out: &mut Tile) -> bool {
+fn find_effect_site<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    class: ClassId,
+    size: i32,
+    out: &mut Tile,
+) -> bool {
     let mut found = false;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
     let continent = h.tile_continent(center);
-    let (kind, kind2, other_class) = if class == CP_TYPE_HOSPITAL {
-        (1, 0, 0)
-    } else if class == CP_TYPE_TEMPLE {
-        (3, 4, 0x3c)
+    let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
+        (1, 0, ClassId::default())
+    } else if class == known::unit::B_TEMPLE {
+        (3, 4, known::unit::B_UNIVERSITY)
     } else {
-        (4, 3, 0x27)
+        (4, 3, known::unit::B_TEMPLE)
     };
     let player = h.player_id();
     let mut building = Vec::new();
@@ -474,7 +479,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i3
         kept.push(i.tile);
     }
     let mut radius = min_effect_radius(h, class);
-    if class == CP_TYPE_HOSPITAL {
+    if class == known::unit::B_HOSPITAL {
         radius *= 3;
     }
     let mut tiles: Vec<Tile> = Vec::new();
@@ -483,7 +488,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i3
         return false;
     }
     // EECPRCAreaEffectLess: the units without an area effect of the kind on their tile first (the C++ std::sort of
-    // mUnits, which keeps the order it leaves)
+    // units, which keeps the order it leaves)
     let ids = h.center_units(c);
     let mut keyed: Vec<(u32, i64)> = Vec::with_capacity(ids.len());
     for &id in &ids {
@@ -622,7 +627,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
         for handle in members {
             if let Some(key) = world.units().id_of_handle(handle) {
                 world.units_mut().add_holder(key);
-                ids.push(world.units().get(key).unwrap().rts.mUnitID);
+                ids.push(world.units().get(key).unwrap().rts.unit_id);
             }
         }
         let (main, result) = if main == lists::EE_CP_LISTS_NONE {
@@ -631,7 +636,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
             let id = UnitQuery::WorldComplex(main)
                 .resolve(world)
                 .and_then(|h| world.units().get_by_handle(h))
-                .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.mUnitID);
+                .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.unit_id);
             let handle = UnitLookup::Live.resolve_in(world, id);
             if let Some(key) = world.units().id_of_handle(handle) {
                 world.units_mut().add_holder(key);

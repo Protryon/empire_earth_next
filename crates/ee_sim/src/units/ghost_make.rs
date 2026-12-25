@@ -2,15 +2,12 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
-/// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as i64;
-const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
+use ee_data::known;
 /// .rdata 0x446dc0: the four facing yaws
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
 /// the gate's direction for the creation and its three parts
@@ -50,25 +47,28 @@ fn new_ghost<H: GhostHost + ?Sized>(
 
 pub fn create<H: GhostHost + ?Sized>(
     h: &mut H,
-    kind: i64,
+    kind: impl Into<Option<ClassId>>,
     player: Option<PlayerHandle>,
     rotation: f32,
     is_move: bool,
     sim_world: &mut crate::World,
 ) {
-    let [class, runway] = h.read_ghosts(|r| r.classes([kind, UNIT_TYPE_AIRPORT_RUNWAY]), sim_world);
+    let kind = kind.into();
+    let [class, runway] =
+        h.read_ghosts(|r| r.classes([kind.unwrap_or_default(), known::unit::B_AIRPORT_RUNWAY]), sim_world);
+    let class = if kind.is_some() { class } else { Class::default() };
     h.clear(sim_world);
     let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation, sim_world);
-    if kind == UNIT_TYPE_AIRPORT {
+    if kind == Some(known::unit::B_AIRPORT) {
         for _ in 0..3 {
             g = new_ghost(h, runway, player, Piece::Ordinary, rotation, sim_world);
         }
     }
-    if matches!(class.kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) && !is_move {
+    if matches!(class.kind, known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY) && !is_move {
         let piece = h.read_ghosts(|r| r.class(r.farm_type(player)), sim_world);
         let side = (class.size as i32).max(3);
         for i in 0..side * side - 1 {
-            if piece.kind == UNIT_TYPE_ROBOTIC_FARM {
+            if piece.kind == known::unit::B_ROBOTIC_FARM {
                 g = new_ghost(h, piece, player, Piece::RoboticFarm, rotation, sim_world);
                 let (part, corner) = h.wall_piece(if i >= 4 { i + 1 } else { i });
                 let Some(g) = g else { continue };
@@ -87,7 +87,7 @@ pub fn create<H: GhostHost + ?Sized>(
         }
     }
     if let Some(g) = g.filter(|_| class.category == EEUnitCategory::kUnitCategoryMiningBuilding) {
-        h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap), sim_world);
+        h.edit_ghosts(|r| r.edit(g, |o| o.fields.unit_set = class.overlap), sim_world);
     }
     h.changed(false);
 }
@@ -118,7 +118,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     h: &mut H,
     tiles: &[[i32; 2]],
     corners: &[i32],
-    technology: i64,
+    technology: TechnologyId,
     player: Option<PlayerHandle>,
     rotation: f32,
     sim_world: &mut crate::World,
@@ -135,7 +135,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
                 r.edit(GhostEdit::Publish(g), |o| {
                     o.tile(x, y);
                     if !on_map {
-                        o.fields.mCanPlace = false;
+                        o.fields.can_place = false;
                     }
                 });
                 on_map

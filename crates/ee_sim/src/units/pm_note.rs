@@ -94,46 +94,46 @@ impl crate::units::step::UnitStep<'_> {
     /// unit identity before releasing the world to publish the record.
     pub(super) fn note_physics(self, kind: u32, action: u32) -> Option<PmStepOut> {
         let w = self.world;
-        let ticks = w.unit_clock().map_or(0, |p| p.mNumTicksDone);
+        let ticks = w.unit_clock().map_or(0, |p| p.num_ticks_done);
         let u = w.units().get(self.key?)?;
-        let a = u.complex.mAngularVelocity;
-        let p = u.complex.mInitialContactLocation;
-        let o = u.complex.mOrientation;
-        let blocker = u.complex.mBlockingUnit.and_then(|id| w.units().get(id)).map_or(0xffff_fffe, |b| b.rts.mUnitID);
+        let a = u.complex.angular_velocity;
+        let p = u.complex.initial_contact_location;
+        let o = u.complex.orientation;
+        let blocker = u.complex.blocking_unit.and_then(|id| w.units().get(id)).map_or(0xffff_fffe, |b| b.rts.unit_id);
         let (rts, fields, c) = (&u.rts, &u.unit, &u.complex);
         let floats = [
-            c.mVelocity,
+            c.velocity,
             a.yaw,
             a.pitch,
             a.roll,
-            c.mPushVelocityX,
-            c.mPushVelocityY,
-            c.mRoll,
-            c.mF220,
-            c.mCollisionResolutionCount,
+            c.push_velocity_x,
+            c.push_velocity_y,
+            c.roll,
+            c.f220,
+            c.collision_resolution_count,
             p.x,
             p.y,
             p.z,
             o.yaw,
             o.pitch,
             o.roll,
-            c.mHeight,
+            c.height,
         ];
         let mut words = Vec::with_capacity(43);
         words.extend(u.physical_model.location.m.iter().flatten().map(|f| f.to_bits()));
         words.extend(floats.iter().map(|f| f.to_bits()));
         words.extend([
-            u32::from(c.mCollisionState),
+            u32::from(c.collision_state),
             blocker,
-            c.mCurrentPhysicsAction,
-            rts.mTileX as u32,
-            rts.mTileY as u32,
-            u32::from(c.mHasArrived),
-            c.mAnimation,
-            u32::from(c.mIsAnimationPaused),
-            c.mAnimationTime,
-            fields.mHitPoints as u32,
-            c.mPushImmuneUntil,
+            c.current_physics_action,
+            rts.tile_or_far()[0] as u32,
+            rts.tile_or_far()[1] as u32,
+            u32::from(c.has_arrived),
+            c.animation,
+            u32::from(c.is_animation_paused),
+            c.animation_time,
+            fields.hit_points as u32,
+            c.push_immune_until,
         ]);
         Some(w.unit_diagnostics.physics.note(ticks, kind, self.id, action, &words))
     }
@@ -183,12 +183,12 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 37;
+        unit.rts.unit_id = 37;
         let (id, handle) = world.units_mut().insert(unit, true);
         let mut blocker = Box::new(crate::world::Unit::new(true));
-        blocker.rts.mUnitID = 17;
+        blocker.rts.unit_id = 17;
         let (other, _) = world.units_mut().insert(blocker, true);
-        world.units_mut().get_mut(id).unwrap().complex.mBlockingUnit = Some(other);
+        world.units_mut().get_mut(id).unwrap().complex.blocking_unit = Some(other);
         let fold = |world: &mut crate::World| {
             world.unit_diagnostics.physics = PmStepNotes::default();
             UnitStep::new(world, handle, true).note_physics(1, 3).unwrap();
@@ -206,11 +206,11 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 37;
+        unit.rts.unit_id = 37;
         let (_, handle) = world.units_mut().insert(unit, true);
         let record = |w: &mut crate::World| UnitStep::new(w, handle, true).note_physics(1, 3).unwrap().record;
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: 14,
+            num_ticks_done: 14,
             ..world.saved_physics()
         });
         assert!(record(&mut world).is_none());
@@ -219,7 +219,7 @@ mod tests {
         record(&mut world);
         assert!(record(&mut world).is_none());
         let mut saved = world.saved_physics();
-        saved.mNumTicksDone += 1;
+        saved.num_ticks_done += 1;
         world.install_legacy_physics(saved);
         let [tick, calls, ..] = record(&mut world).unwrap();
         assert_eq!((tick, calls), (14, 2));

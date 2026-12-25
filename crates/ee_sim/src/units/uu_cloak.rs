@@ -6,14 +6,12 @@
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
-const TERRAIN_SPACE: i64 = 12;
-const ACTION_UNIT_ROTTING: i64 = 6002;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;
 const CLOAKED_OPACITY: f32 = 0.6;
@@ -30,16 +28,16 @@ pub struct Appearance {
 }
 
 pub struct DockTile {
-    kind: i64,
+    kind: TerrainType,
     edge: bool,
     free_camera: bool,
 }
 pub trait DockTerrain {
     fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile>;
-    fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
+    fn terrain(&mut self, x: i32, y: i32) -> Option<TerrainType> {
         self.dock_tile(x, y).map(|t| t.kind)
     }
-    fn land(&mut self, terrain: i64) -> bool;
+    fn land(&mut self, terrain: TerrainType) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
 }
 
@@ -56,31 +54,31 @@ impl Appearance {
     /// Capture cloak and decay state while the complex unit and its owner are borrowed.
     pub fn read(w: &crate::World, u: crate::world::UnitView<'_>, translucent: bool) -> Self {
         let mut state = Appearance {
-            cloakable: u.complex_fields().mIsCloakable,
-            cloaked: u.complex_fields().mIsCloaked,
-            opacity: u.complex_fields().mOpacity,
+            cloakable: u.complex_fields().is_cloakable,
+            cloaked: u.complex_fields().is_cloaked,
+            opacity: u.complex_fields().opacity,
             ..Default::default()
         };
         if translucent && !(state.cloakable && state.cloaked) {
             return state;
         }
-        if i64::from(u.command_type()) == ACTION_UNIT_ROTTING {
-            let time = u.unit_fields().mUnitClass.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.mRottingTime);
+        if u.command_type() == EEUnitActionID::kActionUnitRotting {
+            let time = u.unit_fields().unit_class.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.rotting_time);
             state.rot = Some(if time == 0 {
                 0.0
             } else {
                 u.unit_fields()
-                    .mComplexUnit
+                    .complex_unit
                     .and_then(|id| w.units().get(id))
-                    .map_or(0.0, |cx| cx.complex.mRottingAwayTime as f32 / time as f32)
+                    .map_or(0.0, |cx| cx.complex.rotting_away_time as f32 / time as f32)
             });
         } else if state.cloakable {
             if let Some(viewer) =
                 crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.key())
             {
-                state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().mPlayer)
+                state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().player)
                     && crate::units::cu_records::Query::StanceToward(Some(viewer)).get(w, u.key()) != 0
-                    && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.mObserverMode);
+                    && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.observer_mode);
             }
         }
 
@@ -132,7 +130,7 @@ pub fn space_dock_yaw<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32) -> f32
     for tx in left..right {
         for ty in bottom..top {
             if let Some(t) = h.terrain(tx, ty) {
-                if t != TERRAIN_SPACE {
+                if t != TerrainType::SPACE {
                     count = count.wrapping_add(1);
                 }
             }
@@ -144,7 +142,7 @@ pub fn space_dock_yaw<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32) -> f32
         for tx in left..right {
             for ty in bottom..top {
                 let t = h.terrain(tx, ty);
-                if t.is_none() || t == Some(TERRAIN_SPACE) {
+                if t.is_none() || t == Some(TerrainType::SPACE) {
                     water = index;
                 }
                 index += 1;
@@ -158,19 +156,19 @@ pub fn space_dock_yaw<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32) -> f32
             _ => 0.0,
         }
     } else if count == 2 {
-        let mut kinds = [0i64; 4];
+        let mut kinds = [TerrainType::default(); 4];
         let mut index = 0usize;
         for tx in left..right {
             for ty in bottom..top {
-                kinds[(index as u16) as usize] = h.terrain(tx, ty).unwrap_or(TERRAIN_SPACE);
+                kinds[(index as u16) as usize] = h.terrain(tx, ty).unwrap_or(TerrainType::SPACE);
                 index += 1;
             }
         }
-        let piece = if kinds[1] != TERRAIN_SPACE && kinds[3] != TERRAIN_SPACE {
+        let piece = if kinds[1] != TerrainType::SPACE && kinds[3] != TerrainType::SPACE {
             1
-        } else if kinds[0] != TERRAIN_SPACE && kinds[1] != TERRAIN_SPACE {
+        } else if kinds[0] != TerrainType::SPACE && kinds[1] != TerrainType::SPACE {
             2
-        } else if kinds[2] != TERRAIN_SPACE && kinds[3] != TERRAIN_SPACE {
+        } else if kinds[2] != TerrainType::SPACE && kinds[3] != TerrainType::SPACE {
             3
         } else {
             0
@@ -195,7 +193,7 @@ pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, an
                 if h.land(t) {
                     count += 1;
                 }
-            } else if t == TERRAIN_SPACE {
+            } else if t == TerrainType::SPACE {
                 count += 1;
             }
         }
@@ -244,7 +242,7 @@ fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]
             let mut inner_tiles = (left + 1..right).flat_map(|x| (bottom + 1..top).map(move |y| [x, y]));
             // With no space tile the original walk checks its final position.
             let [x, y] =
-                inner_tiles.find(|&[x, y]| h.terrain(x, y) == Some(TERRAIN_SPACE)).unwrap_or([right - 1, top - 1]);
+                inner_tiles.find(|&[x, y]| h.terrain(x, y) == Some(TerrainType::SPACE)).unwrap_or([right - 1, top - 1]);
             count_tiles_around(h, x, y, false) >= 5
         }
         2 => true,
@@ -252,7 +250,7 @@ fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]
             let mut most = 0;
             for x in left + 1..right {
                 for y in bottom + 1..top {
-                    if h.terrain(x, y) == Some(TERRAIN_SPACE) {
+                    if h.terrain(x, y) == Some(TerrainType::SPACE) {
                         most = most.max(count_tiles_around(h, x, y, true));
                     }
                 }
@@ -283,11 +281,11 @@ enum LandQuery {
 
 impl LandQuery {
     /// Search the origin, then the eight rays at increasing distances.
-    fn search(space: bool, [x, y]: [i32; 2], mut tile: impl FnMut(i32, i32) -> Option<(i64, bool)>) -> Self {
+    fn search(space: bool, [x, y]: [i32; 2], mut tile: impl FnMut(i32, i32) -> Option<(TerrainType, bool)>) -> Self {
         if !space {
             return Self::Fixed(1);
         }
-        let mut land = |x, y| tile(x, y).is_some_and(|(kind, edge)| kind != TERRAIN_SPACE && !edge);
+        let mut land = |x, y| tile(x, y).is_some_and(|(kind, edge)| kind != TerrainType::SPACE && !edge);
         if land(x, y) {
             return Self::Region(x, y);
         }
@@ -308,9 +306,9 @@ impl LandQuery {
     }
 }
 
-fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(i64, bool)> {
+fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(TerrainType, bool)> {
     let kind = map.tile(i64::from(x as u32), i64::from(y as u32))?.terrain_type();
-    (kind >= 0).then(|| (i64::from(kind), crate::terrain::ground::is_edge_tile(&map.rts, x, y)))
+    (kind.raw() >= 0).then(|| (kind, crate::terrain::ground::is_edge_tile(&map.rts, x, y)))
 }
 
 /// During map replacement publication still determines space mode while
@@ -334,7 +332,7 @@ pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
 
 pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
-    let origin = [unit.rts.mTileX, unit.rts.mTileY];
+    let origin = unit.rts.tile_or_far();
     let planet = match planet_query(world, origin) {
         LandQuery::Fixed(id) => id,
         LandQuery::Region(x, y) => {
@@ -346,7 +344,7 @@ pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitI
             manager.region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, PathRegion::Surface)
         }
     };
-    world.units_mut().get_mut(complex)?.complex.mPlanetID = planet;
+    world.units_mut().get_mut(complex)?.complex.planet_id = planet;
     Some(planet)
 }
 
@@ -357,14 +355,14 @@ pub fn update_land_continents(world: &mut crate::World) {
     while let Some(u) = member.and_then(|id| world.units().get(id)) {
         let units = world.units();
         member = super::us_fill::tile_link(units, u).and_then(|link| units.id_of_handle(link.next));
-        let Some(complex) = u.unit.mComplexUnit else { continue };
-        let Some(class) = units.get(complex).and_then(|cx| cx.unit.mUnitClass).and_then(|id| world.class(id)) else {
+        let Some(complex) = u.unit.complex_unit else { continue };
+        let Some(class) = units.get(complex).and_then(|cx| cx.unit.unit_class).and_then(|id| world.class(id)) else {
             continue;
         };
-        if class.fields.mDomains.has(Domains::AIR)
+        if class.fields.domains.has(Domains::AIR)
             || matches!(
-                i64::from(class.fields.mUnitType),
-                UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
+                class.fields.unit_type,
+                known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION
             )
         {
             assign_planet(world, complex);
@@ -383,8 +381,8 @@ pub mod game {
             let (kind, edge) = dock_tile(self.map()?, x, y)?;
             Some(DockTile { kind, edge, free_camera: self.shared.camera.free() })
         }
-        fn land(&mut self, terrain: i64) -> bool {
-            crate::astar::continent_grid::is_land(terrain as i32)
+        fn land(&mut self, terrain: TerrainType) -> bool {
+            crate::astar::continent_grid::is_land(terrain)
         }
         fn facing(&mut self, x: i32, y: i32) -> usize {
             crate::units::ucn_noted::dock_facing_in(self, x, y) as usize
@@ -402,7 +400,7 @@ pub mod game {
             crate::units::uu_adapt::can_place_at(
                 self,
                 free_camera,
-                (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
+                (player, known::unit::B_SPACE_DOCK),
                 point,
                 tile,
                 false,
@@ -425,21 +423,20 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 8;
+        map.rts.size = 8;
         map.terrain.create_flat_mesh(4, 4);
         map.reserve_tiles(2);
         map.reset_grid(64);
-        for (x, y, kind) in [(3, 4, TERRAIN_SPACE), (2, 3, 0)] {
+        for (x, y, kind) in [(3, 4, TerrainType::SPACE), (2, 3, TerrainType::LAND)] {
             let (idx, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, y, Some(idx));
-            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(kind as i32);
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(kind);
         }
         map.terrain.set_is_space(3, 4, true);
         world.install_map(map);
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.rts.mTileX = 3;
-        unit.rts.mTileY = 4;
+        unit.rts.tile_xy = Some([3, 4]);
         assert!(!planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), None);
         let (key, area) = world.areas_mut().alloc(Table::PathAreas);
@@ -462,10 +459,10 @@ mod tests {
         pm::install_standalone(&mut world, grid);
         assert!(planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), Some(17));
-        assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 17);
+        assert_eq!(world.units().get(id).unwrap().complex.planet_id, 17);
         world.areas_mut().sub_mut(sub).unwrap().rec.is_stale = true;
         assert!(!planet_available(&world, [3, 4]));
-        world.map_mut().unwrap().tile_mut(2, 3).unwrap().set_terrain_type(TERRAIN_SPACE as i32);
+        world.map_mut().unwrap().tile_mut(2, 3).unwrap().set_terrain_type(TerrainType::SPACE);
         assert!(planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), Some(0));
     }
@@ -478,31 +475,31 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut air = UnitClass::new();
-        air.fields.mDomains = Domains::AIR;
+        air.fields.domains = Domains::AIR;
         world.unit_classes_mut().insert(class, air);
         let mut make = |air: bool| {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
             let u = world.units_mut().get_mut(id).unwrap();
-            u.rts.mTileNode = Some(id);
+            u.rts.tile_node = Some(id);
             u.tile_node = Some(RtsUnitLink::default());
-            u.unit.mComplexUnit = Some(id);
-            u.unit.mUnitClass = air.then_some(class);
+            u.unit.complex_unit = Some(id);
+            u.unit.unit_class = air.then_some(class);
             (id, handle)
         };
         let (walk, _) = make(false);
         let (first, a) = make(true);
         let (second, b) = make(true);
-        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
-        world.units_mut().get_mut(walk).unwrap().complex.mPlanetID = 8;
+        world.units_mut().get_mut(first).unwrap().complex.planet_id = 4;
+        world.units_mut().get_mut(walk).unwrap().complex.planet_id = 8;
         update_land_continents(&mut world);
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
+        assert_eq!(world.units().get(first).unwrap().complex.planet_id, 4);
         world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = Some(a);
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = Some(b);
         update_land_continents(&mut world);
-        assert_eq!(world.units().get(walk).unwrap().complex.mPlanetID, 8);
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
-        assert_eq!(world.units().get(second).unwrap().complex.mPlanetID, 1);
+        assert_eq!(world.units().get(walk).unwrap().complex.planet_id, 8);
+        assert_eq!(world.units().get(first).unwrap().complex.planet_id, 1);
+        assert_eq!(world.units().get(second).unwrap().complex.planet_id, 1);
     }
 
     #[test]
@@ -510,18 +507,18 @@ mod tests {
         let mut world = crate::World::new();
         let (old, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         assert_eq!(assign_planet(&mut world, old), Some(1));
-        assert_eq!(world.units().get(old).unwrap().complex.mPlanetID, 1);
+        assert_eq!(world.units().get(old).unwrap().complex.planet_id, 1);
         world.units_mut().remove(old);
         let (new, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 9;
+        world.units_mut().get_mut(new).unwrap().complex.planet_id = 9;
         assert_eq!(assign_planet(&mut world, old), None);
-        assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 9);
+        assert_eq!(world.units().get(new).unwrap().complex.planet_id, 9);
     }
 
     #[derive(Default)]
     struct Mock {
         erase_next: bool,
-        tiles: BTreeMap<(i64, i64), i64>,
+        tiles: BTreeMap<(i64, i64), TerrainType>,
         facing: usize,
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
     }
@@ -529,8 +526,8 @@ mod tests {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
             self.tiles.get(&(x.into(), y.into())).map(|&kind| DockTile { kind, edge: false, free_camera: false })
         }
-        fn land(&mut self, t: i64) -> bool {
-            t == 1
+        fn land(&mut self, t: TerrainType) -> bool {
+            t == TerrainType::LAND
         }
         fn facing(&mut self, _: i32, _: i32) -> usize {
             self.facing
@@ -553,7 +550,7 @@ mod tests {
         }
     }
 
-    fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {
+    fn grid(f: impl Fn(i64, i64) -> TerrainType) -> Mock {
         let mut m = Mock::default();
         for x in 0..20 {
             for y in 0..20 {
@@ -566,27 +563,27 @@ mod tests {
     #[test]
     fn a_dock_with_one_space_tile_faces_it() {
         // the 2 x 2 at (5, 5) is tiles 4..5 x 4..5; (5, 5) is space (index 3)
-        let mut h = grid(|x, y| if (x, y) == (5, 5) { TERRAIN_SPACE } else { 1 });
+        let mut h = grid(|x, y| if (x, y) == (5, 5) { TerrainType::SPACE } else { TerrainType::LAND });
         assert_eq!(space_dock_yaw(&mut h, 5, 5), -0.78539819);
     }
 
     #[test]
     fn a_dock_with_two_space_tiles_takes_a_wall_rotation() {
         // tiles (4, 4) (4, 5) land, (5, 4) (5, 5) space: kinds [land, land, space, space] -> piece 2
-        let mut h = grid(|x, _| if x == 5 { TERRAIN_SPACE } else { 1 });
+        let mut h = grid(|x, _| if x == 5 { TerrainType::SPACE } else { TerrainType::LAND });
         assert_eq!(space_dock_yaw(&mut h, 5, 5), WALL_ROTATIONS[2]);
     }
 
     #[test]
     fn a_dock_on_land_asks_the_facing() {
-        let mut h = grid(|_, _| 1);
+        let mut h = grid(|_, _| TerrainType::LAND);
         h.facing = 3;
         assert_eq!(space_dock_yaw(&mut h, 5, 5), WALL_ROTATIONS[3]);
     }
 
     #[test]
     fn tiles_around_count_land_or_space() {
-        let mut h = grid(|x, _| if x < 5 { 1 } else { TERRAIN_SPACE });
+        let mut h = grid(|x, _| if x < 5 { TerrainType::LAND } else { TerrainType::SPACE });
         assert_eq!(count_tiles_around(&mut h, 5, 5, true), 3);
         assert_eq!(count_tiles_around(&mut h, 5, 5, false), 6);
         assert_eq!(count_tiles_around(&mut h, 50, 5, true), 0);
@@ -594,29 +591,29 @@ mod tests {
 
     #[test]
     fn dock_scan_rechecks_the_next_tile_after_each_placement() {
-        let mut h = grid(|x, _| if x == 5 { TERRAIN_SPACE } else { 1 });
+        let mut h = grid(|x, _| if x == 5 { TerrainType::SPACE } else { TerrainType::LAND });
         h.erase_next = true;
-        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        assert!(!space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         assert_eq!(h.placed, [(9, [4, 4], [5., 5., 0.])]);
     }
 
     #[test]
     fn a_site_needs_land_on_its_border() {
         // all space: no blocking border tile
-        let mut h = grid(|_, _| TERRAIN_SPACE);
-        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        let mut h = grid(|_, _| TerrainType::SPACE);
+        assert!(!space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         // inner (4..5, 4..5) one land tile, the border land, the rest space
         let mut h = grid(|x, y| {
             let border =
                 (3..=6).contains(&x) && (3..=6).contains(&y) && !((4..=5).contains(&x) && (4..=5).contains(&y));
             if border || (x, y) == (4, 4) {
-                1
+                TerrainType::LAND
             } else {
-                TERRAIN_SPACE
+                TerrainType::SPACE
             }
         });
         // a space inner tile's 3 x 3 has at least five land tiles
-        assert!(space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
+        assert!(space_dock_site_open(&mut h, 5, 5, Some(PlayerHandle::fixture(9))));
         assert_eq!(h.placed.iter().map(|(_, tile, _)| *tile).collect::<Vec<_>>(), [[4, 4], [4, 5], [5, 4], [5, 5]]);
         assert_eq!(h.placed[0], (9, [4, 4], [5., 5., 0.]));
     }
@@ -634,7 +631,7 @@ mod tests {
     fn borrowed_appearance_preserves_the_early_out_for_an_uncloaked_unit() {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = w.units_mut().insert(unit, true);
         let mut opacity = 0.35;
         let appearance = Appearance::read(&w, crate::world::UnitView::from_world_id(&w, id).unwrap(), true);
@@ -652,7 +649,7 @@ mod tests {
 
     #[test]
     fn the_land_continent_is_searched_in_rings() {
-        let mut h = grid(|x, y| if (x, y) == (7, 5) { 1 } else { TERRAIN_SPACE });
+        let mut h = grid(|x, y| if (x, y) == (7, 5) { TerrainType::LAND } else { TerrainType::SPACE });
         assert_eq!(
             LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y).map(|t| (t.kind, t.edge))),
             LandQuery::Region(7, 5)
@@ -660,12 +657,13 @@ mod tests {
         let mut count = 0;
         let none = LandQuery::search(true, [5, 5], |_, _| {
             count += 1;
-            Some((1, true))
+            Some((TerrainType::DEEP_WATER, true))
         });
         assert_eq!(none, LandQuery::Fixed(0));
         assert_eq!(count, 49);
         assert_eq!(LandQuery::search(false, [5, 5], |_, _| panic!("ordinary map")), LandQuery::Fixed(1));
-        let first = LandQuery::search(true, [5, 5], |x, y| (x != 5 || y != 5).then_some((1, false)));
+        let first =
+            LandQuery::search(true, [5, 5], |x, y| (x != 5 || y != 5).then_some((TerrainType::DEEP_WATER, false)));
         assert_eq!(first, LandQuery::Region(4, 4));
     }
 }

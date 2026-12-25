@@ -434,8 +434,9 @@ VIEW_MAX_SAME = 0.8
 def view_check(g):
     """TEST ONLY (--view-check; the SGVW trace, tools/sgvw.py): the in-game reads of the screens' read view that no
     other step reaches, through the fixture's screenevent command on the game form: the game speed (faster, then
-    slower back), the camera's perspective (twice: back to the start), the UI mode's cancel (the ghosts), and the
-    diplomacy, in-game options and chat forms each opened and closed by their own events -> evidence."""
+    slower back, each measured: a tick must be worth more game time, and the ticks must come as often), the camera's
+    perspective (twice: back to the start), the UI mode's cancel (the ghosts), and the diplomacy, in-game options and
+    chat forms each opened and closed by their own events -> evidence."""
     steps = []
 
     def event(form, code, what):
@@ -449,14 +450,37 @@ def view_check(g):
         time.sleep(2)
         event(st['form'], close, f'{what} close')
         g.wait(lambda s: s['form'] == GAME, f'the {what} form closed', 30)
-    for code, what in ((0x0b20, 'faster'), (0x0b21, 'slower'), (0x0b1f, 'perspective'), (0x0b1f, 'perspective'),
-                       (0x0b01, 'cancel ui mode')):
+
+    def pace():
+        """Physics ticks a real second, and game milliseconds a tick."""
+        first, start = g.state()['telemetry'], time.monotonic()
+        time.sleep(5)
+        last, seconds = g.state()['telemetry'], time.monotonic() - start
+        ticks = last['ticks'] - first['ticks']
+        if not ticks:
+            raise RuntimeError(f'no tick in {seconds:.1f} s after {steps[-1:]}')
+        return dict(ticks_per_second=round(ticks / seconds, 1),
+                    ms_per_tick=round((last['game_ms'] - first['game_ms']) / ticks, 1))
+    speeds = dict(before=pace())
+    for code, what in ((0x0b20, 'faster'), (0x0b21, 'slower')):
+        event(GAME, code, what)
+        speeds[what] = pace()
+    before, faster, slower = speeds.values()
+    g.note(f'SPEED {speeds}')
+    # ms_per_tick is simulated time, not the time between two ticks: a faster game does more in each tick
+    # (speed / ticks a second: 1.5 / 44 = 34.1 ms at normal speed, 2.0 / 44 = 45.5 ms one step faster).
+    normal = before['ms_per_tick']
+    if faster['ms_per_tick'] < normal * 1.1 or abs(slower['ms_per_tick'] / normal - 1) > 0.05:
+        raise RuntimeError(f'the game speed did not go up and back: {speeds}')
+    if any(abs(s['ticks_per_second'] / before['ticks_per_second'] - 1) > 0.25 for s in (faster, slower)):
+        raise RuntimeError(f'the ticks do not come as often at another game speed: {speeds}')
+    for code, what in ((0x0b1f, 'perspective'), (0x0b1f, 'perspective'), (0x0b01, 'cancel ui mode')):
         event(GAME, code, what)
     opened(0x0b0a, 0x1b08, 'diplomacy')
     opened(0x0b0b, 0x1c01, 'options')
     opened(0x0b09, 0x1203, 'chat')
     g.note(f'VIEW CHECK PASS: {", ".join(steps)}')
-    return {'steps': steps}
+    return {'steps': steps, 'speeds': speeds}
 
 
 def chat_check(g):
@@ -1234,7 +1258,10 @@ PARK_ON_PANEL = (0.4, 0.9)
 EDITOR_TEST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 2', 'terrain 39 36 45 45 36', 'tab 3', 'place 1 32 40.5 40.5 0',
                      'radio %56', 'fire %56', 'radio %64', 'fire %64',
                      'unitpick Stone', 'ghost 0 38 43 40 0', 'placeghost 0', 'ghost 0 38 37 43 0', 'placeghost 0',
-                     'unitpick Gold', 'ghost 0 50 44 44 0', 'placeghost 0', 'ghost 0 50 38 36 0', 'placeghost 0')
+                     'unitpick Gold', 'ghost 0 50 44 44 0', 'placeghost 0', 'ghost 0 50 38 36 0', 'placeghost 0',
+                     # three clubmen and two stone throwers of player 1, for the orders a random map's start has no unit for
+                     'place 1 20 38.5 47.5 0', 'place 1 20 40.5 47.5 0', 'place 1 20 42.5 47.5 0',
+                     'place 1 14 39.5 50.5 0', 'place 1 14 42.5 50.5 0')
 
 
 SKY = (178, 228, 251)   # the sky's colour at the test's hour: what shows where the terrain draws nothing
@@ -1254,9 +1281,10 @@ def sky_holes(frame, h):
 
 def editor_test_play(g, results, form):
     """A scenario made through the fixture's editorstep, the editor's Test (the scenario played as a game: its view
-    must not show the sky through the terrain) and the in-game menu's Return to Editor (an editor form again with the
-    game alive). Issue #8's two bugs: textures reloaded at the screen change with their files' zero alpha, and a
-    loaded unit freed while the test game's world was cleared."""
+    must not show the sky through the terrain), an army's move, patrol and attack ground orders, and the in-game menu's
+    Return to Editor (an editor form again with the game alive); then a second test with one more unit. The units moved
+    in no test that came after a load in the editor (the quick load of editor_lists_saved, a return from a test). Issue #8's two bugs: textures reloaded at the screen
+    change with their files' zero alpha, and a loaded unit freed while the test game's world was cleared."""
     # off the map: while a unit is chosen the editor keeps its ghost under the pointer, also between `ghost` and `placeghost`
     fixture_driver.pointer(g, form, *PARK_ON_PANEL)
     placed = [line for words in EDITOR_TEST_STEPS for line in editor_step(g, form, words) if line.startswith('placed')]
@@ -1274,14 +1302,106 @@ def editor_test_play(g, results, form):
     results[-1]['sky_holes'] = holes
     if holes > 100:
         raise RuntimeError(f'the test game: {holes} sampled pixels of the view show the sky through the terrain')
+    army = results[-1]['orders'] = army_orders(g, ('move', 'patrol', 'attack-ground'), 5)
+    form = return_to_editor(g)
+    milestone(g, results, 'editor-returned', form, differ='editor-test')
+    # The return has loaded the scenario again. A unit placed after a load must move in the next test like the others.
+    for words in ('tab 3', 'place 1 20 44.5 47.5 0'):
+        editor_step(g, form, words)
+    time.sleep(2)
+    seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the second test game', 300)
+    time.sleep(5)
+    results[-1]['orders'] = army_orders(g, ('move',), 6)
+    form = return_to_editor(g)
+    g.check_alive()
+    g.note(f'EDITOR TEST PASS: tested (sky holes {holes}, orders {" ".join(army["ran"])}), returned to the editor, '
+           'a unit added, tested and returned again')
+    return form
+
+
+def army_orders(g, names, units):
+    """Orders for all the units placed in the editor, in its test game: each of the `units` must move -> the evidence."""
+    army = fixture_driver.orders(g, GAME, names)
+    if army['skipped']:
+        raise RuntimeError(f'the test game: orders not reached: {army["skipped"]}')
+    moved = army['steps'][0]['moved']
+    if len(moved) != units:
+        raise RuntimeError(f'the test game: {len(moved)} of the {units} units placed in the editor moved: {moved}')
+    return army
+
+
+def return_to_editor(g):
+    """The test game left through the in-game menu's Return to Editor -> the editor's form."""
     seq = g.command(f'screenevent {GAME} {RETURN_TO_EDITOR_YES}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in EDITOR_FORMS, 'the editor after the test', 300)
     time.sleep(5)
     g.check_alive()
-    milestone(g, results, 'editor-returned', st['form'], differ='editor-test')
-    g.check_alive()
-    g.note(f'EDITOR TEST PASS: tested (sky holes {holes}), returned to the editor')
     return st['form']
+
+
+# The scenario's areas and triggers edited through their pages (sim_editor's steps): two areas, one with a rectangle
+# and one with a point, and two triggers, the first with a condition, an effect and a timer. Choosing another entry
+# stores the page and loads the other one.
+EDITOR_LIST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 4',
+                     'trigger 4', 'tscreen new', 'tscreen new', 'areaset 2 10 12 20 30', 'areapoint 3 7 9',
+                     'tscreen select 0', 'edit 0x7db Live_area', 'edit 0x963 area_text',
+                     'tscreen select 1', 'edit 0x7db Live_point', 'combo 0x898 1', 'tscreen select 0',
+                     'trigger 1', 'newentry', 'newentry', 'trigger 2', 'newentry', 'newentry',
+                     'trigger 0', 'tscreen new', 'tscreen new',
+                     'tscreen select 0', 'edit 0x7db Live_trigger', 'changesel %128 2', 'check %126 1', 'edit %132 15',
+                     'changesel %134 2', 'check %147 1', 'edit %148 30', 'check %149 1', 'changesel %130 0',
+                     'changesel %136 1', 'tscreen select 1')
+# what the pages must have stored
+EDITOR_LISTS = ("rect=1 10,12,20,30 anchor=0 0,0 'Live_area' 'area_text'", "anchor=1 7,9 'Live_point'",
+                "'Live_trigger' text='' on=1 duration=30 looping=1 cinematic=0 conditions=!2/1,0/0 effects=15:2/2,")
+# after the save: a condition row removed by its button, both first entries renamed, both second ones deleted
+EDITOR_LIST_CHANGES = ('trigger 0', 'tscreen select 0', 'fire %138', 'edit 0x7db Changed', 'tscreen select 1',
+                       'tscreen delete', 'trigger 4', 'tscreen select 0', 'edit 0x7db Changed', 'tscreen select 1',
+                       'tscreen delete')
+
+
+def editor_lists(g, form):
+    """Every area and the first two triggers as the scenario holds them -> their lines."""
+    lines = [line for line in editor_step(g, form, 'areastate') if line.startswith('area ')]
+    editor_step(g, form, 'trigger 0')
+    for row in (0, 1):
+        editor_step(g, form, f'tscreen select {row}')
+        lines += [line for line in editor_step(g, form, 'triggerstate') if line.startswith("trigger '")]
+    return lines
+
+
+def editor_lists_saved(g, results, form):
+    """Areas and triggers made in the editor, quick saved, changed, and quick loaded: the saved ones are back."""
+    fixture_driver.pointer(g, form, *PARK_ON_PANEL)
+    for words in EDITOR_LIST_STEPS:
+        editor_step(g, form, words)
+    saved = editor_lists(g, form)
+    missing = [part for part in EDITOR_LISTS if not any(part in line for line in saved)]
+    if missing:
+        raise RuntimeError(f'the editor did not store {missing}: {saved}')
+    milestone(g, results, 'editor-lists', form)
+    editor_step(g, form, 'tab 0')
+    click_widget(g, None, form, 'se_btn_quick_save', 'the quick save')
+    time.sleep(3)
+    editor_step(g, form, 'tab 4')
+    for words in EDITOR_LIST_CHANGES:
+        editor_step(g, form, words)
+    changed_lists = editor_lists(g, form)
+    if len(changed_lists) >= len(saved) or any('Live_' in line for line in changed_lists):
+        raise RuntimeError(f'the editor did not change its areas and triggers: {changed_lists}')
+    editor_step(g, form, 'tab 0')
+    seq = click_widget(g, None, form, 'se_btn_quick_load', 'the quick load')
+    g.wait(lambda s: s['command'] >= seq and s['form'] in EDITOR_FORMS, 'the editor after the quick load', 120)
+    time.sleep(5)
+    form = g.wait(lambda s: s['form'] in EDITOR_FORMS, 'the loaded scenario', 120)['form']
+    editor_step(g, form, 'tab 4')
+    loaded = editor_lists(g, form)
+    if loaded != saved:
+        raise RuntimeError(f'the quick load gave other areas or triggers: {loaded}, saved were {saved}')
+    milestone(g, results, 'editor-lists-loaded', form)
+    g.note(f'EDITOR LISTS PASS: {len(saved)} areas and triggers saved, changed and loaded back')
+    return form
 
 
 def game_and_back(g):
@@ -1315,7 +1435,8 @@ def editor(g, a, summary):
     except Exception as error:   # evidence: the editor's frame is judged by eye too
         results[-1]['rendering_error'] = str(error)
     editor_players(g, results, st['form'])
-    form = editor_test_play(g, results, st['form'])
+    form = editor_lists_saved(g, results, st['form'])
+    form = editor_test_play(g, results, form)
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     g.note(f'UI the editor closed (exit without saving): form {st["form"]}')
@@ -1478,8 +1599,14 @@ def settled_widget(g, form, key, what, timeout=10):
 
 
 def click_widget(g, coverage, form, key, what, timeout=60):
-    i, listing = settled_widget(g, form, key, what)
-    seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
+    for tries_left in (2, 1, 0):
+        i, listing = settled_widget(g, form, key, what)
+        verdicts = ('iced-clicked', 'rejected') if tries_left else ('iced-clicked',)
+        seq = fixture_driver._command(g, f'iclick {form} {i}', verdicts, what, timeout)
+        if g.verdict(seq) == 'iced-clicked':
+            break
+        # Rejected: nothing was clicked. The game had laid out another panel, so the index is looked up again.
+        g.note(f'UI {what}: iclick {i} was rejected, reading the widgets again')
     if coverage is not None:
         screen = 'editor' if form in EDITOR_FORMS else str(form)
         seen = coverage.setdefault(screen, dict(iced=True, keys=[], clicked=[]))
@@ -2425,7 +2552,7 @@ def scenes(g, a, summary):
         )
 
     def halt_at(pt):
-        command(f'halt {form} 0 {pt}', ('halted',))
+        command(f'halt {form} {int(session.get("paced", False))} {pt}', ('halted',))
         st = g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt}', 600)
         time.sleep(1.0)
         ticks = g.state()['telemetry'].get('ticks')
@@ -2433,6 +2560,7 @@ def scenes(g, a, summary):
             raise RuntimeError(f'halt at PT {pt}: the simulation is at PT {ticks}')
         g.note(f'SCENE halted at PT {pt} (game ms {st["telemetry"].get("game_ms")})')
 
+    refused = []   # effects (row, site) the game did not make
     for step in session['steps']:
         fixture_driver.dismiss(g, g.state())
         if 'halt' in step and 'box_select' not in step and 'order' not in step:
@@ -2459,6 +2587,21 @@ def scenes(g, a, summary):
             enum = fixture_driver.CALAMITIES[step['cast']]
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))
             time.sleep(1.0)
+        elif 'units' in step:
+            for row, dx, dy, *owner in step['units']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(' '.join(map(str, ('unit', form, row, x, y, *owner))), ('unit-made',))
+        elif 'remove' in step:
+            for dx, dy in step['remove']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(f'remove {form} {x} {y}', ('unit-removed',))
+        elif 'effects' in step:
+            for row, site, dx, dy, *kind in step['effects']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                seq = command(' '.join(map(str, ('effect', form, row, site, x, y, *kind))),
+                              ('effect-made', 'effect-refused'))
+                if g.verdict(seq) != 'effect-made':
+                    refused.append((row, site))
         elif 'screenevent' in step:
             command(f'screenevent {form} {step["screenevent"]}', ('screen-event',))
             time.sleep(step.get('sleep', 0.5))
@@ -2600,6 +2743,8 @@ def scenes(g, a, summary):
             results.append(row)
             g.note(f'SCENE {step["shot"]}: {fixture_driver._fmt(cam)} steady {first == again}')
     summary['shots'] = shots
+    if refused:
+        raise RuntimeError(f'SCENE effects not made (row, site): {refused}')
     command(f'freeze {form} 0 0', ('frozen',))
     command(f'halt {form} 0 0', ('halted',))
     summary['result'] = 'PASS'

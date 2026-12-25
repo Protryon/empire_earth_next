@@ -11,14 +11,12 @@ pub(crate) use stubs::*;
 #[cfg(test)]
 mod stubs {
 
-    use super::super::P;
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
     pub(crate) fn st_player_is_local_name(_: Option<PlayerHandle>, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn message_show_error(_: &[u8], _: &[u8]) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
@@ -30,7 +28,6 @@ mod stubs {
         _sim_world: &mut ee_sim::World,
     ) {
     }
-    pub(crate) fn mouse_set_window_bounds(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_data_preloading(_: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn preload_delete(_: &crate::preload_queue::PreloadQueue, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_user_interface(
@@ -40,13 +37,7 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
-        true
-    }
-    pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_map(
         _: &crate::sim_world::WorldCell,
         _: ee_sim::ids::MapHandle,
@@ -66,35 +57,20 @@ mod imp {
     use ee_base::ustring::startup_path;
 
     use super::super::global_objects as gobj;
-    use super::super::{wstr, P};
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
-    /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_construct;
-        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_construct;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::show_message;
     }
 
-    /// `gGameWindow`, which these calls need made.
-    fn made_game_window() -> ee_render::window::SharedWindow {
-        super::super::game_window().expect("the game window")
-    }
-
     enum AppCmd<'a> {
         StPlayerIsLocalName(Option<PlayerHandle>),
-        MessageShowError(P, P),
-        WindowResize(u32, u32),
         DataArchivePresent,
-
-        MouseSetWindowBounds,
         PreloadDelete(&'a crate::preload_queue::PreloadQueue),
-        StDeleteEffects(P),
-        WSetEffectManager(P),
         WCreateMiniMap(&'a crate::rts::minimap::Published),
-        CreateGameWindow(f32, f32, u32, u32, u32),
-        DeleteGameWindow,
         StDeleteMap(&'a crate::sim_world::WorldCell, ee_sim::ids::MapHandle),
     }
 
@@ -103,21 +79,8 @@ mod imp {
             AppCmd::StPlayerIsLocalName(pl) => {
                 let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl, sim_world))
                     .unwrap_or_default();
-                let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
-                let other = other.as_deref().unwrap_or(c"");
-                ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), other.to_bytes()).is_eq() as i64
-            }
-            AppCmd::MessageShowError(text_h, title_h) => {
-                // The platform dialog can process nested UI events that change either string.
-                let text = wstr::c_string(text_h);
-                let title = wstr::c_string(title_h);
-                // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
-                0
-            }
-            AppCmd::WindowResize(w, h) => {
-                made_game_window().get().resize(w, h);
-                0
+                let other = gobj::settings_text(|texts| &texts.player_name);
+                ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), &other).is_eq() as i64
             }
             AppCmd::DataArchivePresent => {
                 let mut path = startup_path(false).to_vec();
@@ -127,54 +90,16 @@ mod imp {
                 path.extend_from_slice(b".ssa");
                 ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
             }
-            AppCmd::MouseSetWindowBounds => {
-                let (width, height) = super::super::published_window_size().expect("the game window");
-                let (w, h) = (width as f32, height as f32);
-                crate::rts::mouse::with(|m| {
-                    m.set_bounds(ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
-                });
-                0
-            }
             AppCmd::PreloadDelete(preload) => {
-                crate::preload::ee_preload_destruct(preload);
-                0
-            }
-            AppCmd::StDeleteEffects(p) => {
-                crate::sim_world::WorldScope::outputs(sim_world)
-                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), p, sim_world));
-                0
-            }
-            AppCmd::WSetEffectManager(mgr) => {
-                let old = sim_world.world_record.mEffectManager as P;
-                crate::sim_world::WorldScope::outputs(sim_world)
-                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), old, sim_world));
-                sim_world.world_record.mEffectManager = mgr;
-                // the state transfers its unique, live manager slot here
-                if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
-                    active.activate();
-                }
+                crate::preload::preload_destruct(preload);
                 0
             }
             AppCmd::WCreateMiniMap(minimap) => {
-                let map = sim_world.rts_record.mMap;
+                let map = sim_world.rts_record.map;
                 if crate::rts::minimap::watched(sim_world) {
                     crate::rts::minimap::install(minimap, sim_world);
                 }
-                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map, sim_world);
-                0
-            }
-            AppCmd::CreateGameWindow(x, y, w, h, flags) => {
-                let title = "Empire Earth: The Art of Conquest";
-                match ee_render::window::create_game_window(x, y, w, h, title, flags) {
-                    Some(window) => {
-                        drop(super::super::set_game_window(Some(window)));
-                        0
-                    }
-                    None => 1,
-                }
-            }
-            AppCmd::DeleteGameWindow => {
-                drop(super::super::set_game_window(None));
+                super::super::minimap::minimap_set_map(minimap, map, sim_world);
                 0
             }
             AppCmd::StDeleteMap(owner, p) => {
@@ -187,11 +112,10 @@ mod imp {
     pub(crate) fn st_player_is_local_name(pl: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
-    pub(crate) fn message_show_error(text: P, title: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::MessageShowError(text, title), sim_world);
-    }
-    pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WindowResize(w, h), sim_world);
+    pub(crate) fn message_show_error(text: &[u8], title: &[u8]) {
+        let [text, title] = [text, title].map(|text| std::ffi::CString::new(text).unwrap_or_default());
+        // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
+        sys::show_message(&text, &title, 1 | 4 | 8);
     }
     pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::DataArchivePresent, sim_world) != 0
@@ -207,11 +131,8 @@ mod imp {
             ee_sim::units::player_units::add_pending_units(owner, player, a, b, sim_world);
         }
     }
-    pub(crate) fn mouse_set_window_bounds(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::MouseSetWindowBounds, sim_world);
-    }
     pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        crate::preload::ee_preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
+        crate::preload::preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
     }
     pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
@@ -221,34 +142,15 @@ mod imp {
         generators: ee_sim::rmap::object::GeneratorCatalog,
         session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        sys::ee_screens_ui_construct(owner, generators, session);
+        sys::ui_construct(owner, generators, session);
     }
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-            sys::ee_screens_ui_destroy(&ui, sim_world);
+            sys::ui_destroy(ui, sim_world);
         }
-    }
-    pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::StDeleteEffects(p), sim_world);
-    }
-    pub(crate) fn w_set_effect_manager(mgr: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WSetEffectManager(mgr), sim_world);
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
-    }
-    pub(crate) fn create_game_window(
-        x: f32,
-        y: f32,
-        w: u32,
-        h: u32,
-        flags: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world) == 0
-    }
-    pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::DeleteGameWindow, sim_world);
     }
     pub(crate) fn st_delete_map(
         owner: &crate::sim_world::WorldCell,

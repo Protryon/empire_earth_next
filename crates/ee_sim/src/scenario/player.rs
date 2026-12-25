@@ -1,6 +1,7 @@
 //! Resolve player attributes from the retained scenario view. Compound
 //! writes share one edit. Resource recursion gets its own capture per item.
 
+use crate::game_ids::ResourceType;
 use crate::scenario::kinds::{AmountMode, PlayerValue};
 use crate::world::player_fields::EeUnitsPlayerSaved;
 
@@ -17,7 +18,7 @@ pub(super) enum Change {
     Difficulty(u32),
     Variable(usize, u32),
     Tribute { index: usize, series: i32, delta: i32, value: u32 },
-    AddTribute { received: bool, resource: i32, amount: i32 },
+    AddTribute { received: bool, resource: ResourceType, amount: i32 },
     StatisticAdd(i32, i32),
     StatisticSet(i32, i32),
     MiningLimit(i32),
@@ -49,11 +50,11 @@ impl SetAttribute {
     pub(super) fn for_player(self, p: &crate::world::Player, population: i32) -> Plan {
         self.decide(Current {
             saved: &p.saved,
-            id: p.rts.mPlayerID,
+            id: p.rts.player_id,
             population,
-            share: p.fields.mShareBonus,
-            difficulty: p.computer.as_deref().map(|cp| cp.fields.mDifficulty),
-            mining: p.fields.mMiningLimit,
+            share: p.fields.share_bonus,
+            difficulty: p.computer.as_deref().map(|cp| cp.fields.difficulty),
+            mining: p.fields.mining_limit,
         })
     }
 
@@ -68,8 +69,8 @@ impl SetAttribute {
             PlayerValue::Random => return Plan::RandomResource,
             PlayerValue::AllResources => return Plan::AllResources,
             PlayerValue::Resource(resource) => {
-                let index = resource as usize;
-                Resource(index, level(player.saved.mResourceCaps[index]))
+                let index = resource.index();
+                Resource(index, level(player.saved.resource_caps[index]))
             }
             PlayerValue::PopulationLimit => {
                 let bonus = if exact { amount.wrapping_sub(player.population) } else { level(player.share) };
@@ -86,21 +87,21 @@ impl SetAttribute {
             }
             PlayerValue::Variable(index) => {
                 let index = index as usize;
-                Variable(index, level(player.saved.mScenarioVariables[index] as i32) as u32)
+                Variable(index, level(player.saved.scenario_variables[index] as i32) as u32)
             }
             PlayerValue::Sent(resource) | PlayerValue::Received(resource) => {
                 let received = matches!(value, PlayerValue::Received(_));
                 if exact {
                     // The five resources, from food on, sent and then received.
-                    let index = usize::from(received) * 5 + resource as usize - 2;
+                    let index = usize::from(received) * 5 + resource.stock_index() as usize;
                     Tribute {
                         index,
                         series: 0x11 + i32::from(received),
-                        delta: amount.wrapping_sub(player.saved.mTributes[index] as i32),
+                        delta: amount.wrapping_sub(player.saved.tributes[index] as i32),
                         value: amount as u32,
                     }
                 } else {
-                    AddTribute { received, resource: resource as i32, amount }
+                    AddTribute { received, resource, amount }
                 }
             }
             PlayerValue::Statistic(series) => {
@@ -141,9 +142,9 @@ mod tests {
                 exists: kind > 0,
                 computer: (kind == 2).then_some(1),
                 saved: EeUnitsPlayerSaved {
-                    mResourceCaps: std::array::from_fn(|i| 1000 + 10 * i as i32),
-                    mScenarioVariables: std::array::from_fn(|i| 100 + i as u32),
-                    mTributes: std::array::from_fn(|i| 200 + i as u32),
+                    resource_caps: std::array::from_fn(|i| 1000 + 10 * i as i32),
+                    scenario_variables: std::array::from_fn(|i| 100 + i as u32),
+                    tributes: std::array::from_fn(|i| 200 + i as u32),
                     ..Default::default()
                 },
                 share: 5,
@@ -155,7 +156,7 @@ mod tests {
         /// The driver's dump (32-bit `%ld` / `%lu`).
         fn dump(&mut self) {
             self.log.push_str(" |");
-            for r in self.saved.mResourceCaps {
+            for r in self.saved.resource_caps {
                 write!(self.log, " {}", r).unwrap();
             }
             write!(self.log, " sb={}", self.share).unwrap();
@@ -163,11 +164,11 @@ mod tests {
                 write!(self.log, " d={}", d).unwrap();
             }
             self.log.push_str(" v=");
-            for v in self.saved.mScenarioVariables {
+            for v in self.saved.scenario_variables {
                 write!(self.log, "{},", v).unwrap();
             }
             self.log.push_str(" t=");
-            for t in self.saved.mTributes {
+            for t in self.saved.tributes {
                 write!(self.log, "{},", t).unwrap();
             }
             write!(self.log, " m={}", self.mining).unwrap();
@@ -210,22 +211,22 @@ mod tests {
                 Plan::Apply(change) => change,
             };
             match change {
-                Change::Resource(index, value) => self.saved.mResourceCaps[index] = value,
+                Change::Resource(index, value) => self.saved.resource_caps[index] = value,
                 Change::Population { bonus, pending_player, amount } => {
                     self.share = bonus;
                     write!(self.log, " Pending({pending_player},0,{amount})").unwrap();
                 }
                 Change::Difficulty(value) => self.computer = Some(value),
-                Change::Variable(index, value) => self.saved.mScenarioVariables[index] = value,
+                Change::Variable(index, value) => self.saved.scenario_variables[index] = value,
                 Change::Tribute { index, series, delta, value } => {
                     write!(self.log, " StatAdd({series},{delta})").unwrap();
-                    self.saved.mTributes[index] = value;
+                    self.saved.tributes[index] = value;
                 }
                 Change::AddTribute { received, resource, amount } => {
                     let direction = i32::from(received);
-                    let index = (direction * 5 + resource - 2) as usize;
-                    self.saved.mTributes[index] = self.saved.mTributes[index].wrapping_add(amount as u32);
-                    write!(self.log, " AddTribute({direction},{resource},{amount})").unwrap();
+                    let index = (direction * 5 + resource.stock_index()) as usize;
+                    self.saved.tributes[index] = self.saved.tributes[index].wrapping_add(amount as u32);
+                    write!(self.log, " AddTribute({direction},{},{amount})", resource.raw()).unwrap();
                 }
                 Change::StatisticAdd(b, c) => write!(self.log, " StatAdd({b},{c})").unwrap(),
                 Change::StatisticSet(b, c) => write!(self.log, " StatSet({b},{c})").unwrap(),

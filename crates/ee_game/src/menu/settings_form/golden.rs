@@ -10,6 +10,7 @@
 //! The driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same on seeds 2-4 at ten
 //! times the size.
 
+use crate::ui_host::screen_numbers::*;
 use std::collections::HashMap;
 
 use super::*;
@@ -225,8 +226,6 @@ struct Driver {
     server: bool,
     korean: bool,
     save: u32,
-    master_result: u32,
-    conductor_result: u32,
     rand: u32,
     display: (bool, i32, i32),
     sounds: [bool; 4],
@@ -538,8 +537,6 @@ fn replays_the_cpp_golden() {
         d.server = e["server"] == "1";
         d.korean = e["korean"] == "1";
         d.save = e["save"].parse().unwrap();
-        d.master_result = e["mres"].parse().unwrap();
-        d.conductor_result = e["cres"].parse().unwrap();
         d.rand = e["rand"].parse().unwrap();
         let v: Vec<i32> = e["display"].split('/').map(|x| x.parse().unwrap()).collect();
         d.display = (v[0] != 0, v[1], v[2]);
@@ -555,6 +552,18 @@ fn replays_the_cpp_golden() {
         d.out = lines[a..a + 9].iter().map(|x| x.to_string()).collect();
         d.sliders_set.clear();
         let result = dispatch(&mut d, &state, KINDS[kind], sim_world);
+        // the original's volume events passed on the sound engine's answer, which nobody read
+        let result = match KINDS[kind] {
+            SettingsEvent::MusicVolume => {
+                assert_eq!(result, 0);
+                e["cres"].parse().unwrap()
+            }
+            SettingsEvent::SoundVolume => {
+                assert_eq!(result, 0);
+                e["mres"].parse().unwrap()
+            }
+            _ => result,
+        };
         let music = d.music.clone();
         let sens = d.sensitivity;
         let (cond, cs, mixer) = (d.conductor, d.conductor_state, d.mixer);
@@ -682,14 +691,14 @@ impl SettingsActions for Driver {
     fn ui_music_volume(&mut self, volume: f32) {
         self.replay(EE_SCREENS_GAME_UI_MUSIC_VOLUME, volume.to_bits(), 0);
     }
-    fn set_conductor_volume(&mut self, volume: f32, _world: &mut ee_sim::World) -> i32 {
-        self.replay(EE_SCREENS_GAME_CONDUCTOR_VOLUME, volume.to_bits(), 0) as i32
+    fn set_conductor_volume(&mut self, volume: f32, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_CONDUCTOR_VOLUME, volume.to_bits(), 0);
     }
     fn conductor_volume(&mut self, _world: &mut ee_sim::World) -> f32 {
         f32::from_bits(self.replay(EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME, 0, 0))
     }
-    fn set_master_volume(&mut self, volume: f32, _world: &mut ee_sim::World) -> i32 {
-        self.replay(EE_SCREENS_GAME_MASTER_VOLUME, volume.to_bits(), 0) as i32
+    fn set_master_volume(&mut self, volume: f32, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_MASTER_VOLUME, volume.to_bits(), 0);
     }
     fn master_volume(&mut self, _world: &mut ee_sim::World) -> f32 {
         f32::from_bits(self.replay(EE_SCREENS_GAME_GET_MASTER_VOLUME, 0, 0))
@@ -714,7 +723,6 @@ impl Driver {
             EE_SCREENS_GAME_CONDUCTOR_VOLUME => {
                 self.conductor = a;
                 self.line(format!("conductorvolume {a:08x}"));
-                return self.conductor_result;
             }
             EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME => return self.conductor,
             EE_SCREENS_GAME_REVERB => self.line(format!("reverb {a}")),
@@ -727,7 +735,6 @@ impl Driver {
             EE_SCREENS_GAME_MASTER_VOLUME => {
                 self.mixer = a;
                 self.line(format!("mastervolume {a:08x}"));
-                return self.master_result;
             }
             EE_SCREENS_GAME_GET_MASTER_VOLUME => return self.mixer,
             EE_SCREENS_GAME_GET_CHANNELS => return self.channels,

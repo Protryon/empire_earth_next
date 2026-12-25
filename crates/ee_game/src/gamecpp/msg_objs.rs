@@ -1,21 +1,14 @@
-//! The game messages' factory and the box selection's record (were EEMessage.cpp's `EEMessage::BuildEEMessage`,
-//! `EENewSelectUnits`, `EESelectUnitsIDs`): the received buffer's record by its type byte, the local player's picked
+//! The box selection's record (was EEMessage.cpp's `EENewSelectUnits`, `EESelectUnitsIDs`): the local player's picked
 //! units compressed into a new selection record (ee_sim netmsg units.rs), a selection's ids decoded, and the farm
-//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
-//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4`.
+//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units).
 
-use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
-use ee_sim::netmsg::records::ee_netmsg_record_class;
+use ee_sim::message_ids::GameMessageKind;
+use ee_sim::netmsg::ffi::{compress_units, decompress_units};
 
 use crate::lle::nemsg::NetMessage;
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
-
-/// Whether the factory builds a record for a type: a record type of a game class (not EEMEndCinematic's 0x9d).
-pub fn builds_record(record_class: u32, message_class: u32) -> bool {
-    record_class != u32::MAX && message_class != u32::MAX
-}
 
 /// The ids of a selection's compact buffer (at most 256).
 fn select_ids(data: &[u8]) -> Vec<i32> {
@@ -23,27 +16,16 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
     let n_in = data.len().min(0x100);
     buffer[..n_in].copy_from_slice(&data[..n_in]);
     let mut ids = [0i32; SELECT_IDS];
-    let n = ee_netmsg_decompress_units(&buffer, data.len() as u8, &mut ids);
+    let n = decompress_units(&buffer, data.len() as u8, &mut ids);
     ids[..n.min(SELECT_IDS)].to_vec()
-}
-
-/// Build a game message. Its caller owns any tracing of the received packet.
-pub fn ee_gamecpp_msg_build(memory: &[u8]) -> Option<NetMessage> {
-    let &kind = memory.get(1)?;
-    if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
-        super::mrecord::new_record_from(memory)
-    } else {
-        // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
-        None
-    }
 }
 
 /// The selection action can carry four ordinary wire records. Each
 /// record retains its 63-ID limit, including sparsely numbered units.
 pub(crate) const BOX_LIMIT: usize = 4 * ee_sim::netmsg::units::MAX_IDS;
 
-pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, Vec<u8>)> {
-    use ee_sim::message_ids::EEMessageID as M;
+pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: GameMessageKind) -> Vec<(GameMessageKind, Vec<u8>)> {
+    use GameMessageKind as M;
     let mut packets = Vec::new();
     let mut remaining = &ids[..ids.len().min(BOX_LIMIT)];
     let mut mode = kind;
@@ -51,19 +33,19 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
     loop {
         let (part, rest) = remaining.split_at(remaining.len().min(ee_sim::netmsg::units::MAX_IDS));
         let mut buffer = [0; 256];
-        let size = ee_netmsg_compress_units(part, owner, &mut buffer);
+        let size = compress_units(part, owner, &mut buffer);
         packets.push((mode, buffer[..usize::from(size)].to_vec()));
         if rest.is_empty() {
             return packets;
         }
-        if mode == M::kMessageSelectUnits as u8 {
-            mode = M::kMessageAddUnitsToSelectedGroup as u8;
+        if mode == M::SelectUnits {
+            mode = M::AddUnitsToSelectedGroup;
         }
         remaining = rest;
     }
 }
 
-/// The most units that one `kMessageSelectTheseUnits` names. Each takes 4 bytes, and the message has to fit into a
+/// The most units that one `SelectTheseUnits` names. Each takes 4 bytes, and the message has to fit into a
 /// tick, or into a client's packet.
 const NAMED_LIMIT: usize = 120;
 
@@ -74,18 +56,18 @@ const NAMED_LIMIT: usize = 120;
 /// in which they were sent, and an order runs only when the selection before it was the sender's last.
 pub(crate) fn select_these(ids: &[i32]) -> Vec<NetMessage> {
     use super::mrecord::{new_record, EeGamecppMrValue, Ids};
-    use ee_sim::message_ids::EEMessageID as M;
+    use GameMessageKind as M;
     let (named, rest) = ids.split_at(ids.len().min(NAMED_LIMIT));
-    let first = new_record(M::kMessageSelectTheseUnits as u8, &[EeGamecppMrValue::ids(Ids::Units(named))]);
+    let first = new_record(M::SelectTheseUnits, &[EeGamecppMrValue::ids(Ids::Units(named))]);
     let rest: Vec<u32> = rest.iter().map(|&id| id as u32).collect();
     // (an id's top byte is its owner)
     let added = rest
         .chunks(ee_sim::netmsg::units::MAX_IDS)
-        .flat_map(|ids| selection_packets(ids, ids[0] >> 24, M::kMessageAddUnitsToSelectedGroup as u8));
+        .flat_map(|ids| selection_packets(ids, ids[0] >> 24, M::AddUnitsToSelectedGroup));
     std::iter::once(first).chain(added.map(|(kind, data)| selection_record(kind, &data, None))).collect()
 }
 
-pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> NetMessage {
+pub(crate) fn selection_record(kind: GameMessageKind, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> NetMessage {
     let class = class.map_or(0, |class| class.raw().into());
     let values = [data.len() as i64, 0, 0, class].map(super::mrecord::EeGamecppMrValue::integer);
     let mut message = super::mrecord::new_record(kind, &values);
@@ -95,12 +77,12 @@ pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids:
 
 /// EENewSelectUnits: the local player's units of a class, or all, in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
-pub fn ee_gamecpp_msg_select_units(
+pub fn msg_select_units(
     action: &mut crate::commands::game_actions::EeScreensGaFields,
     session: &crate::sim_world::WorldCell,
     rectangle: ee_base::math::types::GeRectangle,
     class: Option<ee_sim::ids::ClassId>,
-    kind: u8,
+    kind: GameMessageKind,
     sim_world: &mut ee_sim::World,
 ) -> NetMessage {
     let current = crate::gamecpp::map::local(sim_world);
@@ -110,7 +92,7 @@ pub fn ee_gamecpp_msg_select_units(
     let packets = selection_packets(&ids, owner, kind);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         let ids: Vec<i64> = packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from).collect();
-        crate::fixture::boxsel::lasso(session, &ids, sim_world);
+        crate::fixture::boxsel::lasso(&ids);
     }
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
@@ -119,7 +101,7 @@ pub fn ee_gamecpp_msg_select_units(
         msg
     });
     let first = messages.next().expect("even an empty selection has a message");
-    if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
+    if action.kind == crate::commands::game_actions::ActionKind::Lasso {
         action.selection_tail.extend(messages);
     }
     first
@@ -136,12 +118,18 @@ pub(super) fn selection_ids(m: &NetMessage) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::message_ids::MessageKind;
+    use GameMessageKind as M;
 
     #[test]
     fn selection_chunks_preserve_sparse_ids_and_modifiers() {
         let ids: Vec<_> = (0..260).map(|i| 0x0200_0001 + i * 0x100).collect();
         for n in [0, 1, 63, 64, 126, 189, 252, 260] {
-            for (mode, tail) in [(0x4e, 0x4f), (0x4f, 0x4f), (0x50, 0x50)] {
+            for (mode, tail) in [
+                (M::SelectUnits, M::AddUnitsToSelectedGroup),
+                (M::AddUnitsToSelectedGroup, M::AddUnitsToSelectedGroup),
+                (M::AddAndRemoveUnitsFromSelectedGroup, M::AddAndRemoveUnitsFromSelectedGroup),
+            ] {
                 let packets = selection_packets(&ids[..n], 2, mode);
                 assert_eq!(packets.len(), n.clamp(1, 252).div_ceil(63));
                 let mut picked = Vec::new();
@@ -159,7 +147,7 @@ mod tests {
     fn a_large_selection_fits_into_the_ticks() {
         use crate::lle::nemsg;
         let ids: Vec<i32> = (0..252).map(|i| 0x0200_0001 + i * 0x101).collect();
-        let tick = nemsg::make_fixed(0x26, &[0; 5]);
+        let tick = nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::CommunicationsTick, &[0; 5]);
         for n in [0, 1, 63, 120, 121, 130, 183, 184, 252] {
             let mut named = Vec::new();
             let messages = select_these(&ids[..n]);
@@ -169,7 +157,8 @@ mod tests {
                 let size = nemsg::export_size(message);
                 assert!(size + nemsg::export_size(&tick) + 0x1c < 0x240 && size <= 0x200, "{n} units: {size} bytes");
                 let kind = nemsg::message_type(message);
-                assert_eq!(kind, if index == 0 { 0x96 } else { 0x4f });
+                let wanted = if index == 0 { M::SelectTheseUnits } else { M::AddUnitsToSelectedGroup };
+                assert_eq!(kind, wanted.into());
                 if index == 0 {
                     let list = super::super::mrecord::list(message);
                     named.extend(list.as_chunks::<4>().0.iter().map(|id| i32::from_le_bytes(*id)));
@@ -181,11 +170,11 @@ mod tests {
         }
     }
 
-    const CREATE_GROUP: u8 = ee_sim::message_ids::EEMessageID::kMessageSavedGroupCreate as u8;
+    const CREATE_GROUP: MessageKind = MessageKind::Game(M::SavedGroupCreate);
 
     /// A player with the units `ids`, played as the network plays the ticks it gets: the messages of each tick by their
     /// kind, field 1 and list. The units of the player's selection and those of control group 3 afterwards.
-    fn played(ids: &[i32], ticks: &[Vec<(u8, u8, Vec<u8>)>]) -> [Vec<u32>; 2] {
+    fn played(ids: &[i32], ticks: &[Vec<(MessageKind, u8, Vec<u8>)>]) -> [Vec<u32>; 2] {
         use ee_sim::ids::{GroupId, PlayerId};
         use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
         use ee_sim::records::{EeRtsUnitBucket, EeRtsWorldFields, EeWorldFields};
@@ -194,7 +183,7 @@ mod tests {
         let me = PlayerId::new(2).unwrap();
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
-        (player.rts.mPlayerID, player.rts.mSlot) = (2, SLOT);
+        (player.rts.player_id, player.rts.slot) = (2, SLOT);
         world.set_player(me, player);
         world.initialize_player_groups(me);
         for &id in ids {
@@ -203,14 +192,15 @@ mod tests {
             let EeRtsUnitBucket { first, count } = world.player(me).unwrap().buckets[bucket];
             let next = first.and_then(|first| world.units().id_of_handle(first));
             let record = world.units_mut().get_mut(unit).unwrap();
-            record.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            (record.rts.mIsValid, record.unit.mComplexUnit) = (true, Some(unit));
-            (record.rts.mPlayer, record.rts.mUnitID, record.rts.mNext) = (Some(me), id as u32, next);
-            (record.unit.mHitPoints, record.complex.mIsBuilt) = (10, true);
+            record.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+            (record.rts.is_valid, record.unit.complex_unit) = (true, Some(unit));
+            (record.rts.player, record.rts.unit_id, record.rts.next) = (Some(me), id as u32, next);
+            (record.unit.hit_points, record.complex.is_built) = (10, true);
+            record.rts.tile_xy = Some([0, 0]);
             world.player_mut(me).unwrap().buckets[bucket] = EeRtsUnitBucket { first: Some(handle), count: count + 1 };
         }
-        let mut rts = EeRtsWorldFields { mNumPlayers: 3, ..Default::default() };
-        rts.mPlayers[2] = world.player_key(me);
+        let mut rts = EeRtsWorldFields { num_players: 3, ..Default::default() };
+        rts.players[2] = world.player_key(me);
         // (no player here is the local one: this is a machine that gets the orders)
         let records = PublishedWorld::standalone(rts, EeWorldFields::default(), Default::default(), Default::default());
         let _session = game_hooks::GameSession::publish(&mut world, records);
@@ -236,10 +226,10 @@ mod tests {
         store.inspect(|world| {
             let units = |group: Option<GroupId>| {
                 let units = &world.groups().get(group.unwrap()).unwrap().units;
-                units.iter().map(|&unit| world.units().get_by_handle(unit).unwrap().rts.mUnitID).collect()
+                units.iter().map(|&unit| world.units().get_by_handle(unit).unwrap().rts.unit_id).collect()
             };
             let groups = &world.player(me).unwrap().objects;
-            [units(groups.mActiveGroup), units(groups.mGroups[3])]
+            [units(groups.active_group), units(groups.groups[3])]
         })
     }
 
@@ -253,9 +243,12 @@ mod tests {
         let chosen: Vec<i32> = ids.iter().rev().copied().collect();
         let whole: Vec<u8> = chosen.iter().flat_map(|id| id.to_le_bytes()).collect();
         let create = (CREATE_GROUP, 3, Vec::new());
-        assert_eq!(played(&ids, &[vec![(0x96, 0, whole), create.clone()]]), [wanted.clone(), wanted.clone()]);
+        assert_eq!(
+            played(&ids, &[vec![(M::SelectTheseUnits.into(), 0, whole), create.clone()]]),
+            [wanted.clone(), wanted.clone()]
+        );
 
-        let parts: Vec<(u8, u8, Vec<u8>)> = select_these(&chosen)
+        let parts: Vec<(MessageKind, u8, Vec<u8>)> = select_these(&chosen)
             .into_iter()
             .map(|message| {
                 let list = super::super::mrecord::list(&message).to_vec();
@@ -272,17 +265,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_game_record_type_is_built() {
-        assert!(builds_record(1, 2));
-        assert!(!builds_record(u32::MAX, 2));
-        assert!(!builds_record(1, u32::MAX));
-    }
-
-    #[test]
     fn the_ids_round_trip_through_the_compact_buffer() {
         let ids = [0x0102_0304u32 & 0xff_ffff, 0x0102_0305 & 0xff_ffff, 0x0102_0400 & 0xff_ffff];
         let mut buffer = [0u8; 0x100];
-        let size = ee_netmsg_compress_units(&ids, 2, &mut buffer);
+        let size = compress_units(&ids, 2, &mut buffer);
         let back = select_ids(&buffer[..size as usize]);
         assert_eq!(back.len(), 3);
         assert!(back.iter().zip(&ids).all(|(&b, &i)| b as u32 & 0xff_ffff == i));

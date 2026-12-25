@@ -32,14 +32,14 @@ pub(super) fn install(
     // The roster is complete, but a recount before unit placement would
     // overwrite the saved ledger and invalidate the computer's saved cap.
     let mut options = world.standalone_options.ok_or("missing native match options")?;
-    options.mUnitLimit = population_limit;
-    options.mWondersForVictory = wonders_to_win;
+    options.unit_limit = population_limit;
+    options.wonders_for_victory = wonders_to_win;
     let mut player_limit = 0;
     player_units::update_population_limit(world, roster, population_limit as i32, &mut player_limit, false);
     world.population_rules = Some(PopulationRules {
         player_limit,
         deathmatch: is_deathmatch(&options),
-        lobby_difficulty: options.mDifficulty,
+        lobby_difficulty: options.difficulty,
         wonders_to_win,
     });
     world.standalone_options = Some(options);
@@ -57,8 +57,8 @@ pub(super) fn install(
     } else {
         teams_ffi::append_in(world, teams.to_vec());
         // Removing a departed slot can merge teams and change their order.
-        for slot in seats.len()..PlayerId::MAX_SLOTS {
-            teams_ffi::remove_player_in(world, slot as u32);
+        for id in (seats.len()..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
+            teams_ffi::remove_player_in(world, id);
         }
     }
     Ok(())
@@ -72,20 +72,20 @@ mod tests {
     fn roster() -> (World, Vec<crate::ids::PlayerHandle>) {
         let mut world = World::new();
         world.standalone_options = Some(EeAppOptionsFields {
-            mUnitLimit: 800,
-            mWondersForVictory: 1,
-            mDifficulty: 2,
-            mResources: 4,
+            unit_limit: 800,
+            wonders_for_victory: 1,
+            difficulty: 2,
+            resources: 4,
             ..Default::default()
         });
         let mut seats = Vec::new();
         for raw in 0..4 {
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = raw;
-            p.rts.mObserverMode = raw >= 2;
-            p.saved.mGameResult = u32::from(raw == 3);
-            p.saved.mPopulationCount = 73;
-            p.saved.mPopLimit = 42;
+            p.rts.player_id = raw;
+            p.rts.observer_mode = raw >= 2;
+            p.saved.game_result = u32::from(raw == 3);
+            p.saved.population_count = 73;
+            p.saved.pop_limit = 42;
             seats.push(world.name_player(&mut p));
             world.set_player(PlayerId::new(raw as u8).unwrap(), p);
         }
@@ -103,22 +103,22 @@ mod tests {
             Some(PopulationRules { player_limit: 600, deathmatch: true, lobby_difficulty: 2, wonders_to_win: 5 })
         );
         let options = world.standalone_options.unwrap();
-        assert_eq!((options.mUnitLimit, options.mWondersForVictory), (1201, 5));
+        assert_eq!((options.unit_limit, options.wonders_for_victory), (1201, 5));
         let player = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!((player.saved.mPopLimit, player.saved.mPopulationCount), (42, 73));
-        assert_eq!(player.saved.mEnemies[0], 0);
+        assert_eq!((player.saved.pop_limit, player.saved.population_count), (42, 73));
+        assert_eq!(player.saved.enemies[0], 0);
     }
 
     #[test]
     fn empty_team_table_rebuilds_playing_seats_and_both_gaia_stances() {
         let (mut world, seats) = roster();
-        world.standalone_options.as_mut().unwrap().mIsScenarioGame = true;
+        world.standalone_options.as_mut().unwrap().is_scenario_game = true;
         install(&mut world, &seats, &[], 800, 0).unwrap();
         assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
         assert!(!world.population_rules.unwrap().deathmatch);
-        assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.mEnemies[1..4], [1; 3]);
+        assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.enemies[1..4], [1; 3]);
         for raw in 1..4 {
-            assert_eq!(world.player(PlayerId::new(raw).unwrap()).unwrap().saved.mEnemies[0], 1);
+            assert_eq!(world.player(PlayerId::new(raw).unwrap()).unwrap().saved.enemies[0], 1);
         }
     }
 

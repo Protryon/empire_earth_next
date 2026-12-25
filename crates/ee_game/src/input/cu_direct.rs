@@ -6,32 +6,19 @@
 use crate::input::command_units_ops;
 use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
-use ee_render::camera::{FrameViewport, GameCamera};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::camera::GameCamera;
+use ee_render::gfx::raster::EeGfxModel;
+use ee_render::renderer::model_store::ModelDrawState;
+use ee_render::renderer::posed_models::PosedModel;
+use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
-use ee_render::renderer::textures::AnimatedTextureId;
-
-// ---- the facing arrow's draw
-
-/// The arrow model drawn now at `transform` and `scale`, with `texture` (`Pass::Models`).
-fn draw_model(g: &mut System, m: EeGfxModel, transform: GeTransformation, scale: f32, texture: EeGfxTexture) {
-    let draw = ee_render::renderer::model_store::ModelDrawState {
-        world_transform: Some(transform.m),
-        scale,
-        ..Default::default()
-    };
-    crate::gamecpp::ro_models::held::draw_model_with_state(g, m, draw, texture, 1.0, cu_ortho());
-}
+use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
 
 // ---- the ground point under the mouse
 
-/// `gOrthographicView`.
-fn cu_ortho() -> bool {
-    crate::gamecpp::records::with_settings(|s| s.mB5D6)
-}
 /// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
-pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world);
+pub(crate) fn point_at(camera: &GameCamera, at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(camera, at, true, sim_world);
     pick.hit.then_some(pick.position)
 }
 
@@ -95,25 +82,26 @@ impl Arrow {
     ) -> Self {
         let model = crate::ui_host::ui15a_direct::arrow_mesh_model(&graphics);
         obj_direct::reference_arrow(&graphics, model);
-        let texture = AnimatedTextureId::from_raw(obj_direct::cu_load_texture(&graphics.media().textures));
+        let texture = obj_direct::arrow_texture(&graphics.media().textures);
         Self { graphics, camera, model, texture }
     }
 
     pub fn project(&self, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
-        ground(&self.camera.frame, at, height)
+        ground(&self.camera, at, height)
     }
 
-    /// The arrow drawn facing `angle` at `at`, over the world: the scene's states set for it, then put back.
+    /// The arrow drawn facing `angle` at `at`, over the world.
     pub fn draw(&self, g: &mut System, angle: f32, at: Ge3DPoint) {
-        let viewport = self.camera.frame.set_depth_range(0., 0.);
-        let saved = command_units_ops::ArrowScene::enter(g.renderer().scene_state_mut(), &viewport);
+        let state = command_units_ops::arrow_state(g.renderer().pass_state(ScenePass::Water));
         let mut transform = GeTransformation::IDENTITY;
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);
         let scale = command_units_ops::arrow_scale(&self.camera);
-        draw_model(g, self.model, transform, scale, EeGfxTexture::loaded(self.texture));
-        self.camera.frame.set_depth_range(0., 1.);
-        saved.leave(g.renderer().scene_state_mut());
+        let mut pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
+        if let Some(texture) = self.texture {
+            pose.set_material_texture(&[], 0, Some(MaterialTexture::current(texture)));
+        }
+        g.draw_posed(PosedModel { model: self.model, pose, detail: 1.0, state });
     }
 }
 
@@ -121,12 +109,12 @@ impl Drop for Arrow {
     fn drop(&mut self) {
         obj_direct::release_arrow(&self.graphics, self.model);
         if let Some(texture) = self.texture.take() {
-            crate::gamecpp::ro_models::release_loaded(&self.graphics.media().textures, texture);
+            self.graphics.media().textures.release(texture);
         }
     }
 }
 
 /// The point under `at` on the plane at `height`; `None` when the ray runs parallel to it.
-pub(crate) fn ground(frame: &FrameViewport, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
-    command_units_ops::ground(&frame.snapshot(), at, height, cu_ortho())
+pub(crate) fn ground(camera: &GameCamera, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
+    command_units_ops::ground(&camera.frame.snapshot(), at, height, camera.orthographic())
 }

@@ -78,7 +78,7 @@ impl PlayerUnitScan for EditorDigest<'_> {
                 if let Some(t) = map.tile(x, y) {
                     tiles.count += 1;
                     tiles.long(at);
-                    tiles.long(t.terrain_type() as i32 as i64);
+                    tiles.long(i64::from(t.terrain_type().raw()));
                     tiles.float(t.height());
                     tiles.long(t.ai_value() as i64);
                 }
@@ -117,9 +117,9 @@ impl PlayerUnitScan for EditorDigest<'_> {
                 }
             }
             let at = |r: usize| m.map(|m| m[r][3] as f64).unwrap_or(0.0);
-            let unit_type = u.class_in(arena).map(|k| k.unit_type()).unwrap_or(0) as i32;
-            let (tx, ty) = u.tile_xy();
-            let selected: bool = u.rts_fields().mIsEditorSelected;
+            let unit_type = u.class_in(arena).map(|k| k.unit_type()).unwrap_or_default().raw();
+            let (tx, ty) = u.tile_or_far();
+            let selected: bool = u.rts_fields().is_editor_selected;
             let line = format!(
                 "  unit {} type={} player={} tile={},{} hp={} sel={} built={} cargo={} at={},{},{} m={}",
                 u.id(),

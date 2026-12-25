@@ -5,7 +5,7 @@ use super::{put_bytes, Reader};
 use crate::{
     cp::lists::{CpCenter, EE_CP_LISTS_NONE},
     ids::{SavedUnitId, UnitId},
-    units::{ffi::UnitLookup, kinds::EE_OBJECT_COMPLEX_UNIT},
+    units::ffi::UnitLookup,
     world::unit::UnitsById,
     World,
 };
@@ -16,7 +16,7 @@ pub(super) struct Centers(Vec<CpCenter>);
 
 impl Centers {
     pub(super) fn capture(cp: &crate::world::player::ComputerPlayer) -> Self {
-        Self(cp.fields.mLists.iter().flat_map(|l| l.centers.iter().cloned()).collect())
+        Self(cp.fields.lists.iter().flat_map(|l| l.centers.iter().cloned()).collect())
     }
 
     pub(super) fn empty(&self) -> bool {
@@ -79,11 +79,10 @@ impl Centers {
                     .resolve(saved)
                     .map_err(|_| "missing AI center unit")?;
                 let unit = world.units().get(key).ok_or("stale AI center unit")?;
-                if !unit.rts.mIsValid
+                if !unit.rts.is_valid
                     || UnitLookup::Live.resolve_in(world, id) != unit.key()
                     || world.units().id_by_saved(saved) != Some(key)
-                    || (id == center.main
-                        && (!unit.is_complex_alloc() || unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT))
+                    || (id == center.main && (!unit.is_complex_alloc() || !unit.rts.object_kind.is_complex()))
                 {
                     return Err("invalid AI center unit");
                 }

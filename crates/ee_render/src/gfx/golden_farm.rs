@@ -10,11 +10,8 @@
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::farm::{crops, ground, EeGfxFarmField, FarmTerrain};
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::mesh::{
-    EeGfxMeshTriangle, EeGfxMeshVertex, Mesh, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL,
-    EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
-};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_farm.txt");
 
@@ -43,38 +40,42 @@ impl FarmTerrain for Terrain {
 }
 
 /// `fakemesh.h`'s dump of a model's vertices and triangles, and the place.
-pub(crate) fn dump_mesh(log: &mut Log, v: &[EeGfxMeshVertex], t: &[EeGfxMeshTriangle], place: Ge3DPoint) {
+pub(crate) fn dump_mesh(log: &mut Log, v: &[MeshVertex], t: &[MeshTriangle], place: Ge3DPoint) {
     for (i, x) in v.iter().enumerate() {
         log.t("v");
         log.i(i as i64);
-        let s = x.set;
-        let flags = (s & EE_GFX_MESH_POINT != 0) as i64 * 16
-            + (s & EE_GFX_MESH_NORMAL != 0) as i64 * 8
-            + (s & EE_GFX_MESH_COORD != 0) as i64 * 4
-            + (s & EE_GFX_MESH_COLOR != 0) as i64 * 2
-            + (s & EE_GFX_MESH_OPACITY != 0) as i64;
+        let flags = x.point.is_some() as i64 * 16
+            + x.normal.is_some() as i64 * 8
+            + x.coord.is_some() as i64 * 4
+            + x.color.is_some() as i64 * 2
+            + x.opacity.is_some() as i64;
         log.i(flags);
+        // the driver dumped what was never written as zeros
+        let point = x.point.unwrap_or_default();
+        let normal = x.normal.unwrap_or_default();
+        let coord = x.coord.unwrap_or_default();
+        let color = x.color.unwrap_or_default();
         for f in [
-            x.point.x,
-            x.point.y,
-            x.point.z,
-            x.normal.x,
-            x.normal.y,
-            x.normal.z,
-            x.coord.u,
-            x.coord.v,
-            x.color.red,
-            x.color.green,
-            x.color.blue,
-            x.opacity,
+            point.x,
+            point.y,
+            point.z,
+            normal.x,
+            normal.y,
+            normal.z,
+            coord.u,
+            coord.v,
+            color.red,
+            color.green,
+            color.blue,
+            x.opacity.unwrap_or_default(),
         ] {
             log.h(f);
         }
     }
     log.t("polys");
     for x in t {
-        for k in x.v {
-            log.i(if x.set != 0 { k as i64 } else { 0xdead });
+        for k in x.map_or([0xdead; 3], |v| v.map(i64::from)) {
+            log.i(k);
         }
     }
     log.t("place");
@@ -112,8 +113,8 @@ fn the_farm_meshes_match_the_cpp_golden() {
         };
         let terrain = Terrain { salt };
         let rl = (size + 1) as usize;
-        let mut v = vec![EeGfxMeshVertex::default(); rl * rl];
-        let mut t = vec![EeGfxMeshTriangle::default(); (size * size * 2) as usize];
+        let mut v = vec![MeshVertex::default(); rl * rl];
+        let mut t = vec![None; (size * size * 2) as usize];
         let mut mesh = Mesh::new(&mut v, &mut t);
         let place = ground(&field, &terrain, &mut mesh);
         assert_eq!(mesh.dropped, 0);
@@ -121,8 +122,8 @@ fn the_farm_meshes_match_the_cpp_golden() {
         check(&mut golden, "gmesh", n, &mut log);
         n += 1;
         let r = rows as usize;
-        let mut v = vec![EeGfxMeshVertex::default(); size as usize * rl * r * 2];
-        let mut t = vec![EeGfxMeshTriangle::default(); (size * size) as usize * r * 2];
+        let mut v = vec![MeshVertex::default(); size as usize * rl * r * 2];
+        let mut t = vec![None; (size * size) as usize * r * 2];
         let mut mesh = Mesh::new(&mut v, &mut t);
         let place = crops(&field, rows, height, &terrain, &mut mesh);
         assert_eq!(mesh.dropped, 0);

@@ -19,7 +19,8 @@ pub(crate) mod player_direct;
 #[cfg(not(test))]
 pub(crate) mod scr_direct;
 pub(crate) mod scr_rec;
-pub mod scratch;
+#[cfg(test)]
+pub(crate) mod screen_numbers;
 pub(crate) mod screens_more_calls;
 pub(crate) mod sgvw;
 pub(crate) mod str_direct;

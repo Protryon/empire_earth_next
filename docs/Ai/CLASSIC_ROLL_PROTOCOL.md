@@ -271,3 +271,88 @@ maps, deliveries after replacement costs for both sides
 and verified results for every unilateral timeout.
 Do not promote based solely on fighting more or keeping
 more soldiers alive.
+
+## Live balance check for earlier mining
+
+Keep the 1617–1632 experiment unchanged. The [budget
+replays](CLASSIC_RESEARCH_PAYMENT.md) found two Metal
+Working purchases and a Hardened Chisel purchase that
+left less wood than intended on other maps. The fix
+can move a payment by almost eight game minutes.
+
+If the frozen rule improves metal delivery, check the
+exact version intended for play on 1681–1696. Use the
+same simulator revision, player scripts, resources, map
+settings, two seats, four draws and checks as the
+[frozen mining test](#frozen-mining-check). Apply
+`stock-query.patch` to both players' simulator. Only
+the candidate seat gets `roll-mining.patch` followed by
+`roll-paymine.patch`. No Hand Axe rule and no changes to
+guards or repairs. Use the existing guided build with
+the live balance API. Verify the API on the current
+Rust branch and check the precise script against the
+pilot before enabling anything.
+
+Check all special requests and the actual balance left
+at payment. The selection rule requires eight assigned
+workers on the affected metal from Bronze on, enough for
+the normal purchase checks, 150 food and 100 wood left
+after the upgrade. Confirm both metals, the combined
+gain, mean and weakest draws, economic lead after losses,
+worker survival and ages. Report the result under lower
+food prices, including the whole-map omissions. Compare
+the price of the troops lost to the buildings and enemy
+income lost, and check every changed win or loss. Do
+not pool these games with the earlier maps or select
+which version to report by the score.
+
+## Check the research queue at an age change
+
+An isolated check during the [live balance comparison](#live-balance-check-for-earlier-mining)
+found that advancing while a request waited for payment
+could put the same technology on the candidate list a
+second time. At 100 seconds and again at 402 seconds,
+a model town with eight gold miners requested Metal
+Working twice. The second request followed an age change
+with only 299 food available before payment.
+
+Keep the original `paymine` trial and report it as planned.
+For deployment add `roll-mineonce.patch`. While rebuilding
+the list from Bronze onwards, omit mining technologies
+already in the research queues in the affected game modes.
+Use the live balance API and the same research script
+otherwise. Check a pending special order and a pending
+ordinary order, successful and failed payment, the two
+budget margins and all ten technology names. Check the
+correction first on 1628 P2 +10 and 1681 in both seats.
+Compare every corrected trial on 1681–1696 against the
+original live trial, including extensions of the trial.
+Check all inputs, reports, commands, events and ticks.
+If a game changes, report both results and score the new
+trial separately. Never count these repeated games as
+additional independent evidence.
+
+### Preserve the shuffle while checking requests
+
+Stop the list filter at the first checkpoint. Seven of
+eight replays on 1681 matched. On P2 with ten extra
+draws the request for Hardened Chisel at 4,529,735 ms
+waited through the advance at 5,162,891 and was paid at
+5,444,927. Removing it from the refreshed list changed
+the next random research order even after it was paid.
+Both games won, one 26.6 minutes earlier. This is a
+confound for the intended queue correction.
+
+Keep the original refresh and shuffle order. Apply
+`roll-checkmine.patch` to `paymine` and check a repeat
+only when requesting a technology. Reject an ordinary
+request when the same special order is still waiting.
+Skip an already queued technology in the special choice.
+Repeat the same checkpoint before proceeding to all
+trial games. Score the eight list-filter games separately
+from this second approach and the full panel. Keep the
+live trial estimate fixed regardless of the outcomes.
+
+**Result.** [All 131 replays matched](CLASSIC_MINING_LIVE.md#does-the-version-for-play-give-the-same-result).
+The live balance check and the request guard shipped
+together in `d0bfe824d1`.

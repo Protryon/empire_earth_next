@@ -1,27 +1,19 @@
-//! The game options' bodies (game core lane, round 11, lane B; were EEGameOptions.cpp's constructors,
-//! `operator=`, `SetDefaults`, `Load`, `Save` and their host, `GetMapDimensions`, `GetCampaignMapName`,
-//! `CanBuyCivilization` and the limits' reads): ee_game app game_options.rs's decisions over the C++ strings and
-//! slots, each a one-statement case of EEGameLog.cpp's `EECore11OpB`.
-//!
-//! `EEGameOptions` keeps its members in place (the UI, the lobby, the network messages and the saves read them):
-//! the plain ones are `EeAppOptionsFields`, its base, each slot's `EeAppOptionsPlayerFields`; the strings and the
-//! slots' names are `WideText`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
+//! The game options' bodies (`EEGameOptions`: the constructors, `operator=`, `SetDefaults`, `Load`, `Save`,
+//! `GetMapDimensions`, `CanBuyCivilization` and the limits' reads) over [`GameOptions`]: ee_game app
+//! game_options.rs decides the plain members, and the texts and slots are handled here.
 
 use super::global_objects as gobj;
-use super::preferences::set_text;
-use super::wstr::{self, WStr};
-use super::P;
-use crate::app::game_options::{
-    self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields, EE_APP_OPTIONS_SLOTS,
-};
-use crate::app::save_io::{SaveHost, Text};
+use crate::app::game_options::{self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields};
+use crate::app::save_io::{LoadHost, SaveHost, Text};
+use ee_base::fs::ResultCode as _;
+use ee_sim::app::options::GameOptions;
+use ee_sim::ids::LobbySeat;
+use ee_sim::rmap::object::GeneratorCatalog;
 use ee_sim::units::save_prim::{Primitive, SaveIo};
+use ee_sim::wide_text::WideText;
 
 /// `kLoadTypeCount` (ee/EEGameOptions.h).
 const LOAD_TYPES: u32 = 6;
-
-/// The option strings by index (`EE_APP_OPTIONS_CAMPAIGN`, `_SCENARIO`, `_MAP_NAME`).
-const STRINGS: [usize; 3] = [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME];
 
 pub(crate) struct OptionRules(std::sync::Arc<ee_data::tables::SimulationData>);
 
@@ -32,7 +24,7 @@ impl std::ops::Deref for OptionRules {
     }
 }
 
-/// `EEGetRules().mGameOptions`: gameoptions.yaml's rules.
+/// `EEGetRules().game_options`: gameoptions.yaml's rules.
 pub(crate) fn option_rules() -> OptionRules {
     OptionRules(super::database::data())
 }
@@ -44,10 +36,10 @@ pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     }
     let e = super::database::data().entry(n.world_row as u32);
     match n.world_value {
-        0 => e.mFloatValue as i32 as u32,
-        1 => e.mFloatValue2 as i32 as u32,
-        2 => e.mLongValue as i32 as u32,
-        _ => e.mLongValue2 as u32,
+        0 => e.float_value as i32 as u32,
+        1 => e.float_value2 as i32 as u32,
+        2 => e.long_value as i32 as u32,
+        _ => e.long_value2 as u32,
     }
 }
 
@@ -89,128 +81,61 @@ fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
         unit_limit_minimum: rule_long(&r.unit_limit_minimum),
         unit_limit_maximum: rule_long(&r.unit_limit_maximum),
         unit_limit_default: rule_long(&r.unit_limit_default),
-        engine_choices: if load { crate::cp_engine::ee_cp_engine_choice_count() as u32 } else { 0 },
-    }
-}
-
-/// `o->mPlayers[i] = EEGameOptionsPlayer()`: an empty, closed slot with no name.
-fn slot_empty(o: P, i: u32) {
-    crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| {
-        *r = crate::app::game_options::player_default()
-    });
-    wstr::assign(gobj::opt_slot_name(o, i), b"");
-}
-
-/// `o->mPlayers[i] = src->mPlayers[i]` (every member).
-fn slot_copy(o: P, src: P, i: u32) {
-    {
-        let value = crate::gamecpp::records::options_player(gobj::opt_slot(src, i));
-        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| *r = value);
-    }
-    wstr::assign_from(gobj::opt_slot_name(o, i), gobj::opt_slot_name(src, i));
-}
-
-/// The defaults' plain members.
-fn construct(epochs: i32, o: P) {
-    let fields = constructed_fields(epochs);
-    crate::gamecpp::records::edit_options(o, |r| *r = fields);
-}
-
-/// The four strings "" and the sixteen slots empty (`EEGameOptionsPlayer()`).
-fn clear_strings_and_slots(o: P) {
-    for off in [gobj::OPT_MAP_TYPE, gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME] {
-        set_text(o + off, true, b"");
-    }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_empty(o, i);
+        engine_choices: if load { crate::cp_engine::engine_choice_count() as u32 } else { 0 },
     }
 }
 
 /// `EEGameOptions()`: default options (random epochs, normal speed and map size, unit limit 50, three wonders to
 /// win) with sixteen empty slots.
-pub fn init(epochs: i32, o: P) {
-    construct(epochs, o);
-    clear_strings_and_slots(o);
-}
-
-/// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the
-/// defaults' mB407: the assignment leaves it).
-pub fn copy_construct(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
-    let epochs = sim_world.tech().epoch_count();
-    construct(epochs, o);
-    assign_with(o, other, &crate::ui_runtime::ui_objects::map_generators(), &limits(epochs, false));
+pub(crate) fn constructed(epochs: i32) -> GameOptions {
+    GameOptions::new(constructed_fields(epochs))
 }
 
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
-pub fn assign(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
-    let epochs = sim_world.tech().epoch_count();
-    assign_with(o, other, &crate::ui_runtime::ui_objects::map_generators(), &limits(epochs, false))
+/// `epochs` is the World's count (`world.tech().epoch_count()`).
+pub(crate) fn assign(options: &mut GameOptions, from: &GameOptions, epochs: i32) {
+    assign_with(options, from, &crate::ui_runtime::ui_objects::map_generators(), &limits(epochs, false))
 }
 
-fn assign_with(o: P, src: P, catalog: &ee_sim::rmap::object::GeneratorCatalog, limits: &EeAppOptionsLimits) {
-    let source = crate::gamecpp::records::options(src);
-    crate::gamecpp::records::edit_options(o, |target| game_options::assign(target, &source, limits));
-    let map_type = src + gobj::OPT_MAP_TYPE;
-    let name = wstr::bytes(map_type);
-    if source.mLoadType == 0 && catalog.find_index(&name).is_none() {
-        first_generator(o, catalog);
+fn assign_with(options: &mut GameOptions, from: &GameOptions, catalog: &GeneratorCatalog, limits: &EeAppOptionsLimits) {
+    game_options::assign(&mut options.fields, &from.fields, limits);
+    if from.fields.load_type == 0 && catalog.find_index(from.map_type.bytes()).is_none() {
+        first_generator(&mut options.map_type, catalog);
     } else {
-        wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
+        options.map_type.assign(&from.map_type);
     }
-    for op in STRINGS {
-        wstr::assign_from(o + op, src + op);
-    }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_copy(o, src, i);
-    }
+    options.campaign_name.assign(&from.campaign_name);
+    options.scenario_name.assign(&from.scenario_name);
+    options.map_name.assign(&from.map_name);
+    options.players = from.players.clone();
 }
 
 /// The map type the first generator's name ("" with none).
-fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
-    let map_type = o + gobj::OPT_MAP_TYPE;
+fn first_generator(map_type: &mut WideText, catalog: &GeneratorCatalog) {
     let first = (catalog.count() >= 1).then(|| catalog.text(0, false));
-    if let Some(name) = first {
-        wstr::assign_from(map_type, WStr::from_text(name.as_bytes()).0);
-    } else {
-        set_text(map_type, true, b"");
-    }
+    map_type.assign_bytes(first.as_ref().map_or(&[], |name| name.as_bytes()));
 }
 
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,
 /// the preferred difficulty) with sixteen empty slots.
-pub fn set_lobby_defaults(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, sim_world: &ee_sim::World) {
-    set_defaults(owner, o, &crate::ui_runtime::ui_objects::map_generators(), sim_world)
+pub(crate) fn set_lobby_defaults(options: &mut GameOptions, epochs: i32) {
+    set_defaults(options, &crate::ui_runtime::ui_objects::map_generators(), epochs)
 }
 
 /// Startup sets the defaults before the UI owning this catalog is installed.
-pub(super) fn set_defaults(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    o: P,
-    catalog: &ee_sim::rmap::object::GeneratorCatalog,
-    sim_world: &ee_sim::World,
-) {
-    // gLobbyGameOptions: the preferences' last game options
-    let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    let l = limits(sim_world.tech().epoch_count(), false);
-    assign_with(o, lobby, catalog, &l);
-    // gDifficultyLevel: the settings' computer players' level
-    let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
-    crate::gamecpp::records::edit_options(o, |r| game_options::set_defaults(r, &l, difficulty as u32));
-    first_generator(o, catalog);
-    for op in STRINGS {
-        set_text(o + op, true, b"");
-    }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_empty(o, i);
-    }
+pub(super) fn set_defaults(options: &mut GameOptions, catalog: &GeneratorCatalog, epochs: i32) {
+    let l = limits(epochs, false);
+    // (what the defaults do not set, `campaign_checksum`, stays as the last game's options have it)
+    game_options::assign(&mut options.fields, &gobj::last_options().fields, &l);
+    // the settings' computer players' level
+    let difficulty = gobj::with_settings(|s| s.computer_player_difficulty_level);
+    game_options::set_defaults(&mut options.fields, &l, difficulty as u32);
+    *options = GameOptions::new(options.fields);
+    first_generator(&mut options.map_type, catalog);
 }
 
 /// `GetMapDimensions`: the map's width and height in tiles for the map size (0 x 0 for an unknown size).
-pub fn map_dimensions_of(o: P) -> (i32, i32) {
-    map_dimensions(crate::gamecpp::records::options(o).mMapSize)
-}
-
 pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
     let rules = option_rules();
     let sizes = &rules.map_sizes;
@@ -218,86 +143,92 @@ pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
     (tiles, tiles)
 }
 
-/// `GetCampaignMapName`: the campaign scenario's map name when the options name a campaign with a checksum and a
-/// map, else "".
-pub fn campaign_map_name(o: P, name: P) -> bool {
-    let found = !wstr::bytes(o + gobj::OPT_CAMPAIGN_NAME).is_empty()
-        && crate::gamecpp::records::options(o).mCampaignChecksum > 0
-        && !wstr::bytes(o + gobj::OPT_MAP_NAME).is_empty();
-    if found {
-        wstr::assign_from(name, o + gobj::OPT_MAP_NAME);
-    } else {
-        set_text(name, true, b"");
-    }
-    found
-}
-
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
-pub fn can_buy_civilization(o: P) -> bool {
-    !crate::ui_runtime::ui_objects::in_scenario_editor() && !crate::gamecpp::records::options(o).mIsScenarioGame
+pub(crate) fn can_buy_civilization(options: &EeAppOptionsFields) -> bool {
+    !crate::ui_runtime::ui_objects::in_scenario_editor() && !options.is_scenario_game
 }
 
-/// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.
-struct OptionsFile<'f> {
-    o: P,
+/// One of the options' texts in a saved game's file; none for a slot that the options do not have.
+fn text(options: &GameOptions, text: Text) -> Option<&WideText> {
+    match text {
+        Text::Slot(index) => options.players.get(index).map(|player| &player.name),
+        Text::Campaign => Some(&options.campaign_name),
+        Text::Scenario => Some(&options.scenario_name),
+        Text::MapName => Some(&options.map_name),
+    }
+}
+
+/// As [`text`], to change it.
+fn text_mut(options: &mut GameOptions, text: Text) -> Option<&mut WideText> {
+    match text {
+        Text::Slot(index) => options.players.get_mut(index).map(|player| &mut player.name),
+        Text::Campaign => Some(&mut options.campaign_name),
+        Text::Scenario => Some(&mut options.scenario_name),
+        Text::MapName => Some(&mut options.map_name),
+    }
+}
+
+/// A saved game's file with the options it holds: its primitives, the slots' names and the strings.
+struct OptionsFile<'f, O> {
+    options: O,
     file: &'f mut ee_base::fs::GameFile,
 }
 
-impl SaveIo for OptionsFile<'_> {
+impl<O> SaveIo for OptionsFile<'_, O> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
 }
-impl OptionsFile<'_> {
-    fn text(&self, text: Text) -> Option<P> {
-        match text {
-            Text::Slot(index) if index < EE_APP_OPTIONS_SLOTS => Some(gobj::opt_slot_name(self.o, index)),
-            Text::Slot(_) => None,
-            Text::Option(index) => STRINGS.get(index as usize).map(|offset| self.o + *offset),
-        }
-    }
-}
-impl SaveHost for OptionsFile<'_> {
-    fn load_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
-        wstr::load(name, self.file)
-    }
-    fn save_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
-        wstr::save(name, self.file)
+impl LoadHost for OptionsFile<'_, &mut GameOptions> {
+    fn load_text(&mut self, which: Text) -> i32 {
+        let Some(name) = text_mut(self.options, which) else { return ee_base::fs::Error::Failed.code() };
+        name.load(self.file).code()
     }
     fn variant_known(&mut self, index: u32) -> bool {
         super::database::data().game_variant(index as usize).is_some()
     }
 }
-fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
-    (0..EE_APP_OPTIONS_SLOTS).map(|i| crate::gamecpp::records::options_player(gobj::opt_slot(o, i))).collect()
+impl SaveHost for OptionsFile<'_, &GameOptions> {
+    fn save_text(&mut self, which: Text) -> i32 {
+        let Some(name) = text(self.options, which) else { return ee_base::fs::Error::Failed.code() };
+        name.save(self.file).code()
+    }
 }
 
-/// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
-pub fn load(o: P, major: u32, minor: u32, file: &mut ee_base::fs::GameFile, sim_world: &ee_sim::World) -> i32 {
-    let l = limits(sim_world.tech().epoch_count(), true);
-    let mut f = crate::gamecpp::records::options(o);
-    let mut p = slots_in(o);
-    let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
-    crate::gamecpp::records::edit_options(o, |r| *r = f);
-    for (i, v) in p.iter().enumerate() {
-        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i as u32), |r| *r = *v);
+fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; LobbySeat::COUNT] {
+    options.players.each_ref().map(|player| player.fields)
+}
+
+/// `Load`: the options and the sixteen slots from a game saved by version (major, minor) (game_options.rs load) -> the first read error.
+pub(crate) fn load(
+    options: &mut GameOptions,
+    (major, minor): (u32, u32),
+    file: &mut ee_base::fs::GameFile,
+    epochs: i32,
+) -> i32 {
+    let l = limits(epochs, true);
+    let (mut fields, mut players) = (options.fields, slots(options));
+    let host = &mut OptionsFile { options: &mut *options, file };
+    let result = game_options::load(host, &mut fields, &mut players, major, minor, &l);
+    options.fields = fields;
+    for (player, fields) in options.players.iter_mut().zip(players) {
+        player.fields = fields;
     }
-    r as i32
+    result
 }
 
 /// `Save`: the sixteen slots and the options to a saved game (game_options.rs save) -> the first write error.
-pub fn save(o: P, file: &mut ee_base::fs::GameFile) -> i32 {
-    let f = crate::gamecpp::records::options(o);
-    let p = slots_in(o);
-    game_options::save(&mut OptionsFile { o, file }, &f, &p) as i32
+pub(crate) fn save(options: &GameOptions, file: &mut ee_base::fs::GameFile) -> i32 {
+    game_options::save(&mut OptionsFile { options, file }, &options.fields, &slots(options))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::game_options::{EE_APP_OPTIONS_CAMPAIGN, EE_APP_OPTIONS_MAP_NAME, EE_APP_OPTIONS_SCENARIO};
 
     #[test]
     fn random_and_final_epoch_follow_the_database_for_each_session() {
@@ -311,27 +242,34 @@ mod tests {
         });
         let epochs = |owner: &dyn ee_sim::world::game_hooks::GameWorld| {
             let options = constructed_fields(owner.inspect(|world| world.tech().epoch_count()));
-            (options.mEpochStart, options.mEpochEnd)
+            (options.epoch_start, options.epoch_end)
         };
         assert_eq!(epochs(&a), (4, 3));
         assert_eq!(epochs(&b), (15, 14));
     }
 
     #[test]
-    fn invalid_string_indices_fail_before_reading_options_or_file() {
+    fn a_slot_past_the_last_fails_before_reading_options_or_file() {
         let mut file = crate::gamecpp::persistent::MemFile::new(1, 1);
-        let mut host = OptionsFile { o: 0, file: file.file() };
-        for text in [Text::Slot(EE_APP_OPTIONS_SLOTS), Text::Option(STRINGS.len() as u32)] {
-            assert_eq!(host.load_text(text), ee_base::fs::Error::Failed.code());
-            assert_eq!(host.save_text(text), ee_base::fs::Error::Failed.code());
-        }
+        let mut options = GameOptions::default();
+        let which = Text::Slot(LobbySeat::COUNT);
+        let load = OptionsFile { options: &mut options, file: file.file() }.load_text(which);
+        let save = OptionsFile { options: &options, file: file.file() }.save_text(which);
+        assert_eq!([load, save], [ee_base::fs::Error::Failed.code(); 2]);
     }
 
     #[test]
-    fn the_strings_are_in_the_files_order() {
-        assert_eq!(STRINGS[EE_APP_OPTIONS_CAMPAIGN as usize], gobj::OPT_CAMPAIGN_NAME);
-        assert_eq!(STRINGS[EE_APP_OPTIONS_SCENARIO as usize], gobj::OPT_SCENARIO_NAME);
-        assert_eq!(STRINGS[EE_APP_OPTIONS_MAP_NAME as usize], gobj::OPT_MAP_NAME);
+    fn each_string_is_its_own() {
+        let mut options = GameOptions::default();
+        for (which, name) in [(Text::Campaign, "campaign"), (Text::Scenario, "scenario"), (Text::MapName, "map")] {
+            text_mut(&mut options, which).unwrap().assign_str(name);
+            assert_eq!(text(&options, which).unwrap().bytes(), name.as_bytes());
+        }
+        text_mut(&mut options, Text::Slot(15)).unwrap().assign_str("last");
+        assert_eq!(options.campaign_name.bytes(), b"campaign");
+        assert_eq!(options.scenario_name.bytes(), b"scenario");
+        assert_eq!(options.map_name.bytes(), b"map");
+        assert_eq!((options.map_type.bytes(), options.players[15].name.bytes()), (&b""[..], &b"last"[..]));
         assert_eq!(LOAD_TYPES, 6);
     }
 }

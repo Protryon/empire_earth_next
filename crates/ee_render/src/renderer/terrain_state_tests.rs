@@ -169,7 +169,7 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
     r.water_materials = vec![None; 2];
     // a history: the shared clock at 1050 and this map's frame at 1
-    let mut scene = crate::renderer::scene_state::SceneState::default();
+    let mut scene = crate::renderer::scene_state::SceneView::default();
     scene.terrain_water = WaterClock::At(1050);
     r.water_animation_frame = 1;
     scene.restart_terrain_water();
@@ -227,7 +227,7 @@ fn the_map_s_points_are_lit_again_only_after_an_edit_or_with_other_lights() {
         }
         (points.1.get() > 0, uploads.len())
     };
-    let day = TerrainLights::gather([0.5; 3], []);
+    let day = TerrainLights { ambient: [0.5; 3], lights: Vec::new() };
     assert_eq!(refresh(&terrain, &day), (true, 1));
     assert_eq!(refresh(&terrain, &day), (false, 0), "nothing changed");
     let (x, y) = valid_points(&terrain, 13)[20];
@@ -238,7 +238,7 @@ fn the_map_s_points_are_lit_again_only_after_an_edit_or_with_other_lights() {
     terrain.set_z(x, y, 1.5);
     assert_eq!(refresh(&terrain, &day), (true, 0), "an edit to the same height");
     assert_eq!(refresh(&terrain, &day), (false, 0));
-    let dusk = TerrainLights::gather([0.25; 3], []);
+    let dusk = TerrainLights { ambient: [0.25; 3], lights: Vec::new() };
     assert_eq!(refresh(&terrain, &dusk), (true, 1), "the lights");
     assert_eq!(refresh(&terrain, &dusk), (false, 0));
     // another map of the same size

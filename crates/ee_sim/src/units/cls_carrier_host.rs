@@ -13,8 +13,8 @@ use crate::units::cls_host::ClsGame;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 fn home_in(world: &crate::World, unit: Option<&crate::world::Unit>) -> Option<UnitHandle> {
-    unit.filter(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .and_then(|u| u.complex.mHomeBase.and_then(|id| world.units().key_of(id)))
+    unit.filter(|u| u.rts.object_kind.is_complex())
+        .and_then(|u| u.complex.home_base.and_then(|id| world.units().key_of(id)))
 }
 
 impl CarrierHost for ClsGame<'_> {
@@ -108,7 +108,7 @@ impl Holding {
                 let plane = super::rec::unit_in(world, unit);
                 if home_in(world, plane).is_none() {
                     let airport = plane.and_then(|plane| {
-                        let kind = plane.unit.mUnitClass.and_then(|id| world.class(id));
+                        let kind = plane.unit.unit_class.and_then(|id| world.class(id));
                         let control = super::cls_air::air_control_in(world, plane, kind)?;
                         world
                             .atcs()
@@ -185,7 +185,7 @@ impl super::step::UnitStep<'_> {
         let rates = super::unit_queries::UnitQueries { unit, class: None }
             .resolve(world)
             .stats()
-            .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
+            .map_or((0., 0.), |s| (s.max_velocity, s.max_angular_velocity));
         let location = super::uu_cases::View(world).transform(unit);
         let Some(side) =
             cr::CircleSide::reachable(location, rates, |tile| crate::astar::cm_unit::can_get_to_in(world, unit, tile))
@@ -200,7 +200,7 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `EEUnitClass::LandableReturnToAirport(unit)`.
-pub fn ee_units_cr_return_to_airport(
+pub fn class_return_to_airport(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
@@ -214,7 +214,7 @@ pub fn ee_units_cr_return_to_airport(
 fn carrier_tag(target: super::unit_queries::Target<'_>, plane: Option<UnitHandle>, index: i32) -> Option<Ge3DPoint> {
     let model = super::host_fwd::UnitModel::linked(target.world, target.unit());
     let location = target.unit().map(|u| u.physical_model.location);
-    let scale = target.stats().map_or(0., |s| s.mScale);
+    let scale = target.stats().map_or(0., |s| s.scale);
     let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
     let mounts = model.graphics.weapons(model.handle, model.animation);
     let tag = mounts.chain(usize::try_from(index).ok()?, frame)?;
@@ -234,10 +234,11 @@ pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
 }
 
 fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> cr::FlightCommand {
-    let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+    let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
     let unit_type = super::rec::unit_and_class_in(world, unit)
         .and_then(|(_, class)| class)
-        .map_or(0, |c| u64::from(c.fields.mUnitType));
+        .map(|c| c.fields.unit_type)
+        .unwrap_or_default();
     cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, unit), unit_type }
 }
 
@@ -262,7 +263,7 @@ pub(super) fn approach(
             cr::DeckApproach::Brake(carrier_tag(target.resolve(step.world), unit, 2).expect("tags"))
         } else {
             let s = aircraft.resolve(step.world).stats().copied().unwrap_or_default();
-            cr::DeckApproach::Glide(s.mMaxVelocity / s.mMaxAngularVelocity)
+            cr::DeckApproach::Glide(s.max_velocity / s.max_angular_velocity)
         }
     }))
 }
@@ -303,7 +304,7 @@ pub(super) fn away_from_goal(world: &crate::World, unit: Option<UnitHandle>) -> 
 }
 
 /// `EEAirplaneCircleSide(class, unit)`.
-pub fn ee_units_cr_circle_side(
+pub fn airplane_circle_side(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -312,7 +313,7 @@ pub fn ee_units_cr_circle_side(
 }
 
 /// `EEAirplaneHoldingPattern(class, unit)`.
-pub fn ee_units_cr_holding_pattern(
+pub fn airplane_holding_pattern(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,

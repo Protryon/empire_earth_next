@@ -46,8 +46,8 @@ fn kind(number: u32) -> EEAreaEffectKind {
 }
 
 fn template(number: u32) -> EeAreaEffectTemplateFields {
-    let mKind = Some(kind(number));
-    EeAreaEffectTemplateFields { mKind, mRadius: 4.0, mUnitSet: 4, mLevel: 3, mMaxLevel: 6, ..template_reset() }
+    let kind = Some(kind(number));
+    EeAreaEffectTemplateFields { kind, radius: 4.0, unit_set: 4, level: 3, max_level: 6, ..template_reset() }
 }
 
 fn effect(number: u32) -> EeAreaEffectFields {
@@ -57,44 +57,44 @@ fn effect(number: u32) -> EeAreaEffectFields {
 #[test]
 fn the_template_constructor_and_init_fill_every_number() {
     let t = template_reset();
-    assert_eq!((t.mShape, t.mMode, t.mRadius, t.mUnitSet, t.mLevel), (1, 2, 1.0, -1, -1));
-    assert_eq!((t.mColorRed, t.mColorAlpha, t.mRed, t.mB64), (1.0, 0.15, -1.0, false));
+    assert_eq!((t.shape, t.mode, t.radius, t.unit_set, t.level), (1, 2, 1.0, -1, -1));
+    assert_eq!((t.color_red, t.color_alpha, t.red, t.b64), (1.0, 0.15, -1.0, false));
     let mut d = EeAreaEffectData {
-        mID: 9,
-        mKind: 5,
-        mShape: 2,
-        mUnitSet: 7,
-        mMode: 1,
-        mMaxLevel: 4,
-        mLevel: 2,
-        mUnusedValue1: 11,
-        mUnusedValue3: 13,
-        mRadius: 6.5,
-        mRed: 0.25,
-        mGreen: 0.5,
-        mBlue: 0.75,
-        mAlpha: 0.3,
-        mUnusedFloat: 1.5,
-        mUnusedFlag2: true,
+        id: 9,
+        kind: 5,
+        shape: 2,
+        unit_set: 7,
+        mode: 1,
+        max_level: 4,
+        level: 2,
+        unused_value1: 11,
+        unused_value3: 13,
+        radius: 6.5,
+        red: 0.25,
+        green: 0.5,
+        blue: 0.75,
+        alpha: 0.3,
+        unused_float: 1.5,
+        unused_flag2: true,
         ..EeAreaEffectData::default()
     };
-    d.mName[0] = b'x' as c_char;
+    d.name[0] = b'x' as c_char;
     let mut t = template_reset();
     template_init(&mut t, &d);
-    assert_eq!((kind_number(t.mKind), t.mID, t.mShape, t.mUnitSet, t.mMode), (5, 9, 2, 7, 1));
-    assert_eq!((t.mMaxLevel, t.mLevel, t.mL44, t.mL48, t.mL4C), (4, 2, 11, 0, 13));
-    assert_eq!((t.mRadius, t.mF60, t.mB65, t.mB64), (6.5, 1.5, true, false));
-    assert_eq!((t.mColorRed, t.mColorGreen, t.mColorBlue, t.mColorAlpha), (0.25, 0.5, 0.75, 0.3));
+    assert_eq!((kind_number(t.kind), t.id, t.shape, t.unit_set, t.mode), (5, 9, 2, 7, 1));
+    assert_eq!((t.max_level, t.level, t.l44, t.l48, t.l4c), (4, 2, 11, 0, 13));
+    assert_eq!((t.radius, t.f60, t.b65, t.b64), (6.5, 1.5, true, false));
+    assert_eq!((t.color_red, t.color_green, t.color_blue, t.color_alpha), (0.25, 0.5, 0.75, 0.3));
 }
 
 #[test]
 fn the_kinds_and_the_morale_group() {
     assert!(!known_kind(0) && known_kind(1) && known_kind(8) && !known_kind(9));
     let e = init(EEAreaEffectKind::kAreaEffectMoraleFromBuildings, 6, 2);
-    assert_eq!((e.mMax, e.mCount, e.mDirty), (8, 0, true));
+    assert_eq!((e.max, e.count, e.dirty), (8, 0, true));
     assert_eq!(
         init(EEAreaEffectKind::kAreaEffectHealing, 6, 2),
-        EeAreaEffectFields { mKind: Some(kind(1)), ..Default::default() }
+        EeAreaEffectFields { kind: Some(kind(1)), ..Default::default() }
     );
     let grouped = |a, b| same_group(Some(kind(a)), Some(kind(b)));
     assert!(grouped(2, 5) && grouped(6, 2) && grouped(1, 1) && !grouped(1, 2) && !grouped(7, 8));
@@ -105,26 +105,26 @@ fn the_kinds_and_the_morale_group() {
 fn the_player_modes() {
     let mut t = template(1);
     let mut h = Host::default().related(PlayerRelation { allied: true, ..Default::default() });
-    t.mMode = 2;
+    t.mode = 2;
     assert!(affects_player(&mut h, &t, 1, 2));
-    t.mMode = 1;
+    t.mode = 1;
     assert!(!affects_player(&mut h, &t, 1, 2) && affects_player(&mut h, &t, 2, 2));
-    t.mMode = 3;
+    t.mode = 3;
     assert!(!affects_player(&mut h, &t, 1, 2));
     let mut war = Host::default().related(PlayerRelation { at_war: true, ..Default::default() });
     assert!(affects_player(&mut war, &t, 1, 2));
     let mut same = Host::default().related(PlayerRelation { at_war: true, same: true, ..Default::default() });
     assert!(!affects_player(&mut same, &t, 1, 1));
-    t.mMode = 4;
+    t.mode = 4;
     assert!(affects_player(&mut h, &t, 1, 2));
     // reversed: 1 the others, 2 the enemies, 3 the friends
-    t.mMode = 1;
+    t.mode = 1;
     assert!(affects_player_reversed(&mut h, &t, 1, 2) && !affects_player_reversed(&mut h, &t, 2, 2));
-    t.mMode = 2;
+    t.mode = 2;
     assert!(affects_player_reversed(&mut war, &t, 1, 2) && !affects_player_reversed(&mut h, &t, 1, 2));
-    t.mMode = 3;
+    t.mode = 3;
     assert!(affects_player_reversed(&mut same, &t, 1, 1) && !affects_player_reversed(&mut war, &t, 1, 2));
-    t.mMode = 4;
+    t.mode = 4;
     assert!(!affects_player_reversed(&mut h, &t, 1, 2));
 }
 
@@ -137,16 +137,16 @@ fn the_area_tests_and_the_continents() {
     assert!(is_within(&mut h, &t, c, Ge2DPoint { x: 16.5, y: 4.5 }, 1.5, false));
     assert!(!is_within(&mut h, &t, c, Ge2DPoint { x: 16.6, y: 10.5 }, 1.5, false));
     assert!(h.log.is_empty(), "unit set 4: no continent test");
-    t.mShape = 2;
+    t.shape = 2;
     assert!(!is_within(&mut h, &t, c, Ge2DPoint { x: 15.0, y: 15.0 }, 1.5, false));
     assert!(is_within(&mut h, &t, c, Ge2DPoint { x: 14.0, y: 14.0 }, 1.5, false));
-    t.mShape = 3;
+    t.shape = 3;
     assert!(!is_within(&mut h, &t, c, c, 1.0, false));
-    t.mRadius = 0.0;
+    t.radius = 0.0;
     assert!(is_within(&mut h, &t, c, Ge2DPoint { x: 99.0, y: 99.0 }, 1.0, false));
     // other continents: false, unless a carried dock is on that planet
     let mut t = template(1);
-    t.mUnitSet = 3;
+    t.unit_set = 3;
     let mut h = Host::default().continent((12, 9), 5).continent((10, 10), 6);
     assert!(!is_within(&mut h, &t, c, Ge2DPoint { x: 12.9, y: 9.2 }, 1.0, true));
     assert_eq!(h.ops(), [EeAreaEffectOp::Continent, EeAreaEffectOp::Continent, EeAreaEffectOp::TargetCarrierPlanet]);
@@ -177,9 +177,9 @@ fn strength_level_and_the_modifiers_by_kind() {
     assert_eq!(strength(&mut h, &effect(6), &t), 4, "lrintf(4.5) = 4");
     assert_eq!(strength(&mut h, &effect(7), &t), 12);
     let mut m = effect(5);
-    m.mCount = 11;
+    m.count = 11;
     assert_eq!(level(&mut h, &m, &t), 8);
-    m.mCount = 5;
+    m.count = 5;
     assert_eq!(strength(&mut h, &m, &t), 5);
     // damage less a tenth per level, the gather amount by the rate, the cloaking's strength
     assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 1000), Some(500));
@@ -187,10 +187,10 @@ fn strength_level_and_the_modifiers_by_kind() {
     assert_eq!(modify(&mut h, &effect(7), &t, AreaModify::Gather, 1000), Some(1250));
     assert_eq!(modify(&mut h, &effect(8), &t, AreaModify::Cloak, 1000), Some(6));
     assert_eq!(modify(&mut h, &effect(1), &t, AreaModify::Damage, 1000), None);
-    m.mCount = 30;
-    m.mMax = 30;
+    m.count = 30;
+    m.max = 30;
     assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 37), Some(0), "the level capped at 10");
-    m.mCount = -3;
+    m.count = -3;
     assert_eq!(modify(&mut h, &m, &t, AreaModify::Damage, 37), Some(37), "and at 0");
     let mut dead = Host::default().answer(EeAreaEffectOp::OwnerLeadership, true, 0, 4.5);
     assert_eq!(level(&mut dead, &effect(6), &t), 0);
@@ -204,7 +204,7 @@ fn strength_level_and_the_modifiers_by_kind() {
 #[test]
 fn covers_by_kind_in_the_originals_order() {
     let mut t = template(2);
-    t.mUnitSet = 9;
+    t.unit_set = 9;
     let point = Ge2DPoint { x: 10.0, y: 10.0 };
     let all = || {
         Host::default()
@@ -238,7 +238,7 @@ fn covers_by_kind_in_the_originals_order() {
     let mut h = all().answer(TargetBuilt, false, 0, 0.0);
     assert!(!covers(&mut h, &effect(5), &t, 1, 2, point));
     // radius 0: everyone in the set
-    t.mRadius = 0.0;
+    t.radius = 0.0;
     let mut h = all();
     assert!(covers(&mut h, &effect(3), &t, 1, 2, point));
     assert!(!h.ops().contains(&TargetPosition));
@@ -264,7 +264,7 @@ fn the_world_steps_by_kind() {
 fn the_building_count() {
     use EeAreaEffectOp::*;
     let mut t = template(5);
-    t.mRadius = 3.0;
+    t.radius = 3.0;
     let mut e = effect(5);
     // the tile's middle: the rectangle one larger to the right and the bottom
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.0);
@@ -276,15 +276,15 @@ fn the_building_count() {
         assert!(!area.includes((24, 33), 2));
         12
     });
-    assert_eq!((e.mCount, e.mDirty), (8, false), "capped at the maximum");
+    assert_eq!((e.count, e.dirty), (8, false), "capped at the maximum");
     // not flagged: nothing counted (the radius still read)
     let mut h = Host::default();
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.5, y: 30.5 }, |_| panic!());
     assert_eq!(h.ops(), [OwnerScale]);
     mark_dirty(&mut e);
-    assert!(e.mDirty);
+    assert!(e.dirty);
     // the tile's corner, a circle: the range squared from the tile
-    t.mShape = 2;
+    t.shape = 2;
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.5);
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.0, y: 30.9 }, |area| {
         assert_eq!(area.rect, (16, 26, 23, 33));
@@ -293,24 +293,24 @@ fn the_building_count() {
         assert!(!area.includes((16, 27), 3));
         3
     });
-    assert_eq!(e.mCount, 3);
+    assert_eq!(e.count, 3);
     // a negative cap counts none
     let mut n = effect(5);
-    n.mMax = -1;
+    n.max = -1;
     let mut h = Host::default();
     recount(&mut h, &mut n, &template(5), Ge2DPoint { x: 1.0, y: 1.0 }, |_| 3);
-    assert_eq!(n.mCount, 0);
+    assert_eq!(n.count, 0);
     let mut h = Host::default();
     let mut other = effect(2);
     recount(&mut h, &mut other, &t, Ge2DPoint { x: 1.0, y: 1.0 }, |_| panic!());
     mark_dirty(&mut other);
-    assert!(h.log.is_empty() && !other.mDirty);
+    assert!(h.log.is_empty() && !other.dirty);
 }
 
 #[test]
 fn the_checksum_sums_the_bits_as_long() {
     let mut e = effect(1);
-    e.mPlayer = 2;
+    e.player = 2;
     let x = 1.5f32.to_bits() as i32 as i32;
     let y = (-2.0f32).to_bits() as i32 as i32;
     assert_eq!(checksum(&e, Ge2DPoint { x: 1.5, y: -2.0 }, 7), x.wrapping_add(y).wrapping_add(9));
@@ -325,13 +325,13 @@ fn clearing_generated_effects_leaves_incoming_effects_in_order() {
     assert_send_sync::<EeAreaEffectList>();
     assert_send_sync::<EeAreaEffectTemplateList>();
     let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
-    let first = AreaEffectHandle::from_raw(41).unwrap();
-    let second = AreaEffectHandle::from_raw(51).unwrap();
+    let first = AreaEffectHandle::fixture(41);
+    let second = AreaEffectHandle::fixture(51);
     Generated.get_mut(&mut unit).items.push(first);
     Affecting.get_mut(&mut unit).items.extend([second, first]);
     Generated.get_mut(&mut unit).clear();
-    assert!(unit.mAreaEffects.is_empty());
+    assert!(unit.area_effects.is_empty());
     assert_eq!(Affecting.get(&unit).items(), [second, first]);
-    assert_eq!(unit.mAffectingAreaEffects.items(), [second, first]);
+    assert_eq!(unit.affecting_area_effects.items(), [second, first]);
     assert_eq!(AreaEffectHandle::from_raw(0), None);
 }

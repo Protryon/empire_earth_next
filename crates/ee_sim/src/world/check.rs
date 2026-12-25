@@ -42,22 +42,22 @@ const NONE: u32 = 0xffff_ffff;
 
 fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u.id());
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     f.word(x as u32);
     f.word(y as u32);
     f.flag(u.valid());
     f.flag(u.queued_for_delete());
     f.flag(u.node_freed());
-    f.word(u32::from(u.kind()));
+    f.word(u.kind() as u32);
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
-    f.word(tile.map_or(0, |t| t.terrain_type() as u32));
+    f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));
     let owner = u.player_in(world);
     f.word(owner.map_or(NONE, |p| p.id()));
     if !u.is_unit() {
         return;
     }
-    f.word(u.resource_type() as u32);
+    f.word(u.resource_type().saved());
     f.word(u.hit_points() as u32);
     f.word(u.resource_amount() as u32);
     f.word(u32::from(u.hidden_flags().bits()));
@@ -65,8 +65,8 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     match cls {
         Some(c) => {
             f.word(c.category() as u32);
-            f.word(c.unit_type() as u32);
-            f.word(c.family() as u32);
+            f.word(c.unit_type().raw() as u32);
+            f.word(c.family().raw().cast_unsigned());
             f.float(c.range());
         }
         None => f.word(NONE),
@@ -103,17 +103,17 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     for v in loc {
         f.float(v);
     }
-    f.word(u.command_type());
+    f.word(u.command_type() as u32);
     let g = u.goal_in(world);
     match g {
         Some((kind, id)) => {
-            f.word(u32::from(kind));
+            f.word(kind.map_or(0, |kind| kind as u32));
             f.word(id);
         }
         None => f.word(NONE),
     }
     let ag = u.active_goal_in(world);
-    f.word(ag.map_or(NONE, |(kind, _)| u32::from(kind)));
+    f.word(ag.map_or(NONE, |(kind, _)| kind.map_or(0, |kind| kind as u32)));
     let cargo = u.cargo_len();
     f.word(cargo as u32);
     for i in 0..cargo {
@@ -125,8 +125,8 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
 fn player(f: &mut Fold, world: &crate::World, p: &PlayerView) -> u32 {
     let pl = p.player();
     f.word(p.id());
-    f.word(pl.rts.mNextUniqueID as u32);
-    f.word(pl.rts.mUnitCount as u32);
+    f.word(pl.rts.next_unique_id as u32);
+    f.word(pl.rts.unit_count as u32);
     f.word(u32::from(p.slot()));
     f.flag(p.sees_all());
     f.flag(p.save_vis_map());
@@ -138,16 +138,16 @@ fn player(f: &mut Fold, world: &crate::World, p: &PlayerView) -> u32 {
     for i in 0..17 {
         f.word(p.enemy(i) as u32);
     }
-    for v in pl.saved.mResourceCaps {
+    for v in pl.saved.resource_caps {
         f.word(v as u32);
     }
-    f.word(pl.saved.mPopLimit as u32);
-    f.word(pl.saved.mPopulationCount as u32);
-    f.word(pl.saved.mGameResult as u32);
+    f.word(pl.saved.pop_limit as u32);
+    f.word(pl.saved.population_count as u32);
+    f.word(pl.saved.game_result as u32);
     f.flag(p.shared_los());
-    f.float(pl.fields.mTributeFee);
-    f.word(pl.fields.mHeroLimit as u32);
-    f.word(pl.fields.mNumHeroes as u32);
+    f.float(pl.fields.tribute_fee);
+    f.word(pl.fields.hero_limit as u32);
+    f.word(pl.fields.num_heroes as u32);
     let mut units = 0u32;
     for u in p.units_in(world) {
         unit(f, world, &u);
@@ -162,9 +162,9 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
     let mp = m.as_map();
     f.word(size as u32);
     f.word(m.player_count() as u32);
-    f.word(mp.rts.mL195610 as u32);
-    f.word(mp.rts.mL195614 as u32);
-    f.word(mp.fields.mMapCharacteristics as u32);
+    f.word(mp.rts.l195610 as u32);
+    f.word(mp.rts.l195614 as u32);
+    f.word(mp.fields.map_characteristics.bits());
     let words = m.visibility_words();
     let mut tiles = 0u32;
     for y in 0..size {
@@ -175,7 +175,7 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
             };
             tiles += 1;
             f.word(1);
-            f.word(t.terrain_type() as u32);
+            f.word(t.terrain_type().raw() as u32);
             f.float(t.height());
             f.word(i32::from(t.ai_value()) as u32);
             if t.has_visibility() {

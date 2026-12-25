@@ -10,7 +10,7 @@
 
 use ee_base::string_ids;
 use ee_base::ustring::until_nul;
-use ee_sim::ids::ClassId;
+use ee_sim::ids::{ClassId, TechnologyId};
 
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 fn mbs_less(a: &[u8], b: &[u8]) -> bool {
@@ -42,15 +42,15 @@ pub(crate) fn object_classes<'a>(
 fn technology_rows<'a>(
     kept: &[i32],
     condition: bool,
-    node_ids: impl FnOnce() -> Vec<i32>,
+    node_ids: impl FnOnce() -> Vec<TechnologyId>,
     epochs: i32,
-    mut node: impl FnMut(i32) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields>,
-    class_name: impl Fn(i32) -> Option<i32>,
+    mut node: impl FnMut(TechnologyId) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields>,
+    class_name: impl Fn(ee_sim::ids::ClassId) -> Option<i32>,
     resource: impl Fn(i32) -> &'a [u8],
 ) -> Vec<(i32, Vec<u8>)> {
     let first = kept.is_empty();
     let ids = if first {
-        let mut ids = node_ids();
+        let mut ids: Vec<_> = node_ids().into_iter().map(TechnologyId::raw).collect();
         ids.extend(0..epochs);
         ids
     } else {
@@ -58,16 +58,16 @@ fn technology_rows<'a>(
     };
     let mut rows = Vec::with_capacity(ids.len());
     for id in ids {
-        let Some(data) = node(id) else {
+        let Some(data) = node(TechnologyId::new(id)) else {
             assert!(!first, "missing database technology {id}");
             rows.push((id, None, &[][..]));
             continue;
         };
-        if first && (!data.mShowInEditor || (condition && data.mMakesUnit)) {
+        if first && (!data.show_in_editor || (condition && data.makes_unit)) {
             continue;
         }
-        let label = class_name(data.mUnitClass).unwrap_or(data.mNameID);
-        rows.push((id, Some(data.mID), resource(label)));
+        let label = data.unit_class.and_then(&class_name).unwrap_or(data.name_id);
+        rows.push((id, Some(data.id), resource(label)));
     }
     if first {
         ee_sim::units::msvc_sort::sort_by(&mut rows, |a, b| mbs_less(a.2, b.2));
@@ -76,7 +76,7 @@ fn technology_rows<'a>(
         .map(|(id, node_id, name)| {
             let line = match node_id {
                 Some(n) if !condition && name.split(|&b| b == 0).next() == Some(&b"FONTS"[..]) => {
-                    format!("BAD Node {n} - (name not available in release)").into_bytes()
+                    format!("BAD Node {} - (name not available in release)", n.raw()).into_bytes()
                 }
                 _ => name.to_vec(),
             };
@@ -144,6 +144,7 @@ mod order {
 #[cfg(test)]
 mod tests {
     use ee_base::string_ids;
+    use ee_sim::ids::TechnologyId;
 
     #[test]
     fn name_sort_compares_bytes_up_to_the_first_nul() {
@@ -176,19 +177,19 @@ mod tests {
             super::technology_rows(
                 &[],
                 condition,
-                || vec![10, 11, 12],
+                || [10, 11, 12].map(TechnologyId::new).to_vec(),
                 2,
                 |id| {
                     Some(ee_sim::tech::nodes::EeTechNodeDataFields {
-                        mID: id,
-                        mShowInEditor: id != 11,
-                        mMakesUnit: id == 12,
-                        mUnitClass: if id == 12 { 4 } else { -1 },
-                        mNameID: id,
+                        id,
+                        show_in_editor: id.raw() != 11,
+                        makes_unit: id.raw() == 12,
+                        unit_class: (id.raw() == 12).then_some(ee_sim::ids::ClassId::new(4)),
+                        name_id: id.raw(),
                         ..Default::default()
                     })
                 },
-                |slot| (slot == 4).then_some(77),
+                |slot| (slot.raw() == 4).then_some(77),
                 |id| match id {
                     0 => b"Epoch A",
                     1 => b"Epoch B",
@@ -214,10 +215,10 @@ mod tests {
                 || panic!("must not rebuild a retained list"),
                 1,
                 |id| {
-                    (id != 2).then_some(ee_sim::tech::nodes::EeTechNodeDataFields {
-                        mID: 42,
-                        mUnitClass: 5,
-                        mNameID: id,
+                    (id.raw() != 2).then_some(ee_sim::tech::nodes::EeTechNodeDataFields {
+                        id: TechnologyId::new(42),
+                        unit_class: Some(ee_sim::ids::ClassId::new(5)),
+                        name_id: id.raw(),
                         ..Default::default()
                     })
                 },

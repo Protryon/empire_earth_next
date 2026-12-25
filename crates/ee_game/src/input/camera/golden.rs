@@ -244,7 +244,7 @@ fn golden_camera() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let grabs = RefCell::new(CameraGrabs::default());
+    let grabs = CameraGrabs::default();
     let mut w = World { buttons: [(18, 19); 9], ..Default::default() };
     // the forms' mouse move events (names of the driver's; "null" none)
     let rest = start[1..].join(" ");
@@ -277,7 +277,7 @@ fn golden_camera() {
             }
             "newgrab" => {
                 let g = form(what);
-                reset_grab(&grabs, g);
+                grabs.reset(VIEWS[g]);
                 let move_name = what[FORMS[g].len() + 1..].strip_prefix(GRAB_NAMES[g]).unwrap().trim_start();
                 w.moves[g] = move_name.to_string();
             }
@@ -343,8 +343,12 @@ fn wheel_uses_signed_normalized_motion_and_its_own_enable_flag() {
 #[test]
 fn leaving_the_free_camera_resets_before_applying_another_step() {
     let world = &mut ee_sim::World::new();
-    let mut h =
-        World { mode: ee_render::gfx::camera::MODE_FREE, zoom_on: true, zoom: 0.5f32.to_bits(), ..Default::default() };
+    let mut h = World {
+        mode: ee_render::view::camera_math::MODE_FREE,
+        zoom_on: true,
+        zoom: 0.5f32.to_bits(),
+        ..Default::default()
+    };
     hot_key_zoom(&mut h, false, world);
     assert_eq!(h.out, ["  setmode 0", "  resetzoom", "  camchanged"]);
     assert_eq!(h.mode, 0);

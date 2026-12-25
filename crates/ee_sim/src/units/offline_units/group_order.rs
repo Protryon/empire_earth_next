@@ -2,19 +2,16 @@
 //! Reserved destinations are keyed by saved unit ID. Outstanding path requests
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
 use super::{attacks::Attack, gather::GatherOrder, patrol_goal::PatrolGoal};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
-    combat::{
-        goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
-        goal_objects::GroundGoal,
-    },
+    combat::goal_objects::GroundGoal,
     ids::SavedUnitId,
     units::{
         ag_fields::EeUnitsActiveGroupFields,
         explore::Explore,
-        gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
-        location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{GOAL_EXPLORE, GOAL_PATROL},
+        location::EeUnitsLocationGoal,
     },
     world::{group::Group, unit::UnitsById, Goal, GoalKind},
     World,
@@ -47,16 +44,20 @@ impl GroupOrder {
         } else {
             let base = goal_base_in(w, key).ok_or("missing group goal")?;
             match &w.goals().get(key).unwrap().state {
-                GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
-                GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
-                GoalKind::Gather(g) if base.kind == GOAL_GATHER => {
+                GoalKind::Location(g) if base.kind == EEUnitGoalKind::kGoalLocation => Some((base, Plan::Location(*g))),
+                GoalKind::Explore(g) if base.kind == EEUnitGoalKind::kGoalExplore => {
+                    Some((base, Plan::Explore(g.clone())))
+                }
+                GoalKind::Gather(g) if base.kind == EEUnitGoalKind::kGoalGather => {
                     Some((base, Plan::Gather(GatherOrder::capture(w, ids, *g)?)))
                 }
-                GoalKind::Patrol(p) if base.kind == GOAL_PATROL => {
+                GoalKind::Patrol(p) if base.kind == EEUnitGoalKind::kGoalPatrol => {
                     Some((base, Plan::Patrol(PatrolGoal::capture(w, ids, *p)?)))
                 }
-                GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
-                GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker.is_none() => {
+                GoalKind::AttackGround(g) if base.kind == EEUnitGoalKind::kGoalAttackGround => {
+                    Some((base, Plan::Ground(*g)))
+                }
+                GoalKind::AttackUnit(g) if base.kind == EEUnitGoalKind::kGoalAttackUnit && g.attacker.is_none() => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
                     Some((base, Plan::Attack(Attack::for_actor(w, ids, Some(actor), *g)?)))
                 }
@@ -90,7 +91,7 @@ impl GroupOrder {
         self.goal.as_ref().map(|(b, _)| b.id)
     }
     pub fn valid(&self, members: &[SavedUnitId], finished: bool) -> bool {
-        if self.fields.mIsFinished != finished || finished && self.goal.is_some() {
+        if self.fields.is_finished != finished || finished && self.goal.is_some() {
             return false;
         }
         if !self.destinations.is_empty() {
@@ -147,11 +148,11 @@ impl GroupOrder {
 
     pub fn write(&self, f: &mut MemoryBuffer, extended: bool) -> ee_base::fs::Result<()> {
         let a = self.fields;
-        f.write_i32(a.mAction)?;
+        f.write_i32(a.action as i32)?;
         for value in a.values() {
             f.write_f32(value)?;
         }
-        for flag in [a.mIsFinished, a.mIsQueued, a.mMovesTogether, a.mIsSpecialAttack] {
+        for flag in [a.is_finished, a.is_queued, a.moves_together, a.is_special_attack] {
             f.write_u8(u8::from(flag))?;
         }
         // The former presence byte remains zero or one for existing saves.
@@ -165,7 +166,7 @@ impl GroupOrder {
             Some((_, Plan::Gather(_))) => 6,
         })?;
         if let Some((b, ref plan)) = self.goal {
-            for v in [b.id, b.action, b.start_time, b.creation_time] {
+            for v in [b.id, b.action as u32, b.start_time, b.creation_time] {
                 f.write_u32(v)?;
             }
             f.write_i32(b.path_attempts)?;
@@ -222,24 +223,24 @@ impl GroupOrder {
                 _ => Err(Error::Failed),
             }
         }
-        let action = f.read_i32()?;
+        let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
         let mut values = [0.; 17];
         for v in &mut values {
             *v = f.read_f32()?;
         }
         let mut fields = EeUnitsActiveGroupFields {
-            mAction: action,
-            mIsFinished: flag(f)?,
-            mIsQueued: flag(f)?,
-            mMovesTogether: flag(f)?,
-            mIsSpecialAttack: flag(f)?,
+            action,
+            is_finished: flag(f)?,
+            is_queued: flag(f)?,
+            moves_together: flag(f)?,
+            is_special_attack: flag(f)?,
             ..Default::default()
         };
         fields.set_values(&values);
         let tag = f.read_u8()?;
         let goal = if tag != 0 {
             let id = f.read_u32()?;
-            let action = f.read_u32()?;
+            let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
             let start_time = f.read_u32()?;
             let creation_time = f.read_u32()?;
             let path_attempts = f.read_i32()?;
@@ -250,12 +251,12 @@ impl GroupOrder {
             };
             let base = GoalBaseSnapshot {
                 kind: match tag {
-                    1 => GOAL_LOCATION,
-                    2 => GOAL_EXPLORE,
-                    3 => GOAL_ATTACK_UNIT,
-                    4 => GOAL_ATTACK_GROUND,
-                    5 => GOAL_PATROL,
-                    _ => GOAL_GATHER,
+                    1 => EEUnitGoalKind::kGoalLocation,
+                    2 => EEUnitGoalKind::kGoalExplore,
+                    3 => EEUnitGoalKind::kGoalAttackUnit,
+                    4 => EEUnitGoalKind::kGoalAttackGround,
+                    5 => EEUnitGoalKind::kGoalPatrol,
+                    _ => EEUnitGoalKind::kGoalGather,
                 },
                 id,
                 action,

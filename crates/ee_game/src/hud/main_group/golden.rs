@@ -290,8 +290,13 @@ impl<T: Numbered> GroupHost for T {
     fn queue_len(&mut self, unit: PanelUnit, queue: BuildQueue, _: &World) -> u32 {
         self.record(op::QUEUE_SIZE, word(unit), (queue == BuildQueue::Citizen).into(), 0) as u32
     }
-    fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, _: &World) -> i32 {
-        self.record(op::QUEUE_KEY, word(unit), (queue == BuildQueue::Citizen).into(), index.into()) as i32
+    fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, _: &World) -> Option<TechnologyId> {
+        TechnologyId::from_record(self.record(
+            op::QUEUE_KEY,
+            word(unit),
+            (queue == BuildQueue::Citizen).into(),
+            index.into(),
+        ) as i32)
     }
     fn cloak(&mut self, unit: PanelUnit, on: bool, _: &mut World) {
         self.record(op::CLOAK, on.into(), word(unit), 0);
@@ -362,8 +367,8 @@ impl<T: Numbered> GroupHost for T {
     fn add_queued(&mut self, control: u32, count: i32) {
         self.record(op::ADD_COUNT, control.into(), count.into(), 0);
     }
-    fn research_technology(&mut self, control: u32) -> Option<i32> {
+    fn research_technology(&mut self, control: u32) -> Option<TechnologyId> {
         let answer = self.record(op::BUTTON_TECH, control.into(), 0, 0);
-        (answer != NO_TECHNOLOGY).then_some(answer as i32)
+        (answer != NO_TECHNOLOGY).then_some(TechnologyId::new(answer as i32))
     }
 }

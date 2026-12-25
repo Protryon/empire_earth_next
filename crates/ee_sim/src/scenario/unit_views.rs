@@ -1,6 +1,7 @@
 //! Resolve saved scenario units and attribute sources, including the original
 //! class when it differs from the current class.
 
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
@@ -44,7 +45,7 @@ impl<'a> SavedUnit<'a> {
     }
 
     pub(super) fn living_handle(&self) -> Option<UnitHandle> {
-        self.handle.filter(|&handle| self.world.units().get_by_handle(handle).is_some_and(|u| u.unit.mHitPoints > 0))
+        self.handle.filter(|&handle| self.world.units().get_by_handle(handle).is_some_and(|u| u.unit.hit_points > 0))
     }
 
     pub(super) fn complex_handle(&self) -> Option<UnitHandle> {
@@ -53,7 +54,7 @@ impl<'a> SavedUnit<'a> {
 
     pub(super) fn target_tile(&self) -> Option<(UnitHandle, [i32; 2])> {
         let u = self.world.units().get_by_handle(self.handle)?;
-        Some((self.handle?, [u.rts.mTileX, u.rts.mTileY]))
+        Some((self.handle?, u.rts.tile_or_far()))
     }
 
     /// A graphic needs only the current part and whether it can originate a pair.
@@ -100,10 +101,10 @@ impl<'a> SavedUnit<'a> {
             load.extend(group.units.iter().map(|&unit| Some(unit)).filter(|&unit| unit != handle));
         }
         let Some(unit) = world.units().get_by_handle(handle) else { return (None, None) };
-        let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-            crate::units::kinds::class_kinds_of(c.fields.mCategory).is(crate::units::kinds::ClassKinds::TRANSPORT)
+        let class = unit.unit.unit_class.and_then(|id| world.class(id)).filter(|c| {
+            crate::units::kinds::class_kinds_of(c.fields.category).is(crate::units::kinds::ClassKinds::TRANSPORT)
         });
-        let transport = world.units().key_of_opt(unit.unit.mComplexUnit);
+        let transport = world.units().key_of_opt(unit.unit.complex_unit);
         (class.map(crate::world::UnitClass::as_handle), transport)
     }
 }
@@ -113,7 +114,7 @@ impl SavedUnit<'_> {
     pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
         views::unit_transform(self.world, self.handle)
     }
-    pub(super) fn unit_tile(&self) -> (i32, i32) {
+    pub(super) fn unit_tile(&self) -> Option<(i32, i32)> {
         views::unit_tile(self.world, self.handle)
     }
     pub(super) fn line_of_sight(&self) -> f32 {
@@ -138,9 +139,9 @@ impl SavedUnit<'_> {
 impl<'w> UnitParts<'w> {
     fn resolve(world: &'w crate::World, id: crate::ids::UnitId) -> Option<Self> {
         let unit = world.units().get(id)?;
-        let complex = unit.unit.mComplexUnit.and_then(|cid| world.units().get(cid));
-        let stats = world.upgrade(unit.unit.mStats);
-        let class = unit.unit.mUnitClass.and_then(|cid| world.class(cid));
+        let complex = unit.unit.complex_unit.and_then(|cid| world.units().get(cid));
+        let stats = world.upgrade(unit.unit.stats);
+        let class = unit.unit.unit_class.and_then(|cid| world.class(cid));
         let stats_class = stats.and_then(|s| s.class_id()).and_then(|cid| world.class(cid));
         Some(Self { unit, complex, stats, class, stats_class })
     }
@@ -161,27 +162,23 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         let slot = usize::try_from(index).ok()?;
         world.unit_classes().at(slot).map(|row| field(&row.fields))
     };
+    let in_set =
+        |unit_type: i32, set| ClassId::from_record(unit_type).is_some_and(|class| contains_in(world, set, class));
     match op {
         ScenarioRead::ClassCount => Some(world.unit_classes().len() as i64),
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
-        ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.mTileSize)).unwrap_or_default()),
-        ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
-        ScenarioRead::ClassCategory(a) => class(a, |k| k.mCategory as i64),
-        ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.mEpoch)),
-        ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.mFamily)),
-        ScenarioRead::ClassAiKind(a) => class(a, |k| k.mAIKind.number().into()),
-        ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.mUnitType as i32)),
-        ScenarioRead::CategoryInSet(category, set) => {
-            Some(i64::from(contains_in(world, set as u32 as usize, category as u32)))
-        }
+        ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.tile_size)).unwrap_or_default()),
+        ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.is_scenario_selectable)).unwrap_or_default()),
+        ScenarioRead::ClassCategory(a) => class(a, |k| k.category as i64),
+        ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.epoch)),
+        ScenarioRead::ClassFamily(a) => class(a, |k| k.family.raw().into()),
+        ScenarioRead::ClassAiKind(a) => class(a, |k| k.ai_kind.number().into()),
+        ScenarioRead::ClassType(a) => class(a, |k| k.unit_type.raw().into()),
+        ScenarioRead::CategoryInSet(category, set) => Some(i64::from(in_set(category, set as u32 as usize))),
         ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
         ScenarioRead::UnitSetHas(set, category) => {
             let index = set as u32 as usize;
-            Some(if set_handle_in(world, index).is_none() {
-                -1
-            } else {
-                i64::from(contains_in(world, index, category as u32))
-            })
+            Some(if set_handle_in(world, index).is_none() { -1 } else { i64::from(in_set(category, index)) })
         }
         _ => None,
     }
@@ -191,15 +188,15 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
 mod tests {
     use super::*;
     #[test]
-    fn class_queries_preserve_holes_negative_indices_and_signed_type_ids() {
+    fn class_queries_preserve_holes_and_negative_indices() {
         let sim_world = &mut crate::World::new();
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let mut row = crate::world::UnitClass::new();
-            row.fields.mUnitType = u32::MAX;
-            row.fields.mEpoch = -2;
-            row.fields.mTileSize = 4;
-            row.fields.mIsScenarioSelectable = true;
+            row.fields.unit_type = ClassId::new(u16::MAX);
+            row.fields.epoch = -2;
+            row.fields.tile_size = 4;
+            row.fields.is_scenario_selectable = true;
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
         use ScenarioRead::*;
@@ -208,7 +205,7 @@ mod tests {
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
         assert_eq!(query(ClassSelectable(1)), Some(1));
-        assert_eq!(query(ClassType(1)), Some(-1));
+        assert_eq!(query(ClassType(1)), Some(0xffff));
         assert_eq!(query(ClassTileSize(1)), Some(4));
         assert_eq!(query(ClassTileSize(-1)), Some(0));
         assert_eq!(query(ClassEpoch(1)), Some(-2));
@@ -217,7 +214,7 @@ mod tests {
         assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
-            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [-1]);
+            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [ClassId::new(0xffff)]);
         });
     }
 
@@ -241,10 +238,9 @@ mod tests {
         let handle = owner.update(|world| {
             let (complex, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let mut part = Box::new(crate::world::Unit::new(false));
-            part.rts.mTileX = 15;
-            part.rts.mTileY = 7;
-            part.unit.mHitPoints = 0;
-            part.unit.mComplexUnit = Some(complex);
+            part.rts.tile_xy = Some([15, 7]);
+            part.unit.hit_points = 0;
+            part.unit.complex_unit = Some(complex);
             world.units_mut().insert(part, false).1
         });
         owner.inspect(|world| {
@@ -267,19 +263,19 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         let (id, handle, upgrade) = owner.update(|w| {
             let mut base = UnitClass::new();
-            base.fields.mHitPoints = 90;
+            base.fields.hit_points = 90;
             w.unit_classes_mut().insert(ClassId::new(0), base);
             let mut current = UnitClass::new();
-            current.fields.mHitPoints = 60;
+            current.fields.hit_points = 60;
             w.unit_classes_mut().insert(ClassId::new(1), current);
 
             let mut stats = UnitClassUpgrade::new(Some(ClassId::new(0)));
-            stats.fields.mMaxHitPoints = 120;
+            stats.fields.max_hit_points = 120;
             let upgrade = w.register_upgrade(stats);
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-            unit.unit.mUnitClass = Some(ClassId::new(1));
-            unit.unit.mStats = Some(upgrade);
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+            unit.unit.unit_class = Some(ClassId::new(1));
+            unit.unit.stats = Some(upgrade);
             let (id, handle) = w.units_mut().insert(unit, false);
             (id, handle, upgrade)
         });
@@ -306,21 +302,21 @@ mod tests {
         let current = ClassId::new(2);
         for (id, hp) in [(base, 90), (current, 60)] {
             let mut class = UnitClass::new();
-            class.fields.mHitPoints = hp;
+            class.fields.hit_points = hp;
             world.unit_classes_mut().insert(id, class);
         }
         let mut upgrade = UnitClassUpgrade::new(Some(base));
-        upgrade.fields.mMaxHitPoints = 120;
+        upgrade.fields.max_hit_points = 120;
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Unit::new(true));
-        owner.complex.mUnitVariables = vec![6, -3];
+        owner.complex.unit_variables = vec![6, -3];
         owner.physical_model.scale = 2.9;
         let (cid, _) = world.units_mut().insert(owner, false);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(cid);
-        part.unit.mUnitClass = Some(current);
-        part.unit.mStats = Some(stats);
-        part.unit.mHitPoints = 30;
+        part.unit.complex_unit = Some(cid);
+        part.unit.unit_class = Some(current);
+        part.unit.stats = Some(stats);
+        part.unit.hit_points = 30;
         let (id, _) = world.units_mut().insert(part, false);
         let parts = UnitParts::resolve(&world, id).unwrap();
         assert_eq!(parts.attribute(0, true), 25);

@@ -1,7 +1,11 @@
-//! The unit utilities' plain reads (round 3): the bodies EEFOFindNewTargetNearOldTarget.cpp still had that only read
-//! the world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
-//! `ee_sim::world`'s views; the C++ keeps forwarders for its callers.
+//! The unit utilities' plain reads (round 3): the bodies of EEFOFindNewTargetNearOldTarget.cpp that only read the
+//! world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
+//! `ee_sim::world`'s views.
 
+use crate::game_ids::ResourceType;
+#[cfg(test)]
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::Ge2DPoint;
@@ -18,38 +22,31 @@ pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
     crate::combat::leaves::targetable(&input)
 }
 
-// the resources (ee/EEResourceType.h)
-const RESOURCE_FOOD: u64 = 2;
-const RESOURCE_WOOD: u64 = 3;
-const RESOURCE_STONE: u64 = 4;
-const RESOURCE_GOLD: u64 = 5;
-const RESOURCE_IRON: u64 = 6;
-
 /// `EEIsUnitMovable`: alive, and not a building, aircraft, shot or fixed object (a resource only when its class
 /// moves).
 pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool {
     hit_points > 0
         && !class.has_role(Role::NotPushedAside)
-        && (class.mCategory != EEUnitCategory::kUnitCategoryResource || class.mMaxVelocity != 0.0)
+        && (class.category != EEUnitCategory::kUnitCategoryResource || class.max_velocity != 0.0)
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
-pub fn is_same_research(first: i32, second: i32) -> bool {
+pub fn is_same_research(first: TechnologyId, second: TechnologyId) -> bool {
     use ee_data::known::tech::{CITIZEN, FEMALE_CITIZEN};
     first == second || matches!((first, second), (CITIZEN, FEMALE_CITIZEN) | (FEMALE_CITIZEN, CITIZEN))
 }
 
 /// `EEGetResourceIndex`: a resource's column (wood 0, stone 1, gold 2, iron 3; food 5 off the map, else 6 for a
 /// land building's (a farm), 4 for the others); -1 for none.
-pub fn resource_index(resource_type: u64, on_map: bool, land_building: bool) -> i32 {
+pub fn resource_index(resource_type: ResourceType, on_map: bool, land_building: bool) -> i32 {
     match resource_type {
-        RESOURCE_IRON => 3,
-        RESOURCE_GOLD => 2,
-        RESOURCE_STONE => 1,
-        RESOURCE_WOOD => 0,
-        RESOURCE_FOOD if !on_map => 5,
-        RESOURCE_FOOD if land_building => 6,
-        RESOURCE_FOOD => 4,
+        ResourceType::IRON => 3,
+        ResourceType::GOLD => 2,
+        ResourceType::STONE => 1,
+        ResourceType::WOOD => 0,
+        ResourceType::FOOD if !on_map => 5,
+        ResourceType::FOOD if land_building => 6,
+        ResourceType::FOOD => 4,
         _ => -1,
     }
 }
@@ -65,17 +62,17 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
     let Some(viewer) = world.player_by_handle(viewer) else {
         return false;
     };
-    let Some(owner) = unit.rts.mPlayer.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
+    let Some(owner) = unit.rts.player.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
         return false;
     };
     let same = Some(owner.key()) == viewer.key();
     let (cloakable, cloaked) = unit
         .unit
-        .mComplexUnit
+        .complex_unit
         .and_then(|id| world.units().get(id))
-        .map_or((false, false), |cx| (cx.complex.mIsCloakable, cx.complex.mIsCloaked));
+        .map_or((false, false), |cx| (cx.complex.is_cloakable, cx.complex.is_cloaked));
     is_cloaked_enemy(
-        unit.rts.mTileNode.is_some(),
+        unit.rts.tile_node.is_some(),
         cloakable,
         cloaked,
         same,
@@ -96,9 +93,9 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(view) = crate::world::WorldView::from_world(world) else { return -1 };
     let Some(player) = view.current_player_key() else { return -1 };
     let Some(p) = world.player_by_handle(player) else { return 0 };
-    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
-    let first = world.groups().get(p.objects.mSelectedGroup).and_then(|g| g.units.first()).map(|&u| unit_id(u));
-    let viewed = p.objects.mSelectedViewedUnit;
+    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.unit_id);
+    let first = world.groups().get(p.objects.selected_group).and_then(|g| g.units.first()).map(|&u| unit_id(u));
+    let viewed = p.objects.selected_viewed_unit;
     lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
 
@@ -228,17 +225,17 @@ mod tests {
     #[test]
     fn targetable_class_uses_the_supplied_record() {
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 43;
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+        class.fields.unit_type = ClassId::new(43);
+        class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         assert!(targetable_class(&class));
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
+        class.fields.category = EEUnitCategory::kUnitCategoryProjectile;
         assert!(!targetable_class(&class));
     }
 
     #[test]
     fn movable_units_are_alive_and_not_fixed() {
         let movable = |hit_points, category: EEUnitCategory, velocity| {
-            let class = EeUnitsUnitClassFields { mCategory: category, mMaxVelocity: velocity, ..Default::default() };
+            let class = EeUnitsUnitClassFields { category, max_velocity: velocity, ..Default::default() };
             is_unit_movable(hit_points, &class)
         };
         assert!(movable(5, EEUnitCategory::kUnitCategoryLand, 0.0));
@@ -251,15 +248,16 @@ mod tests {
 
     #[test]
     fn research_twins_and_resource_columns() {
-        assert!(is_same_research(7, 7));
-        assert!(is_same_research(0x432, 0x5ab) && is_same_research(0x5ab, 0x432));
-        assert!(!is_same_research(0x432, 0x433));
-        assert_eq!(resource_index(RESOURCE_WOOD, true, false), 0);
-        assert_eq!(resource_index(RESOURCE_IRON, true, false), 3);
-        assert_eq!(resource_index(RESOURCE_FOOD, false, true), 5);
-        assert_eq!(resource_index(RESOURCE_FOOD, true, true), 6);
-        assert_eq!(resource_index(RESOURCE_FOOD, true, false), 4);
-        assert_eq!(resource_index(0, true, false), -1);
+        let same = |first, second| is_same_research(TechnologyId::new(first), TechnologyId::new(second));
+        assert!(same(7, 7));
+        assert!(same(0x432, 0x5ab) && same(0x5ab, 0x432));
+        assert!(!same(0x432, 0x433));
+        assert_eq!(resource_index(ResourceType::WOOD, true, false), 0);
+        assert_eq!(resource_index(ResourceType::IRON, true, false), 3);
+        assert_eq!(resource_index(ResourceType::FOOD, false, true), 5);
+        assert_eq!(resource_index(ResourceType::FOOD, true, true), 6);
+        assert_eq!(resource_index(ResourceType::FOOD, true, false), 4);
+        assert_eq!(resource_index(ResourceType::NONE, true, false), -1);
     }
 
     #[test]
@@ -267,21 +265,21 @@ mod tests {
         let mut w = crate::World::new();
         let id = crate::ids::PlayerId::new(2).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.mPlayerID = 2;
-        owner.saved.mEnemies[1] = 1;
+        owner.rts.player_id = 2;
+        owner.saved.enemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
         w.stage_player(id, owner);
         let mut other = Box::new(crate::world::Player::new());
-        other.rts.mPlayerID = 1;
+        other.rts.player_id = 1;
         let other = w.register_unplaced_player(other);
         let mut linked = Box::new(crate::world::Unit::new(true));
-        linked.complex.mIsCloakable = true;
-        linked.complex.mIsCloaked = true;
+        linked.complex.is_cloakable = true;
+        linked.complex.is_cloaked = true;
         let (key, _) = w.units_mut().insert(linked, true);
         let mut unit = crate::world::Unit::new(false);
-        unit.unit.mComplexUnit = Some(key);
-        unit.rts.mPlayer = Some(id);
-        unit.rts.mTileNode = Some(key);
+        unit.unit.complex_unit = Some(key);
+        unit.rts.player = Some(id);
+        unit.rts.tile_node = Some(key);
         assert!(cloaked_enemy_in(&w, &unit, Some(other)));
         assert!(!cloaked_enemy_in(&w, &unit, Some(owner)));
         assert!(!cloaked_enemy_in(&w, &unit, None));
@@ -333,11 +331,11 @@ mod tests {
     fn the_collector_walks_regions_backwards_and_uniques_large_units() {
         // 2-tile regions on a 3 x 3 grid; units are their ids, tile (id, id), size 2 for id 7
         let mut r = EeCombatUnitRegions::new(3, 2);
-        r.add(0, 0, UnitHandle::from_raw(1));
-        r.add(0, 0, UnitHandle::from_raw(2));
-        r.add(1, 1, UnitHandle::from_raw(3));
-        r.add(1, 1, UnitHandle::from_raw(7));
-        r.add(0, 0, UnitHandle::from_raw(7));
+        r.add(0, 0, Some(UnitHandle::fixture(1)));
+        r.add(0, 0, Some(UnitHandle::fixture(2)));
+        r.add(1, 1, Some(UnitHandle::fixture(3)));
+        r.add(1, 1, Some(UnitHandle::fixture(7)));
+        r.add(0, 0, Some(UnitHandle::fixture(7)));
         let units = |ids: &[usize]| ids.iter().copied().map(UnitHandle::fixture).collect::<Vec<_>>();
         let info = |unit: UnitHandle| {
             let u = unit.raw() as i32;

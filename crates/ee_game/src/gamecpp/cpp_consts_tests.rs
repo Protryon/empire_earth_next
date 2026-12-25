@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 5] = [
+const HEADERS: [&str; 6] = [
+    "crates/ee_data/src/unit_category.rs",
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/tech_consts.rs",
@@ -50,13 +51,32 @@ fn check(pairs: &[(&str, i64)]) {
     }
 }
 
+/// The unit types that the renderer, the effects, the map and the sounds know by name.
+#[test]
+fn the_unit_types_keep_their_numbers() {
+    use ee_data::known;
+    for (unit_type, number) in [
+        (known::unit::B_ROBOTIC_FARM, 0x33a),
+        (known::unit::B_SPACE_TURRET, 0x302),
+        (known::unit::W_ORBITAL_SPACE_STATION, 0x31f),
+        (known::unit::B_WALL_SPACE, 0x2fe),
+        (known::unit::B_GATE_SPACE, 0x2ff),
+        (known::unit::B_TOWN_CENTER, 0x23),
+        (known::unit::B_CAPITOL, 0x29),
+        (known::unit::RES_GIRAFFE, 0x124),
+        (known::unit::RES_HORSE, 0x175),
+        (known::unit::RES_FORAGE_BUSH, 0x37),
+        (known::unit::B_AIRPORT, 0x42),
+        (known::unit::X_CAMERA_OBJECT, 0x167),
+    ] {
+        assert_eq!(unit_type.raw(), number);
+    }
+}
+
 /// Once EERenderObject.cpp's static_assert "render_object.rs constants".
 #[test]
 fn render_object_rs_constants() {
     check(&[
-        ("kUnitTypeRoboticFarm", 0x33a),
-        ("kUnitTypeSpaceTurret", 0x302),
-        ("kUnitTypeOrbitalSpaceStation", 0x31f),
         ("kAreaEffectMorale", 2),
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
@@ -68,38 +88,18 @@ fn render_object_rs_constants() {
 #[test]
 fn effect_host_rs_constants() {
     check(&[
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
         ("kUnitCategoryGate", 0x19),
-        ("kUnitTypeWallSpace", 0x2fe),
-        ("kUnitTypeGateSpace", 0x2ff),
-        ("kUnitTypeTownCenter", 0x23),
-        ("kUnitTypeCapitol", 0x29),
-        ("kUnitTypeResGiraffe", 0x124),
-        ("kUnitTypeResHorse", 0x175),
         ("kGoalLocation", 1),
         ("kGoalAttackUnit", 2),
         ("kGoalUnloadTransport", 8),
         ("kGoalLoadGarrison", 12),
-        ("kTechEpochAtomicWW2", 10),
     ]);
 }
 
 /// Once EEMiniMap.cpp's "gamecpp minimap.rs", EEMap.cpp's "gamecpp map.rs" and EETile.cpp's "gamecpp tile.rs".
 #[test]
 fn minimap_map_and_tile_rs_constants() {
-    check(&[
-        ("kUnitCategoryResource", 1),
-        ("kUnitTypeResForageBush", 0x37),
-        ("kUnitTypeAirport", 0x42),
-        ("kResourceStone", 4),
-        ("kResourceGold", 5),
-        ("kResourceIron", 6),
-        ("kUnitTypeCameraObject", 0x167),
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
-        ("kTerrainSpace", 12),
-    ]);
+    check(&[("kUnitCategoryResource", 1)]);
 }
 
 /// The messages' click markers and sounds, and the storms' effects.
@@ -149,21 +149,10 @@ fn persist_save_rs_constants() {
     ]);
 }
 
-/// The session's strings (server.rs; once EEServer.cpp's id cases).
-#[test]
-fn server_rs_strings() {
-    use super::server::{SS_IDS_HOST_IS_NOT_RESPONDING, SS_IDS_MSG_GAME, SS_IDS_SECONDS};
-    check(&[
-        ("IDS_MSG_GAME", SS_IDS_MSG_GAME),
-        ("IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT", SS_IDS_HOST_IS_NOT_RESPONDING),
-        ("IDS_SECONDS", SS_IDS_SECONDS),
-    ]);
-}
-
 /// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
 #[test]
 fn tech_tree_load_rs_constants() {
-    check(&[("kTechEpochPrehistoric", 0), ("kTechNone", 100000), ("IDS_PREHISTORIC_AGE", 30145)]);
+    check(&[("IDS_PREHISTORIC_AGE", 30145)]);
 }
 
 /// Once Empire Earth.cpp's static_asserts for calamity.rs, startup.rs, and EEPlayer.cpp's EeCpBehavior check.
@@ -175,10 +164,8 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kActionSpecialLocation", 2032),
         ("kActionIdle", 5000),
         ("kActionOpen", 15000),
-        ("kUnitTypeCapitol", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),
-        ("kTechConscriptionSpell", 1920),
         ("kEffect2DLightning", 0x8),
         ("kEffect3DDisease", 0x23),
         ("kEffect3DTracerBeam", 0x40),
@@ -192,5 +179,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("IDS_ERROR_CANT_RUN_16EA", 5866),
         ("kSoundHotKeyAlarm", 0x3c2),
     ]);
+    assert_eq!(ee_data::known::tech::CONSCRIPTION_SPELL.raw(), 1920);
     assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

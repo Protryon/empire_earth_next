@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 
 fn reset_input() -> EeUnitsComplexResetIn {
     EeUnitsComplexResetIn {
@@ -16,59 +17,59 @@ fn reset_leaves_the_value_members_its_own_statements_set() {
     use ee_base::math::types::{Ge3DPoint, GeColor, U2DPointFloat};
     let contact = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut cx = EeUnitsComplexUnitFields {
-        mU0DC: U2DPointFloat { x: -10000.0, y: -10000.0 },
-        mInitialContactLocation: contact,
-        mColor: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
+        u0dc: U2DPointFloat { x: -10000.0, y: -10000.0 },
+        initial_contact_location: contact,
+        color: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
         ..Default::default()
     };
     reset(&mut cx, &reset_input());
-    assert_eq!((cx.mU0DC.x, cx.mU0DC.y), (-10000.0, -10000.0));
-    assert_eq!(cx.mInitialContactLocation, contact);
-    assert_eq!(cx.mColor.blue, 1.0);
+    assert_eq!((cx.u0dc.x, cx.u0dc.y), (-10000.0, -10000.0));
+    assert_eq!(cx.initial_contact_location, contact);
+    assert_eq!(cx.color.blue, 1.0);
 }
 
 #[test]
 fn reset_sets_the_originals_defaults_and_keeps_the_three_it_leaves() {
     let mut cx = EeUnitsComplexUnitFields {
-        mU356: 9,
-        mDisabledReason: 11,
-        mU35E: 13,
-        mHeight: 4.0,
-        mTimesUpdated: 77,
-        mIsFoundation: true,
-        mHasShiftQueuedBuild: true,
-        mCamouflageTimer: 0x8000_0001,
+        u356: 9,
+        disabled_reason: Some(crate::ids::CalamityId::new(11)),
+        u35e: 13,
+        height: 4.0,
+        times_updated: 77,
+        is_foundation: true,
+        has_shift_queued_build: true,
+        camouflage_timer: 0x8000_0001,
         ..Default::default()
     };
     reset(&mut cx, &reset_input());
-    assert_eq!((cx.mU356, cx.mDisabledReason, cx.mU35E), (9, 11, 13));
-    assert_eq!(cx.mInitialContactHeading, -10000.0);
-    assert_eq!(cx.mF220, 1.5);
-    assert_eq!(cx.mNextTriggerTime, u32::MAX);
-    assert_eq!((cx.mExitingUnitID, cx.mReloadTimer, cx.mPowerRegenTimer), (-1, 3000, 7));
-    assert_eq!((cx.mAnimation, cx.mFormationSlot, cx.mGarrisonCount), (7, 1, 2));
-    assert_eq!((cx.mCurrentResearch, cx.mCurrentPhysicsAction, cx.mCurrentPhysicsOrder), (100_000, 6, 5));
-    assert_eq!((cx.mAIState, cx.mIsCollidable, cx.mGrowth), (300_000, 1, 1.0));
-    assert!(cx.mIsCommandable && cx.mIsPathDone && cx.mIsBuilt && cx.mIsDeletable && cx.mIsCloakable);
-    assert!(!cx.mIsPaidFor && !cx.mIsFoundation && !cx.mHasShiftQueuedBuild);
-    assert_eq!((cx.mHeight, cx.mTimesUpdated, cx.mCamouflageTimer), (0.0, 0, 0));
+    assert_eq!((cx.u356, cx.disabled_reason, cx.u35e), (9, Some(crate::ids::CalamityId::new(11)), 13));
+    assert_eq!(cx.initial_contact_heading, -10000.0);
+    assert_eq!(cx.f220, 1.5);
+    assert_eq!(cx.next_trigger_time, u32::MAX);
+    assert_eq!((cx.exiting_unit_id, cx.reload_timer, cx.power_regen_timer), (-1, 3000, 7));
+    assert_eq!((cx.animation, cx.formation_slot, cx.garrison_count), (7, 1, 2));
+    assert_eq!((cx.current_research, cx.current_physics_action, cx.current_physics_order), (None, 6, 5));
+    assert_eq!((cx.ai_state, cx.is_collidable, cx.growth), (300_000, 1, 1.0));
+    assert!(cx.is_commandable && cx.is_path_done && cx.is_built && cx.is_deletable && cx.is_cloakable);
+    assert!(!cx.is_paid_for && !cx.is_foundation && !cx.has_shift_queued_build);
+    assert_eq!((cx.height, cx.times_updated, cx.camouflage_timer), (0.0, 0, 0));
 }
 
 fn other() -> EeUnitsComplexUnitFields {
     EeUnitsComplexUnitFields {
-        mVelocity: 2.5,
-        mLastHitPoints: 50,
-        mPower: 30,
-        mFlightTime: 25,
-        mReloadTimer: 1000,
-        mIsCloakable: true,
-        mCamouflageTimer: 5,
-        mGrowth: 0.5,
-        mB34F: true,
-        mNumAreaEffects: 4,
-        mPlanetID: 3,
-        mAIState: 12,
-        mIsFiringHigh: true,
+        velocity: 2.5,
+        last_hit_points: 50,
+        power: 30,
+        flight_time: 25,
+        reload_timer: 1000,
+        is_cloakable: true,
+        camouflage_timer: 5,
+        growth: 0.5,
+        b34f: true,
+        num_area_effects: 4,
+        planet_id: 3,
+        ai_state: 12,
+        is_firing_high: true,
         ..Default::default()
     }
 }
@@ -88,13 +89,13 @@ fn copy_scales_the_fractions_to_this_units_maxima() {
     };
     let mut cx = EeUnitsComplexUnitFields::default();
     copy_first(&mut cx, &other(), &input);
-    assert_eq!(cx.mVelocity, 2.5);
-    assert_eq!((cx.mLastHitPoints, cx.mPower, cx.mFlightTime, cx.mReloadTimer), (150, 5, 10, 1500));
-    assert!(!cx.mIsCloakable, "the camouflage set decides the cloakable flag");
-    assert_eq!(cx.mCamouflageTimer, 5);
+    assert_eq!(cx.velocity, 2.5);
+    assert_eq!((cx.last_hit_points, cx.power, cx.flight_time, cx.reload_timer), (150, 5, 10, 1500));
+    assert!(!cx.is_cloakable, "the camouflage set decides the cloakable flag");
+    assert_eq!(cx.camouflage_timer, 5);
     copy_first(&mut cx, &other(), &EeUnitsComplexCopyIn { other_power: 0, copy_cloakable: true, ..input });
-    assert_eq!(cx.mPower, 0, "no power maximum: a fraction of 0");
-    assert!(cx.mIsCloakable);
+    assert_eq!(cx.power, 0, "no power maximum: a fraction of 0");
+    assert!(cx.is_cloakable);
 }
 
 #[test]
@@ -107,22 +108,22 @@ fn copy_rounds_to_nearest_even_as_lrintf() {
         ..Default::default()
     };
     let mut cx = EeUnitsComplexUnitFields::default();
-    let o = EeUnitsComplexUnitFields { mLastHitPoints: 1, ..Default::default() };
+    let o = EeUnitsComplexUnitFields { last_hit_points: 1, ..Default::default() };
     copy_first(&mut cx, &o, &input);
-    assert_eq!(cx.mLastHitPoints, 1, "1.25 rounds to 1");
-    let o = EeUnitsComplexUnitFields { mLastHitPoints: 2, ..Default::default() };
+    assert_eq!(cx.last_hit_points, 1, "1.25 rounds to 1");
+    let o = EeUnitsComplexUnitFields { last_hit_points: 2, ..Default::default() };
     copy_first(&mut cx, &o, &input);
-    assert_eq!(cx.mLastHitPoints, 2, "2.5 rounds to even");
+    assert_eq!(cx.last_hit_points, 2, "2.5 rounds to even");
 }
 
 #[test]
 fn the_second_and_third_blocks_copy_and_restart_the_area_effects() {
-    let mut cx = EeUnitsComplexUnitFields { mNumAreaEffects: 9, mU2FC: 9, ..Default::default() };
+    let mut cx = EeUnitsComplexUnitFields { num_area_effects: 9, u2fc: 9, ..Default::default() };
     copy_second(&mut cx, &other());
-    assert!(!cx.mIsFiringHigh && cx.mB34F);
-    assert_eq!((cx.mGrowth, cx.mNumAreaEffects, cx.mU2FC), (0.5, 0, 0));
+    assert!(!cx.is_firing_high && cx.b34f);
+    assert_eq!((cx.growth, cx.num_area_effects, cx.u2fc), (0.5, 0, 0));
     copy_third(&mut cx, &other());
-    assert_eq!((cx.mPlanetID, cx.mAIState), (3, 12));
+    assert_eq!((cx.planet_id, cx.ai_state), (3, 12));
 }
 
 fn dump_in() -> EeUnitsComplexDumpIn {
@@ -146,10 +147,10 @@ fn dump_in() -> EeUnitsComplexDumpIn {
 
 #[test]
 fn the_dumps_lines_are_the_originals_printf_formats() {
-    let rts = EeUnitsRtsUnitFields { mUnitID: 0x1a2b, ..Default::default() };
-    let unit = EeUnitsUnitFields { mHitPoints: 250, ..Default::default() };
-    let cx = EeUnitsComplexUnitFields { mTimesUpdated: 99, mVelocity: 1.0 / 3.0, mPlanetID: 5, ..Default::default() };
-    let class = EeUnitsUnitClassFields { mUnitType: 17, mShootsHigh: true, ..Default::default() };
+    let rts = EeUnitsRtsUnitFields { unit_id: 0x1a2b, ..Default::default() };
+    let unit = EeUnitsUnitFields { hit_points: 250, ..Default::default() };
+    let cx = EeUnitsComplexUnitFields { times_updated: 99, velocity: 1.0 / 3.0, planet_id: 5, ..Default::default() };
+    let class = EeUnitsUnitClassFields { unit_type: ClassId::new(17), shoots_high: true, ..Default::default() };
     let stats = EeUnitsUnitClassUpgradeFields::default();
     let head = dump(0, &rts, &unit, &cx, &class, &stats, &dump_in());
     assert_eq!(

@@ -5,7 +5,7 @@
 //! group commands: an `EEActiveGroup` of its first mobile units (and its airports and navy yards) for each case
 //! (moves far and near, alone and together, queued; attacks on a unit and on the ground; gather and drop off; heal;
 //! explore; patrol; unload; disband; the four spreads; the reserved destination tests), each planned as the
-//! commands plan it (`SetGoal`, `mAction`, the player's pending groups, `Plan`). After each case one record (the
+//! commands plan it (`SetGoal`, `action`, the player's pending groups, `Plan`). After each case one record (the
 //! host's: the group as left, every selected unit's goal, queues, command, place in the formation and active group,
 //! the player's pending groups, and one random draw). The game is over: nothing simulates after it. Seed 6 faults in
 //! its sweep (a group path found at once hands a unit `SetGoal(goal, true)`, whose keep-current branch reads
@@ -21,11 +21,14 @@ use super::{
 };
 use crate::app::capture_record;
 use crate::ids::{PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_geom::position;
 use crate::world::UnitView;
+#[cfg(not(test))]
+use ee_data::known;
 
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
-const ACTION_ATTACK_LOCATION: i64 = 2002;
 
 fn moving(location: [f32; 3], together: bool, yaw: f32) -> GoalSeed {
     GoalSeed::Location(super::location::EeUnitsLocationGoal {
@@ -39,7 +42,7 @@ fn moving(location: [f32; 3], together: bool, yaw: f32) -> GoalSeed {
 }
 
 #[cfg(not(test))]
-pub use live::ee_units_ag_sweep;
+pub use live::active_group_sweep;
 
 #[cfg(not(test))]
 mod live {
@@ -48,19 +51,6 @@ mod live {
     use crate::units::{ag, ag_host, goal_calls};
     use crate::world::{game_hooks::GameWorld, WorldView};
     use std::sync::Arc;
-    // ee/EEUnitAction.h
-    const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-    const ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
-    const ACTION_GATHER_RESOURCE: i64 = 4004;
-    const ACTION_DROPOFF_RESOURCE: i64 = 4011;
-    const ACTION_HEAL_UNIT: i64 = 16001;
-    const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
-    const ACTION_UNLOAD_TRANSPORT: i64 = 12001;
-    const ACTION_DISBAND: i64 = 7001;
-    const ACTION_MOVE_TO_NEXT_PATROL_POINT: i64 = 8013;
-    // ee/EEUnitClassIDs.h
-    const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-    const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
     enum SweepGoal {
         Ready(crate::ids::GoalId),
@@ -121,7 +111,7 @@ mod live {
                     let group = created.as_ref()?.0;
                     for unit in members.by_ref() {
                         if crate::units::rec::unit_in(world, unit)
-                            .is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
+                            .is_some_and(|v| v.unit.hit_points > 0 && v.rts.is_valid)
                         {
                             let check = go::Admission::Check { remove_old: true };
                             if let Some(departure) = check.apply(world, group, unit) {
@@ -142,13 +132,13 @@ mod live {
                 go::finish_admission(self.groups, group, unit, Some(departure), sim_world);
             }
         }
-        /// `Run(group, goal, action, queued)`; `action` < 0: the goal set alone (the spreads'); `special` the group's
-        /// `mIsSpecialAttack` first
+        /// `Run(group, goal, action, queued)`; no `action`: the goal set alone (the spreads'); `special` the group's
+        /// `is_special_attack` first
         fn run(
             &mut self,
             g: crate::ids::GroupId,
             goal: impl Into<SweepGoal>,
-            action: i64,
+            action: Option<EEUnitActionID>,
             queued: bool,
             special: bool,
             sim_world: &mut crate::World,
@@ -163,18 +153,18 @@ mod live {
                     group: g,
                     goal: Some(Some(goal)),
                     queued: Some(queued),
-                    action: (action >= 0).then_some(action as i32),
+                    action,
                     special_attack: special,
                     ..GroupOrder::new(g)
                 };
                 publish::<G>(world, order);
-                if action >= 0 {
+                if action.is_some() {
                     ag_host::prepare_order(world, &mut plan)
                 } else {
                     None
                 }
             });
-            if action >= 0 {
+            if action.is_some() {
                 plan.location = call.map(|call| call.location_for_owner(self.arena, sim_world));
                 ag::plan_from(&mut ag_host::AgGame { owner: self.arena, markers: true }, plan, sim_world);
             }
@@ -213,7 +203,7 @@ mod live {
         u: &UnitView<'a>,
     ) -> Option<(UnitView<'a>, crate::world::StatsView<'a>, crate::world::ClassView<'a>)> {
         let c = u.complex_unit_in(world)?;
-        if u.hit_points() <= 0 || !c.valid() || !c.has_tile_node() || c.tile_xy().0 == -10000 {
+        if u.hit_points() <= 0 || !c.valid() || !c.has_tile_node() || c.tile_xy().is_none() {
             return None;
         }
         let stats = c.stats()?;
@@ -252,11 +242,13 @@ mod live {
         let (mut mobile, mut buildings) = (Vec::new(), Vec::new());
         for u in player.units_in(world) {
             let Some((c, stats, class)) = usable(world, &u) else { continue };
-            let velocity: f32 = stats.upgrade().fields.mMaxVelocity;
+            let velocity: f32 = stats.upgrade().fields.max_velocity;
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.key());
-            } else if (ty == TYPE_AIRPORT || ty == TYPE_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
+            } else if (ty == known::unit::B_AIRPORT || ty == known::unit::B_NAVY_YARD || class.tile_size() > 1)
+                && buildings.len() < 3
+            {
                 buildings.push(c.key());
             }
         }
@@ -294,7 +286,11 @@ mod live {
                 let mut near = position(&view(roster.mobile[0]));
                 near[0] += 2.;
                 near[1] += 2.;
-                return Some((roster, resource, CaseTargets { unit: target, far, near, tile: view(target).tile_xy() }));
+                return Some((
+                    roster,
+                    resource,
+                    CaseTargets { unit: target, far, near, tile: view(target).tile_or_far() },
+                ));
             }
             None
         }
@@ -319,7 +315,7 @@ mod live {
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f, sim_world);
                 let goal = moving(if f & 2 != 0 { near } else { far }, f & 1 != 0, 0.25 * f as f32);
-                s.run(g, goal, ACTION_PREPARE_TO_MOVE, f >= 4, false, sim_world);
+                s.run(g, goal, Some(EEUnitActionID::kActionPrepareToMove), f >= 4, false, sim_world);
                 s.record(g, &all, &[], sim_world);
             }
             // attacks: a unit (special), a unit queued, the ground
@@ -337,8 +333,9 @@ mod live {
                 } else {
                     SweepGoal::Seed(GoalSeed::Ground(far))
                 };
-                let action = if k < 2 { ACTION_ATTACK_ENEMY_UNIT } else { ACTION_ATTACK_LOCATION };
-                s.run(g, goal, action, k == 1, k == 0, sim_world);
+                let action =
+                    if k < 2 { EEUnitActionID::kActionAttackEnemyUnit } else { EEUnitActionID::kActionAttackLocation };
+                s.run(g, goal, Some(action), k == 1, k == 0, sim_world);
                 s.record(g, &all, &[], sim_world);
             }
             // gather, then drop off, plain and queued
@@ -346,19 +343,23 @@ mod live {
                 for k in 0..4 {
                     let g = s.group(&mobile, 0, sim_world);
                     let goal = GoalSeed::Gather { resource: Some(resource), storage: Some(storage) };
-                    let action = if k < 2 { ACTION_GATHER_RESOURCE } else { ACTION_DROPOFF_RESOURCE };
-                    s.run(g, goal, action, k & 1 != 0, false, sim_world);
+                    let action = if k < 2 {
+                        EEUnitActionID::kActionGatherResource
+                    } else {
+                        EEUnitActionID::kActionDropoffResource
+                    };
+                    s.run(g, goal, Some(action), k & 1 != 0, false, sim_world);
                     s.record(g, &mobile, &[], sim_world);
                 }
             }
             // heal, explore, unload, disband
             let g = s.group(&all, 2, sim_world);
             let goal = SweepGoal::Ready(goal_calls::heal_in(arena, true, *mobile.last().expect("a unit"), sim_world));
-            s.run(g, goal, ACTION_HEAL_UNIT, false, false, sim_world);
+            s.run(g, goal, Some(EEUnitActionID::kActionHealUnit), false, false, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 3, sim_world);
             let goal = GoalSeed::Explore;
-            s.run(g, goal, ACTION_FIND_UNEXPLORED_AREA, false, false, sim_world);
+            s.run(g, goal, Some(EEUnitActionID::kActionFindUnexploredArea), false, false, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 4, sim_world);
             let goal = SweepGoal::Ready(goal_calls::unload_in(
@@ -368,29 +369,29 @@ mod live {
                 [tx as f32 as i32, ty as f32 as i32],
                 sim_world,
             ));
-            s.run(g, goal, ACTION_UNLOAD_TRANSPORT, false, false, sim_world);
+            s.run(g, goal, Some(EEUnitActionID::kActionUnloadTransport), false, false, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&mobile, 0, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, ACTION_DISBAND, false, false, sim_world);
+            s.run(g, goal, Some(EEUnitActionID::kActionDisband), false, false, sim_world);
             s.record(g, &mobile, &[], sim_world);
             // patrol along the player's first town patrol with a last point (the host finds it)
             if let Some((g, patrol)) = s.group_when(&all, 5, crate::units::player_lists::first_town_patrol, sim_world) {
                 let goal = GoalSeed::TownPatrol(patrol);
-                s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false, sim_world);
+                s.run(g, goal, Some(EEUnitActionID::kActionMoveToNextPatrolPoint), false, false, sim_world);
                 s.record(g, &all, &[], sim_world);
             }
             // the spreads (a fresh group of all the units each)
             let g = s.group(&all, 1, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false, sim_world);
+            s.run(g, goal, None, false, false, sim_world);
             ag_host::GroupAction::AroundUnit { target: Some(target), tile: [tx as i32, ty as i32] }
                 .apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             if resource.is_some() {
                 let g = s.group(&all, 1, sim_world);
                 let goal = moving(far, false, 0.0);
-                s.run(g, goal, -1, true, false, sim_world);
+                s.run(g, goal, None, true, false, sim_world);
                 ag_host::GroupAction::AroundResource(resource).apply(arena, g, sim_world);
                 s.record(g, &all, &[], sim_world);
             }
@@ -398,17 +399,17 @@ mod live {
                 .group_when(
                     &all,
                     2,
-                    |world, _| Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_xy()),
+                    |world, _| Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_or_far()),
                     sim_world,
                 )
                 .unwrap();
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false, sim_world);
+            s.run(g, goal, None, false, false, sim_world);
             ag_host::GroupAction::AroundTile([sx as i32, sy as i32]).apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 2, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false, sim_world);
+            s.run(g, goal, None, false, false, sim_world);
             ag_host::GroupAction::ForUnload([tx as i32, ty as i32]).apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 0, sim_world);
@@ -427,7 +428,7 @@ mod live {
 
     /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
     /// records while it runs, and alone.
-    pub fn ee_units_ag_sweep(
+    pub fn active_group_sweep(
         arena: &dyn crate::world::game_hooks::GameWorld,
         owner: &Arc<Recording>,
         sim_world: &mut crate::World,
@@ -507,7 +508,7 @@ fn record_group(
     for v in fields.values() {
         r.f32(v);
     }
-    r.u32(u32::from(fields.mMovesTogether));
+    r.u32(u32::from(fields.moves_together));
     let lists = w.player_by_handle(player).and_then(|p| p.group_lists.as_ref()).expect("live player for group lists");
     r.u32(lists.pending.len() as u32);
 }
@@ -588,10 +589,10 @@ impl<'a> CapturePass<'a> {
                     continue;
                 } else {
                     let c = v.complex_fields();
-                    r.u32(v.command_type());
-                    r.u32(c.mFormationSlot);
-                    r.i32(c.mFormationRank);
-                    r.u32(u32::from(c.mIsSpecialAttack));
+                    r.u32(v.command_type() as u32);
+                    r.u32(c.formation_slot);
+                    r.i32(c.formation_rank);
+                    r.u32(u32::from(c.is_special_attack));
                     r.u32(u32::from(v.active_group_id() == Some(self.group)));
                     r.u32(u32::from(v.active_group_id().is_some()));
                     self.current = None;
@@ -614,7 +615,7 @@ impl<'a> CapturePass<'a> {
             }
             let (kind, id, call) =
                 GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
-            r.i32(i32::from(kind));
+            r.i32(kind.map_or(0, |kind| kind as i32));
             r.u32(id);
             return CaptureStep::Location(call);
         }

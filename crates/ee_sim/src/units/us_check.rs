@@ -14,7 +14,7 @@ pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 /// The base unit contributes zero, and the complex unit contributes the
 /// record portions of flags 1 and 2. Neither flag visits goals or effects.
 fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2] {
-    if u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if u.rts.object_kind.is_complex() {
         crate::units::cu_life::record_checksums(3, |q| q.get(world, u.key()))
     } else {
         [0; 2]
@@ -38,7 +38,7 @@ pub(crate) fn chain_hash(world: &crate::World) -> (u32, u32) {
 fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], Option<UnitHandle>) {
     let flags = checksum_parts(world, u);
     let next = crate::units::us_fill::tile_link(world.units(), u).and_then(|l| l.next);
-    (u.rts.mUnitID, flags, next)
+    (u.rts.unit_id, flags, next)
 }
 
 struct OrderCheck {
@@ -197,7 +197,7 @@ impl UsHost for crate::World {
         list: Option<(u32, Option<PlayerHandle>)>,
     ) -> Option<(u32, Listing, Option<UnitHandle>)> {
         let (entry, next) = crate::units::us_fill::listing(self, unit, list)?;
-        Some((self.units().get(entry.unit)?.rts.mUnitID, entry, next))
+        Some((self.units().get(entry.unit)?.rts.unit_id, entry, next))
     }
     fn chain_first(&mut self) -> Option<UnitHandle> {
         crate::units::placement::first_in(self.units())

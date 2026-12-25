@@ -5,7 +5,9 @@
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -14,14 +16,14 @@ impl super::step::UnitStep<'_> {
     /// Re-resolve both unit owners after the search and leave existing combat states alone.
     pub(super) fn notice_foreign(&mut self, target: UnitHandle) {
         let player_for = |handle: Option<UnitHandle>| {
-            super::rec::player_key_in(self.world, super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer))
+            super::rec::player_key_in(self.world, super::rec::unit_in(self.world, handle).and_then(|u| u.rts.player))
         };
         let observer = player_for(self.handle);
         let other = player_for(Some(target));
         if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
             super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
-                if player.saved.mCombatState == 0 {
-                    player.saved.mCombatState = 1;
+                if player.saved.combat_state == 0 {
+                    player.saved.combat_state = 1;
                 }
             });
         }
@@ -44,12 +46,6 @@ const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIShortWaitFactor`, `kUnitAILongWaitFactor`
 const SHORT_WAIT: f32 = 0.5;
 const LONG_WAIT: f32 = 1.5;
-const GOAL_LOCATION: u8 = 1;
-const GOAL_ATTACK_UNIT: u8 = 2;
-const GOAL_BUILD_REPAIR: u8 = 4;
-const GOAL_PATROL: u8 = 9;
-const GOAL_EXPLORE: u8 = 10;
-const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
 /// Current motion sampled after the wait draw, before any collision count reset.
 #[derive(Default, Clone, Copy)]
@@ -70,13 +66,13 @@ pub struct OwnerState {
 
 impl OwnerState {
     pub(super) fn read(world: &crate::World, source: Option<&crate::world::Unit>) -> Self {
-        let Some(id) = source.and_then(|u| u.rts.mPlayer) else {
+        let Some(id) = source.and_then(|u| u.rts.player) else {
             return Self::default();
         };
         let Some(player) = world.player_by_handle(world.player_key(id)) else { return Self::default() };
         let flags =
-            Owner { computer: player.objects.mComputerPlayer.is_some(), human: player.objects.mHumanPlayer.is_some() };
-        Self { flags, range: player.computer().map_or(0., |c| c.fields.mMaxAttackResponseRange) }
+            Owner { computer: player.objects.computer_player.is_some(), human: player.objects.human_player.is_some() };
+        Self { flags, range: player.computer().map_or(0., |c| c.fields.max_attack_response_range) }
     }
     pub(super) fn response(self, default: impl FnOnce() -> f32) -> f32 {
         if self.flags.computer {
@@ -91,7 +87,7 @@ impl OwnerState {
 /// class. The search timer is reset separately, after the callbacks.
 #[derive(Debug, PartialEq)]
 pub struct NearbySearch {
-    kind: u8,
+    kind: Option<EEUnitGoalKind>,
     contact: Option<[f32; 3]>,
 }
 
@@ -104,7 +100,7 @@ impl NearbySearch {
     pub(super) fn prepare(
         self,
         step: super::step::UnitStep<'_>,
-    ) -> (u8, Option<super::uu_search::game::PreparedSearch>) {
+    ) -> (Option<EEUnitGoalKind>, Option<super::uu_search::game::PreparedSearch>) {
         use super::uu_body::game::Search;
         let search = self.contact_tile().map_or(Search::Nearby, |tile| Search::Near(tile, 1.));
         (self.kind, search.prepare(step))
@@ -112,7 +108,7 @@ impl NearbySearch {
 }
 
 trait SearchInput {
-    fn kind(&mut self) -> u8;
+    fn kind(&mut self) -> Option<EEUnitGoalKind>;
     fn forced_move(&mut self) -> bool;
     fn timer(&mut self) -> i32;
     fn heading(&mut self) -> f32;
@@ -122,7 +118,7 @@ trait SearchInput {
 
     fn plan(&mut self) -> Option<NearbySearch> {
         let kind = self.kind();
-        let attack_move = kind == GOAL_LOCATION && !self.forced_move();
+        let attack_move = kind == Some(EEUnitGoalKind::kGoalLocation) && !self.forced_move();
         if self.timer() > 0 && !attack_move {
             return None;
         }
@@ -139,27 +135,27 @@ struct LiveSearch<'a> {
 }
 
 impl SearchInput for LiveSearch<'_> {
-    fn kind(&mut self) -> u8 {
-        self.goal.map_or(0, |g| g.kind)
+    fn kind(&mut self) -> Option<EEUnitGoalKind> {
+        self.goal.map(|g| g.kind)
     }
     fn forced_move(&mut self) -> bool {
         matches!(self.goal.map(|g| &g.state), Some(crate::world::goal::GoalKind::Location(l)) if l.forced_move)
     }
     fn timer(&mut self) -> i32 {
-        self.unit.map_or(0, |u| u.complex.mTargetSearchTimer)
+        self.unit.map_or(0, |u| u.complex.target_search_timer)
     }
     fn heading(&mut self) -> f32 {
-        self.unit.map_or(0., |u| u.complex.mInitialContactHeading)
+        self.unit.map_or(0., |u| u.complex.initial_contact_heading)
     }
     fn returns_to_contact(&mut self) -> bool {
-        crate::world::unit_fields::behavior_fields(self.world, self.unit.and_then(|u| u.complex.mBehavior))
-            .is_some_and(|b| b.mReturnsToInitialContactLocation)
+        crate::world::unit_fields::behavior_fields(self.world, self.unit.and_then(|u| u.complex.behavior))
+            .is_some_and(|b| b.returns_to_initial_contact_location)
     }
     fn suppress_contact(&mut self) -> bool {
         self.goal.is_some_and(|g| g.b1c)
     }
     fn location(&mut self) -> [f32; 3] {
-        let p = self.unit.map(|u| u.complex.mInitialContactLocation).unwrap_or_default();
+        let p = self.unit.map(|u| u.complex.initial_contact_location).unwrap_or_default();
         [p.x, p.y, p.z]
     }
 }
@@ -184,7 +180,7 @@ pub enum TargetDecision {
 
 trait TargetInput {
     /// Current goal kind and forced flag after the target search.
-    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)>;
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(EEUnitGoalKind, bool)>;
     fn is_land_building(&mut self, target: UnitHandle) -> bool;
     fn attack_of(&mut self, target: UnitHandle) -> f32;
     fn category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory>;
@@ -192,7 +188,7 @@ trait TargetInput {
 
     fn allocate_attack(&mut self, unit: UnitHandle, target: UnitHandle) -> GoalId;
     fn decide(&mut self, unit: UnitHandle, target: UnitHandle) -> TargetDecision {
-        if self.current_goal(unit) == Some((GOAL_ATTACK_UNIT, false))
+        if self.current_goal(unit) == Some((EEUnitGoalKind::kGoalAttackUnit, false))
             && self.is_land_building(target)
             && self.attack_of(target) == 0.0
         {
@@ -213,27 +209,25 @@ impl TargetInput for crate::World {
             .insert_in(self, false)
             .expect("attack goals accept a missing target")
     }
-    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)> {
-        let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(EEUnitGoalKind, bool)> {
+        let id = crate::units::rec::unit_in(self, unit)?.complex.goal_state?;
         let goal = self.goals().get(id)?;
         Some((goal.kind, goal.b1c))
     }
     fn is_land_building(&mut self, target: UnitHandle) -> bool {
         crate::units::rec::unit_and_class_in(self, target)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category))
     }
     fn attack_of(&mut self, target: UnitHandle) -> f32 {
         use crate::units::cu_records::RecordQuery;
         crate::units::cu_records::FloatField::Attack.resolve(self, Some(target))
     }
     fn category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory> {
-        crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map(|c| c.fields.mCategory)
+        crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map(|c| c.fields.category)
     }
     fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
-        super::rec::unit_in(self, target)
-            .is_some_and(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .then_some(target)
+        super::rec::unit_in(self, target).is_some_and(|u| u.rts.object_kind.is_complex()).then_some(target)
     }
 }
 
@@ -284,7 +278,7 @@ pub trait UaiHost {
         -> Option<UnitHandle>;
     fn pop_build_target(&mut self, unit: UnitHandle, sim_world: &mut crate::World) -> Option<UnitHandle>;
     fn new_build_repair(&mut self, unit: UnitHandle, site: UnitHandle, sim_world: &mut crate::World) -> GoalId;
-    fn start_action(&mut self, unit: UnitHandle, action: i32, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     fn select_to_release(
         &mut self,
         unit: UnitHandle,
@@ -303,7 +297,7 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
     h: &mut H,
     unit: UnitHandle,
     goal: Option<GoalId>,
-    search: Option<(u8, Option<UnitHandle>)>,
+    search: Option<(Option<EEUnitGoalKind>, Option<UnitHandle>)>,
     sim_world: &mut crate::World,
 ) -> bool {
     let mut result = false;
@@ -319,7 +313,13 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
                 }
             };
             if let Some(new_goal) = attack {
-                let keep = goal.is_some() && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
+                let keep = goal.is_some()
+                    && matches!(
+                        kind,
+                        Some(
+                            EEUnitGoalKind::kGoalLocation | EEUnitGoalKind::kGoalPatrol | EEUnitGoalKind::kGoalExplore
+                        )
+                    );
                 h.set_goal(unit, new_goal, keep, sim_world);
                 result = true;
             }
@@ -345,10 +345,10 @@ pub(super) fn obstacle(
                 Some(pair) => pair,
                 None => {
                     let record = query.resolve(world).unit();
-                    if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+                    if record.is_some_and(|u| u.complex.blocking_unit.is_some()) {
                         return Read(true);
                     }
-                    let goal = record.and_then(|u| u.complex.mActiveGoal);
+                    let goal = record.and_then(|u| u.complex.active_goal);
                     match world.try_gameplay_draw() {
                         Ok(draw) => (goal, draw),
                         Err(wait) => return Probe(goal, wait),
@@ -365,39 +365,38 @@ impl super::step::UnitStep<'_> {
     fn finish_obstacle_wait(self, goal: Option<GoalId>, random: f32) -> bool {
         let Some(key) = self.key else { return false };
         let Some(u) = self.world.units().get(key) else { return false };
-        let cls = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let cls = u.unit.unit_class.and_then(|id| self.world.class(id));
         let motion = Motion {
-            melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            category: cls.map(|c| c.fields.mCategory),
-            velocity: u.complex.mVelocity,
-            collisions: u.complex.mCollisionResolutionCount,
+            melee: cls.is_some_and(|c| c.fields.is_melee),
+            category: cls.map(|c| c.fields.category),
+            velocity: u.complex.velocity,
+            collisions: u.complex.collision_resolution_count,
         };
-        let kind = goal.and_then(|g| self.world.goals().get(g)).map_or(0, |g| g.kind);
+        let kind = goal.and_then(|g| self.world.goals().get(g)).map(|g| g.kind);
         // A blocked detour has already paid the normal obstacle wait.
         // Retry sooner if it failed to carry the mover off the same tile.
-        let retry = kind == GOAL_LOCATION
-            && u.complex.mCollisionState == 1
-            && u.rts.mTileX == u.complex.mCollisionTile.mX
-            && u.rts.mTileY == u.complex.mCollisionTile.mY;
+        let retry = kind == Some(EEUnitGoalKind::kGoalLocation)
+            && u.complex.collision_state == 1
+            && u.rts.tile_or_far() == [u.complex.collision_tile.x, u.complex.collision_tile.y];
         if !motion.wait_expired(kind, if retry { random * SHORT_WAIT } else { random }) {
             return false;
         }
-        self.world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 0.;
+        self.world.units_mut().get_mut(key).unwrap().complex.collision_resolution_count = 0.;
         true
     }
 }
 
 impl Motion {
-    pub(super) fn wait_expired(self, kind: u8, random: f32) -> bool {
+    pub(super) fn wait_expired(self, kind: Option<EEUnitGoalKind>, random: f32) -> bool {
         let scale = UNIT_AI_WAIT_SCALE;
         let mut wait = lrintf(random * scale as f32) as u32;
-        if self.melee && self.velocity > 0.0 && kind == GOAL_ATTACK_UNIT {
+        if self.melee && self.velocity > 0.0 && kind == Some(EEUnitGoalKind::kGoalAttackUnit) {
             wait = lrintf(wait as f32 * SHORT_WAIT) as u32;
         } else if matches!(
             self.category,
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) && self.velocity > 0.0
-            && kind == GOAL_BUILD_REPAIR
+            && kind == Some(EEUnitGoalKind::kGoalBuildRepair)
         {
             wait = lrintf(wait as f32 * LONG_WAIT) as u32;
         }
@@ -423,10 +422,10 @@ impl super::step::UnitStep<'_> {
         let Some((airport, class)) = rec::unit_and_class_in(world, unit) else {
             return Departure::Ready(!clearance);
         };
-        let exiting = airport.complex.mExitingUnitID;
+        let exiting = airport.complex.exiting_unit_id;
         if !clearance {
             let queued = class
-                .and_then(|c| atc::controller(world, airport, i64::from(c.fields.mAirTrafficType)))
+                .and_then(|c| atc::controller(world, airport, i64::from(c.fields.air_traffic_type)))
                 .zip(world.units().id_of_handle(unit))
                 .is_some_and(|(id, airport)| world.atcs().get(id).expect("live AtcId").queue_length(airport) != 0);
             return Departure::Ready(!queued || exiting == -1);
@@ -437,13 +436,13 @@ impl super::step::UnitStep<'_> {
         let id = exiting as u32;
         let cargo = passenger(world.units(), airport, i64::from(id)).and_then(|(_, handle)| handle);
         if cargo.is_some() {
-            return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.mIsClearanceGranted));
+            return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.is_clearance_granted));
         }
         UnitEdit::ExitingUnit(-1).apply_in(world, unit);
         let target = UnitQuery::WorldId(id).resolve(world);
         if let Some(plane) = rec::complex_of(world, target) {
             if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {
-                if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.mAirTrafficType)) {
+                if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.air_traffic_type)) {
                     return Departure::Remove { controller, plane };
                 }
             }
@@ -487,7 +486,7 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: UnitHandle,
     let Some(site) = h.pop_build_target(unit, sim_world) else { return false };
     let goal = h.new_build_repair(unit, site, sim_world);
     h.set_goal(unit, goal, false, sim_world);
-    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
     true
 }
 

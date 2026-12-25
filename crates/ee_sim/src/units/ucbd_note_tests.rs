@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 
 #[test]
@@ -36,11 +37,11 @@ impl NoteWorld for Notes {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
         100 + UnitHandle::opt_u64(unit) as u32
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
         if class == Some(UnitClassHandle::fixture(7)) {
-            0x42
+            ClassId::new(0x42)
         } else {
-            0
+            ClassId::new(0)
         }
     }
     fn path(&self, _unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
@@ -49,18 +50,18 @@ impl NoteWorld for Notes {
     fn location(&self, _unit: Option<UnitHandle>) -> [f32; 3] {
         [0.5, 1.5, 2.5]
     }
-    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)> {
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)> {
         match UnitHandle::opt_u64(unit) {
-            1 => Some((1, Some([3.0, 4.0, 0.0]))),
-            2 => Some((6, None)),
+            1 => Some((Some(EEUnitGoalKind::kGoalLocation), Some([3.0, 4.0, 0.0]))),
+            2 => Some((Some(EEUnitGoalKind::kGoalGather), None)),
             _ => None,
         }
     }
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         UnitHandle::from_u64(UnitHandle::opt_u64(unit) + 1)
     }
-    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, u32) {
-        (250, 2)
+    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, ResourceType) {
+        (250, ResourceType::FOOD)
     }
 }
 
@@ -76,7 +77,7 @@ fn bits(v: f32) -> u32 {
 fn a_note_writes_the_wrappers_words_in_order() {
     let mut n = on(10);
     n.c(&Notes, Some(UnitClassHandle::fixture(7)))
-        .u(&Notes, UnitHandle::from_raw(2))
+        .u(&Notes, Some(UnitHandle::fixture(2)))
         .u(&Notes, None)
         .c(&Notes, None)
         .i(-3)
@@ -89,25 +90,25 @@ fn a_note_writes_the_wrappers_words_in_order() {
     let mut n = on(4);
     n.ts(&[[3, 4], [-1, 5]])
         .ul(&Notes, &[1, 0, 3].map(UnitHandle::from_raw))
-        .home(&Notes, UnitHandle::from_raw(2))
-        .resource(&Notes, UnitHandle::from_raw(1));
+        .home(&Notes, Some(UnitHandle::fixture(2)))
+        .resource(&Notes, Some(UnitHandle::fixture(1)));
     assert_eq!(n.words(), [4, 2, 3, 4, (-1i32) as u32, 5, 3, 101, (-2i32) as u32, 103, 103, 250, 2]);
 }
 
 #[test]
 fn a_units_state_is_its_path_location_goal_and_point() {
     let mut n = on(19);
-    n.s(&Notes, UnitHandle::from_raw(1));
+    n.s(&Notes, Some(UnitHandle::fixture(1)));
     let mut want = vec![19, 2];
     want.extend([1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 0.5, 1.5, 2.5].map(bits));
     want.push(1);
     want.extend([3.0f32, 4.0, 0.0].map(bits));
     assert_eq!(n.words(), want);
     let mut n = on(19);
-    n.s(&Notes, UnitHandle::from_raw(2));
+    n.s(&Notes, Some(UnitHandle::fixture(2)));
     assert_eq!(*n.words().last().unwrap(), 6);
     let mut n = on(19);
-    n.s(&Notes, UnitHandle::from_raw(3));
+    n.s(&Notes, Some(UnitHandle::fixture(3)));
     assert_eq!(*n.words().last().unwrap(), (-1i32) as u32);
     let mut n = on(19);
     n.s(&Notes, None);
@@ -119,8 +120,8 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
     let mut n = Note::begin(None, 0);
     n.i(1)
         .c(&Notes, Some(UnitClassHandle::fixture(7)))
-        .u(&Notes, UnitHandle::from_raw(1))
-        .s(&Notes, UnitHandle::from_raw(1))
+        .u(&Notes, Some(UnitHandle::fixture(1)))
+        .s(&Notes, Some(UnitHandle::fixture(1)))
         .ts(&[])
         .ul(&Notes, &[UnitHandle::fixture(1)]);
     assert!(n.words().is_empty() && !n.is_on());
@@ -138,19 +139,19 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
         let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |_| {
             second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 55,
+                num_ticks_done: 55,
                 ..second.saved_physics()
             });
             Note::of(&second, 7).commit(&second);
             first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 12,
+                num_ticks_done: 12,
                 ..first.saved_physics()
             });
             pending.commit(&first);
         });
         assert!(nested.is_empty());
         first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: 13,
+            num_ticks_done: 13,
             ..first.saved_physics()
         });
         Note::of(&first, 2).commit(&first);
@@ -166,8 +167,8 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
 fn note_words_read_the_live_path_then_observe_removal() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 17;
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.unit_id = 17;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
     path.push_back(crate::units::waypoints::EeUnitsWaypoint {
         location: [2.0, 3.0, 4.0],

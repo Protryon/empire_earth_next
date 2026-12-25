@@ -5,7 +5,10 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
@@ -20,7 +23,7 @@ pub struct EeUnitsGoalQueue {
     pub timer: GoalTimer,
 }
 
-/// A queue's timer (`mStartTime`, `mTime`, `mStarted`).
+/// A queue's timer (`start_time`, `time`, `mStarted`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalTimer {
     pub start: u32,
@@ -448,9 +451,14 @@ pub struct MarkerQueue {
 }
 
 impl MarkerQueue {
-    pub fn last(&mut self, world: &crate::World, unit: &crate::world::Unit, scan: bool) -> (Option<GoalId>, u8) {
-        if unit.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
-            return (None, 0);
+    pub fn last(
+        &mut self,
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        scan: bool,
+    ) -> (Option<GoalId>, Option<EEUnitGoalKind>) {
+        if !unit.rts.object_kind.is_complex() {
+            return (None, None);
         }
         let back = |index: usize| unit.owned_goal_queue(index).and_then(|q| q.goals.last().copied()).flatten();
         if scan {
@@ -474,7 +482,7 @@ pub trait GoalQueueHost {
     fn read_u8(&mut self, value: &mut u8) -> i32;
     fn read_bool(&mut self, value: &mut bool) -> i32;
     /// `CreateGoal(kind)` and its `Load`: the goal, or the failed status (its goal deleted by the host)
-    fn load_goal(&mut self, kind: u8, sim_world: &mut crate::World) -> Result<GoalId, i32>;
+    fn load_goal(&mut self, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> Result<GoalId, i32>;
 }
 
 /// Queue metadata and the next goal kind belong to the same arena visit.
@@ -557,7 +565,9 @@ pub fn load(
         if result != 0 {
             continue;
         }
-        match host.load_goal(kind, sim_world) {
+        // A number that names no kind fails the load.
+        let kind = EEUnitGoalKind::from_id(kind.into()).ok_or(ee_base::fs::Error::Failed.code());
+        match kind.and_then(|kind| host.load_goal(kind, sim_world)) {
             Ok(goal) => q.goals.push(Some(goal)),
             Err(status) => result = status,
         }
@@ -582,8 +592,8 @@ pub fn load(
 
 /// Create, load and clean up a goal from a queue file.
 pub trait GoalRecords {
-    /// `EEUnitGoal::CreateGoal(kind)`: an empty goal (none for an unknown kind)
-    fn create(&mut self, kind: u8, sim_world: &mut crate::World) -> Option<GoalId>;
+    /// `EEUnitGoal::CreateGoal(kind)`: an empty goal
+    fn create(&mut self, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> GoalId;
     /// `theGoal->Load(major, minor, file)`
     fn load(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32;
     /// `delete theGoal`
@@ -591,9 +601,13 @@ pub trait GoalRecords {
 }
 
 /// `QueueLoadGoal` (the old EEGoalQueueContainer.cpp): `CreateGoal` and its `Load`, the goal kept on success and
-/// deleted otherwise. An unknown kind (no goal: the original read through NULL) fails the load.
-pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, sim_world: &mut crate::World) -> Result<GoalId, i32> {
-    let made = records.create(kind, sim_world).ok_or(ee_base::fs::Error::Failed.code())?;
+/// deleted otherwise.
+pub fn load_goal_record(
+    records: &mut dyn GoalRecords,
+    kind: EEUnitGoalKind,
+    sim_world: &mut crate::World,
+) -> Result<GoalId, i32> {
+    let made = records.create(kind, sim_world);
     match records.load(made, sim_world) {
         0 => Ok(made),
         status => {
@@ -611,7 +625,7 @@ struct FileRecords<'a> {
 }
 
 impl GoalRecords for FileRecords<'_> {
-    fn create(&mut self, kind: u8, sim_world: &mut crate::World) -> Option<GoalId> {
+    fn create(&mut self, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::goal_create_in(self.owner, kind, sim_world)
     }
     fn load(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
@@ -637,7 +651,7 @@ impl GoalQueueHost for FileRecords<'_> {
         *value = byte != 0;
         result
     }
-    fn load_goal(&mut self, kind: u8, sim_world: &mut crate::World) -> Result<GoalId, i32> {
+    fn load_goal(&mut self, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> Result<GoalId, i32> {
         load_goal_record(self, kind, sim_world)
     }
 }
@@ -665,7 +679,7 @@ pub(super) fn tick(
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
-// DropUnsuitedGoals over its queues and its mGoalState and mActiveGoal)
+// DropUnsuitedGoals over its queues and its goal_state and active_goal)
 
 pub(crate) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: impl Into<Option<GoalId>>) -> bool {
     goals.get(goal).is_some_and(automatic_location)
@@ -673,8 +687,7 @@ pub(crate) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: impl Int
 
 fn automatic_location(record: &crate::world::Goal) -> bool {
     use crate::world::goal::GoalKind;
-    record.kind == crate::units::location::GOAL_LOCATION
-        && matches!(&record.state, GoalKind::Location(l) if l.auto_waypoint)
+    record.kind == EEUnitGoalKind::kGoalLocation && matches!(&record.state, GoalKind::Location(l) if l.auto_waypoint)
 }
 
 #[derive(Clone, Copy)]
@@ -745,7 +758,7 @@ pub(super) enum Callback {
 enum AfterQueue {
     Done,
     Enable,
-    Flight(u32),
+    Flight(EEUnitActionID),
     Passenger { building: UnitHandle, refresh: bool, rally: Option<super::ucb_release::Rally> },
 }
 
@@ -769,10 +782,13 @@ impl QueuePass {
     }
 
     pub(super) fn flight(goal: GoalId) -> Self {
-        Self { after: AfterQueue::Flight(0), ..Self::new(0, Phase::Set { goal: Some(goal), keep: false }) }
+        Self {
+            after: AfterQueue::Flight(EEUnitActionID::kActionInvalid),
+            ..Self::new(0, Phase::Set { goal: Some(goal), keep: false })
+        }
     }
 
-    pub(super) fn command(&self) -> u32 {
+    pub(super) fn command(&self) -> EEUnitActionID {
         let AfterQueue::Flight(command) = self.after else { unreachable!("flight order") };
         command
     }
@@ -873,7 +889,7 @@ impl QueuePass {
 /// An impact replaces the projectile's order. A defender keeps its
 /// previous order behind the response, including a pursuit to a location.
 pub(crate) enum CombatOrder {
-    Cast { target: Option<UnitHandle>, tile: [i32; 2], technology: i32 },
+    Cast { target: Option<UnitHandle>, tile: [i32; 2], technology: TechnologyId },
     Launch { target: Option<UnitHandle>, point: [f32; 3] },
     Ground { point: [f32; 3], flag: bool },
     SwitchToGround { point: [f32; 3], previous: Option<GoalId> },
@@ -1016,7 +1032,7 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
 }
 
 impl WorkerOrder<'_> {
-    pub(super) const HUNT_ACTION: i32 = 0x7e0;
+    pub(super) const HUNT_ACTION: EEUnitActionID = EEUnitActionID::kActionInitialAttackState;
     pub(super) fn assign(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> bool {
         use super::goal_obj::GoalMutation;
         let Some((worker, pass, pending)) = self.commit_for(owner, sim_world) else { return false };
@@ -1150,9 +1166,10 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
             }
             match &mut self.after {
                 AfterQueue::Done => {}
-                AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(0),
+                AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(),
                 AfterQueue::Flight(command) => {
-                    *command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                    *command = crate::world::UnitView::from_world_handle(world, unit)
+                        .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                 }
                 AfterQueue::Passenger { building, refresh, rally } => {
                     if std::mem::take(refresh) {
@@ -1165,7 +1182,7 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
                             continue;
                         }
                     } else {
-                        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+                        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
                         super::uc_body::UnitEdit::ExitingUnit(id as i32).apply_in(world, *building);
                     }
                 }
@@ -1197,8 +1214,7 @@ impl QueuePass {
                 required @ (Phase::RequireQueue | Phase::RequireListed { .. }) => {
                     let present = match required {
                         Phase::RequireListed { complex_only } => world.units().get_by_handle(unit).is_some_and(|u| {
-                            (!complex_only || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-                                && index < u.goal_queue_count()
+                            (!complex_only || u.rts.object_kind.is_complex()) && index < u.goal_queue_count()
                         }),
                         _ => queue.is_some(),
                     };
@@ -1284,13 +1300,13 @@ impl QueuePass {
                     queue?;
                     if let Some(old) = front {
                         if keep {
-                            let action =
-                                crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                            let action = crate::world::UnitView::from_world_handle(world, unit)
+                                .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                             goal_obj::update_attempts(world.goals_mut(), old, 0, Some(action), false);
                             Phase::Insert { goal, end: End::Front, refresh_missing: true }
                         } else {
                             if index == 0 {
-                                world.units_mut().get_by_handle_mut(unit)?.complex.mActiveGoal = None;
+                                world.units_mut().get_by_handle_mut(unit)?.complex.active_goal = None;
                             }
                             Phase::Replace(goal)
                         }
@@ -1358,7 +1374,7 @@ impl QueuePass {
                 }
                 Phase::Finished { start_all } => {
                     // A linked goal can lag the queue. Test the link, then remove the front.
-                    let linked = world.units().get_by_handle(unit)?.complex.mGoalState;
+                    let linked = world.units().get_by_handle(unit)?.complex.goal_state;
                     if front.is_some() && auto_waypoint_in(world.goals(), linked) {
                         Phase::DropFinished { start_all }
                     } else {
@@ -1426,13 +1442,13 @@ fn update_links_in(world: &mut crate::World, unit: UnitHandle, change: LinkUpdat
     };
     let u = crate::units::rec::unit_mut_in(world, unit).expect("unit borrowed above");
     if matches!(change, LinkUpdate::Install { .. }) {
-        u.complex.mIsFiringHigh = false;
+        u.complex.is_firing_high = false;
     }
     if let Some(goal) = current {
-        u.complex.mGoalState = goal;
+        u.complex.goal_state = goal;
     }
     if let Some(goal) = active {
-        u.complex.mActiveGoal = goal;
+        u.complex.active_goal = goal;
     }
     first
 }
@@ -1571,11 +1587,11 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(queue(UnitHandle::fixture(77), &[])));
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
+        let goal = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         goals.set_kind_state(
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: crate::ids::UnitHandle::from_raw(99),
+                target: Some(crate::ids::UnitHandle::fixture(99)),
                 sidestep: 11,
                 ..Default::default()
             }),
@@ -1588,7 +1604,7 @@ mod tests {
             let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!() };
             assert_eq!(
                 (a.attacker, a.target, a.sidestep),
-                (crate::ids::UnitHandle::from_u64(owner), crate::ids::UnitHandle::from_raw(99), 11)
+                (crate::ids::UnitHandle::from_u64(owner), Some(crate::ids::UnitHandle::fixture(99)), 11)
             );
         };
         check(&world, 77);
@@ -1607,7 +1623,7 @@ mod tests {
         let (id, shot) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(id);
+        part.unit.complex_unit = Some(id);
         let (_, handle) = w.units_mut().insert(part, false);
         let (victim, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         let order = CombatOrder::Launch { target: Some(target), point: [1., 2., 3.] }.begin(&mut w, Some(handle));
@@ -1617,8 +1633,8 @@ mod tests {
         assert_eq!((state.attacker, state.target), (Some(shot), Some(target)));
         let row = w.units().get(id).unwrap();
         assert_eq!(row.owned_goal_queue(0).unwrap().goals, [Some(order.goal)]);
-        assert_eq!(row.complex.mGoalState, Some(order.goal));
-        assert_eq!(row.complex.mActiveGoal, row.complex.mGoalState);
+        assert_eq!(row.complex.goal_state, Some(order.goal));
+        assert_eq!(row.complex.active_goal, row.complex.goal_state);
     }
 
     #[test]
@@ -1629,11 +1645,11 @@ mod tests {
             w.goals_mut().enable_fixture_orders();
             let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
             grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
-            let previous = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+            let previous = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
             let point = [1.5, 2.25, -0.];
             if retired {
                 goal_obj::dealloc_in(&mut w, previous);
-                let replacement = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+                let replacement = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
                 assert_ne!(previous, replacement);
             }
             let order = CombatOrder::SwitchToGround { point, previous: Some(previous) }.begin(&mut w, Some(unit));
@@ -1688,14 +1704,14 @@ mod tests {
             let mut w = crate::World::new();
             w.goals_mut().enable_fixture_orders();
             let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
-            w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
             let (_, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
             let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
             let point = [2.5, 3.5, 0.];
             owner.update(|sim_world| CombatOrder::Ground { point, flag: true }.assign(owner, Some(unit), sim_world));
             let (old, pending) = owner.update(|w| {
-                let old = w.units().get(id).unwrap().complex.mGoalState.unwrap();
+                let old = w.units().get(id).unwrap().complex.goal_state.unwrap();
                 assert!(goal_obj::goal_b1c_in(w, old));
                 let Some(GoalKind::AttackGround(state)) = w.goals().kind_state(old) else { panic!("expected ground") };
                 assert_eq!(state.target, point.map(f32::to_bits));
@@ -1710,7 +1726,7 @@ mod tests {
             owner.inspect(|w| {
                 let row = w.units().get(id).unwrap();
                 let queue = &row.owned_goal_queue(0).unwrap().goals;
-                assert_eq!(row.complex.mGoalState, Some(goal));
+                assert_eq!(row.complex.goal_state, Some(goal));
                 if retaliate {
                     assert_eq!(queue, &[Some(goal), Some(old)]);
                     let Some(GoalKind::Location(state)) = w.goals().kind_state(goal) else {
@@ -1733,18 +1749,18 @@ mod tests {
     fn flight_order_samples_the_command_only_after_owner_binding() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
         world.goals_mut().enable_fixture_orders();
-        let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
         let mut pass = QueuePass::flight(goal);
         // Mark the output to distinguish an untouched slot from a sampled
         // command of zero (the unit has no script command installed).
-        pass.after = AfterQueue::Flight(u32::MAX);
+        pass.after = AfterQueue::Flight(EEUnitActionID::kActionDead);
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Bind { .. })));
-        assert_eq!(pass.command(), u32::MAX);
+        assert_eq!(pass.command(), EEUnitActionID::kActionDead);
         assert!(pass.apply(&mut world, unit).is_none());
-        assert_eq!(pass.command(), 0);
+        assert_eq!(pass.command(), EEUnitActionID::kActionInvalid);
     }
 
     #[test]
@@ -1754,17 +1770,17 @@ mod tests {
         grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 2);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let movement = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
-        let cast = goals.alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0);
+        let movement = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let cast = goals.alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
         let mut append = QueuePass::append(QueueEntry { index: 0, goal: Some(movement) }, false);
         assert!(append.apply(&mut world, unit).is_none());
         let record = &mut world.units_mut().get_mut(id).unwrap().complex;
-        assert_eq!(record.mGoalState, Some(movement));
-        assert_eq!(record.mActiveGoal, Some(movement));
-        record.mActiveGoal = None;
+        assert_eq!(record.goal_state, Some(movement));
+        assert_eq!(record.active_goal, Some(movement));
+        record.active_goal = None;
         let mut append = QueuePass::append(QueueEntry { index: 1, goal: Some(cast) }, true);
         assert!(matches!(append.apply(&mut world,unit),Some(Callback::Bind {owner,..}) if owner == Some(unit)));
-        assert_eq!(world.units().get(id).unwrap().complex.mActiveGoal, None);
+        assert_eq!(world.units().get(id).unwrap().complex.active_goal, None);
     }
 
     #[test]
@@ -1772,14 +1788,14 @@ mod tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
-        let movement = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let movement = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(Some(movement));
         for refresh in [false, true] {
             let mut pass = QueuePass::append(QueueEntry { index: 1, goal: Some(movement) }, refresh);
             assert!(pass.apply(&mut world, unit).is_none());
             let links = &world.units().get(id).unwrap().complex;
             let expected = refresh.then_some(movement);
-            assert_eq!((links.mGoalState, links.mActiveGoal), (expected, expected));
+            assert_eq!((links.goal_state, links.active_goal), (expected, expected));
         }
     }
 
@@ -1788,7 +1804,7 @@ mod tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let row = world.units_mut().get_mut(id).unwrap();
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.push_owned_goal_queue(Box::default());
         let present = |world: &mut crate::World, index, phase| {
             let mut pass = QueuePass::new(index, phase);
@@ -1799,7 +1815,7 @@ mod tests {
         assert!(!present(&mut world, 1, Phase::RequireQueue));
         assert!(present(&mut world, 0, Phase::RequireListed { complex_only: true }));
         assert!(!present(&mut world, 1, Phase::RequireListed { complex_only: true }));
-        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         assert!(!present(&mut world, 0, Phase::RequireListed { complex_only: true }));
         assert!(present(&mut world, 0, Phase::RequireListed { complex_only: false }));
     }
@@ -1826,30 +1842,30 @@ mod tests {
         let mut world = crate::World::new();
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let actor = world.units_mut().get_mut(key).unwrap();
-        actor.complex.mIsDisabled = true;
+        actor.complex.is_disabled = true;
         actor.push_owned_goal_queue(Box::new(queue(unit, &[None])));
         let (_, mut pass, callback) = QueuePass::begin_cancel(UnitStep::retained(&mut world, key), 0, true);
         assert!(matches!(callback, Some(Callback::Abandon(_))));
-        assert!(world.units().get(key).unwrap().complex.mIsDisabled);
+        assert!(world.units().get(key).unwrap().complex.is_disabled);
         assert!(pass.apply(&mut world, unit).is_none());
-        assert!(!world.units().get(key).unwrap().complex.mIsDisabled);
-        world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+        assert!(!world.units().get(key).unwrap().complex.is_disabled);
+        world.units_mut().get_mut(key).unwrap().complex.is_disabled = true;
         let (_, _, callback) = QueuePass::begin_cancel(UnitStep::retained(&mut world, key), 0, false);
         assert!(callback.is_none());
-        assert!(world.units().get(key).unwrap().complex.mIsDisabled);
+        assert!(world.units().get(key).unwrap().complex.is_disabled);
     }
 
     #[test]
     fn cancellation_reselects_the_front_after_abandon() {
         let mut world = crate::World::new();
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let next = world.goals_mut().alloc(4, false, 0);
+        let next = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         world.units_mut().get_mut(key).unwrap().push_owned_goal_queue(Box::new(queue(unit, &[None])));
         let mut pass = QueuePass::new(0, Phase::Cancel);
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Abandon(_))));
         world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(Some(next));
         assert!(matches!(pass.apply(&mut world,unit),Some(Callback::StartOrCancel{goal,..}) if goal==Some(next)));
-        assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(next));
+        assert_eq!(world.units().get(key).unwrap().complex.goal_state, Some(next));
     }
 
     #[test]
@@ -1870,17 +1886,17 @@ mod tests {
         assert!(timer().prepare_in(&mut world));
         let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
         assert_eq!((read(old), read(new)), (0, 9));
-        let goal = world.goals_mut().alloc(4, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let entry = QueueEntry { index: 0, goal: Some(goal) };
         let mut pass = QueuePass::append(entry, true);
         let (resolved, pending) = (UnitQueries::order(7).unit, &mut pass).prepare_in(&mut world).unwrap();
         assert_eq!(resolved, new);
         assert!(pending.is_none());
-        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.goal_state, Some(goal));
         assert!(world.units().get_by_handle(old).unwrap().owned_goal_queue(0).unwrap().goals.is_empty());
         (7, QueueCommand::Refresh).prepare_in(&mut world);
-        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
-        assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.goal_state, Some(goal));
+        assert_eq!(world.units().get_by_handle(old).unwrap().complex.goal_state, None);
     }
 
     #[test]
@@ -1889,7 +1905,7 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: 1200,
+            game_time: 1200,
             ..world.saved_physics()
         });
         assert_eq!(world.simulation_time_ms(), 0);
@@ -1897,7 +1913,7 @@ mod tests {
         let update = TimerUpdate::Restart { delay: 100 };
         assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
         let mut saved = world.saved_physics();
-        saved.mGameTime += saved.mTickTimeMs;
+        saved.game_time += saved.tick_time_ms;
         world.install_legacy_physics(saved);
         assert_eq!(queue_time_left(&world, world.units().get(id).unwrap(), 0), 50);
         assert!(world.published_physics().is_none());
@@ -1910,18 +1926,18 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
         assert_eq!(
             QueueChange::Restore(0, queue(UnitHandle::fixture(7), &tagged([8]))).apply(&mut world, unit),
-            Some(UnitHandle::from_u64(7))
+            Some(Some(UnitHandle::fixture(7)))
         );
         for (at, tag) in [(0, 6), (usize::MAX, 9)] {
             let goal = GoalId::tagged(tag);
             assert_eq!(
                 (QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit),
-                Some(UnitHandle::from_u64(7))
+                Some(Some(UnitHandle::fixture(7)))
             );
         }
         for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mGameTime: now as i32,
+                game_time: now as i32,
                 ..world.saved_physics()
             });
             world.publish_clock();
@@ -1935,7 +1951,7 @@ mod tests {
             assert_eq!(current.goals, tagged([6, 8, 9]));
         }
         assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);
-        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(UnitHandle::from_u64(7)));
+        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(Some(UnitHandle::fixture(7))));
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(UnitHandle::fixture(7), &[])));
     }
 
@@ -1943,22 +1959,22 @@ mod tests {
     fn group_marker_keeps_the_latest_time_and_breaks_ties_by_queue_order() {
         let mut world = crate::World::new();
         let mut carrier = crate::world::Unit::new(true);
-        carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        carrier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().name(&mut carrier);
         grow_unit_goal_queues(&mut carrier, 3);
-        let older = world.goals_mut().alloc(1, false, 7);
-        let first = world.goals_mut().alloc(4, false, 9);
-        let second = world.goals_mut().alloc(6, false, 9);
+        let older = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 7);
+        let first = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 9);
+        let second = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 9);
         carrier.owned_goal_queue_mut(0).unwrap().goals.extend([Some(first), Some(older)]);
         carrier.owned_goal_queue_mut(1).unwrap().goals.push(Some(first));
         carrier.owned_goal_queue_mut(2).unwrap().goals.push(Some(second));
         let mut selection = MarkerQueue { index: 0, latest: 0 };
-        assert_eq!(selection.last(&world, &carrier, false), (Some(older), 1));
-        assert_eq!(selection.last(&world, &carrier, true), (Some(second), 6));
+        assert_eq!(selection.last(&world, &carrier, false), (Some(older), Some(EEUnitGoalKind::kGoalLocation)));
+        assert_eq!(selection.last(&world, &carrier, true), (Some(second), Some(EEUnitGoalKind::kGoalGather)));
         assert_eq!((selection.index, selection.latest), (2, 9));
         carrier.owned_goal_queue_mut(2).unwrap().goals.clear();
         carrier.owned_goal_queue_mut(1).unwrap().goals.clear();
-        assert_eq!(selection.last(&world, &carrier, true), (None, 0));
+        assert_eq!(selection.last(&world, &carrier, true), (None, None));
         assert_eq!((selection.index, selection.latest), (2, 9));
     }
 
@@ -1980,7 +1996,7 @@ mod tests {
         q.assign_from(&other, &mut w, sim_world);
         assert_eq!(w.log, ["delete 5", "clone 3", "owner 103 7", "clone 2", "owner 102 7"]);
         assert_eq!(q.goals, tagged([102, 103]));
-        assert_eq!((q.unit, q.timer), (UnitHandle::from_u64(7), other.timer));
+        assert_eq!((q.unit, q.timer), (Some(UnitHandle::fixture(7)), other.timer));
     }
 
     #[test]
@@ -2040,7 +2056,7 @@ mod tests {
     impl QueueWriter for (&mut File, &crate::World) {
         type Entry = Option<GoalId>;
         fn prepare_entry(&self, goal: Option<GoalId>) -> (u8, Self::Entry) {
-            (goal_obj::goal_base(goal, self.1).map_or(0, |base| base.kind), goal)
+            (goal_obj::goal_base(goal, self.1).map_or(0, |base| base.kind as u8), goal)
         }
         fn write_u32(&mut self, value: u32) -> i32 {
             self.0.words.push(value);
@@ -2071,10 +2087,10 @@ mod tests {
             self.at += 1;
             0
         }
-        fn load_goal(&mut self, kind: u8, _sim_world: &mut crate::World) -> Result<GoalId, i32> {
+        fn load_goal(&mut self, kind: EEUnitGoalKind, _sim_world: &mut crate::World) -> Result<GoalId, i32> {
             let record = self.words[self.at];
             self.at += 1;
-            Ok(GoalId::fixture(record.wrapping_sub(0x5000) + u32::from(kind) * 1000))
+            Ok(GoalId::fixture(record.wrapping_sub(0x5000) + kind as u32 * 1000))
         }
     }
 
@@ -2084,8 +2100,8 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let first = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
-        let last = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let first = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let last = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(queue(unit, &[Some(first), Some(last)])));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let point = [10., 20., 0.];
@@ -2098,8 +2114,8 @@ mod tests {
             assert!(world.goals().get(first).is_none());
             assert!(world.goals().get(last).is_none());
             let u = world.units().get(id).unwrap();
-            let current = u.complex.mGoalState.unwrap();
-            assert_eq!(u.complex.mActiveGoal, Some(current));
+            let current = u.complex.goal_state.unwrap();
+            assert_eq!(u.complex.active_goal, Some(current));
             assert_eq!(u.owned_goal_queue(0).unwrap().goals, [Some(current)]);
             let crate::world::GoalKind::Location(state) = &world.goals().get(current).unwrap().state else { panic!() };
             assert_eq!(state.location, point);
@@ -2111,7 +2127,7 @@ mod tests {
         assert_eq!(world.goals().len(), 0);
         let u = world.units().get(id).unwrap();
         assert!(u.owned_goal_queue(0).unwrap().is_empty());
-        assert!(u.complex.mGoalState.is_some());
+        assert!(u.complex.goal_state.is_some());
     }
 
     #[test]
@@ -2120,8 +2136,8 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let first = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
-        let expired = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let first = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let expired = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let record = world.units_mut().get_mut(id).unwrap();
         let mut current = queue(unit, &[Some(first)]);
         current.add_time(100, 0);
@@ -2134,8 +2150,8 @@ mod tests {
             .update(|sim_world| tick(&owner, &UnitQueries { unit: Some(unit), class: None }, sim_world));
         let world = owner.0.into_inner().unwrap();
         let u = world.units().get(id).unwrap();
-        assert_eq!(u.complex.mGoalState, Some(first));
-        assert_eq!(u.complex.mActiveGoal, Some(first));
+        assert_eq!(u.complex.goal_state, Some(first));
+        assert_eq!(u.complex.active_goal, Some(first));
         assert_eq!(u.owned_goal_queue(1), Some(&queue(unit, &[])));
         assert!(world.goals().get(expired).is_none());
         assert!(world.goals().get(first).is_some());
@@ -2148,8 +2164,8 @@ mod tests {
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
         let [first, removed, replacement, appended] =
-            std::array::from_fn(|_| goals.alloc(crate::units::location::GOAL_LOCATION, false, 0));
-        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
+            std::array::from_fn(|_| goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0));
+        let combat = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         let mut list = queue(unit, &[Some(first), Some(combat), Some(removed)]);
         list.add_time(80, 3);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(list));
@@ -2179,30 +2195,30 @@ mod tests {
         let (id, cargo) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
-        let location = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let combat = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
+        let location = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let passenger = world.units_mut().get_mut(id).unwrap();
-        passenger.rts.mUnitID = 7;
+        passenger.rts.unit_id = 7;
         passenger.push_owned_goal_queue(Box::new(queue(cargo, &[Some(combat)])));
         passenger.push_owned_goal_queue(Box::new(queue(cargo, &[])));
-        passenger.complex.mGoalState = Some(combat);
-        passenger.complex.mActiveGoal = Some(combat);
+        passenger.complex.goal_state = Some(combat);
+        passenger.complex.active_goal = Some(combat);
         let mut pass = QueuePass {
             after: AfterQueue::Passenger { building, refresh: true, rally: None },
             ..QueuePass::new(0, Phase::Clear)
         };
         assert!(matches!(pass.apply(&mut world, cargo), Some(Callback::Delete(_))));
-        assert_ne!(world.units().get(building_id).unwrap().complex.mExitingUnitID, 7);
+        assert_ne!(world.units().get(building_id).unwrap().complex.exiting_unit_id, 7);
         // Simulate the destructor assigning a new ID and setting a rally.
         let passenger = world.units_mut().get_mut(id).unwrap();
-        passenger.rts.mUnitID = 41;
+        passenger.rts.unit_id = 41;
         passenger.owned_goal_queue_mut(1).unwrap().goals.push(Some(location));
         pass.released = Some(combat);
         assert!(pass.apply(&mut world, cargo).is_none());
         assert!(matches!(pass.after, AfterQueue::Passenger { rally: Some(Rally::Location), .. }));
-        assert_eq!(world.units().get(building_id).unwrap().complex.mExitingUnitID, 41);
+        assert_eq!(world.units().get(building_id).unwrap().complex.exiting_unit_id, 41);
         let passenger = world.units().get(id).unwrap();
-        assert!(passenger.complex.mGoalState.is_none() && passenger.complex.mActiveGoal.is_none());
+        assert!(passenger.complex.goal_state.is_none() && passenger.complex.active_goal.is_none());
         assert_eq!(passenger.owned_goal_queue(1).unwrap().goal(0), Some(Some(location)));
     }
 
@@ -2212,9 +2228,9 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
+        let combat = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         let [old, replacement, appended, later] =
-            std::array::from_fn(|_| goals.alloc(crate::units::location::GOAL_LOCATION, false, 0));
+            std::array::from_fn(|_| goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0));
         let mut first = queue(unit, &[Some(combat), Some(old)]);
         first.add_time(0, 0);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(first));
@@ -2244,20 +2260,20 @@ mod tests {
 
     #[test]
     fn replacement_rechecks_the_queue_after_each_delete() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let auto = goals.alloc(GOAL_LOCATION, false, 0);
+        let auto = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         goals.get_mut(auto).unwrap().state =
             crate::world::GoalKind::Location(EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() });
-        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
-        let replacement = goals.alloc(GOAL_LOCATION, false, 0);
+        let combat = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
+        let replacement = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let u = world.units_mut().get_mut(id).unwrap();
         u.push_owned_goal_queue(Box::new(queue(unit, &[Some(auto), Some(combat)])));
-        u.complex.mGoalState = Some(combat);
-        u.complex.mActiveGoal = Some(combat);
+        u.complex.goal_state = Some(combat);
+        u.complex.active_goal = Some(combat);
         // The linked goal is ordinary even though the front is automatic.
         let mut finished = QueuePass::new(0, Phase::Finished { start_all: false });
         assert!(finished.apply(&mut world, unit).is_none());
@@ -2276,20 +2292,20 @@ mod tests {
         world.unit_ids.register(7, Some(other));
         assert!(world.goals().get(auto).is_none());
         let u = world.units_mut().get_mut(id).unwrap();
-        assert!(u.complex.mActiveGoal.is_none());
+        assert!(u.complex.active_goal.is_none());
         assert_eq!(u.owned_goal_queue(0).unwrap().goals, [Some(combat)]);
         // Reuse the released slot and replace the front during destruction.
         u.owned_goal_queue_mut(0).unwrap().goals.insert(0, None);
         world.goals_mut().remove(combat);
-        let reused = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let reused = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         pass.released = Some(combat);
         assert!(pass.apply(&mut world, recipient).is_none());
-        assert_eq!(world.units().get_by_handle(other).unwrap().complex.mGoalState, None);
+        assert_eq!(world.units().get_by_handle(other).unwrap().complex.goal_state, None);
         assert!(world.goals().get(reused).is_some());
         let u = world.units().get(id).unwrap();
         assert_eq!(u.owned_goal_queue(0).unwrap().goals, [Some(replacement), Some(combat)]);
-        assert_eq!(u.complex.mActiveGoal, Some(replacement));
-        assert_eq!(u.complex.mGoalState, Some(replacement));
+        assert_eq!(u.complex.active_goal, Some(replacement));
+        assert_eq!(u.complex.goal_state, Some(replacement));
     }
 
     #[test]
@@ -2298,10 +2314,10 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
         goals.enable_fixture_orders();
-        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
+        let combat = goals.alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         let u = world.units_mut().get_mut(id).unwrap();
         u.push_owned_goal_queue(Box::new(queue(unit, &[Some(combat), GoalId::tagged(18)])));
-        u.complex.mGoalState = Some(combat);
+        u.complex.goal_state = Some(combat);
         let mut pass = QueuePass::new(0, Phase::DropUnsuited);
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Delete(_))));
         world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();
@@ -2309,33 +2325,33 @@ mod tests {
         assert!(pass.apply(&mut world, unit).is_none());
         let u = world.units().get(id).unwrap();
         assert!(u.owned_goal_queue(0).unwrap().goals.is_empty());
-        assert_eq!(u.complex.mGoalState, None);
+        assert_eq!(u.complex.goal_state, None);
     }
 
     #[test]
     fn refresh_links_skips_only_leading_automatic_locations() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut world = crate::World::new();
         let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let auto = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let auto = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.goals_mut().get_mut(auto).unwrap().state =
             crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() });
-        let normal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let normal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let u = world.units_mut().get_by_handle_mut(unit).unwrap();
         u.push_owned_goal_queue(Box::new(queue(unit, &[Some(auto), Some(normal)])));
         assert_eq!(update_links_in(&mut world, unit, LinkUpdate::Both), Some(auto));
         let u = world.units_mut().get_by_handle_mut(unit).unwrap();
-        assert_eq!(u.complex.mGoalState, Some(auto));
-        assert_eq!(u.complex.mActiveGoal, Some(normal));
-        u.complex.mIsFiringHigh = true;
+        assert_eq!(u.complex.goal_state, Some(auto));
+        assert_eq!(u.complex.active_goal, Some(normal));
+        u.complex.is_firing_high = true;
         u.owned_goal_queue_mut(0).unwrap().goals.clear();
         update_links_in(&mut world, unit, LinkUpdate::Install { goal: Some(auto), main: true });
         let u = world.units().get_by_handle(unit).unwrap();
-        assert_eq!(u.complex.mActiveGoal, Some(normal));
-        assert!(!u.complex.mIsFiringHigh);
+        assert_eq!(u.complex.active_goal, Some(normal));
+        assert!(!u.complex.is_firing_high);
         update_links_in(&mut world, unit, LinkUpdate::Both);
         let u = world.units().get_by_handle(unit).unwrap();
-        assert_eq!((u.complex.mGoalState, u.complex.mActiveGoal), (None, None));
+        assert_eq!((u.complex.goal_state, u.complex.active_goal), (None, None));
     }
 
     /// Goal records as numbers: a made goal is the kind + 500, a load fails for an odd kind, every call logged.
@@ -2345,13 +2361,9 @@ mod tests {
     }
 
     impl GoalRecords for Records {
-        fn create(&mut self, kind: u8, _sim_world: &mut crate::World) -> Option<GoalId> {
-            self.log.push(format!("create {kind}"));
-            if kind == 0xff {
-                None
-            } else {
-                GoalId::tagged(u64::from(kind) + 500)
-            }
+        fn create(&mut self, kind: EEUnitGoalKind, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("create {}", kind as u8));
+            GoalId::fixture(kind as u32 + 500)
         }
         fn load(&mut self, goal: GoalId, _sim_world: &mut crate::World) -> i32 {
             self.log.push(format!("load {goal}", goal = GoalId::tag(goal)));
@@ -2370,10 +2382,9 @@ mod tests {
     fn a_goal_record_is_kept_on_a_good_load_and_deleted_on_a_failed_one() {
         let sim_world = &mut crate::World::new();
         let mut r = Records::default();
-        assert_eq!(load_goal_record(&mut r, 4, sim_world), Ok(GoalId::fixture(504)));
-        assert_eq!(load_goal_record(&mut r, 3, sim_world), Err(0x12));
-        assert_eq!(load_goal_record(&mut r, 0xff, sim_world), Err(ee_base::fs::Error::Failed.code()));
-        assert_eq!(r.log, ["create 4", "load 504", "create 3", "load 503", "delete 503", "create 255"]);
+        assert_eq!(load_goal_record(&mut r, EEUnitGoalKind::kGoalBuildRepair, sim_world), Ok(GoalId::fixture(504)));
+        assert_eq!(load_goal_record(&mut r, EEUnitGoalKind::kGoalAttackGround, sim_world), Err(0x12));
+        assert_eq!(r.log, ["create 4", "load 504", "create 3", "load 503", "delete 503"]);
     }
 
     fn save(q: &EeUnitsGoalQueue, file: &mut File, sim_world: &crate::World) -> i32 {
@@ -2390,8 +2401,8 @@ mod tests {
     #[test]
     fn saving_preserves_the_open_queue_but_fetches_later_slots_after_the_callback() {
         let sim_world = &mut crate::World::new();
-        let first = goal_obj::goal_new(9, false, sim_world);
-        let second = goal_obj::goal_new(1, false, sim_world);
+        let first = goal_obj::goal_new(EEUnitGoalKind::kGoalPatrol, false, sim_world);
+        let second = goal_obj::goal_new(EEUnitGoalKind::kGoalLocation, false, sim_world);
         let mut slots =
             [queue(UnitHandle::fixture(1), &[Some(first), Some(second)]), queue(UnitHandle::fixture(1), &[])];
         slots[0].timer.time = 12;
@@ -2415,7 +2426,7 @@ mod tests {
     #[test]
     fn a_failed_kind_write_skips_the_body_and_timer() {
         let sim_world = &mut crate::World::new();
-        let goal = goal_obj::goal_new(9, false, sim_world);
+        let goal = goal_obj::goal_new(EEUnitGoalKind::kGoalPatrol, false, sim_world);
         let mut file = File { kind_status: 17, ..Default::default() };
         assert_eq!(save(&queue(UnitHandle::fixture(1), &[Some(goal), None]), &mut file, sim_world), 17);
         assert_eq!(file.words, [2, 9]);
@@ -2423,10 +2434,26 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_number_of_no_kind_fails_the_load_before_any_goal_is_made() {
+        let sim_world = &mut crate::World::new();
+        for number in 0..=255 {
+            let mut file = File { words: vec![1, number, 0x5007, 3, 4, 1], ..Default::default() };
+            let mut back = queue(UnitHandle::fixture(1), &[]);
+            let status = load(&mut back, &mut file, &mut Fake::default(), sim_world);
+            if EEUnitGoalKind::from_id(number).is_some() {
+                assert_eq!((status, back.goals.len(), file.at), (0, 1, 6), "{number}");
+            } else {
+                assert_eq!((status, back.goals.len()), (ee_base::fs::Error::Failed.code(), 0), "{number}");
+                assert_eq!(file.at, 2, "{number}: the record's bytes are not read");
+            }
+        }
+    }
+
+    #[test]
     fn the_record_round_trips() {
         let sim_world = &mut crate::World::new();
         let mut made = |kind| goal_obj::goal_new(kind, false, sim_world);
-        let goals = [made(9), made(1)];
+        let goals = [made(EEUnitGoalKind::kGoalPatrol), made(EEUnitGoalKind::kGoalLocation)];
         let mut q = queue(UnitHandle::fixture(1), &goals.map(Some));
         q.timer = GoalTimer { start: 3, time: 4, started: true };
         let mut f = File::default();

@@ -29,8 +29,10 @@ What changed beside the statics:
   conductor up by a number, and wrote the statistics to the terminal from the audio callback. It now takes the mixer's
   channels, then its music source and the performance; the scavenger's pass writes the statistics.
 - **The plug-in's function table** (32 `Option<fn>`s, their names, integer codes, out parameters) is the trait
-  `MixerPlugin`: `Result<(), MixerCode>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
+  `MixerPlugin`: `Result<(), MixerRefusal>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
   the DirectSound interface, the timer delay, mixing ahead, the window's messages) are gone.
+- **Errors are types.** The mixer answers `MixerRefusal`, not a number of the original's. The numbers are made in the tests
+  only (`sound/codes.rs`), where the recordings have them. The settings' volume calls answer nothing: nobody read it.
 - **No poisoning.** `parking_lot` locks: a panic on one thread no longer stops the next one that plays a sound.
 - **The lock order** is a manager's menu music, its state, then leaves (the sound path, a node, the mixer's channels). No
   lock of the engine is held across a call into a mixer, a conductor or a manager.
@@ -101,8 +103,8 @@ change.
 | `ffi_protocol.rs` `PROTOCOL_TABLE`, `PROTOCOLS`; `tokio_host.rs` `TCP`, `NEXT_HOST`, `REGISTERED_HANDLE`, `CHOSEN_HOST_ACTIVE`, `FALLBACK_RUNTIME` | the engine's start, the lobby's launch, a session's start and end | UI, launch, the engine's threads | one `Protocol` with its plug-in, the host chosen for the next session and its runtime; `begin_session` answers the plug-in the session keeps |
 | `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
-| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
-| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
+| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` (`server_handle.rs` and `client_handle.rs` now) | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
+| `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | gone (24 December): the game's `WorldCell` owns the protocol (`WorldCell::network`), written once by the network's start; an LLM call gets the runtime from it |
 | `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
 
@@ -152,23 +154,26 @@ The bytes of the messages left are unchanged. The goldens lost only what the tra
 
 ### The locks of ee_net and ee_net_tcp
 
-Read from the code, outside tests. Nothing was changed; "later" names what is worth a look.
+Read from the code, outside tests; "later" names what is worth a look.
 
 | Lock | Guards | Taken by | Verdict |
 |---|---|---|---|
-| Server `sct_lock` | one tick at a time | send thread, main thread, whoever joins or leaves; the simulation when headless | belongs; comes before the World |
-| Server `s2aw_lock` + `s2aw` (2) | messages that wait for all answers | the send thread for a whole tick; anyone appends with the inner one | later: a message queue would fit |
-| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one keeps the references alive during calls out |
-| Server `pause_lock` | two pauses at once | UI, simulation | later: probably can go, the append under it is safe alone |
+| Server `sct_lock` | one tick at a time; holds the last ping's time and the ticks a second (`Ticking`) | send thread, main thread, whoever joins or leaves; the simulation when headless | belongs; comes before the World |
+| Server `s2aw` | messages that wait for all answers | anyone, for one access | belongs; the tick looks once whether answers are awaited, so the lock around the whole tick is gone |
+| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one spans a tick that takes the orders out and puts some back, so that a save of the waiting orders misses none |
+| Server `awaited` | the message whose answers are awaited | a tick writes it, the main thread reads it | belongs; it was four atomics |
 | Server `checks`, `send_to_slot` (2) | checksum answers; player to slot | main and send thread, session code | belongs |
-| Client `incoming_lock` + `incoming`, `outgoing_lock` + `outgoing` (4) | received messages; orders to send | receive and main thread; UI and simulation send | belongs; the outer ones keep the order during calls out |
+| Client `incoming_lock` + `incoming` (2) | received messages | receive and main thread | belongs; the outer one keeps the order during calls out |
+| Client `outgoing` | orders that go with the next answer to a tick | UI and simulation append, the main thread takes them | belongs |
+| Server `reconnects` | how many players are awaited after a change of host, and came | session code, send thread | belongs; it was two atomics |
+| Client `connecting` | the request to join and its tries | whoever connects, the main thread | belongs; the tries were two atomics |
+| Client `throttle` | how many orders went out this second | UI, simulation | belongs; it was two atomics |
 | Client `connection` | the open connection | all of the client's | belongs |
 | `MsgMgr` `s_lock` + `s` (2) | the last 50 sent messages | send and main thread | belongs |
-| `Tune.slots` | who lags | the send thread, by the paths read | later: a value of the tick |
-| `LagLoss` `lock`, `list`, `random` (3) | artificial lag | the client's threads; its own thread never starts in the game, only tests call `enable_lag` | belongs while the tests' lag exists |
-| `EventSlot`, `ThreadSlot` | an event or a thread that comes and goes | all | belongs |
+| `Tune.tuning` | what the tuning remembers | the send thread | belongs: a tick takes it out and puts it back; it was a lock and eleven atomics |
+| `ThreadSlot` | a thread that comes and goes | all | belongs |
 | `handles::Slot` | the live server or client | all | belongs |
-| `Protocol.session`, static `PROTOCOL` | the plug-in; the engine | start, the lobby's launch, LLM calls | belongs; `PROTOCOL` stays the one global |
+| `Protocol.session` | the plug-in | start, the lobby's launch | belongs |
 | Relay `Shared`, `TokioHost.sockets`, `Watcher.socket` | sockets and their queues | tokio tasks, the client's and server's threads | belongs |
 | Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
 | TCP `clients`, `cipher`, `random` (3) | addresses, keys | the server's threads, UI | belongs |
@@ -182,13 +187,51 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | `unwrap`, `expect` | 40 | tests; outside them 9 (below) |
 | `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
-| Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
-| Locks | 30 | the table above |
-| Atomics | 82 | `server.rs` 36, `client.rs` 13, `tune.rs` 13, `lagloss.rs` 10 |
+| Process globals | 2 | `OnceLock`s: the LLM calls' HTTP client and `native.rs`'s first clock reading |
+| Locks | 28 | the table above |
+| Atomics (fields) | 17, before 56 | below; seven of them were one array until `Comms` got names |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
-| 0, -1 or 0xff for "none" | `Msg` 0, `SLOT_NONE` in 28 places, `NONE32`, the last tick's -1 and -2, `WAIT_INFINITE` in 27 | `server.rs`, `client.rs`, `msgmgr.rs`, `tune.rs` |
+| 0, -1 or 0xff for "none" | `NO_TICKS` for the send interval, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs` |
 | `unsafe` | 0 | |
+
+The atomics that are left. Each is one number or flag that is read alone, so none needs a lock:
+
+| Atomic | Threads |
+|---|---|
+| Server `game_state` | two: the main thread moves it on, the send thread and the game read it |
+| Server `current_ct` | two: the send thread counts, the main thread and the game read it; a load sets it |
+| Server `current_physics_tick` | two: the send thread counts, the game reads it for a save; a load sets it |
+| Server `send_interval` | two: the main thread and the tuning set it, the send thread waits by it |
+| Server `pts_per_ct` | two: a tick writes it, the test fixture reads it |
+| Server `last_ct_message_id` | two: a tick writes it, the main thread and a save read it |
+| Server `ping` | two: the game stops the pings while it loads, a tick reads it |
+| Client `current_communications_tick` | two: the main thread counts, the receive thread and the game read it |
+| Client `my_send_to_slot` | two: the main thread sets it, every thread that sends reads it |
+| `Comms`: seven fields with a name and a type each (they were an array behind seven field numbers) | four: the clock of the game, the physics, the server and the client |
+| Plug-in `adapter_index` | two: a connect sets it, the statistics after a game read it |
+
+(`takes_from_all` in the server exists in tests only.) Gone since the count of 34: eight with the lag simulator, seven of
+the server that a lock already covered or that only one thread used, the number of players that nothing set, the client's
+two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now. The client's
+physics tick, which `ee_net` never read, is a field of the game's session (`EeClientFields`).
+
+A machine is a `NetSlot` (`ee_base::net_slot`), the host or a client by its number, and an `Option<NetSlot>` where there
+may be none. It was a byte with 0xfe and 0xff, and stays one in the messages and in a player's saved record (`rts.slot`);
+`NetSlot::from_wire` and `to_wire` stand at these edges.
+
+The last tick received was a number with -2 before the connection and -1 for none yet. `Comms::next_tick` is the tick
+that comes next, an `Option<u32>`; a save and the fixture's telemetry write the old number.
+
+The server's and the tuning's fields were read and written by number, each as a `u32`. They are methods with their own
+types, and how far the server's game is is a `GameState` (`Open`, `Closed`, `Loading`, `Running`, `Paused`; the numbers
+stay in the fixture's telemetry and in `ee_sim`'s host trait).
+
+The recorded sessions lost what is asked less often now: the sender of a player's input is asked once
+(`golden_server.txt`, 255 repeated questions), the seat in a connection's answer is read once (`golden_client.txt`, 83, and the
+physics tick's 54 calls and column), and the tuning asks no more for two numbers it never used (`golden_tune.txt`, 1,664).
+In 17 of the server's calls the original's driver removed the player of "no machine" (255). The game never asks that,
+and the call takes a machine now: the record has the unused number 199 there.
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
@@ -211,6 +254,11 @@ all 140 again. In the first game none of the 140 was left in the old view after 
 nearer target, the old block was gone and they stood in the long rows of a formation, after both orders. No order was
 refused. (No single view holds the formation, so nobody counted 140 at the target.)
 
+**A client's answer to a tick holds what the server reads in one packet**, 512 bytes. What a client sends with certainty
+(the lobby's options, player names, the start of loading) goes with the answer to the next tick, in its order: as much as
+fits, the rest with the answer after it. An input that does not fit into any answer is left out, with a line in the game
+log. (An earlier note here, that this queue stops at such a message, was wrong.)
+
 Open, found while the large selections were fixed:
 
 - **A part of a selection can go missing on a joining player's machine.** A selection of more than 63 units in a box, or
@@ -219,9 +267,6 @@ Open, found while the large selections were fixed:
   last one, the orders after it are not carried out, since they name a selection that never came. A box always had this
   gap. From reading, not seen in a game.
 - **The selection sound can play once for each part.** It is queued for each message that adds units. Later, if easy.
-- **The client's queue of guaranteed messages stops at one that does not fit into its answer to a tick**, as the server's
-  queue did. Only lobby settings, player names and the start of loading go that way, and none was seen to be that long.
-  To be fixed as the server's was, once the messages are values.
 - **A joining client repeats its request late.** It asks again only after ten seconds in which no packet came, then every
   five (`Client::main_thread`). A request lost on the LAN's datagrams costs a player those ten seconds; over the lobby's
   relay, which loses nothing, it does not matter.
@@ -231,10 +276,27 @@ Proposed order:
 1. Done: the engine's own search for games on the LAN (below).
 2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
    resolved (the search held one).
-3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
-   message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
-4. `pause_lock` and `Tune.slots`; the step that only checks a thread's name.
-5. The atomics that only one thread writes and reads: plain fields of what that thread owns.
+3. Done inside `ee_net`: `Option` for the slot the message manager and the tuning answer, and for a message's number,
+   `Option<Duration>` for every wait. The seats in the calls between the two crates have a type, and `Comms` has the next
+   tick (above). The events are fields with names in place of numbers.
+4. Done: `pause_lock`, the client's `outgoing_lock` and `Tune.slots`. The step that only checked a thread's name is gone: a
+   thread gets its name where it starts, so a wrong one cannot arise.
+5. Done: the atomics that only one thread uses. The tuning's are one value, the next checksum's tick is the send
+   thread's, and what was written and never read is gone (the restart's and the lowest reconnecting client's tick, the
+   start time, the out-of-sync ticks). The rest is in the table above.
+
+### Two features nobody could turn on are gone
+
+- **The artificial lag and loss of the client** (`lagloss.rs`). Only tests turned it on; neither the game nor the C++ of
+  af3cab7d63 did. Its test of a join with lost answers drops the packets itself now.
+- **The vote on edicts.** In the C++ too, nothing proposed an edict and nothing set the number of players that the votes
+  were compared with. Its five message numbers (0x41, 0x42, 0x43, 0x46, 0x47) stay reserved, and a packet with one is
+  dropped like any other of no known type.
+  - The reference files of `tools/sim_capture` have new `NMSW` lines: the sweep of the message capture has 45 records less
+    (five types, nine patterns each), 1,599 for 1,644. Compared in two whole captures (seeds 2 and 3) of the last commit
+    with the vote and one without it: all 110 kinds of record are there with the same count and digest but `NMSW`, and
+    that one is the old sweep without the five types, byte for byte. The sweep draws the random bytes of the five types
+    all the same, so what follows them is unchanged.
 
 ### The engine's search for games on the LAN is gone
 
@@ -335,13 +397,18 @@ Beside the statics:
 - **The floating-point precision switch is gone.** Only the x87 has one. `fp::round_to_nearest` stays. The goldens lost
   those calls: 497 in `ee_net`, 259 in `ee_audio`, 48 in the UI thread's loop.
 - The encryptions of the CD key's codes went; only their own tests used them.
+- **More that nothing called** (`rust-base1-unused`): matrix and rectangle functions of `math`, a second keyboard host for
+  the hot keys, a file spec's memory form, the archive's extraction to the terminal with its text mode, and the window's
+  size on its display. `golden_math.txt` and `golden_hotkey.txt` lost what recorded them. Their tests wrote the new
+  records, and a script checked that each line holds nothing the old line did not.
 
 Left:
 
-- `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
-  `ee_render::gfx`.
-- `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
-  goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.
+- A few short functions that only the recorded sessions call, because a recording needs them to get to its next step:
+  `MsgMgr::set_current_number`, `Tune::boot_the_slowest_client_cpu`, `SoundManagerId::get_and_reference`, and
+  `GraphSeries::remove_point` and `Graph::remove_series`. The file system's (`ArchiveFile::create_walk` and
+  `extract_all_to`, `FileSpec::set_length` and `delete_directory`) are used by the goldens `golden_archive.rs` and
+  `golden_spec.rs`, which compile only on Windows.
 
 ## The UI thread's signals
 
@@ -419,7 +486,7 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   the system and a panic never see them. A `MessageThread` is now made with its name, and the other threads start through
   `std::thread::Builder`. `set_name` and the steps that called it are gone.
 - The threads: "game" (the UI), "simulation", "graphics", "loader", "music", "Mixer device", "SoundScavngr", the engine's
-  "CommMain", "CommSend", "CommRecv" and "CommLagLoss", "lan search", and the shorter-lived loaders. Linux shows the first
+  "CommMain", "CommSend" and "CommRecv", and the shorter-lived loaders. Linux shows the first
   15 bytes.
 - Nothing read the names but the message of a UI call on the wrong thread.
 - The UI thread's whole run is inside a `catch_unwind` (`plat_winit`). The crash report is written by the panic hook, before
@@ -446,3 +513,17 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   game's shape.
 - The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
   (`refused: the map has no tile at ...`).
+
+## Numbers of the screens (ee_game, batch 32)
+
+- A screen is a `ScreenId`. Its form's number in the database stands once, in `ScreenId::toolkit_form`, and is used
+  only where a number is the contract: the live tests' files, EE-SIM's output, a mod's scripts, the control tables.
+- A control or a change of a screen is an enum of that screen (`Control`, `Flag`, `Tab` and so on). `from_number` and
+  `number` stand at the same edges.
+- Strings are named by `ee_base::string_ids`. No screen keeps its own copy of a string's number.
+- The original's recordings (the `golden_*.txt` files) speak in numbered operations. Their numbers are test code
+  (`ui_host/screen_numbers.rs`).
+- The game summary no longer carries the original's form beside the new screen. Its recording is compared with the
+  screen itself (`iced_ui/post_game_recording_tests.rs`); the head of `golden_post_game.txt` says which lines were left
+  out and why.
+- Left: `iced_ui/hud/ids.rs` (the controls and backgrounds of the game's main form) and `app/camera.rs`.

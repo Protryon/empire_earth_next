@@ -2,9 +2,12 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -14,14 +17,6 @@ const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
     2, 3, 4, 5, 6, 7, 8, 9, 0xa, 0xd, 0xe, 0xf, 0x10, 0x12, 0x1e, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2b, 0x2c, 0x3a, 0x3b,
 ];
-/// `kActionAttackEnemyUnit`, `kActionAttackLocation`, `kActionWaitForReload`, `kActionResourcesRotting`,
-/// `kActionUnitRotting`, `kActionAdvance`
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_ATTACK_LOCATION: u32 = 2002;
-const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_UNIT_ROTTING: u32 = 6002;
-const ACTION_ADVANCE: u32 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
 /// Later statements must re-read any state those callbacks can change.
@@ -87,18 +82,18 @@ fn remaining_production(time: i32, tick: i32, instant: bool) -> Option<i32> {
 impl ProductionTick<super::tech_cases::CompletionPlan> {
     fn begin(world: &mut crate::World, unit: Option<UnitHandle>) -> Self {
         let Some(u) = world.units().get_by_handle(unit) else { return Self::Running };
-        if u.unit.mHitPoints <= 0 {
+        if u.unit.hit_points <= 0 {
             return Self::Running;
         }
-        if u.complex.mIsDisabled {
+        if u.complex.is_disabled {
             return Self::Disabled;
         }
-        let time = u.complex.mProductionTime;
+        let time = u.complex.production_time;
         if time <= 0 || world.in_cinematic() {
             return Self::Running;
         }
-        let tick = world.unit_clock().map_or(0, |p| p.mTickTimeMs);
-        let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
+        let tick = world.unit_clock().map_or(0, |p| p.tick_time_ms);
+        let instant = u.rts.player.and_then(|id| world.player(id)).is_some_and(|p| p.fields.instant_build);
         if let Some(left) = remaining_production(time, tick, instant) {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
             Self::Running
@@ -111,25 +106,23 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
 
 impl UnitTick {
     fn physics(self, world: &crate::World, class: Option<UnitClassHandle>) -> bool {
-        self.on_map && world.unit_classes().by_handle(class).is_some_and(|c| c.links.mPhysicsModel.is_some())
+        self.on_map && world.unit_classes().by_handle(class).is_some_and(|c| c.links.physics_model.is_some())
     }
 
     pub(super) fn read(u: &crate::world::Unit) -> Self {
         let cx = &u.complex;
-        let complex = crate::units::kinds::EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize]
-            & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
-            != 0;
+        let complex = u.rts.object_kind.is_complex();
         Self {
             frame: u.physical_model.frame,
-            on_map: u.rts.mTileX != -10000,
-            alive: u.unit.mHitPoints > 0,
-            disabled: cx.mIsDisabled,
-            standing_foundation: complex && cx.mIsFoundation && cx.mCurrentPhysicsAction != 2,
+            on_map: u.rts.tile_xy.is_some(),
+            alive: u.unit.hit_points > 0,
+            disabled: cx.is_disabled,
+            standing_foundation: complex && cx.is_foundation && cx.current_physics_action != 2,
         }
     }
     pub(super) fn read_and_remember(u: &mut crate::world::Unit) -> Self {
         let start = Self::read(u);
-        u.complex.mLastHitPoints = u.unit.mHitPoints;
+        u.complex.last_hit_points = u.unit.hit_points;
         start
     }
 
@@ -149,7 +142,7 @@ impl UnitTick {
         {
             let frame = h.animation_frame(unit, sim_world);
             h.edit_unit(unit, UnitEdit::RememberHitPoints, sim_world);
-            (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
+            (frame, h.class_profile(class, sim_world).physics && h.on_map(unit, sim_world))
         }
     }
 
@@ -253,7 +246,7 @@ pub enum UnitEdit {
         slot: Option<u32>,
         rank: i32,
     },
-    EmptyLoad(u32),
+    EmptyLoad(ResourceType),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -261,15 +254,15 @@ pub enum UnitEdit {
 /// Only a successfully placed cheat unit recharges its linked complex part.
 pub(super) fn ready_placed_unit(world: &mut crate::World, unit: Option<UnitHandle>) -> Option<()> {
     let parent = world.units().get_by_handle(unit)?;
-    parent.rts.mTileNode?;
-    let part = parent.unit.mComplexUnit?;
+    parent.rts.tile_node?;
+    let part = parent.unit.complex_unit?;
     let linked = world.units_mut().get_mut(part)?;
-    linked.complex.mReloadTimer = 0;
-    let stats = linked.unit.mStats;
-    let current = linked.complex.mPower;
-    let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);
+    linked.complex.reload_timer = 0;
+    let stats = linked.unit.stats;
+    let current = linked.complex.power;
+    let power = world.upgrade(stats).map_or(0, |s| s.fields.power);
     if current != power {
-        world.units_mut().get_mut(part)?.complex.mPower = power;
+        world.units_mut().get_mut(part)?.complex.power = power;
     }
     Some(())
 }
@@ -282,16 +275,16 @@ pub(super) fn trail_remaining(time: i32, step: i32) -> i32 {
 /// expiry and leave the reset delay for the next borrow.
 fn emit_trail_if_due(world: &mut crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> bool {
     if let Some(id) = world.units().id_of_handle(unit) {
-        let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
+        let time = world.units().get(id).unwrap().complex.trail_effect_timer;
         if time > 0 {
-            let step = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
-            world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
+            let step = world.simulation_clock().map_or(0, |p| p.tick_time_ms);
+            world.units_mut().get_mut(id).unwrap().complex.trail_effect_timer = trail_remaining(time, step);
             return false;
         }
     }
     let Some(class) = world.unit_classes().by_handle(class) else { return false };
     world.emit_effect(EffectRequest {
-        graphic_effect: class.links.mTrailEffect,
+        graphic_effect: class.links.trail_effect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
     true
@@ -302,44 +295,44 @@ impl UnitEdit {
         let unit = unit.into();
         let id = unit.id_in(world.units())?;
         let tick_seconds = match self {
-            Self::AdvanceWheels | Self::AdvanceOrbitals => world.simulation_clock().map_or(0., |p| p.mTickSeconds),
+            Self::AdvanceWheels | Self::AdvanceOrbitals => world.simulation_clock().map_or(0., |p| p.tick_seconds),
             _ => 0.,
         };
         let u = world.units_mut().get_mut(id)?;
         let c = &mut u.complex;
         match self {
             Self::AdvanceWheels => {
-                if c.mNumWheels == 0 {
+                if c.num_wheels == 0 {
                     return Some(());
                 }
-                let stats = u.unit.mStats?;
+                let stats = u.unit.stats?;
                 let mut input = crate::units::cu_wheel::EeUnitsWheelIn {
                     scale: u.physical_model.scale,
-                    mode: c.mCurrentPhysicsAction,
-                    speed: c.mVelocity,
-                    yaw: c.mAngularVelocity.yaw,
+                    mode: c.current_physics_action,
+                    speed: c.velocity,
+                    yaw: c.angular_velocity.yaw,
                     tick_seconds,
                     ..Default::default()
                 };
                 let fields = &world.upgrade(stats)?.fields;
-                input.inverse_max_velocity = fields.mInverseMaxVelocity;
-                input.inverse_max_angular_velocity = fields.mInverseMaxAngularVelocity;
-                input.max_velocity = fields.mMaxVelocity;
+                input.inverse_max_velocity = fields.inverse_max_velocity;
+                input.inverse_max_angular_velocity = fields.inverse_max_angular_velocity;
+                input.max_velocity = fields.max_velocity;
                 let c = &mut world.units_mut().get_mut(id)?.complex;
-                for wheel in c.mWheels.iter_mut().take(c.mNumWheels as usize) {
+                for wheel in c.wheels.iter_mut().take(c.num_wheels as usize) {
                     input.angle = wheel.angle;
                     input.radius = wheel.radius;
                     wheel.angle = crate::units::cu_wheel::wheel_angle(&input);
                 }
             }
             Self::AdvanceOrbitals => {
-                for orb in c.mOrbitals.iter_mut().take(c.mNumOrbitals as usize) {
+                for orb in c.orbitals.iter_mut().take(c.num_orbitals as usize) {
                     orb.angle = ee_base::math::um::advance_orbital(orb.angle, orb.speed, tick_seconds);
                 }
             }
             Self::TurnFarmPiece(yaw) => {
                 // The corner animation can replace the wall's complex part.
-                let part = u.unit.mComplexUnit?;
+                let part = u.unit.complex_unit?;
                 let part = world.units().get(part)?;
                 let mut t = part.physical_model.location;
                 t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -350,50 +343,50 @@ impl UnitEdit {
                 // The creating class supplies resources. A started action
                 // may have changed the current class that supplies power.
                 Self::ResourceFrom(class).apply_in(world, unit);
-                let class = world.units().get(id).and_then(|u| world.class(u.unit.mUnitClass?));
+                let class = world.units().get(id).and_then(|u| world.class(u.unit.unit_class?));
                 if class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::StartsFullPower)) {
                     return Self::PowerFromClass.apply_in(world, unit);
                 }
             }
             Self::ResourceFrom(class) => {
                 let fields = &world.unit_classes().by_handle(class)?.fields;
-                let (kind, amount) = (fields.mResourceType as u32, fields.mResourceAmount);
+                let (kind, amount) = (fields.resource_type, fields.resource_amount);
                 let dest = &mut world.units_mut().get_mut(id)?.unit;
-                dest.mResourceType = kind;
-                if kind != 0 {
-                    dest.mResourceAmount = amount;
+                dest.resource_type = kind;
+                if kind != ResourceType::NONE {
+                    dest.resource_amount = amount;
                 }
             }
             Self::PowerFromClass => {
-                let class = u.unit.mUnitClass?;
-                let power = world.class(class)?.fields.mPower;
-                world.units_mut().get_mut(id)?.complex.mPower = power;
+                let class = u.unit.unit_class?;
+                let power = world.class(class)?.fields.power;
+                world.units_mut().get_mut(id)?.complex.power = power;
             }
             Self::LaunchTimers => {
-                let class = c.mLauncherClass?;
-                let delay = world.class(class)?.fields.mMissileDelayTime;
+                let class = c.launcher_class?;
+                let delay = world.class(class)?.fields.missile_delay_time;
                 let fields = &mut world.units_mut().get_mut(id)?.complex;
-                fields.mFlightTime = delay;
-                fields.mCloaked = 300_000;
+                fields.flight_time = delay;
+                fields.cloaked = 300_000;
             }
             Self::Velocity(_) | Self::FullSpeed => {
-                let stats = u.unit.mStats?;
+                let stats = u.unit.stats?;
                 let fields = &world.upgrade(stats)?.fields;
-                let speed = if let Self::Velocity(v) = self { v } else { fields.mMaxVelocity };
-                let bc = fields.mBC;
+                let speed = if let Self::Velocity(v) = self { v } else { fields.max_velocity };
+                let bc = fields.bc;
                 crate::units::cu_inline::set_velocity(&mut world.units_mut().get_mut(id)?.complex, bc, speed);
             }
-            Self::FlightTime(t) => c.mFlightTime = t,
-            Self::WorkTimer(t) => c.mWorkTimer = t,
-            Self::ClearResourceAmount => u.unit.mResourceAmount = 0,
-            Self::ConversionEffect(v) => c.mConversionEffect.mValue = v,
-            Self::ClearConversionStart => c.mConversionStartTime = 0,
-            Self::Cloaked(v) => c.mCloaked = v,
-            Self::LaunchYaw(yaw) => c.mLaunchYaw = yaw,
-            Self::GrowTime(v) => c.mGrowTime = v,
-            Self::Contact(p) => c.mInitialContactLocation = p,
+            Self::FlightTime(t) => c.flight_time = t,
+            Self::WorkTimer(t) => c.work_timer = t,
+            Self::ClearResourceAmount => u.unit.resource_amount = 0,
+            Self::ConversionEffect(v) => c.conversion_effect.value = v,
+            Self::ClearConversionStart => c.conversion_start_time = 0,
+            Self::Cloaked(v) => c.cloaked = v,
+            Self::LaunchYaw(yaw) => c.launch_yaw = yaw,
+            Self::GrowTime(v) => c.grow_time = v,
+            Self::Contact(p) => c.initial_contact_location = p,
             Self::ProjectileStart([x, y, z]) => {
-                let start = &mut c.mProjectileStart;
+                let start = &mut c.projectile_start;
                 if start.x != x || start.y != y || start.z != z {
                     *start = ee_base::math::types::Ge3DPoint { x, y, z };
                 }
@@ -401,71 +394,71 @@ impl UnitEdit {
             Self::StartContact => {
                 let m = &u.physical_model.location.m;
                 let p = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
-                if c.mInitialContactLocation != p {
-                    c.mInitialContactLocation = p;
+                if c.initial_contact_location != p {
+                    c.initial_contact_location = p;
                 }
-                if c.mInitialContactHeading != 0.0 {
-                    c.mInitialContactHeading = 0.0;
+                if c.initial_contact_heading != 0.0 {
+                    c.initial_contact_heading = 0.0;
                 }
             }
             Self::RaiseToCruise(class) => {
-                let cruise = world.unit_classes().by_handle(class)?.fields.mCruiseAltitude;
-                let height = &mut world.units_mut().get_mut(id)?.complex.mHeight;
+                let cruise = world.unit_classes().by_handle(class)?.fields.cruise_altitude;
+                let height = &mut world.units_mut().get_mut(id)?.complex.height;
                 if *height < cruise {
                     *height = cruise;
                 }
             }
-            Self::Opacity(v) => c.mOpacity = v,
-            Self::Orientation(v) => c.mOrientation = v,
+            Self::Opacity(v) => c.opacity = v,
+            Self::Orientation(v) => c.orientation = v,
             Self::DeathSpin { roll, velocity } => {
-                if let Some(v) = roll.filter(|&v| c.mF220 != v) {
-                    c.mF220 = v;
+                if let Some(v) = roll.filter(|&v| c.f220 != v) {
+                    c.f220 = v;
                 }
-                c.mAngularVelocity = velocity;
+                c.angular_velocity = velocity;
             }
-            Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
-            Self::SpecialAttack(v) => c.mIsSpecialAttack = v,
+            Self::Camouflaged(v) => c.camouflage_timer = (c.camouflage_timer & 0x7fff_ffff) | (u32::from(v) << 31),
+            Self::SpecialAttack(v) => c.is_special_attack = v,
             Self::Formation { slot, rank } => {
                 if let Some(slot) = slot {
-                    c.mFormationSlot = slot;
+                    c.formation_slot = slot;
                 }
-                c.mFormationRank = rank;
+                c.formation_rank = rank;
             }
             Self::EmptyLoad(resource) => {
-                u.unit.mResourceAmount = 0;
-                u.unit.mResourceType = resource;
+                u.unit.resource_amount = 0;
+                u.unit.resource_type = resource;
             }
-            Self::WakeTimer(v) if c.mWakeTimer != v => c.mWakeTimer = v,
+            Self::WakeTimer(v) if c.wake_timer != v => c.wake_timer = v,
             Self::WakeTimer(_) => {}
-            Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
+            Self::TurretAngle(i, v) => c.turret_angles[i] = v,
             Self::Launcher(class) => {
                 let launcher = world.unit_classes().id_of_handle(class);
-                world.units_mut().get_mut(id)?.complex.mLauncherClass = launcher;
+                world.units_mut().get_mut(id)?.complex.launcher_class = launcher;
             }
             Self::RememberMaxHitPoints => {
-                let stats = world.units().get(id)?.unit.mStats?;
-                let hp = world.upgrade(stats)?.fields.mMaxHitPoints;
-                world.units_mut().get_mut(id)?.complex.mLastHitPoints = hp;
+                let stats = world.units().get(id)?.unit.stats?;
+                let hp = world.upgrade(stats)?.fields.max_hit_points;
+                world.units_mut().get_mut(id)?.complex.last_hit_points = hp;
             }
             Self::HealDelayFrom(class) => {
-                let delay = world.unit_classes_mut().by_handle_mut(class)?.fields.mHealDelay;
-                world.units_mut().get_mut(id)?.complex.mHealSearchTimer = delay;
+                let delay = world.unit_classes_mut().by_handle_mut(class)?.fields.heal_delay;
+                world.units_mut().get_mut(id)?.complex.heal_search_timer = delay;
             }
             Self::LoadoutFrom(class) => {
                 let base = world.unit_classes_mut().by_handle_mut(class)?;
-                let (ammo, behavior) = (base.fields.mAmmunition, base.links.mBehavior);
+                let (ammo, behavior) = (base.fields.ammunition, base.links.behavior);
                 let u = &mut world.units_mut().get_mut(id)?.complex;
-                u.mAmmunition = ammo as u32;
-                u.mBehavior = behavior;
+                u.ammunition = ammo as u32;
+                u.behavior = behavior;
             }
             Self::GatherBehavior => {
                 let behavior = crate::world::unit_fields::behavior_id_from_index(world, 5);
-                world.units_mut().get_mut(id)?.complex.mBehavior = behavior;
+                world.units_mut().get_mut(id)?.complex.behavior = behavior;
             }
             Self::RestoreBehavior => {
-                let class = world.units().get(id)?.unit.mUnitClass?;
-                let behavior = world.class(class)?.links.mBehavior;
-                world.units_mut().get_mut(id)?.complex.mBehavior = behavior;
+                let class = world.units().get(id)?.unit.unit_class?;
+                let behavior = world.class(class)?.links.behavior;
+                world.units_mut().get_mut(id)?.complex.behavior = behavior;
             }
             Self::CopyTransform(src) => {
                 let matrix = world.units().get_by_handle(src).map_or([[0.; 4]; 4], |s| s.physical_model.location.m);
@@ -482,67 +475,67 @@ impl UnitEdit {
             }
             Self::KeepMapPosition => {
                 let m = &u.physical_model.location.m;
-                c.mLastMapPosition = ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
+                c.last_map_position = ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
             }
             Self::ModelFrame(frame) => u.physical_model.frame = frame,
             Self::ModelScale(scale) => u.physical_model.scale = scale,
-            Self::Color(color) if c.mColor != color => c.mColor = color,
+            Self::Color(color) if c.color != color => c.color = color,
             Self::Color(_) => {}
-            Self::Collidable(v) => c.mIsCollidable = i32::from(v),
-            Self::Hideable(v) => c.mCanBeHidden = v,
-            Self::Command(action) => c.mCommand = action,
-            Self::AddGeneratedEffect(effect) => c.mAreaEffects.items.push(effect),
+            Self::Collidable(v) => c.is_collidable = i32::from(v),
+            Self::Hideable(v) => c.can_be_hidden = v,
+            Self::Command(action) => c.command = action,
+            Self::AddGeneratedEffect(effect) => c.area_effects.items.push(effect),
             Self::ClearReleasedEffects(kind) => kind.get_mut(c).clear(),
-            Self::FireEffect(handle) => c.mFireEffect.mValue = handle,
-            Self::ProductionTime(time) => c.mProductionTime = time,
-            Self::RottingTime(time) => c.mRottingAwayTime = time,
-            Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
-            Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
-            Self::Commandable(allowed) => c.mIsCommandable = allowed,
+            Self::FireEffect(handle) => c.fire_effect.value = handle,
+            Self::ProductionTime(time) => c.production_time = time,
+            Self::RottingTime(time) => c.rotting_away_time = time,
+            Self::RegenerationTimer(time) => c.regeneration_timer = time,
+            Self::PhysicsAction(action) => c.current_physics_action = action,
+            Self::Commandable(allowed) => c.is_commandable = allowed,
             Self::Refuel(class) => {
-                let stats = u.unit.mStats;
-                let flight = stats.and_then(|s| world.upgrade(s)).map(|s| s.fields.mFlightTime);
+                let stats = u.unit.stats;
+                let flight = stats.and_then(|s| world.upgrade(s)).map(|s| s.fields.flight_time);
                 let ammo = world
                     .unit_classes()
                     .by_handle(class)
-                    .filter(|c| !c.fields.mIsParatrooperBomber)
-                    .map(|c| c.fields.mAmmunition as u32);
+                    .filter(|c| !c.fields.is_paratrooper_bomber)
+                    .map(|c| c.fields.ammunition as u32);
                 let aircraft = &mut world.units_mut().get_mut(id)?.complex;
                 if let Some(time) = flight {
-                    aircraft.mFlightTime = time;
+                    aircraft.flight_time = time;
                 }
                 if let Some(amount) = ammo {
-                    aircraft.mAmmunition = amount;
+                    aircraft.ammunition = amount;
                 }
             }
-            Self::DisableCommands => c.mIsCommandable = false,
-            Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
-            Self::AnimationTime(time) => c.mAnimationTime = time,
-            Self::NextFrame(frame) => c.mNextFrame = frame,
+            Self::DisableCommands => c.is_commandable = false,
+            Self::AnimationPaused(paused) => c.is_animation_paused = paused,
+            Self::AnimationTime(time) => c.animation_time = time,
+            Self::NextFrame(frame) => c.next_frame = frame,
             Self::AnimationFrame { next, fraction } => {
-                if c.mAnimationFraction != fraction {
-                    c.mAnimationFraction = fraction;
+                if c.animation_fraction != fraction {
+                    c.animation_fraction = fraction;
                 }
-                c.mNextFrame = next;
+                c.next_frame = next;
             }
             Self::ResetTrailFrom(class) => {
-                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect;
-                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
-                world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
+                let effect = world.unit_classes().by_handle(class)?.links.trail_effect;
+                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().time1;
+                world.units_mut().get_mut(id)?.complex.trail_effect_timer = duration as i32;
             }
             #[cfg(test)]
-            Self::TrailTimer(time) => c.mTrailEffectTimer = time,
-            Self::RememberHitPoints => c.mLastHitPoints = u.unit.mHitPoints,
-            Self::OwnLauncher => c.mLauncherClass = u.unit.mUnitClass,
+            Self::TrailTimer(time) => c.trail_effect_timer = time,
+            Self::RememberHitPoints => c.last_hit_points = u.unit.hit_points,
+            Self::OwnLauncher => c.launcher_class = u.unit.unit_class,
             // Preserve the sign of zero when the previous and new heights compare equal.
-            Self::Height(height) if c.mHeight != height => c.mHeight = height,
+            Self::Height(height) if c.height != height => c.height = height,
             Self::Height(_) => {}
-            Self::FlightHeight(height) => c.mHeight = height,
-            Self::ExitingUnit(id) => c.mExitingUnitID = id,
-            Self::Facing(facing) => c.mFacing = facing,
-            Self::Tinted(tinted) => c.mIsTinted = tinted,
-            Self::SpendFaith(cost) => c.mPower = c.mPower.wrapping_sub(cost),
-            Self::Power(power) => c.mPower = power,
+            Self::FlightHeight(height) => c.height = height,
+            Self::ExitingUnit(id) => c.exiting_unit_id = id,
+            Self::Facing(facing) => c.facing = facing,
+            Self::Tinted(tinted) => c.is_tinted = tinted,
+            Self::SpendFaith(cost) => c.power = c.power.wrapping_sub(cost),
+            Self::Power(power) => c.power = power,
         }
         Some(())
     }
@@ -574,7 +567,7 @@ impl EditTarget {
             Self::Direct(unit) => return Some(unit),
             Self::EditorUnit(id) => crate::units::ffi::resolve_unit_in(world, id)?,
         };
-        world.units().key_of(parent.unit.mComplexUnit?).map(Some)
+        world.units().key_of(parent.unit.complex_unit?).map(Some)
     }
 
     /// Resolve editor links against the same arena as the model write.
@@ -627,7 +620,7 @@ impl super::player::PlayerQuery for PlacementForClass {
         let land_building = world
             .unit_classes()
             .by_handle_or_pending(self.0)
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory));
+            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category));
         let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
         let map = super::rec::order_map(world).and_then(|map| map.key());
         PlacementWorld { map, player, land_building, profile }
@@ -639,16 +632,16 @@ fn placement_keeps_the_resolved_player_and_pending_class() {
     use super::player::PlayerQuery;
     let mut world = crate::World::new();
     let pending = world.unit_classes_mut().alloc_pending();
-    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.category = EEUnitCategory::kUnitCategoryBuilding;
     let placement = PlacementForClass(Some(pending)).read(&world, Some(PlayerHandle::fixture(71)));
     assert_eq!(placement.player, Some(PlayerHandle::fixture(71)));
     assert!(placement.land_building);
     assert_eq!(placement.map, None);
     assert_eq!(placement.profile.handle, None);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.category = EEUnitCategory::kUnitCategoryBuilding;
     let snapshot = PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71)));
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryResource;
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.category = EEUnitCategory::kUnitCategoryResource;
     assert_eq!(snapshot.profile.category, EEUnitCategory::kUnitCategoryBuilding);
     assert_eq!(
         PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71))).profile.category,
@@ -682,16 +675,16 @@ impl GarrisonScan {
         unit: Option<UnitHandle>,
     ) -> Option<(Option<UnitHandle>, crate::combat::EeCombatHealIn)> {
         let u = crate::units::rec::unit_in(w, unit)?;
-        let healer_stats = w.upgrade(u.unit.mStats)?;
-        self.remaining(u.complex.mCargo.len() as u32).find_map(|index| {
-            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
-            let target_stats = w.upgrade(target.unit.mStats)?;
+        let healer_stats = w.upgrade(u.unit.stats)?;
+        self.remaining(u.complex.cargo.len() as u32).find_map(|index| {
+            let target = w.units().get((*u.complex.cargo.get(index as usize)?)?)?;
+            let target_stats = w.upgrade(target.unit.stats)?;
             Some((
                 target.key(),
                 crate::combat::EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                    hit_points: target.unit.hit_points,
+                    healing: healer_stats.fields.healing_points,
+                    max_hit_points: target_stats.fields.max_hit_points,
                 },
             ))
         })
@@ -768,20 +761,19 @@ fn refresh_phase(id: u32, tick: u32) -> bool {
 
 fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<crate::ids::SoundObjectHandle> {
     let u = unit.get_in(world.units())?;
-    let current = u.complex.mSound.filter(|_| !world.shared.sounds.unheard())?;
-    let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
-    if !refresh_phase(u.rts.mUnitID, tick) {
+    let current = u.complex.sound.filter(|_| !world.shared.sounds.unheard())?;
+    let tick = world.simulation_clock().map_or(0, |p| p.num_ticks_done);
+    if !refresh_phase(u.rts.unit_id, tick) {
         return None;
     }
     let audio = super::audio::UnitAudio::of_sound(world, Some(current));
     let sample = audio.sample()?;
-    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible(&world.camera.game)) {
+    if !refresh_due(u.rts.unit_id, tick, || SoundView::read(world, &u.physical_model).visible(&world.camera.game)) {
         return None;
     }
-    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+    let class = u.unit.unit_class.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
-    let sounds =
-        world.graphics().part(graphic, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count).sounds;
+    let sounds = world.graphics().part(graphic, u.complex.animation as usize, crate::geom::graphic::Tags::Count).sounds;
     sounds.into_iter().flatten().find(|&s| audio.catalog.sample_id(s).unwrap_or(u32::MAX) == sample)
 }
 
@@ -844,7 +836,7 @@ pub trait UcHost {
         self.session_owner().is_some_and(|owner| {
             super::unit_queries::UnitQueries { unit, class: None }.inspect_target_for(
                 owner,
-                |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls),
+                |target| target.stats().is_some_and(|stats| stats.can_fire_over_walls),
                 sim_world,
             )
         })
@@ -867,10 +859,10 @@ pub trait UcHost {
         }
         let Some(unit) = sim_world.units_mut().get_mut(id) else { return };
         if clock.set_paused {
-            unit.complex.mIsAnimationPaused = clock.paused;
+            unit.complex.is_animation_paused = clock.paused;
         }
         if clock.set_time {
-            unit.complex.mAnimationTime = clock.time;
+            unit.complex.animation_time = clock.time;
         }
     }
     #[cfg(test)]
@@ -907,17 +899,12 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
         self.session_owner()
             .and_then(|owner| {
                 crate::units::rec::with_unit_in(
                     owner,
                     unit,
-                    |u| {
-                        let complex =
-                            EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
-                        complex && u.complex.mIsFoundation
-                    },
+                    |u| u.rts.object_kind.is_complex() && u.complex.is_foundation,
                     sim_world,
                 )
             })
@@ -940,7 +927,7 @@ pub trait UcHost {
         sound_class: Option<Option<UnitClassHandle>>,
         command: Option<CommandTick>,
         sim_world: &mut crate::World,
-    ) -> u32;
+    ) -> EEUnitActionID;
     #[cfg(test)]
     fn finish_tick(
         &mut self,
@@ -948,7 +935,7 @@ pub trait UcHost {
         sound_class: Option<Option<UnitClassHandle>>,
         command: Option<CommandTick>,
         sim_world: &crate::World,
-    ) -> u32 {
+    ) -> EEUnitActionID {
         let unit = unit.handle;
         if let Some(class) = sound_class {
             if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
@@ -963,16 +950,18 @@ pub trait UcHost {
                 }
             }
         }
-        let Some(policy) = command else { return 0 };
+        let Some(policy) = command else { return EEUnitActionID::kActionInvalid };
         if let CommandTick::Priest { class } = policy {
             self.regenerate_power(class, unit);
         }
         let command = self.unit_command(unit, sim_world);
         match command {
-            ACTION_UNIT_ROTTING => {
+            EEUnitActionID::kActionUnitRotting => {
                 self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
+            EEUnitActionID::kActionResourcesRotting if matches!(policy, CommandTick::BodyOrResources) => {
+                self.decay_resources(unit)
+            }
             _ => {}
         }
         command
@@ -1119,7 +1108,7 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn unit_velocity(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.velocity, sim_world)
             .unwrap_or_default()
     }
     #[cfg(test)]
@@ -1146,7 +1135,7 @@ pub trait UcHost {
         crate::units::rec::with_unit_and_class_in(
             self.action_owner(),
             unit,
-            |_, _, class| class?.links.mMuzzleFlashEffect,
+            |_, _, class| class?.links.muzzle_flash_effect,
             sim_world,
         )
         .flatten()
@@ -1175,7 +1164,7 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn building_disabled(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mIsDisabled, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.is_disabled, sim_world)
             .unwrap_or(false)
     }
     #[cfg(test)]
@@ -1227,24 +1216,29 @@ pub trait UcHost {
     fn unit_tile(&mut self, unit: Option<UnitHandle>) -> u64 {
         panic!("unexpected unit_tile query for {unit:?}")
     }
+    /// Whether the unit is on the map; no unit counts as one that is.
+    fn on_map(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.tile_xy.is_some(), sim_world)
+            .unwrap_or(true)
+    }
     fn tile_coords(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [i32; 2] {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| [u.rts.mTileX, u.rts.mTileY], sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.tile_or_far(), sim_world)
             .unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
     #[cfg(not(test))]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         sim_world: &crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile);
     #[cfg(test)]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         _sim_world: &mut crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
-        let profile = super::rec::ClassRef::at(unit_type as usize)
+        let profile = super::rec::ClassRef::at(unit_type.index())
             .and_then(super::uc_create::ClassProfile::read)
             .unwrap_or_default();
         (profile.handle, profile)
@@ -1255,7 +1249,7 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn passenger_count(&self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.cargo.len() as u32, sim_world)
             .unwrap_or_default()
     }
     #[cfg(test)]
@@ -1357,9 +1351,12 @@ pub trait UcHost {
         panic!("unexpected previous_part query for {unit:?}")
     }
     #[cfg(test)]
-    fn unit_command(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EEUnitActionID {
         self.map_records(
-            |world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()),
+            |world| {
+                crate::world::UnitView::from_world_handle(world, unit)
+                    .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
+            },
             sim_world,
         )
     }
@@ -1371,22 +1368,22 @@ pub trait UcHost {
         crate::units::cu_misc::play_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
-            100000,
+            None,
             sim_world,
         );
         #[cfg(test)]
         panic!("unexpected effect stop on unit {unit:?}");
     }
-    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
-            i64::from(action as i32),
+            action,
             sim_world,
         );
         #[cfg(test)]
-        panic!("unexpected action {action} for unit {unit:?}");
+        panic!("unexpected action {action:?} for unit {unit:?}");
     }
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(
@@ -1412,8 +1409,8 @@ pub trait UcHost {
         }
     }
     #[cfg(test)]
-    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
-        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType, sim_world)
+    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> ClassId {
+        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.unit_type, sim_world)
             .unwrap_or_default()
     }
     #[cfg(test)]
@@ -1421,7 +1418,7 @@ pub trait UcHost {
         crate::units::rec::with_unit_class_in(
             self.action_owner(),
             unit,
-            |_, c| c.fields.mIsParatrooperBomber,
+            |_, c| c.fields.is_paratrooper_bomber,
             sim_world,
         )
         .unwrap_or_default()
@@ -1464,12 +1461,12 @@ pub trait UcHost {
         self.map_records(|world| crate::units::rec::complex_of(world, unit), sim_world)
     }
     fn current_goal(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GoalId> {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mGoalState, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.goal_state, sim_world)
             .unwrap_or_default()
     }
     #[cfg(test)]
-    fn goal_type(&mut self, goal: Option<GoalId>, sim_world: &crate::World) -> u8 {
-        crate::units::goal_obj::goal_base(goal, sim_world).map_or(0, |base| base.kind)
+    fn goal_type(&mut self, goal: Option<GoalId>, sim_world: &crate::World) -> Option<EEUnitGoalKind> {
+        crate::units::goal_obj::goal_base(goal, sim_world).map(|base| base.kind)
     }
 
     #[cfg(test)]
@@ -1478,7 +1475,7 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn living(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.hit_points > 0, sim_world)
             .unwrap_or(false)
     }
 
@@ -1489,7 +1486,7 @@ pub trait UcHost {
 
     #[cfg(test)]
     fn production_time(&self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mProductionTime, sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.production_time, sim_world)
             .unwrap_or_default()
     }
 
@@ -1497,7 +1494,7 @@ pub trait UcHost {
     fn instant_build(&self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         super::unit_queries::UnitQueries { unit, class: None }.inspect_target_for(
             self.action_owner(),
-            |target| target.owner().is_some_and(|p| p.fields.mInstantBuild),
+            |target| target.owner().is_some_and(|p| p.fields.instant_build),
             sim_world,
         )
     }
@@ -1777,7 +1774,7 @@ impl UnitActionHost for game::SessionGame<'_> {
         use super::uc_anim::BreathWeather;
         let Some((effects, cold)) = self.records.records(
             |world| {
-                if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
+                if !world.unit_classes().by_handle(class)?.fields.is_horse {
                     return None;
                 }
                 let model = super::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
@@ -1789,7 +1786,7 @@ impl UnitActionHost for game::SessionGame<'_> {
                         crate::geom::graphic::Tags::Kind(super::uc_anim::TAGS_HORSE_BREATH),
                     )
                     .tag_count?;
-                let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+                let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().time_of_day);
                 let weather = super::step::UnitStep::for_tick(world, unit).breath_weather(time);
                 let cold = match weather {
                     BreathWeather::Cold => true,
@@ -1825,8 +1822,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(
     #[cfg(test)]
     {
         let goal = h.current_goal(unit, sim_world);
-        let healing =
-            goal.is_some() && h.goal_type(goal, sim_world) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+        let healing = goal.is_some() && h.goal_type(goal, sim_world) == Some(EEUnitGoalKind::kGoalHealUnit);
         h.drop_unit_path(unit);
         if !healing || !h.can_reach_patient(unit, goal) {
             return;
@@ -1861,20 +1857,20 @@ impl super::step::UnitStep<'_> {
     pub(super) fn install_heal_effect(self, goal: GoalId) {
         let Some(key) = self.key else { return };
         let Some(class) =
-            self.world.units().get(key).and_then(|healer| healer.unit.mUnitClass).and_then(|id| self.world.class(id))
+            self.world.units().get(key).and_then(|healer| healer.unit.unit_class).and_then(|id| self.world.class(id))
         else {
             return;
         };
-        let Some(graphic) = class.links.mHealEffect else { return };
+        let Some(graphic) = class.links.heal_effect else { return };
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
-            heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
+            heal_request(self.handle, (graphic, fields.kind as u32), || match self.world.goals().kind_state(goal) {
                 Some(crate::world::GoalKind::Heal(h)) => h.target,
                 _ => None,
             });
         let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
         let Some(healer) = self.world.units_mut().get_mut(key) else { return };
-        let handle = &mut healer.complex.mHealEffect.mValue;
+        let handle = &mut healer.complex.heal_effect.value;
         if let Some(replacement) = replacement_heal_effect(created, EffectHandle(*handle)) {
             *handle = replacement.0;
         }
@@ -1883,7 +1879,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn begin_heal(&mut self) -> Option<GoalId> {
         let goal =
             super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world).current_goal();
-        let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
+        let healing = goal.is_kind(EEUnitGoalKind::kGoalHealUnit);
         let handle = goal.id.filter(|_| healing);
         self.drop_path();
         let handle = handle?;
@@ -2010,11 +2006,11 @@ pub trait TickHost: UnitActionHost {
 /// The timer and its linked parts share a tick. No animation or queue
 /// callback can interleave with propagation of this single time value.
 fn copy_rot_time(world: &mut crate::World, unit: Option<UnitHandle>, time: i32) {
-    let mut next = world.units().get_by_handle(unit).and_then(|u| u.complex.mNextPart);
+    let mut next = world.units().get_by_handle(unit).and_then(|u| u.complex.next_part);
     while let Some(id) = next {
         let Some(part) = world.units_mut().get_mut(id) else { break };
-        part.complex.mRottingAwayTime = time;
-        next = part.complex.mNextPart;
+        part.complex.rotting_away_time = time;
+        next = part.complex.next_part;
     }
 }
 
@@ -2024,7 +2020,7 @@ pub trait BuildingHost: TickHost {
     fn finish_building_tick(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn finish_building_tick(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        if self.unit_command(unit, sim_world) == ACTION_UNIT_ROTTING {
+        if self.unit_command(unit, sim_world) == EEUnitActionID::kActionUnitRotting {
             let time = self.advance_rot(unit);
             let mut linked = self.next_part(unit);
             while linked.is_some() {
@@ -2118,7 +2114,9 @@ pub fn update_animal<H: TickHost + ?Sized>(
     let result = crate::units::uc_anim::animate(h, class, unit, sim_world);
     if matches!(
         h.finish_tick(unit.into(), Some(class), Some(CommandTick::BodyOrResources), sim_world),
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
+        EEUnitActionID::kActionAttackEnemyUnit
+            | EEUnitActionID::kActionAttackLocation
+            | EEUnitActionID::kActionWaitForReload
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame, sim_world);
     }
@@ -2162,7 +2160,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
         h.assign_unit_goal(created, goal, sim_world);
         created
     };
-    h.start_unit_action(created, ACTION_ADVANCE, sim_world);
+    h.start_unit_action(created, EEUnitActionID::kActionAdvance, sim_world);
     h.unit_action_changed(created, sim_world);
     if let Some(flash) = h.muzzle_flash(created, sim_world) {
         let [x, y, z] = point;
@@ -2214,6 +2212,10 @@ pub(crate) mod game {
             )
         }
     }
+    /// The tile of a place, `None` off the map.
+    fn named_tile([x, y]: [i32; 2]) -> Option<[i32; 2]> {
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+    }
     impl PlacementHost for SessionGame<'_> {
         fn spawn_at(
             &mut self,
@@ -2256,7 +2258,7 @@ pub(crate) mod game {
                 Placement::Tile { tile, initialize } => {
                     let (unit, refresh) = self.records.records(
                         |world| {
-                            let unit = crate::units::eu_more::create_simple(world, class, tile, player);
+                            let unit = crate::units::eu_more::create_simple(world, class, named_tile(tile), player);
                             let refresh = if initialize {
                                 crate::units::uck_dispatch::game::initialize_simple(world, class, Some(unit))
                             } else {
@@ -2345,7 +2347,7 @@ pub(crate) mod game {
             xy: [i32; 2],
             sim_world: &mut crate::World,
         ) -> Option<UnitClassHandle> {
-            let to = (i64::from(xy[0]), i64::from(xy[1]));
+            let to = named_tile(xy).map(|xy| xy.map(i64::from).into());
             let (class, origin) = self.records.records(
                 |world| {
                     let class = crate::units::rec::unit_class_handle_in(world, unit);
@@ -2389,7 +2391,7 @@ pub(crate) mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit, sim_world);
+            crate::units::cls_status_host::class_camouflage(self.records.owner, class, unit, sim_world);
         }
         fn advance_effects(
             &mut self,
@@ -2406,7 +2408,7 @@ pub(crate) mod game {
             let resume = self.records.records(
                 |world| {
                     if crate::world::UnitView::from_world_handle(world, unit)
-                        .is_some_and(|v| v.command_type() == ACTION_UNIT_ROTTING)
+                        .is_some_and(|v| v.command_type() == EEUnitActionID::kActionUnitRotting)
                     {
                         let time = crate::units::ucp_people::game::rotting_time(world, unit);
                         copy_rot_time(world, unit, time);
@@ -2414,7 +2416,7 @@ pub(crate) mod game {
                     world
                         .units()
                         .get_by_handle(unit)
-                        .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+                        .is_some_and(|u| u.complex.production_time == 0 && !u.complex.build_queue.is_empty())
                 },
                 sim_world,
             );
@@ -2453,7 +2455,7 @@ pub(crate) mod game {
         }
         fn class_by_type(
             &mut self,
-            unit_type: u32,
+            unit_type: ClassId,
             sim_world: &crate::World,
         ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
             let profile = self
@@ -2461,7 +2463,7 @@ pub(crate) mod game {
                     |w| {
                         crate::units::uc_create::ClassProfile::in_world(
                             w,
-                            crate::units::rec::ClassRef::at(unit_type as usize)?,
+                            crate::units::rec::ClassRef::at(unit_type.index())?,
                         )
                     },
                     sim_world,
@@ -2487,7 +2489,7 @@ pub(crate) mod game {
             mut sound_class: Option<Option<UnitClassHandle>>,
             command: Option<CommandTick>,
             sim_world: &mut crate::World,
-        ) -> u32 {
+        ) -> EEUnitActionID {
             use crate::units::ucp_people::game::{resources_rotting, rotting_time};
             loop {
                 let result = self.records.records(
@@ -2499,19 +2501,21 @@ pub(crate) mod game {
                         {
                             return None;
                         }
-                        let Some(policy) = command else { return Some(0) };
+                        let Some(policy) = command else { return Some(EEUnitActionID::kActionInvalid) };
                         if let CommandTick::Priest { class } = policy {
                             crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
                         }
                         let command = unit
                             .id_in(world.units())
                             .and_then(|id| crate::world::UnitView::from_world_id(world, id))
-                            .map_or(0, |u| u.command_type());
+                            .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());
                         match command {
-                            ACTION_UNIT_ROTTING => {
+                            EEUnitActionID::kActionUnitRotting => {
                                 rotting_time(world, unit);
                             }
-                            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
+                            EEUnitActionID::kActionResourcesRotting
+                                if matches!(policy, CommandTick::BodyOrResources) =>
+                            {
                                 resources_rotting(world, unit)
                             }
                             _ => {}

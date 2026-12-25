@@ -1,9 +1,8 @@
-//! The continent manager's inline lookups the C++ header wrote out (ee/EEAIContinentManager.h: the tile and unit
-//! overloads of GetContinentID, GetContinentAt, GetPathSector, GetPathSubSectorID, GetPathSubSectorAt, the area
-//! lookups by a unit, CanGetToUnit) and the list fillers of its members that hand back vectors (the adjacent ids,
-//! the choke points, the tiles next to an area): each member is now one call of these. A unit is its handle, read
-//! through the world's views (its tile); none of these writes a capture record of its own (the CNTQ records are
-//! the queries' they call, in the order the C++ called them).
+//! The continent manager's inline lookups (the tile and unit overloads of GetContinentID, GetContinentAt,
+//! GetPathSector, GetPathSubSectorID, GetPathSubSectorAt, the area lookups by a unit, CanGetToUnit) and the list
+//! fillers of its members that hand back vectors (the adjacent ids, the choke points, the tiles next to an area). A
+//! unit is its handle, read through the world's views (its tile); none of these writes a capture record of its own (the
+//! CNTQ records are the queries' they call, in the order the C++ called them).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -11,6 +10,10 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::{AreaType, ContinentCategory};
+use crate::game_ids::TerrainType;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;
 
@@ -171,7 +174,7 @@ impl ContinentChoice {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
-                    12,
+                    TerrainType::SPACE,
                 )
             });
         let ground = (!domains.has(Domains::AIR) || blocked)
@@ -179,11 +182,11 @@ impl ContinentChoice {
                 .as_ref()
                 .is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::ExploresAnyContinent));
         if ground {
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             let area = manager.continent_at_in(world, TilePoint { x: x as i32, y: y as i32 });
             return area.map(|area| Self::Ground(ContinentSample::read(world, area)));
         }
-        let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
+        let candidates = super::cm_query::matching_continents_in(world, manager, None);
         Some(Self::Air(candidates))
     }
 
@@ -290,9 +293,9 @@ impl AreaRead {
             Self::Choose(region) => {
                 let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
                 let (candidates, mut query) = match region {
-                    TerrainRegion::MapEdge => continents(cm.random_continent_in(world, 5)),
-                    TerrainRegion::Cliff => continents(cm.random_continent_in(world, 3)),
-                    TerrainRegion::Hill => cm.random_area_in(world, 7, 0),
+                    TerrainRegion::MapEdge => continents(cm.random_continent_in(world, ContinentCategory::MapEdge)),
+                    TerrainRegion::Cliff => continents(cm.random_continent_in(world, ContinentCategory::Cliff)),
+                    TerrainRegion::Hill => cm.random_area_in(world, AreaType::Hill, 0),
                 };
                 if candidates.is_empty() {
                     // No draw or observer can intervene before recording the miss.
@@ -547,8 +550,8 @@ mod tests {
         let p = |x, y| TilePoint { x, y };
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 5;
-        map.rts.mU19561C = 5;
+        map.rts.size = 5;
+        map.rts.u19561c = 5;
         map.reserve_tiles(25);
         map.reset_grid(25);
         for x in [1, 2, 4] {
@@ -593,8 +596,8 @@ mod tests {
         let session = RegionOwner(owner.as_ref());
         let town = session.0.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 5;
-            map.rts.mU19561C = 5;
+            map.rts.size = 5;
+            map.rts.u19561c = 5;
             map.reserve_tiles(25);
             map.reset_grid(25);
             let (idx, _) = map.take_next_tile(0.0).unwrap();
@@ -671,8 +674,8 @@ mod tests {
         let owner = Arc::new(TestOwner::default());
         let (town, recording) = RegionOwner(owner.as_ref()).0.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 1;
-            map.rts.mU19561C = 1;
+            map.rts.size = 1;
+            map.rts.u19561c = 1;
             map.reserve_tiles(1);
             map.reset_grid(1);
             let (idx, _) = map.take_next_tile(0.0).unwrap();
@@ -695,13 +698,13 @@ mod tests {
         let town = (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| objects::new_town_storage(&owner, None, sim_world));
         let herd = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| objects::new_herd(&owner, 9, sim_world));
+            .update(|sim_world| objects::new_herd(&owner, AreaType::Herd, sim_world));
         for h in [AreaRef::Town(town), AreaRef::Herd(herd)] {
             RegionOwner(&owner).0.update(|w| {
                 objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 6, y: 11 }])).unwrap();
             });
             let picked = sample_point(&owner, h);
-            assert_eq!((picked.mX, picked.mY), (6, 11));
+            assert_eq!((picked.x, picked.y), (6, 11));
         }
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| objects::delete_town_storage(&owner, town, sim_world));
@@ -733,11 +736,11 @@ mod tests {
             });
         });
         let picked = sample_point(owner.as_ref(), h);
-        assert_eq!((picked.mX, picked.mY), (2, 7));
+        assert_eq!((picked.x, picked.y), (2, 7));
         let before = draws.load(Ordering::Relaxed);
         assert!(before > 0);
         let missing = sample_point(owner.as_ref(), h);
-        assert_eq!((missing.mX, missing.mY), (0, 0));
+        assert_eq!((missing.x, missing.y), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), before);
     }
 
@@ -757,8 +760,8 @@ mod tests {
     fn ids_of_a_table_entry() {
         let mut r = record();
         r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, None);
-        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = AreaHandle::from_raw(0x50);
-        assert_eq!(r.continent_of_id(2), AreaHandle::from_raw(0x50));
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = Some(AreaHandle::fixture(0x50));
+        assert_eq!(r.continent_of_id(2), Some(AreaHandle::fixture(0x50)));
         assert_eq!(r.continent_of_id(0), None);
         assert_eq!(r.continent_of_id(7), None);
         assert_eq!(r.sub_sector_of_id(0), None);
@@ -784,7 +787,7 @@ mod tests {
         let make_continent = |id: u16, tile: TilePoint| {
             let mut obj = Box::<crate::astar::objects::EeAStarContinentObj>::default();
             obj.rec.id = id;
-            obj.rec.category = 1;
+            obj.rec.category = Some(ContinentCategory::Land);
             obj.base.tiles.set.create(&[tile]);
             obj
         };
@@ -804,12 +807,12 @@ mod tests {
                 }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mDomains = Domains::AIR;
-                cls.fields.mUnitType = 0x2f6;
+                cls.fields.domains = Domains::AIR;
+                cls.fields.unit_type = ClassId::new(0x2f6);
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                u.unit.mUnitClass = Some(cid);
+                u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+                u.unit.unit_class = Some(cid);
                 w.units_mut().insert(u, true).1
             });
             (cell, unit)
@@ -840,18 +843,18 @@ mod tests {
         };
         first.update(|w| w.observe_draws(observer));
         let picked_first = first.update(|sim_world| continent_point_in(first, H1, sim_world));
-        assert_eq!((picked_first.mX, picked_first.mY), (3, 9));
+        assert_eq!((picked_first.x, picked_first.y), (3, 9));
         let draw_count = draws.load(Ordering::Relaxed);
         assert!(draw_count > 0);
         let gone = first.update(|sim_world| continent_point_in(first, H1, sim_world));
         first.update(|w| w.ignore_draws());
-        assert_eq!((gone.mX, gone.mY), (0, 0));
+        assert_eq!((gone.x, gone.y), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), draw_count);
 
         // `second` uses the exact same continent handle H1 and keeps its own tiles and RNG state.
         assert_eq!(second.inspect(|w| w.gameplay_seed()), second_seed_before);
         let picked_second = second.update(|sim_world| continent_point_in(second, H1, sim_world));
-        assert_eq!((picked_second.mX, picked_second.mY), (41, 42));
+        assert_eq!((picked_second.x, picked_second.y), (41, 42));
 
         // Restore H1 in `first` and verify exact random draw order against a reference stream.
         first.update(|w| {

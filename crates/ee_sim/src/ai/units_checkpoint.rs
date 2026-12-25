@@ -19,7 +19,7 @@ fn dimensions((w, h): (i32, i32)) -> (i32, i32) {
 // the path manager may still be missing or refer to the previous match.
 // Mesh width and height describe the playable diamond inside that grid.
 fn game_dimensions(world: &World) -> (i32, i32) {
-    let side = world.map().map_or(0, |map| map.rts.mSize);
+    let side = world.map().map_or(0, |map| map.rts.size);
     dimensions(super::checked_danger_size(world, (side, side)))
 }
 

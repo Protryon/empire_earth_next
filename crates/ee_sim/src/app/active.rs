@@ -8,6 +8,9 @@
 //!
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
+#[cfg(test)]
+use crate::ids::ClassId;
+use ee_data::known;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -120,7 +123,7 @@ pub(crate) fn swap_kind(w: &crate::World, unit: impl UnitHandleKey) -> i32 {
     let Some(unit) = unit.key().filter(|&unit| w.units().get_by_handle(unit).is_some()) else { return 0 };
     classify(&w.active_lists.swaps, unit, |handle| {
         let u = w.units().get_by_handle(handle).expect("referenced swap unit");
-        (u.rts.mPlayer.and_then(|id| w.player_key(id)), u.complex.mIsCitizen)
+        (u.rts.player.and_then(|id| w.player_key(id)), u.complex.is_citizen)
     })
 }
 
@@ -146,29 +149,48 @@ impl ActiveLists {
 /// Rebuild the stepping order after the old queues have released their references.
 /// Walking the placement chain and retaining units never dispatches callbacks.
 fn start_placed(world: &mut crate::World) {
+    start_where(world, |_, _| true);
+}
+
+/// A game steps each living unit on its map, or has queued it. Start those that a saved game has in no list, and say
+/// how many. Such saves were made in tests of the scenario editor in which nothing moved: the editor's last load took
+/// effect at the test's first tick and put its own, older lists back.
+pub(crate) fn start_forgotten(world: &mut crate::World) -> usize {
+    start_where(world, |world, unit| {
+        let (lists, id) = (&world.active_lists, unit.rts.unit_id);
+        unit.unit.hit_points > 0
+            && !lists.active.contains(&id)
+            && !lists.activate.contains(&id)
+            && !lists.deactivate.contains(&id)
+    })
+}
+
+fn start_where(world: &mut crate::World, wanted: impl Fn(&crate::World, &crate::world::Unit) -> bool) -> usize {
     fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
-        let key = unit.unit.mComplexUnit?;
+        let key = unit.unit.complex_unit?;
         let cx = world.units().get(key)?;
-        if cx.complex.mPreviousPart.is_some()
-            || cx.rts.mTileX == -10000
-            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType
-                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
-            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        if cx.complex.previous_part.is_some()
+            || cx.rts.tile_xy.is_none()
+            || world.class(cx.unit.unit_class?)?.fields.unit_type == known::unit::PATHPOINT
+            || (world.class(unit.unit.unit_class?)?.fields.is_inactive && cx.unit.hit_points > 0)
         {
             return None;
         }
-        Some((key, cx.rts.mUnitID))
+        Some((key, cx.rts.unit_id))
     }
+    let mut started = 0;
     let mut next = world.units().chain_first;
     while let Some(unit) = next.and_then(|key| world.units().get(key)) {
         next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next));
-        if let Some((key, id)) = candidate(world, unit) {
+        if let Some((key, id)) = candidate(world, unit).filter(|_| wanted(world, unit)) {
             world.active_lists.start(&mut world.update_order, id);
             // The stepped list and active set each hold a reference.
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
+            started += 1;
         }
     }
+    started
 }
 
 /// Active lists borrow a World or an isolated pair of lists for tests.
@@ -340,7 +362,7 @@ impl Transfers {
         for handle in waiting {
             if transfer {
                 let Some(unit) = world.units().get_by_handle(handle) else { continue };
-                let id = unit.rts.mUnitID;
+                let id = unit.rts.unit_id;
                 if id != u32::MAX && world.active_lists.deactivate(id) {
                     continue;
                 }
@@ -662,7 +684,7 @@ impl Phase<'_> {
                     // Resolve the original session only after the last release.
                     if std::ptr::eq(check.session, world.shared.as_ref()) {
                         check.turn.as_mut().expect("admitted tick").civilization_enabled =
-                            world.saved_physics().mCivTimerRuns;
+                            world.saved_physics().civ_timer_runs;
                     }
                     return DrainStep::Done;
                 }
@@ -744,7 +766,7 @@ struct Activation<'a> {
 
 #[cfg(not(test))]
 pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
-    !player.saved.mCivilizationChosen && !player.rts.mObserverMode
+    !player.saved.civilization_chosen && !player.rts.observer_mode
 }
 
 /// Standalone ticks have a stable local seat and no output sink. The live
@@ -865,17 +887,16 @@ impl<'a> Lists<'a> {
     /// releasing the roster. Path points never step. Unassigned units may
     /// wait for deactivation only.
     pub(crate) fn queue_unit(&self, handle: impl UnitHandleKey, activate: bool) {
-        const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
         self.with_lists(|lists, _, roster| {
             let Some(roster) = roster else { return };
             let Some(handle) = handle.key() else { return };
             let Some(key) = roster.units.id_of_handle(handle) else { return };
             let Some(unit) = roster.units.get(key) else { return };
-            let Some(class) = unit.unit.mUnitClass.and_then(|id| roster.classes.get(id)) else { return };
-            if class.fields.mUnitType == UNIT_TYPE_PATH_POINT {
+            let Some(class) = unit.unit.unit_class.and_then(|id| roster.classes.get(id)) else { return };
+            if class.fields.unit_type == known::unit::PATHPOINT {
                 return;
             }
-            let id = unit.rts.mUnitID;
+            let id = unit.rts.unit_id;
             let queued =
                 if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(handle, id) };
             if queued {
@@ -980,17 +1001,17 @@ mod swap_tests {
         for id in 1..=6 {
             let class = crate::ids::ClassId::new(id);
             let mut record = UnitClass::new();
-            record.fields.mIsInactive = matches!(id, 2 | 3);
-            record.fields.mUnitType = if id == 4 { 0xdf } else { 1 };
+            record.fields.is_inactive = matches!(id, 2 | 3);
+            record.fields.unit_type = if id == 4 { ClassId::new(0xdf) } else { ClassId::new(1) };
             world.unit_classes_mut().insert(class, record);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = id as u32;
-            unit.rts.mTileX = if id == 5 { -10000 } else { 1 };
-            unit.unit.mHitPoints = if id == 3 { 0 } else { 1 };
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.unit_id = id as u32;
+            unit.rts.tile_xy = (id != 5).then_some([1, 0]);
+            unit.unit.hit_points = if id == 3 { 0 } else { 1 };
+            unit.unit.unit_class = Some(class);
             unit.tile_node = Some(RtsUnitLink { next, prev: None });
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             world.units_mut().chain_first = Some(key);
             next = Some(handle);
             keys.push(key);
@@ -1013,7 +1034,7 @@ mod swap_tests {
 
     fn install(world: &mut crate::World, id: u32, holders: u32) -> crate::ids::UnitId {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = id;
+        unit.rts.unit_id = id;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.unit_ids.register(id, Some(handle));
         assert!(world.units_mut().set_holders(key, holders));
@@ -1134,7 +1155,7 @@ mod swap_tests {
         let mut log = vec![];
         while let Some(last) = clear.advance(&mut world) {
             assert_eq!(world.collision_settings.unit(), 42);
-            log.push(world.units().get(last.generation).unwrap().rts.mUnitID);
+            log.push(world.units().get(last.generation).unwrap().rts.unit_id);
             if log.len() == 1 {
                 world.active_lists.deactivate.push(8);
             }
@@ -1153,14 +1174,14 @@ mod swap_tests {
         let mut world = crate::World::new();
         let units = [u32::MAX, u32::MAX, 8].map(|id| {
             let mut unit = crate::world::Unit::new(true);
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             world.units_mut().insert(Box::new(unit), false).1
         });
         world.active_lists.unborn.extend(units);
         let mut pending = Transfers::default();
         let first = pending.births(&mut world, true).unwrap();
         assert_eq!(first.handle, units[0]);
-        world.units_mut().get_by_handle_mut(units[1]).unwrap().rts.mUnitID = 8;
+        world.units_mut().get_by_handle_mut(units[1]).unwrap().rts.unit_id = 8;
         world.active_lists.unborn.push(first.handle);
         let last = pending.births(&mut world, true).unwrap();
         assert_eq!(last.handle, units[2]);

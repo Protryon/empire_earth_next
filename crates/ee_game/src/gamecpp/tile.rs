@@ -1,16 +1,14 @@
-//! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
-//! the load, the out-of-sync dump and the save, and the terrain type (deep and shallow
-//! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
-//! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
-//! forwards are gone since the scenario/RTS lane's round 4), with image removal handled by the simulation. The RTSTile part of the
-//! load, dump and save is rts tile.rs', called directly.
+//! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the load, the
+//! out-of-sync dump and the save, and the terrain type (deep and shallow water from the tile's height and its corners).
+//! The map calls these bodies directly; the simulation removes the images. The RTSTile part of the load, dump and save
+//! is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::fs::{FsFile, GameFile};
-use ee_sim::game_ids::EETerrainType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TileHandle;
 
 use ee_sim::units::dm_body;
@@ -48,7 +46,7 @@ fn image_unit_ids(_owner: &dyn GameWorld, tile: TileHandle, sim_world: &ee_sim::
             .into_iter()
             .map(|id| {
                 let image = DoppelgangerView::new(world, id).expect("live tile image");
-                image.unit().expect("live image unit").rts.mUnitID
+                image.unit().expect("live image unit").rts.unit_id
             })
             .collect()
     }
@@ -111,7 +109,7 @@ pub(super) fn tile_save(
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(
     t: TileHandle,
-    kind: i32,
+    kind: TerrainType,
     x: i32,
     y: i32,
     m: ee_sim::ids::MapHandle,
@@ -122,13 +120,13 @@ pub fn tile_set_terrain_type(
     super::global_objects::edit_map(
         m,
         |map| {
-            let tile_size = map.rts.mF1955F4;
+            let tile_size = map.rts.f1955f4;
             let terrain = &mut map.terrain;
-            terrain.set_is_space(x as u32, y as u32, kind == EETerrainType::kTerrainSpace as i32);
+            terrain.set_is_space(x as u32, y as u32, kind == TerrainType::SPACE);
 
             if height < 0.0 {
                 if height < -(tile_size as f64 * 0.75) {
-                    kind = EETerrainType::kTerrainDeepWater as i32;
+                    kind = TerrainType::DEEP_WATER;
                 } else {
                     let mut count: i32 = 0;
                     for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
@@ -137,12 +135,12 @@ pub fn tile_set_terrain_type(
                         }
                     }
                     if count < 3 {
-                        kind = EETerrainType::kTerrainShallowWater as i32;
+                        kind = TerrainType::SHALLOW_WATER;
                     }
                 }
             }
         },
         sim_world,
     );
-    super::map::tile_set_terrain_type(t, kind as i32, sim_world);
+    super::map::tile_set_terrain_type(t, kind, sim_world);
 }

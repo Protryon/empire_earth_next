@@ -2,25 +2,21 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use super::*;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::renderer::model_store::ModelStore;
+use crate::renderer::model_store::{ModelDrawState, ModelStore};
 
-fn point(x: f32, y: f32, z: f32) -> EeGfxMeshVertex {
-    EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point: Ge3DPoint { x, y, z }, ..EeGfxMeshVertex::default() }
+fn point(x: f32, y: f32, z: f32) -> MeshVertex {
+    MeshVertex { point: Some(Ge3DPoint { x, y, z }), ..MeshVertex::default() }
 }
 
 fn counts(polygons: u32, vertices: u32) -> ModelCounts {
     ModelCounts { polygons, vertices }
 }
 
-fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
-    EeGfxMeshTriangle { set: 1, v: [a, b, c] }
-}
-
 /// A quad of two triangles in the ground plane.
 fn quad(b: &mut BuiltModels, colored: bool) -> BuiltModelId {
     let id = b.create(counts(2, 4), "quad", colored);
     let v = [point(-0.5, 0.5, 0.0), point(0.5, 0.5, 0.0), point(-0.5, -0.5, 0.0), point(0.5, -0.5, 0.25)];
-    b.store_mesh(id, &v, &[triangle(0, 3, 1), triangle(0, 2, 3)]);
+    b.store_mesh(id, &v, &[Some([0, 3, 1]), Some([0, 2, 3])]);
     b.material_ranges(id, 2, 4);
     id
 }
@@ -29,16 +25,15 @@ fn quad(b: &mut BuiltModels, colored: bool) -> BuiltModelId {
 fn a_mesh_is_stored_as_the_ge_arrays_store_it() {
     let mut b = BuiltModels::default();
     let id = quad(&mut b, true);
-    let colors = [EeGfxMeshVertex {
-        set: EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY | EE_GFX_MESH_COORD | EE_GFX_MESH_NORMAL,
-        color: EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
-        opacity: 0.25,
-        coord: EeGfxTexCoord { u: 0.75, v: 0.5 },
-        normal: GeVector::new(0.0, 0.0, 1.0),
-        ..EeGfxMeshVertex::default()
+    let colors = [MeshVertex {
+        color: Some(EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 }),
+        opacity: Some(0.25),
+        coord: Some(EeGfxTexCoord { u: 0.75, v: 0.5 }),
+        normal: Some(GeVector::new(0.0, 0.0, 1.0)),
+        ..MeshVertex::default()
     }];
     // a value past the vertices is dropped
-    let past = [EeGfxMeshVertex::default(); 6];
+    let past = [MeshVertex::default(); 6];
     b.store_mesh(id, &past, &[]);
     b.store_mesh(id, &colors, &[]);
     let data = b.models.get(id).unwrap().mesh_data();
@@ -93,7 +88,7 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     let mut b = BuiltModels::default();
     let (mut meshes, mut store) = (MeshTable::default(), ModelStore::default());
     let ground = b.create(counts(1, 3), "farm ground model", true);
-    b.store_mesh(ground, &[point(0.0, 0.0, 0.0), point(1.0, 0.0, 0.0), point(0.0, 1.0, 0.0)], &[triangle(0, 1, 2)]);
+    b.store_mesh(ground, &[point(0.0, 0.0, 0.0), point(1.0, 0.0, 0.0), point(0.0, 1.0, 0.0)], &[Some([0, 1, 2])]);
     b.material_ranges(ground, 1, 3);
     // as `Renderer::record_built_for`: the entry when current and live, else built again
     let mut builds = 0;
@@ -127,62 +122,18 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     assert_eq!(builds, 3);
 }
 
-/// A mesh stored again as it is keeps its entry; any other value of any part makes it anew.
 #[test]
-fn a_store_of_what_the_model_has_is_no_change() {
-    let mut b = BuiltModels::default();
-    let mut store = ModelStore::default();
-    let mut meshes = MeshTable::default();
-    let ring = b.create(counts(1, 3), "area ring", true);
-    let first = EeGfxMeshVertex {
-        set: EE_GFX_MESH_POINT | EE_GFX_MESH_NORMAL | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY,
-        point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-        normal: GeVector::new(0.0, 0.0, 1.0),
-        coord: EeGfxTexCoord { u: 0.25, v: 0.5 },
-        color: EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
-        opacity: 0.25,
-    };
-    let mut same_after = |b: &mut BuiltModels, vertex: EeGfxMeshVertex, corners: EeGfxMeshTriangle| {
-        let loaded = b.loaded(ring, &mut meshes).unwrap();
-        let model = store.update_dynamic(b.entry(ring), loaded);
-        b.set_entry(ring, model);
-        b.store_mesh(ring, &[vertex], &[corners]);
-        b.current_entry(ring) == Some(model)
-    };
-    assert!(!same_after(&mut b, first, triangle(0, 1, 2)));
-    assert!(same_after(&mut b, first, triangle(0, 1, 2)));
-    let point = |x, y, z| EeGfxMeshVertex { point: Ge3DPoint { x, y, z }, ..first };
-    let others = [
-        point(0.0, 2.0, 3.0),
-        point(1.0, 0.0, 3.0),
-        point(1.0, 2.0, 0.0),
-        EeGfxMeshVertex { normal: GeVector::new(0.0, 1.0, 1.0), ..first },
-        EeGfxMeshVertex { coord: EeGfxTexCoord { u: 0.5, v: 0.5 }, ..first },
-        EeGfxMeshVertex { coord: EeGfxTexCoord { u: 0.25, v: 0.25 }, ..first },
-        EeGfxMeshVertex { color: EeGfxColor { red: 1.0, green: 0.5, blue: 1.0 }, ..first },
-        EeGfxMeshVertex { opacity: 1.0, ..first },
-    ];
-    for other in others {
-        assert!(!same_after(&mut b, other, triangle(0, 1, 2)), "{other:?}");
-        assert!(same_after(&mut b, other, triangle(0, 1, 2)), "{other:?}");
-        assert!(!same_after(&mut b, first, triangle(0, 1, 2)), "back from {other:?}");
-    }
-    assert!(!same_after(&mut b, first, triangle(0, 2, 1)));
-}
-
-#[test]
-fn scrolls_and_stale_ids() {
+fn a_look_is_kept_and_a_stale_id_has_none() {
     let mut b = BuiltModels::default();
     let to = quad(&mut b, false);
-    b.scroll(to, TexAxis::V, 0.5, true);
-    assert_eq!(b.models.get(to).unwrap().kept[1], vec![0.0; 4]);
-    assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.5]);
-    b.restore(to, TexAxis::V);
-    assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.0]);
+    let look = ModelDrawState { scale: 2.0, ..ModelDrawState::default() };
+    b.set_look(to, look.clone());
+    assert_eq!(b.look(to), Some(&look));
     b.dereference(to);
     // a stale id finds nothing and changes nothing
     assert_eq!(b.vertex_count(to), 0);
-    assert_eq!(b.with_draw(to, |_| ()), None);
+    b.set_look(to, look);
+    assert_eq!(b.look(to), None);
     b.store_mesh(to, &[point(1.0, 1.0, 1.0)], &[]);
 }
 

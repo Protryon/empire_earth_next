@@ -1,6 +1,8 @@
 //! `EEUnit::Describe` and `DescribeLong` (the units' lane, round 9; were EEUnit.cpp): the debug texts. Units round 22:
-//! the texts are made here (the C++ host's `sprintf` statements into its scratch `UWideString` went) and appended to
-//! the caller's `UWideString` using owned class names.
+//! the texts are made here and appended to the caller's `UWideString` using owned class names.
+
+use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 
 /// `RTSUnit::Describe` (`long` false) or `DescribeLong`'s text: the id's low 24 bits and the tile (were ee_game rts
 /// units.rs's).
@@ -18,9 +20,9 @@ pub fn rts_text(id: u32, x: i32, y: i32, long: bool) -> String {
 pub struct DescribeFields {
     pub id: u32,
     pub tile: (i32, i32),
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     pub max_hit_points: i32,
     pub complex: bool,
@@ -34,9 +36,9 @@ pub fn describe_text(f: &DescribeFields) -> String {
     format!(
         "{}res {} / {}:obj {}:hp {}:",
         rts_text(f.id, f.tile.0, f.tile.1, false),
-        f.resource_type as i32,
+        f.resource_type.raw(),
         f.resource_amount,
-        f.unit_type as i32,
+        f.unit_type.raw(),
         f.hit_points
     )
 }
@@ -50,10 +52,10 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
     }
     s.push_str(&rts_text(f.id, f.tile.0, f.tile.1, true));
     if !f.complex {
-        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type as i32, f.class_name));
+        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type.raw(), f.class_name));
     }
     if f.has_resource {
-        s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type as i32, f.resource_amount));
+        s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type.raw(), f.resource_amount));
     }
     let share = f64::from(f.hit_points as f32 / f.max_hit_points as f32);
     s.push_str(&format!("Health: {} / {} ({share:.2}%)\n", f.hit_points, f.max_hit_points));
@@ -63,18 +65,18 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
 impl DescribeFields {
     /// Read the base-unit text fields alongside any derived unit diagnostics.
     pub fn read(w: &crate::World, unit: &crate::world::Unit, long: bool) -> Self {
-        let class = unit.unit.mUnitClass.and_then(|id| w.class(id));
-        let complex = unit.unit.mComplexUnit.is_some();
+        let class = unit.unit.unit_class.and_then(|id| w.class(id));
+        let complex = unit.unit.complex_unit.is_some();
         Self {
-            id: unit.rts.mUnitID,
-            tile: (unit.rts.mTileX, unit.rts.mTileY),
-            resource_type: unit.unit.mResourceType,
-            resource_amount: unit.unit.mResourceAmount,
-            hit_points: unit.unit.mHitPoints,
+            id: unit.rts.unit_id,
+            tile: unit.rts.tile_or_far().into(),
+            resource_type: unit.unit.resource_type,
+            resource_amount: unit.unit.resource_amount,
+            hit_points: unit.unit.hit_points,
             complex,
-            unit_type: class.map_or(0, |c| c.fields.mUnitType),
-            max_hit_points: unit.unit.mStats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.mMaxHitPoints),
-            has_resource: unit.unit.mResourceType != 0,
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
+            max_hit_points: unit.unit.stats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.max_hit_points),
+            has_resource: unit.unit.resource_type != ResourceType::NONE,
             class_name: class.filter(|_| long && !complex).map(|c| c.name_str().to_owned()).unwrap_or_default(),
         }
     }
@@ -89,9 +91,9 @@ mod tests {
         let f = DescribeFields {
             id: 0x0300_0012,
             tile: (4, -1),
-            resource_type: 5,
+            resource_type: ResourceType::GOLD,
             resource_amount: 7,
-            unit_type: 42,
+            unit_type: ClassId::new(42),
             hit_points: 3,
             max_hit_points: 8,
             class_name: "Rock".into(),
@@ -100,7 +102,13 @@ mod tests {
         assert_eq!(describe_text(&f), "uid 18, at 4,-1:res 5 / 7:obj 42:hp 3:");
         let simple = "\n======] SIMPLE UNIT [======\nUnitID:18\nTile:(4,-1)\nObject Type and Name: 42, Rock\n";
         assert_eq!(describe_long_text(&f), format!("{simple}Health: 3 / 8 (0.38%)\n"));
-        let f = DescribeFields { complex: true, has_resource: true, resource_type: 2, max_hit_points: 3, ..f };
+        let f = DescribeFields {
+            complex: true,
+            has_resource: true,
+            resource_type: ResourceType::FOOD,
+            max_hit_points: 3,
+            ..f
+        };
         let long = "UnitID:18\nTile:(4,-1)\nResource Type/Amount:2 / 7\nHealth: 3 / 3 (1.00%)\n";
         assert_eq!(describe_long_text(&f), long);
     }

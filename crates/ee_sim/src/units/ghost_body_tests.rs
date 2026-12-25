@@ -1,5 +1,8 @@
 use super::*;
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -12,7 +15,7 @@ pub(crate) struct Mock {
     pub changed: bool,
     pub nested: Option<Box<Mock>>,
     pub blocked: Vec<[i32; 2]>,
-    pub terrain: BTreeMap<[i64; 2], i32>,
+    pub terrain: BTreeMap<[i64; 2], TerrainType>,
     pub units: Vec<u64>,
     pub overlap_queries: usize,
     pub hidden: bool,
@@ -57,7 +60,7 @@ impl GhostHost for Mock {
                     inner,
                     &[[77, 88]],
                     &[5],
-                    12,
+                    TechnologyId::new(12),
                     Some(PlayerHandle::fixture(9)),
                     0.,
                     sim_world,
@@ -78,11 +81,11 @@ impl GhostHost for Mock {
         }
     }
     fn can_place(&mut self, live: Placement, _: [f32; 3], x: i32, y: i32, _sim_world: &crate::World) -> bool {
-        self.checks.push(([x, y], live.class.kind));
+        self.checks.push(([x, y], live.class.kind.raw().into()));
         if self.flood_on_check {
             self.flood_on_check = false;
-            self.terrain.insert([x.into(), y.into()], TERRAIN_DEEP_WATER);
-            self.records[0].0.kind = 99;
+            self.terrain.insert([x.into(), y.into()], TerrainType::DEEP_WATER);
+            self.records[0].0.kind = ClassId::new(99);
         }
         !self.blocked.contains(&[x, y])
     }
@@ -121,37 +124,37 @@ impl GhostRecords for Mock {
         let tail = self.ghosts.get(i..).unwrap_or_default();
         (self.ghosts.len(), std::array::from_fn(|n| tail.get(n).copied()))
     }
-    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
-        indices.map(|index| Class {
-            handle: UnitClassHandle::from_u64(index as u64),
-            kind: index,
+    fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
+        types.map(|unit_type| Class {
+            handle: UnitClassHandle::from_u64(unit_type.raw().into()),
+            kind: unit_type,
             size: 1,
-            fixed: index == UNIT_TYPE_ROBOTIC_FARM,
+            fixed: unit_type == known::unit::B_ROBOTIC_FARM,
             ..Default::default()
         })
     }
     fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
-        self.class(UnitClassHandle::opt_u64(handle) as i64)
+        self.class(ClassId::new(UnitClassHandle::opt_u64(handle) as u16))
     }
-    fn wall_class(&self, _: Option<PlayerHandle>, tech: i64) -> Class {
-        self.class(tech)
+    fn wall_class(&self, _: Option<PlayerHandle>, tech: TechnologyId) -> Class {
+        self.class(ClassId::new(tech.raw() as u16))
     }
-    fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
-        UNIT_TYPE_ROBOTIC_FARM
+    fn farm_type(&self, _: Option<PlayerHandle>) -> ClassId {
+        known::unit::B_ROBOTIC_FARM
     }
     fn orient_wall(&mut self, _: GhostId, c: i32) {
         self.corners.push(c);
     }
     fn animate(&mut self, g: GhostId, index: i32) {
-        self.edit(g, |o| o.fields.mAnimation = index);
+        self.edit(g, |o| o.fields.animation = index);
     }
     fn placement(&self, g: GhostId) -> Placement {
         let (class, o) = self.records[slot(g)];
         Placement {
             class,
-            tile: [o.fields.mTileX, o.fields.mTileY],
+            tile: [o.fields.tile_x, o.fields.tile_y],
             transformation: o.transformation,
-            placeable: o.fields.mCanPlace,
+            placeable: o.fields.can_place,
             ..Default::default()
         }
     }
@@ -162,8 +165,8 @@ impl GhostRecords for Mock {
             self.ghosts.push(g);
         }
     }
-    fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-        (x >= 0 && y >= 0).then(|| *self.terrain.get(&[x, y]).unwrap_or(&0))
+    fn terrain(&self, x: i64, y: i64) -> Option<TerrainType> {
+        (x >= 0 && y >= 0).then(|| self.terrain.get(&[x, y]).copied().unwrap_or_default())
     }
     fn terrain_height(&self, _: i32, _: i32) -> f32 {
         2.
@@ -194,7 +197,7 @@ impl GhostRecords for Mock {
         self.located.push(position);
         let [x, y] = self.placement(g).tile;
         if self.terrain(x.into(), y.into()).is_none() {
-            self.edit(g, |o| o.fields.mCanPlace = false);
+            self.edit(g, |o| o.fields.can_place = false);
         }
     }
     fn wall(&self, u: UnitHandle) -> Option<Wall> {
@@ -215,11 +218,11 @@ impl GhostRecords for Mock {
     }
 }
 
-fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
+fn building(kind: ClassId, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
     // (type 0 has no class of its own here, and a preview needs one)
     let class = h.class(kind);
-    let handle = class.handle.or(UnitClassHandle::from_u64(99));
+    let handle = class.handle.or(Some(UnitClassHandle::fixture(99)));
     let g = h.create(Class { size, handle, ..class }, Some(PlayerHandle::fixture(9)), sim_world).unwrap();
     h.edit(g, |o| o.tile(10, 10));
     h.add(g);
@@ -230,21 +233,21 @@ fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
 fn the_footprint_offset_follows_the_size() {
     let sim_world = &mut crate::World::new();
     for (size, d) in [(1, 1.), (3, 2.), (4, 2.5)] {
-        assert_eq!(footprint_offset(&mut building(0, size, sim_world), nth(1), sim_world), d);
+        assert_eq!(footprint_offset(&mut building(ClassId::new(0), size, sim_world), nth(1), sim_world), d);
     }
 }
 
 #[test]
 fn a_plain_building_fills_its_square_and_heights() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 2, sim_world);
-    h.terrain.insert([10, 10], TERRAIN_SHALLOW_WATER);
+    let mut h = building(ClassId::new(0), 2, sim_world);
+    h.terrain.insert([10, 10], TerrainType::SHALLOW_WATER);
     fill_square(&mut h, nth(1), sim_world);
     let f = h.records[0].1.fields;
-    assert!(f.mCanPlace);
-    assert_eq!(f.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
-    assert_eq!(f.mHeights[ROW as usize + 1], 0.);
-    assert_eq!(f.mHeights[0], 2.);
+    assert!(f.can_place);
+    assert_eq!(f.footprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert_eq!(f.heights[ROW as usize + 1], 0.);
+    assert_eq!(f.heights[0], 2.);
     h.blocked.push([11, 11]);
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);
@@ -256,49 +259,49 @@ fn a_plain_building_fills_its_square_and_heights() {
 #[test]
 fn a_dock_needs_three_land_rim_tiles() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_DOCK, 1, sim_world);
+    let mut h = building(known::unit::B_DOCK, 1, sim_world);
     for i in 9..=11 {
         for j in 9..=11 {
-            h.terrain.insert([i, j], TERRAIN_DEEP_WATER);
+            h.terrain.insert([i, j], TerrainType::DEEP_WATER);
         }
     }
     for j in 9..=11 {
-        h.terrain.insert([9, j], 0);
+        h.terrain.insert([9, j], TerrainType::LAND);
         fill_square(&mut h, nth(1), sim_world);
         assert_eq!(h.placement(nth(1)).placeable, j == 11);
-        assert_eq!(h.records[0].1.fields.mFootprint[0][0], j == 11);
+        assert_eq!(h.records[0].1.fields.footprint[0][0], j == 11);
     }
 }
 
 #[test]
 fn a_space_dock_turns_to_its_yaw() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_SPACE_DOCK, 3, sim_world);
+    let mut h = building(known::unit::B_SPACE_DOCK, 3, sim_world);
     fill_square(&mut h, nth(1), sim_world);
     let o = h.records[0].1;
     let mut expected = GhostObj::default();
     expected.yaw(0.75);
     assert_eq!(o.transformation, expected.transformation);
-    assert!(o.fields.mCanPlace);
-    assert_eq!(o.fields.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert!(o.fields.can_place);
+    assert_eq!(o.fields.footprint.iter().flatten().filter(|&&v| v).count(), 9);
 }
 
 #[test]
 fn a_mining_building_needs_its_overlap_unit() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 3, sim_world);
+    let mut h = building(ClassId::new(0), 3, sim_world);
     h.records[0].0.category = EEUnitCategory::kUnitCategoryMiningBuilding;
     h.units = vec![40, 41];
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);
     assert_eq!(h.overlap_queries, 1);
-    assert_eq!(h.records[0].1.fields.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert_eq!(h.records[0].1.fields.footprint.iter().flatten().filter(|&&v| v).count(), 9);
 }
 
 #[test]
 fn the_preview_moves_each_ghost_and_refills_it() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
+    let mut h = building(ClassId::new(0), 1, sim_world);
     preview_placement(&mut h, sim_world);
     assert!(h.changed);
     assert_eq!(h.located, [[10.5, 10.5, 3.]]);
@@ -326,7 +329,7 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     );
     h.turns.clear();
     h.units = vec![31];
-    h.terrain.insert([3, 4], TERRAIN_SHALLOW_WATER);
+    h.terrain.insert([3, 4], TerrainType::SHALLOW_WATER);
     let mut d = 1;
     h.edits = 0;
     preview_gate(&mut h, &mut d, sim_world);
@@ -334,35 +337,35 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     assert_eq!(d, 3);
     assert_eq!(h.released, [31]);
     assert_eq!(h.turns, [(3, 2), (3, 0), (3, 4)]);
-    assert!(h.records.iter().all(|(_, g)| g.fields.mCanPlace && g.fields.mFootprint[0][0]));
+    assert!(h.records.iter().all(|(_, g)| g.fields.can_place && g.fields.footprint[0][0]));
     assert_eq!(h.placement(nth(2)).position(), [5.5, 4.5, 0.]);
     h.units = vec![0, 31];
     preview_gate(&mut h, &mut d, sim_world);
-    assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, g)| !g.fields.can_place));
     h.units = vec![30, 31];
     preview_gate(&mut h, &mut d, sim_world);
-    assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, g)| !g.fields.can_place));
 }
 
 #[test]
 fn placement_reloads_terrain_and_class_across_each_query() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
+    let mut h = building(ClassId::new(0), 1, sim_world);
     h.flood_on_check = true;
     fill_square(&mut h, nth(1), sim_world);
     assert_eq!(h.checks, [([10, 10], 0), ([10, 11], 99), ([11, 10], 99), ([11, 11], 99)]);
-    assert_eq!(h.records[0].1.fields.mHeights[0], 0.);
-    assert_eq!(h.records[0].1.fields.mHeights[1], 2.);
-    let mut dock = building(UNIT_TYPE_DOCK, 1, sim_world);
+    assert_eq!(h.records[0].1.fields.heights[0], 0.);
+    assert_eq!(h.records[0].1.fields.heights[1], 2.);
+    let mut dock = building(known::unit::B_DOCK, 1, sim_world);
     dock.flood_on_check = true;
     fill_square(&mut dock, nth(1), sim_world);
-    assert_eq!(dock.records[0].1.fields.mHeights[ROW as usize + 1], 2., "rim samples precede placement");
+    assert_eq!(dock.records[0].1.fields.heights[ROW as usize + 1], 2., "rim samples precede placement");
 }
 
 #[test]
 fn volcano_needs_unblocked_interior_without_immunity() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_VOLCANO, 1, sim_world);
+    let mut h = building(known::unit::VOLCANO, 1, sim_world);
     fill_square(&mut h, nth(1), sim_world);
     assert_eq!(h.edits, 1);
     assert!(h.checks.is_empty());
@@ -380,18 +383,25 @@ fn volcano_needs_unblocked_interior_without_immunity() {
 fn invalid_runway_disqualifies_the_whole_airport() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create(&mut h, UNIT_TYPE_AIRPORT, Some(PlayerHandle::fixture(9)), 0., false, sim_world);
+    crate::units::ghost_make::create(
+        &mut h,
+        known::unit::B_AIRPORT,
+        Some(PlayerHandle::fixture(9)),
+        0.,
+        false,
+        sim_world,
+    );
     h.blocked.push([10, 12]);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(4)).tile, [10, 13]);
-    assert!(h.records.iter().all(|(_, o)| !o.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, o)| !o.fields.can_place));
 }
 
 #[test]
 fn both_farm_types_take_their_slot_from_the_initial_cursor_tile() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(0, 1, sim_world);
-    for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+    let mut h = building(ClassId::new(0), 1, sim_world);
+    for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
         let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), sim_world).unwrap();
         h.add(g);
     }

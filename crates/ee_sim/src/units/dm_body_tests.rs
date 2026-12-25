@@ -2,6 +2,7 @@ use super::publication::ImageStore;
 use super::*;
 use crate::units::obj_fields::ImageLink;
 use ee_base::fs::field_io::BufferIo;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -167,7 +168,7 @@ fn a_doppelganger_covers_its_square_and_an_airports_runways() {
     let mut w = World::with_tiles(12);
     w.dops.insert(
         image(600),
-        Image { player: PLAYER, unit: Some(unit(40)), kind: UNIT_TYPE_AIRPORT, size: 2, ..Default::default() },
+        Image { player: PLAYER, unit: Some(unit(40)), kind: known::unit::B_AIRPORT, size: 2, ..Default::default() },
     );
     w.change_tiles(image(600), Footprint::placed(1, 1, true));
     // 2 x 2 at (1, 1), then 3 runway squares up y
@@ -336,7 +337,7 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
     let mut world = crate::World::new();
     for minor in [0x18, 0x20, 0x26, 0x27, 0x64, 0x65, 0x80, 0xbc] {
         let mut fields = BufferIo::reader(vec![0; 32]);
-        assert_eq!(load(&mut world, &mut fields, (0, minor), TILE), None);
+        assert_eq!(load(&mut world, &mut fields, (0, minor), TILE), Ok(None));
         assert_eq!(fields.position, 20 + usize::from(minor <= 0x64) + 8 * usize::from(minor >= 0x27));
         assert!(world.restorables.at(0).is_none());
     }
@@ -362,8 +363,8 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     let image = world.register_doppelganger(Default::default());
     let mut map = |image: Option<DoppelgangerId>| {
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 1;
-        map.rts.mU19561C = 1;
+        map.rts.size = 1;
+        map.rts.u19561c = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.0).unwrap();
@@ -375,9 +376,9 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     };
     let old = map(Some(image));
     let loaded = map(None);
-    world.rts_record.mMap = Some(old);
+    world.rts_record.map = Some(old);
     world.set_standalone_rate(20, 1.);
-    world.doppelganger_mut(image).unwrap().base.mPlayer = crate::units::obj_fields::ImageLink::Live(player);
+    world.doppelganger_mut(image).unwrap().base.player = crate::units::obj_fields::ImageLink::Live(player);
     let _ = crate::units::ffi::set_clearing_in(&mut world, true);
     let found = ImageSweep::prepare(&world, Some(player)).pending.map(|(image, ..)| image);
     assert_eq!(found, Some(image));
@@ -392,19 +393,19 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
     use crate::world::restore::Restorable::Doppelganger;
     let mut world = crate::World::new();
     let mut fields = BufferIo::reader(vec![0, 0x78, 0x56, 0x34, 0xf2, 0xfe, 0xff, 0xff, 0xff, 2, 7, 0, 0, 0]);
-    let first = load(&mut world, &mut fields, (0, 280), TILE).unwrap();
-    let second = load(&mut world, &mut fields, (0, 280), TILE).unwrap();
-    assert!(load(&mut world, &mut fields, (0, 280), TILE).is_none());
+    let first = load(&mut world, &mut fields, (0, 280), TILE).unwrap().unwrap();
+    let second = load(&mut world, &mut fields, (0, 280), TILE).unwrap().unwrap();
+    assert!(load(&mut world, &mut fields, (0, 280), TILE).is_err());
     assert_eq!(fields.position, 14);
     assert_eq!(world.restorables.at(0), Some(Doppelganger(first)));
     assert_eq!(world.restorables.at(1), Some(Doppelganger(second)));
     assert!(world.restorables.at(2).is_none());
     let a = world.doppelganger(first).unwrap();
     let b = world.doppelganger(second).unwrap();
-    assert!(!a.base.mIsComplex && b.base.mIsComplex);
-    assert_eq!((a.base.mUnit, a.base.mPlayer), (ImageLink::Saved(0xf2345678), ImageLink::Saved(-2i32 as u32)));
-    assert_eq!((b.base.mUnit, b.base.mPlayer), (ImageLink::Saved(7), ImageLink::Saved(0)));
-    assert_eq!(b.complex.mTileX, -10000);
+    assert!(!a.base.is_complex && b.base.is_complex);
+    assert_eq!((a.base.unit, a.base.player), (ImageLink::Saved(0xf2345678), ImageLink::Saved(-2i32 as u32)));
+    assert_eq!((b.base.unit, b.base.player), (ImageLink::Saved(7), ImageLink::Saved(0)));
+    assert_eq!(b.complex.tile_x, -10000);
 }
 
 #[test]
@@ -412,8 +413,10 @@ fn a_file_that_ends_stops_before_allocating() {
     use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let mut world = crate::World::new();
     let mut empty = MemoryFile::new(MemoryBuffer::new(16, true, 1));
-    load_tile(&mut world, GameFile::of_memory(&mut empty), (1, 0), TILE, 1);
+    load_tile(&mut world, GameFile::of_memory(&mut empty), (1, 0), TILE, u32::MAX);
     assert!(world.restorables.at(0).is_none());
+    // an old record's fields, too
+    load_tile(&mut world, GameFile::of_memory(&mut empty), (0, 0x80), TILE, u32::MAX);
 }
 
 #[test]
@@ -466,8 +469,8 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
         let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };
         let image = &world.doppelganger(id).unwrap().base;
-        assert_eq!(image.mTile, Some(index));
-        assert_eq!((image.mUnit.saved(), image.mPlayer.saved()), expected);
+        assert_eq!(image.tile, Some(index));
+        assert_eq!((image.unit.saved(), image.player.saved()), expected);
         // The file's numbers name nobody until the repair.
         let shown = world.image(id);
         assert_eq!((shown.unit, shown.player), (None, None));

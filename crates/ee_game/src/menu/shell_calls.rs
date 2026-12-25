@@ -16,10 +16,8 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
             for i in 0..ghosts::count_in(world) {
                 let Some(id) = ghosts::at_in(world, i) else { continue };
                 let Some(ghost) = world.ghost(id) else { continue };
-                let Some(class) = ghost.fields.mUnitClass.and_then(|k| world.class(k)) else { continue };
-                let turns = ee_sim::units::rec::ClassRef::at(class.fields.mUnitType as usize)
-                    .and_then(|slot| slot.resolve(world))
-                    .is_some_and(|c| c.fields.mAngularAcceleration > 0.);
+                let Some(class) = ghost.fields.unit_class.and_then(|k| world.class(k)) else { continue };
+                let turns = world.class(class.fields.unit_type).is_some_and(|c| c.fields.angular_acceleration > 0.);
                 if turns {
                     world.ghost_mut(id).unwrap().transformation.set_orientation(
                         ee_base::math::transform::RotationOrder::Ypr,

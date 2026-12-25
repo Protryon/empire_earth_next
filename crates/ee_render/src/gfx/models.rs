@@ -1,9 +1,8 @@
 //! The units' render object's fixed models (`EEROUnits::LoadMedia`, `src/Empire Earth/Graphics Thread/EEROUnits.cpp`):
-//! the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes turned by -2 pi / 14 from the
-//! centre, the texture over the unit square) and the three selection rings (a strip of `segments` quads, the
-//! segment count and the colour pattern by the model detail). The C++ keeps the models: it creates them, stores
-//! these values with the vertex and polygon arrays' setters, sets the materials and textures and computes the
-//! normals and bounds.
+//! the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes turned by -2 pi / 14 from the centre,
+//! the texture over the unit square) and the three selection rings (a strip of `segments` quads, the segment count and
+//! the colour pattern by the model detail). The caller keeps the models: it creates them, stores these values with the
+//! vertex and polygon arrays' setters, sets the materials and textures and computes the normals and bounds.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 

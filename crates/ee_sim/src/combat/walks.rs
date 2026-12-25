@@ -17,15 +17,15 @@ pub struct EeCombatLineIn {
     pub from_y: i32,
     pub to_x: i32,
     pub to_y: i32,
-    /// the shooter's class `mSkipsLineOfFireCheck`
+    /// the shooter's class `skips_line_of_fire_check`
     pub skips_check: i32,
     /// the target's hit points are positive
     pub target_alive: i32,
-    /// the shooter's class `mIsMelee`: the walls' bare test, no shot height
+    /// the shooter's class `is_melee`: the walls' bare test, no shot height
     pub bare: i32,
 }
 
-/// The target's top, as the C++ reads it (`EeCombatLineHost::target_top`).
+/// The target's top, as the host reads it (`EeCombatLineHost::target_top`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTargetTop {
     /// the target is a complex unit (else nothing below is read)
@@ -128,7 +128,7 @@ pub struct EeCombatAreaIn {
     pub tile_x: i32,
     pub tile_y: i32,
     pub radius: f32,
-    /// the damaging class's (the launcher's) `mFriendlyDamageFactor`
+    /// the damaging class's (the launcher's) `friendly_damage_factor`
     pub friendly_factor: f32,
     /// the direct target's complex unit (counted as hit already)
     pub target: Option<UnitHandle>,

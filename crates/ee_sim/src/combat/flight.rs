@@ -1,9 +1,9 @@
-//! The physics models' steps of projectiles and missiles (R5b.2, fourth round): `EEPMProjectile::Step0` (the
-//! launched shot placed on its arc, `arc` in lib.rs giving the move and the pitch), `EEPMProjectile::Step2` (a tick
-//! along the heading, the nose pulled down by gravity), `EEPMMissile::Accelerate` and `EEPMMissile::Home` (the turn
-//! toward the drop target by at most the turn rate, the speed by how far off target it points). Pure: the C++ keeps
-//! the objects, gathers the inputs (the ground point, the drop target) and sets the unit's location and tile from
-//! the result (`EEUpdateUnitTile`).
+//! The physics models' steps of projectiles and missiles (R5b.2, fourth round): `EEPMProjectile::Step0` (the launched
+//! shot placed on its arc, `arc` in lib.rs giving the move and the pitch), `EEPMProjectile::Step2` (a tick along the
+//! heading, the nose pulled down by gravity), `EEPMMissile::Accelerate` and `EEPMMissile::Home` (the turn toward the
+//! drop target by at most the turn rate, the speed by how far off target it points). Pure: the caller keeps the
+//! objects, gathers the inputs (the ground point, the drop target) and sets the unit's location and tile from the
+//! result (`EEUpdateUnitTile`).
 
 use crate::combat::geometry::matrix;
 use ee_base::math::transform::RotationOrder;
@@ -15,7 +15,7 @@ use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 pub struct EeCombatFlightIn {
     /// the unit's location (`mMatrix`, row by row) (Step2, Accelerate, Home)
     pub location: [f32; 16],
-    /// the projectile's launch point (`mProjectileStart`) (Step0)
+    /// the projectile's launch point (`projectile_start`) (Step0)
     pub start: [f32; 3],
     /// the drop target's point (Home)
     pub target: [f32; 3],
@@ -25,7 +25,7 @@ pub struct EeCombatFlightIn {
     pub move_y: f32,
     pub move_z: f32,
     pub pitch: f32,
-    /// the class's gravity (`mAcceleration`) (Step2)
+    /// the class's gravity (`acceleration`) (Step2)
     pub gravity: f32,
     /// the tick's seconds
     pub step: f32,
@@ -193,7 +193,7 @@ pub fn missile_home(i: &EeCombatFlightIn) -> EeCombatFlightOut {
     EeCombatFlightOut { moved: 1, speed, matrix: rows(&new) }
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 #[cfg(test)]
 mod tests {

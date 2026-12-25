@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
@@ -93,19 +94,26 @@ impl CuMoreHost for Mock {
             SlopeAxis::Roll => Trace::TerrainRoll,
         };
         let mut f = [0.; 4];
-        self.record(key, UnitHandle::from_raw(1), 0, 0, 0, &mut f, sim_world);
+        self.record(key, Some(UnitHandle::fixture(1)), 0, 0, 0, &mut f, sim_world);
         f[0]
     }
     fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint {
         let mut f = [0.; 4];
-        if self.record(Trace::TopPointOf, UnitHandle::from_raw(1), UnitHandle::opt_u64(target), 0, 0, &mut f, sim_world)
-            != 0
+        if self.record(
+            Trace::TopPointOf,
+            Some(UnitHandle::fixture(1)),
+            UnitHandle::opt_u64(target),
+            0,
+            0,
+            &mut f,
+            sim_world,
+        ) != 0
         {
             TargetPoint::ModelTop([f[0], f[1], f[2]])
         } else {
             self.record(
                 Trace::PositionOf,
-                UnitHandle::from_raw(1),
+                Some(UnitHandle::fixture(1)),
                 UnitHandle::opt_u64(target),
                 0,
                 0,
@@ -118,7 +126,7 @@ impl CuMoreHost for Mock {
     fn project_target(&mut self, target: Option<UnitHandle>, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
         self.record(
             Trace::ApplyOf,
-            UnitHandle::from_raw(1),
+            Some(UnitHandle::fixture(1)),
             UnitHandle::opt_u64(target),
             0,
             0,
@@ -130,11 +138,19 @@ impl CuMoreHost for Mock {
     fn queue_uncaptured(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         front: bool,
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4], sim_world);
+        self.record(
+            Trace::QueueUncaptured,
+            unit,
+            0,
+            i64::from(technology.raw()),
+            i64::from(front),
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
 }
 
@@ -147,15 +163,22 @@ fn the_tqrs_tag_is_the_capture_tags_order() {
 fn queue_research_records_tqrs_around_the_body() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(queue_research(&mut h, UnitHandle::from_raw(1), 7, true, None, sim_world).is_none());
+    assert!(queue_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(7), true, None, sim_world).is_none());
     assert_eq!(h.ops(), vec![Trace::QueueUncaptured]);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::PlayerId), 0, 2)
         .answer(Trace::Read(Query::UnitId), 0, 30)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 40)
         .answer(Trace::Read(Query::QueueSize), 0, 1);
-    let record =
-        queue_research(&mut h, UnitHandle::from_raw(1), 7, false, Some(Default::default()), sim_world).unwrap();
+    let record = queue_research(
+        &mut h,
+        Some(UnitHandle::fixture(1)),
+        TechnologyId::new(7),
+        false,
+        Some(Default::default()),
+        sim_world,
+    )
+    .unwrap();
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     assert_eq!(record.data, bytes);
@@ -168,16 +191,16 @@ fn queue_research_records_tqrs_around_the_body() {
 fn offsets_and_heights() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 3);
-    assert_eq!(add_center_offset(&mut h, UnitHandle::from_raw(1), 2.0, 5.0, sim_world), (3.5, 6.5));
+    assert_eq!(add_center_offset(&mut h, Some(UnitHandle::fixture(1)), 2.0, 5.0, sim_world), (3.5, 6.5));
     let mut h = Mock::default();
-    assert_eq!(add_center_offset(&mut h, UnitHandle::from_raw(1), 2.0, 5.0, sim_world), (2.5, 5.5));
+    assert_eq!(add_center_offset(&mut h, Some(UnitHandle::fixture(1)), 2.0, 5.0, sim_world), (2.5, 5.5));
     // half built: half the scaled top
     let mut h = Mock::default()
         .float(Trace::EffectTop, [0.0, 0.0, 4.0, 0.0])
         .answer(Trace::ReadFloat(FloatField::Scale), 0, i64::from(1.5f32.to_bits()))
         .answer(Trace::Read(Query::HitPoints), 0, 5)
         .answer(Trace::Read(Query::MaxHitPoints), 0, 10);
-    assert_eq!(effect_height(&mut h, UnitHandle::from_raw(1), true, sim_world), 3.0);
+    assert_eq!(effect_height(&mut h, Some(UnitHandle::fixture(1)), true, sim_world), 3.0);
     assert_eq!(h.asked(Trace::EffectTop).2, 1);
 }
 
@@ -194,12 +217,12 @@ fn assert_pose(h: &Mock, p: [f32; 3], yaw: f32, roll: f32) {
 fn facing_a_point_and_a_square() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().float(Trace::LocationOut, [1.0, 1.0, 0.0, 0.0]);
-    face_toward(&mut h, UnitHandle::from_raw(1), [1.0, 3.0, 0.0], sim_world);
+    face_toward(&mut h, Some(UnitHandle::fixture(1)), [1.0, 3.0, 0.0], sim_world);
     assert_pose(&h, [1.0, 1.0, 0.0], um_arctan2(-0.0, 2.0), 0.0);
     assert_eq!(*h.ops().last().unwrap(), Trace::ApplyTransformation);
     // a 3x3 square at (4, 4): its centre tile (5, 5), facing from (5.5, 1.5)
     let mut h = Mock::default().float(Trace::LocationOut, [5.5, 1.5, 0.0, 0.0]);
-    face_toward_square(&mut h, UnitHandle::from_raw(1), 4, 4, 3, sim_world);
+    face_toward_square(&mut h, Some(UnitHandle::fixture(1)), 4, 4, 3, sim_world);
     assert_pose(&h, [5.5, 1.5, 0.0], um_arctan2(-0.0, 4.0), 0.0);
 }
 
@@ -211,7 +234,7 @@ fn facing_a_target() {
         .answer(Trace::Peer(Query::Class(ClassField::TileSize)), 9, 2)
         .answer(Trace::Peer(Query::TileX), 9, 3)
         .answer(Trace::Peer(Query::TileY), 9, 4);
-    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
+    face_target(&mut h, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), sim_world);
     assert!(h.placed.is_some());
     assert!(!h.ops().contains(&Trace::TopPointOf));
     // a modelled target: its top point scaled in x and y
@@ -220,11 +243,11 @@ fn facing_a_target() {
         9,
         i64::from(2.0f32.to_bits()),
     );
-    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
+    face_target(&mut h, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), sim_world);
     assert_eq!(h.asked(Trace::ApplyOf).4, [2.0, 4.0, 3.0, 0.0]);
     assert!(!h.ops().contains(&Trace::PositionOf));
     let mut h = Mock::default();
-    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
+    face_target(&mut h, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(9)), sim_world);
     assert!(h.ops().windows(2).any(|pair| pair == [Trace::TopPointOf, Trace::PositionOf]));
     assert!(!h.ops().contains(&Trace::ApplyOf));
 }
@@ -234,7 +257,7 @@ fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle
     let mut world = crate::World::new();
     let ids = [[5, 7], [8, 9]].map(|[x, y]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        [unit.rts.mTileX, unit.rts.mTileY] = [x, y];
+        unit.rts.tile_xy = Some([x, y]);
         let (id, handle) = world.units_mut().insert(unit, true);
         (id, Some(handle))
     });
@@ -252,14 +275,14 @@ fn a_worker_turns_on_its_tile_towards_a_tree_a_mine_and_a_unit() {
     // a mine of 3 x 3 tiles: the middle of the tile at its centre
     let class = crate::ids::ClassId::new(1);
     let mut mine = crate::world::UnitClass::new();
-    mine.fields.mTileSize = 3;
+    mine.fields.tile_size = 3;
     world.unit_classes_mut().insert(class, mine);
-    world.units_mut().get_mut(target).unwrap().unit.mUnitClass = Some(class);
+    world.units_mut().get_mut(target).unwrap().unit.unit_class = Some(class);
     assert_eq!(way(&world), Some([4.25, 2.75]));
     // an animal without a top point in its model: where its model stands
     let animal = world.units_mut().get_mut(target).unwrap();
-    animal.unit.mUnitClass = None;
-    animal.unit.mComplexUnit = Some(target);
+    animal.unit.unit_class = None;
+    animal.unit.complex_unit = Some(target);
     let m = &mut animal.physical_model.location.m;
     [m[0][3], m[1][3]] = [6.25, 7.];
     assert_eq!(way(&world), Some([1., -0.75]));
@@ -293,7 +316,11 @@ fn a_worker_faces_its_target_only_when_a_turn_would_change_nothing() {
     };
     assert_eq!(turns(|_, _| {}), (false, false), "the first turn");
     assert_eq!(turns(|_, _| {}), (true, true));
-    assert_eq!(turns(|_, target| target.rts.mTileX = 2), (false, false), "the target went elsewhere");
+    assert_eq!(
+        turns(|_, target| target.rts.tile_xy.get_or_insert_default()[0] = 2),
+        (false, false),
+        "the target went elsewhere"
+    );
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[0][3] = 5.5), (false, false), "a step aside");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[1][0] = 0.), (false, false), "turned by others");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[2][3] = 9.), (true, true), "only lifted");
@@ -306,10 +333,10 @@ fn a_moved_walking_or_swimming_worker_takes_the_full_placement() {
         edit(world.units_mut().get_mut(worker).unwrap());
         turn_in_place(&world, world.units().get(worker).unwrap(), target)
     };
-    assert_eq!(way(|u| u.complex.mAnimation = 2), None);
-    assert_eq!(way(|u| u.complex.mAnimation = 0xd), None);
-    assert!(way(|u| u.complex.mAnimation = 7).is_some());
-    assert_eq!(way(|u| u.rts.mTileX = 4), None);
+    assert_eq!(way(|u| u.complex.animation = 2), None);
+    assert_eq!(way(|u| u.complex.animation = 0xd), None);
+    assert!(way(|u| u.complex.animation = 7).is_some());
+    assert_eq!(way(|u| u.rts.tile_xy.get_or_insert_default()[0] = 4), None);
 }
 
 #[test]
@@ -318,7 +345,7 @@ fn placing_on_the_ground() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::Rolls)), 0, 1)
         .float(Trace::TerrainRoll, [0.25, 0.0, 0.0, 0.0]);
-    place_on_ground(&mut h, UnitHandle::from_raw(1), [1.0, 2.0, 3.0], sim_world);
+    place_on_ground(&mut h, Some(UnitHandle::fixture(1)), [1.0, 2.0, 3.0], sim_world);
     assert_eq!(h.asked(Trace::GroundPoint).4, [1.0, 2.0, 3.0, 0.0]);
     assert_pose(&h, [1., 2., 3.], um_arctan2(-0.0, 1.0), 0.25);
     assert!(!h.ops().contains(&Trace::TerrainPitch));
@@ -363,7 +390,7 @@ fn pending_effect_height_releases_the_session_before_model_lookup() {
     let mut world = crate::World::new();
     let session = std::sync::Arc::downgrade(&world.shared);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.complex.mIsBuilt = true;
+    record.complex.is_built = true;
     record.physical_model.frame = 17;
     let (key, unit) = world.units_mut().insert(record, true);
     let height = EffectHeight::read(&world, Some(unit), world.units().get(key));

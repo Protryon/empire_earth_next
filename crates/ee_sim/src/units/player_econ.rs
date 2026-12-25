@@ -7,7 +7,12 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::{PlayerHandle, TechNodeId};
+#[cfg(test)]
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, PlayerHandle, TechNodeId};
+use crate::tech::pricing::producer_number;
+#[cfg(test)]
+use crate::units::player::ImprovementOrder;
 use std::thread::{self, ThreadId};
 
 use crate::units::player::{Player, PlayerHost, PlayerQuery, Rejection};
@@ -32,7 +37,7 @@ pub(super) fn population_settings(world: &crate::World) -> Option<(usize, i32)> 
 
 fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
     let fields = &player.fields;
-    let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+    let bonus = fields.population_limit_bonus.wrapping_add(fields.share_bonus);
     bonus.wrapping_add(limit)
 }
 
@@ -57,17 +62,17 @@ fn base_population_uses_the_published_limit_and_both_bonuses() {
     use crate::world::WorldView;
     let mut world = crate::World::new();
     let mut p = crate::world::Player::new();
-    p.fields.mShareBonus = 3;
-    p.fields.mPopulationLimitBonus = 4;
+    p.fields.share_bonus = 3;
+    p.fields.population_limit_bonus = 4;
     assert_eq!(base_population_limit(&world, &p), 7);
     world.population_rules =
         Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 2, wonders_to_win: 1 });
     assert_eq!(base_population_limit(&world, &p), 57);
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mPlayerPopulationLimit = 123;
+    header.rts.player_population_limit = 123;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     assert_eq!(base_population_limit(&world, &p), 130);
-    p.fields.mPopulationLimitBonus = i32::MAX;
+    p.fields.population_limit_bonus = i32::MAX;
     assert_eq!(base_population_limit(&world, &p), i32::MAX.wrapping_add(126));
 }
 
@@ -148,11 +153,13 @@ pub struct Balance {
     player: i32,
     caps: [i32; 5],
     population: i32,
+    /// the technology's number, -1 for a node without data
     technology: Option<i32>,
 }
 
+/// The number of the node's technology as the records have it: -1 without data.
 pub(super) fn technology_id(world: &crate::World, node: Option<TechNodeId>) -> i32 {
-    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.mID)
+    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.id.raw())
 }
 
 /// Payments and refunds record the technology *after* settlement. Its ID
@@ -166,8 +173,8 @@ impl PlayerQuery for Receipt {
             crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
                 (
                     pl.raw_id() as i32,
-                    std::array::from_fn(|i| pl.saved.mResourceCaps[i + 2] as i32),
-                    pl.saved.mPopulationCount as i32,
+                    std::array::from_fn(|i| pl.saved.resource_caps[i + 2] as i32),
+                    pl.saved.population_count as i32,
                 )
             })
             .unwrap_or_default();
@@ -202,7 +209,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        order: (i32, i32),
+        order: (Option<ClassId>, i32),
         sim_world: &crate::World,
     ) -> bool {
         let s = Decision::new(self.e, sim_world);
@@ -219,64 +226,71 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
             #[cfg(not(test))]
             crate::units::player::PlayerBacking::_Marker(_) => unreachable!(),
         };
-        s.finish(Trace::Afford, &[id, ty, count], ok, sim_world)
+        s.finish(Trace::Afford, &[id, producer_number(ty), count], ok, sim_world)
     }
     #[cfg(test)]
-    pub fn pay(self, node: Option<TechNodeId>, ty: i32, fraction: f32, sim_world: &mut crate::World) {
+    pub fn pay(self, node: Option<TechNodeId>, ty: Option<ClassId>, fraction: f32, sim_world: &mut crate::World) {
         let s = Decision::new(self.e, sim_world);
         self.p.pay(node, ty, fraction, sim_world);
-        s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
+        s.record(Trace::Pay, &[producer_number(ty), fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
-    pub fn pay_improvement(self, class: Option<crate::ids::UnitClassHandle>, index: i32, sim_world: &mut crate::World) {
+    pub fn pay_improvement(
+        self,
+        class: Option<crate::ids::UnitClassHandle>,
+        kind: EEImprovementKind,
+        sim_world: &mut crate::World,
+    ) {
         let s = Decision::new(self.e, sim_world);
-        let ty = class.map_or(-1, |class| self.p.pay_class_improvement(class, index, sim_world) as i32);
-        s.finish(Trace::PayImprovement, &[ty, index], 0, sim_world);
+        let ty = class.and_then(|class| self.p.pay_class_improvement(class, kind, sim_world));
+        s.finish(Trace::PayImprovement, &[ty.map_or(-1, |ty| ty.raw().into()), kind as i32], 0, sim_world);
     }
     pub fn refund(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: Option<TechNodeId>,
-        ty: i32,
+        ty: Option<ClassId>,
         fraction: f32,
         sim_world: &mut crate::World,
     ) {
         let s = Decision::new(self.e, sim_world);
         self.p.refund_technology(owner, node, ty, fraction, sim_world);
-        s.record(Trace::Refund, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
+        s.record(Trace::Refund, &[producer_number(ty), fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
-    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
+    pub fn can_buy(self, order: ImprovementOrder, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
         let s = Decision::new(self.e, sim_world);
         let mut why = None;
-        let ok = self.p.can_buy(ty, index, &mut why);
-        s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why, sim_world)
+        let ok = self.p.can_buy(order, &mut why);
+        let [ty, kind] = order.words();
+        s.explain(Trace::Buy, &[ty, kind, text.is_some() as i32], ok, text, why, sim_world)
     }
     #[cfg(test)]
-    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
+    pub fn can_improve(self, order: ImprovementOrder, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
         let s = Decision::new(self.e, sim_world);
-        let ok = self.p.can_improve(ty, index);
-        s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None, sim_world)
+        let ok = self.p.can_improve(order);
+        let [ty, kind] = order.words();
+        s.explain(Trace::Improve, &[ty, kind, text.is_some() as i32], ok, text, None, sim_world)
     }
     #[cfg(test)]
-    pub fn maxed(self, ty: u32, index: i32, sim_world: &crate::World) -> bool {
+    pub fn maxed(self, order: ImprovementOrder, sim_world: &crate::World) -> bool {
         let s = Decision::new(self.e, sim_world);
-        s.finish(Trace::Maxed, &[ty as i32, index], self.p.is_improvement_maxed(ty, index), sim_world)
+        s.finish(Trace::Maxed, &order.words(), self.p.is_improvement_maxed(order), sim_world)
     }
     #[cfg(test)]
-    pub fn level(self, ty: u32, index: i32, sim_world: &crate::World) -> i32 {
+    pub fn level(self, order: ImprovementOrder, sim_world: &crate::World) -> i32 {
         let s = Decision::new(self.e, sim_world);
-        s.finish(Trace::Level, &[ty as i32, index], self.p.level(ty, index), sim_world)
+        s.finish(Trace::Level, &order.words(), self.p.level(order), sim_world)
     }
     #[cfg(test)]
-    pub fn queued(self, ty: u32, index: i32, sim_world: &crate::World) -> i32 {
+    pub fn queued(self, order: ImprovementOrder, sim_world: &crate::World) -> i32 {
         let s = Decision::new(self.e, sim_world);
-        s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index), sim_world)
+        s.finish(Trace::CountQueued, &order.words(), self.p.count_queued(order), sim_world)
     }
     #[cfg(test)]
-    pub fn advance(self, ty: u32, sim_world: &mut crate::World) -> bool {
+    pub fn advance(self, ty: ClassId, sim_world: &mut crate::World) -> bool {
         let s = Decision::new(self.e, sim_world);
-        s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty, sim_world), sim_world)
+        s.finish(Trace::Advance, &[ty.raw().into()], self.p.advance(ty, sim_world), sim_world)
     }
     #[cfg(test)]
     pub fn can_repair(
@@ -287,7 +301,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     ) -> bool {
         let s = Decision::new(self.e, sim_world);
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
-        s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, sim_world)
+        s.finish(Trace::Repair, &[producer_number(ty), producer_number(other_type), amount as i32], ok, sim_world)
     }
     #[cfg(test)]
     pub fn total_population(self, pending: bool, garrisoned: bool, sim_world: &crate::World) -> i32 {
@@ -308,14 +322,14 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn apply(
         self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        ty: i32,
-        index: i32,
+        order: ImprovementOrder,
         lower: bool,
         sim_world: &mut crate::World,
     ) {
         let s = Decision::new(self.e, sim_world);
-        self.p.apply_improvement(session, ty, index, lower, sim_world);
-        s.finish(Trace::Apply, &[ty, index, lower as i32], 0, sim_world);
+        self.p.apply_improvement(session, order, lower, sim_world);
+        let [ty, kind] = order.words();
+        s.finish(Trace::Apply, &[ty, kind, lower as i32], 0, sim_world);
     }
 }
 
@@ -393,7 +407,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
     }
 }
 
-pub(super) fn advance_queue(world: &mut crate::World, player: Option<PlayerHandle>, key: u32) -> bool {
+pub(super) fn advance_queue(world: &mut crate::World, player: Option<PlayerHandle>, key: ClassId) -> bool {
     use crate::units::player::{Advance, PlayerEdit};
     let Some(player) = player else { return false };
     #[cfg(not(test))]
@@ -411,6 +425,7 @@ pub(super) fn advance_queue(world: &mut crate::World, player: Option<PlayerHandl
 pub mod game {
     use super::*;
     use crate::app::{capture, capture_record};
+    use crate::ids::TechnologyId;
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
     enum BalanceSource<'a> {
@@ -483,7 +498,7 @@ pub mod game {
     pub(crate) fn approved_production(
         world: &mut crate::World,
         player: Option<PlayerHandle>,
-        order: (i32, i32, i32),
+        order: (Option<TechnologyId>, Option<ClassId>, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut ByteText>,
@@ -500,7 +515,14 @@ pub mod game {
         let (tech, class, count) = order;
         decision.explain(
             Trace::Produce,
-            &[tech, class, count, check as i32, wonder, text.is_some() as i32],
+            &[
+                TechnologyId::to_record(tech),
+                producer_number(class),
+                count,
+                check as i32,
+                wonder,
+                text.is_some() as i32,
+            ],
             approved.is_some(),
             text,
             why,
@@ -515,7 +537,7 @@ pub mod game {
         world: &mut crate::World,
         player: Option<PlayerHandle>,
         node: Option<TechNodeId>,
-        kind: i32,
+        kind: Option<ClassId>,
         fraction: f32,
     ) {
         let Some(player) = player else { return };
@@ -523,7 +545,7 @@ pub mod game {
         let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Refund,
-            &[kind, fraction.to_bits() as i32],
+            &[producer_number(kind), fraction.to_bits() as i32],
             0,
             None,
             Some(node),
@@ -540,7 +562,7 @@ pub mod game {
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let (ty, other_type, ok) = crate::units::player::RepairCost { unit, other, amount }.read(world, player);
-        decision.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, world)
+        decision.finish(Trace::Repair, &[producer_number(ty), producer_number(other_type), amount as i32], ok, world)
     }
 
     /// No economy call or callback occurs inside settlement. Like refund,
@@ -549,7 +571,7 @@ pub mod game {
         world: &mut crate::World,
         player: PlayerHandle,
         node: Option<TechNodeId>,
-        unit_type: i32,
+        unit_type: Option<ClassId>,
         fraction: f32,
     ) {
         if node.is_some() {
@@ -558,7 +580,7 @@ pub mod game {
         let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
             Trace::Pay,
-            &[unit_type, fraction.to_bits() as i32],
+            &[producer_number(unit_type), fraction.to_bits() as i32],
             0,
             None,
             Some(node),
@@ -571,7 +593,8 @@ pub mod game {
     pub(crate) fn queue_in(world: &mut crate::World, player: PlayerHandle, order: ImprovementOrder) {
         crate::units::player::PlayerEdit { world, player }.buy_and_queue(order);
         let mut host = borrowed_host(world, Some(player));
-        Decision::new(&mut host, world).finish(Trace::Queue, &[order.unit_type as i32, order.index, 0, 0], 0, world);
+        let [ty, kind] = order.words();
+        Decision::new(&mut host, world).finish(Trace::Queue, &[ty, kind, 0, 0], 0, world);
     }
 
     /// Read-only decisions and their PLEC balances use one player snapshot.
@@ -580,39 +603,24 @@ pub mod game {
         pub player: Option<PlayerHandle>,
     }
     impl EconomyView<'_> {
-        pub fn can_buy(
-            &self,
-            unit_type: u32,
-            index: i32,
-            text: Option<&mut ByteText>,
-            sim_world: &crate::World,
-        ) -> bool {
+        pub fn can_buy(&self, order: ImprovementOrder, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
             let mut host = borrowed_host(self.world, self.player);
             let decision = Decision::new(&mut host, sim_world);
-            let order = ImprovementOrder { unit_type, index };
             let check = crate::units::player::CheckBuy(order).read(self.world, self.player);
             let ok = matches!(check, Ok(Some(_)));
-            decision.explain(
-                Trace::Buy,
-                &[unit_type as i32, index, text.is_some() as i32],
-                ok,
-                text,
-                check.err(),
-                sim_world,
-            )
+            let [ty, kind] = order.words();
+            decision.explain(Trace::Buy, &[ty, kind, text.is_some() as i32], ok, text, check.err(), sim_world)
         }
-        pub fn maxed(&self, unit_type: u32, index: i32, sim_world: &crate::World) -> bool {
+        pub fn maxed(&self, order: ImprovementOrder, sim_world: &crate::World) -> bool {
             let mut host = borrowed_host(self.world, self.player);
             let decision = Decision::new(&mut host, sim_world);
-            let order = ImprovementOrder { unit_type, index };
             let maxed = order.read(self.world, self.player).is_none_or(|offer| offer.maxed());
-            decision.finish(Trace::Maxed, &[unit_type as i32, index], maxed, sim_world)
+            decision.finish(Trace::Maxed, &order.words(), maxed, sim_world)
         }
-        pub fn level(&self, unit_type: u32, index: i32) -> i32 {
-            ImprovementOrder { unit_type, index }.level_in(self.world, self.player)
+        pub fn level(&self, order: ImprovementOrder) -> i32 {
+            order.level_in(self.world, self.player)
         }
-        pub fn queued(&self, unit_type: u32, index: i32) -> i32 {
-            let order = ImprovementOrder { unit_type, index };
+        pub fn queued(&self, order: ImprovementOrder) -> i32 {
             let count =
                 crate::units::player::Progress(order).read(self.world, self.player).map_or(0, |(_, count)| count);
             record_waiting(self.world, self.player, order, count);
@@ -629,7 +637,7 @@ pub mod game {
         order: ImprovementOrder,
         text: &mut ByteText,
     ) -> bool {
-        EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text), world)
+        EconomyView { world, player }.can_buy(order, Some(text), world)
     }
 
     /// ResearchAll needs the same traced CanImprove decision as the live
@@ -638,7 +646,8 @@ pub mod game {
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
         let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
-        decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed, world)
+        let [ty, kind] = order.words();
+        decision.finish(Trace::Improve, &[ty, kind, 0], allowed, world)
     }
 
     pub(in crate::units) fn record_level(
@@ -648,7 +657,7 @@ pub mod game {
         level: i32,
     ) {
         let mut host = borrowed_host(world, player);
-        Decision::new(&mut host, world).finish(Trace::Level, &[order.unit_type as i32, order.index], level, world);
+        Decision::new(&mut host, world).finish(Trace::Level, &order.words(), level, world);
     }
 
     pub(in crate::units) fn record_waiting(
@@ -658,12 +667,7 @@ pub mod game {
         count: i32,
     ) {
         let mut host = borrowed_host(world, player);
-        Decision::new(&mut host, world).finish(
-            Trace::CountQueued,
-            &[order.unit_type as i32, order.index],
-            count,
-            world,
-        );
+        Decision::new(&mut host, world).finish(Trace::CountQueued, &order.words(), count, world);
     }
 
     pub(in crate::units) fn record_removal(
@@ -673,12 +677,8 @@ pub mod game {
         not_running: bool,
     ) {
         let mut host = borrowed_host(world, player);
-        Decision::new(&mut host, world).finish(
-            Trace::Remove,
-            &[order.unit_type as i32, order.index, not_running as i32],
-            0,
-            world,
-        );
+        let [ty, kind] = order.words();
+        Decision::new(&mut host, world).finish(Trace::Remove, &[ty, kind, not_running as i32], 0, world);
     }
 
     /// Counting pending and garrisoned units is read-only. Reuse the
@@ -706,7 +706,7 @@ pub mod game {
         let decision = Decision::new(&mut host, world);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
         let (id, ok) = if player.is_none() { (-1, false) } else { quote.read(world, player) };
-        decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)
+        decision.finish(Trace::Afford, &[id, producer_number(unit_type), count], ok, world)
     }
 
     pub(crate) struct Purchase {
@@ -749,11 +749,11 @@ pub mod game {
         world: &crate::World,
         player: Option<PlayerHandle>,
         participant: Participant,
-        key: u32,
+        key: ClassId,
         remove: bool,
     ) {
         let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
-        Decision::new(&mut host, world).finish(Trace::Advance, &[key as i32], remove, world);
+        Decision::new(&mut host, world).finish(Trace::Advance, &[key.raw().into()], remove, world);
     }
 
     /// Capture starts in the first level edit. It spans visibility and
@@ -777,13 +777,14 @@ pub mod game {
         }
     }
     impl ImprovementTrace<'_, '_> {
-        pub(in crate::units) fn finish(self, ty: i32, index: i32, lower: bool, sim_world: &crate::World) {
-            self.0.finish(Trace::Apply, &[ty, index, lower as i32], 0, sim_world);
+        pub(in crate::units) fn finish(self, order: ImprovementOrder, lower: bool, sim_world: &crate::World) {
+            let [ty, kind] = order.words();
+            self.0.finish(Trace::Apply, &[ty, kind, lower as i32], 0, sim_world);
         }
     }
     impl EeUnitsPlayerRefs<'_> {
-        pub fn apply_improvement(&self, ty: i32, index: i32, lower: bool, sim_world: &mut crate::World) {
-            with_ref(self, |p| p.apply_improvement(self.owner, ty, index, lower, sim_world));
+        pub fn apply_improvement(&self, order: ImprovementOrder, lower: bool, sim_world: &mut crate::World) {
+            with_ref(self, |p| p.apply_improvement(self.owner, order, lower, sim_world));
         }
     }
 }

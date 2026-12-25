@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision)] // the C++'s float constants as written
 
 use super::rec::MapSource;
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::uu::EeUnitsUuUnit;
@@ -20,7 +21,7 @@ pub trait BuildingHost {
     fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle>;
     /// The player's enemy flag and a complex unit's
-    /// `mNextPart` (`next`) or `mPreviousPart`
+    /// `next_part` (`next`) or `previous_part`
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, sim_world: &crate::World) -> bool;
     fn gate_pieces(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 3];
     /// The occupant and its membership in the gate set.
@@ -30,8 +31,6 @@ pub trait BuildingHost {
 /// the quarter of each side (0x4c8ef8) and the steps along the four sides (0x4c8f08)
 const SIDE_QUARTERS: [i32; 4] = [0, 2, 1, 3];
 const SIDE_STEPS: [[i32; 2]; 4] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SPACE: i32 = 12;
 /// the gate's opening range: half the unit's inner sphere plus 1 (0x447010); the search radius (0x447018)
 const GATE_RANGE_BASE: f32 = 1.0;
 const GATE_SEARCH_RADIUS: f32 = 2.5;
@@ -48,7 +47,7 @@ fn active_grid(world: &World) -> Option<&Map> {
 
 /// `CountTerrainRun`: how many tiles of `terrain` follow (x, y) in steps of (dx, dy), up to `length` (the tiles'
 /// coordinates are `unsigned long`s); whether all did.
-fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: i32) -> (bool, i32) {
+fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: TerrainType) -> (bool, i32) {
     let (mut tx, mut ty) = (x, y);
     let mut i = 0;
     while i < length {
@@ -68,7 +67,7 @@ pub fn dock_facing(world: &World, x: u32, y: u32) -> i32 {
     let grid = active_grid(world);
     let mut counts = [0i32; 4];
     for (i, step) in SIDE_STEPS.iter().enumerate() {
-        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TERRAIN_SPACE).1;
+        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TerrainType::SPACE).1;
     }
     let mut result = 0;
     let mut best = -1;
@@ -100,7 +99,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
         // (a quarter not in the table leaves the side at 4: the original read past its steps; the quarter is always
         // one of the four)
         let step = SIDE_STEPS[side & 3];
-        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TERRAIN_DEEP_WATER);
+        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TerrainType::DEEP_WATER);
         if all {
             break;
         }
@@ -123,7 +122,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
 /// `EEGetFacingQuarter`: the map quarter (0..3) a tile faces from the middle of its continent (space maps) or of
 /// the map.
 pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
-    let size = world.map().map_or(0, |m| m.rts.mSize);
+    let size = world.map().map_or(0, |m| m.rts.size);
     let center = if MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map()) {
         continent_center(world, x, y)
     } else {
@@ -300,10 +299,10 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle
         }
         let (u, member) = h.gate_unit(Some(other), sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
+        if !member || u.unit.hit_points <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
             continue;
         }
-        found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere), sim_world);
+        found = near_gate(h, &pieces, &u, opening_range(class.inner_collision_sphere), sim_world);
     }
     found
 }
@@ -321,20 +320,20 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>
         let (u, member) = h.gate_unit(Some(other), sim_world);
         let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if u.unit.mHitPoints > 0 {
+        if u.unit.hit_points > 0 {
             let passes = if friend {
                 if u.stats_max_velocity <= 0.0 {
                     found = false;
                     continue;
                 }
-                class.mDomains.has(Domains::LAND)
+                class.domains.has(Domains::LAND)
             } else {
                 member
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
                 let c = if u.complex.is_some() && u.complex != Some(other) { h.unit(u.complex, sim_world) } else { u };
-                if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere), sim_world) {
+                if near_gate(h, &pieces, &c, opening_range(class.inner_collision_sphere), sim_world) {
                     found = true;
                     continue;
                 }

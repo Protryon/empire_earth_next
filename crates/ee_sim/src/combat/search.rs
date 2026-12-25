@@ -5,10 +5,11 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_data::known;
 
 /// The outcome of one candidate, as the capture's trace numbers it (`SearchHost::trace`).
 #[repr(i32)]
@@ -41,9 +42,9 @@ pub struct EeCombatSearchIn {
     pub range: f32,
     pub reach: f32,
     pub scale: f32,
-    /// its class's `mMinRange`
+    /// its class's `min_range`
     pub min_range: f32,
-    /// its class's `mIsMelee`, `mShootsHigh`; its stats' `mCanFireOverWalls`
+    /// its class's `is_melee`, `shoots_high`; its stats' `can_fire_over_walls`
     pub melee: i32,
     pub shoots_high: i32,
     pub over_walls: i32,
@@ -69,10 +70,10 @@ pub struct EeCombatSearchIn {
 /// A candidate's own values as a search reads them (`SearchHost::target`; pure reads).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatSearchTarget {
-    /// its class's `mTileSize > 1`
+    /// its class's `tile_size > 1`
     pub multiple: i32,
-    /// its class's `mUnitType`
-    pub unit_type: i32,
+    /// its class's `unit_type`
+    pub unit_type: ClassId,
     /// its stats' attack and maximum velocity
     pub attack: f32,
     pub max_velocity: f32,
@@ -127,7 +128,12 @@ pub trait SearchHost {
     /// The candidate's own values.
     fn target(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        sim_world: &mut crate::World,
+    ) -> f32;
     /// `gToHitTable.GetAttackFactor(the unit's ammo, the candidate's class, the players)`.
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32;
     /// `EEIsLineToUnitBlocked(unit, candidate, ...)`.
@@ -246,9 +252,9 @@ impl Search {
         sim_world: &mut crate::World,
     ) -> f32 {
         if i.unit_x == i.x && i.unit_y == i.y {
-            host.hit_distance_squared(unit, -10000.0, -10000.0, sim_world)
+            host.hit_distance_squared(unit, None, sim_world)
         } else {
-            host.hit_distance_squared(unit, self.center_x, self.center_y, sim_world)
+            host.hit_distance_squared(unit, Some([self.center_x, self.center_y]), sim_world)
         }
     }
 
@@ -319,12 +325,12 @@ impl Search {
             return host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
         }
         let row = self.row(i);
-        let preferred = t.unit_type == row[5];
+        let preferred = i32::from(t.unit_type.raw()) == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
             let attacks_unit = host.attacks_unit(unit, sim_world);
             // the anti missile battery is always scored as a still target
-            let still = t.max_velocity == 0.0 || t.unit_type == ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
+            let still = t.max_velocity == 0.0 || t.unit_type == known::unit::N14_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
                 return host.trace(unit, CandidateOutcome::NotBetter, score, sim_world);
@@ -538,7 +544,7 @@ impl Search {
         }
         let distance = self.distance(i, host, unit, sim_world);
         let to_hit = host.attack_factor(unit, sim_world);
-        // (the backward side has no `mShootsHigh` test, as in the original)
+        // (the backward side has no `shoots_high` test, as in the original)
         if !(distance <= self.reach_squared
             && (!self.immobile || self.mode != 1 || distance < self.scaled_range_squared)
             && distance >= self.min_range_squared
@@ -549,7 +555,7 @@ impl Search {
             return false;
         }
         let t = host.target(unit, sim_world);
-        if t.unit_type == row[5] {
+        if i32::from(t.unit_type.raw()) == row[5] {
             host.trace(unit, CandidateOutcome::Preferred, 0, sim_world);
             self.best = unit;
             self.done = true;

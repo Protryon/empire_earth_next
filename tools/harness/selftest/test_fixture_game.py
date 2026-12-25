@@ -62,6 +62,26 @@ class GameExit(unittest.TestCase):
         self.assertTrue(summary['error'].startswith('a step; the game'))
 
 
+class RejectedClick(unittest.TestCase):
+    """The index of a widget comes from a listing, which may be of the panel shown just before."""
+
+    def click(self, verdicts, listings):
+        g = Mock()
+        g.command.side_effect = range(1, 9)
+        g.verdict.side_effect = lambda seq: verdicts[seq - 1]
+        with patch.object(fg, 'settled_widget', side_effect=listings):
+            return fg.click_widget(g, None, 27, 'load', 'the quick load'), [c.args[0] for c in g.command.call_args_list]
+
+    def test_a_rejected_click_looks_the_widget_up_again(self):
+        listings = [(26, {26: dict(key='load')}), (4, {4: dict(key='load')})]
+        seq, commands = self.click(['rejected', 'iced-clicked'], listings)
+        self.assertEqual((seq, commands), (2, ['iclick 27 26', 'iclick 27 4']))
+
+    def test_a_widget_that_stays_rejected_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "the fixture says 'rejected'"):
+            self.click(['rejected'] * 3, [(26, {26: dict(key='load')})] * 3)
+
+
 class WindowFocus(unittest.TestCase):
     def test_never_override_explicit_focus(self):
         import ctypes
@@ -98,6 +118,24 @@ class WindowFocus(unittest.TestCase):
                 patch.object(fixture_driver, 'order_state', return_value=dict(order=order, units=[])):
             fixture_driver.order_step(g, fg.GAME, 'gather')
         self.assertEqual([c[0] for c in calls.mock_calls], ['focus', 'command'])
+
+
+class MoveOrder(unittest.TestCase):
+    def watch(self, *polls):
+        g = Mock()
+        g.raw.side_effect = ['\n'.join(f'orderwatch {seq} {unit} {x} 47.50 kActionMove' for seq, unit, x in poll)
+                             for poll in polls]
+        with patch.object(fixture_driver.time, 'sleep'), \
+                patch.object(fixture_driver.time, 'monotonic', side_effect=range(len(polls) + 2)):
+            return fixture_driver.moved_seen(g, 7, [1, 2], timeout=len(polls) + 1)
+
+    def test_the_units_that_left_their_places_have_moved(self):
+        self.assertEqual(self.watch([(7, 1, 38.5), (7, 2, 40.5)], [(7, 1, 39.5), (7, 2, 40.6)]), [1])
+        self.assertEqual(self.watch([(7, 1, 38.5), (7, 2, 40.5)], [(7, 1, 39.5), (7, 2, 41.5)]), [1, 2])
+
+    def test_units_with_an_order_that_stand_still_fail(self):
+        with self.assertRaisesRegex(RuntimeError, 'none of the units'):
+            self.watch([(7, 1, 38.5), (6, 1, 30.0)], [(7, 1, 38.5), (7, 3, 1.0)], [(7, 1, 38.5), (7, 3, 9.0)])
 
 
 class FixtureRoutes(unittest.TestCase):
@@ -278,7 +316,7 @@ class FixtureRoutes(unittest.TestCase):
                     g.command.assert_not_called()
 
     def test_rejected_click_does_not_count_for_coverage(self):
-        g = game(state(fg.SETTINGS, 'audio_tab'), state(fg.SETTINGS, 'audio_tab'), verdict='rejected')
+        g = game(*[state(fg.SETTINGS, 'audio_tab')] * 6, verdict='rejected')   # two listings for each of three tries
         coverage = {}
         with self.assertRaisesRegex(RuntimeError, 'rejected'):
             fg.press(g, coverage, fg.SETTINGS, 'audio_tab', (fg.SETTINGS,), 'audio')

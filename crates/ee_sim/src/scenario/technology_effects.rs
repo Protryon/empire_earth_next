@@ -3,6 +3,7 @@
 use super::aivar::AiWrite;
 use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
+use crate::ids::TechnologyId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech_tree_ids::EETechKind;
@@ -37,13 +38,13 @@ enum Epoch<T> {
     Extend(T, i32, i32),
 }
 
-fn unlock_epoch<T>(tech: i32, epoch_bound: i32, range: impl FnOnce() -> (T, i32, i32)) -> Epoch<T> {
-    if tech >= epoch_bound {
+fn unlock_epoch<T>(tech: TechnologyId, epoch_bound: i32, range: impl FnOnce() -> (T, i32, i32)) -> Epoch<T> {
+    if tech.raw() >= epoch_bound {
         return Epoch::Research;
     }
     let (tree, start, end) = range();
-    if end < tech {
-        Epoch::Extend(tree, start, tech)
+    if end < tech.raw() {
+        Epoch::Extend(tree, start, tech.raw())
     } else {
         Epoch::Available
     }
@@ -51,28 +52,28 @@ fn unlock_epoch<T>(tech: i32, epoch_bound: i32, range: impl FnOnce() -> (T, i32,
 
 fn allow_wonders(tree: &mut crate::tech::nodes::EeTechTreeFields, kind: Option<EETechKind>) {
     if kind == Some(EETechKind::kTechKindWonder) {
-        tree.mEpochsBeforeWonders = 0;
+        tree.epochs_before_wonders = 0;
     }
 }
 
 fn update_toggle(fields: &mut EeCpFields, toggle: AiToggle, on: bool) {
     match toggle {
         AiToggle::Active => unreachable!("activation runs the computer player's setter"),
-        AiToggle::Cheating => fields.mIsCheating = on,
-        AiToggle::Attack => fields.mCanAttack = on,
-        AiToggle::Defense => fields.mCanDefend = on,
-        AiToggle::Building => fields.mCanBuild = on,
-        AiToggle::Exploration => fields.mCanExplore = on,
-        AiToggle::IgnoreOthers => fields.mIgnoreOthers = on,
-        AiToggle::Gathering => fields.mCanGather = on,
+        AiToggle::Cheating => fields.is_cheating = on,
+        AiToggle::Attack => fields.can_attack = on,
+        AiToggle::Defense => fields.can_defend = on,
+        AiToggle::Building => fields.can_build = on,
+        AiToggle::Exploration => fields.can_explore = on,
+        AiToggle::IgnoreOthers => fields.ignore_others = on,
+        AiToggle::Gathering => fields.can_gather = on,
     }
 }
 
 fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
     match slot {
-        Favorite::Air => fields.mFavoriteAirType = class,
-        Favorite::Land => fields.mFavoriteLandType = class,
-        Favorite::Sea => fields.mFavoriteSeaType = class,
+        Favorite::Air => fields.favorite_air_type = class,
+        Favorite::Land => fields.favorite_land_type = class,
+        Favorite::Sea => fields.favorite_sea_type = class,
     }
 }
 
@@ -166,7 +167,7 @@ pub(super) fn queue_for_player(
     if let Some((dst, src)) = source.filter(|&id| id != copy).and_then(|id| s.get2_mut(copy, id)) {
         dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
     }
-    s.element_mut(copy).unwrap().as_effect_mut().unwrap().mFields.mPlayer = player_choice;
+    s.element_mut(copy).unwrap().as_effect_mut().unwrap().fields.player = player_choice;
     s.add_pending_copy(manager, Some(copy));
     s.remove_element(copy);
 }
@@ -180,40 +181,40 @@ pub(super) enum TechnologyPhase {
 
 pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
-    Research(BoundTree, i32),
+    Research(BoundTree, TechnologyId),
     ReplaceQueued(Option<crate::ids::UnitClassHandle>),
-    Obsolete(BoundTree, i32),
+    Obsolete(BoundTree, TechnologyId),
 }
 
 /// Validate all possible recipients before the live selector draws a player.
 #[cfg(not(test))]
 pub(super) fn installed_technology(world: &crate::World, effect: &super::fields::EeScenarioEffectFields) -> bool {
-    let technology = effect.mTechnology;
+    let technology = TechnologyId::new(effect.technology);
     let store = world.tech();
     let index = store.epoch_of(technology);
-    if technology < 0 || index < 0 {
+    if technology.raw() < 0 || index < 0 {
         return false;
     }
-    super::condition::PlayerChoice::installed_players(world, (effect.mPlayer as i32).into()).all(|player| {
-        let Some(id) = player.objects.mTechnologies else { return false };
+    super::condition::PlayerChoice::installed_players(world, (effect.player as i32).into()).all(|player| {
+        let Some(id) = player.objects.technologies else { return false };
         let Some(tree) = store.tree(id) else { return false };
         let Some(epoch) = tree.epoch(i64::from(index)) else { return false };
         let Some(node) = store.tree_get(id, technology) else { return false };
         let Some(data) = store.node_data(node) else { return false };
         if crate::tech::tree_objects::attached_player_in(world, id) != Some(player.handle())
-            || store.node_data(epoch).is_none_or(|d| d.fields.mID != index)
-            || store.fields(epoch).mTree != Some(id)
-            || store.fields(node).mTree != Some(id)
-            || data.fields.mID != technology
+            || store.node_data(epoch).is_none_or(|d| d.fields.id != TechnologyId::of_epoch(index))
+            || store.fields(epoch).tree != Some(id)
+            || store.fields(node).tree != Some(id)
+            || data.fields.id != technology
         {
             return false;
         }
-        let class = data.fields.mUnitClass;
-        let record =
-            u16::try_from(class).ok().filter(|&id| id != 0).and_then(|id| world.class(crate::ids::ClassId::new(id)));
-        if data.fields.mMakesUnit {
-            return record.is_some()
-                && player.objects.upgrades.get(class as usize).and_then(|&h| world.upgrade(h)).is_some();
+        let class = data.fields.unit_class;
+        if data.fields.makes_unit {
+            return class.filter(|&id| id != crate::ids::ClassId::default()).is_some_and(|id| {
+                world.class(id).is_some()
+                    && player.objects.upgrades.get(id.index()).and_then(|&h| world.upgrade(h)).is_some()
+            });
         }
         true
     })
@@ -237,11 +238,9 @@ pub(super) fn advance_technology(
             // (a scenario may name a technology that a mod left out)
             let node = world.tech().tree_get(id, technology)?;
             let data = &world.tech().node_data(node).expect("live node data").fields;
-            if data.mMakesUnit {
-                if let Some(class) =
-                    usize::try_from(data.mUnitClass).ok().and_then(|i| world.unit_classes().handle_at(i))
-                {
-                    return Some(TechnologyAction::ReplaceQueued(Some(class)));
+            if data.makes_unit {
+                if let Some(class) = data.unit_class.and_then(|class| world.class(class)) {
+                    return Some(TechnologyAction::ReplaceQueued(Some(class.as_handle())));
                 }
             }
             return Some(TechnologyAction::Obsolete(BoundTree::resolve(world, id)?, technology));
@@ -252,7 +251,7 @@ pub(super) fn advance_technology(
         TechnologyPhase::Begin(TechnologyChange::Grant) => match unlock_epoch(technology, ADD_EPOCH_BOUND, || {
             let id = require_tree();
             let tree = world.tech().tree_fields(id);
-            (BoundTree::resolve(world, id), tree.mStartEpoch, tree.mEndEpoch)
+            (BoundTree::resolve(world, id), tree.start_epoch, tree.end_epoch)
         }) {
             Epoch::Extend(Some(tree), start, end) => return Some(TechnologyAction::Extend(tree, start, end)),
             Epoch::Research => true,
@@ -322,7 +321,7 @@ mod live {
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
                         handle,
                         class,
-                        crate::tech_tree_ids::EETechTreeTechID::kTechNone as _,
+                        None,
                         sim_world,
                     )
                 },
@@ -398,6 +397,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
     use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
 
     #[test]
@@ -410,11 +410,11 @@ mod tests {
                 let node = s.new_node(true);
                 let data = s.new_data();
                 let f = s.fields_mut(node);
-                f.mTree = Some(tree);
-                f.mData = Some(data);
-                f.mEpoch = 7;
-                f.mScenEditorObsoleted = true;
-                f.mIsObsolete = true;
+                f.tree = Some(tree);
+                f.data = Some(data);
+                f.epoch = 7;
+                f.scen_editor_obsoleted = true;
+                f.is_obsolete = true;
                 s.tree_fields_mut(tree).epochs_mut().push(node);
                 (w.shared.recording.clone(), node, BoundTree::resolve(w, tree).unwrap())
             });
@@ -426,8 +426,8 @@ mod tests {
                     owner.update(|w| {
                         let count = w.tech().epoch_count();
                         let fields = w.tech_mut().fields_mut(node);
-                        fields.mEpoch = 0;
-                        fields.mObsoleteEpoch = count;
+                        fields.epoch = 0;
+                        fields.obsolete_epoch = count;
                     });
                     owner.update(|sim_world| tree.walk_in(&owner).set_editor_obsoleted(node, false, false, sim_world));
                     owner.update(|sim_world| tree.walk_in(&owner).set_obsolete(node, false, sim_world));
@@ -445,40 +445,40 @@ mod tests {
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let (player, source, class, tree, node) = owner.update(|w| {
             let mut class = crate::world::UnitClass::new();
-            class.fields.mFamily = 3;
+            class.fields.family = FamilyId::new(3);
             let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
             let source = w.scenario_mut().new_element(ScenarioElementKind::Effects);
-            w.scenario_mut().element_mut(source).unwrap().as_effect_mut().unwrap().mFields.mTechnology = 0;
+            w.scenario_mut().element_mut(source).unwrap().as_effect_mut().unwrap().fields.technology = 0;
             let s = w.tech_mut();
             let tree = s.new_tree();
             let node = s.new_node(true);
             let data = s.new_data();
             let f = &mut s.data_mut(data).unwrap().fields;
-            f.mID = 0;
-            f.mKind = EETechKind::kTechKindWonder as i32;
-            f.mMakesUnit = true;
-            f.mUnitClass = 1;
+            f.id = TechnologyId::new(0);
+            f.kind = EETechKind::kTechKindWonder as i32;
+            f.makes_unit = true;
+            f.unit_class = Some(crate::ids::ClassId::new(1));
             let f = s.fields_mut(node);
-            f.mTree = Some(tree);
-            f.mData = Some(data);
-            f.mEpoch = 7;
-            f.mIsResearched = true;
-            f.mScenEditorObsoleted = true;
-            f.mIsObsolete = true;
+            f.tree = Some(tree);
+            f.data = Some(data);
+            f.epoch = 7;
+            f.is_researched = true;
+            f.scen_editor_obsoleted = true;
+            f.is_obsolete = true;
             let fields = s.tree_fields_mut(tree);
             fields.epochs_mut().push(node);
-            fields.mEpochsBeforeWonders = 3;
+            fields.epochs_before_wonders = 3;
             let mut p = Box::new(crate::world::Player::new());
-            p.objects.mTechnologies = Some(tree);
+            p.objects.technologies = Some(tree);
             w.set_player(slot, p);
             (w.player_key(slot), source, class, tree, node)
         });
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.rts.mNumPlayers = 2;
+        header.rts.num_players = 2;
         let (manager, published) = owner.update(|world| {
-            header.rts.mPlayers[1] = Some(world.player_mut(slot).unwrap().handle());
+            header.rts.players[1] = Some(world.player_mut(slot).unwrap().handle());
             let manager = world.scenario_mut().new_manager();
-            header.fields.mScenarioManager = Some(manager);
+            header.fields.scenario_manager = Some(manager);
             (manager, header.publish_in(world))
         });
         let pending = |world: &crate::World| {
@@ -498,9 +498,9 @@ mod tests {
         owner.inspect(|w| {
             assert_eq!(pending(w), 1);
             let f = w.tech().fields(node);
-            assert!(f.mIsAvailable && !f.mScenEditorObsoleted && !f.mIsObsolete);
-            assert_eq!((f.mEpoch, f.mObsoleteEpoch), (0, w.tech().epoch_count()));
-            assert_eq!(w.tech().tree_fields(tree).mEpochsBeforeWonders, 0);
+            assert!(f.is_available && !f.scen_editor_obsoleted && !f.is_obsolete);
+            assert_eq!((f.epoch, f.obsolete_epoch), (0, w.tech().epoch_count()));
+            assert_eq!(w.tech().tree_fields(tree).epochs_before_wonders, 0);
         });
         owner.update(|sim_world| {
             change_technology(
@@ -513,7 +513,7 @@ mod tests {
                     {
                         let w = &mut *_sim_world;
                         assert_eq!(pending(w), 1);
-                        w.player_mut(slot).unwrap().objects.mTechnologies = None;
+                        w.player_mut(slot).unwrap().objects.technologies = None;
                     }
                 },
                 sim_world,
@@ -521,32 +521,32 @@ mod tests {
         });
         owner.inspect(|w| {
             assert_eq!(pending(w), 2);
-            assert!(w.player(slot).unwrap().objects.mTechnologies.is_none());
+            assert!(w.player(slot).unwrap().objects.technologies.is_none());
         });
     }
 
     #[test]
     fn epochs_and_wonders_use_separate_unlock_rules() {
         let mut tree =
-            crate::tech::nodes::EeTechTreeFields { mEndEpoch: 1, mEpochsBeforeWonders: 4, ..Default::default() };
-        let range = || (42, tree.mStartEpoch, tree.mEndEpoch);
+            crate::tech::nodes::EeTechTreeFields { end_epoch: 1, epochs_before_wonders: 4, ..Default::default() };
+        let range = || (42, tree.start_epoch, tree.end_epoch);
         let no_read = || -> (i32, i32, i32) { panic!("non-epoch read") };
-        assert_eq!(unlock_epoch(3, ADD_EPOCH_BOUND, no_read), Epoch::Research);
-        assert_eq!(unlock_epoch(3, 15, range), Epoch::Extend(42, 0, 3));
-        assert_eq!(unlock_epoch(1, 15, range), Epoch::Available);
-        assert_eq!(unlock_epoch(300, 15, no_read), Epoch::Research);
+        assert_eq!(unlock_epoch(TechnologyId::new(3), ADD_EPOCH_BOUND, no_read), Epoch::Research);
+        assert_eq!(unlock_epoch(TechnologyId::new(3), 15, range), Epoch::Extend(42, 0, 3));
+        assert_eq!(unlock_epoch(TechnologyId::new(1), 15, range), Epoch::Available);
+        assert_eq!(unlock_epoch(TechnologyId::new(300), 15, no_read), Epoch::Research);
         allow_wonders(&mut tree, None);
-        assert_eq!(tree.mEpochsBeforeWonders, 4);
+        assert_eq!(tree.epochs_before_wonders, 4);
         allow_wonders(&mut tree, Some(EETechKind::kTechKindWonder));
-        assert_eq!(tree.mEpochsBeforeWonders, 0);
+        assert_eq!(tree.epochs_before_wonders, 0);
     }
 
     #[test]
     fn attack_time_uses_the_clock_without_borrowing_fields() {
         let mut fields = EeCpFields::default();
-        let value = AiWrite::Long(|fields| &mut fields.mMaxFlameThrowers, 12);
+        let value = AiWrite::Long(|fields| &mut fields.max_flame_throwers, 12);
         variable_edit(value).unwrap().apply(&mut fields);
-        assert_eq!(fields.mMaxFlameThrowers, 12);
+        assert_eq!(fields.max_flame_throwers, 12);
         assert!(variable_edit(AiWrite::NextAttackNow).is_none());
     }
 
@@ -568,14 +568,14 @@ mod tests {
         for (i, toggle) in settings.into_iter().enumerate() {
             ComputerEdit::Toggle(toggle, true).apply(&mut f);
             let actual =
-                [f.mIsCheating, f.mCanAttack, f.mCanDefend, f.mCanBuild, f.mCanExplore, f.mIgnoreOthers, f.mCanGather];
+                [f.is_cheating, f.can_attack, f.can_defend, f.can_build, f.can_explore, f.ignore_others, f.can_gather];
             assert_eq!(actual, std::array::from_fn(|j| i == j));
             ComputerEdit::Toggle(toggle, false).apply(&mut f);
         }
-        f.mFavoriteAirType = 8;
+        f.favorite_air_type = 8;
         ComputerEdit::Favorites([(Favorite::Air, None), (Favorite::Land, Some(12)), (Favorite::Sea, Some(24))])
             .apply(&mut f);
-        assert_eq!((f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType), (8, 12, 24));
+        assert_eq!((f.favorite_air_type, f.favorite_land_type, f.favorite_sea_type), (8, 12, 24));
     }
 
     #[test]
@@ -584,19 +584,19 @@ mod tests {
         let manager = store.new_manager();
         let source = store.new_element(ScenarioElementKind::Effects);
         let e = store.element_mut(source).unwrap().as_effect_mut().unwrap();
-        e.mFields.mPlayer = 4;
-        e.mFields.mIntValue1 = 39;
+        e.fields.player = 4;
+        e.fields.int_value1 = 39;
         queue_for_player(&mut store, manager, Some(source), 7);
         queue_for_player(&mut store, manager, Some(source), 9);
-        store.manager_mut(manager).unwrap().fields.mB234 = true;
+        store.manager_mut(manager).unwrap().fields.b234 = true;
         queue_for_player(&mut store, manager, Some(source), 10);
-        assert_eq!(store.element(source).unwrap().as_effect().unwrap().mFields.mPlayer, 4);
+        assert_eq!(store.element(source).unwrap().as_effect().unwrap().fields.player, 4);
         store.remove_element(source);
         let pending = store.manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).to_vec();
         assert_eq!(pending.len(), 2);
         for (id, choice) in pending.into_iter().zip([7, 9]) {
             assert_eq!(
-                store.element(id).and_then(|e| e.as_effect()).map(|e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
+                store.element(id).and_then(|e| e.as_effect()).map(|e| (e.fields.player, e.fields.int_value1)),
                 Some((choice, 39))
             );
         }

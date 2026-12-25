@@ -382,12 +382,12 @@ pub fn weapon_height(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> f32 {
     weapon_point(i, chain).z
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 /// The weapon tag point's world point (`weapon_point`) into `out` (three floats).
 ///
 /// Computes the weapon point of `input` over `chain` into `out`.
-pub fn ee_combat_weapon_point(input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
+pub fn combat_weapon_point(input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
     let p = weapon_point(input, chain);
     *out = [p.x, p.y, p.z];
 }
@@ -519,7 +519,7 @@ mod tests {
         // the helper
         let w = weapon(WeaponPointKind::TagPoint);
         let mut out = [0.0f32; 3];
-        ee_combat_weapon_point(&w, &[], &mut out);
+        combat_weapon_point(&w, &[], &mut out);
         assert_eq!(out, [10.0, 22.0, 4.0]);
     }
 

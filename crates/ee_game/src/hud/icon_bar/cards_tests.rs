@@ -33,16 +33,16 @@ impl IconBarHost for Mods {
     fn cargo(&mut self, _: IconUnit, _: usize, _: &ee_sim::World) -> Option<IconUnit> {
         None
     }
-    fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (i64, f32) {
+    fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (Option<ButtonHandle>, f32) {
         let (id, _, health) = self.of(unit);
-        (i64::from(id) * 100, health)
+        (ButtonHandle::from_raw(id as usize * 100), health)
     }
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.of(unit).0)
     }
-    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> u64 {
+    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> ClassId {
         // (two types share a card)
-        self.of(unit).1 * 10 + u64::from(self.of(unit).0 % 2)
+        ClassId::new(u16::try_from(self.of(unit).1 * 10 + u64::from(self.of(unit).0 % 2)).unwrap())
     }
     fn class(&mut self, _: IconUnit, _: &ee_sim::World) -> UnitClass {
         unreachable!("no cargo")
@@ -95,11 +95,11 @@ fn units_of_a_card_have_one_icon_and_are_selected_together() {
     let mut h = Mods { units, ..Default::default() };
     let mut bar = IconBar::new(1000.0, 40.0);
     bar.update(&mut h, &world);
-    assert_eq!(bar.buttons, [100, 200, 300, 500]);
+    assert_eq!(bar.buttons, [100, 200, 300, 500].map(ButtonHandle::from_raw));
     assert_eq!(bar.selection.cards, [vec![1, 4, 7], vec![2], vec![3], vec![5]]);
     assert_eq!(bar.numbers, [3, -1, -1, -1]);
     assert!((bar.health[0] - 0.7).abs() < 1e-6 && bar.health[1..] == [0.3, 1.0, 0.7]);
-    let snapshot = bar.snapshot(|button| button as i32);
+    let snapshot = bar.snapshot(|button| button.raw() as i32);
     assert_eq!(snapshot.slots.iter().map(|s| s.number).collect::<Vec<_>>(), [Some(3), None, None, None]);
 
     // a unit is asked about once
@@ -127,7 +127,7 @@ fn units_without_a_shared_card_keep_their_icons() {
     let mut h = Mods { units: vec![(1, 5, 1.0), (2, 9, 0.3), (3, 6, 1.0)], ..Default::default() };
     let mut bar = IconBar::new(1000.0, 40.0);
     bar.update(&mut h, &world);
-    assert_eq!(bar.buttons, [100, 200, 300]);
+    assert_eq!(bar.buttons, [100, 200, 300].map(ButtonHandle::from_raw));
     assert!(bar.selection.cards.is_empty() && bar.numbers.is_empty());
     bar.selection.hud_click(&mut h, 3, click(1), &world);
     assert_eq!((h.orders, h.selected.len()), (1, 0));

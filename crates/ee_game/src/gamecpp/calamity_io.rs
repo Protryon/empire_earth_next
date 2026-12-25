@@ -1,7 +1,7 @@
 //! Calamity serialization and the game implementation of the
 //! simulation's typed contagion operations.
 
-use ee_sim::ids::{CalamityClassHandle, CastHandle, ContagionFunctorHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
 use ee_sim::world::heads::CalamityHead;
 
 use ee_sim::tech::calamity_record::*;
@@ -50,52 +50,52 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
 }
 impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self, sim_world: &ee_sim::World) -> u32 {
-        unit_id_or_none(self.calamity.links.mTargetUnit, sim_world)
+        unit_id_or_none(self.calamity.links.target_unit, sim_world)
     }
     fn caster_id(&mut self, sim_world: &ee_sim::World) -> u32 {
-        unit_id_or_none(self.calamity.links.mCasterUnit, sim_world)
+        unit_id_or_none(self.calamity.links.caster_unit, sim_world)
     }
 
     fn rectangle(&mut self) -> i32 {
-        let mut r = self.calamity.links.mRectangle;
+        let mut r = self.calamity.links.rectangle;
         let mut file = &mut *self.file;
         if self.loading {
             let code = rect_load(&mut file).map(|v| r = v).code();
-            self.calamity.links.mRectangle = r;
+            self.calamity.links.rectangle = r;
             code
         } else {
             rect_save(&r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
-        let mut at = self.calamity.links.mTargetLocation;
+        let mut at = self.calamity.links.target_location;
         let code = point_io(&mut at, self.file, self.loading);
-        self.calamity.links.mTargetLocation = at;
+        self.calamity.links.target_location = at;
         code
     }
     fn shake_location(&mut self) -> i32 {
-        let mut at = self.calamity.links.mShakeLocation;
+        let mut at = self.calamity.links.shake_location;
         let code = point_io(&mut at, self.file, self.loading);
-        self.calamity.links.mShakeLocation = at;
+        self.calamity.links.shake_location = at;
         code
     }
     fn effect_generation(&mut self) -> i32 {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file, self.loading)
+        calamity_io_class(self.sim_world, self.calamity, self.file, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, false)
+        calamity_io_tile(self.calamity, self.file, self.loading, false)
     }
     fn tile_y(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, true)
+        calamity_io_tile(self.calamity, self.file, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
-        let mut value = self.calamity.links.mEffectHandle.mValue;
+        let mut value = self.calamity.links.effect_handle.value;
         if self.loading {
             let result = self.file.read_u32().store_in(&mut value);
-            self.calamity.links.mEffectHandle.mValue = value;
+            self.calamity.links.effect_handle.value = value;
             result
         } else {
             self.file.write_u32(value).code()
@@ -114,23 +114,22 @@ fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: &mut GameFile, loadin
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
 fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world))
+    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.unit_id, sim_world))
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
-/// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
+/// each `long`; a load appends to the six the construction made; the first error.
 fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
-        let mut size: u32 = 0;
-        let mut result = file.read_u32().store_in(&mut size);
-        let mut element: i32 = 0;
-        for _ in 0..size {
-            result = file.read_i32().store_in(&mut element);
-            c.tail.mEffectGeneration.push(element);
-        }
-        return result;
+        let mut read = || -> ee_base::fs::Result<()> {
+            for _ in 0..file.read_u32()? {
+                c.tail.effect_generation.push(file.read_i32()?);
+            }
+            Ok(())
+        };
+        return read().code();
     }
-    let values = &c.tail.mEffectGeneration;
+    let values = &c.tail.effect_generation;
     let mut write = || {
         file.write_u32(values.len() as u32)?;
         values.iter().try_for_each(|&value| file.write_i32(value))
@@ -140,7 +139,7 @@ fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) 
 
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
 /// id; target and caster as ids, -1 if none); the first error.
-pub fn ee_gamecpp_calamity_io(
+pub fn load_or_save_calamity(
     calamity: &mut CalamityHead,
     file: &mut ee_base::fs::GameFile,
     loading: bool,
@@ -167,17 +166,12 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
     ContagionSession::new(owner, GameContagion)
 }
 
-/// The class whose contagions a functor's handle names: a class's functor goes by the number of the class.
-fn class_of(functor: Option<ContagionFunctorHandle>) -> Option<CalamityClassHandle> {
-    functor.and_then(|functor| CalamityClassHandle::from_raw(functor.raw()))
-}
-
 /// A helper with no cast ends before any of these callbacks.
 const HELPED: &str = "a contagion helper's cast";
 
 impl ContagionRuntime for GameContagion {
-    fn functor(&self, id: Option<ContagionFunctorHandle>, sim_world: &ee_sim::World) -> ContagionFunctor {
-        let class = class_of(id).and_then(|class| sim_world.calamity_class_records.get(class));
+    fn functor(&self, id: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> ContagionFunctor {
+        let class = id.and_then(|class| sim_world.calamity_class_records.get(class));
         class.and_then(|class| class.functor).expect("a class with contagions")
     }
     fn cast(&self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> Cast {
@@ -185,12 +179,12 @@ impl ContagionRuntime for GameContagion {
     }
     fn update_timers(
         &mut self,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         calamity: Option<CastHandle>,
         elapsed: f32,
         sim_world: &mut ee_sim::World,
     ) {
-        let class = class_of(functor).and_then(|class| sim_world.calamity_class_records.get_mut(class));
+        let class = functor.and_then(|class| sim_world.calamity_class_records.get_mut(class));
         let functor = class.and_then(|class| class.functor.as_mut()).expect("a class with contagions");
         functor.update(elapsed, &mut sim_world.active_casts.head_mut(calamity.expect(HELPED)).fields);
     }
@@ -198,10 +192,7 @@ impl ContagionRuntime for GameContagion {
 
 impl ContagionIo for GameContagion {
     fn calamity_checksum(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> i32 {
-        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(
-            calamity.expect(HELPED),
-            sim_world,
-        ))
+        super::calamity_objects::calamity_head_checksum(super::records::calamity(calamity.expect(HELPED), sim_world))
     }
     fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> String {
         super::calamity_objects::calamity_dump(calamity.expect(HELPED), sim_world)

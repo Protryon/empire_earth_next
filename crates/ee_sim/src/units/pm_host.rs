@@ -6,7 +6,9 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
+use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -51,7 +53,7 @@ fn class_effect(
 ) -> Option<crate::world::graphic_effects::GraphicEffectId> {
     step.key
         .and_then(|id| step.world.units().get(id))
-        .and_then(|unit| unit.unit.mUnitClass)
+        .and_then(|unit| unit.unit.unit_class)
         .and_then(|id| step.world.class(id))
         .and_then(|class| class.links.effect_member(slot))
 }
@@ -83,7 +85,7 @@ impl SurfaceImpact {
             Self::Arrival { distance, ripple } => {
                 let arrived = super::ucn_noted::has_arrived_in(step.world, Some(unit), distance);
                 if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                    unit.complex.mHasArrived = arrived;
+                    unit.complex.has_arrived = arrived;
                 }
                 if let Some(at) = ripple {
                     let graphic_effect = step.world.shared.graphic_effects.id(GRAPHIC_EFFECT_LAND_RIPPLE);
@@ -135,27 +137,26 @@ impl SurfaceImpact {
 
 /// Missing swim support differs from an available animation on dry ground.
 pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<bool> {
-    let c = w.class(u.unit.mUnitClass?)?;
-    let stats = w.upgrade(u.unit.mStats);
-    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
+    let c = w.class(u.unit.unit_class?)?;
+    let stats = w.upgrade(u.unit.stats);
+    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), TerrainType::DEEP_WATER) {
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
+    if model.graphics.fields(model.handle)?.frame_counts[2] <= 1 {
         return None;
     }
-    const TERRAIN_DEEP_WATER: i64 = 1;
     let deep = u
         .rts
-        .mTile
+        .tile
         .and_then(|pos| w.map()?.tile_at_pos(pos))
-        .is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER);
+        .is_some_and(|t| t.terrain_type() == TerrainType::DEEP_WATER);
     if !deep {
         return Some(false);
     }
     let m = &u.physical_model.location.m;
     let z = rec::MapSource::Order.select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
-    Some(c.fields.mCruiseAltitude > z)
+    Some(c.fields.cruise_altitude > z)
 }
 
 pub(crate) fn is_swimming_in(w: &crate::World, obj: impl Into<UnitRef>) -> bool {
@@ -179,7 +180,7 @@ fn with_unit<R: Default>(
         .unwrap_or_default()
 }
 
-/// The unit's `mUnitClass` (0: none).
+/// The unit's `unit_class` (0: none).
 fn class_of(owner: &dyn GameWorld, obj: UnitHandle, sim_world: &crate::World) -> Option<crate::ids::UnitClassHandle> {
     with_unit_class(owner, obj.into(), |_, class| class.as_handle(), sim_world)
 }
@@ -195,7 +196,7 @@ pub struct Game<'a> {
 }
 
 impl UnitTransition for BlockerChange {
-    type Output = Option<i32>;
+    type Output = Option<EEUnitActionID>;
     type Call = BlockerCall;
     fn advance(
         &mut self,
@@ -271,7 +272,10 @@ impl PmHost for Game<'_> {
         read_unit(
             self.owner,
             self.row(obj),
-            |u| (u.rts.mUnitID as u32, u.rts.mTileX as i32, u.rts.mTileY as i32),
+            |u| {
+                let [x, y] = u.rts.tile_or_far();
+                (u.rts.unit_id, x, y)
+            },
             sim_world,
         )
         .unwrap_or((0, 0, 0))
@@ -284,27 +288,27 @@ impl PmHost for Game<'_> {
                 let f = &class.fields;
                 let b = |v: bool| u8::from(v);
                 EeUnitsPmClass {
-                    category: f.mCategory,
-                    unit_type: f.mUnitType,
-                    tile_size: f.mTileSize as i32,
-                    pitches_with_terrain: b(f.mPitchesWithTerrain),
-                    rolls_with_terrain: b(f.mRollsWithTerrain),
-                    fires_broadside: b(f.mFiresBroadside),
-                    is_melee: b(f.mIsMelee),
+                    category: f.category,
+                    unit_type: f.unit_type,
+                    tile_size: f.tile_size as i32,
+                    pitches_with_terrain: b(f.pitches_with_terrain),
+                    rolls_with_terrain: b(f.rolls_with_terrain),
+                    fires_broadside: b(f.fires_broadside),
+                    is_melee: b(f.is_melee),
                     has_splash_effect: b(class.links.effect_member(CLASS_EFFECT_SPLASH).is_some()),
                     has_death_effect: b(class.links.effect_member(CLASS_EFFECT_DEATH).is_some()),
                     has_shell_hole_effect: b(class.links.effect_member(CLASS_EFFECT_SHELL_HOLE).is_some()),
-                    cruise_altitude: f.mCruiseAltitude,
-                    slope_penalty: f.mSlopeSpeedPenalty,
-                    bob_pitch: f.mBobPitch,
-                    bob_height: f.mBobHeight,
-                    scale: f.mScale,
-                    max_velocity: f.mMaxVelocity,
-                    max_roll: f.mMaxRoll,
-                    inner_collision_sphere: f.mInnerCollisionSphere,
-                    facing_offset: f.mFacingOffset,
-                    angular_acceleration: f.mAngularAcceleration,
-                    max_angular_velocity: f.mMaxAngularVelocity,
+                    cruise_altitude: f.cruise_altitude,
+                    slope_penalty: f.slope_speed_penalty,
+                    bob_pitch: f.bob_pitch,
+                    bob_height: f.bob_height,
+                    scale: f.scale,
+                    max_velocity: f.max_velocity,
+                    max_roll: f.max_roll,
+                    inner_collision_sphere: f.inner_collision_sphere,
+                    facing_offset: f.facing_offset,
+                    angular_acceleration: f.angular_acceleration,
+                    max_angular_velocity: f.max_angular_velocity,
                 }
             },
             sim_world,
@@ -319,11 +323,11 @@ impl PmHost for Game<'_> {
                 let Some(stats) = u.stats() else { return EeUnitsPmStats::default() };
                 let f = &stats.upgrade().fields;
                 EeUnitsPmStats {
-                    max_velocity: f.mMaxVelocity,
-                    acceleration: f.mAcceleration,
-                    angular_acceleration: f.mAngularAcceleration,
-                    max_angular_velocity: f.mMaxAngularVelocity,
-                    scale: f.mScale,
+                    max_velocity: f.max_velocity,
+                    acceleration: f.acceleration,
+                    angular_acceleration: f.angular_acceleration,
+                    max_angular_velocity: f.max_angular_velocity,
+                    scale: f.scale,
                 }
             },
             sim_world,
@@ -388,14 +392,14 @@ impl PmHost for Game<'_> {
             |u| {
                 let (accel, max) = u.stats().map_or((0., 0.), |s| {
                     let f = &s.upgrade().fields;
-                    (f.mAngularAcceleration, f.mMaxAngularVelocity)
+                    (f.angular_acceleration, f.max_angular_velocity)
                 });
                 let cx = u.complex_fields();
                 crate::units::pm::SteadyTurnInputs {
                     accel,
                     max,
-                    rate: cx.mAngularVelocity.yaw,
-                    order: cx.mCurrentPhysicsOrder,
+                    rate: cx.angular_velocity.yaw,
+                    order: cx.current_physics_order,
                     command: u.command_type(),
                     location: GeTransformation { m: u.transform() },
                 }
@@ -448,7 +452,7 @@ impl PmHost for Game<'_> {
     fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<super::pm::RouteLeg> {
         read_unit(self.owner, self.row(obj), super::pm::RouteLeg::read, sim_world).flatten()
     }
-    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32 {
+    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EEUnitActionID {
         with_unit(self.owner, self.row(obj), |u| u.command_type(), sim_world)
     }
     fn fall_tile(
@@ -464,7 +468,7 @@ impl PmHost for Game<'_> {
                     fall.resolve(
                         at,
                         |x, y| map.tile(i64::from(x), i64::from(y))?.key(),
-                        |unit| map.tile_at_pos(w.units().get_by_handle(unit)?.rts.mTile?)?.key(),
+                        |unit| map.tile_at_pos(w.units().get_by_handle(unit)?.rts.tile?)?.key(),
                     )
                 },
                 sim_world,
@@ -510,7 +514,7 @@ impl PmHost for Game<'_> {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
                 Some(obj),
-                i64::from(action),
+                action,
                 sim_world,
             );
             let class = class_of(self.owner, obj, sim_world);
@@ -539,8 +543,8 @@ impl PmHost for Game<'_> {
         let hit = UnitQueries { unit: self.row(obj), class: None }.inspect_target_for(
             self.owner,
             |source| {
-                let attack = source.stats().map_or(0., |s| s.mAttack);
-                let class = source.unit().and_then(|u| source.world.class(u.unit.mUnitClass?));
+                let attack = source.stats().map_or(0., |s| s.attack);
+                let class = source.unit().and_then(|u| source.world.class(u.unit.unit_class?));
                 let amount = crate::combat::damage::trample_in(source.world, Some(obj), Some(other), class, attack)?;
                 let player = source.view().and_then(|u| u.player_in(source.world)).map_or(0, |p| p.id());
                 Some((amount, player))
@@ -555,14 +559,14 @@ impl PmHost for Game<'_> {
         with_unit(
             self.owner,
             self.row(obj),
-            |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd,
+            |u| u.command_type() == EEUnitActionID::kActionIdle && u.complex_fields().animation == 0xd,
             sim_world,
         )
     }
     fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, ContactList) {
         let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return (0., [][..].into()) };
         let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
-        (unit.complex.mCollisionRadius, contacts.into())
+        (unit.complex.collision_radius, contacts.into())
     }
     fn next_contacts<'c>(
         &mut self,
@@ -599,12 +603,12 @@ impl PmHost for Game<'_> {
             self.owner,
             self.row(unit),
             |w, u, cls| {
-                cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
+                cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category))
                     && !u
                         .unit
-                        .mComplexUnit
+                        .complex_unit
                         .and_then(|id| w.units().get(id))
-                        .is_some_and(|linked| linked.complex.mIsBuilt)
+                        .is_some_and(|linked| linked.complex.is_built)
             },
             sim_world,
         )
@@ -678,8 +682,8 @@ impl PmHost for Game<'_> {
             self.owner,
             carrier,
             |world, _, unit| {
-                let stats = unit.unit.mStats;
-                let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
+                let stats = unit.unit.stats;
+                let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.scale);
                 (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
             },
             sim_world,

@@ -27,6 +27,7 @@ use super::player_areas::{
 };
 use crate::cp::{herd_game, town_game};
 use crate::ids::{AreaRef, GoalId, HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 
 fn contains_tile(world: &crate::World, town: TownHandle, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -35,7 +36,7 @@ fn contains_tile(world: &crate::World, town: TownHandle, (x, y): (i32, i32)) -> 
 fn herd_has(world: &crate::World, herd: HerdHandle, unit: UnitHandle) -> bool {
     world.areas().herd_fields(herd).is_some_and(|fields| {
         fields
-            .mLists
+            .lists
             .units
             .iter()
             .any(|&id| super::ffi::resolve_unit_in(world, id).is_some_and(|member| member.key() == Some(unit)))
@@ -105,13 +106,12 @@ impl AreaRoster for PlayerEdit<'_> {
                             return None;
                         }
                         let tile = super::player_areas::assignment_tile(
-                            (u.rts_fields().mTileX, u.rts_fields().mTileY),
-                            complex.rts_fields().mTileX,
-                            complex.complex_fields().mLastMapPosition,
-                        );
-                        (tile.0 != super::player_areas::OFF_MAP
-                            && !view.towns().iter().rev().flatten().any(|&town| contains_tile(world, town, tile)))
-                        .then_some(handle)
+                            u.rts_fields().tile_xy,
+                            complex.tile_xy().is_some(),
+                            complex.complex_fields().last_map_position,
+                        )?;
+                        (!view.towns().iter().rev().flatten().any(|&town| contains_tile(world, town, tile)))
+                            .then_some(handle)
                     }
                     Herd => {
                         let animal = world.units().get_by_handle(handle)?;
@@ -171,7 +171,7 @@ impl AreaRoster for PlayerEdit<'_> {
             .map_or(0, |a| a.tiles.set.size() as i32)
     }
     fn group(&self, town: TownHandle) -> Option<PatrolGroupId> {
-        self.world.towns().get(town).and_then(|t| t.town.mPatrolGroup)
+        self.world.towns().get(town).and_then(|t| t.town.patrol_group)
     }
     fn missing_patrol(
         &mut self,
@@ -189,10 +189,10 @@ impl AreaRoster for PlayerEdit<'_> {
             let Some(complex) = unit.complex_unit_in(w) else {
                 continue;
             };
-            let Some(goal) = complex.complex_fields().mGoalState else {
+            let Some(goal) = complex.complex_fields().goal_state else {
                 continue;
             };
-            if super::goal_obj::goal_kind_at_in(w, goal) == 9 {
+            if super::goal_obj::goal_kind_at_in(w, goal) == Some(EEUnitGoalKind::kGoalPatrol) {
                 return Some((u, goal));
             }
         }

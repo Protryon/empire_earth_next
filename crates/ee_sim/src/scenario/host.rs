@@ -1,7 +1,8 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
-use crate::ids::UnitHandle;
+use crate::game_ids::ResourceType;
+use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -17,7 +18,7 @@ pub enum ScenarioRead {
     PlayerComputer(i32),
     Random(i32, i32),
     Enemy(i32, i32),
-    Resource(i32, i32),
+    Resource(i32, ResourceType),
     Population(i32),
     PopulationLimit(i32),
     UnitCount(i32),
@@ -157,7 +158,7 @@ pub trait Host {
     }
     /// A read of two arguments.
     fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute, _sim_world: &mut crate::World) {}
-    fn create_unit(&mut self, _player: i32, _unit_type: i32, _sim_world: &mut crate::World) {}
+    fn create_unit(&mut self, _player: i32, _unit_type: ClassId, _sim_world: &mut crate::World) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery, _sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         Vec::new()
@@ -333,11 +334,9 @@ impl Host for EeScenarioHost<'_> {
         seed: u32,
         sim_world: &crate::World,
     ) {
-        crate::scenario::sm_capture_game::ee_scenario_cap_players(
-            self.scene, kind, single, result, players, seed, sim_world,
-        )
+        crate::scenario::sm_capture_game::capture_players(self.scene, kind, single, result, players, seed, sim_world)
     }
-    fn create_unit(&mut self, player: i32, unit_type: i32, sim_world: &mut crate::World) {
+    fn create_unit(&mut self, player: i32, unit_type: ClassId, sim_world: &mut crate::World) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);
     }
     fn set_player_attribute(&mut self, player: i32, request: SetAttribute, sim_world: &mut crate::World) {
@@ -365,7 +364,7 @@ impl Host for EeScenarioHost<'_> {
         crate::scenario::entry::area_center(self.scene, index, sim_world)
     }
     fn goal_load_tile(&mut self, sim_world: &crate::World) -> [i32; 2] {
-        let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+        let goal = self.ctx.run_state_mut().expect("effect run").goal;
         crate::units::load::load_unit_tile(self.scene.owner(), goal, sim_world)
     }
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
@@ -393,7 +392,7 @@ impl Host for EeScenarioHost<'_> {
             match target {
                 GraphicTarget::IconQueued => continue,
                 GraphicTarget::Point(point) => {
-                    self.ctx.run_state_mut().expect("effect run").mPoint = point;
+                    self.ctx.run_state_mut().expect("effect run").point = point;
                     self.graphic(ScenarioGraphic::Placed(graphic, point), sim_world);
                     break;
                 }

@@ -2,10 +2,10 @@
 //! 0x227621..0x227de8): an `EEUGRust` of kind `kGoalLocation` (1), its state one record by goal object. The location
 //! goal is every move order, the group paths' slots, forced moves, facing on arrival and the automatic waypoints.
 //!
-//! The original's members are the record's fields (`mLocation`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
-//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through C++ accessors
-//! over [`ee_units_location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
-//! back). The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
+//! The original's members are the record's fields (`location`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
+//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through the
+//! functions of `goal_calls.rs`. The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal
+//! location, the start, the
 //! save and load by version, the facing triggers and `FaceYaw` (the transformation's arithmetic over ee_ge, the
 //! C++'s `Apply`, `UMArcTan2` and `SetOrientationYPR` forward there). The rest is the base goal's (`GetDestination`
 //! told to the group, `Step`, `SetOwner`, `Abandon`, `ReplaceUnit`, `Suits` true, three path attempts).
@@ -14,6 +14,9 @@
 //! and write nothing.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs};
 use std::f32::consts::{PI, TAU};
 
@@ -22,17 +25,8 @@ use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
 use crate::units::goal_obj::GoalOrder;
-use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
-
-/// `kGoalLocation`
-pub const GOAL_LOCATION: u8 = 1;
-/// `kActionPrepareToMove`, `kActionIdle`, `kActionTurnToUnitFacing`
-pub const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-pub const ACTION_IDLE: i64 = 5000;
-pub const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
-/// `kTriggerCompletedUnitFacing`
-pub const TRIGGER_COMPLETED_UNIT_FACING: i64 = 9015;
 
 /// `kOneDegree` (0x447898)
 const ONE_DEGREE: f32 = 0.017_453_292;
@@ -40,7 +34,7 @@ const ONE_DEGREE: f32 = 0.017_453_292;
 /// A location goal's state (`EEUGLocation`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsLocationGoal {
-    /// `mLocation`
+    /// `location`
     pub location: [f32; 3],
     /// `mYaw`: the heading to face on arrival
     pub yaw: f32,
@@ -89,14 +83,13 @@ impl BodySnapshot {
         }
     }
 
-    fn movement(&self, kind: u8) -> Option<EeUnitsLocationGoal> {
-        use crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    fn movement(&self, kind: EEUnitGoalKind) -> Option<EeUnitsLocationGoal> {
         match (kind, self) {
-            (GOAL_LOCATION, _) => Some(self.location()),
-            (GOAL_HEAL_UNIT, Self::Heal(bits)) => {
+            (EEUnitGoalKind::kGoalLocation, _) => Some(self.location()),
+            (EEUnitGoalKind::kGoalHealUnit, Self::Heal(bits)) => {
                 Some(EeUnitsLocationGoal { location: bits.map(f32::from_bits), ..Default::default() })
             }
-            (GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
+            (EEUnitGoalKind::kGoalHealUnit, _) => Some(EeUnitsLocationGoal::default()),
             _ => None,
         }
     }
@@ -146,7 +139,7 @@ impl PathEdit {
         };
         if let Self::MovementPoint(point) = self {
             match record.kind {
-                crate::combat::goal_heal::GOAL_HEAL_UNIT => {
+                EEUnitGoalKind::kGoalHealUnit => {
                     let location = point.map(f32::to_bits);
                     if let GoalKind::Heal(h) = &mut record.state {
                         h.location = location;
@@ -158,7 +151,7 @@ impl PathEdit {
                     }
                     return;
                 }
-                GOAL_LOCATION => {}
+                EEUnitGoalKind::kGoalLocation => {}
                 _ => return,
             }
         }
@@ -167,7 +160,7 @@ impl PathEdit {
                 record.b1d = true;
                 return;
             }
-            if record.kind != GOAL_LOCATION {
+            if record.kind != EEUnitGoalKind::kGoalLocation {
                 return;
             }
         }
@@ -227,7 +220,7 @@ fn create_for(host: &dyn LocationHost, goal: GoalId, x: EeUnitsLocationGoal, sim
 /// `Clone`: a new goal with the location, the settings and the group movement flag (`b1c` the base goal's flag).
 pub fn clone_goal(goal: GoalId, b1c: bool, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> GoalId {
     let x = state(host, goal, sim_world);
-    let copy = host.new_goal(GOAL_LOCATION, b1c, sim_world);
+    let copy = host.new_goal(EEUnitGoalKind::kGoalLocation, b1c, sim_world);
     put_for(host, copy, x, sim_world);
     copy
 }
@@ -310,26 +303,27 @@ pub fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn LocationHost, sim_wo
 
 impl EeUnitsLocationGoal {
     /// The answers that need only the goal. Facing turns the unit, and the queue may excuse it.
-    pub(super) fn known_answer(&self, event: i64) -> Option<bool> {
+    pub(super) fn known_answer(&self, event: EEUnitTriggerID) -> Option<bool> {
         match event {
-            TRIGGER_COMPLETED_UNIT_FACING => None,
-            TRIGGER_UNIT_FACING_NOT_REQUIRED => (!self.should_face).then_some(true),
+            EEUnitTriggerID::kTriggerCompletedUnitFacing => None,
+            EEUnitTriggerID::kTriggerUnitFacingNotRequired => (!self.should_face).then_some(true),
             _ => Some(base_condition(event)),
         }
     }
 
     /// Aircraft skip the position test and keep their target timer.
-    fn movement(self, position: Option<[f32; 3]>) -> (i64, bool) {
+    fn movement(self, position: Option<[f32; 3]>) -> (EEUnitActionID, bool) {
         match position {
-            None => (ACTION_PREPARE_TO_MOVE, false),
-            Some(p) if p == self.location => {
-                (if self.should_face { ACTION_TURN_TO_UNIT_FACING } else { ACTION_IDLE }, false)
-            }
-            Some(_) => (ACTION_PREPARE_TO_MOVE, !self.forced_move),
+            None => (EEUnitActionID::kActionPrepareToMove, false),
+            Some(p) if p == self.location => (
+                if self.should_face { EEUnitActionID::kActionTurnToUnitFacing } else { EEUnitActionID::kActionIdle },
+                false,
+            ),
+            Some(_) => (EEUnitActionID::kActionPrepareToMove, !self.forced_move),
         }
     }
 
-    pub(super) fn prepare_start(self, world: &mut crate::World, unit: UnitHandle) -> i64 {
+    pub(super) fn prepare_start(self, world: &mut crate::World, unit: UnitHandle) -> EEUnitActionID {
         let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let airplane =
             view.class_in(world).is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
@@ -339,7 +333,7 @@ impl EeUnitsLocationGoal {
         });
         let (action, reset) = self.movement(position);
         if reset {
-            world.units_mut().get_by_handle_mut(unit).expect("a unit handle").complex.mTargetSearchTimer = 0;
+            world.units_mut().get_by_handle_mut(unit).expect("a unit handle").complex.target_search_timer = 0;
         }
         action
     }
@@ -350,7 +344,7 @@ impl EeUnitsLocationGoal {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -360,13 +354,13 @@ pub fn evaluate(
 fn evaluate_at(
     x: EeUnitsLocationGoal,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
 ) -> bool {
     match event {
-        TRIGGER_COMPLETED_UNIT_FACING => face_yaw_at(x.yaw, unit, host, sim_world),
-        TRIGGER_UNIT_FACING_NOT_REQUIRED => !x.should_face || host.goal_queue_len(unit, sim_world) > 1,
+        EEUnitTriggerID::kTriggerCompletedUnitFacing => face_yaw_at(x.yaw, unit, host, sim_world),
+        EEUnitTriggerID::kTriggerUnitFacingNotRequired => !x.should_face || host.goal_queue_len(unit, sim_world) > 1,
         _ => base_condition(event),
     }
 }
@@ -554,7 +548,7 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum_of(state(host, goal, sim_world)),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::StartAction, _) => return ACTION_PREPARE_TO_MOVE,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionPrepareToMove as i64,
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(goal, major, minor, host, sim_world)),
         // the base goal's: RepairPointers 0 (no pointers), Step, SetOwner, Abandon, AddCreatedUnit, Work,
@@ -564,11 +558,11 @@ pub fn body(
     0
 }
 
-// ---- the C ABI: the accessors' record (no host call)
+// ---- the accessors' record (no host call)
 
 /// The goal's record into `out` (zeros for a goal that has none).
 #[cfg(test)]
-pub fn ee_units_location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
+pub fn location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
     *out = get(goal, sim_world);
 }
 

@@ -1,9 +1,9 @@
 //! The weapon point's other users (R5b.2, fourth round): `EEUnitClass::LaunchShot`'s launch transform and its two
 //! choices (the tag point a capital ship's special attack fires from, the flaming arrows of a special attack),
-//! `EEUnitClass::LaunchFromTurret`'s launch and `EEApproachAttachPoint`'s point, over the model's data as records:
-//! the tag point at the frame and its model chain's internal transforms (the point's model first), as for the line of
-//! fire's start (geometry.rs). Pure: the C++ gathers the model data and does the world's part (the closest tile
-//! when the floor tile is off the map, the shot's creation, its goal and launch).
+//! `EEUnitClass::LaunchFromTurret`'s launch and `EEApproachAttachPoint`'s point, over the model's data as records: the
+//! tag point at the frame and its model chain's internal transforms (the point's model first), as for the line of
+//! fire's start (geometry.rs). Pure: the caller gathers the model data and does the world's part (the closest tile when
+//! the floor tile is off the map, the shot's creation, its goal and launch).
 
 use crate::combat::geometry::{matrix, up_the_chain};
 use ee_base::math::transform::RotationOrder;
@@ -28,9 +28,9 @@ pub enum LaunchKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLaunchIn {
     pub kind: LaunchKind,
-    /// the shooter's `mIsSpecialAttack` (shot)
+    /// the shooter's `is_special_attack` (shot)
     pub special: i32,
-    /// the launcher class's `mHasSpecialAttack` (shot)
+    /// the launcher class's `has_special_attack` (shot)
     pub has_special: i32,
     /// the shooter is a Sp15 capital ship or the Yamato (shot)
     pub capital: i32,
@@ -38,7 +38,7 @@ pub struct EeCombatLaunchIn {
     pub legionnaire: i32,
     /// the animation's tag points (0 without a list) (shot, attach)
     pub point_count: i32,
-    /// `mWeaponTagPoint` (shot, attach)
+    /// `weapon_tag_point` (shot, attach)
     pub weapon_index: i32,
     /// the launcher class is a building: the shot faces the target (shot)
     pub building: i32,
@@ -195,7 +195,7 @@ pub fn launch(i: &EeCombatLaunchIn, chain: &[[f32; 16]]) -> EeCombatLaunchOut {
     }
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 #[cfg(test)]
 mod tests {

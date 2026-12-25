@@ -7,9 +7,9 @@
 //!   kind itself (a save over a file, the editor's unsaved changes, a protected saved game's password, a network
 //!   wait); the command only opens them without their causes.
 //!
-//! - `chatobserver <form> 0 <on>`: the chat's observer question (`EE_SCREENS_GAME_CH_OBSERVER`) answered yes (`on`
-//!   1) or as the game answers it (0), so the in-game chat input opens as an observer's (its recipients hidden, the
-//!   toolkit's own `EEUIECEOpenChat` path); a LAN game seats no observer.
+//! - `chatobserver <form> 0 <on>`: the chat's observer question (`EE_SCREENS_GAME_CH_OBSERVER`) answered yes
+//!   (`on` 1) or as the game answers it (0), so the in-game chat input opens as an observer's (its recipients hidden,
+//!   the toolkit's own `EEUIECEOpenChat` path); a LAN game seats no observer.
 //!
 //! The verdicts are `dialog-shown` and `chat-observer` (poll.rs).
 

@@ -15,6 +15,7 @@ local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 local G = require("lib.groups")
+local SIEGE = require("classic_lua.siege")
 local NAVY = require("lib.navy")
 local FERRY = require("classic_lua.ferry")
 local TAC = require("lib.tactics")   -- Age of AI's combat tactics, each off unless a variant turns it on (main.configure)
@@ -1735,6 +1736,27 @@ local function nearest_town(x, y)
     return best
 end
 
+-- Losing the last finished building can leave an outpost with just
+-- a foundation. Keep an active builder covered, but do not draw the
+-- home guard away once the crew is gone or withdrawing.
+local function defense_site(view, memory, tw)
+    if not tw or tw.ally or tw.value ~= 1 or view.era < ERA.copper or memory.t.deathmatch
+        or view.town_x < 0 or d2(tw.cx, tw.cy, view.town_x, view.town_y) <= (2 * GUARD_RADIUS)^2 then
+        return tw
+    end
+    local u = R.unit(tw.id)
+    if not u or u.built then return tw end
+    for _, id in ipairs(ai.units{category = "citizen", near = {tw.cx, tw.cy, GUARD_RADIUS}}) do
+        local worker = ai.unit(id)
+        if not worker or worker.action ~= "move" or not worker.tx or not worker.ty
+            or worker.tx < 0 or worker.ty < 0 or d2(worker.tx, worker.ty, tw.cx, tw.cy) <= GUARD_RADIUS^2 then
+            return tw
+        end
+    end
+    print(string.format("classic_lua aid.empty town=%d x=%d y=%d", tw.id, tw.cx, tw.cy))
+    return nil
+end
+
 -- FindThreatenedTown: the most threatened own town (a package's threat for a town that has one)
 local function threatened_town(memory)
     local a = army(memory)
@@ -1903,7 +1925,7 @@ local function defence_task(view, memory, g)
         end
     end
     if T.random_k() < b.guard_town_percentage_k then
-        local tw = threatened_town(memory)
+        local tw = defense_site(view, memory, threatened_town(memory))
         if tw ~= nil then
             add_to_package(memory, tw.id, g)
             g.mission = 3
@@ -2015,9 +2037,54 @@ local function fleet_can_reach(g, x, y)
     return here and here.id == target.id
 end
 
+-- Peace with a player: its place in ai.players is no longer an enemy's (a dead enemy still is one)
+function M.made_peace(view, player)
+    for _, e in ipairs(view.enemies or {}) do
+        if e.player == player then return false end
+    end
+    for _, p in ipairs(ai.players()) do
+        if p.id == player then return not p.enemy and not p.me end
+    end
+    return false
+end
+
+-- A group whose enemy has made peace takes another living enemy it knows a place of. With none it waits at the
+-- rally point (true), still an attack group with its old enemy: it goes again when the truce ends
+function M.peace_task(view, memory, g)
+    if not M.made_peace(view, g.enemy) then return false end
+    g.goto_x, g.goto_y = nil, nil
+    if not g.wonder_defend then g.wonder_id = nil end
+    local others = {}
+    for _, p in ipairs(ai.players()) do
+        if p.enemy and p.alive and not p.me and (g.sea or #target_regions(memory, p.id) > 0) then
+            others[#others + 1] = p.id
+        end
+    end
+    if #others > 0 then
+        g.enemy = others[ai.random(1, #others)]
+        return false
+    end
+    -- Defenders keep their task. A fleet looks for its enemy on every mission.
+    if (g.wonder_id and g.wonder_defend) or (not g.sea and (g.mission == 1 or g.mission == 3)) then return false end
+    local x, y = rally_point(view)
+    if g.spaceship then
+        x, y = g.cx or g.x, g.cy or g.y
+    elseif g.sea then
+        local sites = ai.water_sites(x, y, {max = 1})
+        if #sites > 0 then x, y = sites[1][1], sites[1][2] end
+    end
+    g.mission = 0
+    set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+    g.task_t = view.time
+    g.task_check = view.time + ai.random(10, 120) * 1000
+    print(string.format("classic_lua army.task id=%d mission=0 peace at=%d,%d units=%d", g.id, x, y, #g.units))
+    return true
+end
+
 -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
 -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
 local function assign_task(view, memory, g)
+    if M.peace_task(view, memory, g) then return end
     if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
         g.goto_x, g.goto_y = nil, nil
     end
@@ -2041,7 +2108,7 @@ local function assign_task(view, memory, g)
         return assign_sea_task(view, memory, g)
     end
     local why = nil
-    local home = g.mission == 3 and g.task_town ~= nil and town_by_id(g.task_town) or nil
+    local home = g.mission == 3 and g.task_town ~= nil and defense_site(view, memory, town_by_id(g.task_town)) or nil
     if home ~= nil then
         -- (CounterAttack's task: the town, in combat mode)
         guard_town(g, home)
@@ -2138,6 +2205,20 @@ end
 
 local function cross_step(view, memory, g)
     local c = g.crossing
+    if not (c and c.home) and M.made_peace(view, g.enemy) then
+        local L = c and c.L
+        if L == nil then
+            end_crossing(view, memory, g, nil)
+            assign_task(view, memory, g)
+            return
+        elseif L.state ~= "unload" then
+            -- Back to the shore they left. A landing that has begun is finished.
+            c.home = true
+            L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
+            L.state, L.state_t, L.order_t = "sail", ai.time(), 0
+            print(string.format("classic_lua army.cross id=%d back why=peace", g.id))
+        end
+    end
     if c == nil then
         c = {t = view.time}
         g.crossing = c
@@ -2275,6 +2356,10 @@ end
 -- the planes (GetGuardChokepointPercentage: guard_chokepoint_air_percentage; the town: guard_town_percentage, at the
 -- town as a defence task - DEVIATION: not in the town's aid package; the continent: always); else the rally point
 local function assign_air_task(view, memory, g)
+    if M.peace_task(view, memory, g) then
+        g.sent = {}
+        return
+    end
     local b = memory.t.behavior
     local why = nil
     if g.goto_x ~= nil then
@@ -2484,7 +2569,15 @@ local function air_update(view, memory, g)
     if g.phase ~= "task" or #g.units == 0 then
         return
     end
-    if g.state ~= "fighting" and not air_task_valid(view, memory, g) then
+    if g.task == "attack" and M.made_peace(view, g.enemy) then
+        assign_air_task(view, memory, g)
+        local out = {}
+        for _, id in ipairs(g.units) do
+            local u = ai.unit(id)
+            if u ~= nil and u.inside == nil then out[#out + 1] = id end
+        end
+        if #out > 0 then ai.move(out, g.x, g.y, {forced = true}) end
+    elseif g.state ~= "fighting" and not air_task_valid(view, memory, g) then
         assign_air_task(view, memory, g)
     end
     air_step(view, memory, g)
@@ -2574,8 +2667,16 @@ local function update_groups(view, memory)
             elseif g.phase == "task" and #g.units > 0 then
                 -- (EECPASGLand: a sub-group whose fight is over goes idle and is given a task again)
                 local fought = g.was_fighting and g.state ~= "fighting"
+                if fought and g.state == "moving" and g.opening and view.time < (g.advance_until or 0)
+                        and SIEGE.passed(g, g.opening, view.time) then
+                    print(string.format("classic_lua fort.continue group=%d at=%d,%d goal=%d,%d",
+                        g.id, g.opening.x, g.opening.y, g.x, g.y))
+                    fought = false
+                end
                 g.was_fighting = g.state == "fighting"
-                if fought and not g.sea and g.mission ~= 3 then
+                if g.task == "attack" and M.made_peace(view, g.enemy) then
+                    assign_task(view, memory, g)
+                elseif fought and not g.sea and g.mission ~= 3 then
                     assign_task(view, memory, g)
                 elseif g.task == "attack" and g.state == "arrived" then
                     assign_task(view, memory, g)
@@ -3200,10 +3301,6 @@ local function counter_attack(view, memory, pk)
     if pk.player == 0 or unit_allowance(view, memory) <= 0 then
         return false
     end
-    local tw = town_by_id(pk.town)
-    if tw == nil then
-        return false
-    end
     local g = create_group(view, memory, 1, 3, pk.player, "counter")
     if g == nil then
         return false
@@ -3216,12 +3313,8 @@ end
 
 -- SendBestSubGroup: a free land sub-group (not attacking, in no package) best matching the net threat (else the
 -- nearest) goes to the town (mission 3)
-local function send_best(view, memory, pk)
+local function send_best(view, memory, pk, tw)
     local a = army(memory)
-    local tw = town_by_id(pk.town)
-    if tw == nil then
-        return false
-    end
     local inpkg = {}
     for _, key in ipairs(ai.keys(a.packages)) do
         for _, id in ipairs(a.packages[key].groups) do
@@ -3267,7 +3360,9 @@ end
 
 -- AssignSubGroups: a free sub-group (unless counter-attack only), else a counter-attack group
 local function assign_subgroups(view, memory, pk, counter_only)
-    if not counter_only and send_best(view, memory, pk) then
+    local tw = defense_site(view, memory, town_by_id(pk.town))
+    if tw == nil then return false end
+    if not counter_only and send_best(view, memory, pk, tw) then
         return true
     end
     return counter_attack(view, memory, pk)
@@ -3408,7 +3503,7 @@ local function update_packages(view, memory)
         if view.time >= pk.next_update then
             local delay = 35000
             if #pk.groups > 0 then
-                if tw == nil then
+                if not defense_site(view, memory, tw) then
                     for _, id in ipairs(pk.groups) do
                         local g = a.groups[id]
                         if g ~= nil then
@@ -3960,6 +4055,10 @@ local function note_deaths(view, memory, events)
             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
+                if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then
+                    view.guard_hits = view.guard_hits or {}
+                    view.guard_hits[e.unit] = e.attacker
+                end
             end
         elseif e.kind == "died" then
             local h = a.hits[e.unit]
@@ -4189,6 +4288,10 @@ local function raid_step(view, memory)
     a.raid_t = view.time
     local g = G.role(a, "raid")
     if g ~= nil then
+        if g.task == o.task and M.made_peace(view, g.target) then
+            print(string.format("classic_lua army.raid back why=peace id=%d enemy=%d", g.id, g.target))
+            G.retreat(view, a, g, g.home_x, g.home_y)
+        end
         -- Fleeing changes the task immediately. Give the forced move a
         -- full leg to clear the fight before returning control to the pool.
         if g.task == "retreat" and #g.units > 0 then
@@ -4204,8 +4307,14 @@ local function raid_step(view, memory)
             end
         end
         local alive = #g.units
+        local elapsed = view.time - (g.raid_sent or 0)
+        local fort = elapsed >= o.out_ms and elapsed < o.out_ms + 120000 and SIEGE.raid_goal(g, view.time)
         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
-            or view.time - (g.raid_sent or 0) >= o.out_ms
+            or (elapsed >= o.out_ms and not fort)
+        if not over and fort and not g.extra_fire then
+            g.extra_fire = true
+            print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
+        end
         if over then
             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
@@ -4489,9 +4598,10 @@ local function push_step(view, memory)
         end
         a.push_judge_t = view.time
         local why = nil
+        local peace = g.task == "push" and M.made_peace(view, g.target)
         if g.task ~= "push" and g.task ~= "retreat" then
             why = "home"
-        elseif g.task == "push" and g.state == "arrived" then
+        elseif g.task == "push" and g.state == "arrived" and not peace then
             if g.search_end then
                 -- A lone straggler is what the pairs are looking for. A town or
                 -- several armed opponents call for a fresh attack as a group.
@@ -4547,7 +4657,10 @@ local function push_step(view, memory)
             g.losing = 0
         end
         local back = nil
-        if g.losing >= 2 then
+        if peace then
+            back = "peace"
+            g.manual, g.search_end = false, nil
+        elseif g.losing >= 2 then
             back = "losing"
         elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
             back = "attrition"
@@ -4841,7 +4954,8 @@ function M.step(view, memory)
     -- instruction budget)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
-    G.step(view, a, U.tree_work(view), view.era >= ERA.copper and not memory.t.deathmatch)
+    local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
+    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE)
     if tactics then
         local all = G.all(a)
         -- JUDGE's way home: a retreat (lib.groups: a forced move, then a defence there), the attack mission over (the

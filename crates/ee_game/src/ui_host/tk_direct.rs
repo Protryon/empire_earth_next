@@ -15,8 +15,8 @@ use ee_sim::ids::UnitHandle;
 // ---- gMouse, gUnitPicker, the sound manager
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
-pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
-    crate::rts::mouse::with(|m| m.set_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true));
+pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_bounds([left, top, right, bottom]);
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced.
@@ -35,7 +35,7 @@ pub(crate) fn pick_at_mouse(
     flags: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<UnitHandle> {
-    let p = crate::rts::mouse::position();
+    let p = owner.mouse.position();
     pick_at(owner, p.x, p.y, flags, sim_world)
 }
 /// The unit under the pointer.
@@ -45,20 +45,20 @@ pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_si
 /// Keeps the unit under the pointer in the call; whether there is one.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at(owner, x, y, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
@@ -66,8 +66,6 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim:
     let u = ctx.owner.and_then(|owner| pick_at_mouse(owner, flags, sim_world));
     ctx.target = sim_world.units().id_of_handle(u);
 }
-
-// ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
 /// The picture's file: on the data path, else below the startup folder.
 fn map_file(name: &[u8]) -> Option<ee_base::fs::spec::TempSpec> {
@@ -102,15 +100,15 @@ pub(crate) fn ui_mute(muted: bool) {
     ee_audio::sound::engine::set_output_muted(muted);
 }
 /// The game's pointer to the system's place, in the window's client pixels: false for one outside the window.
-pub(crate) fn ui_place_mouse(x: i32, y: i32) -> bool {
+pub(crate) fn ui_place_mouse(x: i32, y: i32, owner: &crate::sim_world::WorldCell) -> bool {
     let client = ee_base::plat_winit::GameWindow::current().map_or((0, 0), |window| window.client_size()).into();
     let frame = [false, true].map(|height| crate::ui_host::obj_direct::window_size(height) as i32);
-    crate::rts::mouse::with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
+    owner.mouse.with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
 }
 /// `gMouse->SetPosition(the game window's centre)`.
-pub(crate) fn ui_center_mouse() {
+pub(crate) fn ui_center_mouse(owner: &crate::sim_world::WorldCell) {
     let w = |height: bool| (crate::ui_host::obj_direct::window_size(height) >> 1) as f32;
-    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) }));
+    owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) });
 }
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
@@ -145,7 +143,7 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
 }
 
 fn rec_form(rec: &FormCallHead) -> Option<FormKey> {
-    rec.o.mForm
+    rec.o.form
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     if let Some(form) = crate::ui_runtime::world_form::find(rec_form(rec)) {
@@ -189,7 +187,7 @@ pub(crate) fn mg_cancel_hidden() -> bool {
 
 /// The UI owns the posted text through both HUD display and chat logging.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
-    let text = rec.o.mMessage.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
+    let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.text.bytes());
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
 }
 

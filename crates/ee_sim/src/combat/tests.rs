@@ -360,11 +360,6 @@ fn a_damage_row_is_percent_times_the_scale_and_its_twins() {
 }
 
 #[test]
-fn the_ffi_returns_the_formulas_results() {
-    assert_eq!(ffi::ee_combat_within_range(1.0, 1.0), 1);
-}
-
-#[test]
 fn replay_accepts_the_formulas_records_and_names_a_difference() {
     let input = rules();
     let mut file = encode(b"CBDM", &input, &damage(&input));

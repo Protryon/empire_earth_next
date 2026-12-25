@@ -4,7 +4,6 @@
 //! the loader (the chunks restored into the game state in tag order, the players moved into it, one chunk read out of
 //! a file).
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use crate::sim_world::ReleasedWorld;
@@ -13,13 +12,14 @@ use ee_base::fs::{self, Error, GameFile};
 use ee_base::lle_enums::FileAccess;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
+use ee_sim::app::options::GameOptions;
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::game_ids::EEPersistentTag;
+use ee_sim::ids::NetSlot;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
 use super::persistent::{SaveChunk, SavedObject};
-use super::P;
 
 /// The volumes from before a save or a load, which `unmute` restores. A failed load leaves the sound muted.
 struct Muted {
@@ -35,27 +35,32 @@ fn minor() -> i64 {
     super::global_objects::kSaveGameMinorVersion as i64
 }
 
-/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
+/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
+/// was loaded from a file without weather has none to write.
 pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<SaveChunk> {
     let mut checksum = ee_base::error::checksum::ErrorChecksum::new(false);
     super::utilities::world_checksum(&mut checksum, sim_world);
     let ui = super::records::user_interface();
     let camera = super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location();
     let fields = sim_world.world_record;
-    let weather = fields.mEnvironmentManager.expect("the weather of a game in play");
-    vec![
+    let scenario = fields.scenario_manager.expect("the scenario of a game in play");
+    let mut chunks = vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        SavedObject::Scenario(fields.mScenarioManager.expect("the scenario of a game in play")).borrowed(ui.owner),
-        SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
-        SavedObject::Environment(weather).borrowed(ui.owner),
+        SavedObject::Scenario(scenario).borrowed(ui.owner),
+        SavedObject::Effects(fields.effect_manager).borrowed(ui.owner),
+    ];
+    let weather = fields.environment_manager;
+    chunks.extend(weather.map(|weather| SavedObject::Environment(weather).borrowed(ui.owner)));
+    chunks.extend([
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
         super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
         SaveChunk::Multiplayer(owner.try_physics()),
         SaveChunk::Calamities(None),
-    ]
+    ]);
+    chunks
 }
 
 /// The most bytes of player names a save's header holds.
@@ -70,44 +75,29 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
-fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
+fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     let names: Vec<Vec<u8>> =
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
-    header.edit(|f| {
-        f.mName.assign_bytes(name);
-        f.mDescription.assign_bytes(b"No game description provided.");
-        f.mMajorVersion = major() as u32;
-        f.mMinorVersion = minor() as u32;
-        f.mPlayerNames.assign_bytes(&player_names_text(&names));
-        f.mDate.assign_bytes(&date);
-        f.mRows = sim_world.tech().rows().clone();
-        f.mChunkTypes.clear();
-        f.mChunkTypes.extend(list.iter().map(SaveChunk::tag));
-    });
+    let f = &mut header.fields;
+    f.name.assign_bytes(name);
+    f.description.assign_bytes(b"No game description provided.");
+    f.major_version = major() as u32;
+    f.minor_version = minor() as u32;
+    f.player_names.assign_bytes(&player_names_text(&names));
+    f.date.assign_bytes(&date);
+    f.rows = sim_world.tech().rows().clone();
+    f.chunk_types.clear();
+    f.chunk_types.extend(list.iter().map(SaveChunk::tag));
     #[cfg(not(test))]
-    if let Some(mid) = sim_world.world_record.mScenarioManager {
-        // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        ({
-            let world = sim_world;
-            if let Some(mgr) = world.scenario().manager(mid) {
-                header.media(|to| {
-                    for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                        dst.assign_bytes(src.bytes());
-                    }
-                });
-            }
-        });
+    if let Some(mid) = sim_world.world_record.scenario_manager {
+        if let Some(mgr) = sim_world.scenario().manager(mid) {
+            header.media = mgr.media_strings.clone();
+        }
     }
-    super::options::assign(
-        super::records::user_interface().owner,
-        header.options(),
-        super::records::world_options_ptr(super::records::world_handle(&sim_world.shared)),
-        sim_world,
-    );
-    let max_players = sim_world.world_record.mMaxPlayers as u32;
-    header.edit(|f| f.mNumPlayers = max_players);
+    super::options::assign(header.options_mut(), &sim_world.game_options, sim_world.tech().epoch_count());
+    header.fields.num_players = sim_world.world_record.max_players as u32;
 }
 
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
@@ -116,7 +106,7 @@ pub fn trim_auto_saves_now() {
     let extension = super::global_objects::gSavedGameExtension.to_vec();
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
-    let max = super::records::with_settings(|s| s.mNumberOfAutoSaves) as u32;
+    let max = super::records::with_settings(|s| s.number_of_auto_saves) as u32;
     trim_auto_saves(&pattern, b"data\\Saved Games\\", max);
 }
 
@@ -153,7 +143,7 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
 pub(super) fn set_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world: &mut ee_sim::World) {
-    if let Some(old) = sim_world.staged_game.fields.mScenarioManager.replace(manager) {
+    if let Some(old) = sim_world.staged_game.fields.scenario_manager.replace(manager) {
         super::delete_scenario(old, sim_world);
     }
 }
@@ -212,14 +202,30 @@ pub(crate) fn write_save(
     // The game goes on as if it had not been saved: the other players' do not know of it.
     let kept = sim_world.mods.before_save();
     sim_world.announce(ee_data::mod_events::SimEvent::GameSaving, &[]);
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
-    fill_header(name, &header, &list.0, list.1);
-    header.edit(|f| f.mChecksum = time);
+    fill_header(name, &mut header, &list.0, list.1);
+    header.fields.checksum = time;
     let written = super::persist_parts::save_header(&header, file).and_then(|()| write_chunks(&list.0, file, list.1));
     drop(list);
     sim_world.mods.after_save(kept);
     written
+}
+
+/// Why a game was not saved or loaded: the first error, and what the player is told.
+#[derive(Debug)]
+pub struct SaveFailure {
+    pub error: Error,
+    pub message: Vec<u8>,
+}
+
+pub type SaveResult = Result<(), SaveFailure>;
+
+impl SaveFailure {
+    /// The language string `message` for the player.
+    fn new(error: Error, message: u32) -> SaveFailure {
+        SaveFailure { error, message: super::wstr::text(message) }
+    }
 }
 
 /// `EELoadSavedGameFile`: a saved game opened from a directory, validated, and the world restarted from it with the
@@ -231,14 +237,14 @@ pub fn reload_from_directory(
     directory: &[u8],
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut file = new_spec();
     open_save_file(&mut file.0, true, name, directory)?;
     let loaded = reload_file(GameFile::of_temp(&mut file), world, owner);
     if loaded.is_ok() && !quiet && super::net::global().is_server() {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        crate::rts::graphics::wait_render_now();
+        owner.graphics_thread.wait_render_now();
     }
     loaded
 }
@@ -249,11 +255,11 @@ pub fn reload_file(
     file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let muted = mute();
-    if !world.command(|sim_world| validate(file, error_message(), sim_world)) {
-        return Err(Error::Failed);
-    }
+    world
+        .command(|sim_world| validate(file, sim_world))
+        .map_err(|message| SaveFailure { error: Error::Failed, message })?;
     reload_into_game(file, world, owner)?;
     unmute(muted);
     Ok(())
@@ -266,7 +272,7 @@ pub fn save_game(
     time: u32,
     directory: &[u8],
     sim_world: &mut ee_sim::World,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut file = new_spec();
     // the original reads the physics CT count into a local it never uses (0x14d080)
     open_save_file(&mut file.0, false, name, directory)?;
@@ -281,18 +287,10 @@ pub fn save_game(
 const UNFINISHED: &[u8] = b".tmp";
 
 /// OpenSaveFile: a file spec pointed at the startup directory plus a subdirectory and name and opened (for a save, a new
-/// file beside the old one, which stays until [`finish_file`]); the load/save error message set on failure.
-fn open_save_file(
-    file: &mut ee_base::fs::spec::FileSpec,
-    loading: bool,
-    name: &[u8],
-    directory: &[u8],
-) -> fs::Result<()> {
+/// file beside the old one, which stays until [`finish_file`]); the error with its message on failure.
+fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &[u8], directory: &[u8]) -> SaveResult {
     file.directory.append_bytes(directory);
-    open_named(file, loading, name).map_err(|(error, message)| {
-        super::wstr::resource(error_message(), message);
-        error
-    })
+    open_named(file, loading, name).map_err(|(error, message)| SaveFailure::new(error, message))
 }
 
 /// [`open_save_file`] in the spec's directory; the error with its message. The name can come from another player's
@@ -334,26 +332,6 @@ fn finish_file(file: &mut ee_base::fs::spec::FileSpec, name: &[u8], written: fs:
         let _ = file.basic_delete();
     }
     result
-}
-
-/// `&gLoadSaveErrorMessage` (a Rust-owned `WideText`: the last save/load error message).
-#[cfg(not(test))]
-pub(crate) fn error_message() -> P {
-    static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LOAD_SAVE_ERROR_MSG.get_or_init(crate::gamecpp::str_new)
-}
-
-/// The tests have no C++ objects: a call is a bug of the test.
-#[cfg(test)]
-pub(crate) fn error_message() -> P {
-    unreachable!("gLoadSaveErrorMessage in a test")
-}
-
-/// `ESVERIFY_AT` of EESaveLoad.cpp's cases (their file and line).
-fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
-    if !ok {
-        ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp", line, expression.to_bytes());
-    }
 }
 
 use ee_audio::sound::conductorobj::ConductorId;
@@ -404,7 +382,7 @@ fn unmute(muted: Muted) {
 /// The local player's selection areas shown again after a save.
 fn show_selection_areas(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let player = crate::gamecpp::map::local(sim_world);
-    if let Some(group) = super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world) {
+    if let Some(group) = super::records::with_player(player, |p| p.objects.active_group, sim_world) {
         ee_sim::units::group_obj::show_selection_areas(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             group,
@@ -424,34 +402,31 @@ fn reload_into_game(
     file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
-) -> fs::Result<()> {
+) -> SaveResult {
     let launch = world.command(|sim_world| {
-        sim_world.world_record.mLoadingSavedGame = true;
+        sim_world.world_record.loading_saved_game = true;
         super::state::clear(owner, sim_world);
         let launch = load_state(file, sim_world, owner);
         if launch.is_none() {
-            verify(
-                super::wstr::resource(error_message(), string_ids::IDS_SAVE_GAME_ISNT_VALID),
-                669,
-                c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
-            );
-            sim_world.world_record.mLoadingSavedGame = false;
-        } else if sim_world.staged_game.fields.mIsLoadedGame && crate::ui_runtime::ui_objects::editor_form().is_some() {
+            sim_world.world_record.loading_saved_game = false;
+        } else if sim_world.staged_game.fields.is_loaded_game && crate::ui_runtime::ui_objects::editor_form().is_some()
+        {
             super::ui_editor_clear_selection(owner, sim_world);
         }
         launch
     });
-    let launch = launch.ok_or(Error::Failed)?;
+    let launch = launch.ok_or_else(|| SaveFailure::new(Error::Failed, string_ids::IDS_SAVE_GAME_ISNT_VALID))?;
     // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
-    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    crate::preload::wait_for_queue(&owner.preload, world);
     world.command(|sim_world| {
-        if sim_world.staged_game.fields.mIsLoadedGame {
+        if sim_world.staged_game.fields.is_loaded_game {
             super::world::clear_g_world(owner, sim_world);
             super::world::start_game(owner, launch, sim_world);
             super::state::reset(sim_world);
         }
-        sim_world.world_record.mLoadingSavedGame = false;
+        sim_world.world_record.loading_saved_game = false;
         crate::mods::running::announce_beginning(true, sim_world);
+        crate::physics::finish_editor_load(owner, sim_world);
     });
     Ok(())
 }
@@ -464,20 +439,18 @@ fn save_to_file(
     name: &[u8],
     time: u32,
     sim_world: &mut ee_sim::World,
-) -> fs::Result<()> {
+) -> SaveResult {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     let written = write_save(owner, name, time, memory.file(), sim_world);
     let written = written.and_then(|()| memory.save(GameFile::of_spec(spec)));
     let saved = finish_file(spec, name, written);
     if saved.is_ok() {
         delete_text_twin(spec);
-    } else {
-        super::wstr::resource(error_message(), string_ids::IDS_ERROR_SAVING_FILE);
     }
     let report: &std::ffi::CStr =
         if saved.is_ok() { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
-    super::utilities::report_load_failure(report, false, None, sim_world);
-    saved
+    super::utilities::report_load_failure(report, None, sim_world);
+    saved.map_err(|error| SaveFailure::new(error, string_ids::IDS_ERROR_SAVING_FILE))
 }
 
 pub(crate) struct Roster {
@@ -493,20 +466,15 @@ enum PlayerSlot {
 }
 
 impl Roster {
-    pub(crate) fn read(options: P) -> Self {
-        let slots = std::array::from_fn(|i| {
-            let i = i as u32;
-            let slot = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, i));
-            let name = || super::wstr::bytes(super::global_objects::opt_slot_name(options, i));
-            match slot.mType {
-                0 => PlayerSlot::Open { optional: slot.mB36 },
-                1 => PlayerSlot::Human(name()),
-                2 => PlayerSlot::Computer(name()),
-                _ => PlayerSlot::Closed,
-            }
+    pub(crate) fn read(options: &GameOptions) -> Self {
+        let slots = options.players.each_ref().map(|slot| match slot.fields.kind {
+            0 => PlayerSlot::Open { optional: slot.fields.b36 },
+            1 => PlayerSlot::Human(slot.name.bytes_vec()),
+            2 => PlayerSlot::Computer(slot.name.bytes_vec()),
+            _ => PlayerSlot::Closed,
         });
         let mut roster = Self { scenario: false, slots };
-        roster.set_load_type(crate::gamecpp::records::options(options).mLoadType);
+        roster.set_load_type(options.fields.load_type);
         roster
     }
 
@@ -587,65 +555,53 @@ enum SaveError {
     Corrupt,
 }
 
-fn tell_other_content(message: P, ids: &[String]) {
-    super::wstr::resource(message, string_ids::IDS_FILE_NEEDS_OTHER_CONTENT);
-    let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
-    super::wstr::assign(message, text.as_bytes());
+fn tell_other_content(ids: &[String]) -> Vec<u8> {
+    let format = super::wstr::text(string_ids::IDS_FILE_NEEDS_OTHER_CONTENT);
+    let text = String::from_utf8_lossy(&format).replace("%s", &id_list(ids));
     ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+    text.into_bytes()
 }
 
 /// The mods the file was made with that do not run now.
 fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.mRows.missing_mods(sim_world.tech().rows()))
+    header.fields.rows.missing_mods(sim_world.tech().rows())
 }
 
 /// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
-/// player that is in the game. False when it misses none.
-pub(super) fn tell_missing_mods(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
+/// player that is in the game. None when it misses none.
+pub(super) fn tell_missing_mods(file: &mut GameFile, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
     let _ = file.as_file_mut().close();
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let read = file.as_file_mut().open(FileAccess::Read).and_then(|()| memory.load(file));
-    let read = read.and_then(|()| super::persist_parts::load_save_header(&header, &mut memory, sim_world));
+    let read = read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world));
     let _ = file.as_file_mut().close();
     let mods = if read.is_ok() { missing_mods(&header, sim_world) } else { Vec::new() };
-    if !mods.is_empty() {
-        tell_other_content(message, &mods);
-    }
-    !mods.is_empty()
+    (!mods.is_empty()).then(|| tell_other_content(&mods))
 }
 
+/// Whether a saved game can be loaded, or what the player is told.
 /// Keep localization and the fallback for missing resources at the UI boundary.
-pub(crate) fn validate(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
-    super::wstr::assign(message, b"");
-    let Err(error) = validate_file(file, sim_world) else { return true };
+pub(crate) fn validate(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), Vec<u8>> {
+    let Err(error) = validate_file(file, sim_world) else { return Ok(()) };
     let resource = match &error {
-        SaveError::OtherContent(ids) => {
-            tell_other_content(message, ids);
-            return false;
-        }
+        SaveError::OtherContent(ids) => return Err(tell_other_content(ids)),
         SaveError::Open => string_ids::IDS_FILE_COULDNT_BE_OPENED,
         SaveError::Incompatible => string_ids::IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION,
         SaveError::InvalidTag => string_ids::IDS_SAVE_GAME_CONTAINS_INVALID_DATA,
         SaveError::MissingData => string_ids::IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT,
         SaveError::Corrupt => string_ids::IDS_SAVE_GAME_ISNT_VALID,
     };
-    if error != SaveError::Corrupt {
-        super::wstr::resource(message, resource);
+    let mut message = super::wstr::text(resource);
+    if error != SaveError::Open && message.is_empty() {
+        message = super::wstr::text(string_ids::IDS_SAVE_GAME_ISNT_VALID);
     }
-    if error != SaveError::Open && super::wstr::len(message) == 0 {
-        verify(
-            super::wstr::resource(message, string_ids::IDS_SAVE_GAME_ISNT_VALID),
-            967,
-            c"::gResource->GetString((long)a[0], WSTR) == keseOK",
-        );
-    }
-    false
+    Err(message)
 }
 
 /// The rows a file names that the loaded tables lack or have at another number: its numbers would mean other things.
 fn misplaced_rows(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.mRows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect())
+    header.fields.rows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect()
 }
 
 /// The first ids and how many more there are.
@@ -663,13 +619,13 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     if file.as_file_mut().open(FileAccess::Read).is_err() {
         return Err(SaveError::Open);
     }
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let read = memory.load(file);
-    if read.and_then(|()| super::persist_parts::load_save_header(&header, &mut memory, sim_world)).is_err() {
+    if read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world)).is_err() {
         return Err(SaveError::Corrupt);
     }
-    let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
+    let (hmaj, hmin) = header.version();
     if hmaj > major() as u32 || hmin > minor() as u32 {
         return Err(SaveError::Incompatible);
     }
@@ -678,12 +634,20 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
         let mods = missing_mods(&header, sim_world);
         return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
-    let tags = header.tags();
-    validate_tags(&tags)?;
-    let input = memory.file();
-    for _ in tags {
+    let tags = &header.fields.chunk_types;
+    validate_tags(tags)?;
+    validate_chunks(tags, memory.file())?;
+    // The loader reads the same file from its beginning on success.
+    let _ = file.as_file_mut().close();
+    let _ = file.as_file_mut().open(FileAccess::Read);
+    Ok(())
+}
+
+/// The chunks that follow the header are whole, and of the kinds that it names.
+fn validate_chunks(tags: &[i32], input: &mut GameFile) -> Result<(), SaveError> {
+    for &tag in tags {
         let mut chunk = Chunk::new();
-        if chunk.0.load_header(input).is_err() {
+        if chunk.0.load_header(input).is_err() || chunk.0.tag != tag {
             return Err(SaveError::Corrupt);
         }
         let size = chunk.0.size().ok_or(SaveError::Corrupt)?;
@@ -691,9 +655,6 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
             return Err(SaveError::Corrupt);
         }
     }
-    // The loader reads the same file from its beginning on success.
-    let _ = file.as_file_mut().close();
-    let _ = file.as_file_mut().open(FileAccess::Read);
     Ok(())
 }
 
@@ -747,32 +708,33 @@ fn load_game(
     source: LoadSource,
     sim_world: &mut ee_sim::World,
 ) -> Option<super::state::Launch> {
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
     super::state::initialize(sim_world);
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
-        sim_world.staged_game.fields.mInScenarioEditor = true;
+        sim_world.staged_game.fields.in_scenario_editor = true;
     }
-    if super::persist_parts::load_save_header(&header, memory, sim_world).is_ok()
+    if super::persist_parts::load_save_header(&mut header, memory, sim_world).is_ok()
         && misplaced_rows(&header, sim_world).is_empty()
     {
         // SAFETY: the header's versions
-        let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
-        sim_world.staged_game.fields.mMajorVersion = hmaj as i32;
-        sim_world.staged_game.fields.mMinorVersion = hmin;
-        super::options::assign(owner, super::records::state_options_ptr(), header.options(), sim_world);
-        let tags = header.tags();
-        result = restore_persistents(owner, &tags, memory.file(), source, sim_world).ok();
+        let (hmaj, hmin) = header.version();
+        sim_world.staged_game.fields.major_version = hmaj as i32;
+        sim_world.staged_game.fields.minor_version = hmin;
+        let epochs = sim_world.tech().epoch_count();
+        super::options::assign(&mut sim_world.staged_game.options, header.options(), epochs);
+        let tags = &header.fields.chunk_types;
+        result = restore_persistents(owner, tags, memory.file(), source, sim_world).ok();
     }
     if result.is_none() {
-        super::utilities::report_load_failure(c"Load game file is corrupt.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Load game file is corrupt.", None, sim_world);
         super::state::clear(owner, sim_world);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
-    sim_world.staged_game.fields.mIsLoadedGame = result.is_some();
+    sim_world.staged_game.fields.is_loaded_game = result.is_some();
     result
 }
 
@@ -835,10 +797,10 @@ fn restore_persistents(
         match read_persistent(file, destination, sim_world)? {
             // `st->mChecksum = *chunk` (ESChecksum's operator=)
             SaveChunk::Checksum(set) => sim_world.staged_game.checksum = set,
-            SaveChunk::Seed(seed) => sim_world.staged_game.fields.mRandomSeed = seed as i32,
+            SaveChunk::Seed(seed) => sim_world.staged_game.fields.random_seed = seed as i32,
             SaveChunk::Camera(point) => {
-                if sim_world.staged_game.fields.mMinorVersion > 0x42 {
-                    sim_world.staged_game.fields.mMapCenter = point;
+                if sim_world.staged_game.fields.minor_version > 0x42 {
+                    sim_world.staged_game.fields.map_center = point;
                 } else {
                     default_map_center(sim_world);
                 }
@@ -854,7 +816,7 @@ fn restore_persistents(
             SaveChunk::Calamities(helper) => {
                 let helper = *helper.expect("a chunk made for loading");
                 let helper = sim_world.calamity_helpers.insert(helper);
-                let old = sim_world.staged_game.fields.mCalamityHelper;
+                let old = sim_world.staged_game.fields.calamity_helper;
                 replace_restorable(
                     owner,
                     old.map(Restorable::Calamities),
@@ -868,10 +830,10 @@ fn restore_persistents(
     }
     let staged = sim_world.staged_game.fields;
     if let Some(types) = tile_types {
-        super::persist_world::install_tile_types(sim_world, staged.mMap, types);
+        super::persist_world::install_tile_types(sim_world, staged.map, types);
     }
-    if let Some(weather) = staged.mEnvironmentManager {
-        super::weather::restore_geometry(owner, weather, staged.mEffectManager, sim_world);
+    if let Some(weather) = staged.environment_manager {
+        super::weather::restore_geometry(owner, weather, staged.effect_manager, sim_world);
     }
     Ok(launch)
 }
@@ -884,29 +846,30 @@ fn restore_object(
 ) {
     match chunk.object {
         SavedObject::Map(object) => {
-            if let Some(old) = sim_world.staged_game.fields.mMap {
+            if let Some(old) = sim_world.staged_game.fields.map {
                 super::app_direct_ops::st_delete_map(owner, old, sim_world);
             }
-            sim_world.staged_game.fields.mMap = Some(object);
+            sim_world.staged_game.fields.map = Some(object);
         }
         SavedObject::Scenario(object) => set_scenario(object, sim_world),
         SavedObject::Effects(object) => {
-            let old = sim_world.staged_game.fields.mEffectManager as P;
+            let Some(object) = object else { return };
+            let old = sim_world.staged_game.fields.effect_manager;
             replace_restorable(
                 owner,
-                (old != 0).then_some(Restorable::Effects(old)),
+                old.map(Restorable::Effects),
                 Restorable::Effects(object),
                 |sim_world| {
-                    if old != 0 {
-                        super::app_direct_ops::st_delete_effects(old, sim_world);
+                    if let Some(old) = old {
+                        super::fx_world::delete_manager(owner, old, sim_world);
                     }
-                    sim_world.staged_game.fields.mEffectManager = object;
+                    sim_world.staged_game.fields.effect_manager = Some(object);
                 },
                 sim_world,
             );
         }
         SavedObject::Environment(manager) => {
-            let old = sim_world.staged_game.fields.mEnvironmentManager;
+            let old = sim_world.staged_game.fields.environment_manager;
             replace_restorable(
                 owner,
                 old.map(Restorable::Environment),
@@ -920,15 +883,15 @@ fn restore_object(
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
 fn default_map_center(sim_world: &mut ee_sim::World) {
-    let Some(map) = sim_world.staged_game.fields.mMap else { return };
+    let Some(map) = sim_world.staged_game.fields.map else { return };
     let mut center = {
         // SAFETY: the live map's record
         let r = super::map::rts(map, sim_world);
-        r.mL195610 + r.mL195614
+        r.l195610 + r.l195614
     } as f32
         * 0.5;
     center += 0.5;
-    sim_world.staged_game.fields.mMapCenter = Ge3DPoint::new(center, center, 0.0);
+    sim_world.staged_game.fields.map_center = Ge3DPoint::new(center, center, 0.0);
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
@@ -936,12 +899,12 @@ fn default_map_center(sim_world: &mut ee_sim::World) {
 fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee_sim::World) {
     // A chunk that was not loaded leaves the staged game without players and its local index unset.
     let Some(local) = chunk.local_index() else { return };
-    let max = chunk.fields.mMaxPlayers;
+    let max = chunk.fields.max_players;
     let players = &chunk.players;
     let staged = &mut sim_world.staged_game.fields;
-    staged.mLocalPlayer = local;
-    staged.mNumPlayersMade = max as i32;
-    let in_editor = sim_world.staged_game.fields.mInScenarioEditor;
+    staged.local_player = local;
+    staged.num_players_made = max as i32;
+    let in_editor = sim_world.staged_game.fields.in_scenario_editor;
     sim_world.staged_game.players.resize(if in_editor { players.len() } else { max as usize }, None);
     for (i, &player) in players.iter().enumerate() {
         if in_editor || (i as u32) < max {
@@ -952,24 +915,23 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
         staged.closed.push(player);
         let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
         ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-        let options = crate::gamecpp::records::state_options_ptr();
-        crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
-            r.mType = 4
-        });
+        if let Some(slot) = sim_world.staged_game.options.player_mut(i) {
+            slot.fields.set_kind(PlayerKind::Closed);
+        }
     }
     if super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
-            super::records::with_player_mut(players[1], |p| p.rts.mSlot = SLOT_NONE, sim_world);
+            super::records::with_player_mut(players[1], |p| p.rts.slot = NetSlot::to_wire(None), sim_world);
         }
         if let Some(&local) = players.get(local as u32 as usize) {
-            super::records::with_player_mut(local, |p| p.rts.mSlot = SLOT_SERVER, sim_world);
+            super::records::with_player_mut(local, |p| p.rts.slot = NetSlot::Host.raw(), sim_world);
         }
     }
 }
 
 /// The sound file names of a saved scenario file's effects that play a sound or send a dialogue, without allocating a persistent object or touching `World`.
 pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Result<Vec<Vec<u8>>> {
-    let header = super::persist_parts::Header::new(sim_world);
+    let mut header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
     let found = super::startup::with_data_path(|path| path.find_owned(name)).unwrap_or(Err(Error::NotFound))?;
@@ -977,9 +939,9 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Res
     let found = GameFile::of_temp(&mut found);
     found.as_file_mut().open(FileAccess::Read)?;
     let _ = memory.load(found);
-    let read = super::persist_parts::load_save_header(&header, &mut memory, sim_world);
+    let read = super::persist_parts::load_save_header(&mut header, &mut memory, sim_world);
     // (even after a header that was not read to its end)
-    for tag in header.tags() {
+    for &tag in &header.fields.chunk_types {
         let mut chunk = Chunk::new();
         if tag == EEPersistentTag::kPersistentScenario as i32 {
             chunk.load_from_file(memory.file())?;
@@ -1075,7 +1037,7 @@ mod tests {
         use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
         let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
         let values = [&numbers[..], &[V::string(name)]].concat();
-        let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+        let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
         string(&message).to_vec()
     }
 
@@ -1162,20 +1124,18 @@ mod tests {
         let mut world = ee_sim::World::new();
         world.tech_mut().set_rows(rows("dbobjects\n 32 citizen\n 900 bear\n"));
         let round_trip = |minor| {
-            let header = Header::new(&world);
-            header.edit(|f| {
-                (f.mMajorVersion, f.mMinorVersion) = (0, minor);
-                f.mRows = world.tech().rows().clone();
-            });
+            let mut header = Header::new(&world);
+            (header.fields.major_version, header.fields.minor_version) = (0, minor);
+            header.fields.rows = world.tech().rows().clone();
             let mut memory = super::super::persistent::MemFile::new(1000, 1);
             assert_eq!(save_header(&header, memory.file()), Ok(()));
             memory.with_state(|file| file.set_position(0, 0)).unwrap();
-            let loaded = Header::new(&world);
-            assert_eq!(load_save_header(&loaded, &mut memory, &world), Ok(()));
+            let mut loaded = Header::new(&world);
+            assert_eq!(load_save_header(&mut loaded, &mut memory, &world), Ok(()));
             loaded
         };
         let loaded = round_trip(minor() as u32);
-        loaded.read(|f| assert_eq!(f.mRows, *world.tech().rows()));
+        assert_eq!(loaded.fields.rows, *world.tech().rows());
         assert!(misplaced_rows(&loaded, &world).is_empty());
         // (an older file holds no ids: it loads as it did)
         let old = round_trip(293);
@@ -1184,6 +1144,27 @@ mod tests {
         assert!(misplaced_rows(&old, &world).is_empty());
         let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
         assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
+    }
+
+    #[test]
+    fn the_chunks_are_of_the_kinds_the_header_names() {
+        use ee_base::fs::FsWrite as _;
+        let check = |tags: &[i32]| {
+            let mut memory = super::super::persistent::MemFile::new(1000, 1);
+            let file = memory.file();
+            for tag in [3, 5] {
+                // the version, the tag, the size and the one word it says
+                for word in [0, 303, tag, 4, 7] {
+                    assert_eq!(file.write_u32(word), Ok(()));
+                }
+            }
+            crate::gamecpp::mem_file_rewind(file);
+            validate_chunks(tags, file)
+        };
+        assert_eq!((check(&[3, 5]), check(&[3])), (Ok(()), Ok(())));
+        for tags in [&[3, 3][..], &[5, 3], &[3, 5, 1]] {
+            assert_eq!(check(tags), Err(SaveError::Corrupt), "{tags:?}");
+        }
     }
 
     #[test]

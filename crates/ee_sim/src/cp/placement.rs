@@ -8,11 +8,14 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::era::Era;
-use ee_data::known::unit;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
@@ -23,68 +26,11 @@ use super::place_host::{
     SiteShore, Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
+use crate::astar::kinds::ContinentCategory;
 
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
 // header: their bare names would clash)
-/// cbindgen:ignore
 pub(crate) mod names {
-    pub(crate) const CP_TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
-    pub(crate) const CP_TYPE_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
-    pub(crate) const CP_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-    pub(crate) const CP_TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-    pub(crate) const CP_TYPE_HOUSE: i32 = ee_data::known::unit::B_HOUSE;
-    pub(crate) const CP_TYPE_TEMPLE: i32 = ee_data::known::unit::B_TEMPLE;
-    pub(crate) const CP_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-    pub(crate) const CP_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-    pub(crate) const CP_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-    pub(crate) const CP_TYPE_GUARD_TOWER_PALEO: i32 = ee_data::known::unit::B_GUARD_TOWER_PALEO;
-    pub(crate) const CP_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-    pub(crate) const CP_TYPE_ARCHERY_RANGE: i32 = ee_data::known::unit::B_ARCHERY_RANGE;
-    pub(crate) const CP_TYPE_FORAGE_BUSH: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
-    pub(crate) const CP_TYPE_UNIVERSITY: i32 = ee_data::known::unit::B_UNIVERSITY;
-    pub(crate) const CP_TYPE_HOSPITAL: i32 = ee_data::known::unit::B_HOSPITAL;
-    pub(crate) const CP_TYPE_SIEGE_FACTORY: i32 = ee_data::known::unit::B_SIEGE_FACTORY;
-    pub(crate) const CP_TYPE_STABLE: i32 = ee_data::known::unit::B_STABLE;
-    pub(crate) const CP_TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
-    pub(crate) const CP_TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-    pub(crate) const CP_TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
-    pub(crate) const CP_TYPE_TANK_FACTORY: i32 = ee_data::known::unit::B_TANK_FACTORY;
-    pub(crate) const CP_TYPE_CYBER_FACTORY: i32 = ee_data::known::unit::B_CYBER_FACTORY;
-    pub(crate) const CP_TYPE_FISHING_BOAT_BRONZE: i32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE;
-    pub(crate) const CP_TYPE_FISHING_BOAT_MODERN: i32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN;
-    pub(crate) const CP_TYPE_FISHING_BOAT_STONE: i32 = ee_data::known::unit::S02_FISHING_BOAT_STONE;
-    pub(crate) const CP_TYPE_AA_GUN_88MM: i32 = ee_data::known::unit::B_AA10_GUN_88MM;
-    pub(crate) const CP_TYPE_AA_MISSILE_TOWER: i32 = ee_data::known::unit::B_AA13_MISSILE_TOWER;
-    pub(crate) const CP_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
-    pub(crate) const CP_TYPE_AIRPORT_RUNWAY: i32 = ee_data::known::unit::B_AIRPORT_RUNWAY;
-    pub(crate) const CP_TYPE_TANK_OBSTACLE: i32 = ee_data::known::unit::B_TANK_OBSTACLE;
-    pub(crate) const CP_TYPE_GUARD_TOWER_COPPER: i32 = ee_data::known::unit::B_GUARD_TOWER_COPPER;
-    pub(crate) const CP_TYPE_GUARD_TOWER_BRONZE: i32 = ee_data::known::unit::B_GUARD_TOWER_BRONZE;
-    pub(crate) const CP_TYPE_GUARD_TOWER_MIDDLE: i32 = ee_data::known::unit::B_GUARD_TOWER_MIDDLE;
-    pub(crate) const CP_TYPE_GUARD_TOWER_IMPERIAL: i32 = ee_data::known::unit::B_GUARD_TOWER_IMPERIAL;
-    pub(crate) const CP_TYPE_GUARD_TOWER_WW1: i32 = ee_data::known::unit::B_GUARD_TOWER_WW1;
-    pub(crate) const CP_TYPE_GUARD_TOWER_DIGITAL: i32 = ee_data::known::unit::B_GUARD_TOWER_DIGITAL;
-    pub(crate) const CP_TYPE_CYBER_LABORATORY: i32 = ee_data::known::unit::B_CYBER_LABORATORY;
-    pub(crate) const CP_TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
-    pub(crate) const CP_TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
-    pub(crate) const CP_TYPE_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
-    pub(crate) const CP_TYPE_SPACE_TRANSPORT: i32 = ee_data::known::unit::SP15_SPACE_TRANSPORT;
-    pub(crate) const CP_TYPE_GUARD_TOWER_SPACE: i32 = ee_data::known::unit::B_GUARD_TOWER_SPACE;
-    pub(crate) const CP_TYPE_AA_SPACE: i32 = ee_data::known::unit::B_AA15_MISSILE_TOWER;
-    pub(crate) const CP_TYPE_SPACE_TURRET: i32 = ee_data::known::unit::B_SPACE_TURRET;
-    pub(crate) const CP_TYPE_ORBITAL_STATION: i32 = ee_data::known::unit::W_ORBITAL_SPACE_STATION;
-    pub(crate) const CP_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
-
-    pub(crate) const CP_FAMILY_FISH: i32 = 0x12;
-    pub(crate) const CP_RESOURCE_FOOD: i32 = 2;
-    pub(crate) const CP_RESOURCE_GOLD: i32 = 5;
-    pub(crate) const CP_RESOURCE_IRON: i32 = 6;
-    pub(crate) const CP_TERRAIN_DEEP_WATER: i32 = 1;
-    pub(crate) const CP_TERRAIN_SHALLOW_WATER: i32 = 10;
-    pub(crate) const CP_TERRAIN_SPACE: i32 = 12;
-    pub(crate) const CP_MAP_ISLANDS: u32 = 1;
-    pub(crate) const CP_MAP_PLANETS: u32 = 4;
-
     /// `kNextDockReach`, `kNextDockSpacing` (tiles)
     pub(crate) const CP_NEXT_DOCK_REACH: i64 = 30;
     pub(crate) const CP_NEXT_DOCK_SPACING: i64 = 12;
@@ -102,94 +48,96 @@ pub struct EeCpPlacement {
     /// `mSiteTilesCollected`
     pub site_tiles_collected: bool,
     /// `UnitAdded`'s classes (not saved)
-    pub types_seen: BTreeSet<i32>,
+    pub types_seen: BTreeSet<ClassId>,
 }
 
 // ---- the epoch's classes (the original civilization manager's)
 
 /// `EECPAntiAirClass`
-pub fn anti_air_class(era: Option<Era>) -> i32 {
+pub fn anti_air_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => CP_TYPE_AA_GUN_88MM,
-        Some(Digital | Nano) => CP_TYPE_AA_MISSILE_TOWER,
-        Some(Space) => CP_TYPE_AA_SPACE,
-        _ => 0,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_AA10_GUN_88MM,
+        Some(Digital | Nano) => known::unit::B_AA13_MISSILE_TOWER,
+        Some(Space) => known::unit::B_AA15_MISSILE_TOWER,
+        _ => ClassId::new(0),
     }
 }
 
 /// `EECPFishingBoatClass`
-pub fn fishing_boat_class(era: Option<Era>) -> i32 {
+pub fn fishing_boat_class(era: Option<Era>) -> ClassId {
     match era {
-        Some(era) if era <= Era::Copper => CP_TYPE_FISHING_BOAT_STONE,
-        Some(era) if era <= Era::Industrial => CP_TYPE_FISHING_BOAT_BRONZE,
-        Some(_) => CP_TYPE_FISHING_BOAT_MODERN,
-        None => 0,
+        Some(era) if era <= Era::Copper => known::unit::S02_FISHING_BOAT_STONE,
+        Some(era) if era <= Era::Industrial => known::unit::S04_FISHING_BOAT_BRONZE,
+        Some(_) => known::unit::S11_FISHING_BOAT_MODERN,
+        None => ClassId::new(0),
     }
 }
 
 /// `EECPGateClass`
-pub fn gate_class(era: Option<Era>) -> i32 {
+pub fn gate_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) => 0x2e, // no row of the data: nothing is built
-        Some(Copper) => unit::B_GATE_COPPER,
-        Some(Bronze | Dark) => unit::B_GATE_BRONZE,
-        Some(Middle | Renaissance) => unit::B_GATE_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_GATE_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GATE_WW1,
-        Some(Digital | Nano) => unit::B_GATE_DIGITAL,
-        Some(Space) => unit::B_GATE_SPACE,
-        None => 0,
+        Some(Prehistoric | Stone) => ClassId::new(0x2e), // no row of the data: nothing is built
+        Some(Copper) => known::unit::B_GATE_COPPER,
+        Some(Bronze | Dark) => known::unit::B_GATE_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_GATE_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_GATE_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_GATE_WW1,
+        Some(Digital | Nano) => known::unit::B_GATE_DIGITAL,
+        Some(Space) => known::unit::B_GATE_SPACE,
+        None => ClassId::default(),
     }
 }
 
 /// `EECPTowerClass`
-pub fn tower_class(era: Option<Era>) -> i32 {
+pub fn tower_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) => unit::B_GUARD_TOWER_PALEO,
-        Some(Copper) => unit::B_GUARD_TOWER_COPPER,
-        Some(Bronze | Dark) => unit::B_GUARD_TOWER_BRONZE,
-        Some(Middle | Renaissance) => unit::B_GUARD_TOWER_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_GUARD_TOWER_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GUARD_TOWER_WW1,
-        Some(Digital | Nano) => unit::B_GUARD_TOWER_DIGITAL,
-        Some(Space) => unit::B_GUARD_TOWER_SPACE,
-        None => 0,
+        Some(Prehistoric | Stone) => known::unit::B_GUARD_TOWER_PALEO,
+        Some(Copper) => known::unit::B_GUARD_TOWER_COPPER,
+        Some(Bronze | Dark) => known::unit::B_GUARD_TOWER_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_GUARD_TOWER_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_GUARD_TOWER_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_GUARD_TOWER_WW1,
+        Some(Digital | Nano) => known::unit::B_GUARD_TOWER_DIGITAL,
+        Some(Space) => known::unit::B_GUARD_TOWER_SPACE,
+        None => ClassId::default(),
     }
 }
 
 /// `EECPWallClass`
-pub fn wall_class(era: Option<Era>) -> i32 {
+pub fn wall_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) | None => 0,
-        Some(Copper) => unit::B_WALL_COPPER,
-        Some(Bronze | Dark) => unit::B_WALL_BRONZE,
-        Some(Middle | Renaissance) => unit::B_WALL_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_WALL_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_WALL_WW1,
-        Some(Digital | Nano) => unit::B_WALL_DIGITAL,
-        Some(Space) => unit::B_WALL_SPACE,
+        Some(Prehistoric | Stone) | None => ClassId::new(0),
+        Some(Copper) => known::unit::B_WALL_COPPER,
+        Some(Bronze | Dark) => known::unit::B_WALL_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_WALL_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_WALL_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_WALL_WW1,
+        Some(Digital | Nano) => known::unit::B_WALL_DIGITAL,
+        Some(Space) => known::unit::B_WALL_SPACE,
     }
 }
 
 /// `EECPIsSiteClass`: the dock, navy yard, space dock and the two space classes are built on a shore or space site.
-pub fn is_site_class<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> bool {
+pub fn is_site_class<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId) -> bool {
     h.has_role(Role::ShoreSite, class)
 }
 
-fn is_anti_air(class: i32) -> bool {
-    class == CP_TYPE_AA_GUN_88MM || class == CP_TYPE_AA_MISSILE_TOWER || class == CP_TYPE_AA_SPACE
+fn is_anti_air(class: ClassId) -> bool {
+    class == known::unit::B_AA10_GUN_88MM
+        || class == known::unit::B_AA13_MISSILE_TOWER
+        || class == known::unit::B_AA15_MISSILE_TOWER
 }
 
 /// `EECPCountOwn`: the player's living units of a class.
-pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
+pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId) -> i32 {
     count_living(&h.owned_placements(), unit_type)
 }
 
-pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: i32) -> i32 {
+pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: ClassId) -> i32 {
     let mut n = 0;
     for i in placements {
         if i.unit_type == unit_type && i.complex.is_some() && i.hit_points > 0 {
@@ -210,7 +158,7 @@ fn any_within<H: PlaceHost + ?Sized>(h: &mut H, units: &[UnitHandle], center: Ti
     false
 }
 
-fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<UnitHandle> {
+fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId) -> Vec<UnitHandle> {
     let mut units = Vec::new();
     let id = h.player_id();
     h.units_of_type(unit_type, id, &mut units);
@@ -218,7 +166,7 @@ fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<UnitHandle> 
 }
 
 /// `HasUnitNear`: a unit of the type within the squared distance of the tile.
-pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32, t: Tile, squared: f32) -> bool {
+pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId, t: Tile, squared: f32) -> bool {
     let units = of_type(h, unit_type);
     any_within(h, &units, t, squared)
 }
@@ -234,9 +182,9 @@ pub fn has_anti_air_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
 
 /// `HasTownCenterNear`: a settlement, town centre or capitol within the distance.
 pub fn has_town_center_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, distance: f32) -> bool {
-    let mut units = of_type(h, CP_TYPE_SETTLEMENT);
-    units.extend(of_type(h, CP_TYPE_TOWN_CENTER));
-    units.extend(of_type(h, CP_TYPE_CAPITOL));
+    let mut units = of_type(h, known::unit::B_SETTLEMENT);
+    units.extend(of_type(h, known::unit::B_TOWN_CENTER));
+    units.extend(of_type(h, known::unit::B_CAPITOL));
     any_within(h, &units, t, distance * distance)
 }
 
@@ -269,21 +217,22 @@ pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
 
 // ---- the site tiles
 
-/// `CollectSiteTiles`: the dock tiles (kind 2: water) or space dock tiles (4: space) on the largest such area next to
+/// `CollectSiteTiles`: the dock tiles (of water) or space dock tiles (of space) on the largest such area next to
 /// the town centre's continent, nearest the town first; then the tiles are marked collected.
 pub(super) fn collect_site_tiles(
     s: &mut EeCpPlacement,
     center: Tile,
-    kind: i32,
+    category: ContinentCategory,
     shore: SiteShore,
     mut ring: impl FnMut(Tile) -> Vec<Tile>,
-    terrain_at: impl Fn(Tile) -> Option<i32>,
+    terrain_at: impl Fn(Tile) -> Option<TerrainType>,
 ) {
     if shore == SiteShore::MissingTown {
         return;
     }
     if let SiteShore::Adjacent(extra) = shore {
-        let mut tiles = std::mem::take(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites });
+        let mut tiles =
+            std::mem::take(if category == ContinentCategory::Water { &mut s.water_sites } else { &mut s.space_sites });
         tiles.extend(extra);
         let region = tiles.clone();
         for t in &region {
@@ -295,8 +244,8 @@ pub(super) fn collect_site_tiles(
         let mut kept = Vec::with_capacity(tiles.len());
         for t in tiles {
             let ok = match terrain_at(t) {
-                Some(terrain) if kind == 2 => terrain == CP_TERRAIN_DEEP_WATER || terrain == CP_TERRAIN_SHALLOW_WATER,
-                Some(terrain) => terrain == CP_TERRAIN_SPACE,
+                Some(terrain) if category == ContinentCategory::Water => terrain.is_water(),
+                Some(terrain) => terrain == TerrainType::SPACE,
                 None => false,
             };
             if ok {
@@ -307,7 +256,7 @@ pub(super) fn collect_site_tiles(
             let keys: Vec<_> = kept.iter().map(|&t| distance_squared(center, t)).collect();
             kept = super::place_world::sort_order(&keys).into_iter().map(|i| kept[i as usize]).collect();
         }
-        *(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites }) = kept;
+        *(if category == ContinentCategory::Water { &mut s.water_sites } else { &mut s.space_sites }) = kept;
     }
     s.site_tiles_collected = true;
 }
@@ -317,11 +266,11 @@ pub(super) fn collect_site_tiles(
 /// The original's area walk short-circuits on a choke point. Island and
 /// planet maps skip choke points and gates, but hills still block the site.
 pub(super) fn strict_site(
-    flags: u32,
+    flags: MapCharacteristics,
     mut occupied: impl FnMut(crate::astar::cm_queries::CmArea) -> bool,
 ) -> SiteSafety {
     use crate::astar::cm_queries::CmArea;
-    let open = flags & (CP_MAP_ISLANDS | CP_MAP_PLANETS) != 0;
+    let open = flags.has_any(MapCharacteristics::ISLANDS_OR_PLANETS);
     if (!open && occupied(CmArea::ChokePoint)) || occupied(CmArea::Hill) {
         SiteSafety::Blocked
     } else if open {
@@ -348,7 +297,7 @@ pub(super) fn farm_clearance(safety: SiteSafety, farm: bool, forage: impl FnOnce
 pub fn can_build_at<H: PlaceHost + ?Sized>(
     h: &mut H,
     continent: u16,
-    class: i32,
+    class: ClassId,
     t: Tile,
     size: i32,
     margin: bool,
@@ -385,7 +334,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
         return true;
     }
     let open = safety == SiteSafety::OpenMap;
-    if count_own(h, CP_TYPE_AIRPORT) > 0 {
+    if count_own(h, known::unit::B_AIRPORT) > 0 {
         result = !is_near_airport_end(h, [x, y], size, 2.0);
     }
     if !result {
@@ -400,7 +349,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !open {
         result = !has_gate_near(h, [x, y], 4.0);
     }
-    if result && class != CP_TYPE_GRANARY && !h.has_role(Role::Farm, class) && !is_anti_air(class) {
+    if result && class != known::unit::B_GRANARY && !h.has_role(Role::Farm, class) && !is_anti_air(class) {
         result = border_open(h, class, t, size);
     }
     result
@@ -409,7 +358,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
 /// CanBuildAt's border: the ring of tiles round the footprint must be walkable for the builders (a fishing boat at a
 /// dock, a space transport at the space classes, a citizen elsewhere) but for one run, which the site classes need
 /// to be at least 3 tiles long.
-fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, size: i32) -> bool {
+fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, t: Tile, size: i32) -> bool {
     let mut tiles: Vec<Tile> = Vec::new();
     let mut corner = [t[0] - 1, t[1] - 1];
     tiles.push(corner);
@@ -429,12 +378,15 @@ fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, size: i32)
         corner[0] -= 1;
         tiles.push(corner);
     }
-    let stand = if class == CP_TYPE_DOCK || class == CP_TYPE_NAVY_YARD {
-        CP_TYPE_FISHING_BOAT_STONE
-    } else if class == CP_TYPE_SPACE_DOCK || class == CP_TYPE_SPACE_TURRET || class == CP_TYPE_ORBITAL_STATION {
-        CP_TYPE_SPACE_TRANSPORT
+    let stand = if class == known::unit::B_DOCK || class == known::unit::B_NAVY_YARD {
+        known::unit::S02_FISHING_BOAT_STONE
+    } else if class == known::unit::B_SPACE_DOCK
+        || class == known::unit::B_SPACE_TURRET
+        || class == known::unit::W_ORBITAL_SPACE_STATION
+    {
+        known::unit::SP15_SPACE_TRANSPORT
     } else {
-        CP_TYPE_CITIZEN
+        known::unit::CITIZEN
     };
     let site_class = is_site_class(h, class);
     h.border_open(stand, &tiles, site_class)
@@ -464,11 +416,11 @@ pub(super) fn border_passes(tiles: &[Tile], site: bool, mut walkable: impl FnMut
 pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32, distance: f32) -> bool {
     let center = [t[0] + size / 2, size / 2 + t[1]];
     let mut gate: Tile = [0, 0];
-    let gate_size = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
+    let gate_size = h.building(known::unit::B_AIRPORT_RUNWAY).size.unwrap_or_default();
     let half = float_to_long(gate_size as f32 * 0.5);
     let mut result = false;
     let range = (half as f32 + distance) * (half as f32 + distance);
-    let units = of_type(h, CP_TYPE_AIRPORT);
+    let units = of_type(h, known::unit::B_AIRPORT);
     let mut i = 0;
     while i < units.len() && !result {
         let (facing, end) = h.runway_end(units[i]);
@@ -503,7 +455,7 @@ pub(super) struct BuilderSite {
 impl BuilderSite {
     pub(super) fn new(
         tile: Tile,
-        class: i32,
+        class: ClassId,
         shore_site: bool,
         layout: &super::place_host::Layout,
         size: impl FnOnce() -> i32,
@@ -518,17 +470,15 @@ impl BuilderSite {
         shore_at: impl FnOnce(Tile) -> Vec<Tile>,
     ) -> bool {
         let Some(complex) = i.complex else { return false };
-        if i.category != EEUnitCategory::kUnitCategoryLandCitizen
-            || i.hit_points <= 0
-            || i.complex_tile[0] == CP_NO_TILE
-        {
+        if i.category != EEUnitCategory::kUnitCategoryLandCitizen || i.hit_points <= 0 {
             return false;
         }
+        let Some(tile) = i.complex_tile else { return false };
         if connected(complex) {
             return true;
         }
         let Some(size) = self.shore_size else { return false };
-        let shore = shore_at(i.complex_tile);
+        let shore = shore_at(tile);
         let [x, y] = self.tile;
         (x..x + size).any(|a| (y..y + size).any(|b| shore.contains(&[a, b])))
     }
@@ -539,19 +489,16 @@ impl BuilderSite {
 /// `FindAirportSite`: room for 4 (else 3) runway pieces facing away from the town centre, rings 5..99 round it,
 /// reachable and with no enemies near.
 pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let center = h.layout().town();
-    if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return false;
-    }
-    let size = h.building(CP_TYPE_AIRPORT).size.unwrap_or_default();
-    let wall = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
+    let Some(center) = h.layout().town else { return false };
+    let size = h.building(known::unit::B_AIRPORT).size.unwrap_or_default();
+    let wall = h.building(known::unit::B_AIRPORT_RUNWAY).size.unwrap_or_default();
     let mut length = size + wall * 4 + 2;
     for _ in 0..2 {
         let block = Block::Runway { center, length };
         for radius in 5..100 {
             let ring = h.square_ring_tiles(center, radius);
             let mut tiles = ring.iter();
-            while let Some(tile) = h.next_open_block(CP_TYPE_AIRPORT, size, block, &mut tiles) {
+            while let Some(tile) = h.next_open_block(known::unit::B_AIRPORT, size, block, &mut tiles) {
                 if !has_enemy_near(h, tile) {
                     *out = tile;
                     return true;
@@ -606,7 +553,7 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     let era = h.layout().era;
     let class = anti_air_class(era);
     let mut result = false;
-    let units = of_type(h, CP_TYPE_CAPITOL);
+    let units = of_type(h, known::unit::B_CAPITOL);
     for &u in &units {
         if result {
             break;
@@ -637,7 +584,11 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     let radius = float_to_long(h.building(class).range * 0.5);
     let mut clusters: Vec<(Rect, u32)> = Vec::new();
     for i in h.owned_placements() {
-        if !i.land_building || i.unit_type == CP_TYPE_AA_GUN_88MM || i.unit_type == CP_TYPE_AA_MISSILE_TOWER || i.wall {
+        if !i.land_building
+            || i.unit_type == known::unit::B_AA10_GUN_88MM
+            || i.unit_type == known::unit::B_AA13_MISSILE_TOWER
+            || i.wall
+        {
             continue;
         }
         if let Some(c) = clusters.iter_mut().find(|c| c.0.contains(i.tile)) {
@@ -671,8 +622,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle) ->
         let units = h.center_units(center);
         unit = units.first().and_then(|&id| h.resolve(id));
     }
-    let town = h.layout().town();
-    let Some(unit) = unit.filter(|_| town[0] != CP_NO_TILE) else { return 1 << 40 };
+    let (Some(town), Some(unit)) = (h.layout().town, unit) else { return 1 << 40 };
     let t = h.unit(unit).tile;
     let dx = t[0].wrapping_sub(town[0]) as i64;
     let dy = t[1].wrapping_sub(town[1]) as i64;
@@ -681,7 +631,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle) ->
 
 /// `EECPBMNearestHomeFirst`: the centres by their distance from the town centre (stable; none: unchanged).
 pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<CenterHandle>) {
-    if h.layout().town()[0] == CP_NO_TILE {
+    if h.layout().town.is_none() {
         return;
     }
     let mut order: Vec<(i64, usize)> = Vec::with_capacity(centers.len());
@@ -707,11 +657,11 @@ fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, k
 /// `FindCenterSite`: a settlement at an unclaimed centre, else a temple, university or hospital at a claimed one
 /// (those within `kHomeSiteRange` of the town centre first, then the rest, each by fewer units in matching area
 /// effects and nearest first among equals).
-pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut Tile) -> bool {
+pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &mut Tile) -> bool {
     let mut tile: Tile = [0, 0];
     let mut result = false;
     let all = h.centers();
-    if class == CP_TYPE_SETTLEMENT {
+    if class == known::unit::B_SETTLEMENT {
         let mut centers = Vec::new();
         for &c in &all {
             let main = h.center_unit(c);
@@ -723,7 +673,7 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
             if result {
                 break;
             }
-            result = rc::find_build_site(h, c, CP_TYPE_SETTLEMENT, &mut tile);
+            result = rc::find_build_site(h, c, known::unit::B_SETTLEMENT, &mut tile);
             if result {
                 *out = tile;
             }
@@ -731,9 +681,9 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
         return result;
     }
     let resource = match class {
-        CP_TYPE_TEMPLE => 3,
-        CP_TYPE_UNIVERSITY => 4,
-        CP_TYPE_HOSPITAL => 1,
+        known::unit::B_TEMPLE => 3,
+        known::unit::B_UNIVERSITY => 4,
+        known::unit::B_HOSPITAL => 1,
         _ => 0,
     };
     let mut centers = Vec::new();
@@ -784,8 +734,8 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
     let mut center: Tile = [0, 0];
     let layout = h.layout();
     let radius = layout.drop_off_distance;
-    let size = h.building(CP_TYPE_GRANARY).size.unwrap_or_default();
-    let claim = h.claim_range_on() && layout.town()[0] != CP_NO_TILE;
+    let size = h.building(known::unit::B_GRANARY).size.unwrap_or_default();
+    let claim = h.claim_range_on() && layout.town.is_some();
     let mut centers = Vec::new();
     for c in h.centers() {
         if !claim || {
@@ -812,13 +762,13 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                 if result {
                     break;
                 }
-                result = can_build_at(h, continent, CP_TYPE_FARM, t, size * 3, false, true, center);
+                result = can_build_at(h, continent, known::unit::B_FARM, t, size * 3, false, true, center);
                 if !result {
                     continue;
                 }
                 let site = [t[0] + size, t[1] + size];
                 if claim {
-                    let town = h.layout().town();
+                    let town = h.layout().town_or_far();
                     let (dx, dy) = (site[0] - town[0], site[1] - town[1]);
                     let range = h.claim_range();
                     if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) > range.wrapping_mul(h.claim_range()) {
@@ -826,7 +776,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                         continue;
                     }
                 }
-                result = can_build_at(h, continent, CP_TYPE_GRANARY, site, size, false, true, center);
+                result = can_build_at(h, continent, known::unit::B_GRANARY, site, size, false, true, center);
                 if result {
                     *out = site;
                 }
@@ -838,7 +788,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
 }
 
 /// `FindProductionSite`: at the active centres, nearest the town centre first.
-pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut Tile) -> bool {
+pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &mut Tile) -> bool {
     let mut centers = Vec::new();
     for c in h.centers() {
         if h.center_active(c) {
@@ -858,19 +808,19 @@ pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &
 pub fn find_shore_site<H: PlaceHost + ?Sized>(
     h: &mut H,
     s: &EeCpPlacement,
-    class: i32,
+    class: ClassId,
     size: i32,
     out: &mut Tile,
 ) -> bool {
-    let town = h.layout().town();
+    let town = h.layout().town_or_far();
     let continent = h.tile_continent(town);
     let mut result = false;
     let sites = s.water_sites.clone();
     if sites.is_empty() {
         return false;
     }
-    let mut units = of_type(h, CP_TYPE_DOCK);
-    units.extend(of_type(h, CP_TYPE_NAVY_YARD));
+    let mut units = of_type(h, known::unit::B_DOCK);
+    units.extend(of_type(h, known::unit::B_NAVY_YARD));
     let mut i = 0;
     while i < sites.len() && !result {
         let site = sites[i];
@@ -894,7 +844,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
 pub fn find_space_site<H: PlaceHost + ?Sized>(
     h: &mut H,
     s: &EeCpPlacement,
-    class: i32,
+    class: ClassId,
     size: i32,
     out: &mut Tile,
 ) -> bool {
@@ -903,10 +853,10 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         return false;
     }
     let layout = h.layout();
-    let town = layout.town();
+    let town = layout.town_or_far();
     let mut sites: Vec<Tile> = Vec::new();
-    if class == CP_TYPE_SPACE_TURRET {
-        if layout.map_flags.is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
+    if class == known::unit::B_SPACE_TURRET {
+        if layout.map_flags.is_some_and(|f| f.has_any(MapCharacteristics::PLANETS)) {
             let mut towns = CandidateAreas::new(town);
             while let Some((center, mut tiles)) = h.next_town_shore(&mut towns) {
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
@@ -917,7 +867,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
             sort_by_key(h, &mut tiles, |t| distance_squared(town, *t));
             let mut own = Vec::new();
             for i in h.owned_placements() {
-                if i.unit_type != CP_TYPE_SPACE_TURRET {
+                if i.unit_type != known::unit::B_SPACE_TURRET {
                     own.push(i.tile);
                 }
             }
@@ -937,7 +887,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         return false;
     }
     let continent = h.tile_continent(town);
-    let distance = if class == CP_TYPE_SPACE_DOCK {
+    let distance = if class == known::unit::B_SPACE_DOCK {
         75.0
     } else {
         let range = h.building(class).range;
@@ -951,13 +901,14 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         if any_within(h, &units, site, distance) {
             continue;
         }
-        result = (class == CP_TYPE_SPACE_DOCK || can_build_at(h, continent, class, site, size, false, true, town))
+        result = (class == known::unit::B_SPACE_DOCK
+            || can_build_at(h, continent, class, site, size, false, true, town))
             && h.has_builder_for(site, class);
         if !result {
             continue;
         }
         *out = site;
-        if class == CP_TYPE_SPACE_DOCK {
+        if class == known::unit::B_SPACE_DOCK {
             out[0] -= 1;
             out[1] -= 1;
         }
@@ -965,7 +916,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     result
 }
 
-fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, range: f32) -> bool {
+fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, t: Tile, range: f32) -> bool {
     if h.has_role(Role::SpacedFromOwnKind, class) {
         has_unit_near(h, class, t, range)
     } else {
@@ -976,7 +927,7 @@ fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, r
 /// `FindTowerSite`: along the town continents' shores on island maps, then at a resource centre (the worked ones
 /// first, nearest the town centre first), then near an open gate, then at a choke point near a town not yet guarded
 /// by that class.
-pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, out: &mut Tile) -> bool {
+pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, size: i32, out: &mut Tile) -> bool {
     let layout = h.layout();
     let flags = layout.map_flags;
     let building = h.building(class);
@@ -984,13 +935,10 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let gate_type = gate_class(layout.era);
     let player = h.player_id();
     let mut result = false;
-    let town = layout.town();
-    if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
-        return false;
-    }
+    let Some(town) = layout.town else { return false };
     let radius = building.range * 1.5;
     let range = radius * radius;
-    if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
+    if flags.is_some_and(|f| f.has_any(MapCharacteristics::ISLANDS)) {
         let mut towns = CandidateAreas::new(town);
         while !result {
             let Some((hull, mut tiles)) = h.next_town_shore(&mut towns) else { break };
@@ -1098,13 +1046,10 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
 
 /// `FindWonderSite`: a site with a margin of `size` in rings round the town centre (every ring is listed, as the
 /// original's loop did after a find).
-pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32, out: &mut Tile) -> bool {
+pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, size: u32, out: &mut Tile) -> bool {
     let class_size = h.building(class).size.unwrap_or_default();
     let mut result = false;
-    let center = h.layout().town();
-    if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return false;
-    }
+    let Some(center) = h.layout().town else { return false };
     let continent = h.tile_continent(center);
     for r in 1..200 {
         let tiles = h.square_ring_tiles(center, r);
@@ -1125,16 +1070,20 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
 }
 
 /// The classes whose sites [`find_site`] takes from the collected shore tiles.
-pub(super) fn uses_collected_sites(class: i32) -> bool {
+pub(super) fn uses_collected_sites(class: ClassId) -> bool {
     matches!(
         class,
-        CP_TYPE_DOCK | CP_TYPE_NAVY_YARD | CP_TYPE_SPACE_DOCK | CP_TYPE_SPACE_TURRET | CP_TYPE_ORBITAL_STATION
+        known::unit::B_DOCK
+            | known::unit::B_NAVY_YARD
+            | known::unit::B_SPACE_DOCK
+            | known::unit::B_SPACE_TURRET
+            | known::unit::W_ORBITAL_SPACE_STATION
     )
 }
 
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
-pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
+pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: ClassId, tile: &mut Tile) -> bool {
     let building = h.building(class);
     let Some(class_size) = building.size else { return false };
     let kind = building.kind;
@@ -1148,34 +1097,38 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
         return result;
     }
     match class {
-        CP_TYPE_GRANARY => find_granary_site(h, tile),
-        CP_TYPE_DOCK | CP_TYPE_NAVY_YARD => find_shore_site(h, s, class, class_size, tile),
-        CP_TYPE_TEMPLE | CP_TYPE_SETTLEMENT | CP_TYPE_UNIVERSITY | CP_TYPE_HOSPITAL => find_center_site(h, class, tile),
-        CP_TYPE_AIRPORT => find_airport_site(h, tile),
-        CP_TYPE_GUARD_TOWER_PALEO
-        | CP_TYPE_TANK_OBSTACLE
-        | CP_TYPE_GUARD_TOWER_COPPER
-        | CP_TYPE_GUARD_TOWER_BRONZE
-        | CP_TYPE_GUARD_TOWER_MIDDLE
-        | CP_TYPE_GUARD_TOWER_IMPERIAL
-        | CP_TYPE_GUARD_TOWER_WW1
-        | CP_TYPE_GUARD_TOWER_DIGITAL
-        | CP_TYPE_PRIEST_TOWER
-        | CP_TYPE_GUARD_TOWER_SPACE => find_tower_site(h, class, class_size, tile),
-        CP_TYPE_BARRACKS
-        | CP_TYPE_ARCHERY_RANGE
-        | CP_TYPE_SIEGE_FACTORY
-        | CP_TYPE_STABLE
-        | CP_TYPE_MISSILE_BASE
-        | CP_TYPE_TANK_FACTORY
-        | CP_TYPE_CYBER_FACTORY
-        | CP_TYPE_CYBER_LABORATORY
-        | CP_TYPE_CP_MISSILE_BASE => find_production_site(h, class, tile),
-        CP_TYPE_AA_GUN_88MM | CP_TYPE_AA_MISSILE_TOWER | CP_TYPE_AA_SPACE => find_anti_air_site(h, tile),
-        CP_TYPE_SPACE_DOCK | CP_TYPE_SPACE_TURRET | CP_TYPE_ORBITAL_STATION => {
+        known::unit::B_GRANARY => find_granary_site(h, tile),
+        known::unit::B_DOCK | known::unit::B_NAVY_YARD => find_shore_site(h, s, class, class_size, tile),
+        known::unit::B_TEMPLE | known::unit::B_SETTLEMENT | known::unit::B_UNIVERSITY | known::unit::B_HOSPITAL => {
+            find_center_site(h, class, tile)
+        }
+        known::unit::B_AIRPORT => find_airport_site(h, tile),
+        known::unit::B_GUARD_TOWER_PALEO
+        | known::unit::B_TANK_OBSTACLE
+        | known::unit::B_GUARD_TOWER_COPPER
+        | known::unit::B_GUARD_TOWER_BRONZE
+        | known::unit::B_GUARD_TOWER_MIDDLE
+        | known::unit::B_GUARD_TOWER_IMPERIAL
+        | known::unit::B_GUARD_TOWER_WW1
+        | known::unit::B_GUARD_TOWER_DIGITAL
+        | known::unit::B_PRIEST_TOWER
+        | known::unit::B_GUARD_TOWER_SPACE => find_tower_site(h, class, class_size, tile),
+        known::unit::B_BARRACKS
+        | known::unit::B_ARCHERY_RANGE
+        | known::unit::B_SIEGE_FACTORY
+        | known::unit::B_STABLE
+        | known::unit::X_MISSILE_BASE
+        | known::unit::B_TANK_FACTORY
+        | known::unit::B_CYBER_FACTORY
+        | known::unit::B_CYBER_LABORATORY
+        | known::unit::CP_MISSILE_BASE => find_production_site(h, class, tile),
+        known::unit::B_AA10_GUN_88MM | known::unit::B_AA13_MISSILE_TOWER | known::unit::B_AA15_MISSILE_TOWER => {
+            find_anti_air_site(h, tile)
+        }
+        known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION => {
             find_space_site(h, s, class, class_size, tile)
         }
-        CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM => {
+        known::unit::B_FARM | known::unit::B_ROBOTIC_FARM => {
             let mut placements = h.owned_placements().into_iter().filter(|p| p.unit_type == class);
             let Some(at) = placements.find_map(|p| p.foundation) else { return false };
             *tile = at;
@@ -1301,11 +1254,8 @@ fn next_adjacent_site<H: PlaceHost + ?Sized>(
 /// `EECPNextDockFishSite`: the dock's tile by the nearest fish within `kNextDockReach` of the town centre with none of
 /// the player's docks within `kNextDockSpacing` of it; the fish's tile out.
 fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &mut Tile) -> bool {
-    let town = h.layout().town();
-    if town[0] == CP_NO_TILE {
-        return false;
-    }
-    let Some(super::place_host::DockInputs { nature, docks, size }) = h.dock_inputs(CP_TYPE_DOCK) else {
+    let Some(town) = h.layout().town else { return false };
+    let Some(super::place_host::DockInputs { nature, docks, size }) = h.dock_inputs(known::unit::B_DOCK) else {
         return false;
     };
     let size = size.max(1);
@@ -1314,8 +1264,8 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
     let mut best_d2: i64 = 0;
     for f in nature {
         let i = h.unit(f);
-        if i.family != CP_FAMILY_FISH
-            || i.resource_type != CP_RESOURCE_FOOD
+        if i.family != known::family::FISH
+            || i.resource_type != ResourceType::FOOD
             || i.resource_amount <= 0
             || i.has_tile == 0
         {
@@ -1341,7 +1291,7 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
             let tiles = h.square_ring_tiles(ft, ring);
             let mut k = 0;
             while k < tiles.len() && !shore {
-                shore = can_build_at(h, continent, CP_TYPE_DOCK, tiles[k], size, false, true, town);
+                shore = can_build_at(h, continent, known::unit::B_DOCK, tiles[k], size, false, true, town);
                 k += 1;
             }
             ring += 1;
@@ -1360,7 +1310,7 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
     while ring <= 6 && !found {
         let tiles = h.square_ring_tiles(ft, ring);
         for &t in &tiles {
-            if !can_build_at(h, continent, CP_TYPE_DOCK, t, size, false, true, town) {
+            if !can_build_at(h, continent, known::unit::B_DOCK, t, size, false, true, town) {
                 continue;
             }
             let dx = (t[0] - town[0]) as i64;
@@ -1433,7 +1383,7 @@ pub struct EeCpPlaceResult {
 
 #[derive(Clone, Copy)]
 pub(crate) struct SiteRequest<'a> {
-    pub class: i32,
+    pub class: ClassId,
     pub mode: PlacementMode,
     pub at: Tile,
     pub first: i32,
@@ -1522,22 +1472,29 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 /// Player-owned placement. Only shared with readers through immutable snapshots.
 #[derive(Clone, Debug)]
 pub struct EeCpPlacementObj {
-    pub town: Tile,
+    /// The town centre's tile, `None` before the player has one.
+    pub town: Option<Tile>,
     pub player: PlayerHandle,
     pub rust: EeCpPlacement,
 }
 
+/// The tile of a unit's record or of a save, `None` off the map.
+pub(crate) fn named_tile([x, y]: Tile) -> Option<Tile> {
+    crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+}
+
 impl EeCpPlacementObj {
     pub fn new(player: PlayerHandle) -> Self {
-        Self { town: [CP_NO_TILE; 2], player, rust: EeCpPlacement::default() }
+        Self { town: None, player, rust: EeCpPlacement::default() }
     }
 
-    pub fn town_tile(&self) -> Tile {
-        self.town
+    /// The town for the saves and for what sorts by the distance from it: without one, far from everything.
+    pub fn town_or_far(&self) -> Tile {
+        self.town.unwrap_or([CP_NO_TILE; 2])
     }
 
     pub fn reset(&mut self) {
-        self.town = [CP_NO_TILE; 2];
+        self.town = None;
         self.rust.types_seen.clear();
     }
 
@@ -1551,7 +1508,7 @@ impl EeCpPlacementObj {
 
     /// Record the first live unit of each class. A transport starting at
     /// sea counts as seen but cannot establish the town before landing.
-    pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<i32>) {
+    pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<TerrainType>) {
         if i.has_class == 0
             || i.hit_points <= 0
             || matches!(
@@ -1560,16 +1517,16 @@ impl EeCpPlacementObj {
                     | EEUnitCategory::kUnitCategoryBomb
                     | EEUnitCategory::kUnitCategoryMissile
             )
-            || i.unit_type == CP_TYPE_PATH_POINT
+            || i.unit_type == known::unit::PATHPOINT
             || !self.rust.types_seen.insert(i.unit_type)
         {
             return;
         }
-        if self.town == [CP_NO_TILE; 2]
+        if self.town.is_none()
             && i.land_building == 0
-            && !matches!(terrain, Some(CP_TERRAIN_DEEP_WATER | CP_TERRAIN_SHALLOW_WATER))
+            && !matches!(terrain, Some(TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER))
         {
-            self.town = i.tile;
+            self.town = named_tile(i.tile);
         }
     }
 }

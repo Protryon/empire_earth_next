@@ -28,10 +28,18 @@ class CensusTests(unittest.TestCase):
             static MODELS: [Kind; 12] = init();
             static EXTRA: [Kind; 12] = init();
             static LOCK: Mutex<[Kind; 12]> = init();
+        """, 'units/script_names.rs': """
+            static ACTION_NAMES: [(&[u8], EEUnitActionID); 167] = init();
+            static LAST_ACTION: EEUnitActionID = init();
+            static TRIGGER_NAMES: [(&[u8], EEUnitTriggerID); 250] = init();
+            static LAST_TRIGGER: EEUnitTriggerID = init();
+            static HELD: Mutex<EEUnitTriggerID> = init();
         """})
         self.assertEqual({s['name']: s['category'] for s in sites}, {
             'PLAYER_HOST': 'service', 'OTHER': 'service', 'MODELS': 'immutable',
             'EXTRA': 'ambiguous', 'LOCK': 'mutable',
+            'ACTION_NAMES': 'immutable', 'LAST_ACTION': 'ambiguous',
+            'TRIGGER_NAMES': 'immutable', 'LAST_TRIGGER': 'ambiguous', 'HELD': 'mutable',
         })
 
     def test_simulation_has_no_workspace_host_dependency(self):

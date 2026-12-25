@@ -1,13 +1,10 @@
-//! `EESMArea`'s numbers as a record the C++ class derives from (`class EESMArea : public EeScenarioAreaFields`,
-//! ee/EESMArea.h): the anchor, the rectangle, the cached centre tile, the select mode, the tile cache's time, the id
-//! and the two flags keep their C++ names and layouts (`U2DPoint<long>`, `GERectangle`'s bottom, left, right, top),
-//! so the C++ readers are unchanged. The defaults, the copy, the anchor and rectangle setters, `IsUnset`, `IsOffMap`,
-//! the save's copies and the tile cache's test are these functions; the queries' bodies are area.rs over the record
-//! [`EeScenarioAreaFields::record`] makes. The name, the text and the tile list stay members of the C++ class.
+//! `EESMArea`'s numbers as a record: the anchor, the rectangle, the cached centre tile, the select mode, the tile
+//! cache's time, the id and the two flags. The defaults, the copy, the anchor and rectangle setters, `IsUnset`,
+//! `IsOffMap`, the save's copies and the tile cache's test are these functions; the queries' bodies are area.rs over
+//! the record [`EeScenarioAreaFields::record`] makes. The name, the text and the tile list are not in it.
 //!
 //! [`region_input`] is an area's input to the continent manager's `BuildRegions` (the AI's scenario rectangles).
 
-#![allow(non_snake_case)]
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
 
@@ -17,128 +14,128 @@ use crate::scenario::fields::EeScenarioAreaSave;
 
 /// The coordinate of no tile: an area without an anchor or a cached centre, a unit off the map. The files and the
 /// units' own fields hold it.
-pub const NO_TILE: i32 = -10000;
+pub const NO_TILE: i32 = crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP;
 /// The ticks a cached tile list lives unread (`GetTiles` rebuilds it after them).
 pub const TILES_TICKS: u32 = 3000;
 
 /// `U2DPoint<long>`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioAreaPoint {
-    pub mX: i32,
-    pub mY: i32,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// `GERectangle` (its members' order).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioAreaRect {
-    pub mBottom: f32,
-    pub mLeft: f32,
-    pub mRight: f32,
-    pub mTop: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
 }
 
 /// `EESMArea`'s numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioAreaFields {
-    pub mAnchor: EeScenarioAreaPoint,
-    pub mRect: EeScenarioAreaRect,
+    pub anchor: EeScenarioAreaPoint,
+    pub rect: EeScenarioAreaRect,
     /// The cached centre tile (-10000 while unset).
-    pub mCenterTile: EeScenarioAreaPoint,
-    pub mSelectMode: u32,
-    pub mTilesTime: u32,
-    pub mID: u32,
-    pub mHasRectangle: bool,
-    pub mHasAnchor: bool,
+    pub center_tile: EeScenarioAreaPoint,
+    pub select_mode: u32,
+    pub tiles_time: u32,
+    pub id: u32,
+    pub has_rectangle: bool,
+    pub has_anchor: bool,
 }
 
 impl EeScenarioAreaFields {
     /// The constructor's: no rectangle or anchor, rectangle mode, id 0, no cached centre.
     pub fn defaults() -> Self {
-        EeScenarioAreaFields { mCenterTile: EeScenarioAreaPoint { mX: NO_TILE, mY: NO_TILE }, ..Default::default() }
+        EeScenarioAreaFields { center_tile: EeScenarioAreaPoint { x: NO_TILE, y: NO_TILE }, ..Default::default() }
     }
 
     /// `Copy`'s numbers: the rectangle, the anchor, the flags, the select mode and the id (not the tile cache or the
     /// cached centre).
     pub fn copy_from(&mut self, o: &EeScenarioAreaFields) {
-        self.mRect = o.mRect;
-        self.mHasRectangle = o.mHasRectangle;
-        self.mAnchor = o.mAnchor;
-        self.mHasAnchor = o.mHasAnchor;
-        self.mSelectMode = o.mSelectMode;
-        self.mID = o.mID;
+        self.rect = o.rect;
+        self.has_rectangle = o.has_rectangle;
+        self.anchor = o.anchor;
+        self.has_anchor = o.has_anchor;
+        self.select_mode = o.select_mode;
+        self.id = o.id;
     }
 
     /// `SetAnchor`'s numbers (the C++ clears the tile list): the anchor set, the centre forgotten.
     pub fn set_anchor(&mut self, x: i32, y: i32) {
-        self.mHasAnchor = true;
-        self.mAnchor = EeScenarioAreaPoint { mX: x, mY: y };
-        self.mCenterTile.mX = NO_TILE;
+        self.has_anchor = true;
+        self.anchor = EeScenarioAreaPoint { x, y };
+        self.center_tile.x = NO_TILE;
     }
 
     /// `SetRectangle`'s numbers (the C++ clears the tile list): the rectangle set, the centre forgotten.
     pub fn set_rectangle(&mut self, r: EeScenarioAreaRect) {
-        self.mHasRectangle = true;
-        self.mRect = r;
-        self.mCenterTile.mX = NO_TILE;
+        self.has_rectangle = true;
+        self.rect = r;
+        self.center_tile.x = NO_TILE;
     }
 
     /// `IsUnset`: an anchor coordinate is the no-area value.
     pub fn is_unset(&self) -> bool {
-        !(self.mAnchor.mX != NO_TILE && self.mAnchor.mY != NO_TILE)
+        !(self.anchor.x != NO_TILE && self.anchor.y != NO_TILE)
     }
 
     /// `IsOffMap`: a negative anchor coordinate (compared as floats, as the original).
     pub fn is_off_map(&self) -> bool {
-        (self.mAnchor.mX as f32) < 0.0 || (self.mAnchor.mY as f32) < 0.0
+        (self.anchor.x as f32) < 0.0 || (self.anchor.y as f32) < 0.0
     }
 
     /// The queries' record (`EESMAreaRecord`: the 32-bit casts of the C++).
     pub fn record(&self) -> EeScenarioAreaRecord {
         EeScenarioAreaRecord {
-            select_mode: self.mSelectMode as u32,
-            anchor_x: self.mAnchor.mX as i32,
-            anchor_y: self.mAnchor.mY as i32,
-            left: self.mRect.mLeft,
-            top: self.mRect.mTop,
-            right: self.mRect.mRight,
-            bottom: self.mRect.mBottom,
-            center_x: self.mCenterTile.mX as i32,
-            center_y: self.mCenterTile.mY as i32,
+            select_mode: self.select_mode as u32,
+            anchor_x: self.anchor.x as i32,
+            anchor_y: self.anchor.y as i32,
+            left: self.rect.left,
+            top: self.rect.top,
+            right: self.rect.right,
+            bottom: self.rect.bottom,
+            center_x: self.center_tile.x as i32,
+            center_y: self.center_tile.y as i32,
         }
     }
 
     /// The save's copy (`SaveIO`).
     pub fn save_record(&self) -> EeScenarioAreaSave {
         EeScenarioAreaSave {
-            anchor_x: self.mAnchor.mX,
-            anchor_y: self.mAnchor.mY,
-            left: self.mRect.mLeft,
-            top: self.mRect.mTop,
-            right: self.mRect.mRight,
-            bottom: self.mRect.mBottom,
-            has_rectangle: self.mHasRectangle,
-            has_anchor: self.mHasAnchor,
-            select_mode: self.mSelectMode,
-            tiles_time: self.mTilesTime,
-            id: self.mID,
+            anchor_x: self.anchor.x,
+            anchor_y: self.anchor.y,
+            left: self.rect.left,
+            top: self.rect.top,
+            right: self.rect.right,
+            bottom: self.rect.bottom,
+            has_rectangle: self.has_rectangle,
+            has_anchor: self.has_anchor,
+            select_mode: self.select_mode,
+            tiles_time: self.tiles_time,
+            id: self.id,
         }
     }
 
     /// The save's copy stored back (`SaveIO` after the read or write).
     pub fn store_save_record(&mut self, s: &EeScenarioAreaSave) {
-        self.mAnchor = EeScenarioAreaPoint { mX: s.anchor_x, mY: s.anchor_y };
-        self.mRect = EeScenarioAreaRect { mBottom: s.bottom, mLeft: s.left, mRight: s.right, mTop: s.top };
-        self.mHasRectangle = s.has_rectangle;
-        self.mHasAnchor = s.has_anchor;
-        self.mSelectMode = s.select_mode;
-        self.mTilesTime = s.tiles_time;
-        self.mID = s.id;
+        self.anchor = EeScenarioAreaPoint { x: s.anchor_x, y: s.anchor_y };
+        self.rect = EeScenarioAreaRect { bottom: s.bottom, left: s.left, right: s.right, top: s.top };
+        self.has_rectangle = s.has_rectangle;
+        self.has_anchor = s.has_anchor;
+        self.select_mode = s.select_mode;
+        self.tiles_time = s.tiles_time;
+        self.id = s.id;
     }
 
     /// `GetTiles`' test: the cached list (of `tile_count` tiles) is rebuilt when empty or unread for 3000 ticks
-    /// (`(unsigned long)(tick - mTilesTime) >= 3000`).
+    /// (`(unsigned long)(tick - tiles_time) >= 3000`).
     pub fn tiles_stale(&self, tile_count: usize, tick: u32) -> bool {
-        tile_count == 0 || tick.wrapping_sub(self.mTilesTime) >= TILES_TICKS
+        tile_count == 0 || tick.wrapping_sub(self.tiles_time) >= TILES_TICKS
     }
 }
 
@@ -151,15 +148,15 @@ pub fn region_input(area: Option<&EeScenarioAreaFields>) -> (EeScenarioArea, i32
     };
     let mut input = EeScenarioArea { set: !a.is_unset(), ..Default::default() };
     if input.set {
-        let r = &a.mRect;
-        input.top = r.mTop;
-        input.bottom = r.mBottom;
-        input.left = r.mLeft;
-        input.right = r.mRight;
-        input.height = r.mBottom - r.mTop;
-        input.width = r.mRight - r.mLeft;
+        let r = &a.rect;
+        input.top = r.top;
+        input.bottom = r.bottom;
+        input.left = r.left;
+        input.right = r.right;
+        input.height = r.bottom - r.top;
+        input.width = r.right - r.left;
     }
-    (input, a.mID as i32)
+    (input, a.id as i32)
 }
 
 #[cfg(test)]
@@ -175,10 +172,10 @@ mod tests {
     #[test]
     fn defaults_are_the_constructors() {
         let a = EeScenarioAreaFields::defaults();
-        assert_eq!(a.mCenterTile, EeScenarioAreaPoint { mX: -10000, mY: -10000 });
-        assert_eq!(a.mAnchor, EeScenarioAreaPoint::default());
-        assert!(!a.mHasAnchor && !a.mHasRectangle);
-        assert_eq!((a.mSelectMode, a.mID, a.mTilesTime), (0, 0, 0));
+        assert_eq!(a.center_tile, EeScenarioAreaPoint { x: -10000, y: -10000 });
+        assert_eq!(a.anchor, EeScenarioAreaPoint::default());
+        assert!(!a.has_anchor && !a.has_rectangle);
+        assert_eq!((a.select_mode, a.id, a.tiles_time), (0, 0, 0));
         // a fresh area's anchor is (0, 0): not unset, not off the map
         assert!(!a.is_unset() && !a.is_off_map());
     }
@@ -196,54 +193,54 @@ mod tests {
     #[test]
     fn setters_forget_the_centre() {
         let mut a = EeScenarioAreaFields::defaults();
-        a.mCenterTile = EeScenarioAreaPoint { mX: 3, mY: 4 };
-        a.set_rectangle(EeScenarioAreaRect { mBottom: 9.0, mLeft: 1.0, mRight: 8.0, mTop: 2.0 });
-        assert!(a.mHasRectangle);
-        assert_eq!(a.mCenterTile, EeScenarioAreaPoint { mX: -10000, mY: 4 });
-        a.mCenterTile.mX = 3;
+        a.center_tile = EeScenarioAreaPoint { x: 3, y: 4 };
+        a.set_rectangle(EeScenarioAreaRect { bottom: 9.0, left: 1.0, right: 8.0, top: 2.0 });
+        assert!(a.has_rectangle);
+        assert_eq!(a.center_tile, EeScenarioAreaPoint { x: -10000, y: 4 });
+        a.center_tile.x = 3;
         a.set_anchor(7, 6);
-        assert!(a.mHasAnchor);
-        assert_eq!((a.mAnchor.mX, a.mAnchor.mY, a.mCenterTile.mX), (7, 6, -10000));
+        assert!(a.has_anchor);
+        assert_eq!((a.anchor.x, a.anchor.y, a.center_tile.x), (7, 6, -10000));
     }
 
     #[test]
     fn copy_keeps_the_cache() {
         let mut a = area(1, 2);
-        a.mCenterTile = EeScenarioAreaPoint { mX: 10, mY: 11 };
-        a.mTilesTime = 77;
+        a.center_tile = EeScenarioAreaPoint { x: 10, y: 11 };
+        a.tiles_time = 77;
         let mut b = area(5, 6);
-        b.mSelectMode = 2;
-        b.mID = 9;
-        b.set_rectangle(EeScenarioAreaRect { mBottom: 4.0, mLeft: 1.0, mRight: 3.0, mTop: 2.0 });
-        b.mTilesTime = 5;
+        b.select_mode = 2;
+        b.id = 9;
+        b.set_rectangle(EeScenarioAreaRect { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 });
+        b.tiles_time = 5;
         a.copy_from(&b);
-        assert_eq!((a.mAnchor, a.mSelectMode, a.mID, a.mRect, a.mHasRectangle), (b.mAnchor, 2, 9, b.mRect, true));
-        assert_eq!((a.mCenterTile.mX, a.mTilesTime), (10, 77));
+        assert_eq!((a.anchor, a.select_mode, a.id, a.rect, a.has_rectangle), (b.anchor, 2, 9, b.rect, true));
+        assert_eq!((a.center_tile.x, a.tiles_time), (10, 77));
     }
 
     #[test]
     fn save_record_round_trip() {
         let mut a = area(3, 4);
-        a.set_rectangle(EeScenarioAreaRect { mBottom: 4.5, mLeft: 1.5, mRight: 3.5, mTop: 2.5 });
-        a.mSelectMode = 1;
-        a.mTilesTime = 99;
-        a.mID = 12;
+        a.set_rectangle(EeScenarioAreaRect { bottom: 4.5, left: 1.5, right: 3.5, top: 2.5 });
+        a.select_mode = 1;
+        a.tiles_time = 99;
+        a.id = 12;
         let s = a.save_record();
         assert_eq!((s.left, s.top, s.right, s.bottom), (1.5, 2.5, 3.5, 4.5));
         let mut b = EeScenarioAreaFields::defaults();
         b.store_save_record(&s);
-        assert_eq!(b.mRect, a.mRect);
-        assert_eq!((b.mAnchor, b.mSelectMode, b.mTilesTime, b.mID), (a.mAnchor, 1, 99, 12));
-        assert!(b.mHasAnchor && b.mHasRectangle);
+        assert_eq!(b.rect, a.rect);
+        assert_eq!((b.anchor, b.select_mode, b.tiles_time, b.id), (a.anchor, 1, 99, 12));
+        assert!(b.has_anchor && b.has_rectangle);
         // the cache is not saved
-        assert_eq!(b.mCenterTile.mX, -10000);
+        assert_eq!(b.center_tile.x, -10000);
     }
 
     #[test]
     fn record_casts() {
         let mut a = area(-5, 7);
-        a.mRect = EeScenarioAreaRect { mBottom: 4.0, mLeft: 1.0, mRight: 3.0, mTop: 2.0 };
-        a.mSelectMode = 2;
+        a.rect = EeScenarioAreaRect { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
+        a.select_mode = 2;
         let r = a.record();
         assert_eq!((r.anchor_x, r.anchor_y, r.select_mode), (-5, 7, 2));
         assert_eq!((r.left, r.top, r.right, r.bottom), (1.0, 2.0, 3.0, 4.0));
@@ -253,7 +250,7 @@ mod tests {
     #[test]
     fn tiles_cache_test() {
         let mut a = EeScenarioAreaFields::defaults();
-        a.mTilesTime = 1000;
+        a.tiles_time = 1000;
         assert!(a.tiles_stale(0, 1000));
         assert!(!a.tiles_stale(5, 3999));
         assert!(a.tiles_stale(5, 4000));
@@ -265,8 +262,8 @@ mod tests {
     fn region_inputs() {
         assert_eq!(region_input(None), (EeScenarioArea::default(), 0));
         let mut a = area(2, 3);
-        a.mID = 41;
-        a.mRect = EeScenarioAreaRect { mBottom: 20.0, mLeft: 4.0, mRight: 10.0, mTop: 5.0 };
+        a.id = 41;
+        a.rect = EeScenarioAreaRect { bottom: 20.0, left: 4.0, right: 10.0, top: 5.0 };
         let (input, id) = region_input(Some(&a));
         assert_eq!(id, 41);
         assert!(input.set);
@@ -274,8 +271,8 @@ mod tests {
         assert_eq!((input.height, input.width), (15.0, 6.0));
         // an unset area: its id, nothing else
         let mut u = area(-10000, 3);
-        u.mID = 8;
-        u.mRect = a.mRect;
+        u.id = 8;
+        u.rect = a.rect;
         let (input, id) = region_input(Some(&u));
         assert_eq!((input, id), (EeScenarioArea::default(), 8));
     }

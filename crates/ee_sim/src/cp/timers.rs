@@ -6,10 +6,9 @@
 //!
 //! Each array is its length (64) and its values; a load reads into a copy (0 where the file has fewer players, the
 //! words past 64 read and dropped) that the caller puts in place at the loaded game's first tick
-//! ([`apply_loaded_timers`], [`apply_loaded_claims`]): the timers' block replaces the whole set (its claim
+//! (`apply_loaded_timers`, `apply_loaded_claims`): the timers' block replaces the whole set (its claim
 //! ranges zero), then the resource state's block sets the claim ranges. Zero at program start, as the statics were.
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
 use super::file::{SaveFile, OK};

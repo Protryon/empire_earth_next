@@ -4,20 +4,15 @@ use super::{
     attacks::Attack, construction::Construction, gather::GatherOrder, manifest::Manifest, patrol_goal::PatrolGoal, Row,
     UnitArchive,
 };
-use crate::combat::{
-    goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
-    goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
-    goal_objects::GroundGoal,
-};
+use crate::combat::{goal_heal::EeCombatHealGoal, goal_objects::GroundGoal};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::SavedUnitId,
     units::{
-        build::GOAL_BUILD_REPAIR,
-        gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
-        load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
-        location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{Held, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
+        location::EeUnitsLocationGoal,
+        rust_goal::Held,
         unload::Unload,
     },
     world::{unit::UnitsById, Goal, GoalKind},
@@ -83,7 +78,7 @@ impl Entry {
         match &self.body {
             Body::Location(g) if g.group_path_state != 0 => MEMBER_LOCATION,
             Body::Attack(a) if a.projectile => PROJECTILE_ATTACK,
-            _ => self.base.kind,
+            _ => self.base.kind as u8,
         }
     }
 }
@@ -100,7 +95,7 @@ impl QueuedGoals {
     }
 
     pub(super) fn tagged(&self) -> bool {
-        self.queues.values().flatten().any(|e| e.wire_kind() != GOAL_LOCATION)
+        self.queues.values().flatten().any(|e| e.wire_kind() != EEUnitGoalKind::kGoalLocation as u8)
     }
 
     pub(super) fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, PatrolGoal)> + '_ {
@@ -156,7 +151,7 @@ impl QueuedGoals {
         for (owner, attack) in self.attacks().chain(archive.selections.attacks()) {
             attack.check_content(world, archive, owner)?;
             let seat = owner.player().ok_or("invalid attack owner")?;
-            if !accounted.contains(&seat) && world.player(seat).is_none_or(|p| p.fields.mNumAttacks != 0) {
+            if !accounted.contains(&seat) && world.player(seat).is_none_or(|p| p.fields.num_attacks != 0) {
                 return Err("unexpected player attacks");
             }
         }
@@ -180,13 +175,13 @@ impl QueuedGoals {
         for (owner, attack) in self.attacks().chain(groups.attacks()) {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
-            if attack.counts_on_target() && world.units().get(key).unwrap().rts.mTileNode.is_some() {
+            if attack.counts_on_target() && world.units().get(key).unwrap().rts.tile_node.is_some() {
                 *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
             }
             let count = counts.entry(owner.player().ok_or("missing attack player")?).or_insert(0i32);
             *count = count.checked_add(i32::from(attack.player_counted)).ok_or("attack count overflow")?;
         }
-        // Native files save mNumAttackers independently. StartAttack can
+        // Native files save num_attackers independently. StartAttack can
         // charge the original target before redirecting the goal to a part.
         // Only the goal retains a unit. Keep any historical count separate
         // from the counts that bind() will recreate for today's orders.
@@ -200,7 +195,7 @@ impl QueuedGoals {
             }
         }
         for (player, count) in counts {
-            if world.player(player).is_none_or(|p| p.fields.mNumAttacks != count) {
+            if world.player(player).is_none_or(|p| p.fields.num_attacks != count) {
                 return Err("incorrect player attack count");
             }
         }
@@ -220,8 +215,8 @@ impl QueuedGoals {
             let Some(idle) = &row.idle else { continue };
             let key = ids.resolve(unit_id).map_err(|_| "missing goal owner")?;
             let u = world.units().get(key).ok_or("missing unit")?;
-            let mut current = u.complex.mGoalState;
-            let mut active = u.complex.mActiveGoal;
+            let mut current = u.complex.goal_state;
+            let mut active = u.complex.active_goal;
             for index in 0..idle.orders.queue_count() {
                 let queue = u.owned_goal_queue(index).ok_or("foreign goal queue")?;
                 if queue.goals.is_empty() {
@@ -235,27 +230,30 @@ impl QueuedGoals {
                     let key = goal.ok_or("invalid queued goal")?;
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
-                        (GoalKind::Patrol(patrol), GOAL_PATROL) => {
+                        (GoalKind::Patrol(patrol), EEUnitGoalKind::kGoalPatrol) => {
                             Body::Patrol(PatrolGoal::capture(world, ids, *patrol)?)
                         }
-                        (GoalKind::Explore(search), GOAL_EXPLORE) => Body::Explore(search.clone()),
-                        (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state <= 4 => {
+                        (GoalKind::Explore(search), EEUnitGoalKind::kGoalExplore) => Body::Explore(search.clone()),
+                        (GoalKind::Location(g), EEUnitGoalKind::kGoalLocation)
+                            if !g.group_movement && g.group_path_state <= 4 =>
+                        {
                             Body::Location(*g)
                         }
-                        (GoalKind::AttackUnit(g), GOAL_ATTACK_UNIT) => {
+                        (GoalKind::AttackUnit(g), EEUnitGoalKind::kGoalAttackUnit) => {
                             Body::Attack(Attack::capture(world, ids, unit_id, *g)?)
                         }
-                        (GoalKind::Build(g), GOAL_BUILD_REPAIR) => {
+                        (GoalKind::Build(g), EEUnitGoalKind::kGoalBuildRepair) => {
                             let order = Construction::capture(world, ids, unit_id, *g)?;
                             if order.counted {
                                 *builders.entry(order.target).or_default() += 1;
                             }
                             Body::Build(order)
                         }
-                        (GoalKind::Load(g), kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)) => {
-                            Body::Boarding(Manifest::capture(world, ids, kind, g)?)
-                        }
-                        (GoalKind::Unload(g), GOAL_UNLOAD_TRANSPORT) => {
+                        (
+                            GoalKind::Load(g),
+                            kind @ (EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison),
+                        ) => Body::Boarding(Manifest::capture(world, ids, kind, g)?),
+                        (GoalKind::Unload(g), EEUnitGoalKind::kGoalUnloadTransport) => {
                             let Held::Object(handle) = g.transport else {
                                 return Err("unresolved unload carrier");
                             };
@@ -265,9 +263,11 @@ impl QueuedGoals {
                                 range: g.range,
                             }
                         }
-                        (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
-                        (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
-                        (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
+                        (GoalKind::Gather(g), EEUnitGoalKind::kGoalGather) => {
+                            Body::Gather(GatherOrder::capture(world, ids, *g)?)
+                        }
+                        (GoalKind::AttackGround(g), EEUnitGoalKind::kGoalAttackGround) => Body::Ground(*g),
+                        (GoalKind::Heal(g), EEUnitGoalKind::kGoalHealUnit) => Body::Heal {
                             target: ids.saved(world, g.target).map_err(|_| "missing patient")?,
                             location: g.location,
                             elapsed: g.elapsed,
@@ -292,7 +292,7 @@ impl QueuedGoals {
         for (&id, row) in rows {
             if row.idle.is_some() {
                 let key = ids.resolve(id).expect("validated complex");
-                if world.units().get(key).unwrap().complex.mNumBuilders != builders.get(&id).copied().unwrap_or(0) {
+                if world.units().get(key).unwrap().complex.num_builders != builders.get(&id).copied().unwrap_or(0) {
                     return Err("unaccounted builder count");
                 }
             }
@@ -477,10 +477,10 @@ impl QueuedGoals {
                 };
                 let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
                 if entry.current {
-                    cx.mGoalState = Some(id);
+                    cx.goal_state = Some(id);
                 }
                 if entry.active {
-                    cx.mActiveGoal = Some(id);
+                    cx.active_goal = Some(id);
                 }
             }
         }
@@ -501,7 +501,7 @@ impl QueuedGoals {
                     f.write_u8(entry.wire_kind())?;
                 }
                 f.write_u32(b.id)?;
-                f.write_u32(b.action)?;
+                f.write_u32(b.action as u32)?;
                 f.write_u32(b.start_time)?;
                 f.write_u32(b.creation_time)?;
                 f.write_i32(b.path_attempts)?;
@@ -575,21 +575,24 @@ impl QueuedGoals {
             }
             let mut entries = Vec::new();
             for _ in 0..f.read_u32()? {
-                let wire_kind = if tagged { f.read_u8()? } else { GOAL_LOCATION };
+                let wire_kind = if tagged { f.read_u8()? } else { EEUnitGoalKind::kGoalLocation as u8 };
                 let kind = match wire_kind {
-                    MEMBER_LOCATION => GOAL_LOCATION,
-                    PROJECTILE_ATTACK => GOAL_ATTACK_UNIT,
-                    kind => kind,
+                    MEMBER_LOCATION => Some(EEUnitGoalKind::kGoalLocation),
+                    PROJECTILE_ATTACK => Some(EEUnitGoalKind::kGoalAttackUnit),
+                    kind => EEUnitGoalKind::from_id(kind.into()),
                 };
                 let id = f.read_u32()?;
-                let action = f.read_u32()?;
+                let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
                 let start_time = f.read_u32()?;
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;
+                let kind = kind.ok_or(Error::Failed)?;
                 let (body, flags) = match kind {
-                    GOAL_PATROL => (Body::Patrol(PatrolGoal::read(f)?), f.read_u8()?),
-                    GOAL_EXPLORE => (Body::Explore(crate::units::explore::Explore::read_checkpoint(f)?), f.read_u8()?),
-                    GOAL_LOCATION => {
+                    EEUnitGoalKind::kGoalPatrol => (Body::Patrol(PatrolGoal::read(f)?), f.read_u8()?),
+                    EEUnitGoalKind::kGoalExplore => {
+                        (Body::Explore(crate::units::explore::Explore::read_checkpoint(f)?), f.read_u8()?)
+                    }
+                    EEUnitGoalKind::kGoalLocation => {
                         let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
                         let yaw = f.read_f32()?;
                         let group_path_state = if wire_kind == MEMBER_LOCATION {
@@ -614,11 +617,11 @@ impl QueuedGoals {
                             flags,
                         )
                     }
-                    GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON => {
+                    EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison => {
                         let (order, flags) = Manifest::read(f)?;
                         (Body::Boarding(order), flags)
                     }
-                    GOAL_UNLOAD_TRANSPORT => {
+                    EEUnitGoalKind::kGoalUnloadTransport => {
                         let carrier = SavedUnitId::new(f.read_u32()?);
                         let mut tiles = [(0, 0); 3];
                         for tile in &mut tiles {
@@ -626,25 +629,25 @@ impl QueuedGoals {
                         }
                         (Body::Unload { carrier, tiles, range: f.read_f32()? }, f.read_u8()?)
                     }
-                    GOAL_BUILD_REPAIR => {
+                    EEUnitGoalKind::kGoalBuildRepair => {
                         let (order, flags) = Construction::read(f)?;
                         (Body::Build(order), flags)
                     }
-                    GOAL_GATHER => {
+                    EEUnitGoalKind::kGoalGather => {
                         let (order, flags) = GatherOrder::read(f)?;
                         (Body::Gather(order), flags)
                     }
-                    GOAL_ATTACK_GROUND => {
+                    EEUnitGoalKind::kGoalAttackGround => {
                         let target = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
                         (Body::Ground(GroundGoal { target }), f.read_u8()?)
                     }
-                    GOAL_HEAL_UNIT => {
+                    EEUnitGoalKind::kGoalHealUnit => {
                         let target = SavedUnitId::new(f.read_u32()?);
                         let location = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
                         let elapsed = f.read_u32()?;
                         (Body::Heal { target, location, elapsed }, f.read_u8()?)
                     }
-                    GOAL_ATTACK_UNIT => {
+                    EEUnitGoalKind::kGoalAttackUnit => {
                         let (mut a, flags) = Attack::read(f)?;
                         a.projectile = wire_kind == PROJECTILE_ATTACK;
                         (Body::Attack(a), flags)
@@ -653,7 +656,11 @@ impl QueuedGoals {
                 };
                 if matches!(
                     kind,
-                    GOAL_EXPLORE | GOAL_PATROL | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT
+                    EEUnitGoalKind::kGoalExplore
+                        | EEUnitGoalKind::kGoalPatrol
+                        | EEUnitGoalKind::kGoalAttackGround
+                        | EEUnitGoalKind::kGoalHealUnit
+                        | EEUnitGoalKind::kGoalUnloadTransport
                 ) && flags & 0x38 != 0
                 {
                     return Err(Error::Failed);
@@ -694,7 +701,17 @@ mod tests {
             queues: BTreeMap::from([(
                 (owner, 0),
                 vec![Entry {
-                    base: GoalBaseSnapshot { id: 4, kind: GOAL_PATROL, is_active: true, ..Default::default() },
+                    base: GoalBaseSnapshot {
+                        id: 4,
+                        kind: EEUnitGoalKind::kGoalPatrol,
+                        is_active: true,
+                        action: EEUnitActionID::kActionInvalid,
+                        start_time: 0,
+                        creation_time: 0,
+                        path_attempts: 0,
+                        b1c: false,
+                        b1d: false,
+                    },
                     body: Body::Patrol(order),
                     current: true,
                     active: true,

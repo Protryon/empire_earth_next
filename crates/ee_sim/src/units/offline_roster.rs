@@ -14,8 +14,8 @@ use super::sections::Reader;
 use crate::{
     app::teams_ffi,
     cp::placement::EeCpPlacementObj,
-    ids::PlayerId,
-    netmsg::session::SLOT_SERVER,
+    game_ids::EEImprovementKind,
+    ids::{ClassId, NetSlot, PlayerId},
     units::player_kind::EeUnitsPlayerKindTag as Kind,
     world::{
         player_fields::{EeUnitsPlayerSaved, EeUnitsQueued},
@@ -28,6 +28,9 @@ use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
 const WITH_IDENTITY: &[u8] = b"EERS\x07";
+/// The server's slot in a saved seat.
+const SLOT_SERVER: u8 = NetSlot::Host.raw();
+
 const WITH_IMPROVEMENTS: &[u8] = b"EERS\x06";
 const WITH_NATIVE_SEATS: &[u8] = b"EERS\x05";
 const WITH_ACTIVITY: &[u8] = b"EERS\x04";
@@ -112,45 +115,45 @@ impl Seat {
 
     fn configure(&self, player: &mut Player) {
         let handle = player.key();
-        player.rts.mPlayerID = u32::from(self.id.raw());
-        player.rts.mSlot = self.slot;
-        player.rts.mNextUniqueID = self.next_unit;
-        player.rts.mSeesAll = self.sees_all;
-        player.rts.mObserverMode = self.observer;
+        player.rts.player_id = u32::from(self.id.raw());
+        player.rts.slot = self.slot;
+        player.rts.next_unique_id = self.next_unit;
+        player.rts.sees_all = self.sees_all;
+        player.rts.observer_mode = self.observer;
         player.saved = self.saved;
         self.identity.install(player);
-        player.fields.mQueued.clone_from(&self.improvements);
-        player.fields.mHealsUnits = self.heals_units;
-        player.fields.mConversionFactor = self.modifiers.conversion_factor;
-        player.fields.mTributeFee = self.modifiers.tribute_fee;
-        player.fields.mPopulationLimitBonus = self.modifiers.population_bonus;
-        player.fields.mShareBonus = self.modifiers.share_bonus;
-        player.fields.mHeroLimit = self.modifiers.hero_limit;
-        player.fields.mMiningLimit = self.modifiers.mining_limit;
-        player.fields.mAreaConversion = self.modifiers.area_conversion;
-        player.fields.mBB44 = self.modifiers.player_flag;
-        player.fields.mInstantBuild = self.modifiers.instant_build;
-        player.fields.mJITManufacturing = self.modifiers.jit_manufacturing;
-        player.fields.mShiftMode = self.activity.shift_mode;
-        player.fields.mNumHeroes = self.activity.heroes;
-        player.fields.mNumHeroesInProduction = self.activity.heroes_in_production;
-        player.fields.mNumTeleporters = self.activity.teleporters;
-        player.fields.mDamageFrom = self.activity.damage_from;
+        player.fields.queued.clone_from(&self.improvements);
+        player.fields.heals_units = self.heals_units;
+        player.fields.conversion_factor = self.modifiers.conversion_factor;
+        player.fields.tribute_fee = self.modifiers.tribute_fee;
+        player.fields.population_limit_bonus = self.modifiers.population_bonus;
+        player.fields.share_bonus = self.modifiers.share_bonus;
+        player.fields.hero_limit = self.modifiers.hero_limit;
+        player.fields.mining_limit = self.modifiers.mining_limit;
+        player.fields.area_conversion = self.modifiers.area_conversion;
+        player.fields.bb44 = self.modifiers.player_flag;
+        player.fields.instant_build = self.modifiers.instant_build;
+        player.fields.jit_manufacturing = self.modifiers.jit_manufacturing;
+        player.fields.shift_mode = self.activity.shift_mode;
+        player.fields.num_heroes = self.activity.heroes;
+        player.fields.num_heroes_in_production = self.activity.heroes_in_production;
+        player.fields.num_teleporters = self.activity.teleporters;
+        player.fields.damage_from = self.activity.damage_from;
         player.lists.get_or_insert_with(Default::default);
         if let Some(ai) = self.computer {
-            player.kind.mKind = Kind::Computer;
-            player.objects.mComputerPlayer = handle;
+            player.kind.kind = Kind::Computer;
+            player.objects.computer_player = handle;
             let cp = player.computer_mut().expect("new computer");
-            cp.fields.mDifficulty = ai.difficulty;
-            cp.fields.mIsStarted = ai.started;
-            cp.fields.mActive = ai.active;
-            cp.fields.mLists = Some(Box::default());
-            cp.fields.mPopulationCap = ai.population_cap;
-            cp.fields.mNextPopulationTime = ai.next_population_time;
+            cp.fields.difficulty = ai.difficulty;
+            cp.fields.is_started = ai.started;
+            cp.fields.active = ai.active;
+            cp.fields.lists = Some(Box::default());
+            cp.fields.population_cap = ai.population_cap;
+            cp.fields.next_population_time = ai.next_population_time;
             cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle.expect("registered player"))));
         } else {
-            player.kind.mKind = Kind::Human;
-            player.objects.mHumanPlayer = handle;
+            player.kind.kind = Kind::Human;
+            player.objects.human_player = handle;
         }
     }
 }
@@ -195,8 +198,8 @@ impl Roster {
             }
             if !seat.modifiers.tribute_fee.is_finite()
                 || !seat.modifiers.conversion_factor.is_finite()
-                || !seat.saved.mHealTimer.is_finite()
-                || !seat.saved.mHighGroundBonus.is_finite()
+                || !seat.saved.heal_timer.is_finite()
+                || !seat.saved.high_ground_bonus.is_finite()
             {
                 return Err("nonfinite player input");
             }
@@ -233,7 +236,7 @@ impl Roster {
             return Err("missing or busy player catalog");
         }
         if self.seats.iter().any(|s| s.computer.is_some())
-            && (world.data().cp_behaviors[4].mIndex != 4
+            && (world.data().cp_behaviors[4].index != 4
                 || world.data().rules.game_options.difficulties.get(difficulty as usize).is_none())
         {
             return Err("missing controller definitions");
@@ -269,12 +272,12 @@ impl Roster {
                 if p.raw_id() != u32::from(id.raw())
                     || p.is_computer()
                     || p.computer().is_some()
-                    || p.objects.mComputerPlayer.is_some()
+                    || p.objects.computer_player.is_some()
                     || !self.seats.iter().any(|s| s.id == id && s.computer.is_none())
                 {
                     return Err("incompatible existing human");
                 }
-            } else if world.player_handle(id) != 0 {
+            } else if world.player_key(id).is_some() {
                 return Err("occupied player slot");
             }
         }
@@ -282,8 +285,8 @@ impl Roster {
             if let Some(difficulty) = catalog {
                 use crate::units::player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding};
                 let mut player = Box::new(Player::new());
-                player.rts.mPlayerID = u32::from(seat.id.raw());
-                player.rts.mSlot = u8::MAX;
+                player.rts.player_id = u32::from(seat.id.raw());
+                player.rts.slot = u8::MAX;
                 let kind = if seat.computer.is_some() { NewKind::Computer } else { NewKind::Human };
                 let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
                 let (old, _) = InstallPlayer { slot: Some(seat.id), handle: Some(handle), binding: TreeBinding::Bind }
@@ -303,8 +306,8 @@ impl Roster {
                     crate::units::players::load_stances(
                         world,
                         player,
-                        seat.saved.mEnemies,
-                        seat.saved.mSendChatMessage,
+                        seat.saved.enemies,
+                        seat.saved.send_chat_message,
                     );
                 }
             }
@@ -326,46 +329,46 @@ impl Roster {
             if p.raw_id() != u32::from(id.raw()) {
                 return Err("mismatched player ID");
             }
-            let computer = match (p.kind.mKind, p.computer()) {
+            let computer = match (p.kind.kind, p.computer()) {
                 (Kind::Human, None) => None,
                 (Kind::Computer, Some(cp)) => Some(ComputerSeat {
-                    difficulty: cp.fields.mDifficulty,
-                    started: cp.fields.mIsStarted,
-                    active: cp.fields.mActive,
-                    population_cap: cp.fields.mPopulationCap,
-                    next_population_time: cp.fields.mNextPopulationTime,
+                    difficulty: cp.fields.difficulty,
+                    started: cp.fields.is_started,
+                    active: cp.fields.active,
+                    population_cap: cp.fields.population_cap,
+                    next_population_time: cp.fields.next_population_time,
                 }),
                 _ => return Err("missing player controller"),
             };
             seats.push(Seat {
                 id,
-                slot: p.rts.mSlot,
-                next_unit: p.rts.mNextUniqueID,
+                slot: p.rts.slot,
+                next_unit: p.rts.next_unique_id,
                 computer,
-                observer: p.rts.mObserverMode,
-                sees_all: p.rts.mSeesAll,
-                heals_units: p.fields.mHealsUnits,
+                observer: p.rts.observer_mode,
+                sees_all: p.rts.sees_all,
+                heals_units: p.fields.heals_units,
                 modifiers: PlayerModifiers {
-                    conversion_factor: p.fields.mConversionFactor,
-                    tribute_fee: p.fields.mTributeFee,
-                    population_bonus: p.fields.mPopulationLimitBonus,
-                    share_bonus: p.fields.mShareBonus,
-                    hero_limit: p.fields.mHeroLimit,
-                    mining_limit: p.fields.mMiningLimit,
-                    area_conversion: p.fields.mAreaConversion,
-                    player_flag: p.fields.mBB44,
-                    instant_build: p.fields.mInstantBuild,
-                    jit_manufacturing: p.fields.mJITManufacturing,
+                    conversion_factor: p.fields.conversion_factor,
+                    tribute_fee: p.fields.tribute_fee,
+                    population_bonus: p.fields.population_limit_bonus,
+                    share_bonus: p.fields.share_bonus,
+                    hero_limit: p.fields.hero_limit,
+                    mining_limit: p.fields.mining_limit,
+                    area_conversion: p.fields.area_conversion,
+                    player_flag: p.fields.bb44,
+                    instant_build: p.fields.instant_build,
+                    jit_manufacturing: p.fields.jit_manufacturing,
                 },
                 activity: SeatActivity {
-                    shift_mode: p.fields.mShiftMode,
-                    heroes: p.fields.mNumHeroes,
-                    heroes_in_production: p.fields.mNumHeroesInProduction,
-                    teleporters: p.fields.mNumTeleporters,
-                    damage_from: p.fields.mDamageFrom,
+                    shift_mode: p.fields.shift_mode,
+                    heroes: p.fields.num_heroes,
+                    heroes_in_production: p.fields.num_heroes_in_production,
+                    teleporters: p.fields.num_teleporters,
+                    damage_from: p.fields.damage_from,
                 },
                 saved: p.saved,
-                improvements: p.fields.mQueued.clone(),
+                improvements: p.fields.queued.clone(),
                 identity: SeatIdentity::capture(p),
             });
         }
@@ -455,11 +458,11 @@ impl Roster {
             if improvements {
                 out.extend((seat.improvements.map.len() as u32).to_le_bytes());
                 for (&class, (timer, orders)) in &seat.improvements.map {
-                    out.extend((class as u16).to_le_bytes());
+                    out.extend(class.raw().to_le_bytes());
                     out.extend(timer.to_le_bytes());
                     let count = u32::try_from(orders.len()).map_err(|_| "oversized improvement queue")?;
                     out.extend(count.to_le_bytes());
-                    out.extend(orders.iter().map(|&index| index as u8));
+                    out.extend(orders.iter().map(|&kind| kind as u8));
                 }
             }
             if identity {
@@ -596,13 +599,13 @@ fn read_improvements(input: &mut Reader<'_>) -> Result<EeUnitsQueued, &'static s
     }
     let mut queued = EeUnitsQueued::default();
     for _ in 0..count {
-        let class = u32::from(u16::from_le_bytes(input.read()?));
+        let class = ClassId::new(u16::from_le_bytes(input.read()?));
         if queued.map.last_key_value().is_some_and(|(&last, _)| class <= last) {
             return Err("unordered improvement classes");
         }
         let timer = f32::from_le_bytes(input.read()?);
-        let orders = input.bytes()?.iter().copied().map(u32::from).collect();
-        queued.map.insert(class, (timer, orders));
+        let orders: Option<_> = input.bytes()?.iter().map(|&kind| EEImprovementKind::from_id(kind.into())).collect();
+        queued.map.insert(class, (timer, orders.ok_or("invalid improvement queue")?));
     }
     Ok(queued)
 }
@@ -615,30 +618,30 @@ fn flag(input: &mut Reader<'_>) -> Result<bool, &'static str> {
     }
 }
 fn write_ledger(out: &mut Vec<u8>, saved: &EeUnitsPlayerSaved) {
-    out.extend(saved.mScenarioVariables.into_iter().flat_map(u32::to_le_bytes));
-    out.extend(saved.mEnemies.into_iter().flat_map(u32::to_le_bytes));
-    out.extend(saved.mTributes.into_iter().flat_map(u32::to_le_bytes));
-    out.extend(saved.mChatType.to_le_bytes());
-    out.extend(saved.mCombatState.to_le_bytes());
-    out.extend(saved.mGameResult.to_le_bytes());
-    out.extend(saved.mFreeUnitCounter.to_le_bytes());
-    out.extend(saved.mFreeUnitInterval.to_le_bytes());
-    out.extend(saved.mResourceCaps.into_iter().flat_map(i32::to_le_bytes));
-    out.extend(saved.mPopLimit.to_le_bytes());
-    out.extend(saved.mPopulationCount.to_le_bytes());
-    out.extend(saved.mEndOfGameCount.to_le_bytes());
-    out.extend(saved.mNumCapitols.to_le_bytes());
-    out.extend(saved.mResourceTrade.into_iter().flat_map(i32::to_le_bytes));
-    out.extend(saved.mInsuranceRefunds.into_iter().flat_map(i32::to_le_bytes));
-    out.extend(saved.mNumVitalBuildings.to_le_bytes());
-    out.extend(saved.mHighGroundBonus.to_le_bytes());
-    out.extend(saved.mHealTimer.to_le_bytes());
-    out.extend(saved.mSendChatMessage.map(u8::from));
-    out.push(u8::from(saved.mSharedLOS));
-    out.push(u8::from(saved.mDisconnected));
-    out.push(u8::from(saved.mCivilizationLocked));
-    out.push(u8::from(saved.mCivilizationChosen));
-    out.push(u8::from(saved.mCivUpgradesPurchased));
+    out.extend(saved.scenario_variables.into_iter().flat_map(u32::to_le_bytes));
+    out.extend(saved.enemies.into_iter().flat_map(u32::to_le_bytes));
+    out.extend(saved.tributes.into_iter().flat_map(u32::to_le_bytes));
+    out.extend(saved.chat_type.to_le_bytes());
+    out.extend(saved.combat_state.to_le_bytes());
+    out.extend(saved.game_result.to_le_bytes());
+    out.extend(saved.free_unit_counter.to_le_bytes());
+    out.extend(saved.free_unit_interval.to_le_bytes());
+    out.extend(saved.resource_caps.into_iter().flat_map(i32::to_le_bytes));
+    out.extend(saved.pop_limit.to_le_bytes());
+    out.extend(saved.population_count.to_le_bytes());
+    out.extend(saved.end_of_game_count.to_le_bytes());
+    out.extend(saved.num_capitols.to_le_bytes());
+    out.extend(saved.resource_trade.into_iter().flat_map(i32::to_le_bytes));
+    out.extend(saved.insurance_refunds.into_iter().flat_map(i32::to_le_bytes));
+    out.extend(saved.num_vital_buildings.to_le_bytes());
+    out.extend(saved.high_ground_bonus.to_le_bytes());
+    out.extend(saved.heal_timer.to_le_bytes());
+    out.extend(saved.send_chat_message.map(u8::from));
+    out.push(u8::from(saved.shared_los));
+    out.push(u8::from(saved.disconnected));
+    out.push(u8::from(saved.civilization_locked));
+    out.push(u8::from(saved.civilization_chosen));
+    out.push(u8::from(saved.civ_upgrades_purchased));
 }
 
 fn read_ledger(input: &mut Reader<'_>) -> Result<EeUnitsPlayerSaved, &'static str> {
@@ -652,29 +655,29 @@ fn read_ledger(input: &mut Reader<'_>) -> Result<EeUnitsPlayerSaved, &'static st
         Ok(values)
     }
     Ok(EeUnitsPlayerSaved {
-        mScenarioVariables: array(|| input.read().map(u32::from_le_bytes))?,
-        mEnemies: array(|| input.read().map(u32::from_le_bytes))?,
-        mTributes: array(|| input.read().map(u32::from_le_bytes))?,
-        mChatType: input.read().map(u32::from_le_bytes)?,
-        mCombatState: input.read().map(u32::from_le_bytes)?,
-        mGameResult: input.read().map(u32::from_le_bytes)?,
-        mFreeUnitCounter: input.read().map(u32::from_le_bytes)?,
-        mFreeUnitInterval: input.read().map(u32::from_le_bytes)?,
-        mResourceCaps: array(|| input.read().map(i32::from_le_bytes))?,
-        mPopLimit: input.read().map(i32::from_le_bytes)?,
-        mPopulationCount: input.read().map(i32::from_le_bytes)?,
-        mEndOfGameCount: input.read().map(i32::from_le_bytes)?,
-        mNumCapitols: input.read().map(i32::from_le_bytes)?,
-        mResourceTrade: array(|| input.read().map(i32::from_le_bytes))?,
-        mInsuranceRefunds: array(|| input.read().map(i32::from_le_bytes))?,
-        mNumVitalBuildings: input.read().map(i32::from_le_bytes)?,
-        mHighGroundBonus: input.read().map(f32::from_le_bytes)?,
-        mHealTimer: input.read().map(f32::from_le_bytes)?,
-        mSendChatMessage: array(|| flag(input))?,
-        mSharedLOS: flag(input)?,
-        mDisconnected: flag(input)?,
-        mCivilizationLocked: flag(input)?,
-        mCivilizationChosen: flag(input)?,
-        mCivUpgradesPurchased: flag(input)?,
+        scenario_variables: array(|| input.read().map(u32::from_le_bytes))?,
+        enemies: array(|| input.read().map(u32::from_le_bytes))?,
+        tributes: array(|| input.read().map(u32::from_le_bytes))?,
+        chat_type: input.read().map(u32::from_le_bytes)?,
+        combat_state: input.read().map(u32::from_le_bytes)?,
+        game_result: input.read().map(u32::from_le_bytes)?,
+        free_unit_counter: input.read().map(u32::from_le_bytes)?,
+        free_unit_interval: input.read().map(u32::from_le_bytes)?,
+        resource_caps: array(|| input.read().map(i32::from_le_bytes))?,
+        pop_limit: input.read().map(i32::from_le_bytes)?,
+        population_count: input.read().map(i32::from_le_bytes)?,
+        end_of_game_count: input.read().map(i32::from_le_bytes)?,
+        num_capitols: input.read().map(i32::from_le_bytes)?,
+        resource_trade: array(|| input.read().map(i32::from_le_bytes))?,
+        insurance_refunds: array(|| input.read().map(i32::from_le_bytes))?,
+        num_vital_buildings: input.read().map(i32::from_le_bytes)?,
+        high_ground_bonus: input.read().map(f32::from_le_bytes)?,
+        heal_timer: input.read().map(f32::from_le_bytes)?,
+        send_chat_message: array(|| flag(input))?,
+        shared_los: flag(input)?,
+        disconnected: flag(input)?,
+        civilization_locked: flag(input)?,
+        civilization_chosen: flag(input)?,
+        civ_upgrades_purchased: flag(input)?,
     })
 }

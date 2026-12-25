@@ -2,7 +2,7 @@
 //! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
 use ee_render::gfx::effect_state::SaveVersion;
-use ee_sim::ids::EnvironmentHandle;
+use ee_sim::ids::{EffectManagerHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::Arc;
@@ -12,11 +12,10 @@ use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{self, Error, FsFile, FsWrite, GameFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
-use ee_render::gfx::manager_obj::EeGfxEffectManager;
 use ee_sim::game_ids::EEPersistentTag;
 
+use super::fx_world;
 use super::persist_world::SavedWorld;
-use super::P;
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
@@ -35,7 +34,7 @@ enum ObjectKind {
 pub(super) enum SavedObject {
     Map(ee_sim::ids::MapHandle),
     Scenario(ee_sim::ids::ScenarioManagerId),
-    Effects(P),
+    Effects(Option<EffectManagerHandle>),
     Environment(EnvironmentHandle),
 }
 
@@ -71,10 +70,10 @@ impl ObjectChunk {
             return;
         }
         match self.object {
-            SavedObject::Effects(0) => {}
             SavedObject::Map(map) => super::app_direct_ops::st_delete_map(self.world_owner, map, world),
             SavedObject::Scenario(manager) => super::delete_scenario(manager, world),
-            SavedObject::Effects(manager) => super::app_direct_ops::st_delete_effects(manager, world),
+            SavedObject::Effects(None) => {}
+            SavedObject::Effects(Some(manager)) => fx_world::delete_manager(self.world_owner, manager, world),
             SavedObject::Environment(manager) => super::delete_environment(self.world_owner, manager, world),
         }
     }
@@ -109,11 +108,6 @@ pub(super) fn save_world(
 ) -> SaveChunk {
     let snapshot = SavedWorld::capture(camera.zoom(), world);
     SaveChunk::World(Box::new(WorldChunk { snapshot, source: Some(owner) }))
-}
-
-/// New games and loads both transfer an owning manager slot into the game record.
-pub(super) fn new_effect_manager(owner: &'static crate::sim_world::WorldCell, session: &SharedWorld) -> P {
-    super::fx_world::new_slot(EeGfxEffectManager::new(owner, owner.graphics(), session.effect_resources().clone()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +160,9 @@ impl ChunkKind {
                 let object = match kind {
                     ObjectKind::Scenario => SavedObject::Scenario(ee_sim::scenario::entry::create_manager(world)),
                     ObjectKind::Map => SavedObject::Map(super::map_more::map_new_empty(owner, world)),
-                    ObjectKind::Effects => SavedObject::Effects(new_effect_manager(owner, destination.session)),
+                    ObjectKind::Effects => {
+                        SavedObject::Effects(Some(fx_world::new_manager(owner, destination.session)))
+                    }
                     ObjectKind::Environment => {
                         let environment = destination.session.environment.clone();
                         SavedObject::Environment(super::weather::new_manager(environment, world))
@@ -237,7 +233,7 @@ impl SaveChunk {
     }
 
     fn save(&self, major: u32, minor: u32, file: &mut GameFile, world: &mut ee_sim::World) -> fs::Result<()> {
-        use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
+        use super::{map_more, persist_parts as parts, persist_world, weather};
         match self {
             Self::Checksum(set) => parts::save_checksum(set, file),
             Self::Seed(seed) => file.write_text(&seed.to_le_bytes()).and_then(whole_seed),
@@ -255,7 +251,7 @@ impl SaveChunk {
                     }
                     SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
-                        fx_world::manager_in(object).as_deref(),
+                        object.and_then(|object| fx_world::manager(owner, object)).as_deref(),
                         file,
                         SaveVersion::new(major, minor),
                         world,
@@ -274,7 +270,7 @@ impl SaveChunk {
         destination: LoadDestination<'_>,
         world: &mut ee_sim::World,
     ) -> fs::Result<()> {
-        use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
+        use super::{map_more, persist_parts as parts, persist_world, weather};
         match self {
             Self::Checksum(set) => parts::load_checksum(set, file),
             Self::Seed(seed) => {
@@ -299,7 +295,7 @@ impl SaveChunk {
                     Error::check(load_scenario_manager(object, file, (major, minor), destination.source, world))
                 }
                 SavedObject::Effects(object) => fx_world::load_effects(
-                    fx_world::manager_in(object).as_deref(),
+                    object.and_then(|object| fx_world::manager(destination.owner, object)).as_deref(),
                     file,
                     SaveVersion::new(major, minor),
                     world,
@@ -453,7 +449,7 @@ mod tests {
                     let saved = match object {
                         ObjectKind::Map => SavedObject::Map(ee_sim::ids::MapHandle::from_raw(1).unwrap()),
                         ObjectKind::Scenario => SavedObject::Scenario(ee_sim::scenario::entry::create_manager(world)),
-                        ObjectKind::Effects => SavedObject::Effects(0),
+                        ObjectKind::Effects => SavedObject::Effects(None),
                         ObjectKind::Environment => SavedObject::Environment(EnvironmentHandle::from_raw(1).unwrap()),
                     };
                     saved.borrowed(destination.owner)
@@ -498,6 +494,29 @@ mod tests {
         assert_eq!(chunk.payload().unwrap().position(), 4);
         let unknown = load_chunk(&mut stored(9, &[0]), destination, sim_world);
         assert_eq!(unknown.err(), Some(fs::Error::NotFound));
+    }
+
+    /// Each manager keeps the session's effect resources.
+    #[test]
+    fn loads_that_are_given_up_leave_no_effect_manager() {
+        let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let session = &owner.shared();
+        let destination = LoadDestination { source: ee_sim::save_versions::LoadSource::SavedGame, owner, session };
+        let before = Arc::strong_count(session.effect_resources());
+        let world = &mut ee_sim::World::new();
+        for _ in 0..3 {
+            // a file that ends in the chunk
+            let mut chunk = stored(EEPersistentTag::kPersistentEffects as i32, &[]);
+            assert_eq!(load_chunk(&mut chunk, destination, world).err(), Some(fs::Error::EndOfFile));
+            assert_eq!(Arc::strong_count(session.effect_resources()), before);
+            // a later chunk that fails, when the staged game has its manager already
+            let manager = fx_world::new_manager(owner, session);
+            world.staged_game.fields.effect_manager = Some(manager);
+            assert_eq!(Arc::strong_count(session.effect_resources()), before + 1);
+            super::super::state::clear(owner, world);
+            assert!(fx_world::manager(owner, manager).is_none());
+            assert_eq!(Arc::strong_count(session.effect_resources()), before);
+        }
     }
 
     #[test]
@@ -548,7 +567,7 @@ mod tests {
             teams::clear_in(&mut source);
             teams::append_in(&mut source, vec![vec![player]]);
             let mut chunk = WorldChunk::default();
-            assert!(chunk.snapshot.fields.mCheatsEnabled, "the helper's defaults");
+            assert!(chunk.snapshot.fields.cheats_enabled, "the helper's defaults");
             chunk.snapshot.teams = teams::snapshot_with_wonders(&source, 0).teams;
             chunks.push(chunk);
         }

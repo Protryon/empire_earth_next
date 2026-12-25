@@ -32,13 +32,6 @@ pub(crate) fn construct_editor(
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Editor);
     editor.build(&mut Host, sim_world);
 
-    let points = crate::editor::es_direct::civ_builder_points() as u32;
-    // The editor is new: the manager has not registered it yet.
-    if let Some(civ) = crate::ui_runtime::world_form::editor_civ(shell) {
-        let mut civ = civ.lock().unwrap();
-        civ.mMaxPoints = points;
-        civ.mAvailablePoints = points;
-    }
     if let Some(form) = &form {
         form.set_music(
             crate::hud::hud_direct::resource_string(i64::from(string_ids::IDS_SE_MAP_NONE)).unwrap_or_default(),
@@ -487,7 +480,7 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
 pub(crate) fn run_mods(world: &crate::ui_runtime::world_form::WorldForm, sim_world: &mut ee_sim::World) {
     dispatch(world.key(), |editor| {
         if !editor.model.edit().suspended {
-            crate::mods::editor::run_asked(sim_world);
+            crate::mods::editor::run_asked(&editor.requests, sim_world);
         }
     });
 }

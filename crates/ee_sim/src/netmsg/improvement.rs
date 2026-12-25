@@ -1,27 +1,31 @@
 //! Resolve an accepted improvement against the session that executes it.
-use super::{accepted, t, Record};
-use crate::ids::PlayerHandle;
+use super::{accepted, Record};
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, PlayerHandle};
+use crate::message_ids::GameMessageKind as Kind;
 
 /// Wire fields only. A unit can change hands between receipt and execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AcceptedImprovement {
     target: u32,
-    kind: i32,
+    /// `None` for a number that names no improvement: nobody can buy it.
+    kind: Option<EEImprovementKind>,
 }
 
 impl AcceptedImprovement {
     pub fn decode(record: &Record<'_>) -> Option<Self> {
-        (record.message_type == t::IMPROVE_UNIT).then(|| Self { target: record.u32(1), kind: record.i32(2) })
+        (record.message_type == Kind::ImproveUnit)
+            .then(|| Self { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) })
     }
 
     pub(crate) fn resolve(self, world: &crate::World) -> Option<Improvement> {
         let handle = accepted::linked_unit(world, self.target)?;
         let unit = world.units().get_by_handle(handle)?;
-        if unit.unit.mHitPoints <= 0 {
+        if unit.unit.hit_points <= 0 {
             return None;
         }
-        let buyer = world.player_key(unit.rts.mPlayer?);
-        let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+        let buyer = world.player_key(unit.rts.player?);
+        let ty = world.class(unit.unit.unit_class?)?.fields.unit_type;
         Some(Improvement {
             buyer,
             ty,
@@ -39,10 +43,11 @@ impl AcceptedImprovement {
             player_econ::game::{can_buy_in, queue_in},
         };
         let order = self.resolve(world)?;
-        let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
+        let request = order.kind.map(|kind| ImprovementOrder { unit_type: order.ty, kind });
         let mut reason = ee_base::ustring::ByteText::new();
-        let buyer = order.buyer.filter(|&buyer| can_buy_in(world, Some(buyer), request, &mut reason));
-        if let Some(buyer) = buyer {
+        let purchase =
+            order.buyer.zip(request).filter(|&(buyer, request)| can_buy_in(world, Some(buyer), request, &mut reason));
+        if let Some((buyer, request)) = purchase {
             queue_in(world, buyer, request);
         } else if order.local {
             world.improvement_rejected(reason.bytes().to_vec());
@@ -57,7 +62,7 @@ impl AcceptedImprovement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Improvement {
     pub(crate) buyer: Option<PlayerHandle>,
-    pub(crate) ty: u32,
-    pub(crate) kind: i32,
+    pub(crate) ty: ClassId,
+    pub(crate) kind: Option<EEImprovementKind>,
     pub(crate) local: bool,
 }

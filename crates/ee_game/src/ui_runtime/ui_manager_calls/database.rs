@@ -40,7 +40,6 @@ const RECORD_SIZE: usize = core::mem::size_of::<Row>();
 /// come from the installed game. Other database forms are owned by iced.
 fn read_hud(
     count: u32,
-    hud_id: u32,
     mut read: impl FnMut(&mut [u8; RECORD_SIZE]) -> fs::Result<()>,
 ) -> fs::Result<Option<FormSpec>> {
     let mut record = [0; RECORD_SIZE];
@@ -48,7 +47,7 @@ fn read_hud(
         read(&mut record)?;
         let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
         let form_id = word(offset_of!(Row, form_id));
-        if form_id != hud_id || form_id == 0 {
+        if Some(form_id) != crate::iced_ui::ScreenId::Hud.toolkit_form() {
             continue;
         }
         let music = &record[offset_of!(Row, music_file)..offset_of!(Row, unused_id)];
@@ -56,7 +55,6 @@ fn read_hud(
         let mut music = music[..end].to_vec();
         utf8::map_in_place(&mut music, utf8::fold);
         return Ok(Some(FormSpec {
-            form_id,
             music,
             layout: Layout {
                 left_offset: f32::from_bits(word(offset_of!(Row, left_offset))),
@@ -82,9 +80,9 @@ fn read_hud(
 
 /// Read the HUD layout before registering the game's hotkeys.
 /// Always close the file, including when a record or its count fails.
-pub(crate) fn hud_layout(file: &mut fs::GameFile, id: u32) -> fs::Result<Option<FormSpec>> {
+pub(crate) fn hud_layout(file: &mut fs::GameFile) -> fs::Result<Option<FormSpec>> {
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
-    let result = file.read_u32().and_then(|count| read_hud(count, id, |record| file.read_value(record)));
+    let result = file.read_u32().and_then(|count| read_hud(count, |record| file.read_value(record)));
     let _ = file.as_file_mut().close();
     result
 }
@@ -156,7 +154,7 @@ mod tests {
         let data = MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
         let file = GameFile::of_temp(&mut spec);
-        let result = hud_layout(file, 11);
+        let result = hud_layout(file);
         let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().is_open());
         assert!(closed);
         result
@@ -172,7 +170,6 @@ mod tests {
         }));
         let rows = content.compile(spec::table("dbuiforms")).unwrap();
         let hud = from_memory(rows).unwrap().unwrap();
-        assert_eq!(hud.form_id, crate::iced_ui::FORM_MAIN_GAME);
         assert_eq!(hud.music, b"none");
         assert_eq!((hud.designed_width, hud.designed_height), (1600, 1200));
         assert_eq!(hud.layout, Layout::default());
@@ -187,13 +184,13 @@ mod tests {
         assert!(from_memory(bytes.clone()).unwrap().is_none());
         let offset = 4 + RECORD_SIZE + 0xcc;
         bytes[offset..offset + 4].copy_from_slice(&11u32.to_le_bytes());
-        assert_eq!(from_memory(bytes).unwrap().unwrap().form_id, 11);
+        assert!(from_memory(bytes).unwrap().is_some());
     }
 
     #[test]
     fn hud_comes_from_the_first_matching_record_and_retains_world_input_geometry() {
         let mut ids = [-1i32, 3, 900, 11, 11].into_iter();
-        let data = read_hud(5, 11, |bytes| {
+        let data = read_hud(5, |bytes| {
             bytes[0xcc..0xd0].copy_from_slice(&ids.next().unwrap().to_le_bytes());
             bytes[0x64..0x68].copy_from_slice(b"GAME");
             bytes[0xd0..0xd4].copy_from_slice(&326u32.to_le_bytes());
@@ -208,7 +205,6 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(ids.next(), Some(11));
-        assert_eq!(data.form_id, 11);
         assert_eq!(data.music, b"game");
         assert_eq!((data.designed_width, data.designed_height, data.layout.right_offset), (1024, 768, 12.5));
         assert!(data.use_tool_tips && data.use_exclusive_coords);

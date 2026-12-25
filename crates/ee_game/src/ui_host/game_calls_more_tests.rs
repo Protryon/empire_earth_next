@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::EE_SCREENS_GAME_PDCS_REQUEST;
 
 const FORM: usize = 0x100;
 
@@ -87,7 +88,8 @@ fn the_main_game() {
         .split_once("\nmain_form_close_menu(Formations)\nselected_group_take_formation(")
         .expect("post before closing the menu and handing off the formation");
     assert_eq!(sent.strip_prefix("send_change_formation("), Some(pending));
-    assert!(pending.contains("mType: 3,"));
+    let of_type_3 = ee_sim::formations::units::Formation::new(3).expect("a formation of the menu");
+    assert_eq!(pending, format!("{of_type_3:?})"));
     assert!(pending.contains("references: 1"));
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 1, 0, 0, 0, sim_world);
@@ -108,10 +110,9 @@ fn diplomacy_controls_do_not_reach_the_game_shims() {
 
 #[test]
 fn the_post_game() {
-    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("pgs_campaign_is_demo", &[1]);
-    run(&mut f, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, 0, 0, 0, sim_world);
+    pgs_campaign_setup(&mut f);
     assert_eq!(
         f.calls(),
         "pgs_campaign_first_from_civ()\npgs_campaign_description()\npgs_campaign_is_demo()\npgs_campaign_set_all_open(true)"
@@ -125,25 +126,16 @@ fn the_civ_choice() {
         let mut f = Fake::default();
         f.answer("cbh_player_id", &[5]).answer("comms_multiplayer", &[multiplayer]);
         run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(5, \"\", [])"));
+        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(PlayerId(5), \"\", [])"));
     }
 }
 
 #[test]
 fn the_lobby_copy() {
     let sim_world = &mut ee_sim::World::new();
-    for (kept, made) in [(0, "lobby_copy_new()\n"), (7, "")] {
-        let mut f = Fake::default();
-        f.answer("lobby_copy", &[kept]).answer("lobby_copy_new", &[7]);
-        run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
-        assert_eq!(
-            f.calls(),
-            format!(
-                "lobby_copy()\n{made}lobby_copy_from_options(7)\nlobby_copy_clear_load_type(7)\n\
-                 options_from_lobby_copy(7)"
-            )
-        );
-    }
+    let mut f = Fake::default();
+    run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
+    assert_eq!(f.calls(), "random_map_options()");
 }
 
 #[test]

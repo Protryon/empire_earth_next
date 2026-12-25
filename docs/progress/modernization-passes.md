@@ -30,9 +30,19 @@ addresses and ids passed around as plain integers.
 
 ## Wave 3 (last: renames conflict with everything)
 
-1. C-style names: about 2,100 `mFoo` fields, 299 function names, files such as `ui15a_direct.rs`.
+1. C-style names: files such as `ui15a_direct.rs`. The fields (`mFoo`) and the functions (`ee_foo`) are done.
 2. Splitting `ee_sim::units` (about 260,000 lines in 400 files, tests included) by domain.
 3. Stale lint allowances (293 `unnecessary_cast`, 218 `too_many_arguments`) and one workspace lint policy.
+
+### One-line forwards
+
+Of the 52 functions that had an `ee_` name and only call another function, 16 were pure forwards; their callers use the
+other function directly now. The others have a reason to stay, so there is no further pass over them:
+
+- They make the object that the other function needs, such as a private host over the World (`class_find_path`,
+  `airplane_circle_side`, `player_units_swapped`, `rts_player_save`).
+- They fix an argument and give that case its name (`log_chat`, `reset_graphics_values`, `improve_can_upgrade_class`).
+- They stand at the crate's border in front of a private type (`media_strings_io`).
 
 Replays (H3 in the [modernization plan](../MODERNIZATION_PLAN.md)) are a feature, not a cleanup, and need the owner's
 decisions on format and scope first.

@@ -40,10 +40,11 @@ fn the_default_scenario() {
     );
     for (error, ok) in [(0, true), (4, false)] {
         let mut f = Fake::default();
-        f.answer("ug_save_scenario", &[error]).answer("ug_load_scendefault", &[error]);
+        f.answer("ug_save_scenario", &[error]).text("ug_save_scenario", if ok { b"" } else { b"disk full" });
+        f.answer("ug_load_scendefault", &[error]);
         let mut released = crate::sim_world::ReleasedWorld::new(crate::sim_world::cell());
         let answers = asked(f, |h, w| (h.save_default_scenario(w), h.load_default_scenario(&mut released))).0;
-        assert_eq!(answers, (ok, ok));
+        assert_eq!(answers, (if ok { Ok(()) } else { Err(b"disk full".to_vec()) }, ok));
     }
 }
 
@@ -107,7 +108,7 @@ fn the_network() {
     assert_eq!(
         calls(|h, _| h.prepare_server_load()),
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
-         server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
+         server_set_loading()\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
     for (message, posted) in [(None, "None"), (Some(10011), "Some(10011)")] {
         assert_eq!(calls(|h, w| h.boot_client(message, w)), format!("post_boot_client({posted})"));
@@ -133,7 +134,10 @@ fn the_builder_music_and_choice() {
         music
     });
     assert_eq!(music, b"menu.mp3");
-    assert_eq!(calls_made, "form_music(7, out)\nform_set_music(7, \"\")\nform_set_music(7, \"menu.mp3\")");
+    assert_eq!(
+        calls_made,
+        "form_music(CivBuilder, out)\nform_set_music(CivBuilder, \"\")\nform_set_music(CivBuilder, \"menu.mp3\")"
+    );
     assert_eq!(
         calls(|h, w| h.choose_civilization(w)),
         "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"

@@ -1,6 +1,8 @@
 //! Typed complex-unit services and shared reads for goals, classes and combat.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::atc;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
@@ -23,7 +25,7 @@ impl RecordQuery for LocalOwnership {
     type Value = Ownership;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Ownership {
         let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
-        let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.player));
         Ownership { viewer, owner }
     }
 }
@@ -81,11 +83,11 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn new_build_repair(&mut self, unit: UnitHandle, site: UnitHandle, sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::build_by_worker(self.owner, unit, site, sim_world)
     }
-    fn start_action(&mut self, unit: UnitHandle, action: i32, sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             Some(unit),
-            i64::from(action),
+            action,
             sim_world,
         );
     }
@@ -117,7 +119,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.sound1_frames[part as usize]).unwrap_or(0)
     }
     fn model_sound2_frame(
         &mut self,
@@ -125,7 +127,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mSound2Frames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.sound2_frames[part as usize]).unwrap_or(0)
     }
     fn graphic_start_frame(
         &mut self,
@@ -133,7 +135,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mStartFrames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.start_frames[part as usize]).unwrap_or(0)
     }
     fn graphic_frame_count(
         &mut self,
@@ -141,7 +143,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mFrameCounts[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.frame_counts[part as usize]).unwrap_or(0)
     }
     fn graphic_last_frame(
         &mut self,
@@ -149,10 +151,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.last_frames[part as usize]).unwrap_or(0)
     }
-    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-        crate::units::cu_body::start_action(self, other, action as i32 as i64, sim_world);
+    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
+        crate::units::cu_body::start_action(self, other, action, sim_world);
     }
     fn move_to_location(
         &mut self,
@@ -177,11 +179,16 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             );
         }
     }
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-        crate::units::cu_body::start_action(self, unit, action as i32 as i64, sim_world);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
+        crate::units::cu_body::start_action(self, unit, action, sim_world);
     }
-    fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) {
-        crate::units::cu_misc::play_effect(self, unit, technology as i32 as i64, sim_world);
+    fn play_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: Option<TechnologyId>,
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::cu_misc::play_effect(self, unit, technology, sim_world);
     }
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         crate::units::cu_life::clear_goals(self, unit, 0, sim_world);

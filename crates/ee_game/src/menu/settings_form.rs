@@ -47,102 +47,6 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-// ---- the host's ops (ee_screenscpp_call; menus.rs has the shared ones)
-
-#[cfg(test)]
-pub const EE_SCREENS_OP_GROUP: u32 = 0x120; // (group, enable, form + 1 or 0: the event's form)
-#[cfg(test)]
-pub const EE_SCREENS_OP_BACKGROUND: u32 = 0x121; // (id, visible, form + 1 or 0)
-#[cfg(test)]
-pub const EE_SCREENS_OP_CHECKBOX: u32 = 0x122; // (control) -> UICheckBox::GetIsChecked
-#[cfg(test)]
-pub const EE_SCREENS_OP_SET_CHECKBOX: u32 = 0x123; // (control, checked) UICheckBox::SetChecked
-#[cfg(test)]
-pub const EE_SCREENS_OP_CHECK_RADIO: u32 = 0x125; // (control) UIRadioButton::Check
-#[cfg(test)]
-pub const EE_SCREENS_OP_COMBO_SELECT: u32 = 0x129; // (control, line) UIComboBox::SetCurrentSelection
-#[cfg(test)]
-pub const EE_SCREENS_OP_COMBO_CLEAR: u32 = 0x12b; // (control) DeleteAllEntries
-#[cfg(test)] // The post-game golden replay still records this operation.
-#[cfg(test)]
-pub const EE_SCREENS_OP_LABEL_NUMBER: u32 = 0x12e; // (control, value) UITextLabel::SetText(long)
-#[cfg(test)]
-pub const EE_SCREENS_OP_CONTROL_ID: u32 = 0x130; // (control) -> GetId
-#[cfg(test)]
-pub const EE_SCREENS_OP_TRIGGER_HERE: u32 = 0x131; // (control, trigger, event) on the event's form
-#[cfg(test)]
-pub const EE_SCREENS_OP_CLOSE_FORM: u32 = 0x133; // gUserInterface->CloseForm(NULL)
-#[cfg(test)]
-pub const EE_SCREENS_OP_DISPLAY_CHANGED: u32 = 0x134; // gUserInterface->PostDisplayChanged(false)
-#[cfg(test)]
-pub const EE_SCREENS_OP_RESIZE_MENU: u32 = 0x135; // ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)
-#[cfg(test)]
-pub const EE_SCREENS_OP_SRAND_TIME: u32 = 0x136; // srand(TMGetTime())
-#[cfg(test)]
-pub const EE_SCREENS_OP_RAND: u32 = 0x137; // -> rand()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CONDUCTOR_VOLUME: u32 = 0x140; // (bits) -> SetVolume's result
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME: u32 = 0x141; // -> bits
-#[cfg(test)]
-pub const EE_SCREENS_GAME_REVERB: u32 = 0x142; // (on) SetReverb
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CONDUCTOR_STATE: u32 = 0x143; // (state) SetConductorState
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GET_CONDUCTOR_STATE: u32 = 0x144; // -> GetConductorState
-#[cfg(test)]
-pub const EE_SCREENS_GAME_UI_MUSIC_VOLUME: u32 = 0x145; // (bits) gUIManager->SetMusicVolume
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MASTER_VOLUME: u32 = 0x146; // (bits) -> SetMasterVolume's result
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GET_MASTER_VOLUME: u32 = 0x147; // -> bits
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GET_CHANNELS: u32 = 0x148; // -> GetMaxChannels
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CHANNELS: u32 = 0x149; // (count) SetMaxChannels
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MUSIC_START: u32 = 0x14a; // gMusicManager->Start()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MUSIC_STOP: u32 = 0x14b;
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MOUSE_SENSITIVITY: u32 = 0x14c; // (bits) gMouse->SetSensitivity
-#[cfg(test)]
-pub const EE_SCREENS_GAME_LEFT_HANDED: u32 = 0x14d; // (left) UIManager::SetMouseLeftHanded
-#[cfg(test)]
-pub const EE_SCREENS_GAME_IS_SERVER: u32 = 0x14e; // -> gCommunications->IsServer()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PAUSE: u32 = 0x14f; // gWorld.PauseGame()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CURRENT_RASTERIZER: u32 = 0x150; // -> gRasterizer's index in GERasterizer's list, else 0
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CHANGE_RASTERIZER: u32 = 0x151; // (rasterizer, screen) PostChangeRasterizer
-#[cfg(test)]
-pub const EE_SCREENS_GAME_APPLY_PORT: u32 = 0x152; // EEApplyPortSettings(the settings)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_VIEW: u32 = 0x153; // (left, top, right, bottom bits) EESetGameViewRectangle
-#[cfg(test)]
-pub const EE_SCREENS_GAME_TEXTURE_RESOLUTION: u32 = 0x155; // (value) EESetTextureResolution
-#[cfg(test)]
-pub const EE_SCREENS_GAME_AMBIENT: u32 = 0x156; // (on) gAmbientSoundManager.SetEnabled
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SAVE: u32 = 0x157; // -> gGamePreferences.Save()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_NOT_KOREAN: u32 = 0x158; // -> gGamePreferences.IsNotKorean()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_TEST_SOUND: u32 = 0x159; // (sound) EESoundObject::Get: LoadMedia, Play
-#[cfg(test)]
-pub const EE_SCREENS_GAME_WINDOW_MODE: u32 = 0x15a; // the settings' window mode on the game window
-#[cfg(test)]
-pub const EE_SCREENS_GAME_RASTERIZER_COUNT: u32 = 0x15c; // -> gDisplayRasterizers' size
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SCREEN_COUNT: u32 = 0x15d; // (rasterizer) -> its screens (0 past the list)
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_LIST_DATA: u32 = 0x26; // (control << 16 | line) a list box's line
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_COMBO_APPEND: u32 = 0x2a; // put (control) AppendLine
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_COMBO_INSERT: u32 = 0x2b; // put (control << 16 | line) InsertLine
-
 const GS_QUALITY_RADIOS: [Id; 6] =
     [Id::QualityLowest, Id::QualityLow, Id::QualityMiddle, Id::QualityHigh, Id::QualityHighest, Id::QualityCustom];
 /// The test sound's four samples (`EEUIEGSETestSoundVolume`).
@@ -303,9 +207,9 @@ pub trait SettingsActions: SettingsHost {
     fn conductor_enabled(&mut self, world: &mut ee_sim::World) -> bool;
     fn set_conductor_enabled(&mut self, enabled: bool, world: &mut ee_sim::World);
     fn ui_music_volume(&mut self, volume: f32);
-    fn set_conductor_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32;
+    fn set_conductor_volume(&mut self, volume: f32, world: &mut ee_sim::World);
     fn conductor_volume(&mut self, world: &mut ee_sim::World) -> f32;
-    fn set_master_volume(&mut self, volume: f32, world: &mut ee_sim::World) -> i32;
+    fn set_master_volume(&mut self, volume: f32, world: &mut ee_sim::World);
     fn master_volume(&mut self, world: &mut ee_sim::World) -> f32;
 }
 
@@ -960,11 +864,10 @@ pub fn dispatch<H: SettingsActions>(
         SettingsEvent::MusicVolume => {
             // the slider's value as an unsigned long times 0.01 (a negative value wraps)
             let volume = host.range(Id::MusicVolume) as u32 as f32 * 0.01f32;
-            let result = host.set_conductor_volume(volume, sim_world);
+            host.set_conductor_volume(volume, sim_world);
             if host.conductor_enabled(sim_world) {
                 host.ui_music_volume(volume);
             }
-            return result;
         }
         SettingsEvent::AcceptInMenu => {
             let (result, _) = apply_settings(host, state, sim_world);
@@ -1004,7 +907,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::SoundVolume => {
             let volume = host.entity_range() as u32 as f32 * 0.01f32;
-            return host.set_master_volume(volume, sim_world);
+            host.set_master_volume(volume, sim_world);
         }
         SettingsEvent::TestSound => {
             let r = host.random() as i32;

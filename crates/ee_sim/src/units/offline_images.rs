@@ -14,8 +14,8 @@ use ee_base::fs::field_io::BufferIo;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn source(world: &World, image: &DoppelgangerObj) -> Result<SavedUnitId> {
-    let unit = world.units().get_by_handle(image.base.mUnit.live()).ok_or("missing terrain image source")?;
-    Ok(SavedUnitId::new(unit.rts.mUnitID))
+    let unit = world.units().get_by_handle(image.base.unit.live()).ok_or("missing terrain image source")?;
+    Ok(SavedUnitId::new(unit.rts.unit_id))
 }
 
 pub(super) fn holders(world: &World) -> Result<Vec<SavedUnitId>> {
@@ -26,10 +26,12 @@ fn validate(anchor: u32, fields: Option<&EeUnitsComplexDopFields>, limit: u32) -
     if anchor != u32::MAX && anchor >= limit {
         return Err("invalid terrain image anchor");
     }
-    if fields
-        .is_some_and(|f| !f.mScale.is_finite() || !f.mTransformation.m.as_flattened().iter().all(|v| v.is_finite()))
+    if fields.is_some_and(|f| !f.scale.is_finite() || !f.transformation.m.as_flattened().iter().all(|v| v.is_finite()))
     {
         return Err("nonfinite terrain image scale or transform");
+    }
+    if fields.is_some_and(|f| f.parts.lists().into_iter().flatten().any(|v| !v.is_finite())) {
+        return Err("nonfinite terrain image part angle");
     }
     Ok(())
 }
@@ -59,7 +61,7 @@ impl Writer {
             .position(|&h| h == handle.raw())
             .and_then(|i| u32::try_from(i).ok())
             .ok_or("unlisted terrain image graphic")?;
-        let media = world.graphics().fields(handle).ok_or("missing terrain image graphic")?.mMediaIndex;
+        let media = world.graphics().fields(handle).ok_or("missing terrain image graphic")?.media_index;
         if media == 0 {
             return Err("invalid terrain image graphic");
         }
@@ -78,7 +80,7 @@ impl Writer {
             return Ok(());
         }
         let units = units.ok_or("terrain images require a full unit archive")?;
-        let limit = world.map().unwrap().fields.mNextTile;
+        let limit = world.map().unwrap().fields.next_tile;
         if index >= limit {
             return Err("unused tile has images");
         }
@@ -96,31 +98,31 @@ impl Writer {
                 continue;
             }
             let image = world.doppelganger(id).ok_or("stale terrain image")?;
-            if image.base.mTile == Some(u32::MAX) {
+            if image.base.tile == Some(u32::MAX) {
                 return Err("invalid terrain image anchor");
             }
-            let anchor = image.base.mTile.unwrap_or(u32::MAX);
+            let anchor = image.base.tile.unwrap_or(u32::MAX);
             let unit = source(world, image)?;
             if !units.includes_image_source(unit) {
                 return Err("missing terrain image unit");
             }
             let (viewer, _) = world
                 .players()
-                .find(|(_, p)| image.base.mPlayer.live() == Some(p.handle()))
+                .find(|(_, p)| image.base.player.live() == Some(p.handle()))
                 .ok_or("missing terrain image viewer")?;
             validate(anchor, image.complex_fields(), limit)?;
             self.bytes.extend(anchor.to_le_bytes());
             // Keep the native image prefix and tail, including the media ID.
-            self.bytes.push(u8::from(image.base.mIsComplex));
+            self.bytes.push(u8::from(image.base.is_complex));
             self.bytes.extend(unit.raw().to_le_bytes());
             self.bytes.extend(u32::from(viewer.raw()).to_le_bytes());
             if let Some(fields) = image.complex_fields() {
-                let (slot, media) = match fields.mModel.live() {
+                let (slot, media) = match fields.model.live() {
                     Some(model) => self.graphic(world, model)?,
                     None => (0, 0),
                 };
                 let mut output = BufferIo::writer();
-                ee_data::value_codecs::transform_write(&fields.mTransformation, &mut output)
+                ee_data::value_codecs::transform_write(&fields.transformation, &mut output)
                     .and_then(|_| write_tail(&mut output, fields, media))
                     .map_err(|_| "could not save terrain image")?;
                 self.bytes.extend(output.bytes);
@@ -174,7 +176,7 @@ impl Images {
                     if !units.includes_image_source(row.unit) {
                         return Err("invalid terrain image source");
                     }
-                    if row.appearance.is_some_and(|(model, _)| model != 0) {
+                    if row.appearance.as_ref().is_some_and(|(model, _)| *model != 0) {
                         if !graphics {
                             return Err("unexpected terrain image graphic");
                         }
@@ -202,10 +204,10 @@ impl Images {
         for (&index, &slot) in &self.graphics {
             let (media, fields) = self.records[index].appearance.as_mut().ok_or("missing terrain image appearance")?;
             let handle = GraphicObjectHandle::from_media_index(world.data(), slot);
-            if world.graphics().fields(handle).map(|r| r.mMediaIndex as u32) != Some(*media) {
+            if world.graphics().fields(handle).map(|r| r.media_index as u32) != Some(*media) {
                 return Err("terrain image graphic mismatch");
             }
-            fields.mModel = ImageLink::to(handle);
+            fields.model = ImageLink::to(handle);
         }
         Ok(())
     }
@@ -232,10 +234,10 @@ impl Images {
             let count = counts.entry(key).or_insert(unit.reference_count);
             *count = count.checked_add(1).ok_or("too many terrain image holders")?;
             let base = EeUnitsDopFields {
-                mTile: (row.tile != u32::MAX).then_some(row.tile),
-                mUnit: ImageLink::to(unit.key()),
-                mPlayer: ImageLink::Live(viewer.handle()),
-                mIsComplex: row.appearance.is_some(),
+                tile: (row.tile != u32::MAX).then_some(row.tile),
+                unit: ImageLink::to(unit.key()),
+                player: ImageLink::Live(viewer.handle()),
+                is_complex: row.appearance.is_some(),
             };
             let complex = row.appearance.map(|(_, fields)| fields).unwrap_or_default();
             prepared.push((key, DoppelgangerObj { base, complex }));

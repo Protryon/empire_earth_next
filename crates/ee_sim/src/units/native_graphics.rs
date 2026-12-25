@@ -86,13 +86,13 @@ impl NativeGraphics {
             let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut fields);
             for k in 0..sounds.sound1.len() {
                 if sounds.sound1[k] >= slots {
-                    fields.mSound1Frames[k] = u32::MAX;
+                    fields.sound1_frames[k] = u32::MAX;
                 }
                 if sounds.sound2[k] >= slots {
-                    fields.mSound2Frames[k] = u32::MAX;
+                    fields.sound2_frames[k] = u32::MAX;
                 }
             }
-            if fields.mMediaIndex == 0 {
+            if fields.media_index == 0 {
                 rows.push(None);
                 continue;
             }
@@ -144,7 +144,7 @@ impl World {
                 definition.fields = row.fields;
                 row.geometry.clone()
             } else {
-                definition.fields.mMediaIndex = 0;
+                definition.fields.media_index = 0;
                 GraphicGeometry::default()
             };
             handles.push(GraphicObjectHandle::opt_raw(table.push_with_geometry(definition, geometry)));
@@ -164,15 +164,15 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     let mut bytes = 2u32.to_le_bytes().to_vec();
     bytes.extend([0; (GRAPHIC_NAMES + 1) * 4]);
     bytes.extend(row.to_bytes());
-    row.mMediaIndex = 37;
-    row.mFirstFrame13 = 8;
-    row.mLastFrame13 = 15;
-    row.mFrameTime13 = 56;
-    row.mHoldTime13 = 900;
-    row.mSound1Index13 = 0;
-    row.mSound1Frame13 = 11;
-    row.mSound2Index13 = 1;
-    row.mSound2Frame13 = 14;
+    row.media_index = 37;
+    row.first_frame13 = 8;
+    row.last_frame13 = 15;
+    row.frame_time13 = 56;
+    row.hold_time13 = 900;
+    row.sound1_index13 = 0;
+    row.sound1_frame13 = 11;
+    row.sound2_index13 = 1;
+    row.sound2_frame13 = 14;
     bytes.extend(0u32.to_le_bytes());
     bytes.extend(10u32.to_le_bytes());
     bytes.extend(b"ship\0trail");
@@ -200,11 +200,11 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     assert_eq!(world.graphics().initial_radius(handle), Some(1.5));
     let fields = world.graphics().fields(handle).unwrap();
     assert_eq!(
-        (fields.mStartFrames[13], fields.mFrameCounts[13], fields.mFrameTimes[13], fields.mHoldTimes[13]),
+        (fields.start_frames[13], fields.frame_counts[13], fields.frame_times[13], fields.hold_times[13]),
         (8, 8, 56, 900)
     );
-    assert_eq!(fields.mSound1Frames[13], 11);
-    assert_eq!(fields.mSound2Frames[13], u32::MAX);
+    assert_eq!(fields.sound1_frames[13], 11);
+    assert_eq!(fields.sound2_frames[13], u32::MAX);
     assert_eq!(world.shared.sounds.handle(0), None);
     assert!(world.install_native_graphics(&definitions).is_err());
     assert_eq!(GraphicObjectHandle::from_media_index(world.data(), 1), handle);

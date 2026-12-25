@@ -35,7 +35,7 @@ impl GoalHost for Mock {
             {
                 let world = _sim_world;
                 let group = world.groups_mut().alloc(Default::default());
-                world.units_mut().get_by_handle_mut(u).unwrap().complex.mActiveGroup = Some(group);
+                world.units_mut().get_by_handle_mut(u).unwrap().complex.active_group = Some(group);
             }
         }
         self.reach
@@ -50,7 +50,7 @@ impl GoalHost for Mock {
 }
 
 const GOAL: Option<GoalId> = Some(GoalId::fixture(0x5000));
-const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x600);
+const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x600));
 
 #[test]
 fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
@@ -76,7 +76,7 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
     let mut h = Mock { join_on_reach: true, ..Default::default() };
     let unit = h.session().update(|world| {
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().insert(actor, true).1
     });
     ((h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -150,10 +150,9 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     let (key, parent, part) = host.session().update(|w| {
         let (key, parent) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut part = Box::new(crate::world::Unit::new(false));
-        part.rts.mUnitID = 91;
-        part.rts.mTileX = -2;
-        part.rts.mTileY = 7;
-        part.unit.mComplexUnit = Some(key);
+        part.rts.unit_id = 91;
+        part.rts.tile_xy = Some([-2, 7]);
+        part.unit.complex_unit = Some(key);
         let (_, part) = w.units_mut().insert(part, false);
         w.unit_ids.register(91, Some(part));
         assert!(w.unit_ids.unregister(91, Some(part)));
@@ -195,9 +194,9 @@ fn part_flags_follow_the_owning_world_and_reject_removed_links() {
     let (prev, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let (next, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut middle = Box::new(Unit::new(true));
-    middle.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    middle.complex.mNextPart = Some(next);
-    middle.complex.mPreviousPart = Some(prev);
+    middle.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    middle.complex.next_part = Some(next);
+    middle.complex.previous_part = Some(prev);
     let (_, handle) = w.units_mut().insert(middle, false);
     let flags = |world: &crate::World| linked_parts(world, world.units().get_by_handle(handle).unwrap());
     assert_eq!(flags(&w), 3);
@@ -218,12 +217,12 @@ fn goal_records_preserve_float_bits_signed_tiles_and_heal_status() {
     }
     let point = [0x7fc0_0102, 0x8000_0000, 12];
     check(
-        GoalCapture::Destination { kind: 2, grouped: true, point, tile: [-7, i32::MIN] },
+        GoalCapture::Destination { kind: EEUnitGoalKind::kGoalAttackUnit, grouped: true, point, tile: [-7, i32::MIN] },
         Batch::GoalObjects,
         &[1, 2, 0x01020304, 8, 1, 0x7fc0_0102, 0x8000_0000, 12, 0xfffffff9, 0x80000000],
     );
     check(
-        GoalCapture::Suits { kind: 3, result: false, point },
+        GoalCapture::Suits { kind: EEUnitGoalKind::kGoalAttackGround, result: false, point },
         Batch::GoalObjects,
         &[2, 3, 0x01020304, 8, 0, 0x7fc0_0102, 0x8000_0000, 12, 0, 0],
     );
@@ -234,7 +233,7 @@ fn goal_records_preserve_float_bits_signed_tiles_and_heal_status() {
 fn clearing_a_ground_body_preserves_the_base_goal() {
     let host = Mock::default();
     let goal = host.session().update(|w| {
-        let key = w.goals_mut().alloc(3, false, 0);
+        let key = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackGround, false, 0);
         w.goals_mut().get_mut(key).unwrap().path_attempts = 4;
         Some(key)
     });

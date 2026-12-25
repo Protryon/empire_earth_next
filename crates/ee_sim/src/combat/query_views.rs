@@ -5,14 +5,21 @@ use super::reads::{EeCombatQueryHost, QueryHost, Stored};
 use super::store;
 use super::world::EeCombatWorldHost;
 #[cfg(test)]
+#[cfg(test)]
+use crate::ids::ClassId;
+#[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
 #[cfg(test)]
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
 
 /// A class's category, None without a class. The macro below takes a type of one word.
 #[cfg(test)]
 type OptCategory = Option<EEUnitCategory>;
+#[cfg(test)]
+type OptClass = Option<ClassId>;
+#[cfg(test)]
+type OptGoalKind = Option<EEUnitGoalKind>;
 
 // Keep the store fallback, world-host forwarding and test recorder tied to
 // the same method signatures. No operation tags are passed at runtime.
@@ -138,6 +145,15 @@ macro_rules! fixture_value {
     (OptCategory,$x:expr) => {
         EEUnitCategory::from_id($x)
     };
+    (OptGoalKind,$x:expr) => {
+        EEUnitGoalKind::from_id($x)
+    };
+    (OptClass,$x:expr) => {
+        ClassId::from_record($x as i32)
+    };
+    (EEUnitActionID,$x:expr) => {
+        EEUnitActionID::from_id($x).unwrap_or_default()
+    };
 }
 
 query_reads! {
@@ -145,18 +161,18 @@ query_reads! {
         GameTime game_time() -> u32 |w| game_time(w);
         MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
         Id unit_id(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
-        TileX tile_x(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
-        TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
+        TileX tile_x(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_or_far()[0]);
+        TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_or_far()[1]);
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
-        UnitType unit_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.unit_type.unwrap_or(u32::MAX));
+        UnitType unit_type(object:Option<UnitHandle>) -> OptClass |w| store::unit_of_in(w,object).map(|r|r.unit_type);
         Category category(object:Option<UnitHandle>) -> OptCategory |w| store::unit_of_in(w,object).map(|r|r.category);
         Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
-        Command command_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
+        Command command_type(object:Option<UnitHandle>) -> EEUnitActionID |w| store::unit_of_in(w,object).map(|r|r.command);
         Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|u32::from(r.domains.bits()));
         Container has_container(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
-        GoalKind goal_kind(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
+        GoalKind goal_kind(object:Option<UnitHandle>) -> OptGoalKind |w| store::unit_of_in(w,object).map(|r|r.goal_kind);
         LandBuilding land_building(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.land_building!=0);
         ReloadTimer reload_timer(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.reload_timer);
         ResourceAmount resource_amount(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.resource_amount);
@@ -255,7 +271,7 @@ pub(super) fn distance_squared_in(world: &crate::World, unit: Option<UnitHandle>
 }
 
 pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
-    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight())
+    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.line_of_sight + u.sight())
 }
 
 #[cfg(not(test))]
@@ -266,13 +282,7 @@ mod live {
     pub(super) fn ballistic_hit(h: &Host<'_>, object: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
         // Copy the context's unit before the nested query.
         let Some(unit) = h.ctx.map(|ctx| ctx.borrow().unit) else { return false };
-        let [unit, object] = [unit, object].map(UnitHandle::opt_u64);
-        crate::units::uu_body::game::can_ballistic_hit(
-            h.owner,
-            UnitHandle::from_u64(unit),
-            UnitHandle::from_u64(object),
-            sim_world,
-        )
+        crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object, sim_world)
     }
 }
 
@@ -284,14 +294,14 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mMaxVelocity = 4.25;
+        class.fields.max_velocity = 4.25;
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(id);
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, handle) = world.units_mut().insert(unit, false);
         assert_eq!(
-            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.mMaxVelocity),
+            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.max_velocity),
             Some(4.25)
         );
         assert!(super::class_value(&crate::World::new(), Some(handle), true, |_, _| ()).is_none());
@@ -302,7 +312,7 @@ mod tests {
         let w = crate::World::new();
         assert_eq!(super::game_time(&w), None);
         assert_eq!(
-            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().mIsFiringHigh),
+            super::class_value(&w, Some(UnitHandle::fixture(0x1000)), true, |u, _| u.complex_fields().is_firing_high),
             None
         );
     }

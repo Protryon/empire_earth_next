@@ -3,9 +3,13 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
-use crate::ids::UnitHandle;
+use crate::game_ids::ResourceType;
+use crate::ids::{ClassId, FamilyId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
+use ee_data::known;
 
 /// The class behavior selected before any callbacks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,40 +37,12 @@ pub(super) enum UpdateSequence {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h, ee/EEUCGate.cpp, EEPlayer.h)
-const ACTION_CIRCLE: u32 = 1008;
-const ACTION_WAIT_FOR_LANDING_CLEARANCE: u32 = 1009;
-const ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER: u32 = 1022;
-const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
-const ACTION_ATTACK_LOCATION: u32 = 2002;
-const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
-const ACTION_FACE_ENEMY_UNIT: u32 = 2012;
-const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
-const ACTION_FACE_LOCATION: u32 = 2027;
-const ACTION_GATHER_RESOURCE: u32 = 4004;
-const ACTION_IDLE: u32 = 5000;
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_UNIT_ROTTING: u32 = 6002;
-const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
-const ACTION_OPENING: u32 = 15002;
-const ACTION_CLOSING: u32 = 15003;
-/// `kGoalHealUnit` (ee/EEUnitGoal.h; the twelfth round's 13 was wrong: a land medic never worked its heal goal)
-const GOAL_HEAL_UNIT: i32 = 15;
-const UNIT_TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-const FAMILY_WALLS: u32 = 0x2c;
-const RESOURCE_FOOD: i32 = 2;
-/// the flight state 5 (`mCurrentPhysicsOrder`), which the flight state machine enters and leaves at once
+/// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
 const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
-/// `mTileX` of a unit off the map
-pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
 /// (present, but naming no unit).
@@ -92,12 +68,12 @@ pub(super) trait TickData {
     fn regenerates(&self) -> bool;
     fn herd(&self) -> bool;
     fn owner(&self) -> u32;
-    fn tile_x(&self) -> i32;
-    fn command(&self) -> u32;
-    fn goal_kind(&self) -> i32;
-    fn unit_type(&self) -> u32;
+    fn on_map(&self) -> bool;
+    fn command(&self) -> EEUnitActionID;
+    fn goal_kind(&self) -> Option<EEUnitGoalKind>;
+    fn unit_type(&self) -> ClassId;
     fn hit_points(&self) -> i32;
-    fn family(&self) -> u32;
+    fn family(&self) -> FamilyId;
     fn built(&self) -> bool;
     fn flight_time(&self) -> i32;
     fn conversion_start(&self) -> u32;
@@ -114,8 +90,8 @@ pub(super) trait TickData {
     fn gather_time_2(&self) -> i32;
     fn grazing_rate(&self) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
-    fn mine_resource_type(&self) -> i32;
-    fn harvest(&mut self, resource: i32);
+    fn mine_resource_type(&self) -> ResourceType;
+    fn harvest(&mut self, resource: ResourceType);
     fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
@@ -186,20 +162,23 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn active_flight_time(&self) -> Option<i32> {
-        (self.host.command() != ACTION_IDLE).then(|| self.host.flight_time())
+        (self.host.command() != EEUnitActionID::kActionIdle).then(|| self.host.flight_time())
     }
 
-    fn building_type_and_standing(&self) -> (u32, bool) {
+    fn building_type_and_standing(&self) -> (ClassId, bool) {
         let kind = self.host.unit_type();
-        let standing = (self.host.family() == FAMILY_WALLS || kind == UNIT_TYPE_HOUSE) && self.host.hit_points() > 0;
+        let standing =
+            (self.host.family() == known::family::WALLS || kind == known::unit::B_HOUSE) && self.host.hit_points() > 0;
         (kind, standing)
     }
 
     fn attack_frame(&mut self, face: bool) -> bool {
         match self.host.command() {
-            ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => true,
-            ACTION_FACE_LOCATION => face,
-            ACTION_UNIT_ROTTING => {
+            EEUnitActionID::kActionAttackEnemyUnit
+            | EEUnitActionID::kActionAttackLocation
+            | EEUnitActionID::kActionWaitForReload => true,
+            EEUnitActionID::kActionFaceLocation => face,
+            EEUnitActionID::kActionUnitRotting => {
                 self.host.rotting();
                 false
             }
@@ -209,11 +188,11 @@ impl<T: TickData> Tick<'_, T> {
 
     /// the class has a physics model and the unit is on the map
     fn can_step(&mut self) -> bool {
-        self.host.physics_model() && self.host.tile_x() != OFF_MAP
+        self.host.physics_model() && self.host.on_map()
     }
 }
 
-/// The flight time's count down by the tick (`theTime - mTickTimeMs`, at least 0), as 32-bit `long`s.
+/// The flight time's count down by the tick (`theTime - tick_time_ms`, at least 0), as 32-bit `long`s.
 fn flight_left(time: i32, tick_ms: i32) -> i32 {
     let left = time.wrapping_sub(tick_ms);
     if left < 0 {
@@ -275,7 +254,9 @@ impl<T: TickData> Tick<'_, T> {
             self.host.set_flight_time(left);
         }
         match self.host.command() {
-            ACTION_CIRCLE | ACTION_WAIT_FOR_LANDING_CLEARANCE | ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER => None,
+            EEUnitActionID::kActionCircle
+            | EEUnitActionID::kActionWaitForLandingClearance
+            | EEUnitActionID::kActionCircleAirtrafficController => None,
             _ => Some((self.host.physics_order(), time, left)),
         }
     }
@@ -284,10 +265,10 @@ impl<T: TickData> Tick<'_, T> {
         let (unit_type, standing) = self.building_type_and_standing();
         if standing {
             Action::Standing { camouflage: self.host.calamity_camouflage() }
-        } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == UNIT_TYPE_CP_MISSILE_BASE {
+        } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == known::unit::CP_MISSILE_BASE {
             Action::Unarmed {
                 step: self.host.physics_action() == 2 && self.can_step(),
-                capitol: unit_type == UNIT_TYPE_CAPITOL,
+                capitol: unit_type == known::unit::B_CAPITOL,
             }
         } else {
             Action::Armed
@@ -295,7 +276,7 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn mine(&mut self) -> Action<T::Heal> {
-        if self.host.command() != ACTION_GATHER_RESOURCE {
+        if self.host.command() != EEUnitActionID::kActionGatherResource {
             return Action::Done;
         }
         let MiningTick { time, elapsed, mine } = self.host.mining_tick();
@@ -311,9 +292,12 @@ impl<T: TickData> Tick<'_, T> {
 
     fn gate(&mut self) {
         let command = self.host.command();
-        if let Some(mut open) = self.host.gate_opening().filter(|_| matches!(command, ACTION_OPENING | ACTION_CLOSING))
+        if let Some(mut open) = self
+            .host
+            .gate_opening()
+            .filter(|_| matches!(command, EEUnitActionID::kActionOpening | EEUnitActionID::kActionClosing))
         {
-            if command == ACTION_OPENING {
+            if command == EEUnitActionID::kActionOpening {
                 open += GATE_STEP;
                 if GATE_OPEN < open {
                     open = GATE_OPEN;
@@ -329,13 +313,13 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn farm(&mut self) {
-        if self.host.unit_type() != UNIT_TYPE_ROBOTIC_FARM
+        if self.host.unit_type() != known::unit::B_ROBOTIC_FARM
             || self.host.game_time() < self.host.graze_time()
             || !self.host.built()
         {
             return;
         }
-        self.host.harvest(RESOURCE_FOOD);
+        self.host.harvest(ResourceType::FOOD);
         self.host.record_farm_food();
         let time = self.host.game_time();
         let (delay, scale) = self.host.grazing_rate();
@@ -347,7 +331,7 @@ impl<T: TickData> Tick<'_, T> {
         use UpdateSequence::*;
         match kind {
             Ambient => {
-                if self.host.command() == ACTION_UNIT_ROTTING {
+                if self.host.command() == EEUnitActionID::kActionUnitRotting {
                     let time = self.host.rotting();
                     self.host.set_parts_rotting(time);
                 }
@@ -360,8 +344,8 @@ impl<T: TickData> Tick<'_, T> {
             Building | MiningBuilding => self.building(),
             Landable | AirAnimal => Action::Flight(self.flight(kind == Landable)),
             Land if self.herd_or_nature() || self.host.animal_on_map() => Action::Animal,
-            Naval if self.host.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
-            Fortress if self.host.unit_type() == UNIT_TYPE_TELEPORTER => {
+            Naval if self.host.unit_type() == known::unit::RES_FISH => Action::Fish,
+            Fortress if self.host.unit_type() == known::unit::B_TELEPORTER => {
                 self.host.regenerate_power();
                 self.movement(kind)
             }
@@ -381,13 +365,13 @@ impl<T: TickData> Tick<'_, T> {
         use UpdateSequence::*;
         match kind {
             Landable => match self.host.command() {
-                ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-                    return Action::Attack { steps, fire: true }
-                }
-                ACTION_UNIT_ROTTING => {
+                EEUnitActionID::kActionAttackEnemyUnit
+                | EEUnitActionID::kActionAttackLocation
+                | EEUnitActionID::kActionWaitForReload => return Action::Attack { steps, fire: true },
+                EEUnitActionID::kActionUnitRotting => {
                     self.host.rotting();
                 }
-                ACTION_FADING_OUT_IN_SPACE => {
+                EEUnitActionID::kActionFadingOutInSpace => {
                     let z = self.host.position_z();
                     if z < 0.0 {
                         self.host.opacity_chain(1.0f32 - z * -0.16666667f32);
@@ -397,8 +381,8 @@ impl<T: TickData> Tick<'_, T> {
             },
             AirAnimal => {
                 match self.host.command() {
-                    ACTION_RESOURCES_ROTTING => self.host.resources_rotting(),
-                    ACTION_UNIT_ROTTING => {
+                    EEUnitActionID::kActionResourcesRotting => self.host.resources_rotting(),
+                    EEUnitActionID::kActionUnitRotting => {
                         self.host.rotting();
                     }
                     _ => {}
@@ -406,7 +390,7 @@ impl<T: TickData> Tick<'_, T> {
                 return Action::Done;
             }
             Transport | LandTransport | HelicopterTransport | Fortress | NavalCitizen => {
-                if self.host.command() == ACTION_UNIT_ROTTING {
+                if self.host.command() == EEUnitActionID::kActionUnitRotting {
                     self.host.rotting();
                 }
             }
@@ -431,7 +415,7 @@ impl Read {
             Self::FlightOrder { state, next, time, left } => {
                 if state == FLIGHT_STATE_5
                     || next == FLIGHT_STATE_5
-                    || ((kind != UpdateSequence::Landable || t.host.command() != ACTION_FACE_ENEMY_UNIT)
+                    || ((kind != UpdateSequence::Landable || t.host.command() != EEUnitActionID::kActionFaceEnemyUnit)
                         && (time / 1000 > left / 1000 || left / 1000 == 0))
                 {
                     t.host.set_physics_order(next);
@@ -463,7 +447,7 @@ impl Read {
             Self::Medic(steps) => {
                 let goal = if t.host.medic() {
                     t.host.heal_search_timer();
-                    (t.host.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
+                    (t.host.goal_kind() == Some(EEUnitGoalKind::kGoalHealUnit)).then(|| t.host.prepare_heal())
                 } else {
                     None
                 };
@@ -473,12 +457,12 @@ impl Read {
             Self::PriestCommand(steps) => {
                 t.host.regenerate_power();
                 match t.host.command() {
-                    ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-                        return Action::Attack { steps, fire: true }
-                    }
-                    ACTION_CONVERT_ENEMY_UNIT => return Action::Convert,
-                    ACTION_RESOURCES_ROTTING => return Action::Done,
-                    ACTION_UNIT_ROTTING => {
+                    EEUnitActionID::kActionAttackEnemyUnit
+                    | EEUnitActionID::kActionAttackLocation
+                    | EEUnitActionID::kActionWaitForReload => return Action::Attack { steps, fire: true },
+                    EEUnitActionID::kActionConvertEnemyUnit => return Action::Convert,
+                    EEUnitActionID::kActionResourcesRotting => return Action::Done,
+                    EEUnitActionID::kActionUnitRotting => {
                         t.host.rotting();
                     }
                     _ => {}
@@ -703,12 +687,12 @@ mod tests {
         regenerates: bool,
         herd: bool,
         owner: u32,
-        tile_x: i32,
-        command: u32,
-        goal_kind: i32,
-        unit_type: u32,
+        on_map: bool,
+        command: EEUnitActionID,
+        goal_kind: Option<EEUnitGoalKind>,
+        unit_type: ClassId,
         hit_points: i32,
-        family: u32,
+        family: FamilyId,
         built: bool,
         flight_time: i32,
         conversion_start: u32,
@@ -728,8 +712,8 @@ mod tests {
         work_time_factor: f32,
         work_timer: i32,
         mine: bool,
-        mine_resource_type: i32,
-        after_depletion: Option<(u32, i32)>,
+        mine_resource_type: ResourceType,
+        after_depletion: Option<(u32, ResourceType)>,
         after_credit: Option<i32>,
         credited_owner: Option<u32>,
         first_part: bool,
@@ -738,7 +722,7 @@ mod tests {
 
         log: Vec<(i32, i64, i64)>,
         /// a command the animation switches to (the record's, read after it)
-        after_animate: Option<u32>,
+        after_animate: Option<EEUnitActionID>,
         queued: bool,
         started: bool,
         next_state: u32,
@@ -798,7 +782,7 @@ mod tests {
             self.palette.take()
         }
         fn apply_palette(&mut self, _: PulseTint) {
-            self.command = ACTION_ATTACK_LOCATION;
+            self.command = EEUnitActionID::kActionAttackLocation;
         }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
@@ -827,22 +811,22 @@ mod tests {
         fn owner(&self) -> u32 {
             self.owner
         }
-        fn tile_x(&self) -> i32 {
-            self.tile_x
+        fn on_map(&self) -> bool {
+            self.on_map
         }
-        fn command(&self) -> u32 {
+        fn command(&self) -> EEUnitActionID {
             self.command
         }
-        fn goal_kind(&self) -> i32 {
+        fn goal_kind(&self) -> Option<EEUnitGoalKind> {
             self.goal_kind
         }
-        fn unit_type(&self) -> u32 {
+        fn unit_type(&self) -> ClassId {
             self.unit_type
         }
         fn hit_points(&self) -> i32 {
             self.hit_points
         }
-        fn family(&self) -> u32 {
+        fn family(&self) -> FamilyId {
             self.family
         }
         fn built(&self) -> bool {
@@ -897,9 +881,9 @@ mod tests {
                 mine: self.mine.then_some(Some(UnitHandle::fixture(101))),
             }
         }
-        fn harvest(&mut self, resource: i32) {
+        fn harvest(&mut self, resource: ResourceType) {
             self.credited_owner = Some(self.owner);
-            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource), 1));
+            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource.raw()), 1));
             if let Some(delay) = self.after_credit {
                 self.gather_time_2 = delay;
             }
@@ -907,7 +891,7 @@ mod tests {
         fn record_farm_food(&mut self) {
             self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
         }
-        fn mine_resource_type(&self) -> i32 {
+        fn mine_resource_type(&self) -> ResourceType {
             self.mine_resource_type
         }
         fn gate_opening(&self) -> Option<f32> {
@@ -1067,7 +1051,7 @@ mod tests {
     }
 
     fn soldier() -> Mock {
-        Mock { owner: 2, physics_model: true, ..Default::default() }
+        Mock { owner: 2, physics_model: true, on_map: true, ..Default::default() }
     }
 
     #[test]
@@ -1077,7 +1061,7 @@ mod tests {
         run(UpdateSequence::Land, &mut cached, sim_world);
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mCloaked = 10;
+        unit.complex.cloaked = 10;
         let (_, handle) = world.units_mut().insert(unit, true);
         world.fanaticism_colors.time = u32::MAX;
         let mut fresh = soldier();
@@ -1093,7 +1077,7 @@ mod tests {
     fn attacks_use_the_unsigned_frame_from_before_animation() {
         let sim_world = &mut crate::World::new();
         let mut m = soldier();
-        m.after_animate = Some(ACTION_ATTACK_LOCATION);
+        m.after_animate = Some(EEUnitActionID::kActionAttackLocation);
         UpdateSequence::Land.run(u32::MAX, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, i64::from(u32::MAX))));
     }
@@ -1127,16 +1111,16 @@ mod tests {
     fn the_command_after_the_animation_picks_the_attack_frame() {
         let sim_world = &mut crate::World::new();
         let mut m = soldier();
-        m.after_animate = Some(ACTION_FACE_LOCATION);
+        m.after_animate = Some(EEUnitActionID::kActionFaceLocation);
         run(UpdateSequence::Land, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
         // the naval class does not fire on facing
         let mut m = soldier();
-        m.after_animate = Some(ACTION_FACE_LOCATION);
+        m.after_animate = Some(EEUnitActionID::kActionFaceLocation);
         run(UpdateSequence::Naval, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
         let mut m = soldier();
-        m.after_animate = Some(ACTION_UNIT_ROTTING);
+        m.after_animate = Some(EEUnitActionID::kActionUnitRotting);
         run(UpdateSequence::Naval, &mut m, sim_world);
         assert_eq!(ops(&m)[ops(&m).len() - 2], TRACE_ROTTING);
     }
@@ -1155,9 +1139,9 @@ mod tests {
         }
         // off the map: no step; a medic healing: the search and the work; regeneration
         let mut m = soldier();
-        m.tile_x = OFF_MAP;
+        m.on_map = false;
         m.medic = true;
-        m.goal_kind = 15; // kGoalHealUnit
+        m.goal_kind = Some(EEUnitGoalKind::kGoalHealUnit);
         m.regenerates = true;
         run(UpdateSequence::Land, &mut m, sim_world);
         let o = ops(&m);
@@ -1168,7 +1152,7 @@ mod tests {
         );
         // a fish
         let mut m = soldier();
-        m.unit_type = UNIT_TYPE_RES_FISH;
+        m.unit_type = known::unit::RES_FISH;
         run(UpdateSequence::Naval, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_RESOURCE_UNIT]);
     }
@@ -1177,11 +1161,11 @@ mod tests {
     fn citizen_resamples_production_only_after_a_firing_callback() {
         let sim_world = &mut crate::World::new();
         let mut idle = soldier();
-        idle.command = ACTION_UNIT_ROTTING;
+        idle.command = EEUnitActionID::kActionUnitRotting;
         run(UpdateSequence::LandCitizen, &mut idle, sim_world);
         assert!(!idle.started);
         let mut firing = soldier();
-        firing.command = ACTION_ATTACK_LOCATION;
+        firing.command = EEUnitActionID::kActionAttackLocation;
         run(UpdateSequence::LandCitizen, &mut firing, sim_world);
         assert!(firing.started);
         assert_eq!(firing.phases, idle.phases + 1);
@@ -1191,7 +1175,7 @@ mod tests {
     fn citizens_and_transports() {
         let sim_world = &mut crate::World::new();
         let mut m = soldier();
-        m.after_animate = Some(ACTION_ATTACK_LOCATION);
+        m.after_animate = Some(EEUnitActionID::kActionAttackLocation);
         run(UpdateSequence::LandCitizen, &mut m, sim_world);
         assert_eq!(
             ops(&m),
@@ -1211,7 +1195,7 @@ mod tests {
         );
         // a naval citizen never fires; it rots
         let mut m = soldier();
-        m.command = ACTION_ATTACK_ENEMY_UNIT;
+        m.command = EEUnitActionID::kActionAttackEnemyUnit;
         run(UpdateSequence::NavalCitizen, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
         assert_eq!(*ops(&m).last().unwrap(), TRACE_UPDATE_CITIZEN);
@@ -1226,7 +1210,7 @@ mod tests {
         run(UpdateSequence::HelicopterTransport, &mut m, sim_world);
         assert_eq!(*ops(&m).last().unwrap(), TRACE_ORBITALS);
         let mut m = soldier();
-        m.unit_type = UNIT_TYPE_TELEPORTER;
+        m.unit_type = known::unit::B_TELEPORTER;
         run(UpdateSequence::Fortress, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[0], TRACE_REGENERATE_POWER);
@@ -1236,7 +1220,7 @@ mod tests {
     #[test]
     fn teleporter_power_and_health_sample_share_the_fortress_opening() {
         let mut host = soldier();
-        host.unit_type = UNIT_TYPE_TELEPORTER;
+        host.unit_type = known::unit::B_TELEPORTER;
         let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER, TRACE_LAST_HIT_POINTS]);
         assert!(matches!(movement, Action::Move(true)));
@@ -1246,14 +1230,14 @@ mod tests {
     fn a_priest_converts_or_clears_its_conversion() {
         let sim_world = &mut crate::World::new();
         let mut m = soldier();
-        m.command = ACTION_CONVERT_ENEMY_UNIT;
+        m.command = EEUnitActionID::kActionConvertEnemyUnit;
         run(UpdateSequence::BasicPriest, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..4].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_TURRETS, TRACE_ORBITALS]);
         assert_eq!(o[o.len() - 3..].to_vec(), vec![TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_CONVERSION]);
         // the resources rotting: nothing after the power
         let mut m = soldier();
-        m.command = ACTION_RESOURCES_ROTTING;
+        m.command = EEUnitActionID::kActionResourcesRotting;
         run(UpdateSequence::BasicPriest, &mut m, sim_world);
         assert_eq!(*ops(&m).last().unwrap(), TRACE_REGENERATE_POWER);
         // otherwise: the start time cleared only when set, then the effects
@@ -1274,7 +1258,7 @@ mod tests {
     fn a_priest_resolves_conversion_cleanup_only_after_firing() {
         let sim_world = &mut crate::World::new();
         let mut host = soldier();
-        host.command = ACTION_ATTACK_LOCATION;
+        host.command = EEUnitActionID::kActionAttackLocation;
         let kind = UpdateSequence::BasicPriest;
         let fire = Read::PriestCommand(77).prepare(kind, &mut host);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER]);
@@ -1298,7 +1282,7 @@ mod tests {
         // a flying plane: the time written, the state changed when a second was crossed
         let flying = |time: i32, state: u32, next: u32| {
             let mut m = soldier();
-            m.command = 1001;
+            m.command = EEUnitActionID::kActionClimb;
             m.flight_time = time;
             m.tick_ms = 100;
             m.physics_order = state;
@@ -1326,16 +1310,16 @@ mod tests {
         assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 5, 0)));
         // facing an enemy holds the landable's state, not the air animal's
         let mut m = flying(2050, 1, 2);
-        m.command = ACTION_FACE_ENEMY_UNIT;
+        m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
         let mut m = flying(2050, 1, 2);
-        m.command = ACTION_FACE_ENEMY_UNIT;
+        m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::AirAnimal, &mut m, sim_world);
         assert!(ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
         // circling: no state asked; nature's landable keeps its time, the air animal does not; idle: nothing
         let mut m = flying(2050, 1, 2);
-        m.command = ACTION_CIRCLE;
+        m.command = EEUnitActionID::kActionCircle;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_NEXT_FLIGHT_STATE));
         let mut m = flying(2050, 1, 2);
@@ -1348,7 +1332,7 @@ mod tests {
         assert!(ops(&m).contains(&TRACE_SET_FLIGHT_TIME));
         let mut m = flying(2050, 1, 2);
         m.cinematic = true;
-        m.command = ACTION_IDLE;
+        m.command = EEUnitActionID::kActionIdle;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert_eq!(ops(&m)[0], TRACE_GOAL_QUEUES);
     }
@@ -1358,7 +1342,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut fade = |z: f32| {
             let mut m = soldier();
-            m.command = ACTION_FADING_OUT_IN_SPACE;
+            m.command = EEUnitActionID::kActionFadingOutInSpace;
             m.position_z = z;
             run(UpdateSequence::Landable, &mut m, sim_world);
             let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
@@ -1372,7 +1356,7 @@ mod tests {
     }
 
     fn building_mock() -> Mock {
-        Mock { owner: 2, hit_points: 100, ..Default::default() }
+        Mock { owner: 2, hit_points: 100, on_map: true, ..Default::default() }
     }
 
     #[test]
@@ -1380,7 +1364,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // a standing wall: the camouflage under the calamity only
         let mut m = building_mock();
-        m.family = FAMILY_WALLS;
+        m.family = known::family::WALLS;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert!(m.log.is_empty());
         m.calamity_camouflage = true;
@@ -1388,7 +1372,7 @@ mod tests {
         assert_eq!(ops(&m), vec![TRACE_CAMOUFLAGE_TIMER]);
         // a dead house updates as a building; an armed one as armed; a priest building as armed
         let mut m = building_mock();
-        m.unit_type = UNIT_TYPE_HOUSE;
+        m.unit_type = known::unit::B_HOUSE;
         m.hit_points = 0;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
@@ -1400,7 +1384,7 @@ mod tests {
         // an unarmed capitol with power, stepping
         let mut m = building_mock();
         m.class_unarmed = true;
-        m.unit_type = UNIT_TYPE_CAPITOL;
+        m.unit_type = known::unit::B_CAPITOL;
         m.stats_power = 3;
         m.physics_action = 2;
         m.physics_model = true;
@@ -1408,7 +1392,7 @@ mod tests {
         assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_BUILDING]);
         // the missile base is unarmed by its type
         let mut m = building_mock();
-        m.unit_type = UNIT_TYPE_CP_MISSILE_BASE;
+        m.unit_type = known::unit::CP_MISSILE_BASE;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_BUILDING]);
     }
@@ -1418,7 +1402,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut farm = |game: u32, graze: u32, built: bool| {
             let mut m = building_mock();
-            m.unit_type = UNIT_TYPE_ROBOTIC_FARM;
+            m.unit_type = known::unit::B_ROBOTIC_FARM;
             m.class_unarmed = true;
             m.game_time = game;
             m.graze_time = graze;
@@ -1433,7 +1417,7 @@ mod tests {
         assert_eq!(
             m.log[1..].to_vec(),
             vec![
-                (TRACE_ADD_RESOURCE, i64::from(RESOURCE_FOOD), 1),
+                (TRACE_ADD_RESOURCE, i64::from(ResourceType::FOOD.raw()), 1),
                 (TRACE_SAVED_GROUPS_RESET, 0, 0),
                 (TRACE_SET_GRAZE_TIME, 11_500, 0)
             ]
@@ -1450,32 +1434,32 @@ mod tests {
     #[test]
     fn the_gate_opens_and_closes() {
         let sim_world = &mut crate::World::new();
-        let mut gate_at = |command: u32, open: f32, first: bool, next: bool| {
+        let mut gate_at = |command: EEUnitActionID, open: f32, first: bool, next: bool| {
             let mut m = building_mock();
             m.command = command;
             m.open_fraction = open;
             m.first_part = first;
             m.has_next_part = next;
-            m.family = FAMILY_WALLS;
+            m.family = known::family::WALLS;
             run(UpdateSequence::Gate, &mut m, sim_world);
             m.log.iter().find(|l| l.0 == TRACE_SET_OPEN_FRACTION).map(|l| f32::from_bits(l.1 as u32))
         };
-        assert_eq!(gate_at(ACTION_OPENING, 0.4, true, true), Some(0.4f32 + 0.2f32));
-        assert_eq!(gate_at(ACTION_OPENING, 0.9, true, true), Some(1.0));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.1, true, true), Some(0.0));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, true, true), Some(0.5f32 - 0.2f32));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, false, true), None);
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, true, false), None);
-        assert_eq!(gate_at(ACTION_IDLE, 0.5, true, true), None);
+        assert_eq!(gate_at(EEUnitActionID::kActionOpening, 0.4, true, true), Some(0.4f32 + 0.2f32));
+        assert_eq!(gate_at(EEUnitActionID::kActionOpening, 0.9, true, true), Some(1.0));
+        assert_eq!(gate_at(EEUnitActionID::kActionClosing, 0.1, true, true), Some(0.0));
+        assert_eq!(gate_at(EEUnitActionID::kActionClosing, 0.5, true, true), Some(0.5f32 - 0.2f32));
+        assert_eq!(gate_at(EEUnitActionID::kActionClosing, 0.5, false, true), None);
+        assert_eq!(gate_at(EEUnitActionID::kActionClosing, 0.5, true, false), None);
+        assert_eq!(gate_at(EEUnitActionID::kActionIdle, 0.5, true, true), None);
     }
 
     #[test]
     fn harvesting_refreshes_the_recipient_and_delay_after_each_callback() {
         let sim_world = &mut crate::World::new();
         let mut m = Mock {
-            command: ACTION_GATHER_RESOURCE,
+            command: EEUnitActionID::kActionGatherResource,
             mine: true,
-            after_depletion: Some((7, 4)),
+            after_depletion: Some((7, ResourceType::STONE)),
             after_credit: Some(73),
             ..building_mock()
         };
@@ -1487,7 +1471,7 @@ mod tests {
     #[test]
     fn ambient_countdown_and_part_updates_share_one_borrow() {
         let sim_world = &mut crate::World::new();
-        let mut m = Mock { command: ACTION_UNIT_ROTTING, ..Default::default() };
+        let mut m = Mock { command: EEUnitActionID::kActionUnitRotting, ..Default::default() };
         run(UpdateSequence::Ambient, &mut m, sim_world);
         assert_eq!(m.phases, 1);
         assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
@@ -1498,11 +1482,11 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut mine = |timer: i32, tick: i32, has_mine: bool| {
             let mut m = building_mock();
-            m.command = ACTION_GATHER_RESOURCE;
+            m.command = EEUnitActionID::kActionGatherResource;
             m.work_timer = timer;
             m.tick_ms = tick;
             m.mine = has_mine;
-            m.mine_resource_type = 5;
+            m.mine_resource_type = ResourceType::GOLD;
             m.gather_time_2 = 4000;
             run(UpdateSequence::MiningBuilding, &mut m, sim_world);
             m.log[1..].to_vec()
@@ -1534,7 +1518,7 @@ mod tests {
         let mut m = building_mock();
         run(UpdateSequence::Ambient, &mut m, sim_world);
         assert!(m.log.is_empty());
-        m.command = ACTION_UNIT_ROTTING;
+        m.command = EEUnitActionID::kActionUnitRotting;
         run(UpdateSequence::Ambient, &mut m, sim_world);
         assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
     }
@@ -1554,7 +1538,7 @@ mod tests {
         let o = ops(&m);
         assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_EFFECTS]);
         let mut m = soldier();
-        m.command = ACTION_WAIT_FOR_RELOAD;
+        m.command = EEUnitActionID::kActionWaitForReload;
         run(UpdateSequence::Helicopter, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_ORBITALS]);

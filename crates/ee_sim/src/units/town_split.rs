@@ -32,21 +32,21 @@ pub struct TownSplit<H: TownSplitHost> {
 
 pub(super) fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     SavedTown {
-        id: f.mTownID,
+        id: f.town_id,
         hull,
         counters: [
-            f.mValue as i32,
-            f.mNumWalls,
-            f.mL80,
-            f.mNumWonders,
-            f.mNumDocks,
-            f.mNumAirports,
-            f.mNumUnits,
-            f.mReach,
+            f.value as i32,
+            f.num_walls,
+            f.l80,
+            f.num_wonders,
+            f.num_docks,
+            f.num_airports,
+            f.num_units,
+            f.reach,
         ],
-        near_water: f.mNearWater,
-        near_map_edge: f.mNearMapEdge,
-        continent: i32::from(f.mContinent),
+        near_water: f.near_water,
+        near_map_edge: f.near_map_edge,
+        continent: i32::from(f.continent),
         area: Vec::new(),
     }
 }
@@ -58,16 +58,16 @@ fn snapshot(world: &crate::World, handle: TownHandle) -> SavedTown {
 }
 
 fn restore_fields(town: &mut EeTownFields, io: &SavedTown) {
-    town.mValue = io.counters[0] as u32;
-    town.mNumWalls = io.counters[1];
-    town.mL80 = io.counters[2];
-    town.mNumWonders = io.counters[3];
-    town.mNumDocks = io.counters[4];
-    town.mNumAirports = io.counters[5];
-    town.mNumUnits = io.counters[6];
-    town.mReach = io.counters[7];
-    town.mNearWater = io.near_water;
-    town.mNearMapEdge = io.near_map_edge;
+    town.value = io.counters[0] as u32;
+    town.num_walls = io.counters[1];
+    town.l80 = io.counters[2];
+    town.num_wonders = io.counters[3];
+    town.num_docks = io.counters[4];
+    town.num_airports = io.counters[5];
+    town.num_units = io.counters[6];
+    town.reach = io.counters[7];
+    town.near_water = io.near_water;
+    town.near_map_edge = io.near_map_edge;
 }
 
 #[cfg(test)]
@@ -112,7 +112,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
             return false;
         }
         self.h.edit_fields(town, |fields| {
-            fields.mContinent = saved.continent as u16;
+            fields.continent = saved.continent as u16;
             restore_fields(fields, saved);
         });
         self.made.push(town);
@@ -133,7 +133,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn restore(&mut self, player: u32, index: usize, saved: &SavedTown) {
         let town = self.handle(player, index).expect("live town");
         self.h.edit_fields(town, |f| {
-            f.mTownID = saved.id;
+            f.town_id = saved.id;
             restore_fields(f, saved);
         });
     }
@@ -244,8 +244,8 @@ impl TownHost for TownRepair<'_> {
             return false;
         }
         crate::astar::objects::with_town_fields_mut_in(self.world, handle, |fields| {
-            fields.mTownID = saved.id;
-            fields.mContinent = saved.continent as u16;
+            fields.town_id = saved.id;
+            fields.continent = saved.continent as u16;
             restore_fields(fields, saved);
         })
         .expect("new town");
@@ -266,7 +266,7 @@ impl TownHost for TownRepair<'_> {
     fn restore(&mut self, _: u32, index: usize, saved: &SavedTown) {
         let handle = slots(self.world, self.player)[index];
         crate::astar::objects::with_town_fields_mut_in(self.world, handle, |fields| {
-            fields.mTownID = saved.id;
+            fields.town_id = saved.id;
             restore_fields(fields, saved);
         })
         .expect("live town");

@@ -6,7 +6,10 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
@@ -17,6 +20,7 @@ use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
+use ee_data::known;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Construction inputs read together. Re-read after callbacks such as UnitCreated.
@@ -27,7 +31,7 @@ pub struct ClassProfile {
     pub projectile: Option<UnitClassHandle>,
     pub complex: i32,
     pub category: EEUnitCategory,
-    pub family: i64,
+    pub family: FamilyId,
     pub tile_size: i32,
     pub weight: i32,
     pub traffic: i32,
@@ -35,7 +39,7 @@ pub struct ClassProfile {
     pub horse: bool,
     pub special_attack: bool,
     pub physics: bool,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
     pub orbits_planet: bool,
     pub domains: Domains,
     pub pitch: bool,
@@ -54,38 +58,38 @@ impl ClassProfile {
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
-        (super::unit_queries::UnitQueries { unit: 0, class: None })
+        (super::unit_queries::UnitQueries { unit: None::<UnitHandle>, class: None })
             .inspect_target(|target| Self::in_world(target.world, key))
     }
     pub(super) fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;
         Self {
             handle: Some(record.as_handle()),
-            land_building: k.mIsLandBuildingClass,
-            projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map(|k| k.as_handle()),
-            complex: k.mIsComplex,
-            category: k.mCategory,
-            family: i64::from(k.mFamily),
-            tile_size: k.mTileSize,
-            weight: k.mWeight,
-            traffic: k.mAirTrafficType,
-            cruise: k.mCruiseAltitude,
-            horse: k.mIsHorse,
-            special_attack: k.mHasSpecialAttack,
-            physics: record.links.mPhysicsModel.is_some(),
-            unit_type: i64::from(k.mUnitType),
+            land_building: k.is_land_building_class,
+            projectile: record.links.projectile_class.and_then(|id| classes.get(id)).map(|k| k.as_handle()),
+            complex: k.is_complex,
+            category: k.category,
+            family: k.family,
+            tile_size: k.tile_size,
+            weight: k.weight,
+            traffic: k.air_traffic_type,
+            cruise: k.cruise_altitude,
+            horse: k.is_horse,
+            special_attack: k.has_special_attack,
+            physics: record.links.physics_model.is_some(),
+            unit_type: k.unit_type,
             orbits_planet: k.has_role(ee_data::unit_roles::Role::OrbitsPlanet),
-            domains: k.mDomains,
-            pitch: k.mPitchesWithTerrain,
-            roll: k.mRollsWithTerrain,
+            domains: k.domains,
+            pitch: k.pitches_with_terrain,
+            roll: k.rolls_with_terrain,
             goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
-            attached_effect: record.links.mAttachedEffect,
-            creation_effect: record.links.mCreationEffect,
-            death_effect: record.links.mDeathEffect,
+            attached_effect: record.links.attached_effect,
+            creation_effect: record.links.creation_effect,
+            death_effect: record.links.death_effect,
         }
     }
     pub(super) fn needs_transform(self) -> bool {
-        self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
+        self.complex != 0 || self.unit_type == known::unit::PATHPOINT
     }
 
     pub(super) fn reaches_planet(self) -> bool {
@@ -160,12 +164,12 @@ impl Publication {
             Self::Place { player, unit, creator, complex, foundation, keep } => {
                 add_pending(world, player, unit, Some(creator));
                 let record = world.unit_classes().by_handle(class)?;
-                if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
+                if record.fields.unit_type == known::unit::B_AIRPORT {
                     let player = world.player_by_handle(player)?.raw_id() as i32;
                     let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
                 }
-                let effect = record.links.mAttachedEffect;
+                let effect = record.links.attached_effect;
                 if effect.is_some() {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     world.emit_effect(EffectRequest {
@@ -177,7 +181,7 @@ impl Publication {
             }
         };
         if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
-            c.fields.mNumUnits += 1;
+            c.fields.num_units += 1;
         }
         if let Some(unit) = unlisted.flatten() {
             crate::units::us_fill::insert(world, unit, None);
@@ -251,16 +255,6 @@ impl CreationEvent {
     }
 }
 
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
-const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-#[cfg(test)]
-const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-pub(super) const ACTION_IDLE: u32 = 5000;
-const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;
@@ -314,7 +308,7 @@ impl TurretLaunch {
     fn read(world: &crate::World, unit: Option<UnitHandle>, part: usize) -> (GeTransformation, f32, f32) {
         let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let Some(u) = target.unit() else { return (GeTransformation::IDENTITY, 0., 0.) };
-        (u.physical_model.location, target.stats().map_or(0., |s| s.mScale), u.complex.mTurretAngles[part])
+        (u.physical_model.location, target.stats().map_or(0., |s| s.scale), u.complex.turret_angles[part])
     }
 }
 
@@ -531,7 +525,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     let player = placement.player;
     let unit;
     let kind = placement.profile;
-    if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if kind.complex != 1 && kind.unit_type != known::unit::PATHPOINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
         unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true }, sim_world);
@@ -603,29 +597,29 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 }
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
-pub(super) fn farm_type_in(world: &crate::World, player: Option<PlayerHandle>) -> u32 {
-    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+pub(super) fn farm_type_in(world: &crate::World, player: Option<PlayerHandle>) -> Option<ClassId> {
+    let robotic = known::tech::ROBOTIC_FARM_UPGRADE;
     // (without the upgrade in the tables a farm stays a farm)
     let researched = || {
-        let tree = world.player_by_handle(player)?.objects.mTechnologies?;
-        Some(world.tech().tree_get(tree, robotic).is_some_and(|node| world.tech().fields(node).mIsResearched))
+        let tree = world.player_by_handle(player)?.objects.technologies?;
+        Some(world.tech().tree_get(tree, robotic).is_some_and(|node| world.tech().fields(node).is_researched))
     };
     match researched() {
-        Some(true) => ee_data::known::unit::B_ROBOTIC_FARM as _,
-        Some(false) => ee_data::known::unit::B_FARM as _,
-        None => 0,
+        Some(true) => Some(known::unit::B_ROBOTIC_FARM),
+        Some(false) => Some(known::unit::B_FARM),
+        None => None,
     }
 }
 
 /// Read the dispatch class and original plot before production checks can
 /// change the player's upgrades or move the unit.
 pub(crate) struct FarmPlot {
-    kind: u32,
+    kind: ClassId,
     class: Option<UnitClassHandle>,
     center: [i32; 2],
     size: i32,
     owner: u32,
-    technology: i32,
+    technology: Option<TechnologyId>,
 }
 
 impl FarmPlot {
@@ -634,7 +628,7 @@ impl FarmPlot {
         super::player_kind::can_produce_in(
             world,
             player,
-            (self.technology, ee_data::known::unit::CITIZEN as _, 1),
+            (self.technology, Some(known::unit::CITIZEN), 1),
             false,
             3,
             None,
@@ -691,10 +685,10 @@ impl FarmPlot {
         };
         let Some(class) = world.unit_classes().by_handle(plot.class) else { return false };
         let Some(map) = super::rec::MapSource::Order.select(world) else { return false };
-        matches!(plot.kind, 42 | 0x33a)
+        matches!(plot.kind, known::unit::B_FARM | known::unit::B_ROBOTIC_FARM)
             && (1..=5).contains(&plot.size)
             && map.terrain.is_valid_tile(plot.center[0] as u32, plot.center[1] as u32)
-            && owner.objects.mTechnologies.and_then(|tree| world.tech().tree_get(tree, plot.technology)).is_some()
+            && owner.objects.technologies.and_then(|tree| world.tech().tree_get(tree, plot.technology?)).is_some()
             && installed_class(world, owner, class)
             && (installed_roster(world, seat, owner, 8)
                 || installed_roster(world, seat, owner, plot.registration_bound(map)))
@@ -705,28 +699,28 @@ impl FarmPlot {
         unit: Option<UnitHandle>,
         player: Option<PlayerHandle>,
     ) -> Option<Self> {
-        Self::read(world, (unit, player), farm_type_in(world, player))
+        Self::read(world, (unit, player), farm_type_in(world, player).unwrap_or_default())
     }
 
     fn read(
         world: &crate::World,
         (unit, player): (Option<UnitHandle>, Option<PlayerHandle>),
-        kind: u32,
+        kind: ClassId,
     ) -> Option<Self> {
-        let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| u.rts.tile_or_far());
         Self::at(world, player, kind, center)
     }
 
-    fn at(world: &crate::World, player: Option<PlayerHandle>, kind: u32, center: [i32; 2]) -> Option<Self> {
-        let class = super::rec::ClassRef::at(kind as usize)?.resolve(world)?;
+    fn at(world: &crate::World, player: Option<PlayerHandle>, kind: ClassId, center: [i32; 2]) -> Option<Self> {
+        let class = super::rec::ClassRef::Slot(kind).resolve(world)?;
         let owner = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
         Some(Self {
             kind,
             class: Some(class.as_handle()),
             center,
-            size: class.fields.mTileSize,
+            size: class.fields.tile_size,
             owner,
-            technology: class.fields.mTechnology,
+            technology: class.fields.technology,
         })
     }
 
@@ -739,14 +733,9 @@ impl FarmPlot {
         center: [i32; 2],
         explored: impl Fn(i32, i32) -> bool,
     ) -> usize {
-        let kind = farm_type_in(world, player);
-        if kind == 0 {
-            return 0;
-        }
+        let Some(kind) = farm_type_in(world, player) else { return 0 };
         let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
-        plot.count_available(explored, |at| {
-            super::uu_ffi::block_takes_at(world, player, kind as i32, at, [plot.size; 2])
-        })
+        plot.count_available(explored, |at| super::uu_ffi::block_takes_at(world, player, kind, at, [plot.size; 2]))
     }
 
     fn count_available(&self, explored: impl Fn(i32, i32) -> bool, mut clear: impl FnMut([i32; 2]) -> bool) -> usize {
@@ -763,11 +752,11 @@ impl FarmPlot {
 
 pub trait FarmHost: UcCreateRust + PlacementHost {
     #[cfg(test)]
-    fn farm_type(&mut self, player: Option<PlayerHandle>) -> u32;
+    fn farm_type(&mut self, player: Option<PlayerHandle>) -> Option<ClassId>;
     fn block_takes(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         at: [i32; 2],
         size: i32,
         sim_world: &crate::World,
@@ -785,11 +774,16 @@ fn replant_farm<H: FarmHost + ?Sized>(
     player: Option<PlayerHandle>,
     sim_world: &mut crate::World,
 ) {
-    let kind = h.farm_type(player);
+    let kind = h.farm_type(player).unwrap_or_default();
     let (class, farm) = h.class_by_type(kind, sim_world);
     let center = h.tile_coords(unit, sim_world);
     let Some(owner) = h.farm_owner(player, class) else { return };
-    plant_grid(h, player, FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: 0 }, sim_world);
+    plant_grid(
+        h,
+        player,
+        FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: Some(TechnologyId::new(0)) },
+        sim_world,
+    );
 }
 
 fn plant_grid<H: FarmHost + ?Sized>(
@@ -800,14 +794,14 @@ fn plant_grid<H: FarmHost + ?Sized>(
 ) {
     let mut planted = 0;
     for (index, at) in plot.positions() {
-        if !h.block_takes(player, plot.kind as i32, at, plot.size, sim_world) {
+        if !h.block_takes(player, plot.kind, at, plot.size, sim_world) {
             continue;
         }
         let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32, sim_world);
         planted += 1;
         h.set_unit_hit_points(wall, 1, sim_world);
         h.move_unit_to(wall, at, sim_world);
-        if plot.kind == UNIT_TYPE_ROBOTIC_FARM {
+        if plot.kind == known::unit::B_ROBOTIC_FARM {
             let (piece, corner) = crate::units::ucb_release::wall_piece_part(index);
             if corner {
                 let complex = h.complex_handle(wall, sim_world);
@@ -863,43 +857,43 @@ pub(super) fn death_spawn(
 /// source unit, class and owner before the next placement runs.
 impl super::rec::ClassUnit<'_> {
     pub(super) fn spawn(self) -> Option<DeathSpawn> {
-        let class = self.world.class(self.class.links.mDeathSpawnClass?)?.as_handle();
+        let class = self.world.class(self.class.links.death_spawn_class?)?.as_handle();
         let owner = self
             .unit
             .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.key()))
             .and_then(|u| u.player_in(self.world))
             .map(|p| p.id());
-        let origin = self.unit.map(|u| u.complex.mContainer.and_then(|id| self.world.units().get(id)).unwrap_or(u));
+        let origin = self.unit.map(|u| u.complex.container.and_then(|id| self.world.units().get(id)).unwrap_or(u));
         let position = origin.map_or([0.; 3], |u| {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         });
-        let tile = origin.map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let tile = origin.map_or([0; 2], |u| u.rts.tile_or_far());
         Some(DeathSpawn { class, owner, position, tile })
     }
 
     pub(super) fn remains(self) -> Option<RemainsSite> {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        let class = self.world.class(self.class.links.mRemainsClass?)?.as_handle();
+        let class = self.world.class(self.class.links.remains_class?)?.as_handle();
         let owner =
-            self.unit.and_then(|u| u.rts.mPlayer).and_then(|id| self.world.player_by_handle(self.world.player_key(id)));
+            self.unit.and_then(|u| u.rts.player).and_then(|id| self.world.player_by_handle(self.world.player_key(id)));
         Some(RemainsSite {
             class,
             transform: self
                 .unit
                 .map_or(GeTransformation::IDENTITY, |u| GeTransformation { m: u.physical_model.location.m }),
-            tile: self.unit.map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
-            size: self.class.fields.mTileSize,
-            human: owner.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
+            tile: self.unit.map_or([0; 2], |u| u.rts.tile_or_far()),
+            size: self.class.fields.tile_size,
+            human: owner.is_some_and(|p| p.kind.kind == EeUnitsPlayerKindTag::Human),
         })
     }
 
     pub(super) fn immediate(self) -> Option<(UnitClassHandle, i32, [i32; 2])> {
         let unit = self.unit?;
-        let class = self.world.class(self.class.links.mDeathClass?)?.as_handle();
-        self.world.map()?.tile_at_pos(unit.rts.mTile?)?;
+        let class = self.world.class(self.class.links.death_class?)?.as_handle();
+        self.world.map()?.tile_at_pos(unit.rts.tile?)?;
         let owner = super::rec::order_player(self.world, 0)?.id() as i32;
-        Some((class, owner, [unit.rts.mTileX, unit.rts.mTileY]))
+        Some((class, owner, unit.rts.tile_or_far()))
     }
 }
 
@@ -908,8 +902,8 @@ impl super::unit_queries::Target<'_> {
     /// class after the death action. Ordinary dying units bypass this gate.
     pub(crate) fn projectile_remains(&self) -> Option<RemainsSite> {
         let source = self.dispatch()?;
-        if source.class.links.mRemainsClass.is_none()
-            || !source.class.fields.mIsProjectile
+        if source.class.links.remains_class.is_none()
+            || !source.class.fields.is_projectile
             || crate::world::WorldView::from_world(self.world).is_some_and(|view| view.clearing())
             || self.world.shared.camera.free()
         {
@@ -1143,7 +1137,7 @@ fn position_shot_in(
     if transferred.is_none()
         && super::rec::unit_and_class_in(world, source.unit)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| c.fields.mIsParatrooperBomber)
+            .is_some_and(|c| c.fields.is_paratrooper_bomber)
     {
         return ShotPlacement::Transfer { recipient, projectile };
     }
@@ -1206,7 +1200,7 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
 /// another class, supplies the projectile and the building and special flags.
 pub struct Shot {
     pub projectile: Option<UnitClassHandle>,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub special: bool,
     pub has_special: bool,
     pub building: bool,
@@ -1234,9 +1228,10 @@ impl Shot {
             special: i32::from(self.special),
             has_special: i32::from(self.has_special),
             capital: i32::from(
-                self.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || self.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO,
+                self.unit_type == known::unit::SP15_CAPITAL_SHIP
+                    || self.unit_type == known::unit::X_CAPITAL_SHIP_YAMATO,
             ),
-            legionnaire: i32::from(self.unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE),
+            legionnaire: i32::from(self.unit_type == known::unit::X04_ROMAN_LEGIONNAIRE),
             point_count: count as i32,
             weapon_index: self.tag as i32,
             building: i32::from(self.building),
@@ -1262,7 +1257,7 @@ impl super::step::UnitStep<'_> {
     /// between copying the launcher's speed and its current height.
     fn inherit_motion(self, shot: Option<UnitHandle>) -> Option<UnitHandle> {
         let complex = super::rec::complex_of(self.world, shot);
-        let velocity = self.key.and_then(|id| self.world.units().get(id)).map_or(0., |u| u.complex.mVelocity);
+        let velocity = self.key.and_then(|id| self.world.units().get(id)).map_or(0., |u| u.complex.velocity);
         UnitEdit::Velocity(velocity).apply_in(self.world, complex);
         let height =
             self.key.and_then(|id| self.world.units().get(id)).map_or(0., |u| u.physical_model.location.m[2][3]);
@@ -1273,32 +1268,35 @@ impl super::step::UnitStep<'_> {
     pub(super) fn shot(self, class: Option<UnitClassHandle>) -> Shot {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
-        let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
-        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
+        let projectile = launcher.and_then(|c| self.world.class(c.links.projectile_class?));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.stats));
         Shot {
             projectile: projectile.map(|c| c.as_handle()),
-            unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),
-            special: unit.is_some_and(|u| u.complex.mIsSpecialAttack),
-            has_special: launcher.is_some_and(|c| c.fields.mHasSpecialAttack),
-            building: launcher.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBuilding),
-            bomb: projectile.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBomb),
-            tag: unit.map_or(0, |u| u.complex.mWeaponTagPoint),
+            unit_type: unit
+                .and_then(|u| self.world.class(u.unit.unit_class?))
+                .map(|c| c.fields.unit_type)
+                .unwrap_or_default(),
+            special: unit.is_some_and(|u| u.complex.is_special_attack),
+            has_special: launcher.is_some_and(|c| c.fields.has_special_attack),
+            building: launcher.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryBuilding),
+            bomb: projectile.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryBomb),
+            tag: unit.map_or(0, |u| u.complex.weapon_tag_point),
             location: unit.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
-            scale: stats.map_or(0., |s| s.fields.mScale),
+            scale: stats.map_or(0., |s| s.fields.scale),
         }
     }
 
     /// Re-check after tag projection and combat capture, before spawning.
     pub(super) fn special_shot(self, flaming: bool) -> SpecialShot {
         let Some(id) = self.key else { return SpecialShot::Ordinary };
-        if !self.world.units().get(id).is_some_and(|u| u.complex.mIsSpecialAttack) {
+        if !self.world.units().get(id).is_some_and(|u| u.complex.is_special_attack) {
             return SpecialShot::Ordinary;
         }
         if !flaming {
             return SpecialShot::Special;
         }
         let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-        let ty = self.world.tech().civ.power(power).map_or(0, |p| p.mUnitType);
+        let ty = self.world.tech().civ.power(power).map(|p| p.unit_type).unwrap_or_default();
         let class = self.world.unit_classes().handle_at(ty as usize);
         let player = crate::world::view::UnitView::from_world_id(self.world, id)
             .and_then(|u| u.player_in(self.world))
@@ -1378,7 +1376,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
                 ShotStage::Attack
             }
             ShotCall::Idle => {
-                h.start_unit_action(unit, ACTION_IDLE, sim_world);
+                h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
                 ShotStage::Clear
             }
             ShotCall::Publish(next) => next,
@@ -1563,7 +1561,7 @@ impl DeathMedia {
             {
                 return Self::Done;
             }
-            if let Some(effect) = world.unit_classes().by_handle(class).and_then(|c| c.links.mDeathEffect) {
+            if let Some(effect) = world.unit_classes().by_handle(class).and_then(|c| c.links.death_effect) {
                 return Self::Effect(effect);
             }
         }
@@ -1595,7 +1593,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
         #[cfg(not(test))]
         let media = h.map_records(|world| DeathMedia::read(world, class, unit, after_effect), sim_world);
         #[cfg(test)]
-        let media = if !after_effect && h.unit_type_id(unit, sim_world) == UNIT_TYPE_CP_ICBM {
+        let media = if !after_effect && h.unit_type_id(unit, sim_world) == known::unit::CP_ICBM {
             DeathMedia::Done
         } else if let Some(effect) = h.class_profile(class, sim_world).death_effect.filter(|_| !after_effect) {
             DeathMedia::Effect(effect)
@@ -1654,7 +1652,7 @@ pub(super) fn start_escape(
     sim_world: &mut crate::World,
 ) {
     h.assign_unit_goal(unit, goal, sim_world);
-    h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    h.start_unit_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
     h.unit_action_changed(unit, sim_world);
 }
 
@@ -1678,7 +1676,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn centre_move(mut self) -> CentreMove {
         use super::goal_obj::GoalMutation;
         let unit = self.key.and_then(|id| self.world.units().get(id));
-        let Some(u) = unit.filter(|u| u.complex.mGoalState.is_some()) else {
+        let Some(u) = unit.filter(|u| u.complex.goal_state.is_some()) else {
             if unit.is_some() {
                 UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
             }
@@ -1689,8 +1687,8 @@ impl super::step::UnitStep<'_> {
             .world
             .data
             .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
-            .mFloatValue;
-        let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
+            .float_value;
+        let (edit, pose) = centre_pose(u.rts.tile_or_far(), position(&u.physical_model.location), stray);
         edit.apply_in(self.world, self.handle);
         CentreMove::Step(pose)
     }
@@ -1703,12 +1701,13 @@ pub(super) struct TileCentre(pub Option<UnitHandle>);
 impl TileCentre {
     pub(super) fn point(&self, world: &crate::World) -> [f32; 3] {
         let Some(u) = world.units().get_by_handle(self.0) else { return [0.5, 0.5, 0.] };
-        let z = if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCanFly) {
-            u.complex.mHeight
+        let z = if u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.can_fly) {
+            u.complex.height
         } else {
             super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
         };
-        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
+        let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+        [x, y, z]
     }
 }
 
@@ -1753,7 +1752,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(
     {
         h.initialize_health(class, unit, sim_world);
         h.initialize_loadout(class, unit, sim_world);
-        h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        h.start_unit_action(unit, EEUnitActionID::kActionIdle, sim_world);
     }
     h.class_action_changed(class, unit, sim_world);
 }
@@ -1808,7 +1807,7 @@ pub mod game {
         fn block_takes(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             at: [i32; 2],
             size: i32,
             sim_world: &crate::World,

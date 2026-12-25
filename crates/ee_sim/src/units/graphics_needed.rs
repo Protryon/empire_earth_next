@@ -1,6 +1,8 @@
 //! The graphics that players are about to see: the preloader loads them, so that few graphics load at their first
 //! drawing. This only reads the World, and nothing in the simulation depends on the result.
 
+use crate::ids::CalamityId;
+use crate::ids::TechnologyId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -26,7 +28,7 @@ pub struct GraphicsNeeded<'w> {
     world: &'w World,
     seen: BTreeSet<usize>,
     /// A class looks different to each player, by the player's upgrades.
-    classes: BTreeSet<(PlayerId, i32)>,
+    classes: BTreeSet<(PlayerId, ClassId)>,
     rows: Vec<Arc<GraphicRow>>,
 }
 
@@ -44,19 +46,19 @@ impl<'w> GraphicsNeeded<'w> {
         let world = self.world;
         SHARED_EFFECTS.into_iter().for_each(|effect| self.effect_id(effect));
         for (_, media) in &world.data().animals {
-            self.media(*media);
+            self.object(GraphicObjectHandle::from_raw(*media));
         }
         for (_, unit) in world.units().iter() {
-            let Some(owner) = unit.rts.mPlayer else { continue };
-            let Some(class) = unit.unit.mUnitClass.and_then(|class| world.class(class)) else { continue };
-            self.class(owner, class.fields.mUnitType as i32);
+            let Some(owner) = unit.rts.player else { continue };
+            let Some(class) = unit.unit.unit_class.and_then(|class| world.class(class)) else { continue };
+            self.class(owner, class.fields.unit_type);
             self.object(super::uu_body::linked_graphic(world, unit, Some(class)));
         }
         for (id, player) in world.players() {
             self.civilization(player);
-            let Some(tree) = player.objects.mTechnologies else { continue };
+            let Some(tree) = player.objects.technologies else { continue };
             let fields = world.tech().tree_fields(tree);
-            for epoch in fields.mStartEpoch..=fields.mCurrentEpoch {
+            for epoch in fields.start_epoch..=fields.current_epoch {
                 if let Some(epoch) = world.tech().tree(tree).and_then(|tree| tree.epoch(i64::from(epoch))) {
                     self.epoch(id, epoch);
                 }
@@ -68,7 +70,7 @@ impl<'w> GraphicsNeeded<'w> {
     fn civilization(&mut self, player: &Player) {
         use crate::tech::civ::{find_power_rule, level_powers, LEVEL_MASK, POWER_FIRST};
         let rules = &self.world.data().rules;
-        for upgrade in player.civilization.mPurchasedUpgrades.as_slice() {
+        for upgrade in player.civilization.purchased_upgrades.as_slice() {
             for power in level_powers(rules, upgrade & LEVEL_MASK) {
                 for effect in find_power_rule(rules, power - POWER_FIRST).into_iter().flat_map(|rule| &rule.effects) {
                     if effect.action == ee_data::generated::rules_gen::K_POWER_LOAD_EFFECT {
@@ -80,9 +82,9 @@ impl<'w> GraphicsNeeded<'w> {
     }
 
     /// What a technology shows once it is researched; for an epoch, everything it offers.
-    pub fn technology(&mut self, owner: PlayerId, technology: i32) {
+    pub fn technology(&mut self, owner: PlayerId, technology: TechnologyId) {
         let world = self.world;
-        let Some(tree) = world.player(owner).and_then(|player| player.objects.mTechnologies) else { return };
+        let Some(tree) = world.player(owner).and_then(|player| player.objects.technologies) else { return };
         let Some(node) = world.tech().tree_get(tree, technology) else { return };
         if world.tech().lists(node).is_some() {
             self.epoch(owner, node);
@@ -95,7 +97,7 @@ impl<'w> GraphicsNeeded<'w> {
         let tech = self.world.tech();
         for node in tech.epoch_nodes(epoch) {
             // Nobody can have what the scenario editor hides, such as the campaigns' heroes in any other game.
-            if !tech.is_obsolete(node) && !tech.fields(node).mScenEditorObsoleted {
+            if !tech.is_obsolete(node) && !tech.fields(node).scen_editor_obsoleted {
                 self.node(owner, node);
             }
         }
@@ -104,62 +106,68 @@ impl<'w> GraphicsNeeded<'w> {
     fn node(&mut self, owner: PlayerId, node: crate::ids::TechNodeId) {
         let world = self.world;
         let Some(data) = world.tech().node_data(node).map(|data| data.fields) else { return };
-        if data.mMakesUnit {
-            self.class(owner, data.mUnitClass);
+        if let Some(class) = data.unit_class.filter(|_| data.makes_unit) {
+            self.class(owner, class);
         }
         if data.kind() == Some(EETechKind::kTechKindCalamity) {
-            self.calamity(owner, data.mCalamity);
+            data.calamity.into_iter().for_each(|id| self.calamity(owner, id));
         }
         let count = world.tech().research_step(node, None, None).0;
         for index in 0..count {
             let step = world.tech().research_step(node, Some(index), None).1;
             let Some(effect) = step.and_then(|step| step.effect) else { continue };
             match effect.kind() {
-                Some(Effect::kTechEffectAttribute) if effect.mAttribute == ATTRIBUTE_AREA_EFFECT => {
-                    self.area_template(effect.mAreaEffect as u32);
+                Some(Effect::kTechEffectAttribute) if effect.attribute == ATTRIBUTE_AREA_EFFECT => {
+                    self.area_template(effect.area_effect as u32);
                 }
                 Some(Effect::kTechEffectUnitModel) => {
-                    if let Some(row) = world.graphics().at_index(effect.mMediaIndex as u32) {
+                    if let Some(row) = world.graphics().at_index(effect.media_index as u32) {
                         self.row(row.clone());
                     }
                 }
-                Some(Effect::kTechEffectConvertUnits) => self.class(owner, effect.mNewUnitClass),
+                Some(Effect::kTechEffectConvertUnits) => self.named_class(owner, effect.new_unit_class),
                 _ => {}
             }
         }
     }
 
-    fn calamity(&mut self, owner: PlayerId, id: u32) {
+    fn calamity(&mut self, owner: PlayerId, id: CalamityId) {
         let Some(class) = self.world.calamity_classes.class(ClassKey::Index(id)) else { return };
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => self.effect(Some(effect)),
-                ClassAsset::Unit(class) => self.class(owner, class),
+                ClassAsset::Unit(class) => self.named_class(owner, class),
                 ClassAsset::Sound(_) | ClassAsset::Buttons(_) => {}
             }
         }
     }
 
+    /// The unit type that a table's number names, if it names one.
+    fn named_class(&mut self, owner: PlayerId, unit_type: Option<ClassId>) {
+        if let Some(class) = unit_type {
+            self.class(owner, class);
+        }
+    }
+
     /// A unit type as `owner` sees it, with what it builds up from, fires, leaves behind and brings along.
-    pub fn class(&mut self, owner: PlayerId, unit_type: i32) {
+    pub fn class(&mut self, owner: PlayerId, unit_type: ClassId) {
         use ee_data::known::unit::{B_AIRPORT, B_AIRPORT_RUNWAY, B_FARM, B_GRANARY, B_GRANARY_IMPROVED};
         if !self.classes.insert((owner, unit_type)) {
             return;
         }
         let world = self.world;
-        let class = u16::try_from(unit_type).ok().and_then(|id| world.class(ClassId::new(id)));
-        let Some(class) = class else { return };
+        let Some(class) = world.class(unit_type) else { return };
         self.object(super::uu_body::foundation_graphic(world, Some(owner), Some(class)));
         match world.player(owner).and_then(|player| upgrade(world, player, unit_type)) {
             Some(upgrade) => {
-                self.object(upgrade.links.mModel);
-                for template in upgrade.fields.mAreaEffectTemplates {
+                self.object(upgrade.links.model);
+                for template in upgrade.fields.area_effect_templates {
                     self.area_template(template as u32);
                 }
             }
-            None => self.object(class.links.mModel),
+            None => self.object(class.links.model),
         }
-        if super::uck_dispatch::priest_media(super::kinds::class_kinds_of(class.fields.mCategory)) {
+        if super::uck_dispatch::priest_media(super::kinds::class_kinds_of(class.fields.category)) {
             self.effect_id(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
         }
         for index in 0..EE_UNIT_CLASS_EFFECTS {
@@ -168,7 +176,7 @@ impl<'w> GraphicsNeeded<'w> {
         // Projectile, scaffolding, death, death spawn and remains. A packed class is a unit type of its own.
         for related in [0, 1, 2, 3, 5].into_iter().filter_map(|index| class.links.related_class(index)) {
             if let Some(related) = world.class(related) {
-                self.class(owner, related.fields.mUnitType as i32);
+                self.class(owner, related.fields.unit_type);
             }
         }
         if unit_type == B_AIRPORT {
@@ -181,18 +189,10 @@ impl<'w> GraphicsNeeded<'w> {
 
     fn area_template(&mut self, index: u32) {
         let Some(links) = self.world.area_template(index).map(|template| template.links) else { return };
-        for effect in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
+        for effect in [links.graphic_effect, links.graphic_effect18].into_iter().flatten() {
             self.effect(Some(effect));
         }
-        if let Some(media) = links.mMedia {
-            self.media(media.raw());
-        }
-    }
-
-    /// A graphic or a graphic effect.
-    fn media(&mut self, handle: usize) {
-        self.object(GraphicObjectHandle::from_raw(handle));
-        self.effect(crate::world::graphic_effects::GraphicEffectId::from_handle(handle));
+        self.object(links.media);
     }
 
     /// A graphic effect by its number in the database, with the effects linked to it.
@@ -221,8 +221,8 @@ impl<'w> GraphicsNeeded<'w> {
     }
 }
 
-fn upgrade<'w>(world: &'w World, player: &Player, unit_type: i32) -> Option<&'w crate::world::UnitClassUpgrade> {
-    world.upgrade(*player.objects.upgrades.get(usize::try_from(unit_type).ok()?)?)
+fn upgrade<'w>(world: &'w World, player: &Player, unit_type: ClassId) -> Option<&'w crate::world::UnitClassUpgrade> {
+    world.upgrade(*player.objects.upgrades.get(unit_type.index())?)
 }
 
 #[cfg(test)]
@@ -238,8 +238,8 @@ mod tests {
         world.install_graphics(table);
         for (id, model) in (1_u16..).zip(models) {
             let mut class = crate::world::UnitClass::new();
-            class.fields.mUnitType = id.into();
-            class.links.mModel = model;
+            class.fields.unit_type = ClassId::new(id);
+            class.links.model = model;
             world.unit_classes_mut().insert(ClassId::new(id), class);
         }
 
@@ -249,13 +249,14 @@ mod tests {
         for (id, class) in (1000..).zip(1..=3) {
             let node = store.prepare_node(epoch);
             let (fields, data) = store.node_and_data_mut(node).unwrap();
-            (data.fields.mID, data.fields.mMakesUnit, data.fields.mUnitClass) = (id, true, class);
+            (data.fields.id, data.fields.makes_unit, data.fields.unit_class) =
+                (TechnologyId::new(id), true, Some(ClassId::new(class)));
             // Hidden by the scenario editor, and obsolete.
-            (fields.mScenEditorObsoleted, fields.mIsObsolete) = (class == 2, class == 3);
+            (fields.scen_editor_obsoleted, fields.is_obsolete) = (class == 2, class == 3);
             store.index_database_node(epoch, 0, node);
         }
         let mut player = Box::new(Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         world.set_player(PlayerId::new(1).unwrap(), player);
 
         let listed = |world: &World| {
@@ -271,8 +272,8 @@ mod tests {
 
         // A scenario, or the editor's Test game, that places the hidden one shows it from the start.
         let mut hero = Box::new(crate::world::Unit::new(false));
-        hero.rts.mPlayer = PlayerId::new(1);
-        hero.unit.mUnitClass = Some(ClassId::new(2));
+        hero.rts.player = PlayerId::new(1);
+        hero.unit.unit_class = Some(ClassId::new(2));
         world.units_mut().insert(hero, false);
         assert_eq!(listed(&world), [Some(1), Some(0)]);
     }

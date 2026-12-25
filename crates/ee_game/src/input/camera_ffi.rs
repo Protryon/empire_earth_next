@@ -1,10 +1,8 @@
 //! Live camera input. Resolve a device at the time of each read so a
 //! gesture cannot retain a stale binding after a device change.
 
-use std::cell::RefCell;
-
 use crate::input::camera::{Axis, CameraMode, View, ZoomSource};
-use crate::input::camera::{CameraEvent, CameraGrab, CameraGrabs, CameraHost};
+use crate::input::camera::{CameraEvent, CameraHost};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use ee_base::input::entity::Entity;
 use ee_base::lle_enums::MouseEntity;
@@ -19,18 +17,17 @@ fn mouse(axis: Axis) -> Option<Entity> {
     Entity::mouse(device as u32)
 }
 
-thread_local! {
-    /// The main game form's and the scenario editor's grab scrolls.
-    static GRABS: RefCell<CameraGrabs> = const { RefCell::new([CameraGrab { grabbing: false }; 2]) };
-}
-
 /// Runs one of the camera events on the live camera.
 pub(crate) fn dispatch(event: CameraEvent, sim_world: &mut ee_sim::World) {
-    let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return };
-    let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner.owner, &owner.owner.camera);
-    GRABS.with(|grabs| {
-        crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, grabs, event, sim_world);
-    });
+    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
+    let owner = manager.owner;
+    let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
+    crate::input::camera::dispatch(
+        &mut Input { owner, targets: &owner.camera, camera },
+        &owner.ui.grabs,
+        event,
+        sim_world,
+    );
 }
 
 /// Route wheel and middle-button input for the active world view.
@@ -38,7 +35,7 @@ pub(crate) fn pointer(view: View, sim_world: &mut ee_sim::World) {
     use ee_base::input::hotkey::HotKeyEvent;
     let value = |axis| mouse(axis).map_or(0, Entity::value);
     let middle = |event| mouse(Axis::Middle).is_some_and(|e| e.test(event));
-    let grabbing = GRABS.with_borrow(|grabs| grabs[view as usize].grabbing);
+    let grabbing = crate::ui_runtime::ui_objects::manager().is_some_and(|m| m.owner.ui.grabs.grabbing(view));
     let pointer = crate::input::camera::CameraPointer {
         moved: grabbing && (value(Axis::X) != 0 || value(Axis::Y) != 0),
         wheel: value(Axis::Wheel) != 0,
@@ -52,6 +49,7 @@ pub(crate) fn pointer(view: View, sim_world: &mut ee_sim::World) {
 
 /// Retain one manager's camera across a gesture, including any reentrant form calls.
 struct Input<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     targets: &'a ee_render::camera::GameCamera,
     camera: crate::gamecpp::camera_io::CameraIoHost<'a>,
 }
@@ -77,7 +75,7 @@ impl CameraHost for Input<'_> {
     }
 
     fn freeze(&mut self, frozen: bool) {
-        Ffi.sc_cam_freeze(frozen);
+        Ffi.sc_cam_freeze(frozen, self.owner);
     }
     fn present(&self, axis: Axis) -> bool {
         mouse(axis).is_some()
@@ -107,7 +105,7 @@ impl CameraHost for Input<'_> {
         }
     }
     fn cinematic(&self, world: &ee_sim::World) -> bool {
-        ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().mInCinematic)
+        ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().in_cinematic)
     }
     fn mode(&self, _: &ee_sim::World) -> CameraMode {
         CameraMode::from_number(self.targets.snapshot().map_or(0, |s| s.mode))
@@ -119,5 +117,7 @@ impl CameraHost for Input<'_> {
 
 /// Clear any previous grab when the game or editor starts or closes.
 pub(crate) fn reset_grab(view: View) {
-    GRABS.with(|grabs| crate::input::camera::reset_grab(grabs, view as usize));
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        manager.owner.ui.grabs.reset(view);
+    }
 }

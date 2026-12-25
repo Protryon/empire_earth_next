@@ -3,6 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::FormKey;
@@ -20,15 +21,12 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 // ---- forms and the manager
 
 /// Read the model's row before suppressing the intro track for an in-game transition.
-pub(crate) fn form_music(form: u32, o: EeScreensShimOut) {
-    let music = crate::iced_ui::ScreenId::from_form(form).map(crate::iced_ui::row_music).unwrap_or_default();
-    out(o, &music);
+pub(crate) fn form_music(screen: ScreenId, o: EeScreensShimOut) {
+    out(o, &crate::iced_ui::row_music(screen));
 }
 
-pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
-    if let Some(screen) = crate::iced_ui::ScreenId::from_form(form) {
-        crate::iced_ui::set_row_music(screen, text(t));
-    }
+pub(crate) fn form_set_music(screen: ScreenId, t: EeScreensShimText) {
+    crate::iced_ui::set_row_music(screen, text(t));
 }
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
@@ -76,7 +74,6 @@ use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
 use crate::menu::dialog::Display;
 use crate::menu::main_game_options::OptionsEvent;
 use crate::menu::menu_event::MenuEvent;
-use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
     crate::menu::dialog_inputs_ffi::show(
@@ -90,13 +87,6 @@ fn message(t: &[u8], action: Option<ScreenAnswer>, flag: bool) {
     crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, Request::screen(t, action));
 }
 
-/// The text of the `UWideString` scratch slot `slot`.
-fn scratch_text(slot: S) -> Vec<u8> {
-    let mut v = Vec::new();
-    crate::ui_host::str_direct::out_wide(EeScreensShimOut::of(&mut v), crate::ui_host::str_direct::scratch(slot));
-    v
-}
-
 /// Campaign messages have no associated form. Settings operates on the current options.
 pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World) {
     let event: MenuEvent = match action {
@@ -104,7 +94,7 @@ pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World)
         ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::CampaignEvent::MessageClosed.into(),
         ScreenAnswer::RestoreDefaults => crate::menu::settings_form::SettingsEvent::RestoreYes.into(),
     };
-    crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+    crate::menu::menus_ffi::dispatch_screen_event(event, None, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {
@@ -128,11 +118,6 @@ pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
 
 pub(crate) fn display_message(t: EeScreensShimText, flag: bool) {
     message(text(t), None, flag)
-}
-
-/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchShimMessage), true, NULL, 0, true)`.
-pub(crate) fn display_shim_message() {
-    message(&scratch_text(S::kScratchShimMessage), None, true)
 }
 
 /// Warns that the campaign holds another copy of the scenario.

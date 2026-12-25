@@ -54,18 +54,19 @@ impl PlacementHost for UnitSweepHost<'_> {
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
 /// activates it, and the active list holds ids), the queued placements flushed, built when it has a tile node, put
-/// on the ground -> its id (0: none).
+/// on the ground -> its id (0: none). `finished`: else it stays the foundation it is placed as.
 fn create(
     h: &mut impl PlacementHost,
     owner: &dyn GameWorld,
     class: UnitClassHandle,
     player: PlayerHandle,
     (x, y): (i64, i64),
+    finished: bool,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let player_id = {
         let world = &*sim_world;
-        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.mPlayerID as i32)
+        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.player_id as i32)
     };
     let Some(unit) = h.create_unit(class, player_id, (x, y), sim_world) else { return 0 };
     h.add_pending(player, sim_world);
@@ -76,13 +77,45 @@ fn create(
         let world = &*sim_world;
         UnitView::from_world_handle(world, unit).filter(UnitView::has_tile_node).map(|u| u.complex_key_in(world))
     };
-    if let Some(producer) = placed {
+    if let Some(producer) = placed.filter(|_| finished) {
         h.finish(producer, sim_world);
     }
     owner.update_in(sim_world, |world| {
         h.place_on_ground(world, unit);
-        world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID))
+        world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.unit_id))
     })
+}
+
+/// A finished unit of `class` for `player` on a tile, as the sweep makes its producers -> its id (0: none).
+pub(crate) fn create_finished(
+    owner: &dyn GameWorld,
+    class: UnitClassHandle,
+    player: PlayerHandle,
+    tile: (i64, i64),
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    create(&mut UnitSweepHost(owner), owner, class, player, tile, true, sim_world)
+}
+
+/// A building of `class` for `player` on a tile, `percent` of it built (0: its foundation) -> its id (0: none).
+pub(crate) fn create_partly_built(
+    owner: &dyn GameWorld,
+    class: UnitClassHandle,
+    player: PlayerHandle,
+    tile: (i64, i64),
+    percent: i32,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    let id = create(&mut UnitSweepHost(owner), owner, class, player, tile, false, sim_world);
+    let key = u32::try_from(id).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
+    let Some(key) = key.filter(|_| percent > 0) else { return id };
+    let stats = sim_world.units().get(key).and_then(|unit| unit.unit.stats);
+    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points);
+    if let Some(unit) = sim_world.units_mut().get_mut(key) {
+        unit.unit.hit_points = whole * percent / 100;
+        unit.complex.is_foundation = false;
+    }
+    id
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.
@@ -95,7 +128,7 @@ fn produce(
     let done = h.produce(request.producer, request.class, sim_world);
     let player = {
         let world = &*sim_world;
-        let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.mPlayer);
+        let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.player);
         id.and_then(|pid| world.player_key(pid))
     };
     if let Some(player) = player {
@@ -109,7 +142,7 @@ fn find_spot(
     owner: &dyn GameWorld,
     world: WorldView<'_>,
     player: PlayerHandle,
-    ty: i64,
+    ty: ee_sim::ids::ClassId,
     (cx, cy): (i64, i64),
     sim_world: &ee_sim::World,
 ) -> Option<(i64, i64)> {
@@ -119,14 +152,7 @@ fn find_spot(
         x >= 0
             && y >= 0
             && map.tile(x, y).is_some()
-            && ee_sim::units::uu_ffi::can_build_at(
-                owner,
-                Some(player),
-                ty as i32,
-                [x as i32, y as i32],
-                true,
-                sim_world,
-            )
+            && ee_sim::units::uu_ffi::can_build_at(owner, Some(player), ty, [x as i32, y as i32], true, sim_world)
     })
 }
 
@@ -145,7 +171,7 @@ fn make_producers(
         let plan = pending.next(sim_world, view, producers);
         let Some((i, ty, class, origin)) = plan else { break };
         let Some((x, y)) = find_spot(owner, world.of(sim_world), player, ty, origin, sim_world) else { continue };
-        let id = create(h, owner, class, player, (x, y), sim_world);
+        let id = create(h, owner, class, player, (x, y), true, sim_world);
         if id != 0 {
             producers[i] = id as u32;
         }
@@ -264,7 +290,7 @@ fn completion_runs_after_placement_and_before_grounding() {
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(self.unit).unwrap();
-                u.rts.mTileNode = self.placed.then(|| ee_sim::ids::UnitId::from_parts(1, u32::MAX));
+                u.rts.tile_node = self.placed.then(|| ee_sim::ids::UnitId::from_parts(1, u32::MAX));
             }
         }
         fn finish(&mut self, complex: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
@@ -272,30 +298,30 @@ fn completion_runs_after_placement_and_before_grounding() {
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(complex).unwrap();
-                assert!(u.rts.mTileNode.is_some());
-                u.rts.mUnitID += 1;
+                assert!(u.rts.tile_node.is_some());
+                u.rts.unit_id += 1;
             }
         }
         fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: UnitHandle) {
             assert_eq!(unit, self.unit);
-            assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
+            assert_eq!(world.units().get_by_handle(unit).unwrap().rts.unit_id, if self.placed { 8 } else { 7 });
         }
     }
     let mut world = ee_sim::World::new();
     let mut p = Box::new(ee_sim::world::Player::new());
-    p.rts.mPlayerID = 2;
+    p.rts.player_id = 2;
     let slot = ee_sim::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
-    u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mUnitID = 7;
+    u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+    u.rts.unit_id = 7;
     let (id, unit) = world.units_mut().insert(u, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };
     let class = UnitClassHandle::from_raw(1).unwrap();
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 7);
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), true, sim_world)), 7);
     host.placed = true;
-    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), sim_world)), 8);
+    assert_eq!(owner.update(|sim_world| create(&mut host, &owner, class, player, (3, 4), true, sim_world)), 8);
 }

@@ -106,7 +106,7 @@ def parse(path):
     # the chunk list starts at the first (0, 250, 251 or 252, tag 1, size) record after the header
     start=None
     for p in range(4,len(raw)-16):
-        if raw[p:p+12] in tuple(struct.pack('<III',0,v,1) for v in range(250,300)):start=p;break   # 251-299: the port's saves
+        if raw[p:p+12] in tuple(struct.pack('<III',0,v,1) for v in range(250,400)):start=p;break   # 251 on: the port's saves
     if start is None:raise ValueError('no checksum chunk')
     chunks=[];p=start
     while p<len(raw):
@@ -120,6 +120,18 @@ def parse(path):
         chunks.append(dict(offset=p,tag=tag,name=TAGS.get(tag,'?'),version=(major,minor),size=size,compressed=comp,data=data))
         p+=16+size
     return dict(raw=raw,header=raw[4:start],header_offset=4,chunks=chunks)
+
+
+def without(path, tag):
+    """The bytes of the save without its chunk of this tag, in the header's list of chunks as well."""
+    S=parse(path);tags=[c['tag'] for c in S['chunks']]
+    listed=struct.pack(f'<{len(tags)+1}I',len(tags),*tags)
+    if tags.count(tag)!=1 or S['header'].count(listed)!=1:raise ValueError(f'{path}: no single chunk {tag} in a single list')
+    left=[t for t in tags if t!=tag]
+    body=S['header'].replace(listed,struct.pack(f'<{len(left)+1}I',len(left),*left))
+    for c in S['chunks']:
+        if c['tag']!=tag:body+=S['raw'][c['offset']:c['offset']+16+c['size']]
+    return struct.pack('<I',len(body))+body
 
 
 def ranges(a,b,limit=20):

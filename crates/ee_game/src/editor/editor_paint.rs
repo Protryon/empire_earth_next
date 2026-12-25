@@ -173,13 +173,13 @@ pub(crate) mod live {
     fn post(paint: &PaintRef) {
         crate::commands::runtime::post(GameAction::paint(paint));
     }
-    fn bound(active: bool) {
+    fn bound(owner: &crate::sim_world::WorldCell, active: bool) {
         let (l, t, r, b) = if active {
             (Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom())
         } else {
             (0., 0., obj_direct::gb_window_width(), obj_direct::gb_window_height())
         };
-        Ffi.mouse_set_bounds(l, t, r, b);
+        owner.mouse.set_bounds([l, t, r, b]);
         editor::with_shown_edge_scroll(|scroll| {
             crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
         });
@@ -195,18 +195,25 @@ pub(crate) mod live {
         fn take(&self) -> Option<Drag> {
             self.0.take()
         }
-        pub(crate) fn cancel(&self) {
+        pub(crate) fn cancel(&self, owner: &crate::sim_world::WorldCell) {
             if self.take().is_some() {
-                bound(false);
+                bound(owner, false);
             }
         }
-        pub(crate) fn store_mouse_tile(&self, sim_world: &ee_sim::World) {
-            let (Some(tile), _) = sample(&mut Ffi, [Ffi.mouse_x(), Ffi.mouse_y()], sim_world) else { return };
+        pub(crate) fn store_mouse_tile(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) {
+            let at = owner.mouse.position();
+            let (Some(tile), _) = sample(&mut Ffi, [at.x, at.y], sim_world) else { return };
             if let Some(Drag::Left(stroke, _)) = self.0.borrow_mut().as_mut() {
                 stroke.last = tile;
             }
         }
-        pub(crate) fn input(&self, at: [f32; 2], terrain: Option<&TerrainTab>, sim_world: &mut ee_sim::World) {
+        pub(crate) fn input(
+            &self,
+            owner: &crate::sim_world::WorldCell,
+            at: [f32; 2],
+            terrain: Option<&TerrainTab>,
+            sim_world: &mut ee_sim::World,
+        ) {
             let [l, t, r, b] = bounds();
             let [x, y] = at;
             if !(l..=r).contains(&x) || !(t..=b).contains(&y) || !Ffi.view_contains(x, y) {
@@ -231,45 +238,46 @@ pub(crate) mod live {
                         at,
                         state.elevation.paint(),
                         grab,
-                        || crate::gamecpp::records::world_map_rts(sim_world).mF1955F4,
+                        || crate::gamecpp::records::world_map_rts(sim_world).f1955f4,
                         sim_world,
                     );
                     (SePaintKind::Elevation { level }, false)
                 };
                 let (last, found, _) = pick(&mut Ffi, at, centered, sim_world);
                 let stroke = Stroke { last, centered, radius: state.brush.size as i32 };
-                bound(true);
+                bound(owner, true);
                 let paint = PaintRef::new(kind);
                 if found && paint.queue_area(square(last, stroke.radius), sim_world) {
                     post(&paint);
                 }
                 self.0.replace(Some(Drag::Left(stroke, paint)));
             } else if terrain.is_none() && Ffi.mouse_right_just_pressed() && !Ffi.mouse_left_down() {
-                self.grab(at, sim_world);
+                self.grab(owner, at, sim_world);
             }
         }
-        fn grab(&self, at: [f32; 2], sim_world: &ee_sim::World) {
+        fn grab(&self, owner: &crate::sim_world::WorldCell, at: [f32; 2], sim_world: &ee_sim::World) {
             if let Some(grab) = Grab::begin(&mut Ffi, at, editor::editor_snapshot().brush.size as i32, sim_world) {
-                bound(true);
+                bound(owner, true);
                 self.0.replace(Some(Drag::Right(grab)));
             }
         }
         /// Once a frame, also with a stationary cursor while the edge scrolls. The drag is taken out while the game
         /// is called, which can come back to the editor via an action.
-        pub(crate) fn tick(&self, sim_world: &mut ee_sim::World) {
+        pub(crate) fn tick(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
             let Some(mut drag) = self.take() else { return };
-            let at = [Ffi.mouse_x(), Ffi.mouse_y()];
+            let at = owner.mouse.position();
+            let at = [at.x, at.y];
             let state = editor::editor_snapshot();
             if state.suspended {
-                bound(false);
+                bound(owner, false);
                 return;
             }
             match &mut drag {
                 Drag::Left(stroke, paint) => {
                     if !Ffi.mouse_left_down() || Ffi.mouse_left_just_unpressed() {
-                        bound(false);
+                        bound(owner, false);
                         if state.current_tab == EditorPage::Elevation && Ffi.mouse_right_down() {
-                            self.grab(at, sim_world);
+                            self.grab(owner, at, sim_world);
                         }
                         return;
                     }
@@ -281,7 +289,7 @@ pub(crate) mod live {
                 }
                 Drag::Right(grab) => {
                     if !Ffi.mouse_right_down() || Ffi.mouse_right_just_unpressed() {
-                        bound(false);
+                        bound(owner, false);
                         return;
                     }
                     if let Some((level, rect)) = grab.drag(&mut Ffi, at, state.elevation.tool, sim_world) {

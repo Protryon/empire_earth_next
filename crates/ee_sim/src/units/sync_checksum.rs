@@ -73,7 +73,7 @@ impl ChecksumParts {
             units,
             diagnostics,
             groups,
-            tick: world.saved_physics().mCurrentTick,
+            tick: world.saved_physics().current_tick,
             seed: world.gameplay_seed(),
             processed,
             ai,
@@ -137,7 +137,7 @@ mod tests {
         let mut world = World::new();
         let mut other = World::new();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mCurrentTick: 7,
+            current_tick: 7,
             ..world.saved_physics()
         });
         world.restore_gameplay_seed(u32::MAX);
@@ -153,13 +153,13 @@ mod tests {
     fn standalone_checks_include_installed_player_caps_until_publication() {
         let mut world = World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mPlayerID = 1;
-        p.saved.mResourceCaps[6] = 5;
+        p.rts.player_id = 1;
+        p.saved.resource_caps[6] = 5;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 19;
+        unit.rts.unit_id = 19;
         let handle = world.units_mut().insert(unit, true).1;
         let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
-        p.objects.mActiveGroup = Some(active);
+        p.objects.active_group = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.restore_gameplay_seed(9);
         assert_eq!(compute(&mut world, 0, 3), 22);
@@ -174,23 +174,19 @@ mod tests {
 
     #[test]
     fn diagnostic_sum_follows_live_links_through_base_units() {
-        use crate::units::{
-            goals::EeUnitsGoalQueue,
-            kinds,
-            location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        };
+        use crate::units::{goals::EeUnitsGoalQueue, kinds, location::EeUnitsLocationGoal};
         let mut world = World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
         world.goals_mut().set_kind_state(
             goal,
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),
         );
         let mut first = Box::new(crate::world::Unit::new(true));
-        first.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+        first.rts.object_kind = kinds::ObjectKind::Unit;
         first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (id, _) = world.units_mut().insert(first, true);
         let mut second = Box::new(crate::world::Unit::new(true));
-        second.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        second.rts.object_kind = kinds::ObjectKind::ComplexUnit;
         for goals in [vec![Some(goal), None], vec![], vec![Some(goal)]] {
             second.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
         }

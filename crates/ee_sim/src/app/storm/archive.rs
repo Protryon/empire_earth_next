@@ -2,7 +2,7 @@
 //! effect. The effect number joins these chunks independently of load order.
 //! A live path request is session-local. StormState::restore schedules a
 //! fresh request once the matching effect supplies its footprint.
-use super::{new_fields, StormSchedule, StormState, STORM_UNKNOWN};
+use super::{new_fields, StormKind, StormSchedule, StormState};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
 use crate::world::graphic_effects::GraphicKind;
@@ -53,14 +53,14 @@ impl StormRecord {
         self.effect = u32::from_le_bytes(bytes);
         result?;
         let k = &mut state.fields;
-        k.mTargetIntensity = file.read_f32()?;
-        k.mIntensity = file.read_f32()?;
-        k.mStep = file.read_f32()?;
-        k.mType = file.read_i32()?;
-        k.mState = file.read_i32()?;
-        k.mNextMoveTime = file.read_u32()?;
-        k.mIsSevere = file.read_bool()?;
-        k.mEndTime = file.read_u32()?;
+        k.target_intensity = file.read_f32()?;
+        k.intensity = file.read_f32()?;
+        k.step = file.read_f32()?;
+        k.kind = StormKind::from_saved(file.read_i32()?);
+        k.state = file.read_i32()?;
+        k.next_move_time = file.read_u32()?;
+        k.is_severe = file.read_bool()?;
+        k.end_time = file.read_u32()?;
         Ok(())
     }
 
@@ -77,14 +77,14 @@ impl StormRecord {
         rect(file, &mut state.area.bounds(), true);
         let k = state.fields;
         file.write_u32(self.effect)?;
-        file.write_f32(k.mTargetIntensity)?;
-        file.write_f32(k.mIntensity)?;
-        file.write_f32(k.mStep)?;
-        file.write_i32(k.mType)?;
-        file.write_i32(k.mState)?;
-        file.write_u32(k.mNextMoveTime)?;
-        file.write_bool(k.mIsSevere)?;
-        file.write_u32(k.mEndTime)
+        file.write_f32(k.target_intensity)?;
+        file.write_f32(k.intensity)?;
+        file.write_f32(k.step)?;
+        file.write_i32(StormKind::saved(k.kind))?;
+        file.write_i32(k.state)?;
+        file.write_u32(k.next_move_time)?;
+        file.write_bool(k.is_severe)?;
+        file.write_u32(k.end_time)
     }
 }
 
@@ -93,7 +93,7 @@ impl StormRecord {
 pub fn load_storms(file: &mut impl FileIo) -> Result<impl Iterator<Item = StormRecord> + '_> {
     let count = file.read_u32()?;
     Ok((0..count).map(move |_| {
-        let state = StormState { fields: new_fields(STORM_UNKNOWN), ..Default::default() };
+        let state = StormState { fields: new_fields(None), ..Default::default() };
         let mut record = StormRecord { state, effect: 0 };
         let _ = record.read(file, usize::MAX);
         record
@@ -149,7 +149,7 @@ impl WeatherArchive {
 
 impl EeEnvironmentFields {
     fn weather_archive(&self) -> WeatherArchive {
-        WeatherArchive { schedule: StormSchedule::from(self), colors: [self.mC24, self.mC18], last_word: self.mL50 }
+        WeatherArchive { schedule: StormSchedule::from(self), colors: [self.c24, self.c18], last_word: self.l50 }
     }
 
     /// A truncated live load keeps each successful field. The enabled
@@ -158,9 +158,9 @@ impl EeEnvironmentFields {
         let mut archive = self.weather_archive();
         let result = archive.read(file);
         archive.schedule.publish(self);
-        self.mInterval = archive.schedule.interval;
-        [self.mC24, self.mC18] = archive.colors;
-        self.mL50 = archive.last_word;
+        self.interval = archive.schedule.interval;
+        [self.c24, self.c18] = archive.colors;
+        self.l50 = archive.last_word;
         result
     }
 
@@ -210,9 +210,7 @@ impl SavedFootprint {
     pub(crate) fn read(input: &mut &[u8], effect: u32, kind: GraphicKind) -> Result<Self, &'static str> {
         use crate::units::save_prim::NativeFields;
         use ee_base::fs::MemoryBuffer;
-        const RAIN: GraphicKind = GraphicKind(0x2a);
-        const SNOW: GraphicKind = GraphicKind(0x3d);
-        if !matches!(kind, RAIN | SNOW) || effect == 0 {
+        if !matches!(kind, GraphicKind::RAIN | GraphicKind::SNOW) || effect == 0 {
             return Err("invalid native weather effect");
         }
         let mut file = NativeFields(input);
@@ -231,7 +229,7 @@ impl SavedFootprint {
         file.number()?; // intensity
         file.flag()?; // sustained
         file.number()?; // drop count
-        if kind == RAIN {
+        if kind == GraphicKind::RAIN {
             file.number()?; // rumble delay
         }
         file.take::<20>().ok_or("truncated native weather position, radius or drop list size")?;
@@ -247,7 +245,7 @@ impl SavedFootprint {
 #[test]
 fn saved_rain_and_snow_leave_the_next_effect_aligned() {
     use ee_base::fs::MemoryBuffer;
-    for kind in [GraphicKind(0x2a), GraphicKind(0x3d)] {
+    for kind in [GraphicKind::RAIN, GraphicKind::SNOW] {
         let mut buffer = MemoryBuffer::new(128, true, 1);
         let tiles = [[3, 4], [8, 7]];
         assert_eq!(save_footprint(&mut buffer, &tiles, [5, 6]), Ok(()));
@@ -256,7 +254,7 @@ fn saved_rain_and_snow_leave_the_next_effect_aligned() {
         bytes.extend(0.7f32.to_le_bytes());
         bytes.push(1);
         bytes.extend(17u32.to_le_bytes());
-        if kind == GraphicKind(0x2a) {
+        if kind == GraphicKind::RAIN {
             bytes.extend(0.1f32.to_le_bytes());
         }
         bytes.extend([0; 20]);
@@ -289,11 +287,11 @@ fn weather_archive_preserves_manager_tail_and_partial_loads() {
     saved.write(&mut file).unwrap();
     let bytes = file.contents();
     assert_eq!(bytes.len(), 52);
-    let mut manager = EeEnvironmentFields { mMaxStorms: 17, mL50: 22, ..Default::default() };
+    let mut manager = EeEnvironmentFields { max_storms: 17, l50: 22, ..Default::default() };
     let mut partial = MemoryBuffer::over((&bytes[..48]).into(), 128, true);
     assert!(manager.load_weather_fields(&mut partial).is_err());
-    assert_eq!((manager.mState, manager.mInterval, manager.mMaxStorms, manager.mL50), (7, 153, 17, 22));
-    assert_eq!((manager.mC24.red, manager.mC18.blue), (0.5, 0.25));
+    assert_eq!((manager.state, manager.interval, manager.max_storms, manager.l50), (7, 153, 17, 22));
+    assert_eq!((manager.c24.red, manager.c18.blue), (0.5, 0.25));
     let mut full = MemoryBuffer::over(bytes.into(), 128, true);
     manager.load_weather_fields(&mut full).unwrap();
     let mut copy = MemoryBuffer::new(128, true, 1);

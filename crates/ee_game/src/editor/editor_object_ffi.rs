@@ -52,7 +52,7 @@ impl ObjectHost for Host {
     fn edit(&mut self, entry: u32, edit: &mut dyn FnMut(&mut EeScenarioObjectFields), sim_world: &mut ee_sim::World) {
         let Some(id) = scenario_object(self.0, entry, sim_world) else { return };
         if let Some(object) = sim_world.scenario_mut().element_mut(id).and_then(|element| element.as_object_mut()) {
-            edit(&mut object.mFields);
+            edit(&mut object.fields);
         }
     }
     fn set_parent(&mut self, entry: u32, parent: u32, sim_world: &mut ee_sim::World) {
@@ -106,7 +106,7 @@ impl ObjectHost for Host {
         let Some(id) = scenario_object(self.0, entry, sim_world) else { return };
         let ids = ({
             let world = &*sim_world;
-            world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.mUnits.items.clone())
+            world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.units.items.clone())
         })
         .unwrap_or_default();
         for id in ids {
@@ -118,7 +118,7 @@ impl ObjectHost for Host {
 
     fn pointer(&self) -> Pointer {
         Pointer {
-            view: crate::ui_host::obj_direct::view_rect(),
+            view: self.0.camera.viewport().view_rectangle,
             press: if Ffi.mouse_left_just_pressed() {
                 Some(Button::Left)
             } else if Ffi.mouse_right_just_pressed() {
@@ -134,7 +134,7 @@ impl ObjectHost for Host {
     fn gesture(&mut self, gesture: Gesture, sim_world: &mut ee_sim::World) {
         match gesture {
             Gesture::Begin => {
-                Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
+                self.0.mouse.set_bounds([Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom()]);
                 return;
             }
             Gesture::Cancel => {}
@@ -143,7 +143,8 @@ impl ObjectHost for Host {
             }
             Gesture::Click(Button::Right, at) => {
                 // (a miss gives the closest tile's centre)
-                let point = crate::gamecpp::utilities::point_unit_or_tile(at, false, sim_world).position;
+                let point =
+                    crate::gamecpp::utilities::point_unit_or_tile(&self.0.camera, at, false, sim_world).position;
                 ui14a_direct::trigger_remove(self.0, point.x, point.y, sim_world);
             }
             Gesture::SameType => {
@@ -155,7 +156,7 @@ impl ObjectHost for Host {
                 }
             }
         }
-        reset_bounds();
+        reset_bounds(self.0);
     }
 
     fn unit_sets(&mut self, sim_world: &ee_sim::World) -> Vec<(u32, Vec<u8>)> {
@@ -239,16 +240,12 @@ impl ObjectPage {
 impl Drop for ObjectPage {
     fn drop(&mut self) {
         if self.0.cancel_active_selection() {
-            reset_bounds();
+            reset_bounds(self.1);
         }
     }
 }
 
-fn reset_bounds() {
-    Ffi.mouse_set_bounds(
-        0.,
-        0.,
-        crate::ui_host::obj_direct::gb_window_width(),
-        crate::ui_host::obj_direct::gb_window_height(),
-    );
+fn reset_bounds(owner: &crate::sim_world::WorldCell) {
+    let window = [crate::ui_host::obj_direct::gb_window_width(), crate::ui_host::obj_direct::gb_window_height()];
+    owner.mouse.set_bounds([0., 0., window[0], window[1]]);
 }

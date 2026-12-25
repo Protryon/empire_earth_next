@@ -23,11 +23,11 @@ pub enum WeaponSite {
 /// Only a foundation itself uses its owner's graphic. A simple unit linked
 /// to a complex foundation still uses its own upgrade model.
 fn model(world: &crate::World, unit: &UnitView<'_>) -> Option<GraphicObjectHandle> {
-    if unit.is_complex() && unit.complex_fields().mIsFoundation {
-        let class = unit.unit_fields().mUnitClass.and_then(|id| world.class(id));
+    if unit.is_complex() && unit.complex_fields().is_foundation {
+        let class = unit.unit_fields().unit_class.and_then(|id| world.class(id));
         return crate::units::uu_body::foundation_graphic(world, unit.player_id(), class);
     }
-    unit.stats()?.links().mModel
+    unit.stats()?.links().model
 }
 
 /// Attack points are selected by game time, independently of both RNGs.
@@ -41,8 +41,8 @@ pub fn attack_point(world: &crate::World, unit: &UnitView<'_>, time: i32) -> Ge3
 pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite) -> (Ge3DPoint, bool) {
     let shooter = unit.complex_unit_in(world).expect("complex shooter");
     let fields = shooter.complex_fields();
-    let animation = fields.mAnimation as usize;
-    let index = fields.mWeaponTagPoint as usize;
+    let animation = fields.animation as usize;
+    let index = fields.weapon_tag_point as usize;
     let location = shooter.transform();
     let mut input = EeCombatWeaponIn {
         list_present: 1,
@@ -61,7 +61,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
         } else {
             if let Some(part) = mounts.turret_for(index) {
                 input.turret = 1;
-                input.yaw = fields.mTurretAngles[part as usize];
+                input.yaw = fields.turret_angles[part as usize];
             }
             WeaponPointKind::Turret
         };
@@ -101,11 +101,11 @@ mod tests {
     fn install_model(world: &mut crate::World, geometry: crate::geom::graphic::GraphicGeometry) -> Option<StatsHandle> {
         let mut table = GraphicTable::default();
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = 1;
+        row.fields.media_index = 1;
         let handle = table.push_with_geometry(row, geometry);
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
-        stats.links.mModel = handle;
+        stats.links.model = handle;
         Some(world.register_upgrade(stats))
     }
 
@@ -119,13 +119,13 @@ mod tests {
         let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
-        unit.unit.mStats = install_model(&mut world, geometry);
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.stats = install_model(&mut world, geometry);
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[1][3] = 5.;
         unit.physical_model.scale = 2.;
         let (id, _) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let shooter = UnitView::from_world_id(&world, id).unwrap();
         // (1,2,3) plus two half-unit x translations, scaled before the world offset.
         assert_eq!(weapon_point(&world, &shooter, WeaponSite::MuzzleFlash), (Ge3DPoint::new(4., 9., 6.), true));
@@ -148,10 +148,10 @@ mod tests {
         let stats = install_model(&mut world, geometry);
         let [from, to] = std::array::from_fn(|_| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = 2;
-            unit.unit.mStats = stats;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.unit.stats = stats;
             let (id, _) = world.units_mut().insert(unit, true);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             id
         });
         let from = UnitView::from_world_id(&world, from).unwrap();
@@ -160,7 +160,7 @@ mod tests {
         table.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields { mKind: 0x40, mDuration: 10, ..Default::default() },
+                fields: EeDataGraphicEffectFields { kind: 0x40, duration: 10, ..Default::default() },
                 object: None,
                 linked: [0; 3],
             }),
@@ -169,13 +169,18 @@ mod tests {
             graphic_effect: table.id(1),
             place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
-        let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x40), Some(&from), Some(&to))
-                .unwrap();
+        let launch = ProjectileLaunch::prepare(
+            &world,
+            EffectEntry::BetweenUnits,
+            GraphicKind::TRACER_BEAM,
+            Some(&from),
+            Some(&to),
+        )
+        .unwrap();
         world.shared.clock.set_presentation_ms(2);
         for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mGameTime: time,
+                game_time: time,
                 ..world.saved_physics()
             });
             let (_, view) = launch.resolve(&world, request).unwrap();
@@ -192,7 +197,7 @@ mod tests {
         world.restore_gameplay_seed(321);
         let mut table = GraphicTable::default();
         let mut graphic = GraphicDefinition::default();
-        graphic.fields.mMediaIndex = 1;
+        graphic.fields.media_index = 1;
         // One attack point and no weapon: the shot starts and ends at the default point.
         let model = CemModel {
             counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
@@ -208,23 +213,23 @@ mod tests {
         let handle = table.push_with_geometry(graphic, geometry);
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
-        stats.links.mModel = handle;
+        stats.links.model = handle;
         let stats = Some(world.register_upgrade(stats));
         let [from, to] = [1., 11.].map(|y| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = 2;
-            unit.unit.mStats = stats;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.unit.stats = stats;
             unit.physical_model.location = GeTransformation::IDENTITY;
             unit.physical_model.location.m[1][3] = y;
             unit.physical_model.scale = 4.;
             let (id, _) = world.units_mut().insert(unit, true);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             id
         });
         let from = UnitView::from_world_id(&world, from).unwrap();
         let to = UnitView::from_world_id(&world, to).unwrap();
         let Some(ProjectileLaunch::Shot { target, .. }) =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
         else {
             panic!("shot")
         };
@@ -252,7 +257,7 @@ mod tests {
         table.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields { mKind: 0x21, mDuration: 50_000, ..Default::default() },
+                fields: EeDataGraphicEffectFields { kind: 0x21, duration: 50_000, ..Default::default() },
                 object: None,
                 linked: [2, 0, 0],
             }),
@@ -267,7 +272,7 @@ mod tests {
         let mut store = EffectStore::new();
         let shot = Projectile::from_request(&world, request).unwrap();
         let launch =
-            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind::TRACERS, Some(&from), Some(&to))
                 .unwrap();
         let (live, view) = launch.resolve(&world, request).unwrap();
         assert_eq!(live, shot);

@@ -4,8 +4,8 @@
 //! the player holds (the statistics, the events, the queue).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player::ee_units_queued_digest;
-use crate::units::player_events::ee_units_events_digest;
+use crate::units::player::queued_digest;
+use crate::units::player_events::events_digest;
 use crate::units::player_stats::EeUnitsPlayerStats;
 use crate::world::player::Player;
 
@@ -62,37 +62,37 @@ fn put_hash(out: &mut Vec<u8>, h: u64) {
 fn fields_digest(p: &Player) -> u64 {
     let f = &p.fields;
     let mut d = Digest::default();
-    d.u32(f.mHackUnitClass as u32);
-    d.f32(f.mConversionFactor);
-    d.f32(f.mTributeFee);
-    d.u32(f.mMaxStartingCitizens as u32);
-    for v in f.mDamageFrom {
+    d.u32(f.hack_unit_class.map_or(u32::MAX, |class| class.raw().into()));
+    d.f32(f.conversion_factor);
+    d.f32(f.tribute_fee);
+    d.u32(f.max_starting_citizens as u32);
+    for v in f.damage_from {
         d.u32(v as u32);
     }
     let longs = [
-        f.mNumAttacks,
-        f.mHeroLimit,
-        f.mMiningLimit,
-        f.mLAF0,
-        f.mShareBonus,
-        f.mPopulationLimitBonus,
-        f.mNumHeroes,
-        f.mNumHeroesInProduction,
-        f.mNumTeleporters,
+        f.num_attacks,
+        f.hero_limit,
+        f.mining_limit,
+        f.laf0,
+        f.share_bonus,
+        f.population_limit_bonus,
+        f.num_heroes,
+        f.num_heroes_in_production,
+        f.num_teleporters,
     ];
     for v in longs {
         d.u32(v as u32);
     }
     let bools = [
-        f.mAreaConversion,
-        f.mBB42,
-        f.mBB44,
-        f.mInstantBuild,
-        f.mHealsUnits,
-        f.mBehindFirewall,
-        f.mEarthquakeShaken,
-        f.mShiftMode,
-        f.mJITManufacturing,
+        f.area_conversion,
+        f.bb42,
+        f.bb44,
+        f.instant_build,
+        f.heals_units,
+        f.behind_firewall,
+        f.earthquake_shaken,
+        f.shift_mode,
+        f.jit_manufacturing,
     ];
     for v in bools {
         d.u32(v as u32);
@@ -111,17 +111,17 @@ pub(crate) fn capture_player_state(world: &crate::World, player: Option<&Player>
     let Some(pl) = player else { return };
     let Some(events) = pl.events.events.as_deref() else { return };
     let mut r = Vec::new();
-    put(&mut r, pl.rts.mPlayerID as u32);
+    put(&mut r, pl.rts.player_id as u32);
     put(&mut r, game_time);
-    put_hash(&mut r, statistics_digest(&pl.stats_store, pl.statistics.mEndTime));
-    put_hash(&mut r, ee_units_events_digest(events));
-    put_hash(&mut r, ee_units_queued_digest(&pl.fields.mQueued));
+    put_hash(&mut r, statistics_digest(&pl.stats_store, pl.statistics.end_time));
+    put_hash(&mut r, events_digest(events));
+    put_hash(&mut r, queued_digest(&pl.fields.queued));
     put_hash(&mut r, fields_digest(pl));
     let s = &pl.saved;
-    for v in &s.mResourceCaps[2..7] {
+    for v in &s.resource_caps[2..7] {
         put(&mut r, *v as u32);
     }
-    let counts = [s.mPopulationCount, s.mEndOfGameCount, s.mNumVitalBuildings, s.mNumCapitols, s.mPopLimit];
+    let counts = [s.population_count, s.end_of_game_count, s.num_vital_buildings, s.num_capitols, s.pop_limit];
     for v in counts {
         put(&mut r, v as u32);
     }

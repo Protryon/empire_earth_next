@@ -4,7 +4,7 @@
 //! lowest communications tick each has reached. (The original's file transfers are gone: no game can start one, and a
 //! saved game reaches the other players through the lobby.)
 //!
-//! Every call on a C++ object (a message, the server, the protocol) is a `Host` call. The original's critical section
+//! Every call on another object (a message, the server, the protocol) is a `Host` call. The original's critical section
 //! is a re-entrant lock, held where it held it (`LogResponse` and `StoreSentMessage` across their message calls). The
 //! state the original read and wrote without a lock is read and written under its lock here, never across a call out:
 //! no Rust reference lives across a host call.
@@ -18,52 +18,47 @@ use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
 use ee_net_tcp::plugin::ProtocolError;
-use parking_lot::ReentrantMutex;
 
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;
+use ee_base::engine_message::EngineMessageKind as Kind;
+use ee_base::net_slot::NetSlot;
 
-pub const SLOT_SERVER: u8 = 0xfe;
-pub const SLOT_NONE: u8 = 0xff;
-pub const NONE32: u32 = 0xffff_ffff;
 const RING: usize = 50;
-
-pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
-pub const MSG_PAUSE_GAME: u8 = 0x33;
-pub const MSG_UNPAUSE_GAME: u8 = 0x35;
-pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
 
 /// The manager's calls out, in the original's terms.
 pub trait Host {
     type Msg: Message;
-    fn msg_type(&self, m: &Self::Msg) -> u8;
+    fn msg_type(&self, m: &Self::Msg) -> Option<Kind>;
     /// `sent->IsResponse(resp)`
     fn msg_is_response(&self, sent: &Self::Msg, resp: &Self::Msg) -> bool;
-    fn msg_slot(&self, m: &Self::Msg) -> u8;
+    fn msg_slot(&self, m: &Self::Msg) -> Option<NetSlot>;
     /// `ExportMessage`, the protocol's `SendTo(slot, ...)`, the export freed: the send's result (0 = kErrorOK)
-    fn msg_send_to(&self, slot: u8, m: &Self::Msg) -> Result<(), ProtocolError>;
+    fn msg_send_to(&self, slot: NetSlot, m: &Self::Msg) -> Result<(), ProtocolError>;
     /// `NEMCommunicationsTick::GetCurrentCommunicationsTick`
     fn msg_tick(&self, m: &Self::Msg) -> u32;
     /// The server's answer to its own message `m` of `kind` (tick, pause, unpause), from the server's slot
-    fn new_response(&self, kind: u8, m: &Self::Msg) -> Self::Msg;
-    fn last_tick(&self) -> i32;
-    fn set_last_tick(&self, tick: u32);
+    fn new_response(&self, kind: Kind, m: &Self::Msg) -> Self::Msg;
+    /// The number of the tick that comes next, none before the first
+    fn next_tick(&self) -> Option<u32>;
+    fn set_next_tick(&self, tick: u32);
     fn cts_processed(&self) -> u32;
     fn avg_physics(&self) -> u32;
     fn process_system_message(&self, m: &Self::Msg);
     /// `mSendThreadForceCTEvent->Set()`
     fn force_ct(&self);
-    fn last_ct_message_id(&self) -> u32;
+    /// The number of the last tick's message: none before the first
+    fn last_ct_message_id(&self) -> Option<u32>;
     /// The server's send-to-all-and-wait number, type, timeout and retries, then `mWaitForResponseEvent->Set()`
-    fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32);
+    fn start_send_to_all_and_wait(&self, number: u32, kind: Option<Kind>, timeout: u32, retries: u32);
     /// `TMGetTime`
     fn time(&self) -> u32;
-    fn reset_client_connection(&self, slot: u8);
+    fn reset_client_connection(&self, slot: NetSlot);
 }
 
 struct Sent<M> {
     msg: Option<M>,
-    responded: BTreeMap<u8, bool>,
+    responded: BTreeMap<NetSlot, bool>,
     time_sent: u32,
     outstanding: u8,
 }
@@ -81,7 +76,7 @@ struct Client {
 struct SState<M> {
     sent: Vec<Sent<M>>,
     current: usize,
-    clients: BTreeMap<u8, Box<Client>>,
+    clients: BTreeMap<NetSlot, Box<Client>>,
     current_number: u32,
     num_clients: u8,
     force_ct: bool,
@@ -89,7 +84,6 @@ struct SState<M> {
 
 pub struct MsgMgr<H: Host> {
     pub host: H,
-    s_lock: ReentrantMutex<()>,
     s: Mutex<SState<H::Msg>>,
 }
 
@@ -108,7 +102,6 @@ impl<H: Host> MsgMgr<H> {
     pub fn new(host: H) -> Self {
         MsgMgr {
             host,
-            s_lock: ReentrantMutex::new(()),
             s: Mutex::new(SState {
                 sent: (0..RING)
                     .map(|_| Sent { msg: None, responded: BTreeMap::new(), time_sent: 0, outstanding: 0 })
@@ -122,9 +115,8 @@ impl<H: Host> MsgMgr<H> {
         }
     }
 
-    /// The sent-message state, under its lock, for a closure that makes no call out.
+    /// The sent-message state, under its lock. The closure asks the host only for the time and for what a message says.
     fn with_s<R>(&self, f: impl FnOnce(&mut SState<H::Msg>) -> R) -> R {
-        let _g = self.s_lock.lock();
         f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -148,12 +140,12 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| s.clients.values().map(|c| c.lowest_ct).fold(0xffff_fffe, u32::min))
     }
 
-    pub fn slowest_responder(&self) -> u8 {
+    pub fn slowest_responder(&self) -> Option<NetSlot> {
         self.with_s(|s| {
-            let (mut highest, mut slowest) = (0u32, SLOT_NONE);
+            let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
                 if c.avg > highest {
-                    slowest = *slot;
+                    slowest = Some(*slot);
                     highest = c.avg;
                 }
             }
@@ -163,14 +155,14 @@ impl<H: Host> MsgMgr<H> {
 
     /// The server's `GetSlowestClientCPU`: the client with the highest CPU load over its history (ties: the higher
     /// slot), none when no client has any
-    pub fn slowest_client_cpu(&self) -> u8 {
+    pub fn slowest_client_cpu(&self) -> Option<NetSlot> {
         self.with_s(|s| {
-            let (mut highest, mut slowest) = (0u32, SLOT_NONE);
+            let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
                 let total = c.cpu_history.iter().fold(0u32, |a, v| a.wrapping_add(*v as u32));
                 if total > 0 && total >= highest {
                     highest = total;
-                    slowest = *slot;
+                    slowest = Some(*slot);
                 }
             }
             slowest
@@ -181,62 +173,53 @@ impl<H: Host> MsgMgr<H> {
     fn handle_sent(&self, m: &H::Msg) {
         let kind = self.host.msg_type(m);
         match kind {
-            MSG_COMMUNICATIONS_TICK => {
+            Some(kind @ Kind::CommunicationsTick) => {
                 let tick = self.host.msg_tick(m);
-                let last = self.host.last_tick();
-                if last == -2 || tick > last as u32 {
+                if self.host.next_tick().is_none_or(|next| tick >= next) {
                     let ct = self.host.cts_processed().wrapping_add(1);
                     let cpu = self.host.avg_physics() as u16;
-                    self.log_response_time(SLOT_SERVER, ct, cpu);
+                    self.log_response_time(NetSlot::Host, ct, cpu);
                     self.host.process_system_message(m);
-                    self.host.set_last_tick(tick);
+                    self.host.set_next_tick(tick.wrapping_add(1));
                 }
                 self.respond(kind, m);
             }
-            MSG_UNPAUSE_GAME | MSG_PAUSE_GAME => self.respond(kind, m),
-            MSG_SERVER_IS_ALIVE => {}
+            Some(kind @ (Kind::UnpauseGame | Kind::PauseGame)) => self.respond(kind, m),
+            Some(Kind::ServerIsAlive) => {}
             _ => self.host.process_system_message(m),
         }
     }
 
-    fn respond(&self, kind: u8, m: &H::Msg) {
+    fn respond(&self, kind: Kind, m: &H::Msg) {
         let r = self.host.new_response(kind, m);
         self.log_response(&r);
     }
 
     /// `LogResponse`: the first stored message the response answers, from a slot that still owed it, is marked
     pub fn log_response(&self, resp: &H::Msg) {
-        let _g = self.s_lock.lock();
         let slot = self.host.msg_slot(resp);
-        for i in 0..RING {
-            let Some(sent) = self.with_s(|s| s.sent[i].msg.clone()) else { continue };
-            if !self.host.msg_is_response(&sent, resp) {
-                continue;
-            }
-            let marked = self.with_s(|s| {
-                let force = s.force_ct;
-                let e = &mut s.sent[i];
-                match e.responded.get_mut(&slot) {
-                    Some(v) if !*v => {
-                        *v = true;
-                        e.outstanding = e.outstanding.wrapping_sub(1);
-                        Some(force && e.outstanding == 0)
-                    }
-                    _ => None,
+        let is_last = self.with_s(|s| {
+            for e in &mut s.sent {
+                if !e.msg.as_ref().is_some_and(|sent| self.host.msg_is_response(sent, resp)) {
+                    continue;
                 }
-            });
-            if let Some(force) = marked {
-                if force {
-                    self.host.force_ct();
+                let owed = slot.and_then(|slot| e.responded.get_mut(&slot));
+                if let Some(answered) = owed.filter(|answered| !**answered) {
+                    *answered = true;
+                    e.outstanding = e.outstanding.wrapping_sub(1);
+                    return s.force_ct && e.outstanding == 0;
                 }
-                break;
             }
+            false
+        });
+        if is_last {
+            self.host.force_ct();
         }
     }
 
     /// `LogResponseTime`: a client's time to answer the last tick, its CPU load and the tick it reached; every
     /// tenth answer recomputes the average (of the ten before it)
-    pub fn log_response_time(&self, slot: u8, ct: u32, cpu: u16) {
+    pub fn log_response_time(&self, slot: NetSlot, ct: u32, cpu: u16) {
         let known = self.with_s(|s| match s.clients.get_mut(&slot) {
             None => false,
             Some(c) => {
@@ -254,8 +237,8 @@ impl<H: Host> MsgMgr<H> {
             return;
         }
         let id = self.host.last_ct_message_id();
-        let sent_at = self.with_s(|s| s.sent_index(id).map(|i| s.sent[i].time_sent));
-        let time = sent_at.map(|t| if slot == SLOT_SERVER { 0 } else { self.host.time().wrapping_sub(t) });
+        let sent_at = self.with_s(|s| s.sent_index(id?).map(|i| s.sent[i].time_sent));
+        let time = sent_at.map(|t| if slot == NetSlot::Host { 0 } else { self.host.time().wrapping_sub(t) });
         self.with_s(|s| {
             if let Some(c) = s.clients.get_mut(&slot) {
                 if let Some(time) = time {
@@ -283,7 +266,7 @@ impl<H: Host> MsgMgr<H> {
 
     /// `RegisterSlot`: the slot added to every sent message (as owing nothing) and a client record;
     /// false when it was registered already
-    pub fn register_slot(&self, slot: u8) -> bool {
+    pub fn register_slot(&self, slot: NetSlot) -> bool {
         let added = self.with_s(|s| {
             if s.sent[0].responded.contains_key(&slot) {
                 return false;
@@ -312,14 +295,14 @@ impl<H: Host> MsgMgr<H> {
     }
 
     /// Whether the slot has its seat: it asked for one or came back, and was not removed since.
-    pub fn is_registered(&self, slot: u8) -> bool {
+    pub fn is_registered(&self, slot: NetSlot) -> bool {
         self.with_s(|s| s.clients.contains_key(&slot))
     }
 
     /// `Resend`: the stored message again to every slot that has not answered it; false once it is gone
     pub fn resend(&self, number: u32) -> bool {
         let Some(i) = self.with_s(|s| s.sent_index(number)) else { return false };
-        let mut after: Option<u8> = None;
+        let mut after: Option<NetSlot> = None;
         loop {
             let next = self.with_s(|s| {
                 let e = &s.sent[i];
@@ -345,8 +328,8 @@ impl<H: Host> MsgMgr<H> {
         if self.with_s(|s| s.num_clients) == 0 {
             return None;
         }
-        let number = guaranteed.then(|| self.store(m, SLOT_NONE, true));
-        let mut after: Option<u8> = None;
+        let number = guaranteed.then(|| self.store(m, None, true));
+        let mut after: Option<NetSlot> = None;
         loop {
             let next = self.with_s(|s| {
                 let e = &s.sent[s.current];
@@ -358,7 +341,7 @@ impl<H: Host> MsgMgr<H> {
             });
             let Some(slot) = next else { break };
             after = Some(slot);
-            if slot != SLOT_SERVER {
+            if slot != NetSlot::Host {
                 // (a guaranteed message is sent again until it is answered)
                 let _ = self.host.msg_send_to(slot, m);
             }
@@ -369,17 +352,17 @@ impl<H: Host> MsgMgr<H> {
 
     /// `SendTo`: one registered slot (the server's own handled at once); the stored number, or why it was not
     /// sent ([`NetError::NotConnected`] for an unknown slot)
-    pub fn send_to(&self, m: &H::Msg, slot: u8, guaranteed: bool) -> Result<u32, NetError> {
+    pub fn send_to(&self, m: &H::Msg, slot: NetSlot, guaranteed: bool) -> Result<u32, NetError> {
         let known = self.with_s(|s| s.sent[s.current].responded.contains_key(&slot));
         if !known {
             return Err(NetError::NotConnected);
         }
-        if slot == SLOT_SERVER {
+        if slot == NetSlot::Host {
             self.handle_sent(m);
         } else {
             self.host.msg_send_to(slot, m)?;
         }
-        Ok(self.store(m, slot, guaranteed))
+        Ok(self.store(m, Some(slot), guaranteed))
     }
 
     /// `SendToAllAndWait`: sent to all and stored; the server then waits for every answer
@@ -397,23 +380,20 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| s.clients.values_mut().for_each(|c| c.lowest_ct = ct));
     }
 
-    /// `StoreSentMessage`: the next ring entry takes the message; which slots owe an answer; its number
-    fn store(&self, m: &H::Msg, slot: u8, guaranteed: bool) -> u32 {
-        let _g = self.s_lock.lock();
+    /// `StoreSentMessage`: the next ring entry takes the message, sent to `slot` or to all; which slots owe an answer;
+    /// its number
+    fn store(&self, m: &H::Msg, slot: Option<NetSlot>, guaranteed: bool) -> u32 {
         // (a message can be sent again into the entry that already holds it: one still unanswered 50 stores later)
-        let old = self.with_s(|s| {
+        let (number, old) = self.with_s(|s| {
             s.current = if s.current == RING - 1 { 0 } else { s.current + 1 };
-            s.sent[s.current].msg.replace(m.clone())
-        });
-        drop(old);
-        let time = if guaranteed { self.host.time() } else { 0 };
-        self.with_s(|s| {
+            let old = s.sent[s.current].msg.replace(m.clone());
+            let time = if guaranteed { self.host.time() } else { 0 };
             let num_clients = s.num_clients;
             let e = &mut s.sent[s.current];
-            let owed = slot == SLOT_NONE && guaranteed;
+            let owed = slot.is_none() && guaranteed;
             e.responded.values_mut().for_each(|v| *v = !owed);
             if guaranteed {
-                if slot != SLOT_NONE {
+                if let Some(slot) = slot {
                     if let Some(v) = e.responded.get_mut(&slot) {
                         *v = false;
                     }
@@ -427,15 +407,17 @@ impl<H: Host> MsgMgr<H> {
             e.time_sent = time;
             let number = s.current_number;
             s.current_number = number.wrapping_add(1);
-            number
-        })
+            (number, old)
+        });
+        drop(old);
+        number
     }
 
     /// `UnregisterSlot`: the slot leaves the sent messages (an answer it owed no longer counted), and the
     /// clients, and its connection is reset. A slot is taken out once,
     /// whoever asks first. The caller need not hold the server's tick lock: a tick being sent goes to the slots that
     /// are left, and at most once more to the reset one, whose index the transport never gives to another client
-    pub fn unregister_slot(&self, slot: u8) {
+    pub fn unregister_slot(&self, slot: NetSlot) {
         let known = self.with_s(|s| {
             if !s.sent[0].responded.contains_key(&slot) {
                 return false;
@@ -458,22 +440,17 @@ impl<H: Host> MsgMgr<H> {
         self.host.reset_client_connection(slot);
     }
 
-    pub fn who_has_not_responded(&self, number: u32) -> u8 {
+    pub fn who_has_not_responded(&self, number: u32) -> Option<NetSlot> {
         self.with_s(|s| {
-            s.sent_index(number)
-                .and_then(|i| s.sent[i].responded.iter().find(|(_, v)| !**v).map(|(k, _)| *k))
-                .unwrap_or(SLOT_NONE)
+            s.sent_index(number).and_then(|i| s.sent[i].responded.iter().find(|(_, v)| !**v).map(|(k, _)| *k))
         })
     }
 
-    pub fn who_has_not_responded_next(&self, previous: u8, number: u32) -> u8 {
+    pub fn who_has_not_responded_next(&self, previous: NetSlot, number: u32) -> Option<NetSlot> {
         self.with_s(|s| {
-            s.sent_index(number)
-                .filter(|i| s.sent[*i].responded.contains_key(&previous))
-                .and_then(|i| {
-                    s.sent[i].responded.range((Excluded(previous), Unbounded)).find(|(_, v)| !**v).map(|(k, _)| *k)
-                })
-                .unwrap_or(SLOT_NONE)
+            s.sent_index(number).filter(|i| s.sent[*i].responded.contains_key(&previous)).and_then(|i| {
+                s.sent[i].responded.range((Excluded(previous), Unbounded)).find(|(_, v)| !**v).map(|(k, _)| *k)
+            })
         })
     }
 

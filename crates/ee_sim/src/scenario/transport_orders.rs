@@ -3,6 +3,7 @@
 use crate::ids::{GoalId, UnitHandle};
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
+use crate::unit_ids::EEUnitGoalKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadPreparation {
@@ -84,10 +85,10 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
         self.record(Trace::GoalValid, &[]) != 0
     }
     fn assign_load_goal(&mut self, target: u32, _sim_world: &mut crate::World) {
-        self.record(Trace::SetGoal, &[i64::from(target), i64::from(kActionPrepareToMove as i32)]);
+        self.record(Trace::SetGoal, &[i64::from(target), kActionPrepareToMove as i64]);
     }
     fn assign_load_clone(&mut self, unit: u32, _sim_world: &mut crate::World) {
-        self.record(Trace::SetGoalClone, &[i64::from(unit), i64::from(kActionPrepareToMove as i32)]);
+        self.record(Trace::SetGoalClone, &[i64::from(unit), kActionPrepareToMove as i64]);
     }
     fn delete_load_goal(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::GoalDelete, &[]);
@@ -128,17 +129,17 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
     }
 }
 
-fn load_kind(kind: LoadKind) -> u8 {
+fn load_kind(kind: LoadKind) -> EEUnitGoalKind {
     use crate::unit_ids::EEUnitGoalKind::{kGoalLoadGarrison, kGoalLoadTransport};
     match kind {
-        LoadKind::Garrison => kGoalLoadGarrison as u8,
-        LoadKind::Transport => kGoalLoadTransport as u8,
+        LoadKind::Garrison => kGoalLoadGarrison,
+        LoadKind::Transport => kGoalLoadTransport,
     }
 }
 
 /// Keep the original goal handle, including its arena generation, only when
 /// the live goal is the requested kind.
-fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId> {
+fn matching_goal(kind: LoadKind, current: Option<(EEUnitGoalKind, GoalId)>) -> Option<GoalId> {
     current.filter(|&(existing, _)| existing == load_kind(kind)).map(|(_, goal)| goal)
 }
 
@@ -178,7 +179,7 @@ impl LoadStep {
         target: u32,
     ) -> Self {
         match kind {
-            LoadKind::Garrison => records.garrison_members(state.mGroup, &mut state.lists().load),
+            LoadKind::Garrison => records.garrison_members(state.group, &mut state.lists().load),
             LoadKind::Transport => {
                 let carrier = records.saved(target);
                 if !carrier.effect().is_some_and(|u| u.transport) {
@@ -265,7 +266,7 @@ mod live {
 
     impl TransportOrders for EeScenarioHost<'_> {
         fn can_heal(&mut self, healer: u32, target: u32, sim_world: &crate::World) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_can_heal(
+            crate::units::uu_fill::game::unit_can_heal(
                 self.scene.owner(),
                 SavedComplex(healer),
                 SavedComplex(target),
@@ -274,10 +275,10 @@ mod live {
         }
         fn order_heal(&mut self, healer: u32, target: u32, sim_world: &mut crate::World) {
             let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             self.clear_queue(healer, 0, sim_world);
             self.apply_unit_goal(healer, sim_world);
-            self.unit_action(healer, kActionTurnToFaceHealee as i32, sim_world);
+            self.unit_action(healer, kActionTurnToFaceHealee, sim_world);
         }
         fn load_count(&mut self) -> usize {
             self.ctx.run_state_mut().expect("effect run").lists().load.len()
@@ -320,7 +321,7 @@ mod live {
             };
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
-                state.mGoal = Some(key);
+                state.goal = Some(key);
                 let units: Vec<_> = state.lists().load.iter().copied().flatten().collect();
                 goal_calls::append_load_order(
                     owner,
@@ -333,19 +334,19 @@ mod live {
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load.into_iter().map(Some).collect();
-            state.mGoal = Some(goal);
+            state.goal = Some(goal);
             LoadPreparation::Created
         }
         fn load_goal_valid(&mut self, sim_world: &crate::World) -> bool {
             crate::units::load::is_valid(
                 self.scene.owner(),
-                self.ctx.run_state_mut().expect("effect run").mGoal,
+                self.ctx.run_state_mut().expect("effect run").goal,
                 sim_world,
             )
         }
         fn assign_load_goal(&mut self, target: u32, sim_world: &mut crate::World) {
             self.clear_goals(target, 0, sim_world);
-            let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let goal = self.ctx.run_state_mut().expect("effect run").goal;
             goals::unit_set_goal_in(
                 self.scene.owner(),
                 SavedComplex(target),
@@ -353,11 +354,11 @@ mod live {
                 false,
                 sim_world,
             );
-            self.unit_action(target, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(target, kActionPrepareToMove, sim_world);
         }
         fn assign_load_clone(&mut self, unit: u32, sim_world: &mut crate::World) {
             self.clear_goals(unit, 0, sim_world);
-            let src = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let src = self.ctx.run_state_mut().expect("effect run").goal;
             let goal = goal_obj::clone_goal_in(self.scene.owner(), src, sim_world);
             goals::unit_set_goal_in(
                 self.scene.owner(),
@@ -366,10 +367,10 @@ mod live {
                 false,
                 sim_world,
             );
-            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(unit, kActionPrepareToMove, sim_world);
         }
         fn delete_load_goal(&mut self, sim_world: &mut crate::World) {
-            let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let goal = self.ctx.run_state_mut().expect("effect run").goal;
             goal_obj::delete_goal_in(self.scene.owner(), goal, sim_world);
         }
         fn has_rejected_units(&mut self) -> bool {
@@ -432,17 +433,17 @@ mod live {
             sim_world: &mut crate::World,
         ) {
             let goal = location(self.scene.owner(), point, forced, sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             self.clear_goals(unit, 0, sim_world);
             self.apply_unit_goal(unit, sim_world);
             if !skip_carried || self.effect_unit(unit, sim_world).unwrap_or_default().container.is_none() {
-                self.unit_action(unit, kActionTakeoff as i32, sim_world);
+                self.unit_action(unit, kActionTakeoff, sim_world);
             }
         }
         fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             let target = self.effect_unit(unit, sim_world).unwrap_or_default();
             let destination = unload_destination(
                 sim_world,
@@ -461,9 +462,9 @@ mod live {
                 |sim_world| self.clear_goals(unit, 0, sim_world),
                 |sim_world| location(owner, point, true, sim_world),
             );
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(destination);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(destination);
             self.apply_unit_goal(unit, sim_world);
-            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
+            self.unit_action(unit, kActionPrepareToMove, sim_world);
         }
     }
 }
@@ -478,27 +479,27 @@ mod tests {
     fn empty_load_does_not_prepare_a_goal_and_a_missing_target_cannot_reuse_one() {
         let owner = super::super::world_views::TestOwner::new();
         let mut state = super::super::run_state::EeScenarioRunState::default();
-        state.lists().rejected.push(UnitHandle::from_raw(9));
+        state.lists().rejected.push(Some(UnitHandle::fixture(9)));
         let prepare = |state: &mut super::super::run_state::EeScenarioRunState| {
             owner
                 .scene()
                 .records(|records| LoadStep::goal(&records, state, LoadKind::Transport, 17), &crate::World::new())
         };
         assert!(matches!(prepare(&mut state), LoadStep::Empty));
-        state.lists().load.push(UnitHandle::from_raw(7));
+        state.lists().load.push(Some(UnitHandle::fixture(7)));
         assert!(matches!(prepare(&mut state), LoadStep::Goal { container: None, reuse: None }));
-        assert_eq!(state.lists().load, [UnitHandle::from_raw(7)]);
-        assert_eq!(state.lists().rejected, [UnitHandle::from_raw(9)]);
+        assert_eq!(state.lists().load, [Some(UnitHandle::fixture(7))]);
+        assert_eq!(state.lists().rejected, [Some(UnitHandle::fixture(9))]);
     }
 
     #[test]
     fn only_a_matching_load_goal_is_reused_with_its_generation() {
         let key = GoalId::from_parts(9, 0x1234_5678);
-        let existing = Some((7, key));
+        let existing = Some((EEUnitGoalKind::kGoalLoadTransport, key));
         assert_eq!(matching_goal(LoadKind::Transport, existing), Some(key));
         assert_eq!(matching_goal(LoadKind::Garrison, existing), None);
         assert_eq!(matching_goal(LoadKind::Garrison, None), None);
-        assert_eq!(load_kind(LoadKind::Garrison), 12);
+        assert_eq!(load_kind(LoadKind::Garrison), EEUnitGoalKind::kGoalLoadGarrison);
     }
 
     #[test]

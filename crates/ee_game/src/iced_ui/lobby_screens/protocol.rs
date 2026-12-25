@@ -22,9 +22,6 @@ use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
 use super::problem;
 
-/// port: "Lock Difficulty" (game catalog; the lobby has no such option).
-const IDS_LOCK_DIFFICULTY: u16 = 33179;
-
 /// The service's ids as the screens' numbers: index + 1 (0 is no one).
 #[derive(Clone, Debug, Default)]
 pub struct Ids(Vec<Id>);
@@ -58,8 +55,17 @@ pub enum Dialog {
     AddFriend,
     /// The host's scenarios or saved games to play (their file names, extension included), one selected.
     GameFiles { mode: ApiMode, files: Vec<String>, selected: Option<usize> },
-    /// Logout pressed in a game: leave (the host: dissolve) the game?
-    LogOut { dissolve: bool },
+    /// Leave Game or Logout pressed in a game: leave (the host: dissolve) the game?
+    Leave { dissolve: bool, leaving: Leaving },
+}
+
+/// What a player who is asked whether to leave the game is leaving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// The game (Leave Game, the host's Dissolve Game).
+    Game,
+    /// The game and the lobby (Logout).
+    Lobby,
 }
 
 /// What the live host does after a staging room action.
@@ -78,8 +84,8 @@ pub enum DialogCommand {
     None,
     /// Play this file (its name in the game type's folder): read it and share it ([`ProtocolLobby::share_file`]).
     ShareFile { mode: ApiMode, name: String },
-    /// Log out: the question was answered with OK.
-    LogOut,
+    /// Leave the game, or the lobby too: the question was answered with OK.
+    Leave(Leaving),
 }
 
 /// What a password is asked for.
@@ -205,8 +211,13 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 LobbyNotice::Launch(launch) => launches.push(launch),
             }
         }
-        // the question about a game ends with the game
-        if !self.in_staging() && matches!(self.dialog, Some(Dialog::LogOut { .. })) {
+        // the question about a game ends with the game, and leaving only the game is not asked once it starts
+        let moot = match self.dialog {
+            Some(Dialog::Leave { leaving: Leaving::Game, .. }) => !self.in_staging() || !launches.is_empty(),
+            Some(Dialog::Leave { leaving: Leaving::Lobby, .. }) => !self.in_staging(),
+            _ => false,
+        };
+        if moot {
             self.dialog = None;
         }
         let signed_in = self.state().account.is_some();
@@ -520,7 +531,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 let names = files.iter().map(|file| crate::lobby::game_files::display_name(file).to_owned()).collect();
                 lobby_dialogs::LobbyDialog::LobbyFile(lobby_dialogs::LobbyFileDialog::from_lobby(names, *selected))
             }
-            Dialog::LogOut { dissolve } => {
+            Dialog::Leave { dissolve, .. } => {
                 let (title, text) =
                     if *dissolve { ("DissolveGame", "DissolveGameConfirm") } else { ("LeaveGame", "LeaveGameConfirm") };
                 let get = |name: &str| (self.lookup)("GameStagingLogic", name).unwrap_or_else(|| name.to_owned());
@@ -573,7 +584,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     None => self.show_problem(ProblemCode::NotFound),
                 }
             }
-            (Dialog::LogOut { .. }, A::ConfirmAccepted) => return DialogCommand::LogOut,
+            (Dialog::Leave { leaving, .. }, A::ConfirmAccepted) => return DialogCommand::Leave(leaving),
             // a typed action the open dialog does not take keeps it open
             (dialog, A::SubmitPassword(_) | A::CreateGame(_) | A::AddFriend(_)) => self.dialog = Some(dialog),
             // OK on a message, Cancel on a prompt
@@ -582,13 +593,13 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         DialogCommand::None
     }
 
-    // ---- Logout
+    // ---- Leave Game and Logout
 
-    /// In a game: asks whether to leave it before logging out. False outside one, where there is nothing to ask.
-    pub fn ask_log_out(&mut self) -> bool {
+    /// In a game: asks whether to leave it. False outside one, where there is nothing to ask.
+    pub fn ask_leave(&mut self, leaving: Leaving) -> bool {
         let Some(staging) = self.state().staging.as_ref() else { return false };
         let dissolve = self.state().me() == Some(&staging.game.host.id);
-        self.dialog = Some(Dialog::LogOut { dissolve });
+        self.dialog = Some(Dialog::Leave { dissolve, leaving });
         true
     }
 
@@ -799,7 +810,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let mut texts = texts;
         if texts.lock_difficulty.is_empty() {
             texts.lock_difficulty =
-                ee_base::util::strings::resource_string(IDS_LOCK_DIFFICULTY).unwrap_or_default().to_owned();
+                ee_base::util::strings::resource_string(ee_base::string_ids::IDS_LOCK_DIFFICULTY as u16)
+                    .unwrap_or_default()
+                    .to_owned();
         }
         let mut snap = ws::Snapshot {
             texts,
@@ -945,7 +958,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 None => Some(LobbyAction::Launch),
             },
             A::LeaveGame => Some(LobbyAction::LeaveGame),
-            // the page's, whose screens ask first ([`Self::ask_log_out`])
+            // the page's, whose screens ask first ([`Self::ask_leave`])
             A::Logout => None,
             // the original's citizens and observe options, join requests and chat commands are WON's; the page's tabs
             // are the shell's

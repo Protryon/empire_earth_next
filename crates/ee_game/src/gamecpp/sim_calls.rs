@@ -6,8 +6,12 @@ pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 }
 
 /// `EEUnitClass::CreateUnitClasses()`
-pub fn create_unit_classes(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let rows = super::unit_class_host::load_objects(sim_world).unwrap_or_else(|line| {
+pub(crate) fn create_unit_classes(
+    text: &mut super::db_text::DbText,
+    _owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) {
+    let rows = super::unit_class_host::load_objects(text, sim_world).unwrap_or_else(|line| {
         // Ignoring verification still rebuilds the technology media index.
         ee_base::error::verify("EEUnitClass.cpp", line, "verify");
         Default::default()
@@ -59,7 +63,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
     let areas = &owner.shared().areas;
     let template = areas
         .make_template(
-            &EeAreaEffectData { mID: 1, mKind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
+            &EeAreaEffectData { id: 1, kind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
             None,
         )
         .unwrap();
@@ -72,7 +76,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
             let w = &mut *sim_world;
             let effect = w.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
-                count: EeAreaEffectCount { mReferenceCount: 1 },
+                count: EeAreaEffectCount { reference_count: 1 },
                 fields: EeAreaEffectFields::default(),
             });
             w.active_area_effects.items.push(effect)

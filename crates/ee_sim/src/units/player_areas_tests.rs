@@ -483,8 +483,8 @@ fn patrol_goals_move_before_releasing_both_old_groups() {
 #[test]
 fn only_off_map_buildings_use_the_floored_last_position() {
     let last = ee_base::math::types::Ge3DPoint { x: 7.5, y: -1.2, ..Default::default() };
-    assert_eq!(assignment_tile((3, -2), OFF_MAP, last), (7, -2));
-    assert_eq!(assignment_tile((3, -2), 3, last), (3, -2));
+    assert_eq!(assignment_tile(Some([3, -2]), false, last), Some((7, -2)));
+    assert_eq!(assignment_tile(Some([3, -2]), true, last), Some((3, -2)));
 }
 
 #[test]
@@ -496,20 +496,20 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
         panic!("missing town")
     };
     let town = world.towns().get(handle).unwrap();
-    assert_eq!(town.town.mTownID, i32::MIN);
-    assert_eq!(town.town.mPlayer, PlayerHandle::from_raw(77));
-    assert_eq!(town.town.mReach, 0x100);
-    assert!(town.town.mPatrolGroup.is_none());
-    assert_eq!(town.area.area.area_type, 5);
+    assert_eq!(town.town.town_id, i32::MIN);
+    assert_eq!(town.town.player, Some(PlayerHandle::fixture(77)));
+    assert_eq!(town.town.reach, 0x100);
+    assert!(town.town.patrol_group.is_none());
+    assert_eq!(town.area.area.area_type, Some(crate::astar::kinds::AreaType::Town));
     assert!(!other.towns().contains(handle));
     assert_eq!(reserve(&mut world, Herd, PlayerHandle::fixture(77), h(1)), None);
     assert_eq!(world.area_ids.herd, u16::MAX);
     let class_id = crate::ids::ClassId::new(7);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAnimalID = 32;
+    class.fields.animal_id = 32;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
-    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.unit_class = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, false);
     assert_eq!(
         reserve(&mut world, Herd, PlayerHandle::fixture(77), handle),

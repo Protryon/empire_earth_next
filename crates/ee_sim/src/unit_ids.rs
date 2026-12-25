@@ -1,12 +1,13 @@
-//! The units' named integer constants (ee/EEUnitClassIDs.h: the AI kinds, categories, families, unit types and the
-//! class flags; ee/EEUnitAction.h: the action and trigger ids; ee/EEUnitGoal.h: the goal kinds).
+//! The units' named integer constants (ee/EEUnitClassIDs.h: the AI kinds, unit types and the class
+//! flags; ee/EEUnitAction.h: the action and trigger ids; ee/EEUnitGoal.h: the goal kinds).
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 use crate::numbered::with_from_id;
+pub use ee_data::unit_category::EEUnitCategory;
 
 /// The line of units a class belongs to for the computer players (`mAIKind` of dbobjects): what they train together
-/// and count, and what a class counters (`mCounterKind1..3`). The table may have lines without a name here, and a mod
+/// and count, and what a class counters (`counter_kind1..3`). The table may have lines without a name here, and a mod
 /// may add its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AiKind(i32);
@@ -40,535 +41,7 @@ impl AiKind {
     }
 }
 
-with_from_id! {
-/// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EEUnitCategory {
-    /// CreateUnitClasses 0x6358b1: category 0 -> new EEUCAmbient (RTTI); setrilo UnitClassCode
-    #[default]
-    kUnitCategoryAmbient = 0,
-    /// CreateUnitClasses 0x6358b1: category 1 -> new EEUCResource (RTTI); setrilo UnitClassCode
-    kUnitCategoryResource = 1,
-    /// CreateUnitClasses 0x6358b1: category 2 -> new EEUCBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryBuilding = 2,
-    /// CreateUnitClasses 0x6358b1: category 3 -> new EEUCAirplane (RTTI); setrilo UnitClassCode
-    kUnitCategoryAirplane = 3,
-    /// CreateUnitClasses 0x6358b1: category 4 -> new EEUCNaval (RTTI); setrilo UnitClassCode
-    kUnitCategoryNaval = 4,
-    /// CreateUnitClasses 0x6358b1: category 5 -> new EEUCLand (RTTI); setrilo UnitClassCode
-    kUnitCategoryLand = 5,
-    /// CreateUnitClasses 0x6358b1: category 6 -> new EEUCLandCitizen (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandCitizen = 6,
-    /// CreateUnitClasses 0x6358b1: category 7 -> new EEUCHelicopter (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopter = 7,
-    /// setrilo unit_class.h UnitClassCode kLand8; CreateUnitClasses 0x6358b1 builds EEUCLand for it; no dbobjects record has it
-    kUnitCategoryLand8 = 8,
-    /// CreateUnitClasses 0x6358b1: category 9 -> new EEUCProjectile (RTTI); setrilo UnitClassCode
-    kUnitCategoryProjectile = 9,
-    /// CreateUnitClasses 0x6358b1: category 10 -> new EEUCSubmergedNaval (RTTI); setrilo UnitClassCode
-    kUnitCategorySubmergedNaval = 0xa,
-    /// CreateUnitClasses 0x6358b1: category 11 -> new EEUCBomb (RTTI); setrilo UnitClassCode
-    kUnitCategoryBomb = 0xb,
-    /// CreateUnitClasses 0x6358b1: category 12 -> new EEUCMissile (RTTI); setrilo UnitClassCode
-    kUnitCategoryMissile = 0xc,
-    /// CreateUnitClasses 0x6358b1: category 13 -> new EEUCLandPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandPriest = 0xd,
-    /// CreateUnitClasses 0x6358b1: category 14 -> new EEUCNavalPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalPriest = 0xe,
-    /// setrilo unit_class.h UnitClassCode kLand15; CreateUnitClasses 0x6358b1 builds EEUCLand for it; no dbobjects record has it
-    kUnitCategoryLand15 = 0xf,
-    /// CreateUnitClasses 0x6358b1: category 16 -> new EEUCLandTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandTransport = 0x10,
-    /// CreateUnitClasses 0x6358b1: category 17 -> new EEUCHelicopterTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopterTransport = 0x11,
-    /// CreateUnitClasses 0x6358b1: category 18 -> new EEUCNavalTransport (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalTransport = 0x12,
-    /// setrilo unit_class.h UnitClassCode kBuilding19; CreateUnitClasses 0x6358b1 builds EEUCBuilding for it; no dbobjects record has it
-    kUnitCategoryBuilding19 = 0x13,
-    /// CreateUnitClasses 0x6358b1: category 20 -> new EEUCTorpedo (RTTI); setrilo UnitClassCode
-    kUnitCategoryTorpedo = 0x14,
-    /// CreateUnitClasses 0x6358b1: category 21 -> new EEUCNavalBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalBuilding = 0x15,
-    /// CreateUnitClasses 0x6358b1: category 22 -> new EEUCNavalCitizen (RTTI); setrilo UnitClassCode
-    kUnitCategoryNavalCitizen = 0x16,
-    /// CreateUnitClasses 0x6358b1: category 23 -> new EEUCLandMilitaryHero (RTTI); setrilo UnitClassCode
-    kUnitCategoryLandMilitaryHero = 0x17,
-    /// CreateUnitClasses 0x6358b1: category 24 -> new EEUCMiningBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategoryMiningBuilding = 0x18,
-    /// CreateUnitClasses 0x6358b1: category 25 -> new EEUCGate (RTTI); setrilo UnitClassCode
-    kUnitCategoryGate = 0x19,
-    /// CreateUnitClasses 0x6358b1: category 26 -> new EEUCHelicopterPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryHelicopterPriest = 0x1a,
-    /// CreateUnitClasses 0x6358b1: category 27 -> new EEUCSeaAnimal (RTTI); setrilo UnitClassCode
-    kUnitCategorySeaAnimal = 0x1b,
-    /// CreateUnitClasses 0x6358b1: category 28 -> new EEUCAirAnimal (RTTI); setrilo UnitClassCode
-    kUnitCategoryAirAnimal = 0x1c,
-    /// CreateUnitClasses 0x6358b1: category 29 -> new EEUCFortress (RTTI); setrilo UnitClassCode
-    kUnitCategoryFortress = 0x1d,
-    /// CreateUnitClasses 0x6358b1: category 30 -> new EEUCBuildingPriest (RTTI); setrilo UnitClassCode
-    kUnitCategoryBuildingPriest = 0x1e,
-    /// CreateUnitClasses 0x6358b1: category 31 -> new EEUCSpaceship (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceship = 0x1f,
-    /// CreateUnitClasses 0x6358b1: category 32 -> new EEUCSpaceBuilding (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceBuilding = 0x20,
-    /// CreateUnitClasses 0x6358b1: category 33 -> new EEUCSpaceTransport (RTTI); setrilo UnitClassCode
-    kUnitCategorySpaceTransport = 0x21,
-    /// CreateUnitClasses 0x6358b1: category 34 -> new EEUCPlanetSpaceship (RTTI); setrilo UnitClassCode
-    kUnitCategoryPlanetSpaceship = 0x22,
-}
-}
-
-/// Unit families (dbobjects record +0x68, EEUnitClass::mL1C8 / mFamily): the row index of dbfamily.dat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitFamily {
-    /// dbfamily.dat row 0 "No Family"
-    kUnitFamilyNoFamily = 0,
-    /// dbfamily.dat row 2 "Tank"
-    kUnitFamilyTank = 2,
-    /// dbfamily.dat row 3 "Building"
-    kUnitFamilyBuilding = 3,
-    /// dbfamily.dat row 4 "Anti Tank"
-    kUnitFamilyAntiTank = 4,
-    /// dbfamily.dat row 5 "Aircraft"
-    kUnitFamilyAircraft = 5,
-    /// dbfamily.dat row 6 "Priest"
-    kUnitFamilyPriest = 6,
-    /// dbfamily.dat row 7 "Submarine"
-    kUnitFamilySubmarine = 7,
-    /// dbfamily.dat row 8 "Hero"
-    kUnitFamilyHero = 8,
-    /// dbfamily.dat row 9 "Ship"
-    kUnitFamilyShip = 9,
-    /// dbfamily.dat row 10 "Spear Thrower"
-    kUnitFamilySpearThrower = 0xa,
-    /// dbfamily.dat row 11 "Machines"
-    kUnitFamilyMachines = 0xb,
-    /// dbfamily.dat row 12 "Human Musket"
-    kUnitFamilyHumanMusket = 0xc,
-    /// dbfamily.dat row 13 "Human Sword"
-    kUnitFamilyHumanSword = 0xd,
-    /// dbfamily.dat row 14 "Mounted Archer"
-    kUnitFamilyMountedArcher = 0xe,
-    /// dbfamily.dat row 15 "Lancer"
-    kUnitFamilyLancer = 0xf,
-    /// dbfamily.dat row 16 "Helicopter"
-    kUnitFamilyHelicopter = 0x10,
-    /// dbfamily.dat row 17 "Animal"
-    kUnitFamilyAnimal = 0x11,
-    /// dbfamily.dat row 18 "Fish"
-    kUnitFamilyFish = 0x12,
-    /// dbfamily.dat row 19 "Curiassier"
-    kUnitFamilyCuriassier = 0x13,
-    /// dbfamily.dat row 20 "Bomber"
-    kUnitFamilyBomber = 0x14,
-    /// dbfamily.dat row 21 "Battleship"
-    kUnitFamilyBattleship = 0x15,
-    /// dbfamily.dat row 22 "Mines"
-    kUnitFamilyMines = 0x16,
-    /// dbfamily.dat row 23 "Human"
-    kUnitFamilyHuman = 0x17,
-    /// dbfamily.dat row 25 "Mech - Minotaur"
-    kUnitFamilyMechMinotaur = 0x19,
-    /// dbfamily.dat row 26 "Mech - Medium"
-    kUnitFamilyMechMedium = 0x1a,
-    /// dbfamily.dat row 27 "Mech - Zeus"
-    kUnitFamilyMechZeus = 0x1b,
-    /// dbfamily.dat row 28 "Mech - Cyclops"
-    kUnitFamilyMechCyclops = 0x1c,
-    /// dbfamily.dat row 29 "Human Archer"
-    kUnitFamilyHumanArcher = 0x1d,
-    /// dbfamily.dat row 30 "Ram"
-    kUnitFamilyRam = 0x1e,
-    /// dbfamily.dat row 31 "Siege"
-    kUnitFamilySiege = 0x1f,
-    /// dbfamily.dat row 32 "Land AA"
-    kUnitFamilyLandAA = 0x20,
-    /// dbfamily.dat row 33 "Mech - Apollo"
-    kUnitFamilyMechApollo = 0x21,
-    /// dbfamily.dat row 34 "Tank - Strong"
-    kUnitFamilyTankStrong = 0x22,
-    /// dbfamily.dat row 35 "Ambient"
-    kUnitFamilyAmbient = 0x23,
-    /// dbfamily.dat row 36 "Citizen"
-    kUnitFamilyCitizen = 0x24,
-    /// dbfamily.dat row 37 "Towers"
-    kUnitFamilyTowers = 0x25,
-    /// dbfamily.dat row 38 "Human Machine Gun"
-    kUnitFamilyHumanMachineGun = 0x26,
-    /// dbfamily.dat row 39 "Medieval Field Weapon"
-    kUnitFamilyMedievalFieldWeapon = 0x27,
-    /// dbfamily.dat row 40 "Human Spear"
-    kUnitFamilyHumanSpear = 0x28,
-    /// dbfamily.dat row 41 "Mounted Spear"
-    kUnitFamilyMountedSpear = 0x29,
-    /// dbfamily.dat row 42 "Atomic Bomber"
-    kUnitFamilyAtomicBomber = 0x2a,
-    /// dbfamily.dat row 43 "Mech - Underwater"
-    kUnitFamilyMechUnderwater = 0x2b,
-    /// dbfamily.dat row 44 "Walls"
-    kUnitFamilyWalls = 0x2c,
-    /// dbfamily.dat row 45 "Viking"
-    kUnitFamilyViking = 0x2d,
-    /// dbfamily.dat row 46 "AA Building"
-    kUnitFamilyAABuilding = 0x2e,
-    /// dbfamily.dat row 47 "Ship Galley"
-    kUnitFamilyShipGalley = 0x2f,
-    /// dbfamily.dat row 48 "War Elephant"
-    kUnitFamilyWarElephant = 0x30,
-    /// dbfamily.dat row 49 "Elephant Archer"
-    kUnitFamilyElephantArcher = 0x31,
-    /// dbfamily.dat row 50 "Aircraft Carrier"
-    kUnitFamilyAircraftCarrier = 0x32,
-    /// dbfamily.dat row 52 "Elite Guard"
-    kUnitFamilyEliteGuard = 0x34,
-    /// dbfamily.dat row 53 "Artillery"
-    kUnitFamilyArtillery = 0x35,
-    /// dbfamily.dat row 54 "Cavalry Archer"
-    kUnitFamilyCavalryArcher = 0x36,
-    /// dbfamily.dat row 55 "ICBM"
-    kUnitFamilyICBM = 0x37,
-    /// dbfamily.dat row 56 "Spaceship"
-    kUnitFamilySpaceship = 0x38,
-    /// dbfamily.dat row 57 "Space Fighter"
-    kUnitFamilySpaceFighter = 0x39,
-    /// dbfamily.dat row 58 "Space Corvette"
-    kUnitFamilySpaceCorvette = 0x3a,
-    /// dbfamily.dat row 59 "Tower - Space Turret"
-    kUnitFamilyTowerSpaceTurret = 0x3b,
-}
-
-/// Unit types (dbobjects record +0x74, EEUnitClass::mUnitType, the gUnitClassTable index); only the ids the code uses, named from their dbobjects record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitTypeID {
-    /// dbobjects.dat unit type 1 (record +0x74) "Priest"
-    kUnitTypePriest = ee_data::known::unit::PRIEST as isize,
-    /// dbobjects.dat unit type 10 (record +0x74) "Arch03 - Simple Bowman"
-    kUnitTypeArch03SimpleBowman = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN as isize,
-    /// dbobjects.dat unit type 11 (record +0x74) "Arch06 - Cavalry Archer"
-    kUnitTypeArch06CavalryArcher = ee_data::known::unit::ARCH06_CAVALRY_ARCHER as isize,
-    /// dbobjects.dat unit type 12 (record +0x74) "Arch04 - Chariot Archer"
-    kUnitTypeArch04ChariotArcher = ee_data::known::unit::ARCH04_CHARIOT_ARCHER as isize,
-    /// dbobjects.dat unit type 14 (record +0x74) "Gun Spear04 Stone Thrower"
-    kUnitTypeGunSpear04StoneThrower = ee_data::known::unit::GUN_SPEAR04_STONE_THROWER as isize,
-    /// dbobjects.dat unit type 15 (record +0x74) "Arch05 - Composite Bow"
-    kUnitTypeArch05CompositeBow = ee_data::known::unit::ARCH05_COMPOSITE_BOW as isize,
-    /// dbobjects.dat unit type 16 (record +0x74) "Arch05 - Cross Bow"
-    kUnitTypeArch05CrossBow = ee_data::known::unit::ARCH05_CROSS_BOW as isize,
-    /// dbobjects.dat unit type 17 (record +0x74) "Arch06 - Long Bow"
-    kUnitTypeArch06LongBow = ee_data::known::unit::ARCH06_LONG_BOW as isize,
-    /// dbobjects.dat unit type 22 (record +0x74) "Inf04 - Short Sword"
-    kUnitTypeInf04ShortSword = ee_data::known::unit::INF04_SHORT_SWORD as isize,
-    /// dbobjects.dat unit type 23 (record +0x74) "Inf06 - LongSword"
-    kUnitTypeInf06LongSword = ee_data::known::unit::INF06_LONGSWORD as isize,
-    /// dbobjects.dat unit type 25 (record +0x74) "Inf04 - Phalanx"
-    kUnitTypeInf04Phalanx = ee_data::known::unit::INF04_PHALANX as isize,
-    /// dbobjects.dat unit type 32 (record +0x74) "Citizen"
-    kUnitTypeCitizen = ee_data::known::unit::CITIZEN as isize,
-    /// dbobjects.dat unit type 34 (record +0x74) "b  Barracks"
-    kUnitTypeBarracks = ee_data::known::unit::B_BARRACKS as isize,
-    /// dbobjects.dat unit type 35 (record +0x74) "b  Town Center"
-    kUnitTypeTownCenter = ee_data::known::unit::B_TOWN_CENTER as isize,
-    /// dbobjects.dat unit type 36 (record +0x74) "b  Dock"
-    kUnitTypeDock = ee_data::known::unit::B_DOCK as isize,
-    /// dbobjects.dat unit type 37 (record +0x74) "b  House"
-    kUnitTypeHouse = ee_data::known::unit::B_HOUSE as isize,
-    /// dbobjects.dat unit type 39 (record +0x74) "b  Temple"
-    kUnitTypeTemple = ee_data::known::unit::B_TEMPLE as isize,
-    /// dbobjects.dat unit type 41 (record +0x74) "b  Capitol"
-    kUnitTypeCapitol = ee_data::known::unit::B_CAPITOL as isize,
-    /// dbobjects.dat unit type 42 (record +0x74) "b  Farm"
-    kUnitTypeFarm = ee_data::known::unit::B_FARM as isize,
-    /// dbobjects.dat unit type 43 (record +0x74) "b  Settlement"
-    kUnitTypeSettlement = ee_data::known::unit::B_SETTLEMENT as isize,
-    /// dbobjects.dat unit type 47 (record +0x74) "b  Guard Tower - Paleo"
-    kUnitTypeGuardTowerPaleo = ee_data::known::unit::B_GUARD_TOWER_PALEO as isize,
-    /// dbobjects.dat unit type 52 (record +0x74) "b  Granary"
-    kUnitTypeGranary = ee_data::known::unit::B_GRANARY as isize,
-    /// dbobjects.dat unit type 54 (record +0x74) "b  Archery Range"
-    kUnitTypeArcheryRange = ee_data::known::unit::B_ARCHERY_RANGE as isize,
-    /// dbobjects.dat unit type 55 (record +0x74) "Res - Forage Bush"
-    kUnitTypeResForageBush = ee_data::known::unit::RES_FORAGE_BUSH as isize,
-    /// dbobjects.dat unit type 59 (record +0x74) "w  Lighthouse at Alexandria"
-    kUnitTypeLighthouseAtAlexandria = ee_data::known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA as isize,
-    /// dbobjects.dat unit type 60 (record +0x74) "b  University"
-    kUnitTypeUniversity = ee_data::known::unit::B_UNIVERSITY as isize,
-    /// dbobjects.dat unit type 62 (record +0x74) "b  Hospital"
-    kUnitTypeHospital = ee_data::known::unit::B_HOSPITAL as isize,
-    /// dbobjects.dat unit type 63 (record +0x74) "b  Siege Factory"
-    kUnitTypeSiegeFactory = ee_data::known::unit::B_SIEGE_FACTORY as isize,
-    /// dbobjects.dat unit type 64 (record +0x74) "b  Stable"
-    kUnitTypeStable = ee_data::known::unit::B_STABLE as isize,
-    /// dbobjects.dat unit type 65 (record +0x74) "b  Navy Yard"
-    kUnitTypeNavyYard = ee_data::known::unit::B_NAVY_YARD as isize,
-    /// dbobjects.dat unit type 66 (record +0x74) "b  Airport"
-    kUnitTypeAirport = ee_data::known::unit::B_AIRPORT as isize,
-    /// dbobjects.dat unit type 67 (record +0x74) "x Missile Base"
-    kUnitTypeMissileBase = ee_data::known::unit::X_MISSILE_BASE as isize,
-    /// dbobjects.dat unit type 68 (record +0x74) "b  Tank Factory"
-    kUnitTypeTankFactory = ee_data::known::unit::B_TANK_FACTORY as isize,
-    /// dbobjects.dat unit type 69 (record +0x74) "b  Cyber Factory"
-    kUnitTypeCyberFactory = ee_data::known::unit::B_CYBER_FACTORY as isize,
-    /// dbobjects.dat unit type 80 (record +0x74) "a CarrierFighter12 F-14"
-    kUnitTypeCarrierFighter12F14 = ee_data::known::unit::A_CARRIERFIGHTER12_F_14 as isize,
-    /// dbobjects.dat unit type 85 (record +0x74) "a CarrierFighter11 Corsair1"
-    kUnitTypeCarrierFighter11Corsair1 = ee_data::known::unit::A_CARRIERFIGHTER11_CORSAIR1 as isize,
-    /// dbobjects.dat unit type 90 (record +0x74) "a Balloon10 Observation Balloon"
-    kUnitTypeBalloon10ObservationBalloon = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as isize,
-    /// dbobjects.dat unit type 96 (record +0x74) "Inf05 - Pilum"
-    kUnitTypeInf05Pilum = ee_data::known::unit::INF05_PILUM as isize,
-    /// dbobjects.dat unit type 103 (record +0x74) "Siege04 - Tower"
-    kUnitTypeSiege04Tower = ee_data::known::unit::SIEGE04_TOWER as isize,
-    /// dbobjects.dat unit type 105 (record +0x74) "Gun Siege06 Trebuchet"
-    kUnitTypeGunSiege06Trebuchet = ee_data::known::unit::GUN_SIEGE06_TREBUCHET as isize,
-    /// dbobjects.dat unit type 107 (record +0x74) "Gun Siege09 Serpentine Cannon"
-    kUnitTypeGunSiege09SerpentineCannon = ee_data::known::unit::GUN_SIEGE09_SERPENTINE_CANNON as isize,
-    /// dbobjects.dat unit type 108 (record +0x74) "s02 Fishing Boat Stone"
-    kUnitTypeS02FishingBoatStone = ee_data::known::unit::S02_FISHING_BOAT_STONE as isize,
-    /// dbobjects.dat unit type 109 (record +0x74) "s04 Fishing Boat Bronze"
-    kUnitTypeS04FishingBoatBronze = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as isize,
-    /// dbobjects.dat unit type 126 (record +0x74) "s11 Enterprise Aircraft Carrier"
-    kUnitTypeS11EnterpriseAircraftCarrier = ee_data::known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER as isize,
-    /// dbobjects.dat unit type 137 (record +0x74) "Cav04 - Bronze Spear Cavalry"
-    kUnitTypeCav04BronzeSpearCavalry = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as isize,
-    /// dbobjects.dat unit type 139 (record +0x74) "Cav06 - Knight"
-    kUnitTypeCav06Knight = ee_data::known::unit::CAV06_KNIGHT as isize,
-    /// dbobjects.dat unit type 142 (record +0x74) "Gun Cannon09 - Bronze Cannon"
-    kUnitTypeGunCannon09BronzeCannon = ee_data::known::unit::GUN_CANNON09_BRONZE_CANNON as isize,
-    /// dbobjects.dat unit type 144 (record +0x74) "Gun Spear06 Balistae"
-    kUnitTypeGunSpear06Balistae = ee_data::known::unit::GUN_SPEAR06_BALISTAE as isize,
-    /// dbobjects.dat unit type 145 (record +0x74) "b  AA10 Gun 88mm"
-    kUnitTypeAA10Gun88mm = ee_data::known::unit::B_AA10_GUN_88MM as isize,
-    /// dbobjects.dat unit type 147 (record +0x74) "b  AA13 Missile Tower"
-    kUnitTypeAA13MissileTower = ee_data::known::unit::B_AA13_MISSILE_TOWER as isize,
-    /// dbobjects.dat unit type 163 (record +0x74) "s10 Cruiser"
-    kUnitTypeS10Cruiser = ee_data::known::unit::S10_CRUISER as isize,
-    /// dbobjects.dat unit type 165 (record +0x74) "h2-4 Hannibal (Morale)"
-    kUnitTypeH24HannibalMorale = ee_data::known::unit::H2_4_HANNIBAL_MORALE as isize,
-    /// dbobjects.dat unit type 182 (record +0x74) "Hurricane"
-    kUnitTypeHurricane = ee_data::known::unit::HURRICANE as isize,
-    /// dbobjects.dat unit type 194 (record +0x74) "x Mech Zeus (prototype)"
-    kUnitTypeMechZeusPrototype = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as isize,
-    /// dbobjects.dat unit type 209 (record +0x74) "x04 Trojan Horse"
-    kUnitTypeX04TrojanHorse = ee_data::known::unit::X04_TROJAN_HORSE as isize,
-    /// dbobjects.dat unit type 211 (record +0x74) "s11 Fishing Boat Modern"
-    kUnitTypeS11FishingBoatModern = ee_data::known::unit::S11_FISHING_BOAT_MODERN as isize,
-    /// dbobjects.dat unit type 213 (record +0x74) "Parachute Bomb"
-    kUnitTypeParachuteBomb = ee_data::known::unit::PARACHUTE_BOMB as isize,
-    /// dbobjects.dat unit type 216 (record +0x74) "Prophet"
-    kUnitTypeProphet = ee_data::known::unit::PROPHET as isize,
-    /// dbobjects.dat unit type 223 (record +0x74) "PathPoint"
-    kUnitTypePathPoint = ee_data::known::unit::PATHPOINT as isize,
-    /// dbobjects.dat unit type 236 (record +0x74) "Cav07 - Royal Cuirassier (Sword)"
-    kUnitTypeCav07RoyalCuirassierSword = ee_data::known::unit::CAV07_ROYAL_CUIRASSIER_SWORD as isize,
-    /// dbobjects.dat unit type 238 (record +0x74) "Tree 01 [Maple]"
-    kUnitTypeTree01Maple = ee_data::known::unit::TREE_01_MAPLE as isize,
-    /// dbobjects.dat unit type 239 (record +0x74) "Tree 02 [Maple]"
-    kUnitTypeTree02Maple = ee_data::known::unit::TREE_02_MAPLE as isize,
-    /// dbobjects.dat unit type 240 (record +0x74) "b  Airport Runway"
-    kUnitTypeAirportRunway = ee_data::known::unit::B_AIRPORT_RUNWAY as isize,
-    /// dbobjects.dat unit type 260 (record +0x74) "Waypoint"
-    kUnitTypeWaypoint = ee_data::known::unit::WAYPOINT as isize,
-    /// dbobjects.dat unit type 292 (record +0x74) "Res - Giraffe"
-    kUnitTypeResGiraffe = ee_data::known::unit::RES_GIRAFFE as isize,
-    /// dbobjects.dat unit type 306 (record +0x74) "Foundation 2x2"
-    kUnitTypeFoundation2x2 = ee_data::known::unit::FOUNDATION_2X2 as isize,
-    /// dbobjects.dat unit type 307 (record +0x74) "Foundation 3x3"
-    kUnitTypeFoundation3x3 = ee_data::known::unit::FOUNDATION_3X3 as isize,
-    /// dbobjects.dat unit type 308 (record +0x74) "Siege06 - Heavy Tower"
-    kUnitTypeSiege06HeavyTower = ee_data::known::unit::SIEGE06_HEAVY_TOWER as isize,
-    /// dbobjects.dat unit type 309 (record +0x74) "s09 Royal Galleon"
-    kUnitTypeS09RoyalGalleon = ee_data::known::unit::S09_ROYAL_GALLEON as isize,
-    /// dbobjects.dat unit type 310 (record +0x74) "Foundation 1x1"
-    kUnitTypeFoundation1x1 = ee_data::known::unit::FOUNDATION_1X1 as isize,
-    /// dbobjects.dat unit type 311 (record +0x74) "Cav07 - Carabineers (gun)"
-    kUnitTypeCav07CarabineersGun = ee_data::known::unit::CAV07_CARABINEERS_GUN as isize,
-    /// dbobjects.dat unit type 312 (record +0x74) "Cav09 - Imperial Cuirassier Sword"
-    kUnitTypeCav09ImperialCuirassierSword = ee_data::known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD as isize,
-    /// dbobjects.dat unit type 314 (record +0x74) "Res - Shark"
-    kUnitTypeResShark = ee_data::known::unit::RES_SHARK as isize,
-    /// dbobjects.dat unit type 315 (record +0x74) "Res - Fish"
-    kUnitTypeResFish = ee_data::known::unit::RES_FISH as isize,
-    /// dbobjects.dat unit type 326 (record +0x74) "Res - Goat"
-    kUnitTypeResGoat = ee_data::known::unit::RES_GOAT as isize,
-    /// dbobjects.dat unit type 327 (record +0x74) "Res - Eagle"
-    kUnitTypeResEagle = ee_data::known::unit::RES_EAGLE as isize,
-    /// dbobjects.dat unit type 328 (record +0x74) "b  Tank Obstacle"
-    kUnitTypeTankObstacle = ee_data::known::unit::B_TANK_OBSTACLE as isize,
-    /// dbobjects.dat unit type 337 (record +0x74) "Tree 12 [Spruce]"
-    kUnitTypeTree12Spruce = ee_data::known::unit::TREE_12_SPRUCE as isize,
-    /// dbobjects.dat unit type 338 (record +0x74) "Tree 03 [Spruce]"
-    kUnitTypeTree03Spruce = ee_data::known::unit::TREE_03_SPRUCE as isize,
-    /// dbobjects.dat unit type 339 (record +0x74) "Tree 07 [Spruce]"
-    kUnitTypeTree07Spruce = ee_data::known::unit::TREE_07_SPRUCE as isize,
-    /// dbobjects.dat unit type 340 (record +0x74) "Tree 09 [Spruce]"
-    kUnitTypeTree09Spruce = ee_data::known::unit::TREE_09_SPRUCE as isize,
-    /// dbobjects.dat unit type 341 (record +0x74) "Tree 10 [Spruce]"
-    kUnitTypeTree10Spruce = ee_data::known::unit::TREE_10_SPRUCE as isize,
-    /// dbobjects.dat unit type 342 (record +0x74) "Tree 11 [Spruce]"
-    kUnitTypeTree11Spruce = ee_data::known::unit::TREE_11_SPRUCE as isize,
-    /// dbobjects.dat unit type 343 (record +0x74) "Tree 15 [Cactus]"
-    kUnitTypeTree15Cactus = ee_data::known::unit::TREE_15_CACTUS as isize,
-    /// dbobjects.dat unit type 344 (record +0x74) "Tree 16 [Cactus]"
-    kUnitTypeTree16Cactus = ee_data::known::unit::TREE_16_CACTUS as isize,
-    /// dbobjects.dat unit type 345 (record +0x74) "Tree 19"
-    kUnitTypeTree19 = ee_data::known::unit::TREE_19 as isize,
-    /// dbobjects.dat unit type 346 (record +0x74) "Tree 20"
-    kUnitTypeTree20 = ee_data::known::unit::TREE_20 as isize,
-    /// dbobjects.dat unit type 350 (record +0x74) "Tree 18"
-    kUnitTypeTree18 = ee_data::known::unit::TREE_18 as isize,
-    /// dbobjects.dat unit type 351 (record +0x74) "Tree 24"
-    kUnitTypeTree24 = ee_data::known::unit::TREE_24 as isize,
-    /// dbobjects.dat unit type 352 (record +0x74) "Tree 25"
-    kUnitTypeTree25 = ee_data::known::unit::TREE_25 as isize,
-    /// dbobjects.dat unit type 353 (record +0x74) "Tree 21 [Palm]"
-    kUnitTypeTree21Palm = ee_data::known::unit::TREE_21_PALM as isize,
-    /// dbobjects.dat unit type 359 (record +0x74) "x Camera Object"
-    kUnitTypeCameraObject = ee_data::known::unit::X_CAMERA_OBJECT as isize,
-    /// dbobjects.dat unit type 360 (record +0x74) "Foundation 6x6"
-    kUnitTypeFoundation6x6 = ee_data::known::unit::FOUNDATION_6X6 as isize,
-    /// dbobjects.dat unit type 366 (record +0x74) "Volcano"
-    kUnitTypeVolcano = ee_data::known::unit::VOLCANO as isize,
-    /// dbobjects.dat unit type 367 (record +0x74) "Volcano - Projectile"
-    kUnitTypeVolcanoProjectile = ee_data::known::unit::VOLCANO_PROJECTILE as isize,
-    /// dbobjects.dat unit type 368 (record +0x74) "Inf08 - Halberdier"
-    kUnitTypeInf08Halberdier = ee_data::known::unit::INF08_HALBERDIER as isize,
-    /// dbobjects.dat unit type 373 (record +0x74) "Res - Horse"
-    kUnitTypeResHorse = ee_data::known::unit::RES_HORSE as isize,
-    /// dbobjects.dat unit type 386 (record +0x74) "s10 Naval Mine"
-    kUnitTypeS10NavalMine = ee_data::known::unit::S10_NAVAL_MINE as isize,
-    /// dbobjects.dat unit type 460 (record +0x74) "Amb - Starfish3"
-    kUnitTypeAmbStarfish3 = ee_data::known::unit::AMB_STARFISH3 as isize,
-    /// dbobjects.dat unit type 461 (record +0x74) "b  Guard Tower - Copper"
-    kUnitTypeGuardTowerCopper = ee_data::known::unit::B_GUARD_TOWER_COPPER as isize,
-    /// dbobjects.dat unit type 462 (record +0x74) "b  Guard Tower - Bronze"
-    kUnitTypeGuardTowerBronze = ee_data::known::unit::B_GUARD_TOWER_BRONZE as isize,
-    /// dbobjects.dat unit type 463 (record +0x74) "b  Guard Tower - Middle"
-    kUnitTypeGuardTowerMiddle = ee_data::known::unit::B_GUARD_TOWER_MIDDLE as isize,
-    /// dbobjects.dat unit type 464 (record +0x74) "b  Guard Tower - Imperial"
-    kUnitTypeGuardTowerImperial = ee_data::known::unit::B_GUARD_TOWER_IMPERIAL as isize,
-    /// dbobjects.dat unit type 465 (record +0x74) "b  Guard Tower - WW1"
-    kUnitTypeGuardTowerWW1 = ee_data::known::unit::B_GUARD_TOWER_WW1 as isize,
-    /// dbobjects.dat unit type 466 (record +0x74) "b  Guard Tower - Digital"
-    kUnitTypeGuardTowerDigital = ee_data::known::unit::B_GUARD_TOWER_DIGITAL as isize,
-    /// dbobjects.dat unit type 475 (record +0x74) "x11 Hauptmann Durer [Prophet]"
-    kUnitTypeX11HauptmannDurerProphet = ee_data::known::unit::X11_HAUPTMANN_DURER_PROPHET as isize,
-    /// dbobjects.dat unit type 477 (record +0x74) "x Flare 2"
-    kUnitTypeFlare2 = ee_data::known::unit::X_FLARE_2 as isize,
-    /// dbobjects.dat unit type 480 (record +0x74) "Female Citizen"
-    kUnitTypeFemaleCitizen = ee_data::known::unit::FEMALE_CITIZEN as isize,
-    /// dbobjects.dat unit type 511 (record +0x74) "a Balloon09 Hot Air Balloon"
-    kUnitTypeBalloon09HotAirBalloon = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as isize,
-    /// dbobjects.dat unit type 564 (record +0x74) "Amb - Cattails 1"
-    kUnitTypeAmbCattails1 = ee_data::known::unit::AMB_CATTAILS_1 as isize,
-    /// dbobjects.dat unit type 586 (record +0x74) "b  Cyber Laboratory"
-    kUnitTypeCyberLaboratory = ee_data::known::unit::B_CYBER_LABORATORY as isize,
-    /// dbobjects.dat unit type 606 (record +0x74) "x Pillbox"
-    kUnitTypePillbox = ee_data::known::unit::X_PILLBOX as isize,
-    /// dbobjects.dat unit type 660 (record +0x74) "Anti Matter Storm"
-    kUnitTypeAntiMatterStorm = ee_data::known::unit::ANTI_MATTER_STORM as isize,
-    /// dbobjects.dat unit type 661 (record +0x74) "Res - Dolphin"
-    kUnitTypeResDolphin = ee_data::known::unit::RES_DOLPHIN as isize,
-    /// dbobjects.dat unit type 672 (record +0x74) "b  Fortress"
-    kUnitTypeFortress = ee_data::known::unit::B_FORTRESS as isize,
-    /// dbobjects.dat unit type 680 (record +0x74) "a CarrierFighter13 Avenger"
-    kUnitTypeCarrierFighter13Avenger = ee_data::known::unit::A_CARRIERFIGHTER13_AVENGER as isize,
-    /// dbobjects.dat unit type 698 (record +0x74) "b  Granary Improved"
-    kUnitTypeGranaryImproved = ee_data::known::unit::B_GRANARY_IMPROVED as isize,
-    /// dbobjects.dat unit type 717 (record +0x74) "Foundation - Airport"
-    kUnitTypeFoundationAirport = ee_data::known::unit::FOUNDATION_AIRPORT as isize,
-    /// dbobjects.dat unit type 724 (record +0x74) "Emissary"
-    kUnitTypeEmissary = ee_data::known::unit::EMISSARY as isize,
-    /// dbobjects.dat unit type 725 (record +0x74) "Flaming Arrow"
-    kUnitTypeFlamingArrow = ee_data::known::unit::FLAMING_ARROW as isize,
-    /// dbobjects.dat unit type 726 (record +0x74) "Arch03 - Simple Bowman(Flaming)"
-    kUnitTypeArch03SimpleBowmanFlaming = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as isize,
-    /// dbobjects.dat unit type 728 (record +0x74) "b  Space Dock"
-    kUnitTypeSpaceDock = ee_data::known::unit::B_SPACE_DOCK as isize,
-    /// dbobjects.dat unit type 729 (record +0x74) "Arch05 - Composite Bow(Flaming)"
-    kUnitTypeArch05CompositeBowFlaming = ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as isize,
-    /// dbobjects.dat unit type 730 (record +0x74) "Sp15 - Capital Ship"
-    kUnitTypeSp15CapitalShip = ee_data::known::unit::SP15_CAPITAL_SHIP as isize,
-    /// dbobjects.dat unit type 731 (record +0x74) "a Catalina"
-    kUnitTypeCatalina = ee_data::known::unit::A_CATALINA as isize,
-    /// dbobjects.dat unit type 732 (record +0x74) "x04 Roman Legionnaire"
-    kUnitTypeX04RomanLegionnaire = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as isize,
-    /// dbobjects.dat unit type 733 (record +0x74) "Arch06 - Long Bow(Flaming)"
-    kUnitTypeArch06LongBowFlaming = ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as isize,
-    /// dbobjects.dat unit type 737 (record +0x74) "a Paratrooper Plane"
-    kUnitTypeParatrooperPlane = ee_data::known::unit::A_PARATROOPER_PLANE as isize,
-    /// dbobjects.dat unit type 740 (record +0x74) "Pilum"
-    kUnitTypePilum = ee_data::known::unit::PILUM as isize,
-    /// dbobjects.dat unit type 741 (record +0x74) "14 Anti Missile Battery"
-    kUnitType14AntiMissileBattery = ee_data::known::unit::N14_ANTI_MISSILE_BATTERY as isize,
-    /// dbobjects.dat unit type 742 (record +0x74) "Inf04 - Short Sword(Crusader)"
-    kUnitTypeInf04ShortSwordCrusader = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as isize,
-    /// dbobjects.dat unit type 743 (record +0x74) "Inf06 - LongSword(Crusader)"
-    kUnitTypeInf06LongSwordCrusader = ee_data::known::unit::INF06_LONGSWORD_CRUSADER as isize,
-    /// dbobjects.dat unit type 744 (record +0x74) "Cav04 - Bronze Spear Cavalry(Crusader)"
-    kUnitTypeCav04BronzeSpearCavalryCrusader = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as isize,
-    /// dbobjects.dat unit type 745 (record +0x74) "Cav06 - Knight(Crusader)"
-    kUnitTypeCav06KnightCrusader = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as isize,
-    /// dbobjects.dat unit type 748 (record +0x74) "Inf15 - Cyber Ninja"
-    kUnitTypeInf15CyberNinja = ee_data::known::unit::INF15_CYBER_NINJA as isize,
-    /// dbobjects.dat unit type 749 (record +0x74) "cp Missile Base"
-    kUnitTypeCpMissileBase = ee_data::known::unit::CP_MISSILE_BASE as isize,
-    /// dbobjects.dat unit type 750 (record +0x74) "cp ICBM"
-    kUnitTypeCpICBM = ee_data::known::unit::CP_ICBM as isize,
-    /// dbobjects.dat unit type 751 (record +0x74) "Inf10 - Radio Man"
-    kUnitTypeInf10RadioMan = ee_data::known::unit::INF10_RADIO_MAN as isize,
-    /// dbobjects.dat unit type 752 (record +0x74) "b  Priest Tower"
-    kUnitTypePriestTower = ee_data::known::unit::B_PRIEST_TOWER as isize,
-    /// dbobjects.dat unit type 755 (record +0x74) "Sp15 - Space Carrier"
-    kUnitTypeSp15SpaceCarrier = ee_data::known::unit::SP15_SPACE_CARRIER as isize,
-    /// dbobjects.dat unit type 756 (record +0x74) "Sp15 - Space Transport"
-    kUnitTypeSp15SpaceTransport = ee_data::known::unit::SP15_SPACE_TRANSPORT as isize,
-    /// dbobjects.dat unit type 758 (record +0x74) "Sp15 - Space Fighter"
-    kUnitTypeSp15SpaceFighter = ee_data::known::unit::SP15_SPACE_FIGHTER as isize,
-    /// dbobjects.dat unit type 765 (record +0x74) "b  Guard Tower - Space"
-    kUnitTypeGuardTowerSpace = ee_data::known::unit::B_GUARD_TOWER_SPACE as isize,
-    /// dbobjects.dat unit type 766 (record +0x74) "b  Wall - Space"
-    kUnitTypeWallSpace = ee_data::known::unit::B_WALL_SPACE as isize,
-    /// dbobjects.dat unit type 767 (record +0x74) "b  Gate - Space"
-    kUnitTypeGateSpace = ee_data::known::unit::B_GATE_SPACE as isize,
-    /// dbobjects.dat unit type 768 (record +0x74) "b  AA15 Missile Tower"
-    kUnitTypeAA15MissileTower = ee_data::known::unit::B_AA15_MISSILE_TOWER as isize,
-    /// dbobjects.dat unit type 770 (record +0x74) "b  Space Turret"
-    kUnitTypeSpaceTurret = ee_data::known::unit::B_SPACE_TURRET as isize,
-    /// dbobjects.dat unit type 771 (record +0x74) "Inf10 - SAS Explosive Expert"
-    kUnitTypeInf10SASExplosiveExpert = ee_data::known::unit::INF10_SAS_EXPLOSIVE_EXPERT as isize,
-    /// dbobjects.dat unit type 773 (record +0x74) "Bomb for SAS Explosive Expert"
-    kUnitTypeBombForSASExplosiveExpert = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as isize,
-    /// dbobjects.dat unit type 777 (record +0x74) "Capital Ship Special Weapon"
-    kUnitTypeCapitalShipSpecialWeapon = ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as isize,
-    /// dbobjects.dat unit type 780 (record +0x74) "a Carrier Fighter11 Dauntless"
-    kUnitTypeCarrierFighter11Dauntless = ee_data::known::unit::A_CARRIER_FIGHTER11_DAUNTLESS as isize,
-    /// dbobjects.dat unit type 781 (record +0x74) "a Carrier Fighter11 Zero"
-    kUnitTypeCarrierFighter11Zero = ee_data::known::unit::A_CARRIER_FIGHTER11_ZERO as isize,
-    /// dbobjects.dat unit type 785 (record +0x74) "b  Gate - Palisades"
-    kUnitTypeGatePalisades = ee_data::known::unit::B_GATE_PALISADES as isize,
-    /// dbobjects.dat unit type 786 (record +0x74) "b  Guard Tower - Palisades"
-    kUnitTypeGuardTowerPalisades = ee_data::known::unit::B_GUARD_TOWER_PALISADES as isize,
-    /// dbobjects.dat unit type 787 (record +0x74) "b  Teleporter"
-    kUnitTypeTeleporter = ee_data::known::unit::B_TELEPORTER as isize,
-    /// dbobjects.dat unit type 799 (record +0x74) "w  Orbital Space Station"
-    kUnitTypeOrbitalSpaceStation = ee_data::known::unit::W_ORBITAL_SPACE_STATION as isize,
-    /// dbobjects.dat unit type 801 (record +0x74) "b  Market (CP)"
-    kUnitTypeMarketCP = ee_data::known::unit::B_MARKET_CP as isize,
-    /// dbobjects.dat unit type 802 (record +0x74) "b  Guard Tower - Bamboo"
-    kUnitTypeGuardTowerBamboo = ee_data::known::unit::B_GUARD_TOWER_BAMBOO as isize,
-    /// dbobjects.dat unit type 805 (record +0x74) "Meteor"
-    kUnitTypeMeteor = ee_data::known::unit::METEOR as isize,
-    /// dbobjects.dat unit type 816 (record +0x74) "a Fighter15 Planetary Fighter"
-    kUnitTypeFighter15PlanetaryFighter = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER as isize,
-    /// dbobjects.dat unit type 826 (record +0x74) "b  Robotic Farm"
-    kUnitTypeRoboticFarm = ee_data::known::unit::B_ROBOTIC_FARM as isize,
-    /// dbobjects.dat unit type 827 (record +0x74) "Space Fallow Farm"
-    kUnitTypeSpaceFallowFarm = ee_data::known::unit::SPACE_FALLOW_FARM as isize,
-    /// dbobjects.dat unit type 828 (record +0x74) "x Capital Ship Yamato"
-    kUnitTypeCapitalShipYamato = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as isize,
-}
-
-/// Where a unit class moves (`mDomains`), set by its category: none for most buildings.
+/// Where a unit class moves (`domains`), set by its category: none for most buildings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Domains(u8);
 
@@ -611,7 +84,7 @@ impl core::ops::BitOrAssign for Domains {
     }
 }
 
-/// What a unit's class is for the player: `mKindFlags`, one kind by its category and what may carry it. A group holds
+/// What a unit's class is for the player: `kind_flags`, one kind by its category and what may carry it. A group holds
 /// its units' together; the pointer, the right click's order and the group's buttons are chosen by them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UnitKinds(u32);
@@ -694,7 +167,7 @@ pub enum EEUnitMediaFlag {
     kMediaSelectionSound1 = 0x10,
     /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: mSounds7C[1] (provisional name)
     kMediaSelectionSound2 = 0x20,
-    /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: mModel->LoadMedia() (provisional name)
+    /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: model->LoadMedia() (provisional name)
     kMediaModel = 0x40,
     /// every media bit (GetUnitClassMediaMask's start value) (provisional name) [= kMediaAcknowledgeSound1 | kMediaAcknowledgeSound2 | kMediaCreationSound | kMediaDeathSound | kMediaSelectionSound1 | kMediaSelectionSound2 | kMediaModel]
     kMediaAll = 0x7f,
@@ -702,9 +175,10 @@ pub enum EEUnitMediaFlag {
 
 with_from_id! {
 /// Unit-AI action ids: EEUnitAction::RegisterAll 0x62bd05 registers each name with its id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EEUnitActionID {
     /// EEUnitAction::RegisterAll 0x62bd05 Register("Invalid", 0)
+    #[default]
     kActionInvalid = 0,
     /// EEUnitAction::RegisterAll 0x62bd05 Register("Takeoff", 1000)
     kActionTakeoff = 1000,
@@ -1043,9 +517,10 @@ pub enum EEUnitActionID {
 
 with_from_id! {
 /// Unit-AI trigger (condition) ids: EEUnitTrigger::RegisterAll 0x62a8e5 registers each name with its id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EEUnitTriggerID {
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("Invalid", 0)
+    #[default]
     kTriggerInvalid = 0,
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("FlightTimeAlarm", 1000)
     kTriggerFlightTimeAlarm = 1000,

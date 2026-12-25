@@ -18,7 +18,8 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::FamilyId;
+use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -30,7 +31,7 @@ pub(crate) struct Host<'a, 'scope, C: Cpp> {
 
 impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn form(&self) -> Option<FormKey> {
-        self.rec.o.mForm
+        self.rec.o.form
     }
     /// A read of the form's record; the default for a form that is gone.
     fn read<R: Default>(&mut self, read: impl FnOnce(&EeScreensMainFormFields) -> R) -> R {
@@ -61,7 +62,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     #[cfg(not(test))]
     fn cancel_drags(&self) {
-        crate::ui_host::ui14a_direct::cancel_selection();
+        if let Some(owner) = self.rec.owner {
+            crate::ui_host::ui14a_direct::cancel_selection(owner);
+        }
         crate::ui_host::ui14a_direct::cancel_command();
     }
     #[cfg(test)]
@@ -147,25 +150,25 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the form's record
 
     fn elapsed(&mut self) -> u32 {
-        self.read(|r| r.mElapsed)
+        self.read(|r| r.elapsed)
     }
     fn set_elapsed(&mut self, ticks: u32) {
-        self.write(|r| r.mElapsed = ticks);
+        self.write(|r| r.elapsed = ticks);
     }
     fn refresh_group_wanted(&mut self) -> bool {
-        self.read(|r| r.mRefreshGroup)
+        self.read(|r| r.refresh_group)
     }
     fn set_refresh_group_wanted(&mut self, wanted: bool) {
-        self.write(|r| r.mRefreshGroup = wanted);
+        self.write(|r| r.refresh_group = wanted);
     }
     fn refresh_main_form(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
     }
     fn ui_state(&mut self) -> MouseMode {
-        self.read(|r| r.mUIState)
+        self.read(|r| r.ui_state)
     }
     fn set_ui_state_field(&mut self, mode: MouseMode) {
-        self.write(|r| r.mUIState = mode);
+        self.write(|r| r.ui_state = mode);
         if let Some(owner) = self.rec.owner {
             owner.ui.set_cinematic_mode(mode == MouseMode::Cinematic);
         }
@@ -177,10 +180,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         hud_model::clock_mode(Some(mode));
     }
     fn cursor_locked(&mut self) -> bool {
-        self.read(|r| r.mIsCursorLocked)
+        self.read(|r| r.is_cursor_locked)
     }
     fn set_cursor_locked(&mut self, locked: bool) {
-        self.write(|r| r.mIsCursorLocked = locked);
+        self.write(|r| r.is_cursor_locked = locked);
     }
     fn info_blinking(&mut self) -> bool {
         self.blinking().is_some_and(|blinking| blinking.get().0)
@@ -198,27 +201,27 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_set_tooltip_shadow(self.rec, shadow);
     }
     fn entity_group(&mut self) -> Option<ControlGroup> {
-        self.read(|r| r.mEntityGroup)
+        self.read(|r| r.entity_group)
     }
     fn set_entity_group_field(&mut self, group: ControlGroup) {
-        self.write(|r| r.mEntityGroup = Some(group));
+        self.write(|r| r.entity_group = Some(group));
     }
     fn clear_entity_group(&mut self) {
-        self.write(|r| r.mEntityGroup = None);
+        self.write(|r| r.entity_group = None);
     }
     fn set_main_panel(&mut self, panel: MainPanel) {
-        self.write(|r| r.mCurrentGroup = panel);
+        self.write(|r| r.current_group = panel);
     }
     fn set_b5f0(&mut self, value: bool) {
-        self.write(|r| r.mB5F0 = value);
+        self.write(|r| r.b5f0 = value);
     }
     fn hot_key_mode(&mut self) -> HotKeyMode {
-        self.read(|r| r.mHotKeyMode)
+        self.read(|r| r.hot_key_mode)
     }
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
-        self.write(|r| r.mHotKeyMode = mode);
+        self.write(|r| r.hot_key_mode = mode);
     }
-    fn set_build_technology(&mut self, technology: i64) {
+    fn set_build_technology(&mut self, technology: TechnologyId) {
         self.c.mf_set_build_tech(self.rec, technology);
     }
 
@@ -294,7 +297,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn mouse_tile(&mut self, world: &mut World) -> [i64; 2] {
         let (mut x, mut y) = (0, 0);
-        self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world);
+        if let Some(owner) = self.rec.owner {
+            self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world, owner);
+        }
         [x.into(), y.into()]
     }
     fn gate_direction(&mut self) -> i64 {
@@ -538,15 +543,15 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
 
     // ---- the build, gate, wall and calamity modes
 
-    fn hold_node(&mut self, technology: i64, world: &mut World) -> bool {
+    fn hold_node(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         self.c.mf_node_load(self.rec, technology, world);
         self.c.mf_has_node(self.rec)
     }
     fn node_has_class(&mut self, world: &mut World) -> bool {
         self.c.mf_has_node(self.rec) && self.c.mf_node_class_exists(self.rec, world)
     }
-    fn node_calamity(&mut self, world: &mut World) -> i32 {
-        self.c.mf_node_calamity(self.rec, world) as i32
+    fn node_calamity(&mut self, world: &mut World) -> Option<CalamityId> {
+        self.c.mf_node_calamity(self.rec, world)
     }
     fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit {
         self.c.mf_unit_load(self.rec, unit as u32, world);
@@ -556,7 +561,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             Some(_) => HeldUnit::Simple,
         }
     }
-    fn can_produce(&mut self, technology: i64, world: &mut World) -> bool {
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         self.c.mf_can_produce(self.rec, technology, world) != 0
     }
     fn log_held_text(&mut self) {
@@ -572,14 +577,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             self.c.mf_ghost_of_calamity(self.rec, world);
         }
     }
-    fn begin_gate(&mut self, technology: i64, world: &mut World) {
-        self.c.mf_gate_set_technology(self.rec, technology as i32);
+    fn begin_gate(&mut self, technology: TechnologyId, world: &mut World) {
+        self.c.mf_gate_set_technology(self.rec, technology);
         self.c.mf_gate_wall_type_from_node(self.rec, world);
         self.c.mf_gate_class_from_node(self.rec, world);
         self.c.mf_gate_initialize(self.rec, world);
     }
-    fn begin_wall(&mut self, technology: i64, world: &mut World) {
-        self.c.mf_wall_set_technology(self.rec, technology as i32);
+    fn begin_wall(&mut self, technology: TechnologyId, world: &mut World) {
+        self.c.mf_wall_set_technology(self.rec, technology);
         self.c.mf_wall_initialize(self.rec, world);
     }
     fn end_gate(&mut self, world: &mut World) {
@@ -596,12 +601,12 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         }
         self.c.mf_has_caster(self.rec)
     }
-    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool {
-        self.c.mf_calamity_load(self.rec, calamity.into(), world);
+    fn hold_calamity(&mut self, calamity: CalamityId, world: &mut World) -> bool {
+        self.c.mf_calamity_load(self.rec, calamity, world);
         self.c.mf_has_calamity(self.rec)
     }
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind> {
-        self.c.mf_calamity_set(self.rec, technology as i32);
+    fn set_calamity(&mut self, technology: TechnologyId, world: &mut World) -> Option<TargetKind> {
+        self.c.mf_calamity_set(self.rec, technology);
         self.c.mf_calamity_set_caster(self.rec, world);
         self.c.mf_calamity_target_kind(self.rec, world)
     }
@@ -628,25 +633,33 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.cancel_drags();
     }
     fn freeze_mouse(&mut self, frozen: bool) {
-        self.c.sc_cam_freeze(frozen);
+        if let Some(owner) = self.rec.owner {
+            self.c.sc_cam_freeze(frozen, owner);
+        }
     }
     fn reset_mouse(&mut self, [left, top, right, bottom]: [f32; 4]) {
-        self.c.mouse_shift_off();
-        self.c.sc_mg_pointer(PointerShape::Normal);
-        self.c.mouse_set_bounds(left, top, right, bottom);
+        if let Some(owner) = self.rec.owner {
+            self.c.mouse_shift_off(owner);
+            self.c.sc_mg_pointer(PointerShape::Normal, owner);
+            self.c.mouse_set_bounds(left, top, right, bottom, owner);
+        }
     }
     fn place_mouse(&mut self, [x, y]: [f32; 2]) {
-        self.c.mf_mouse_position(x, y);
+        if let Some(owner) = self.rec.owner {
+            self.c.mf_mouse_position(x, y, owner);
+        }
     }
     fn post_ui_render_object(&mut self) {
-        if self.c.has_graphics() {
-            self.c.gfx_clear_render_objects();
-            self.c.gfx_push_ui_render_object();
+        if let Some(owner) = self.rec.owner.filter(|owner| self.c.has_graphics(owner)) {
+            self.c.gfx_clear_render_objects(owner);
+            self.c.gfx_push_ui_render_object(owner);
         }
     }
     fn fade_in(&mut self) {
-        self.c.post_graphics_all();
-        self.c.gfx_fade_in(0);
+        if let Some(owner) = self.rec.owner {
+            self.c.post_graphics_all(owner);
+            self.c.gfx_fade_in(0, owner);
+        }
     }
     fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World) {
         self.c.civ_builder_button_blinking(blinking, world);
@@ -661,7 +674,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
         let at = [self.c.mf_mouse_x(self.rec), self.c.mf_mouse_y(self.rec)];
-        (at, self.read(|r| r.mUIState))
+        (at, self.read(|r| r.ui_state))
     }
     fn buttons(&mut self) -> MouseButtons {
         MouseButtons {
@@ -693,7 +706,9 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
-        self.c.sc_mg_pointer(pointer);
+        if let Some(owner) = self.rec.owner {
+            self.c.sc_mg_pointer(pointer, owner);
+        }
     }
     #[cfg(not(test))]
     fn update_controls(&mut self, world: &mut World) -> i64 {
@@ -761,7 +776,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             && self.c.picked_owner_hostile(self.rec, world)
             && self.c.picked_seen_by_current(self.rec, world)
     }
-    fn picked_family(&mut self, world: &mut World) -> i64 {
+    fn picked_family(&mut self, world: &mut World) -> FamilyId {
         self.targets(world).picked_family()
     }
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool {
@@ -791,7 +806,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn picked_same_player(&mut self, world: &mut World) -> bool {
         self.targets(world).picked_same_player()
     }
-    fn damage_factor(&mut self, family: i64, column: i64, world: &mut World) -> f32 {
+    fn damage_factor(&mut self, family: FamilyId, column: i64, world: &mut World) -> f32 {
         self.c.md_damage(self.rec, family, column, world)
     }
 

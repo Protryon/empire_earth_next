@@ -18,7 +18,7 @@ use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
 use super::models::{level_of_detail, MeshId, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
 use super::terrain::multiply;
-use super::textures::{AnimatedTextureId, AnimatedTextures, MaterialTexture, TextureStage};
+use super::textures::{AnimatedTextures, MaterialTexture, TextureStage};
 
 /// Typed id of a [`LoadedModel`] inside [`ModelStore`].
 pub type ModelId = Id<LoadedModel>;
@@ -221,7 +221,7 @@ fn transform_bounds(bounds: ModelBounds, t: &[[f32; 4]; 4]) -> ([f32; 3], [f32; 
     (minimum.to_array(), maximum.to_array())
 }
 
-/// Per-material runtime override applied during a [`ModelStore`] walk (unset fields fall back to [`LoadedMaterial`]).
+/// Per-material runtime override applied during a [`ModelStore`] walk (unset fields fall back to [`LoadedMaterial`](super::gltf_mesh::LoadedMaterial)).
 /// The texture's stage comes with the texture ([`TextureStage`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MaterialDrawOverride {
@@ -314,21 +314,16 @@ pub struct ModelDrawState {
     /// Frame 0's vertices as the draws edited them (the effects' texture-coordinate scrolls, the tracer beam's
     /// stretch), by node (the root's path `[]` included); empty for every model the draws leave as loaded.
     pub vertex_edits: Vec<VertexEdit>,
-    /// The texture whose frames every material of the hierarchy has ([`Self::set_framed`]; None: not known). Any other
-    /// texture set takes it away.
-    pub framed: Option<AnimatedTextureId>,
 }
 
-/// A node's frame-0 vertices as the draws edited them: its points and texture coordinates in place of the loaded
-/// mesh's (`None`: the loaded ones), and what an edit made with [`ModelDrawState::push_vertex_edit`] replaced, which
-/// [`ModelDrawState::pop_vertex_edit`] gives back. The original wrote these into the model's vertex array; a mesh
-/// built from the model applies them to frame 0 and to every frame that shares frame 0's vertices.
+/// A node's frame-0 vertices as a draw shows them: its points and texture coordinates in place of the loaded mesh's
+/// (`None`: the loaded ones). A mesh built from the model applies them to frame 0 and to every frame that shares frame
+/// 0's vertices.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VertexEdit {
     pub path: Vec<u32>,
     /// What a mesh built from the node shows.
     pub shown: EditedVertices,
-    saved: Option<EditedVertices>,
 }
 
 /// Frame-0 points and texture coordinates in place of the loaded mesh's (`None`: the loaded ones).
@@ -336,12 +331,6 @@ pub struct VertexEdit {
 pub struct EditedVertices {
     pub points: Option<Vec<[f32; 3]>>,
     pub uvs: Option<Vec<[f32; 2]>>,
-}
-
-impl EditedVertices {
-    fn is_empty(&self) -> bool {
-        self.points.is_none() && self.uvs.is_none()
-    }
 }
 
 impl Default for ModelDrawState {
@@ -358,7 +347,6 @@ impl Default for ModelDrawState {
             materials: Vec::new(),
             node_overrides: Vec::new(),
             vertex_edits: Vec::new(),
-            framed: None,
         }
     }
 }
@@ -368,9 +356,8 @@ fn unless_identity(t: [[f32; 4]; 4]) -> Option<[[f32; 4]; 4]> {
     (t != super::gltf_mesh::IDENTITY_TRANSFORM).then_some(t)
 }
 
-/// The per-frame setters of a model's draw (the raster table's `model_transform`, `model_frame`, ...), each on the
-/// node at `path` (`[]`: the root). They keep the original's semantics: a value set stays until it is set again, and
-/// the opacity, frames and fraction set on a node reach its sub-models (dropping what was set on one of them before).
+/// The setters of a model's draw (a draw list's `model_transform`, `model_frame`, ...), each on the node at `path`
+/// (`[]`: the root). The opacity, frames and fraction set on a node reach its sub-models (dropping what was set on one of them before).
 impl ModelDrawState {
     /// The node override at `path` (made when missing). `path` is not empty.
     pub fn node_mut(&mut self, path: &[u32]) -> &mut NodeOverride {
@@ -463,7 +450,7 @@ impl ModelDrawState {
     }
 
     /// Material `index`'s override at `path` (made, with every material before it, when missing).
-    fn material_mut(&mut self, path: &[u32], index: usize) -> &mut MaterialDrawOverride {
+    pub fn material_mut(&mut self, path: &[u32], index: usize) -> &mut MaterialDrawOverride {
         let materials = if path.is_empty() { &mut self.materials } else { &mut self.node_mut(path).materials };
         if materials.len() <= index {
             materials.resize(index + 1, MaterialDrawOverride::default());
@@ -483,26 +470,12 @@ impl ModelDrawState {
 
     /// `GetMaterial(index)->SetTexture(texture)` (None: untextured).
     pub fn set_material_texture(&mut self, path: &[u32], index: usize, texture: Option<MaterialTexture>) {
-        self.framed = None;
         self.material_mut(path, index).texture = Some(texture);
     }
 
-    /// `set` puts `texture`'s frames on every material below the root, always the same ones: a loaded model's materials
-    /// and a texture's number of frames never change. So it is not asked when they are there already, as for the next
-    /// unit of a kind and a player.
-    pub fn set_framed(&mut self, texture: AnimatedTextureId, set: impl FnOnce(&mut Self)) {
-        if self.framed != Some(texture) {
-            set(self);
-            self.framed = Some(texture);
-        }
-    }
-
-    /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced (`Some`) or given back (`None`).
-    pub fn set_internal_frame0(&mut self, path: &[u32], t: Option<[[f32; 4]; 4]>) {
-        if t.is_none() && self.node(path).is_none() {
-            return;
-        }
-        self.node_mut(path).internal_frame0 = t;
+    /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced.
+    pub fn set_internal_frame0(&mut self, path: &[u32], t: [[f32; 4]; 4]) {
+        self.node_mut(path).internal_frame0 = Some(t);
     }
 
     /// The vertex edit of the node at `path` (`[]`: the root), when it has one.
@@ -510,9 +483,8 @@ impl ModelDrawState {
         self.vertex_edits.iter().find(|e| e.path == path)
     }
 
-    /// `f` on the vertex edit at `path` (made when missing); an edit left showing and saving nothing is dropped, so
-    /// a node given back its loaded vertices draws as one never edited.
-    fn edit_vertices<R>(&mut self, path: &[u32], f: impl FnOnce(&mut VertexEdit) -> R) -> R {
+    /// The frame-0 texture coordinates of the node at `path`, and its points when given, in place of the loaded ones.
+    pub fn edit_vertices(&mut self, path: &[u32], points: Option<Vec<[f32; 3]>>, uvs: Vec<[f32; 2]>) {
         let at = match self.vertex_edits.iter().position(|e| e.path == path) {
             Some(at) => at,
             None => {
@@ -520,41 +492,11 @@ impl ModelDrawState {
                 self.vertex_edits.len() - 1
             }
         };
-        let result = f(&mut self.vertex_edits[at]);
-        let e = &self.vertex_edits[at];
-        if e.shown.is_empty() && e.saved.is_none() {
-            self.vertex_edits.swap_remove(at);
+        let shown = &mut self.vertex_edits[at].shown;
+        if points.is_some() {
+            shown.points = points;
         }
-        result
-    }
-
-    /// The node's frame-0 texture coordinates set to `uvs`, nothing saved (`EENuclear`'s scroll, which stays).
-    pub fn set_vertex_uvs(&mut self, path: &[u32], uvs: Vec<[f32; 2]>) {
-        self.edit_vertices(path, |e| e.shown.uvs = Some(uvs));
-    }
-
-    /// The node's frame-0 points (when given) and texture coordinates set, what they replaced saved for
-    /// [`Self::pop_vertex_edit`] (a scroll or the beam's stretch, given back after the draw).
-    pub fn push_vertex_edit(&mut self, path: &[u32], points: Option<Vec<[f32; 3]>>, uvs: Vec<[f32; 2]>) {
-        self.edit_vertices(path, |e| {
-            e.saved = Some(e.shown.clone());
-            if points.is_some() {
-                e.shown.points = points;
-            }
-            e.shown.uvs = Some(uvs);
-        });
-    }
-
-    /// The vertices a [`Self::push_vertex_edit`] replaced given back (nothing without one).
-    pub fn pop_vertex_edit(&mut self, path: &[u32]) {
-        if self.vertex_edit(path).is_none() {
-            return;
-        }
-        self.edit_vertices(path, |e| {
-            if let Some(saved) = e.saved.take() {
-                e.shown = saved;
-            }
-        });
+        shown.uvs = Some(uvs);
     }
 }
 
@@ -626,17 +568,17 @@ impl ModelStore {
         let Some(loaded) = self.models.get(id) else {
             return false;
         };
-        // (a model of one node, most effects', needs no room for a queue)
         let mut queue = VecDeque::new();
-        let mut next = Some(&loaded.root);
+        queue.push_back(&loaded.root);
         let mut idx = 0;
-        while let Some(node) = next {
+        while let Some(node) = queue.pop_front() {
             if keys.get(idx) != Some(&node.key) {
                 return false;
             }
             idx += 1;
-            queue.extend(&node.sub_models);
-            next = queue.pop_front();
+            for sub in &node.sub_models {
+                queue.push_back(sub);
+            }
         }
         idx == keys.len()
     }
@@ -707,7 +649,7 @@ impl ModelStore {
         draw: &ModelDrawState,
         view: &ModelView,
         detail: f32,
-        state: &ModelState,
+        state: ModelState,
         meshes: &MeshTable,
         textures: &AnimatedTextures,
         dest: &mut ModelDraws,
@@ -716,7 +658,7 @@ impl ModelStore {
         let before = dest.pieces.len();
         let mut state_slot: Option<u32> = None;
         let mut path = Vec::new();
-        let walk = Walk { draw, view, detail, state, meshes, textures };
+        let walk = Walk { draw, view, detail, state: &state, meshes, textures };
         walk_node(&loaded.root, &walk, &mut path, None, &mut state_slot, dest);
         Some(dest.pieces.len() - before)
     }
@@ -834,7 +776,7 @@ fn walk_node(
                     let mat_opacity = ov.and_then(|o| o.opacity).unwrap_or(mat.opacity);
                     let specular = ov.and_then(|o| o.specular).unwrap_or(mat.specular);
                     let specular_power = ov.and_then(|o| o.specular_power).unwrap_or(mat.specular_power);
-                    let state_idx = *state_slot.get_or_insert_with(|| dest.state_of(state));
+                    let state_idx = *state_slot.get_or_insert_with(|| dest.state(state.clone()));
                     dest.pieces.push(ModelPiece {
                         mesh: node.mesh,
                         indices: first..end,

@@ -1,7 +1,6 @@
-//! TEST ONLY: the capture's mini map and cheat list records whose data the C++ hands over whole (were
-//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`,
-//! `EEAppCaptureMiniMapSnapshotImpl` and `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile). The game's
-//! units call these directly: they are no C++ unit, so the TEST ONLY code adds no edge to the C++ graph.
+//! TEST ONLY: the capture's mini map and cheat list records whose data the callers hand over whole (were
+//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`, `EEAppCaptureMiniMapSnapshotImpl` and
+//! `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile).
 //!
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.
@@ -28,7 +27,7 @@ fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitc
 }
 
 /// MMPX: the rectangle and its pixels, rows bottom to top, excluding padding.
-pub fn ee_app_capture_minimap_pixels(
+pub fn capture_minimap_pixels(
     recording: &capture::Recording,
     [left, right, bottom, top]: [i32; 4],
     bits: &[u16],
@@ -72,14 +71,14 @@ fn snapshot_record(map: &EeAppMiniMap) -> Payload {
 }
 
 /// MMSN: the 4096 cells in the same column order as the minimap cells.
-pub fn ee_app_capture_minimap_snapshot(recording: &capture::Recording, map: &EeAppMiniMap) {
+pub fn capture_minimap_snapshot(recording: &capture::Recording, map: &EeAppMiniMap) {
     if recording.active() {
         recording.commit(tag(b"MMSN"), &snapshot_record(map).0);
     }
 }
 
 /// CHLS: one cheat list line, without its terminator.
-pub fn ee_app_capture_cheat_list(recording: &capture::Recording, line: &std::ffi::CStr) {
+pub fn capture_cheat_list(recording: &capture::Recording, line: &std::ffi::CStr) {
     if recording.active() {
         recording.commit(tag(b"CHLS"), line.to_bytes());
     }
@@ -127,7 +126,7 @@ mod tests {
     #[test]
     fn nothing_without_a_capture() {
         let recording = capture::Recording::default();
-        ee_app_capture_minimap_pixels(&recording, [0, 4, 0, 4], &[], 4);
-        ee_app_capture_cheat_list(&recording, c"");
+        capture_minimap_pixels(&recording, [0, 4, 0, 4], &[], 4);
+        capture_cheat_list(&recording, c"");
     }
 }

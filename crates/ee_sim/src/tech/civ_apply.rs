@@ -12,6 +12,8 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
+use crate::ids::ClassId;
+use crate::ids::TechnologyId;
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::generated::rules_gen::*;
@@ -43,7 +45,7 @@ pub struct EeTechCivStats {
     pub class_gather_times: [i64; 7],
     pub class_repair_rate: i64,
     pub class_area_effect_scale: f32,
-    /// the class's `mCategory` as the C++ `long`
+    /// the class's `category` as the C++ `long`
     pub class_category: EEUnitCategory,
 }
 
@@ -83,31 +85,31 @@ impl PlayerQuery for ClassStats {
         let cl = &world.class(upgrade.class_id()?)?.fields;
         let up = &upgrade.fields;
         Some(EeTechCivStats {
-            up_attack: up.mAttack,
-            up_reload_time: up.mReloadTime as i64,
-            up_armor: up.mArmor,
-            up_range: up.mRange,
-            up_line_of_sight: up.mLineOfSight,
-            up_max_velocity: up.mMaxVelocity,
-            up_flight_time: up.mFlightTime as i64,
-            up_area_effect: up.mAreaEffect,
-            up_gather_times: up.mGatherTimes.map(i64::from),
-            up_build_time_scale: up.mBuildTimeScale,
-            up_repair_rate: up.mRepairRate as i64,
-            up_area_effect_scale: up.mAreaEffectScale,
-            up_cost_scale: up.mCostScale,
-            class_attack: cl.mAttack as i64,
-            class_reload_time: cl.mReloadTime as i64,
-            class_armor: cl.mArmor.map(i64::from),
-            class_range: cl.mRange,
-            class_line_of_sight: cl.mLineOfSight,
-            class_max_velocity: cl.mMaxVelocity,
-            class_flight_time: cl.mFlightTime as i64,
-            class_area_effect: cl.mAreaEffect,
-            class_gather_times: cl.mGatherTimes.map(i64::from),
-            class_repair_rate: cl.mRepairRate as i64,
-            class_area_effect_scale: cl.mAreaEffectScale,
-            class_category: cl.mCategory,
+            up_attack: up.attack,
+            up_reload_time: up.reload_time as i64,
+            up_armor: up.armor,
+            up_range: up.range,
+            up_line_of_sight: up.line_of_sight,
+            up_max_velocity: up.max_velocity,
+            up_flight_time: up.flight_time as i64,
+            up_area_effect: up.area_effect,
+            up_gather_times: up.gather_times.map(i64::from),
+            up_build_time_scale: up.build_time_scale,
+            up_repair_rate: up.repair_rate as i64,
+            up_area_effect_scale: up.area_effect_scale,
+            up_cost_scale: up.cost_scale,
+            class_attack: cl.attack as i64,
+            class_reload_time: cl.reload_time as i64,
+            class_armor: cl.armor.map(i64::from),
+            class_range: cl.range,
+            class_line_of_sight: cl.line_of_sight,
+            class_max_velocity: cl.max_velocity,
+            class_flight_time: cl.flight_time as i64,
+            class_area_effect: cl.area_effect,
+            class_gather_times: cl.gather_times.map(i64::from),
+            class_repair_rate: cl.repair_rate as i64,
+            class_area_effect_scale: cl.area_effect_scale,
+            class_category: cl.category,
         })
     }
 }
@@ -120,23 +122,23 @@ impl PlayerQuery for HitPointFactor {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let id = self.0;
         ClassStats(id).read(world, player)?;
-        Some(crate::units::player_civ::variant_factor(world, u32::from(id.raw())))
+        Some(crate::units::player_civ::variant_factor(world, id))
     }
 }
 
 impl EeTechCivStats {
-    pub fn hit_point_factor(world: &crate::World, player: Roster, unit: i64) -> Option<f32> {
-        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
+    pub fn hit_point_factor(world: &crate::World, player: Roster, unit_type: ClassId) -> Option<f32> {
+        HitPointFactor(unit_type).query_in(world, player)
     }
 
-    pub fn for_player(world: &crate::World, player: Roster, unit: i64) -> Option<Self> {
-        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
+    pub fn for_player(world: &crate::World, player: Roster, unit_type: ClassId) -> Option<Self> {
+        ClassStats(unit_type).query_in(world, player)
     }
 }
 
 struct WriteStat {
     player: Roster,
-    index: usize,
+    unit_type: ClassId,
     change: UpgradeChange,
 }
 
@@ -144,7 +146,8 @@ impl PlayerMutation for WriteStat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = self.player.resolve_key(world);
-        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.index)) else {
+        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.unit_type.index()))
+        else {
             return;
         };
         let Some((upgrade, table)) = world.upgrade_and_class_table_mut(handle) else {
@@ -152,21 +155,21 @@ impl PlayerMutation for WriteStat {
         };
         let up = &mut upgrade.fields;
         match self.change {
-            UpgradeChange::Attack(v) => up.mAttack = v,
-            UpgradeChange::ReloadTime(v) => up.mReloadTime = v as i32,
-            UpgradeChange::Armor(v) => up.mArmor = v,
-            UpgradeChange::LineOfSight(v) => up.mLineOfSight = v,
-            UpgradeChange::FlightTime(v) => up.mFlightTime = v as i32,
-            UpgradeChange::AreaEffect(v) => up.mAreaEffect = v,
-            UpgradeChange::GatherTimes(v) => up.mGatherTimes = v.map(|x| x as i32),
-            UpgradeChange::BuildTime(v) => up.mBuildTimeScale = v,
-            UpgradeChange::RepairRate(v) => up.mRepairRate = v as i32,
-            UpgradeChange::AreaEffectScale(v) => up.mAreaEffectScale = v,
-            UpgradeChange::Cost(v) => up.mCostScale = v,
+            UpgradeChange::Attack(v) => up.attack = v,
+            UpgradeChange::ReloadTime(v) => up.reload_time = v as i32,
+            UpgradeChange::Armor(v) => up.armor = v,
+            UpgradeChange::LineOfSight(v) => up.line_of_sight = v,
+            UpgradeChange::FlightTime(v) => up.flight_time = v as i32,
+            UpgradeChange::AreaEffect(v) => up.area_effect = v,
+            UpgradeChange::GatherTimes(v) => up.gather_times = v.map(|x| x as i32),
+            UpgradeChange::BuildTime(v) => up.build_time_scale = v,
+            UpgradeChange::RepairRate(v) => up.repair_rate = v as i32,
+            UpgradeChange::AreaEffectScale(v) => up.area_effect_scale = v,
+            UpgradeChange::Cost(v) => up.cost_scale = v,
             UpgradeChange::Range(v) => {
                 let (class, projectile) = upgrade.linked_classes(table);
                 if let Some(class) = class {
-                    crate::units::improve::ee_units_upgrade_set_range(
+                    crate::units::improve::set_range(
                         &mut upgrade.fields,
                         &class.fields,
                         projectile.map(|c| &c.fields),
@@ -176,7 +179,7 @@ impl PlayerMutation for WriteStat {
             }
             UpgradeChange::Speed(v) => {
                 if let Some(class) = upgrade.class_id().and_then(|id| table.get(id)) {
-                    crate::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+                    crate::units::stats::set_max_velocity(&mut upgrade.fields, &class.fields, v);
                 }
             }
         }
@@ -185,15 +188,15 @@ impl PlayerMutation for WriteStat {
 
 impl UpgradeChange {
     /// Re-resolve the published player and slot after any intervening sight
-    /// or media work. GetUpgrade takes a signed 32-bit index.
-    pub fn write(self, world: &mut crate::World, player: Roster, unit: i64) {
-        WriteStat { player, index: unit as i32 as usize, change: self }.apply_in(world);
+    /// or media work.
+    pub fn write(self, world: &mut crate::World, player: Roster, unit_type: ClassId) {
+        WriteStat { player, unit_type, change: self }.apply_in(world);
     }
 }
 
 pub enum PlayerChange {
     MiningLimit(i32),
-    Technology { technology: i32, allow: bool },
+    Technology { technology: TechnologyId, allow: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -215,19 +218,31 @@ impl LevelValue {
 /// under one borrow. Sight-sensitive changes arrive one class at a time,
 /// with any game-variant factor already sampled before sight removal.
 pub struct StatBatch<'a> {
-    pub units: &'a [u32],
+    pub units: &'a [ClassId],
     pub value: LevelValue,
     pub changes: &'a [CivApply],
 }
 
 pub trait CivHost {
     fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>, sim_world: &mut crate::World);
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32>;
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World);
+    fn checked_value(
+        &mut self,
+        player: i32,
+        unit_type: ClassId,
+        value: LevelValue,
+        sim_world: &crate::World,
+    ) -> Option<f32>;
+    fn sight(&mut self, player: i32, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World);
     fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
-    fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World);
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World);
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World);
+    fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World);
+    fn research_if(
+        &mut self,
+        player: i32,
+        prerequisite: TechnologyId,
+        tech: TechnologyId,
+        sim_world: &mut crate::World,
+    );
+    fn pulse_sight(&mut self, player: i32, unit_type: ClassId, radius: f32, sim_world: &mut crate::World);
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
 }
 
@@ -243,7 +258,7 @@ pub fn to_long(value: f32) -> i32 {
     }
 }
 
-/// A C++ `long` held as i64, as the C++ reads it.
+/// The original's `long` held as i64.
 fn long(v: i64) -> i32 {
     v as i32
 }
@@ -299,9 +314,8 @@ impl civ::UpgradePlan {
         } else {
             // A missing upgrade must skip the entire power or sight change.
             for &unit_type in &targets.unit_types {
-                let unit = i64::from(unit_type);
-                if let Some(amount) = h.checked_value(player, unit, value, sim_world) {
-                    apply_level(h, &targets.effect, unit, amount, player, sim_world);
+                if let Some(amount) = h.checked_value(player, unit_type, value, sim_world) {
+                    apply_level(h, &targets.effect, unit_type, amount, player, sim_world);
                 }
             }
         }
@@ -315,7 +329,7 @@ impl civ::UpgradePlan {
 pub(super) fn apply_level<H: CivHost>(
     h: &mut H,
     effect: &LevelEffect,
-    unit_type: i64,
+    unit_type: ClassId,
     value: f32,
     player: i32,
     sim_world: &mut crate::World,
@@ -328,11 +342,7 @@ pub(super) fn apply_level<H: CivHost>(
     if sight {
         h.sight(player, unit_type, false, sim_world);
     }
-    h.apply_stats(
-        player,
-        StatBatch { units: &[unit_type as u32], value: LevelValue::Fixed(value), changes },
-        sim_world,
-    );
+    h.apply_stats(player, StatBatch { units: &[unit_type], value: LevelValue::Fixed(value), changes }, sim_world);
     if sight {
         h.sight(player, unit_type, true, sim_world);
     }
@@ -383,9 +393,8 @@ impl PopulationChange {
 
 /// Compute one change from the most recent class and player upgrade.
 pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> StatStep {
-    let category = s.class_category as i32;
-    if (apply.only_category >= 0 && category != apply.only_category)
-        || (apply.except_category >= 0 && category == apply.except_category)
+    if apply.only_category.is_some_and(|only| only != s.class_category)
+        || apply.except_category == Some(s.class_category)
     {
         return StatStep::Skip;
     }
@@ -516,20 +525,22 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
 fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world: &mut crate::World) {
-    h.research(player, i64::from(power.technology), sim_world);
+    h.research(player, TechnologyId::new(power.technology), sim_world);
     let Some(rule) = &power.rule else {
         return;
     };
     for e in &rule.effects {
         match e.action {
             K_POWER_RESEARCH_IF_RESEARCHED => {
-                h.research_if(player, e.if_tech, e.tech, sim_world);
+                h.research_if(player, TechnologyId::new(e.if_tech), TechnologyId::new(e.tech), sim_world);
             }
             // Every sample is loaded with the sound table, and the preloader reads a
             // bought power's effect (`graphics_needed`).
             K_POWER_LOAD_SOUND | K_POWER_LOAD_EFFECT => {}
             K_POWER_PULSE_SIGHT => {
-                h.pulse_sight(player, e.unit_type as i64, power.amount, sim_world);
+                if let Some(unit_type) = ClassId::from_record(e.unit_type) {
+                    h.pulse_sight(player, unit_type, power.amount, sim_world);
+                }
             }
             K_POWER_SET_MINING_LIMIT => {
                 h.change_player(player, PlayerChange::MiningLimit(power.mining_limit), sim_world);
@@ -538,10 +549,18 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world
                 h.camouflage(player, sim_world);
             }
             K_POWER_DISALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: false }, sim_world);
+                h.change_player(
+                    player,
+                    PlayerChange::Technology { technology: TechnologyId::new(e.tech), allow: false },
+                    sim_world,
+                );
             }
             K_POWER_ALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: true }, sim_world);
+                h.change_player(
+                    player,
+                    PlayerChange::Technology { technology: TechnologyId::new(e.tech), allow: true },
+                    sim_world,
+                );
             }
             _ => {}
         }
@@ -559,18 +578,18 @@ mod class_upgrade_tests {
         // Slot 7's upgrade is linked to class 1, not the requested slot.
         w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
-        class.fields.mGatherTimes[1] = 9;
-        class.fields.mMaxVelocity = 2.0;
-        class.fields.mAcceleration = 3.0;
-        class.links.mProjectileClass = Some(ClassId::new(2));
+        class.fields.category = EEUnitCategory::kUnitCategoryLand;
+        class.fields.gather_times[1] = 9;
+        class.fields.max_velocity = 2.0;
+        class.fields.acceleration = 3.0;
+        class.links.projectile_class = Some(ClassId::new(2));
         w.unit_classes_mut().insert(ClassId::new(1), class);
         let mut projectile = UnitClass::new();
-        projectile.fields.mAcceleration = 4.0;
+        projectile.fields.acceleration = 4.0;
         w.unit_classes_mut().insert(ClassId::new(2), projectile);
         let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(1)));
-        upgrade.fields.mAttack = 3.0;
-        upgrade.fields.mArmor[2] = 4.0;
+        upgrade.fields.attack = 3.0;
+        upgrade.fields.armor[2] = 4.0;
         let handle = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![None; 8];
@@ -600,22 +619,22 @@ mod class_upgrade_tests {
     #[test]
     fn a_stat_change_only_writes_the_current_upgrade() {
         let (mut w, player, handle) = fixture();
-        let write = |change| WriteStat { player: Roster::Player(Some(player)), index: 7, change };
+        let write = |change| WriteStat { player: Roster::Player(Some(player)), unit_type: ClassId::new(7), change };
         let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
-        replacement.fields.mAttack = 7.;
+        replacement.fields.attack = 7.;
         let new = w.register_upgrade(replacement);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = Some(new);
         update.apply_in(&mut w);
         let up = &w.upgrade(new).unwrap().fields;
-        assert_eq!((up.mGatherTimes[6], up.mGatherTimes[5]), (12, 0));
-        assert_eq!(up.mAttack, 7.);
-        assert_eq!(w.upgrade(handle).unwrap().fields.mGatherTimes[6], 0);
+        assert_eq!((up.gather_times[6], up.gather_times[5]), (12, 0));
+        assert_eq!(up.attack, 7.);
+        assert_eq!(w.upgrade(handle).unwrap().fields.gather_times[6], 0);
         write(UpgradeChange::Speed(4.0)).apply_in(&mut w);
         write(UpgradeChange::Range(8.0)).apply_in(&mut w);
         let up = &w.upgrade(new).unwrap().fields;
-        assert_eq!(up.mAcceleration, 6.0);
-        assert_eq!(up.mRange, 8.0);
-        assert!(up.mLaunchSpeed > 0.0);
+        assert_eq!(up.acceleration, 6.0);
+        assert_eq!(up.range, 8.0);
+        assert!(up.launch_speed > 0.0);
     }
 }

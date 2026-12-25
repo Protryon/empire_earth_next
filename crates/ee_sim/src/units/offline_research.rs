@@ -1,8 +1,9 @@
 //! Research is already reflected in the seat, class upgrades and live units.
-//! Restore the current decisions directly. The native load lists in mSaved
+//! Restore the current decisions directly. The native load lists in saved
 //! are instructions to replay effects and do not belong to this checkpoint.
 //! Buttons, media ownership, player links and definitions stay local.
 
+use crate::ids::TechnologyId;
 use crate::{
     ids::{PlayerId, TechNodeId, TechTreeId},
     tech::{nodes::EeTechNodeFields, tree::PREREQUISITE_ALL},
@@ -26,15 +27,15 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
     let mut result = Vec::new();
     let mut trees = BTreeSet::new();
     for (seat, player) in world.players() {
-        let Some(tree) = player.objects.mTechnologies else { continue };
+        let Some(tree) = player.objects.technologies else { continue };
         let fields = store.tree(tree).ok_or(MISMATCH)?;
         if Some(tree) == store.existing_global_tree() || !trees.insert(tree) {
             return Err("shared player research tree");
         }
-        let matches_seat = if fields.mPlayer.is_none() {
-            fields.mPlayerIndex == i32::from(seat.raw())
+        let matches_seat = if fields.player.is_none() {
+            fields.player_index == i32::from(seat.raw())
         } else {
-            fields.mPlayer == player.key()
+            fields.player == player.key()
         };
         if !matches_seat {
             return Err("research owner mismatch");
@@ -45,13 +46,14 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
         let mut nodes = Vec::new();
         for (index, &epoch) in fields.epochs().iter().enumerate() {
             let children = &store.lists(epoch).ok_or(MISMATCH)?.nodes;
-            let rows = std::iter::once((index as i32, epoch)).chain(children.iter().map(|(&id, &node)| (id, node)));
+            let rows = std::iter::once((TechnologyId::of_epoch(index as i32), epoch))
+                .chain(children.iter().map(|(&id, &node)| (id, node)));
             for (id, key) in rows {
                 let row = store.node(key).ok_or(MISMATCH)?;
-                if row.fields.mTree != Some(tree)
+                if row.fields.tree != Some(tree)
                     || row.is_epoch() != (key == epoch)
-                    || (!row.is_epoch() && (row.fields.mRequiredSOL != 0 || row.fields.mCurrentSOL != 0))
-                    || store.node_data(key).ok_or(MISMATCH)?.fields.mID != id
+                    || (!row.is_epoch() && (row.fields.required_sol != 0 || row.fields.current_sol != 0))
+                    || store.node_data(key).ok_or(MISMATCH)?.fields.id != id
                     || store.epoch_of(id) != index as i32
                     || store.tree_get(tree, id) != Some(key)
                 {
@@ -66,7 +68,7 @@ fn catalog(world: &World) -> Result<Vec<Catalog>, &'static str> {
 }
 
 struct Node {
-    id: i32,
+    id: TechnologyId,
     required: i32,
     current: i32,
     delay: i32,
@@ -76,15 +78,15 @@ struct Node {
 
 impl Node {
     fn install(&self, fields: &mut EeTechNodeFields) {
-        fields.mIsResearched = self.flags & 1 != 0;
-        fields.mIsObsolete = self.flags & 2 != 0;
-        fields.mIsAvailable = self.flags & 4 != 0;
-        fields.mIsAllowed = self.flags & 8 != 0;
-        fields.mScenEditorObsoleted = self.flags & 16 != 0;
-        fields.mIsCountingSOL = self.flags & 32 != 0;
-        fields.mPrerequisiteFlags = self.prerequisites;
-        fields.mCurrentSOL = self.current;
-        fields.mResearchDelay = self.delay;
+        fields.is_researched = self.flags & 1 != 0;
+        fields.is_obsolete = self.flags & 2 != 0;
+        fields.is_available = self.flags & 4 != 0;
+        fields.is_allowed = self.flags & 8 != 0;
+        fields.scen_editor_obsoleted = self.flags & 16 != 0;
+        fields.is_counting_sol = self.flags & 32 != 0;
+        fields.prerequisite_flags = self.prerequisites;
+        fields.current_sol = self.current;
+        fields.research_delay = self.delay;
     }
 }
 
@@ -112,31 +114,32 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
     for seat in seats {
         let tree = store.tree_fields(seat.tree);
         out.push(seat.seat.raw());
-        for word in [tree.mCurrentEpoch, tree.mStartEpoch, tree.mEndEpoch, tree.mEpochsBeforeWonders, tree.mEpochNameID]
+        for word in
+            [tree.current_epoch, tree.start_epoch, tree.end_epoch, tree.epochs_before_wonders, tree.epoch_name_id]
         {
             out.extend(word.to_le_bytes());
         }
-        out.push(tree.mIsLoaded.into());
+        out.push(tree.is_loaded.into());
         out.extend(store.epoch_count().to_le_bytes());
         for key in seat.nodes {
             let f = store.fields(key);
             if let Some(lists) = store.lists(key) {
                 out.extend((lists.nodes.len() as u32).to_le_bytes());
-                out.extend(f.mRequiredSOL.to_le_bytes());
-                out.extend(f.mCurrentSOL.to_le_bytes());
+                out.extend(f.required_sol.to_le_bytes());
+                out.extend(f.current_sol.to_le_bytes());
             } else {
-                out.extend(store.node_data(key).ok_or(MISMATCH)?.fields.mID.to_le_bytes());
+                out.extend(store.node_data(key).ok_or(MISMATCH)?.fields.id.raw().to_le_bytes());
             }
-            out.extend(f.mResearchDelay.to_le_bytes());
+            out.extend(f.research_delay.to_le_bytes());
             out.push(
-                u8::from(f.mIsResearched)
-                    | u8::from(f.mIsObsolete) << 1
-                    | u8::from(f.mIsAvailable) << 2
-                    | u8::from(f.mIsAllowed) << 3
-                    | u8::from(f.mScenEditorObsoleted) << 4
-                    | u8::from(f.mIsCountingSOL) << 5,
+                u8::from(f.is_researched)
+                    | u8::from(f.is_obsolete) << 1
+                    | u8::from(f.is_available) << 2
+                    | u8::from(f.is_allowed) << 3
+                    | u8::from(f.scen_editor_obsoleted) << 4
+                    | u8::from(f.is_counting_sol) << 5,
             );
-            out.push(f.mPrerequisiteFlags);
+            out.push(f.prerequisite_flags);
         }
     }
     validate(&out)?;
@@ -192,7 +195,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<Progress>, &'static str> {
                 if flags & !0x3f != 0 || prerequisites & !PREREQUISITE_ALL != 0 || (index != 0 && flags & 32 != 0) {
                     return Err("invalid research flags");
                 }
-                nodes.push(Node { id, required, current, delay, flags, prerequisites });
+                nodes.push(Node { id: TechnologyId::new(id), required, current, delay, flags, prerequisites });
             }
         }
         seats.push(Progress { seat, current, start, end, before_wonders, name, loaded, nodes });
@@ -222,8 +225,8 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
             return Err(MISMATCH);
         }
         for (state, &key) in progress.nodes.iter().zip(&seat.nodes) {
-            if world.tech().node_data(key).ok_or(MISMATCH)?.fields.mID != state.id
-                || world.tech().fields(key).mRequiredSOL != state.required
+            if world.tech().node_data(key).ok_or(MISMATCH)?.fields.id != state.id
+                || world.tech().fields(key).required_sol != state.required
             {
                 return Err(MISMATCH);
             }
@@ -232,13 +235,13 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
     let store = world.tech_mut();
     for (progress, seat) in saved.into_iter().zip(seats) {
         let tree = store.tree_fields_mut(seat.tree);
-        tree.mCurrentEpoch = progress.current;
-        tree.mStartEpoch = progress.start;
-        tree.mEndEpoch = progress.end;
-        tree.mEpochsBeforeWonders = progress.before_wonders;
-        tree.mEpochNameID = progress.name;
-        tree.mIsLoaded = progress.loaded;
-        tree.mSaved = None;
+        tree.current_epoch = progress.current;
+        tree.start_epoch = progress.start;
+        tree.end_epoch = progress.end;
+        tree.epochs_before_wonders = progress.before_wonders;
+        tree.epoch_name_id = progress.name;
+        tree.is_loaded = progress.loaded;
+        tree.saved = None;
         for (state, key) in progress.nodes.into_iter().zip(seat.nodes) {
             state.install(store.fields_mut(key));
         }

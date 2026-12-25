@@ -382,7 +382,8 @@ fn bonus_highlight_follows_the_pointer_in_the_game_overlay() {
     // Both lists start with a category and one unselected bonus. Sample the indent before its label.
     let bonus = |list: Rectangle| Point::new(list.center_x(), list.y + 24.0);
     let mut draw = |pointer| {
-        let layer = ee_iced::Layer { key: FORM_CIV_BUILDER, initial_focus: None, element: screen.view::<Cpu>(SIZE) };
+        let layer =
+            ee_iced::Layer { key: ScreenId::CivBuilder, initial_focus: None, element: screen.view::<Cpu>(SIZE) };
         let messages =
             session.run(&mut renderer, SIZE, pointer, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
         assert!(messages.is_empty(), "hover must not buy or return a bonus");

@@ -11,9 +11,9 @@
 //! The screen host still supplies unit queries for coverage.
 
 // the records keep the C++ member names; c_long is 32 bits on Windows
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
 use crate::tech::ftol;
 use crate::tech_consts::EEAreaEffectKind;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -39,7 +39,7 @@ pub struct PlayerRelation {
     pub same: bool,
     /// The first is allied with the second.
     pub allied: bool,
-    /// The first is at war with the second (`mEnemies[other] != 0`).
+    /// The first is at war with the second (`enemies[other] != 0`).
     pub at_war: bool,
 }
 
@@ -53,32 +53,32 @@ pub fn kind_number(kind: Option<EEAreaEffectKind>) -> i32 {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAreaEffectData {
-    pub mName: [c_char; 104],
-    pub mID: i32,
-    pub mKind: i32,
-    pub mShape: i32,
-    pub mGraphicEffect: i32,
-    pub mUnitSet: i32,
-    pub mMode: i32,
-    pub mGraphicEffect18: i32,
-    pub mMedia: i32,
-    pub mMaxLevel: i32,
-    pub mLevel: i32,
-    pub mUnusedValue1: i32,
-    pub mUnusedValue2: i32,
-    pub mUnusedValue3: i32,
-    pub mRadius: f32,
-    pub mRed: f32,
-    pub mGreen: f32,
-    pub mBlue: f32,
-    pub mAlpha: f32,
-    pub mUnusedFloat: f32,
-    pub mUnusedFlag1: bool,
-    pub mUnusedFlag2: bool,
-    pub mUnusedFlag3: bool,
-    pub mUnusedFlag4: bool,
-    pub mUnusedFlag5: bool,
-    pub mPad: [u8; 3],
+    pub name: [c_char; 104],
+    pub id: i32,
+    pub kind: i32,
+    pub shape: i32,
+    pub graphic_effect: i32,
+    pub unit_set: i32,
+    pub mode: i32,
+    pub graphic_effect18: i32,
+    pub media: i32,
+    pub max_level: i32,
+    pub level: i32,
+    pub unused_value1: i32,
+    pub unused_value2: i32,
+    pub unused_value3: i32,
+    pub radius: f32,
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    pub alpha: f32,
+    pub unused_float: f32,
+    pub unused_flag1: bool,
+    pub unused_flag2: bool,
+    pub unused_flag3: bool,
+    pub unused_flag4: bool,
+    pub unused_flag5: bool,
+    pub pad: [u8; 3],
 }
 
 const _: () = assert!(std::mem::size_of::<EeAreaEffectData>() == 188);
@@ -90,32 +90,32 @@ impl EeAreaEffectData {
         use std::mem::offset_of;
         let word = |at: usize| bytes[at..at + 4].try_into().unwrap();
         Self {
-            mName: std::array::from_fn(|i| bytes[offset_of!(Self, mName) + i] as c_char),
-            mID: i32::from_le_bytes(word(offset_of!(Self, mID))),
-            mKind: i32::from_le_bytes(word(offset_of!(Self, mKind))),
-            mShape: i32::from_le_bytes(word(offset_of!(Self, mShape))),
-            mGraphicEffect: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffect))),
-            mUnitSet: i32::from_le_bytes(word(offset_of!(Self, mUnitSet))),
-            mMode: i32::from_le_bytes(word(offset_of!(Self, mMode))),
-            mGraphicEffect18: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffect18))),
-            mMedia: i32::from_le_bytes(word(offset_of!(Self, mMedia))),
-            mMaxLevel: i32::from_le_bytes(word(offset_of!(Self, mMaxLevel))),
-            mLevel: i32::from_le_bytes(word(offset_of!(Self, mLevel))),
-            mUnusedValue1: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue1))),
-            mUnusedValue2: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue2))),
-            mUnusedValue3: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue3))),
-            mRadius: f32::from_le_bytes(word(offset_of!(Self, mRadius))),
-            mRed: f32::from_le_bytes(word(offset_of!(Self, mRed))),
-            mGreen: f32::from_le_bytes(word(offset_of!(Self, mGreen))),
-            mBlue: f32::from_le_bytes(word(offset_of!(Self, mBlue))),
-            mAlpha: f32::from_le_bytes(word(offset_of!(Self, mAlpha))),
-            mUnusedFloat: f32::from_le_bytes(word(offset_of!(Self, mUnusedFloat))),
-            mUnusedFlag1: bytes[offset_of!(Self, mUnusedFlag1)] != 0,
-            mUnusedFlag2: bytes[offset_of!(Self, mUnusedFlag2)] != 0,
-            mUnusedFlag3: bytes[offset_of!(Self, mUnusedFlag3)] != 0,
-            mUnusedFlag4: bytes[offset_of!(Self, mUnusedFlag4)] != 0,
-            mUnusedFlag5: bytes[offset_of!(Self, mUnusedFlag5)] != 0,
-            mPad: std::array::from_fn(|i| bytes[offset_of!(Self, mPad) + i]),
+            name: std::array::from_fn(|i| bytes[offset_of!(Self, name) + i] as c_char),
+            id: i32::from_le_bytes(word(offset_of!(Self, id))),
+            kind: i32::from_le_bytes(word(offset_of!(Self, kind))),
+            shape: i32::from_le_bytes(word(offset_of!(Self, shape))),
+            graphic_effect: i32::from_le_bytes(word(offset_of!(Self, graphic_effect))),
+            unit_set: i32::from_le_bytes(word(offset_of!(Self, unit_set))),
+            mode: i32::from_le_bytes(word(offset_of!(Self, mode))),
+            graphic_effect18: i32::from_le_bytes(word(offset_of!(Self, graphic_effect18))),
+            media: i32::from_le_bytes(word(offset_of!(Self, media))),
+            max_level: i32::from_le_bytes(word(offset_of!(Self, max_level))),
+            level: i32::from_le_bytes(word(offset_of!(Self, level))),
+            unused_value1: i32::from_le_bytes(word(offset_of!(Self, unused_value1))),
+            unused_value2: i32::from_le_bytes(word(offset_of!(Self, unused_value2))),
+            unused_value3: i32::from_le_bytes(word(offset_of!(Self, unused_value3))),
+            radius: f32::from_le_bytes(word(offset_of!(Self, radius))),
+            red: f32::from_le_bytes(word(offset_of!(Self, red))),
+            green: f32::from_le_bytes(word(offset_of!(Self, green))),
+            blue: f32::from_le_bytes(word(offset_of!(Self, blue))),
+            alpha: f32::from_le_bytes(word(offset_of!(Self, alpha))),
+            unused_float: f32::from_le_bytes(word(offset_of!(Self, unused_float))),
+            unused_flag1: bytes[offset_of!(Self, unused_flag1)] != 0,
+            unused_flag2: bytes[offset_of!(Self, unused_flag2)] != 0,
+            unused_flag3: bytes[offset_of!(Self, unused_flag3)] != 0,
+            unused_flag4: bytes[offset_of!(Self, unused_flag4)] != 0,
+            unused_flag5: bytes[offset_of!(Self, unused_flag5)] != 0,
+            pad: std::array::from_fn(|i| bytes[offset_of!(Self, pad) + i]),
         }
     }
 }
@@ -123,98 +123,98 @@ impl EeAreaEffectData {
 impl Default for EeAreaEffectData {
     fn default() -> Self {
         Self {
-            mName: [0; 104],
-            mID: 0,
-            mKind: 0,
-            mShape: 0,
-            mGraphicEffect: 0,
-            mUnitSet: 0,
-            mMode: 0,
-            mGraphicEffect18: 0,
-            mMedia: 0,
-            mMaxLevel: 0,
-            mLevel: 0,
-            mUnusedValue1: 0,
-            mUnusedValue2: 0,
-            mUnusedValue3: 0,
-            mRadius: 0.0,
-            mRed: 0.0,
-            mGreen: 0.0,
-            mBlue: 0.0,
-            mAlpha: 0.0,
-            mUnusedFloat: 0.0,
-            mUnusedFlag1: false,
-            mUnusedFlag2: false,
-            mUnusedFlag3: false,
-            mUnusedFlag4: false,
-            mUnusedFlag5: false,
-            mPad: [0; 3],
+            name: [0; 104],
+            id: 0,
+            kind: 0,
+            shape: 0,
+            graphic_effect: 0,
+            unit_set: 0,
+            mode: 0,
+            graphic_effect18: 0,
+            media: 0,
+            max_level: 0,
+            level: 0,
+            unused_value1: 0,
+            unused_value2: 0,
+            unused_value3: 0,
+            radius: 0.0,
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 0.0,
+            unused_float: 0.0,
+            unused_flag1: false,
+            unused_flag2: false,
+            unused_flag3: false,
+            unused_flag4: false,
+            unused_flag5: false,
+            pad: [0; 3],
         }
     }
 }
 
-/// A template's numbers (`EEAreaEffectTemplate`'s members under their C++ names; its graphic effects and media are
-/// C++ members). The color (the original's `GEColor mColor`) is `mColorRed`, `mColorGreen`, `mColorBlue`.
+/// A template's numbers (`EEAreaEffectTemplate`'s members; its graphic effects and media are not among them). The color
+/// (the original's `GEColor color`) is `color_red`, `color_green`, `color_blue`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectTemplateFields {
     /// Which effect `CreateAreaEffect` makes (none for a number of the table that names no kind).
-    pub mKind: Option<EEAreaEffectKind>,
+    pub kind: Option<EEAreaEffectKind>,
     /// The area's shape: 1 a square, 2 a circle.
-    pub mShape: i32,
+    pub shape: i32,
     /// The players it affects: 1 the owner, 2 its allies, 3 its enemies, 4 everyone.
-    pub mMode: i32,
+    pub mode: i32,
     /// The radius in tiles, scaled by the owner unit's area-effect scale (0 or less: everywhere).
-    pub mRadius: f32,
-    pub mColorAlpha: f32,
-    pub mID: i32,
+    pub radius: f32,
+    pub color_alpha: f32,
+    pub id: i32,
     /// The unit set it covers (`EEUnitSetManager`; 4: no continent test).
-    pub mUnitSet: i32,
+    pub unit_set: i32,
     /// The cloaking's strength; the morale from buildings' cap before the variant's bonus.
-    pub mMaxLevel: i32,
+    pub max_level: i32,
     /// The healing's hit points per second, the morale's level.
-    pub mLevel: i32,
-    pub mL44: i32,
-    pub mL48: i32,
-    pub mL4C: i32,
-    pub mRed: f32,
-    pub mGreen: f32,
-    pub mBlue: f32,
-    pub mAlpha: f32,
-    pub mF60: f32,
-    pub mB64: bool,
-    pub mB65: bool,
-    pub mB66: bool,
-    pub mB67: bool,
-    pub mB68: bool,
-    pub mColorRed: f32,
-    pub mColorGreen: f32,
-    pub mColorBlue: f32,
+    pub level: i32,
+    pub l44: i32,
+    pub l48: i32,
+    pub l4c: i32,
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    pub alpha: f32,
+    pub f60: f32,
+    pub b64: bool,
+    pub b65: bool,
+    pub b66: bool,
+    pub b67: bool,
+    pub b68: bool,
+    pub color_red: f32,
+    pub color_green: f32,
+    pub color_blue: f32,
 }
 
-/// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
+/// An area effect's members (`EEAreaEffect` and its kinds' members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectFields {
     /// The template's kind when the effect was made: the original's class.
-    pub mKind: Option<EEAreaEffectKind>,
+    pub kind: Option<EEAreaEffectKind>,
     /// The owner's player id.
-    pub mPlayer: i32,
+    pub player: i32,
     /// The morale from buildings' cap (the template's maximum level plus the game variant's morale bonus).
-    pub mMax: i32,
+    pub max: i32,
     /// The morale from buildings' count of buildings.
-    pub mCount: i32,
+    pub count: i32,
     /// The morale from buildings' recount flag.
-    pub mDirty: bool,
+    pub dirty: bool,
     /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
-    pub mLocation: Ge2DPoint,
+    pub location: Ge2DPoint,
     /// The owner unit (referenced; NULL until `SetUnit`).
-    pub mUnit: Option<UnitHandle>,
+    pub unit: Option<UnitHandle>,
 }
 
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are
 /// Rust-owned objects held by the world's area records; no vtable).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectCount {
-    pub mReferenceCount: u32,
+    pub reference_count: u32,
 }
 
 /// Which list to access on a unit. Hosts resolve the unit afresh for each
@@ -228,15 +228,15 @@ pub enum UnitEffectList {
 impl UnitEffectList {
     pub fn get(self, unit: &crate::world::unit_fields::EeUnitsComplexUnitFields) -> &EeAreaEffectList {
         match self {
-            Self::Generated => &unit.mAreaEffects,
-            Self::Affecting => &unit.mAffectingAreaEffects,
+            Self::Generated => &unit.area_effects,
+            Self::Affecting => &unit.affecting_area_effects,
         }
     }
 
     pub fn get_mut(self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) -> &mut EeAreaEffectList {
         match self {
-            Self::Generated => &mut unit.mAreaEffects,
-            Self::Affecting => &mut unit.mAffectingAreaEffects,
+            Self::Generated => &mut unit.area_effects,
+            Self::Affecting => &mut unit.affecting_area_effects,
         }
     }
 }
@@ -269,15 +269,15 @@ impl EeAreaEffectList {
 /// Database indices stay stable across missing templates.
 pub type EeAreaEffectTemplateList = Vec<Option<crate::world::heads::AreaTemplate>>;
 
-/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+/// A template's graphic effects (referenced) and graphic (`EEMedia::Get`; not referenced): were C++ members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateLinks {
     /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
-    pub mGraphicEffect: Option<GraphicEffectId>,
+    pub graphic_effect: Option<GraphicEffectId>,
     /// +0x18
-    pub mGraphicEffect18: Option<GraphicEffectId>,
+    pub graphic_effect18: Option<GraphicEffectId>,
     /// +0x1c
-    pub mMedia: Option<AreaMediaHandle>,
+    pub media: Option<GraphicObjectHandle>,
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, cloaked unit), "owner" the
@@ -337,7 +337,7 @@ pub struct EeAreaEffectReply {
     pub y: f32,
 }
 
-/// The world, as the C++ answers an area effect's calls (a test host in the tests).
+/// The world, as it answers an area effect's calls (a test host in the tests).
 pub trait AreaEffectHost {
     fn call(&mut self, call: &EeAreaEffectCall) -> EeAreaEffectReply;
 }
@@ -353,10 +353,10 @@ pub fn known_kind(kind: i32) -> bool {
 
 /// The constructor of the kind's effect: the morale from buildings' cap and its first recount pending.
 pub fn init(kind: EEAreaEffectKind, template_max_level: i32, morale_bonus: i32) -> EeAreaEffectFields {
-    let mut e = EeAreaEffectFields { mKind: Some(kind), ..EeAreaEffectFields::default() };
+    let mut e = EeAreaEffectFields { kind: Some(kind), ..EeAreaEffectFields::default() };
     if kind == EEAreaEffectKind::kAreaEffectMoraleFromBuildings {
-        e.mMax = template_max_level.wrapping_add(morale_bonus);
-        e.mDirty = true;
+        e.max = template_max_level.wrapping_add(morale_bonus);
+        e.dirty = true;
     }
     e
 }
@@ -380,68 +380,68 @@ pub fn same_group(kind: Option<EEAreaEffectKind>, other: Option<EEAreaEffectKind
 /// The template's constructor 0x27c0f3 (its id is left as it was: 0 here; `Init` sets it).
 pub fn template_reset() -> EeAreaEffectTemplateFields {
     EeAreaEffectTemplateFields {
-        mKind: None,
-        mShape: 1,
-        mMode: 2,
-        mRadius: 1.0,
-        mColorAlpha: 0.15,
-        mID: 0,
-        mUnitSet: -1,
-        mMaxLevel: -1,
-        mLevel: -1,
-        mL44: -1,
-        mL48: -1,
-        mL4C: -1,
-        mRed: -1.0,
-        mGreen: -1.0,
-        mBlue: -1.0,
-        mAlpha: -1.0,
-        mF60: -1.0,
-        mB64: false,
-        mB65: false,
-        mB66: false,
-        mB67: false,
-        mB68: false,
-        mColorRed: 1.0,
-        mColorGreen: 1.0,
-        mColorBlue: 1.0,
+        kind: None,
+        shape: 1,
+        mode: 2,
+        radius: 1.0,
+        color_alpha: 0.15,
+        id: 0,
+        unit_set: -1,
+        max_level: -1,
+        level: -1,
+        l44: -1,
+        l48: -1,
+        l4c: -1,
+        red: -1.0,
+        green: -1.0,
+        blue: -1.0,
+        alpha: -1.0,
+        f60: -1.0,
+        b64: false,
+        b65: false,
+        b66: false,
+        b67: false,
+        b68: false,
+        color_red: 1.0,
+        color_green: 1.0,
+        color_blue: 1.0,
     }
 }
 
 /// `Init` 0x27c489's numbers from a record (the graphic effects and media are the C++'s).
 pub fn template_init(t: &mut EeAreaEffectTemplateFields, d: &EeAreaEffectData) {
-    t.mKind = EEAreaEffectKind::from_id(d.mKind as u32);
-    t.mID = d.mID as i32;
-    t.mRadius = d.mRadius;
-    t.mShape = d.mShape as i32;
-    t.mMode = d.mMode as i32;
-    t.mUnitSet = d.mUnitSet as i32;
-    t.mMaxLevel = d.mMaxLevel as i32;
-    t.mLevel = d.mLevel as i32;
-    t.mL44 = d.mUnusedValue1 as i32;
-    t.mL48 = d.mUnusedValue2 as i32;
-    t.mL4C = d.mUnusedValue3 as i32;
-    t.mRed = d.mRed;
-    t.mGreen = d.mGreen;
-    t.mBlue = d.mBlue;
-    t.mAlpha = d.mAlpha;
-    t.mF60 = d.mUnusedFloat;
-    t.mB64 = d.mUnusedFlag1;
-    t.mB65 = d.mUnusedFlag2;
-    t.mB66 = d.mUnusedFlag3;
-    t.mB67 = d.mUnusedFlag4;
-    t.mB68 = d.mUnusedFlag5;
-    t.mColorRed = t.mRed;
-    t.mColorGreen = t.mGreen;
-    t.mColorBlue = t.mBlue;
-    t.mColorAlpha = t.mAlpha;
+    t.kind = EEAreaEffectKind::from_id(d.kind as u32);
+    t.id = d.id as i32;
+    t.radius = d.radius;
+    t.shape = d.shape as i32;
+    t.mode = d.mode as i32;
+    t.unit_set = d.unit_set as i32;
+    t.max_level = d.max_level as i32;
+    t.level = d.level as i32;
+    t.l44 = d.unused_value1 as i32;
+    t.l48 = d.unused_value2 as i32;
+    t.l4c = d.unused_value3 as i32;
+    t.red = d.red;
+    t.green = d.green;
+    t.blue = d.blue;
+    t.alpha = d.alpha;
+    t.f60 = d.unused_float;
+    t.b64 = d.unused_flag1;
+    t.b65 = d.unused_flag2;
+    t.b66 = d.unused_flag3;
+    t.b67 = d.unused_flag4;
+    t.b68 = d.unused_flag5;
+    t.color_red = t.red;
+    t.color_green = t.green;
+    t.color_blue = t.blue;
+    t.color_alpha = t.alpha;
 }
 
 /// `AffectsPlayer` 0x27c1c5: player `other` counts for `player` under the template's mode (4 everyone, 1 itself, 2
 /// its allies, 3 the players it is at war with).
 pub fn affects_player<H: AreaEffectHost>(h: &mut H, t: &EeAreaEffectTemplateFields, player: i32, other: i32) -> bool {
     let r = h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::Relation, player, other)).relation;
-    match t.mMode {
+    match t.mode {
         4 => true,
         1 => player == other,
         2 => r.allied,
@@ -460,7 +460,7 @@ pub fn affects_player_reversed<H: AreaEffectHost>(
 ) -> bool {
     let r = h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::Relation, player, other)).relation;
     let friendly = r.same || !r.at_war;
-    match t.mMode {
+    match t.mode {
         1 => player != other,
         2 => !friendly,
         3 => friendly,
@@ -479,21 +479,21 @@ pub fn is_within<H: AreaEffectHost>(
     scale: f32,
     has_target: bool,
 ) -> bool {
-    let range = scale * t.mRadius;
-    if t.mRadius <= 0.0 {
+    let range = scale * t.radius;
+    if t.radius <= 0.0 {
         return true;
     }
-    if t.mShape == 1 {
+    if t.shape == 1 {
         let dx = (center.x - point.x).abs();
         let dy = (center.y - point.y).abs();
         if dx > range || dy > range {
             return false;
         }
-    } else if t.mShape != 2 || point.distance_to(center) > range {
+    } else if t.shape != 2 || point.distance_to(center) > range {
         return false;
     }
     let mut result = true;
-    if t.mUnitSet != 4 {
+    if t.unit_set != 4 {
         let continent = h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::Continent, ftol(point.x), ftol(point.y))).value;
         if continent != 0 {
             let other = h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::Continent, ftol(center.x), ftol(center.y))).value;
@@ -524,7 +524,7 @@ pub fn scale<H: AreaEffectHost>(h: &mut H) -> f32 {
 /// `GetRadius` 0x27c0a0: the template's radius times the scale.
 pub fn radius<H: AreaEffectHost>(h: &mut H, t: &EeAreaEffectTemplateFields) -> f32 {
     let s = scale(h);
-    t.mRadius * s
+    t.radius * s
 }
 
 /// The economy's rate (`EEAEEconomyFromUnits::GetRate` 0x27ac9e): the garrison bonus as `min(max(0, b), 10)`.
@@ -541,12 +541,12 @@ fn economy_rate<H: AreaEffectHost>(h: &mut H) -> f32 {
 /// The morale kinds' level (slot +0x4c): the template's level, the counted buildings up to the cap, the hero's
 /// leadership while it lives.
 pub fn level<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields, t: &EeAreaEffectTemplateFields) -> i32 {
-    match e.mKind {
+    match e.kind {
         Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) => {
-            if e.mCount < e.mMax {
-                e.mCount
+            if e.count < e.max {
+                e.count
             } else {
-                e.mMax
+                e.max
             }
         }
         Some(EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes) => {
@@ -556,21 +556,21 @@ pub fn level<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields, t: &EeAreaEff
                 0
             }
         }
-        _ => t.mLevel,
+        _ => t.level,
     }
 }
 
 /// `GetStrength` (slot +0x18): which of two effects of a kind a unit keeps.
 pub fn strength<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields, t: &EeAreaEffectTemplateFields) -> i32 {
-    match e.mKind {
-        Some(EEAreaEffectKind::kAreaEffectHealing) => t.mLevel,
+    match e.kind {
+        Some(EEAreaEffectKind::kAreaEffectHealing) => t.level,
         Some(
             EEAreaEffectKind::kAreaEffectMorale
             | EEAreaEffectKind::kAreaEffectMoraleFromBuildings
             | EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes,
         ) => level(h, e, t),
         Some(EEAreaEffectKind::kAreaEffectEconomyFromUnits) => ftol(economy_rate(h) * 10.0) as i32,
-        Some(EEAreaEffectKind::kAreaEffectCloaking) => t.mMaxLevel,
+        Some(EEAreaEffectKind::kAreaEffectCloaking) => t.max_level,
         _ => 0,
     }
 }
@@ -584,7 +584,7 @@ pub fn modify<H: AreaEffectHost>(
     what: AreaModify,
     value: i32,
 ) -> Option<i32> {
-    match e.mKind {
+    match e.kind {
         Some(
             EEAreaEffectKind::kAreaEffectMorale
             | EEAreaEffectKind::kAreaEffectMoraleFromBuildings
@@ -609,7 +609,7 @@ pub fn modify<H: AreaEffectHost>(
 /// `IsImmunity` (slot +0x20): the two immunities.
 pub fn is_immunity(e: &EeAreaEffectFields) -> bool {
     matches!(
-        e.mKind,
+        e.kind,
         Some(EEAreaEffectKind::kAreaEffectCalamityImmunity | EEAreaEffectKind::kAreaEffectConversionImmunity)
     )
 }
@@ -630,13 +630,13 @@ fn covers_unit<H: AreaEffectHost>(
     point: Ge2DPoint,
     scale: f32,
 ) -> bool {
-    if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.mUnitSet as i32, 0)).ok
+    if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set as i32, 0)).ok
         || !affects_player(h, t, player, owner)
         || !ask(h, EeAreaEffectOp::TargetBuilt).ok
     {
         return false;
     }
-    if t.mRadius > 0.0 {
+    if t.radius > 0.0 {
         let center = target_position(h);
         is_within(h, t, center, point, scale, true)
     } else {
@@ -654,9 +654,9 @@ pub fn covers<H: AreaEffectHost>(
     owner: i32,
     point: Ge2DPoint,
 ) -> bool {
-    match e.mKind {
+    match e.kind {
         Some(EEAreaEffectKind::kAreaEffectCloaking) => {
-            if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.mUnitSet as i32, 0)).ok {
+            if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set as i32, 0)).ok {
                 return false;
             }
             if h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetTechKind4, player, 0)).ok
@@ -664,7 +664,7 @@ pub fn covers<H: AreaEffectHost>(
             {
                 return false;
             }
-            if t.mRadius > 0.0 {
+            if t.radius > 0.0 {
                 let center = target_position(h);
                 let s = scale(h);
                 is_within(h, t, center, point, s, true)
@@ -689,7 +689,7 @@ pub fn covers<H: AreaEffectHost>(
 /// Cloaking grants cloakability on application and restores the unit's own
 /// setting on removal.
 pub(crate) fn affects_cloak(e: &EeAreaEffectFields) -> bool {
-    e.mKind == Some(EEAreaEffectKind::kAreaEffectCloaking)
+    e.kind == Some(EEAreaEffectKind::kAreaEffectCloaking)
 }
 
 /// An idle unit's camouflage timer uses the high bit as a flag.
@@ -699,8 +699,8 @@ pub(crate) fn camouflage_active(idle: bool, timer: u32, hidden: bool) -> bool {
 
 /// `MarkDirty` (slot +0x3c): the morale from buildings recounts at its next `Recount`.
 pub fn mark_dirty(e: &mut EeAreaEffectFields) {
-    if e.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) {
-        e.mDirty = true;
+    if e.kind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) {
+        e.dirty = true;
     }
 }
 
@@ -732,14 +732,14 @@ pub(crate) fn recount<H: AreaEffectHost>(
     location: Ge2DPoint,
     count_buildings: impl FnOnce(BuildingSearch) -> i32,
 ) {
-    if e.mKind != Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) {
+    if e.kind != Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) {
         return;
     }
     let tile_x = ftol(location.x);
     let tile_y = ftol(location.y);
-    let shape = t.mShape;
+    let shape = t.shape;
     let r = lrintf(radius(h, t));
-    if !e.mDirty {
+    if !e.dirty {
         return;
     }
     let dx = location.x - tile_x as f32;
@@ -759,14 +759,14 @@ pub(crate) fn recount<H: AreaEffectHost>(
         (tile_x, tile_y, range * range)
     });
     let mut count = count_buildings(BuildingSearch { rect: (left, top, right, bottom), circle });
-    let limited = if e.mMax < count { e.mMax } else { count };
+    let limited = if e.max < count { e.max } else { count };
     if limited < 0 {
         count = 0;
-    } else if e.mMax < count {
-        count = e.mMax;
+    } else if e.max < count {
+        count = e.max;
     }
-    e.mDirty = false;
-    e.mCount = count;
+    e.dirty = false;
+    e.count = count;
 }
 
 /// `Tick` (slot +0x48; the healing 0x27ad56): a living target gains the level per second of `elapsed` (in ms; at
@@ -783,7 +783,7 @@ pub(super) fn healed_points((current, max): (i32, i32), cinematic: bool, level: 
 /// unit's id (0 without one), summed as `long`.
 pub fn checksum(e: &EeAreaEffectFields, location: Ge2DPoint, unit_id: i32) -> i32 {
     let sum = (location.x.to_bits() as i32 as i32).wrapping_add(location.y.to_bits() as i32 as i32);
-    e.mPlayer.wrapping_add(unit_id).wrapping_add(sum)
+    e.player.wrapping_add(unit_id).wrapping_add(sum)
 }
 
 #[cfg(test)]

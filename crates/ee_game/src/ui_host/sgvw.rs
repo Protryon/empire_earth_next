@@ -144,6 +144,12 @@ impl TraceValue for crate::hud::main_form::HotKeyMode {
         (*self as u32).to_string()
     }
 }
+/// A call that answers nothing: 0 on the trace, as the original's calls gave for success.
+impl TraceValue for () {
+    fn traced(&self) -> String {
+        "0".to_string()
+    }
+}
 impl TraceValue for i32 {
     fn traced(&self) -> String {
         self.cast_unsigned().to_string()
@@ -233,6 +239,7 @@ mod game {
         lines: Lines,
     }
 
+    /// The trace's file, off unless `EE_SGVW` asks for it. Its lock stays: it keeps whole lines of several threads apart.
     static SINK: OnceLock<Option<Mutex<Sink>>> = OnceLock::new();
     static THREADS: AtomicU32 = AtomicU32::new(0);
 

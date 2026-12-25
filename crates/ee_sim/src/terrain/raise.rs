@@ -5,9 +5,9 @@
 //! (`GetNumRaisedCorners`, `IsTileFlat`), and the selected group's continent outlines (`BuildAreaOutlines`,
 //! `AddOutlineEdge`: the tile runs the terrain draws).
 //!
-//! The terrain is the map's field (`field.rs`); what stays the game's is the map's tiles (their height member, their units put back on the ground: `PlaceUnitOnGround`) and its
-//! water upkeep (`UpdateWater`), both virtuals of `EEMap`, asked through [`EeGeMapHost`]. The arithmetic is the
-//! original's in its order (RUST_PLAN 2.1): the editor's actions run in the simulation.
+//! The terrain is the map's field (`field.rs`). The edits ask for it, the map's tiles (their height, their units put
+//! back on the ground: `PlaceUnitOnGround`) and the water's upkeep (`UpdateWater`) through [`Terrain`]. The arithmetic
+//! is the original's in its order (RUST_PLAN 2.1): the editor's actions run in the simulation.
 
 use crate::ids::TileHandle;
 use crate::terrain::field::TerrainField;
@@ -33,7 +33,7 @@ pub trait Terrain {
     fn shorelines(&mut self, x: u32, y: u32);
     /// `GetTile(x, y) != NULL`
     fn has_tile(&self, x: u32, y: u32) -> bool;
-    /// The tile's `mHeight` set, then each of its units put back on the ground (`PlaceUnitOnGround`)
+    /// The tile's `height` set, then each of its units put back on the ground (`PlaceUnitOnGround`)
     fn settle_tile(&mut self, x: u32, y: u32, height: f32);
     /// `UpdateWater(x, y)` (a vertex crossed the sea level)
     fn update_water(&mut self, x: i32, y: i32);
@@ -144,7 +144,7 @@ impl Steps {
 }
 
 /// `SpreadDown` (0x121e7d): the rows below the raised area smoothed ring by ring until nothing changes; the deepest
-/// ring that moved a corner kept in `ring_left` / `ring_right` (`mL195600`, `mL195604`); the lowest row reached.
+/// ring that moved a corner kept in `ring_left` / `ring_right` (`l195600`, `l195604`); the lowest row reached.
 /// `span` is the area's (left, right) columns, `end` its bottom row.
 pub fn spread_down<T: Terrain>(
     t: &mut T,
@@ -168,15 +168,15 @@ pub fn spread_down<T: Terrain>(
             let (cx, cy) = (column as u32, row as u32);
             if column == left {
                 if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row + 1) as u32), h) != 0 {
-                    if ring > f.mL195600 {
-                        f.mL195600 = ring;
+                    if ring > f.l195600 {
+                        f.l195600 = ring;
                     }
                     changed = true;
                 }
             } else if column == right {
                 if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row + 1) as u32), h) != 0 {
-                    if ring > f.mL195604 {
-                        f.mL195604 = ring;
+                    if ring > f.l195604 {
+                        f.l195604 = ring;
                     }
                     changed = true;
                 }
@@ -216,12 +216,12 @@ pub fn spread_up<T: Terrain>(
             let (cx, cy) = (column as u32, row as u32);
             if column == left {
                 if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row - 1) as u32), h) != 0 {
-                    f.mL195600 = ring;
+                    f.l195600 = ring;
                     changed = true;
                 }
             } else if column == right {
                 if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row - 1) as u32), h) != 0 {
-                    f.mL195604 = ring;
+                    f.l195604 = ring;
                     changed = true;
                 }
             } else if smooth_vertex(t, (cx, cy), (cx, (row - 1) as u32), h) != 0 {
@@ -250,7 +250,7 @@ pub fn spread_left<T: Terrain>(
     let mut steps = Steps::new(height, slope);
     let mut ring = 0;
     let mut changed = true;
-    while changed || f.mL195600 > ring {
+    while changed || f.l195600 > ring {
         changed = false;
         ring += 1;
         let h = steps.next();
@@ -274,7 +274,7 @@ pub fn spread_left<T: Terrain>(
             row -= 1;
         }
     }
-    x - max_l(f.mL195600, ring)
+    x - max_l(f.l195600, ring)
 }
 
 /// `SpreadRight`: the columns right of the area, likewise; the rightmost column reached.
@@ -292,7 +292,7 @@ pub fn spread_right<T: Terrain>(
     let mut ring = 0;
     let mut changed = true;
     let mut bottom = end;
-    while changed || f.mL195604 > ring {
+    while changed || f.l195604 > ring {
         changed = false;
         ring += 1;
         bottom -= 1;
@@ -316,8 +316,8 @@ pub fn spread_right<T: Terrain>(
             row -= 1;
         }
     }
-    if f.mL195604 > ring {
-        return f.mL195604 + x;
+    if f.l195604 > ring {
+        return f.l195604 + x;
     }
     x + ring
 }
@@ -338,8 +338,8 @@ pub fn raise<T: Terrain>(
 ) {
     let [left, right, top, bottom] = *bounds;
     let mut done = !raise;
-    f.mL195600 = 0;
-    f.mL195604 = 0;
+    f.l195600 = 0;
+    f.l195604 = 0;
     let mut y = top + 1;
     while y >= bottom {
         for x in left..=right + 1 {
@@ -546,7 +546,7 @@ pub(crate) fn selection_runs(
         })
         .collect();
     area_outlines(&rects, &continents[..rects.len()], space, continent_at, &mut |r| {
-        runs.push(crate::world::map_fields::EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] })
+        runs.push(crate::world::map_fields::EeMapTileRun { start_x: r[0], start_y: r[1], end_x: r[2], end_y: r[3] })
     });
 }
 
@@ -595,7 +595,7 @@ pub fn terrain_raised_corners(mesh: &TerrainField, has_tile: impl Fn(u32, u32) -
     raised_corners(&ReadMesh { mesh, has_tile }, x, y)
 }
 
-/// `RTSMap::IsTileFlat` (`tile_size` is `mF1955F4`).
+/// `RTSMap::IsTileFlat` (`tile_size` is `f1955f4`).
 pub fn terrain_tile_flat(
     mesh: &TerrainField,
     has_tile: impl Fn(u32, u32) -> bool,

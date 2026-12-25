@@ -3,6 +3,7 @@
 //! description pane, and OK / Cancel buttons. All selections and button presses dispatch through
 //! `menu::custom_campaign`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
@@ -13,9 +14,6 @@ use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::custom_campaign::{Command, Control};
 use crate::menu::menu_event::MenuEvent;
-
-/// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
-pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
 
 /// The screen event of form 34's control `control` (the fixture's `click 34 n`), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<Command> {
@@ -158,7 +156,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
         Control::DescriptionLabel,
     ]
     .map(Control::number);
-    db.screen_fonts(&[(FORM_CUSTOM_CAMPAIGN, &controls)])
+    db.screen_fonts(&[(ScreenId::CustomCampaign, &controls)])
 }
 const BOX_BORDER: f32 = 1.0;
 
@@ -242,8 +240,8 @@ impl CustomCampaignDialog {
         // Title (`choose_custom_camp_label`, control 0: `tahoma_30`, black)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let fonts = &self.assets.fonts;
-        let font = |control: u32| fonts.of(FORM_CUSTOM_CAMPAIGN, control);
-        let designed_height = fonts.designed_height(FORM_CUSTOM_CAMPAIGN);
+        let font = |control: u32| fonts.of(ScreenId::CustomCampaign, control);
+        let designed_height = fonts.designed_height(ScreenId::CustomCampaign);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title = placed(tk.label(
             &self.snapshot.title,

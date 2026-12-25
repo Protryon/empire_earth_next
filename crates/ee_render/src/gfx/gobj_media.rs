@@ -16,6 +16,7 @@ use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use crate::gfx::raster::EeGfxTextureLoad;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
+use crate::renderer::posed_models::Pose;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::renderer::textures::TextureStage;
@@ -26,7 +27,7 @@ use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
+/// The parts of a graphic object (`EEGraphicObject::mModels`, `textures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 
 /// The parts of the loaded shared model.
@@ -38,12 +39,11 @@ pub struct GraphicParts {
 }
 
 /// `EETurretPart` (ee/EEGraphicObject.h).
-#[allow(non_snake_case)]
 #[derive(Clone, Copy)]
 pub struct EeTurretPart {
-    pub mPosition: Ge3DPoint,
-    pub mTransformation: GeTransformation,
-    pub mModel: Option<ModelHandle>,
+    pub position: Ge3DPoint,
+    pub transformation: GeTransformation,
+    pub model: Option<ModelHandle>,
 }
 
 /// A material that takes the player's colour.
@@ -65,17 +65,16 @@ fn player_materials(models: &ModelCache, model: ModelHandle, found: &mut Vec<Pla
 }
 
 /// What the renderer loads for a graphic.
-#[allow(non_snake_case)]
 #[derive(Default)]
 pub struct LoadedGraphic {
     /// The "player color" materials of each animation's model.
     pub colors: [Vec<PlayerMaterial>; PARTS],
-    pub mTextures: [Option<AnimatedTextureId>; PARTS],
-    pub mModels: [Option<ModelHandle>; PARTS],
-    pub mModel: Option<ModelHandle>,
-    pub mTexture: Option<AnimatedTextureId>,
-    pub mShadowModel: Option<ModelHandle>,
-    pub mShadowTexture: Option<AnimatedTextureId>,
+    pub textures: [Option<AnimatedTextureId>; PARTS],
+    pub models: [Option<ModelHandle>; PARTS],
+    pub model: Option<ModelHandle>,
+    pub texture: Option<AnimatedTextureId>,
+    pub shadow_model: Option<ModelHandle>,
+    pub shadow_texture: Option<AnimatedTextureId>,
     pub parts: GraphicParts,
 }
 
@@ -195,7 +194,7 @@ pub struct EeGfxGobjLoad<'a> {
     pub models: &'a ModelCache,
 }
 
-// ---- the decisions (no C++ object)
+// ---- the decisions
 
 /// The parts' texture's mip levels to drop: the record's and the settings' sum (unsigned, as the C++'s mixed sum)
 /// while below the record's maximum, else the maximum.
@@ -218,7 +217,7 @@ pub trait PartSink {
 
 impl PartSink for GraphicParts {
     fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle) {
-        let part = EeTurretPart { mPosition: position, mTransformation: *at, mModel: Some(model) };
+        let part = EeTurretPart { position, transformation: *at, model: Some(model) };
         self.turrets.push(part);
     }
 
@@ -249,7 +248,7 @@ pub fn collect_parts(
     });
 }
 
-// ---- the C++ object
+// ---- the graphic object
 
 /// The model cache's nodes as the part scan reads them.
 struct CacheParts<'a>(&'a ModelCache);
@@ -319,39 +318,39 @@ impl LoadedGraphic {
         let f = &row.fields;
         let (shared, named) = row_models(&row.names[0], model_names(row), f);
         if !row.names[0].is_empty() {
-            new.mModel = load_model(load, &shared);
+            new.model = load_model(load, &shared);
         }
         if !row.names[SHADOW_MODEL].is_empty() {
-            new.mShadowModel = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
+            new.shadow_model = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
         }
-        let bias = f.mMipMapBias;
-        let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-        let d = object_texture_load((load.pixel_depth, drop), f.mHasAlpha, f.mCreateMipMaps, bias);
+        let bias = f.mip_map_bias;
+        let drop = mip_levels_to_drop(f.num_mip_levels_to_drop, load.mip_levels_to_drop, f.max_mip_levels_to_drop);
+        let d = object_texture_load((load.pixel_depth, drop), f.has_alpha, f.create_mip_maps, bias);
         let shadow = object_texture_load((load.pixel_depth, 0), true, true, bias);
-        load_texture(host, &mut new.mTexture, &row.names[1], &d);
-        load_texture(host, &mut new.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
+        load_texture(host, &mut new.texture, &row.names[1], &d);
+        load_texture(host, &mut new.shadow_texture, &row.names[SHADOW_TEXTURE], &shadow);
         let identity = GeTransformation::IDENTITY;
         for (part, own) in named.iter().enumerate() {
             let texture = texture_name(row, part);
             if !texture.is_empty() {
-                load_texture(host, &mut new.mTextures[part], texture, &d);
-            } else if new.mTexture.is_some() {
-                new.mTextures[part] = new.mTexture;
+                load_texture(host, &mut new.textures[part], texture, &d);
+            } else if new.texture.is_some() {
+                new.textures[part] = new.texture;
             }
-            new.mModels[part] = match own {
+            new.models[part] = match own {
                 Some(key) => load_model(load, key),
                 None => {
-                    if let Some(shared_model) = new.mModel {
+                    if let Some(shared_model) = new.model {
                         load.models.reference(shared_model);
                     }
-                    new.mModel
+                    new.model
                 }
             };
-            if let Some(model) = new.mModels[part] {
+            if let Some(model) = new.models[part] {
                 player_materials(load.models, model, &mut new.colors[part]);
             }
         }
-        if let Some(shared_model) = new.mModel {
+        if let Some(shared_model) = new.model {
             let models = CacheParts(load.models);
             collect_parts(&models, |m| models.info(m), &mut new.parts, shared_model, &identity);
         }
@@ -360,36 +359,31 @@ impl LoadedGraphic {
 
     /// Give back every model and texture the load took.
     pub fn unload(mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
-        if let Some(shadow) = self.mShadowModel.take() {
+        if let Some(shadow) = self.shadow_model.take() {
             models.dereference(shadow);
         }
         for i in 0..PARTS {
-            if let Some(texture) = self.mTextures[i].take() {
+            if let Some(texture) = self.textures[i].take() {
                 if !texture_name(row, i).is_empty() {
                     (host.release_texture)(host.textures, texture);
                 }
             }
-            if let Some(model) = self.mModels[i].take() {
+            if let Some(model) = self.models[i].take() {
                 models.dereference(model);
             }
         }
-        if let Some(model) = self.mModel.take() {
+        if let Some(model) = self.model.take() {
             models.dereference(model);
         }
-        for texture in [self.mTexture.take(), self.mShadowTexture.take()].into_iter().flatten() {
+        for texture in [self.texture.take(), self.shadow_texture.take()].into_iter().flatten() {
             (host.release_texture)(host.textures, texture);
         }
     }
 
-    /// `SetGroupColor(color, part)`: the player's colour for the model of animation `part`.
-    pub fn set_color(&self, models: &ModelCache, part: usize, color: [f32; 3]) {
-        let colors = &self.colors[part];
-        if colors.is_empty() {
-            return;
-        }
-        let mut draws = models.hold_draws();
-        for &PlayerMaterial { model, material } in colors {
-            draws.edit(model, |draw, path, _| draw.set_material_color(path, material, color));
+    /// `SetGroupColor(color, part)`: the player's colour on the model of animation `part`, in the pose of its draw.
+    pub fn set_color(&self, pose: &mut Pose<'_>, part: usize, color: [f32; 3]) {
+        for &PlayerMaterial { model, material } in &self.colors[part] {
+            pose.color(model, material, color);
         }
     }
 }

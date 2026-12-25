@@ -1,9 +1,9 @@
 //! The path manager's two bounded searches as their callers make them (the paths lane's round 1; were
-//! `EEPathManager::FindPath` and `FindBoundedPath` in EEPathManager.cpp): each one its PMRQ record (kinds 3 and 4:
-//! the inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28). The results are Rust
-//! lists; the C++ callers left (the storm, the classic_lua wall planner) take them through `ee_path_find_path`.
+//! `EEPathManager::FindPath` and `FindBoundedPath` in EEPathManager.cpp): each one its PMRQ record (kinds 3 and 4: the
+//! inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28).
 
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::MachineType;
 use crate::astar::path_splice::EePathPoint;
 use crate::ids::UnitHandle;
 
@@ -51,21 +51,27 @@ pub(crate) fn find_path_inputs(
     from: (i32, i32),
     to: (i32, i32),
     b: EePathWindow,
-    kind: i32,
+    kind: MachineType,
     revs: i32,
     modifier: bool,
     visited: bool,
 ) -> Vec<u32> {
     let mut w = Words(Vec::new());
     w.i(unit_id as i32).tile(from.0, from.1).tile(to.0, to.1).i(b.top).i(b.left).i(b.bottom).i(b.right);
-    w.i(kind).i(revs).i(modifier as i32).i(visited as i32);
+    w.i(kind.raw()).i(revs).i(modifier as i32).i(visited as i32);
     w.0
 }
 
 /// `FindBoundedPath`'s input words: the unit's id, the kind, the ends, the margin and the (empty) path.
-pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32, i32), margin: i32) -> Vec<u32> {
+pub(crate) fn bounded_inputs(
+    unit_id: u32,
+    kind: MachineType,
+    from: (i32, i32),
+    to: (i32, i32),
+    margin: i32,
+) -> Vec<u32> {
     let mut w = Words(Vec::new());
-    w.i(unit_id as i32).i(kind).tile(from.0, from.1).tile(to.0, to.1).i(margin).points(&[]);
+    w.i(unit_id as i32).i(kind.raw()).tile(from.0, from.1).tile(to.0, to.1).i(margin).points(&[]);
     w.0
 }
 
@@ -74,7 +80,7 @@ pub(crate) struct WindowSearch {
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub window: EePathWindow,
-    pub kind: i32,
+    pub kind: MachineType,
     pub revs: i32,
     pub modifier: Option<crate::astar::modifier_obj::TilePlan>,
     pub visited: bool,
@@ -83,7 +89,7 @@ pub(crate) struct WindowSearch {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::pm_capture::bounded;
+    use crate::astar::pm_capture::{bounded, EntryPoint};
     use crate::ids::MapHandle;
     fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
         for &word in words {
@@ -104,7 +110,7 @@ mod game {
         from: (i32, i32),
         to: (i32, i32),
         b: EePathWindow,
-        kind: i32,
+        kind: MachineType,
         revs: i32,
         modifier: Option<crate::astar::modifier_obj::TilePlan>,
         visited: bool,
@@ -123,7 +129,7 @@ mod game {
         let WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited } = search;
         let (input, result) = bounded(
             owner,
-            3,
+            EntryPoint::FindPath,
             unit,
             [from, to],
             select_map,
@@ -159,7 +165,7 @@ mod game {
         from: (i32, i32),
         to: (i32, i32),
         b: EePathWindow,
-        kind: i32,
+        kind: MachineType,
         revs: i32,
         modifier: Option<crate::astar::modifier_obj::TilePlan>,
         sim_world: &mut crate::World,
@@ -177,7 +183,7 @@ mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         map: Option<MapHandle>,
-        kind: i32,
+        kind: MachineType,
         from: (i32, i32),
         to: (i32, i32),
         margin: i32,
@@ -185,7 +191,7 @@ mod game {
     ) -> (bool, Vec<EePathPoint>) {
         bounded(
             owner,
-            4,
+            EntryPoint::FindBoundedPath,
             unit,
             [from, to],
             |_| (map, ()),
@@ -194,7 +200,7 @@ mod game {
             },
             |host, route, capture, sim_world| {
                 let (reached, path) =
-                    crate::astar::pm_bounded::find_bounded_path(host, unit, route, i64::from(kind), margin, sim_world);
+                    crate::astar::pm_bounded::find_bounded_path(host, unit, route, kind, margin, sim_world);
                 if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.i(reached as i32).points(&path);
@@ -219,16 +225,16 @@ mod tests {
     #[test]
     fn find_paths_inputs_in_the_cpp_order() {
         let b = EePathWindow { top: 1, left: 2, bottom: 3, right: 4 };
-        let w = find_path_inputs(0xffff_ffff, (5, 6), (7, 8), b, 0xb, 200, true, false);
+        let w = find_path_inputs(0xffff_ffff, (5, 6), (7, 8), b, MachineType::ATTACK, 200, true, false);
         assert_eq!(w, vec![0xffff_ffff, 5, 6, 7, 8, 1, 2, 3, 4, 0xb, 200, 1, 0]);
-        let w = find_path_inputs(9, (-1, 0), (0, 0), b, 4, 0x6e, false, true);
+        let w = find_path_inputs(9, (-1, 0), (0, 0), b, MachineType::BOUNDED, 0x6e, false, true);
         assert_eq!(&w[..3], &[9, (-1i32) as u32, 0]);
         assert_eq!(&w[11..], &[0, 1]);
     }
 
     #[test]
     fn bounded_inputs_end_with_the_empty_path() {
-        assert_eq!(bounded_inputs(3, 2, (1, 1), (4, 5), 50), vec![3, 2, 1, 1, 4, 5, 50, 0]);
+        assert_eq!(bounded_inputs(3, MachineType::WATER, (1, 1), (4, 5), 50), vec![3, 2, 1, 1, 4, 5, 50, 0]);
     }
 
     #[test]

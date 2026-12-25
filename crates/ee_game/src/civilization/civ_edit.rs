@@ -1,12 +1,13 @@
 //! The civilization being edited in the builder whole: the original `EECBEditableCivilization` (a player's
-//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and
-//! its subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
-//! unlimited with the free camera, its points then counting up as spent). The `EECivilization` it edits stays C++:
+//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and its
+//! subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
+//! unlimited with the free camera, its points then counting up as spent). The civilization it edits is the caller's:
 //! its costs, purchases, points and name come from the host ([`CivCatalog`], [`CivGame`]).
 
 use std::sync::{Mutex, MutexGuard};
 
-use ee_sim::tech::civ::ee_tech_civ_count_in_category;
+use ee_sim::ids::PlayerId;
+use ee_sim::tech::civ::civ_count_in_category;
 
 use crate::civilization::civ_whole::{CivCatalog, CivGame};
 use crate::civilization::CivSource;
@@ -26,8 +27,8 @@ pub(super) struct Choices {
 pub struct Editable {
     /// Whose civilization is edited (none without a current player: it counts as empty).
     civ: Option<CivSource>,
-    /// The player (the low byte of the player id; the creator's 0) the request names.
-    pub player: u8,
+    /// The player the request names. The creator's is Gaia.
+    pub player: PlayerId,
     /// `Some(unlimited)` for the creator.
     pub creator: Option<bool>,
     editor: Option<crate::ui_runtime::world_form::EditorCiv>,
@@ -36,11 +37,11 @@ pub struct Editable {
 
 impl Editable {
     /// The ctor (`EECBEditableCivilization(civ, player)`: back to the start, then the civilization's name); the
-    /// creator's (`EECBCivilizationCreator(civ, unlimited)`: player 0, no points when unlimited).
+    /// creator's (`EECBCivilizationCreator(civ, unlimited)`: no player of the game, no points when unlimited).
     pub fn new<H: CivGame>(
         h: &mut H,
         civ: Option<CivSource>,
-        player: u8,
+        player: PlayerId,
         creator: Option<bool>,
         sim_world: &ee_sim::World,
     ) -> Self {
@@ -140,8 +141,8 @@ impl Editable {
 
     /// `PickedInCategory`: the upgrades of its category picked here and owned by the civilization.
     pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> u32 {
-        let here = ee_tech_civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
-        let owned = ee_tech_civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
+        let here = civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
+        let owned = civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
         owned.wrapping_add(here)
     }
 

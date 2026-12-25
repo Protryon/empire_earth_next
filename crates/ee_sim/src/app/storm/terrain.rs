@@ -1,5 +1,6 @@
 //! Portable route inputs. Area handles are local to one World and are
 //! regenerated when the caller installs the same map in a new session.
+use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::{
     cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
     continent_grid::TilePoint,
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 /// A region's sample tiles in their original sparse-set insertion order.
 pub struct StormContinent<'a> {
-    pub category: u8,
+    pub category: ContinentCategory,
     pub tiles: &'a [TilePoint],
 }
 
@@ -18,7 +19,7 @@ pub struct StormContinent<'a> {
 pub struct StormSector<'a> {
     pub center: [i32; 2],
     pub location: [i32; 2],
-    pub kind: i32,
+    pub kind: TileKind,
     pub neighbors: &'a [u16],
 }
 
@@ -39,7 +40,7 @@ impl StormTerrain<'_> {
             return Err("path manager already installed");
         }
         let map = world.map().ok_or("install a storm map before its routes")?;
-        let size = usize::try_from(map.rts.mSize).map_err(|_| "negative storm map size")?;
+        let size = usize::try_from(map.rts.size).map_err(|_| "negative storm map size")?;
         if size == 0 || size.checked_mul(size) != Some(self.grid.len()) {
             return Err("wrong storm grid dimensions");
         }
@@ -49,11 +50,7 @@ impl StormTerrain<'_> {
         }
         let on_map = |[x, y]: [i32; 2]| map.tile(i64::from(x), i64::from(y)).is_some();
         for node in self.sectors {
-            if !(0..17).contains(&node.kind)
-                || !on_map(node.center)
-                || !on_map(node.location)
-                || !node.neighbors.iter().all(valid)
-            {
+            if !on_map(node.center) || !on_map(node.location) || !node.neighbors.iter().all(valid) {
                 return Err("invalid storm sector");
             }
         }
@@ -77,7 +74,7 @@ impl StormTerrain<'_> {
             let (_, handle) = world.areas_mut().alloc(regions);
             let area = world.areas_mut().continent_mut(handle).unwrap();
             area.rec.id = table.len() as u16;
-            area.rec.category = region.category;
+            area.rec.category = Some(region.category);
             area.base.tiles.set.create(region.tiles);
             table.push(Some(handle));
         }
@@ -96,7 +93,7 @@ impl StormTerrain<'_> {
             parent.insert_sub(id, Some(sub));
             let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             rec.id = id;
-            rec.kind = node.kind;
+            rec.kind = Some(node.kind);
             rec.location = EeHullPoint::new(node.location[0], node.location[1]);
             rec.sector = Some(sector);
             tables[sectors as usize].push(Some(sector));
@@ -130,11 +127,11 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
         // Finalized native graphs release the direct lookup grid. Hash
         // the equivalent column-major walk, including zero corner IDs.
         let map = world.map()?;
-        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.mSize as u32, map.rts.mSize as u32) {
+        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.size as u32, map.rts.size as u32) {
             return None;
         }
-        for x in 0..map.rts.mSize {
-            for y in 0..map.rts.mSize {
+        for x in 0..map.rts.size {
+            for y in 0..map.rts.size {
                 hash.u16(terrain.sub_sector_id_at_in(world, TilePoint { x, y }));
             }
         }
@@ -155,7 +152,7 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
         let sector = areas.sector(sub.sector)?;
         hash.u16(sub.id);
         hash.u16(sector.id);
-        hash.i32(sub.kind);
+        hash.i32(sub.kind.map_or(0, |kind| kind as i32));
         hash.i32(sector.center.x);
         hash.i32(sector.center.y);
         let point = TilePoint { x: sub.location.x, y: sub.location.y };
@@ -204,7 +201,7 @@ fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
     use crate::{astar::sector_rec::EeAStarSubSectorLink, world::Map, World};
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for i in 0..4 {
@@ -215,7 +212,7 @@ fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
     let nodes = [[0, 0], [0, 1], [1, 0], [1, 1]].map(|location| StormSector {
         location,
         center: location,
-        kind: if location == [0, 1] { 1 } else { 2 },
+        kind: if location == [0, 1] { TileKind::Land } else { TileKind::Water },
         neighbors: match location {
             [0, 0] => &[4],
             [1, 1] => &[1],
@@ -223,7 +220,7 @@ fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
         },
     });
     let terrain = StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 0, y: 0 }] }],
+        continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 0, y: 0 }] }],
         sectors: &nodes,
         grid: &[1, 2, 3, 4],
     }

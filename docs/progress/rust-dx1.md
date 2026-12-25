@@ -298,7 +298,7 @@ that runs the tick, "UI" the UI thread, "loaders" the threads that load a sessio
 | `GameCamera`'s viewport and projection, `RwLock` with a number each; `zoom`, `AtomicU32` | graphics | sim, UI | The sim refreshes its copy only when the number has changed |
 | `GameWindow` and its size (`window.rs`), `Mutex` and `AtomicU64` | the main thread, UI | graphics, UI | winit's events and the frames are on two threads |
 | `DisplaySettings` (`renderer/settings.rs`), atomics and one `Mutex` for the screen mode | UI | graphics | Settings changed while frames are drawn |
-| `MouseSignals` (`gfx/input_views.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
+| `MouseSignals` (`view/cursor.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
 | `done` flags (`renderer/present.rs`, `renderer/display.rs`) | wgpu's callbacks | graphics | wgpu calls back on a thread of its choice |
 | `LEVEL`, `PACK`, `SEEN` (`renderer/texture_pack_log.rs`), statics | the texture loader, the interface's theme | the same | The texture pack's report, off by default. The theme and the fallback pictures report without an owner to ask; passing one to them only for a diagnostic is not worth it |
 
@@ -398,6 +398,8 @@ what is drawn already and writes the depth, so what comes later behind it stays 
   when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
   show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
 - The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+- Models that are seen through as a whole (a cheat, a cloaked unit) are drawn after the others, from far to near, since
+  "Blend what is seen through from far to near". That doesn't help a half-transparent texel of a solid model.
 
 ## Next: the old style inside `gfx/`
 
@@ -406,24 +408,154 @@ pictures, and each commit says what a mod could do or no longer do after it.
 
 1. Done. `gestate.rs`: `SurfaceType` and `StageOperation` are gone (a texture load says what it wants as the renderer's
    own `TextureRequest` and `TextureStage`), `TextAlignment` is the scenario editor's.
-2. The recorders of `ee_game`'s `ro_models.rs` (`held`), which only exist outside the tests, move into `ee_render` with
-   tests that run them.
-3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The
-   orthographic view and the viewport become values of the frame.
-4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World
-   reads it directly, the rest becomes one small trait.
-5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
-   it, then the shared `SceneState` between the effects goes.
-6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
-   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
-   pictures, the half-transparent parts after the opaque ones.
-7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
-8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
-9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
-    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
-    lists it read are `gfx/render_lists.rs`.
-11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
+2. Done. The recorders of `ee_game`'s `ro_models.rs` (`held`), which existed only outside the tests, are methods of the
+   graphics system (`renderer/recorders.rs`), with tests that run them.
+3. Done. The raster table (`EeGfxRaster`, 16 function pointers) is gone: a draw list's replay calls the recorders. The
+   view's projection, the units' lighting and the zoom lock are values of the frame (`SceneSettings`), and the texture
+   library knows its own source of pictures (`TextureSource`, `gamecpp/pictures.rs`).
+4. Done. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`) are gone: what only
+   reads the World reads it (`gfx/effect_world.rs`, `goal_reads.rs`), and the rest, sounds, the player's settings and the
+   pictures, is one trait of 11 functions, `EffectGame` (`gfx/effect_game.rs`), which `ee_game` implements once.
+5. Done. A draw carries its whole state (`ModelState`), and a batch states its own. Every effect starts from what its
+   pass sets, not from what the effect drawn before it left. `gfx/effect_states_tests.rs` lists what each kind takes
+   from its pass; the rest it says itself. Two draws can look different by it:
+   - The exhaust trail (kind 0x3) and the virus (0x42) never said how they are shaded: they took what the effect
+     drawn before them had left, and which that was is not known. They now say it: the material's colour, as the
+     other effects of their pass.
+   - What is drawn after a volcano in its pass keeps the pass's depth range. The volcano left its own there.
+6. Done. A draw of a unit, an object, a ghost, a ring or a shadow is one value, `PosedModel`: the model with its whole
+   pose and states (`renderer/posed_models.rs`). The bars are rectangles with their own colours. Two faults ended with
+   it: a foundation, a ghost or a remembered building showed the turret's turn or the gate's slide of the last building
+   of its model, and the scene lost its fog from the outline of a building being placed until the end of the frame.
+7. The sky, clouds and stars were the renderer's already.
+8. Done. Each pass of the 3D scene starts from its own states (`renderer/scene_pass.rs`). The shared `SceneState`, the
+   model operations of the draw list and what gave a model back after a draw are gone.
+9. Done. An effect is what all have (`EffectBase`) and its kind's own state (`EffectState`, one variant for each family
+   of kinds). The save format is the same.
+10. Done. The fill makes a value for each unit and object of the frame (`RenderUnit`, `RenderObject`, `RenderGhost` in
+    `frame/render_lists.rs`) and the drawing takes it as it is, without the World or the table of graphics. The pools,
+    whose entries kept what an earlier frame had left, are gone: a remembered building stood in the scaffolding of
+    another player. The recorder of the fill (`EE_RENDER_CAPTURE`, RFIL, `tools/rfil.py`) went before: it compared the
+    fill with the C++ one, which no longer exists.
+11. Done. What reckons without drawing is out of `gfx/`: the camera's math, sight, picking, the selection box, the pointer
+    and the mini map in `view/`; the scene's clocks and environment, the walk over the tiles and the fill of the units
+    in `frame/`. Files moved, nothing else.
+12. Done. An effect is drawn from what its queueing took of it (`gfx/effect_draw.rs`): its state, the facts of its graphic
+    effect and the pictures of its graphic objects (`EffectPictures`). A draw cannot ask the World or change the effect,
+    and it is not one of the effect's operations any more. Each kind says in one place in which part of the frame it is
+    drawn (`EffectKind::queue`). `EffectPictures` has no answer of its own for anything: a program that lacks one does
+    not compile. The fault under the rally flags was such a missing answer.
+    - For a mod later: a kind's draw needs only the snapshot, so a kind that is described by data can be drawn beside
+      the built-in ones. It can choose its part of the frame, but it cannot look at the World while it is drawn.
+    - Gone, because nothing reached it: the goal's time left over its icon (nothing ever set the time, in the original
+      either), the shells' second way to be drawn, and the queue drawn with the units' labels.
+13. Done. The states that an effect is drawn in have names (`Look` in `gfx/effect_draw.rs`): added to what is behind it,
+    blended over it, or solid. A draw says its look and changes only what differs from it. Nobody asks for the current
+    states any more: a draw's fog is its pass's, whatever its pieces have switched off before.
+    - For a mod later: a look is a value of four parts (depth, blending, shading, light), which a table can hold.
+
+14. Done. What an effect asks the World is written beside the effect. Two traits had 46 and 84 questions for all kinds
+    together, nearly all with an answer of their own, and each test's host had to answer eight questions that its effect
+    never asks. Now there is one trait for what every effect does, eight for the questions of several families
+    (`gfx/effect_host.rs`) and one for each family's own, none with a default answer. One type answers them all in the
+    game (`LiveHost` in `gfx/effect_live.rs`), for flat and standing effects alike, and one function there hands an
+    operation to its family. Each family's `Load` and `Save` stand beside its state.
+    - For a mod later: a family's trait is the list of what its kinds may learn from the World. A kind described by data
+      gets the questions of the family it is built on, and no others.
+    - Gone, because nobody asked: the vent's lists and the flat effects' point on the ground.
+15. Done. What can happen to an effect is `EffectOp` (`gfx/effect_op.rs`): it starts (`EffectStart`: on a unit, at a
+    point, along a line, at a transformation, between two points, at a mouth), is set up, repaired, rebuilt, stepped or
+    queued. One enum had mixed that with the constructors of the original's classes and with the save's two halves, and
+    every family ended in `_ => Ok(())`. Now each names what it does nothing for, so a new operation does not compile
+    until every family has an answer. A load and a save are tasks of their own (`EffectTask`).
+    - For a mod later: the six operations and the six ways to start are what a kind described by data has to answer.
+16. Done. The kinds of graphic effects have one name each, in one place (`GraphicKind`, `ee_sim`'s
+    `world/graphic_kinds.rs`). They had up to three in `gfx/`, one more in `ee_sim`, and were bare numbers in the tables
+    of entry points, saves and queues; two kinds were both called LINEAR_PROJECTILE. It stays a number, since a mod's row
+    may name a kind that the game does not know.
+17. Done. The game's answers to the effects are methods of `LiveHost` themselves. Twenty-six functions in
+    `gfx/effect_obj.rs` stood between, left over from a table of function pointers; that file now holds the effect as an
+    object, not what its families ask.
+18. Done. What a goal marker shows, which command a confirmation answers and whether a saved effect had a unit are types
+    (`MarkerType`, `Confirms`, `CommandPicture`, `Option`); they were numbers with a meaning of their own.
+19. Done. Each family's state, steps and save are in the family's own file. `gfx/effect_state.rs` held those of nine
+    families in 1,900 lines; it holds now what every effect saves. New: `effect_particle.rs` (one flying particle) and
+    `effect_damage.rs` (a damaged unit's fires). `effect_common.rs` is gone.
+20. Done. The numbered columns of a row (`mParam1` to `mParam11`, `mIntParam1` to `mIntParam3`, the two flags) have a name
+    where a family reads them: a tracer's `leave_age`, a particle's `gravity`. The row itself keeps its columns.
+    `docs/DATA_FORMATS.md` section 3.4 has what each kind reads in them, for who changes `dbgfxeffects.csv`.
+21. Done. The scene's own textures and models have names (`SceneMedia` in `gfx/ro_media.rs`) where a table had numbers.
+    Two textures that were loaded at every start and never drawn are not loaded any more. A built mesh's vertex holds
+    its values as `Option`s instead of a number whose bits said which of them count.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
+
+## The effects' reference scenes
+
+`tools/render_compare.py run --set effects` plays five sessions (45 pictures; two or three ages of each group) with the
+effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/fixture/effect.rs`).
+
+- Every one of the 59 kinds that the code knows (`gfx/effect_kinds.rs`) is made at least once. Rows of
+  `dbgfxeffects.csv` made directly: 1, 2, 5, 7, 8, 10, 13, 15-17, 19-21, 35-37, 40-42, 48, 50, 52, 55, 63, 64, 81, 83, 84,
+  86, 90, 91, 94, 96, 99, 100, 107, 108, 117, 119, 123, 130, 149-151, 153, 156, 157, 172, 175, 184, 190, 203, 205, 210,
+  212-214, 245, 247, 254, 259, 271, 278, 285. The farm (67) and the energy walls (274, 275) come with finished units.
+- Kinds 0x31 (vortex), 0x43 (pulse cannon ball) and 0x44 (time warp) have no row: the fixture lends the kind to
+  another row. Row 23 (kind 0x1f) and row 0 (kind 0x11) have a kind without code, so nothing can be made of them.
+- One row, sometimes two, stands for its kind. The other rows differ in media, numbers and flags; where a flag chooses
+  another branch of the code, that branch may be missing from the pictures.
+- `effects-turning` has the graphics with parts that circle around them: the rally flags of a building and of four sorts
+  of aircraft, and the swirl of the priest tower. The program that draws must supply each part's model. Without it the
+  ring under a flag is a pale square (PORT_LEARNINGS.md, "A square without ground under every rally flag").
+- The hurricane covers much of the pictures after `fx-storms`; what stands under it is compared less well.
+- `paced=True` (the halt command's second number): on the way to a halt every tick is drawn exactly once. Particles, the
+  nuclear cloud's texture and what is carried by a unit move on in each drawn frame, so without it a run's pictures
+  depend on how many frames the machine drew.
+
+### Steps 5 to 9 against the old way
+
+Paced, the same scripts and data, both programs on the same base (753d0f9e15), compared byte for byte:
+
+- `effects`: 38 of 42 pictures are the same. The other four:
+  - `fx-shots-2`, `-10`, `-30`: the ring under a unit hit by the pulse cannon calamity. The command confirmation draws the
+    same plane model and left its colour and its fading opacity there, so the ring turned pink and then vanished. It now
+    keeps its own look. The old program without a confirmation in the script gives the new pictures, byte for byte.
+  - `fx-nuclear-30`: 5 pixels by 1 level. The cloud's texture has moved by a sum that the effect keeps; before, each draw
+    moved the model's vertices a little further. It is taken for rounding.
+- `core`: 23 of 27 pictures are the same. `stone-volcano-later` stays within its own spread (above, "The volcano's puffs").
+  The three pictures of water in the revealed map (`map-coast`, `map-water`, `map-island`) showed a fault, see below.
+- `buildings` (walls with a gate, an airport, 6 pictures): the same.
+- `placing` (a building being placed, 3 pictures): only the edges of fish out of sight differ, see below. The repair of
+  the fog (the rings of aircraft beside a building being placed) does not show there and rests on its unit test. So does
+  the slide of a gate's door: the gate stays shut in `buildings`.
+- `remembered` (buildings that are only remembered, 4 pictures): only the radar dish of the remembered building differs.
+
+**The fish.** Food of nature is drawn out of sight too, and its remembered copy stood in the same place: a school was
+drawn twice, in the original as well. The copy took the turning of the school drawn just before it and so lay in it
+unseen. With a pose of its own for each draw it stood in the model's rest position, a second school. The fill now leaves
+a copy out where the unit itself is drawn (`picker::draws`). The proof: the old program with only this repair gives all
+eight pictures of the revealed map byte for byte as the new one. Against the old program without it up to 732 pixels
+differ by up to 16 levels, the fish's half-transparent edges, which were blended twice.
+
+**The turning of what is remembered.** A copy of a unit held its frame but not the angles of its turrets, wheels and
+turning parts. It was drawn with what the last unit of the same model had left there: a remembered radar dish turned
+along with one in sight. The copy now takes the unit's angles when it is made (`PartAngles` in `ee_sim`), and saves
+carry them from version 0.303 on. In an older save it stands in the rest position until the building is seen again. The
+angles are the simulation's own, the same on every machine. The checksums compare which units a tile remembers, not how
+they look.
+
+### The mods' textures, the fill, the values and the order
+
+The second and third group, against the first, paced, on the same base:
+
+- `effects`: 42 of 42 pictures are the same. `core`: 26 of 27; `stone-volcano-later` differs by 1 level in 351 pixels,
+  where runs of one program differ too (above). `buildings` 6 of 6, `remembered` 4 of 4.
+- `remembered` with a mod that changes a player's textures: three pictures differ on purpose. A remembered building keeps
+  the mod's texture now.
+- `seen-through`: only `seen-through-mid` differs (9694 pixels, at most 50 levels), on purpose: what is far is blended
+  first. The owner has seen the pair of pictures and said yes.
+- The scaffolding of a remembered building shows in no picture; it rests on its unit test.
+
+The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
+without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new
+session needs a look at its pictures, not only a comparison: `effects-turning` shows the flags and the swirl now.

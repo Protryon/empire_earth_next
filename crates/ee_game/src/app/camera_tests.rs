@@ -2,7 +2,7 @@
 
 use crate::app::camera::*;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
-use ee_render::gfx::camera::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EeGfxEdgePlanes;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Default)]

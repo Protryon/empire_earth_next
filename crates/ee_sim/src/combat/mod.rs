@@ -1,10 +1,10 @@
-//! The combat and unit formulas (docs/RUST_PLAN.md R5b.2), ported from the C++ unit methods that call them
-//! (`include/ee/EECombatFormulas.h` lists each caller): the damage of a hit (`EEUnitClass::ComputeDamage`), the
-//! attack factor's difficulty scale (`EEToHitTable::GetAttackFactor`), the elevation factor, morale, a hit's hit
-//! points, regeneration and healing, conversion, the ballistic pitch (`EEGetBallisticPitch`), the projectile's arc
-//! (`EEPMProjectile::Step0`), the range and reach tests and the damage table rows.
+//! The combat and unit formulas (docs/RUST_PLAN.md R5b.2), ported from the C++ unit methods: the damage of a hit
+//! (`EEUnitClass::ComputeDamage`), the attack factor's difficulty scale (`EEToHitTable::GetAttackFactor`), the
+//! elevation factor, morale, a hit's hit points, regeneration and healing, conversion, the ballistic pitch
+//! (`EEGetBallisticPitch`), the projectile's arc (`EEPMProjectile::Step0`), the range and reach tests and the damage
+//! table rows.
 //!
-//! The C++ gathers every input from the world into a record (`EeCombat*In`) and acts on the result; nothing here
+//! The caller gathers every input from the world into a record (`EeCombat*In`) and acts on the result; nothing here
 //! reads the world, draws a random number or keeps state. Every operation is the C++'s, in `f32` and in its order
 //! (RUST_PLAN 2.1): `lrintf` for `UMFloatToLong`, `(long)` casts as x86 truncation, `long` arithmetic wrapping, the
 //! square roots through `f64`, the engine's table trigonometry from `ee_ge`.
@@ -24,7 +24,6 @@ pub mod cg_world;
 pub mod damage;
 pub mod damage_table;
 pub mod decide;
-pub mod ffi;
 pub mod flight;
 pub mod geometry;
 pub mod goal_attack;

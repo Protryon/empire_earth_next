@@ -1,4 +1,5 @@
 //! A portable save restores live research decisions without replaying effects.
+use ee_sim::ids::TechnologyId;
 use ee_sim::{
     ids::{PlayerId, TechNodeId, TechTreeId},
     units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
@@ -37,15 +38,15 @@ fn player(world: &mut World, slot: u8) -> (TechTreeId, TechNodeId, TechNodeId) {
     let tree = store.new_tree();
     let first = store.prepare_epoch(tree, 0);
     let second = store.prepare_epoch(tree, 1);
-    store.node_data_mut(second).unwrap().fields.mID = 1;
-    store.fields_mut(second).mEpoch = 1;
-    store.fields_mut(second).mRequiredSOL = 5;
+    store.node_data_mut(second).unwrap().fields.id = TechnologyId::new(1);
+    store.fields_mut(second).epoch = 1;
+    store.fields_mut(second).required_sol = 5;
     let node = store.prepare_node(first);
-    store.node_data_mut(node).unwrap().fields.mID = 1130;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1130);
     store.index_database_node(first, 0, node);
     store.finish_database(tree, 2);
-    store.tree_fields_mut(tree).mPlayerIndex = slot.into();
-    world.player_mut(PlayerId::new(slot).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+    store.tree_fields_mut(tree).player_index = slot.into();
+    world.player_mut(PlayerId::new(slot).unwrap()).unwrap().objects.technologies = Some(tree);
     (tree, second, node)
 }
 
@@ -55,20 +56,20 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     let (tree, age, tech) = player(&mut source, 1);
     player(&mut source, 3);
     let t = source.tech_mut().tree_fields_mut(tree);
-    t.mCurrentEpoch = 1;
-    t.mEpochsBeforeWonders = 2;
-    t.mIsLoaded = true;
-    t.mSaved.get_or_insert_with(Box::default).obsolete.push(1130);
+    t.current_epoch = 1;
+    t.epochs_before_wonders = 2;
+    t.is_loaded = true;
+    t.saved.get_or_insert_with(Box::default).obsolete.push(TechnologyId::new(1130));
     let f = source.tech_mut().fields_mut(age);
-    f.mIsCountingSOL = true;
-    f.mCurrentSOL = 8;
-    f.mIsResearched = true;
+    f.is_counting_sol = true;
+    f.current_sol = 8;
+    f.is_researched = true;
     let f = source.tech_mut().fields_mut(tech);
-    f.mIsAllowed = false;
-    f.mIsAvailable = true;
-    f.mScenEditorObsoleted = true;
-    f.mPrerequisiteFlags = 0x13;
-    f.mResearchDelay = 7;
+    f.is_allowed = false;
+    f.is_available = true;
+    f.scen_editor_obsoleted = true;
+    f.prerequisite_flags = 0x13;
+    f.research_delay = 7;
     let bytes = save(source);
     let archive = MatchArchive::decode(&bytes).unwrap();
 
@@ -77,7 +78,7 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     let (_, other, _) = player(&mut dest, 3);
     let (local, second, node) = player(&mut dest, 1);
     assert_ne!(tech, node);
-    let data = dest.tech().fields(node).mData;
+    let data = dest.tech().fields(node).data;
     let session = dest.shared.clone();
     assert!(dest.install_gameplay_seed(&session, 721));
     drop(dest.take_outputs());
@@ -85,16 +86,16 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     assert_eq!(dest.gameplay_seed(), 721);
     assert!(dest.take_outputs().unwrap_or_default().is_empty());
     let t = dest.tech().tree_fields(local);
-    assert!(t.mSaved.is_none() && t.mIsLoaded);
-    assert_eq!((t.mCurrentEpoch, t.mEpochsBeforeWonders), (1, 2));
+    assert!(t.saved.is_none() && t.is_loaded);
+    assert_eq!((t.current_epoch, t.epochs_before_wonders), (1, 2));
     let fields = dest.tech().fields(second);
-    assert!(fields.mIsResearched && fields.mIsCountingSOL);
-    assert_eq!(fields.mCurrentSOL, 8);
-    assert_eq!(dest.tech().fields(other).mCurrentSOL, 0);
+    assert!(fields.is_researched && fields.is_counting_sol);
+    assert_eq!(fields.current_sol, 8);
+    assert_eq!(dest.tech().fields(other).current_sol, 0);
     let fields = dest.tech().fields(node);
-    assert_eq!((fields.mData, fields.mTree), (data, Some(local)));
-    assert!(fields.mIsAvailable && !fields.mIsAllowed && !fields.mIsObsolete && fields.mScenEditorObsoleted);
-    assert_eq!((fields.mPrerequisiteFlags, fields.mResearchDelay), (0x13, 7));
+    assert_eq!((fields.data, fields.tree), (data, Some(local)));
+    assert!(fields.is_available && !fields.is_allowed && !fields.is_obsolete && fields.scen_editor_obsoleted);
+    assert_eq!((fields.prerequisite_flags, fields.research_delay), (0x13, 7));
     let again = save(dest);
     assert_eq!(&again[research(&again)], &bytes[research(&bytes)]);
 }
@@ -104,7 +105,7 @@ fn research_refuses_late_mismatches_before_installing_any_seat() {
     let mut source = source_world();
     let (_, first, _) = player(&mut source, 1);
     player(&mut source, 3);
-    source.tech_mut().fields_mut(first).mCurrentSOL = 3;
+    source.tech_mut().fields_mut(first).current_sol = 3;
     let bytes = save(source);
     let archive = MatchArchive::decode(&bytes).unwrap();
     let mut dest = World::new();
@@ -112,17 +113,17 @@ fn research_refuses_late_mismatches_before_installing_any_seat() {
     let (_, early, _) = player(&mut dest, 1);
     assert!(archive.install_progress(&mut dest).is_err());
     let (tree, late, tech) = player(&mut dest, 3);
-    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    dest.tech_mut().tree_fields_mut(tree).player_index = 1;
     assert!(archive.install_progress(&mut dest).is_err());
-    assert_eq!(dest.tech().fields(early).mCurrentSOL, 0);
-    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 3;
-    dest.tech_mut().fields_mut(late).mRequiredSOL += 1;
+    assert_eq!(dest.tech().fields(early).current_sol, 0);
+    dest.tech_mut().tree_fields_mut(tree).player_index = 3;
+    dest.tech_mut().fields_mut(late).required_sol += 1;
     assert!(archive.install_progress(&mut dest).is_err());
-    assert_eq!(dest.tech().fields(early).mCurrentSOL, 0);
-    dest.tech_mut().fields_mut(late).mRequiredSOL -= 1;
-    dest.tech_mut().node_data_mut(tech).unwrap().fields.mID = 1131;
+    assert_eq!(dest.tech().fields(early).current_sol, 0);
+    dest.tech_mut().fields_mut(late).required_sol -= 1;
+    dest.tech_mut().node_data_mut(tech).unwrap().fields.id = TechnologyId::new(1131);
     assert!(archive.install_progress(&mut dest).is_err());
-    assert_eq!(dest.tech().fields(early).mCurrentSOL, 0);
+    assert_eq!(dest.tech().fields(early).current_sol, 0);
 }
 
 #[test]

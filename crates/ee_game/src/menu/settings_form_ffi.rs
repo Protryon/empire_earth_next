@@ -17,22 +17,22 @@ use crate::ui_runtime::ui_objects::UiSignal;
 macro_rules! settings_fields {
     ($m:ident) => {
         $m! {
-            mouse_sensitivity mMouseSensitivity side_scroll_speed mSideScrollSpeed grab_scroll_speed mGrabScrollSpeed
-            sound_volume mSoundVolume music_volume mMusicVolume max_number_of_sounds mMaxNumberOfSounds
-            game_bit_depth mGameBitDepth game_window_height mGameWindowHeight game_window_width mGameWindowWidth
-            mip_levels_to_drop mMIPLevelsToDrop model_detail mModelDetail effect_detail mEffectDetail
-            network_adapter mNetworkAdapter screen_id mScreenID terrain_mip_levels_to_drop mTerrainMIPLevelsToDrop
-            texture_bit_depth mTextureBitDepth number_of_auto_saves mNumberOfAutoSaves
-            auto_save_in_milliseconds mAutoSaveInMilliseconds texture_resolution mTextureResolution ui_scale mUIScale
-            render_resolution mRenderResolution window_mode mWindowMode frame_rate_limit mFrameRateLimit
-            texture_filtering mTextureFiltering brightness mBrightness master_volume mMasterVolume
-            maximum_zoom_out mMaximumZoomOut zoom_enabled mZoomEnabled display_clouds mDisplayClouds
-            display_shadows mDisplayShadows display_battlefield_ambients mDisplayBattlefieldAmbients
-            trilinear_filter mTrilinearFilter full_screen mFullScreen reverb_enabled mReverbEnabled
-            wait_for_vsync mWaitForVSync ambient_sounds mAmbientSounds show_blood mShowBlood
-            music_enabled mMusicEnabled right_hand_mouse_orientation mRightHandMouseOrientation
-            unit_lighting mUnitLighting display_weather_effects mDisplayWeatherEffects anti_aliasing mAntiAliasing
-            mute_in_background mMuteInBackground
+            mouse_sensitivity mouse_sensitivity side_scroll_speed side_scroll_speed grab_scroll_speed grab_scroll_speed
+            sound_volume sound_volume music_volume music_volume max_number_of_sounds max_number_of_sounds
+            game_bit_depth game_bit_depth game_window_height game_window_height game_window_width game_window_width
+            mip_levels_to_drop mip_levels_to_drop model_detail model_detail effect_detail effect_detail
+            network_adapter network_adapter screen_id screen_id terrain_mip_levels_to_drop terrain_mip_levels_to_drop
+            texture_bit_depth texture_bit_depth number_of_auto_saves number_of_auto_saves
+            auto_save_in_milliseconds auto_save_in_milliseconds texture_resolution texture_resolution ui_scale ui_scale
+            render_resolution render_resolution window_mode window_mode frame_rate_limit frame_rate_limit
+            texture_filtering texture_filtering brightness brightness master_volume master_volume
+            maximum_zoom_out maximum_zoom_out zoom_enabled zoom_enabled display_clouds display_clouds
+            display_shadows display_shadows display_battlefield_ambients display_battlefield_ambients
+            trilinear_filter trilinear_filter full_screen full_screen reverb_enabled reverb_enabled
+            wait_for_vsync wait_for_vsync ambient_sounds ambient_sounds show_blood show_blood
+            music_enabled music_enabled right_hand_mouse_orientation right_hand_mouse_orientation
+            unit_lighting unit_lighting display_weather_effects display_weather_effects anti_aliasing anti_aliasing
+            mute_in_background mute_in_background
         }
     };
 }
@@ -243,14 +243,15 @@ impl SettingsHost for SettingsSession {
         out
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
-        let s = crate::gamecpp::records::with_settings_mut(|s| {
+        crate::gamecpp::records::with_settings_mut(|s| {
             macro_rules! put {
                 ($($field:ident $member:ident)*) => { $(s.$member = settings.$field;)* };
             }
             settings_fields!(put);
-            *s
         });
-        crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
+        if let Some(effects) = &self.effects {
+            effects.set_detail(settings.effect_detail as u32);
+        }
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
         texts_calls::output_devices(ee_audio::sound::engine::output_devices())
@@ -330,7 +331,9 @@ impl SettingsActions for SettingsSession {
         game_calls::texture_resolution(&mut Ffi, resolution)
     }
     fn mouse_sensitivity(&mut self, sensitivity: f32) {
-        game_calls::mouse_sensitivity(&mut Ffi, sensitivity)
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            game_calls::mouse_sensitivity(&mut Ffi, sensitivity, ui.owner);
+        }
     }
     fn left_handed(&mut self, enabled: bool) {
         game_calls::left_handed(&mut Ffi, enabled)
@@ -354,7 +357,9 @@ impl SettingsActions for SettingsSession {
         game_calls::test_sound(&mut Ffi, sound)
     }
     fn ambient(&mut self, enabled: bool) {
-        game_calls::ambient(&mut Ffi, enabled)
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            game_calls::ambient(&mut Ffi, enabled, ui.owner);
+        }
     }
     fn set_reverb(&mut self, enabled: bool, _: &mut ee_sim::World) {
         game_view::set_reverb(&mut Ffi, enabled);
@@ -380,36 +385,16 @@ impl SettingsActions for SettingsSession {
     fn ui_music_volume(&mut self, volume: f32) {
         game_calls::ui_music_volume(&mut Ffi, volume)
     }
-    fn set_conductor_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
-        game_view::set_conductor_volume(&mut Ffi, volume)
+    fn set_conductor_volume(&mut self, volume: f32, _: &mut ee_sim::World) {
+        game_view::set_conductor_volume(&mut Ffi, volume);
     }
     fn conductor_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::conductor_volume(&mut Ffi)
     }
-    fn set_master_volume(&mut self, volume: f32, _: &mut ee_sim::World) -> i32 {
-        game_view::set_master_volume(&mut Ffi, volume)
+    fn set_master_volume(&mut self, volume: f32, _: &mut ee_sim::World) {
+        game_view::set_master_volume(&mut Ffi, volume);
     }
     fn master_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::master_volume(&mut Ffi)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The settings' OK once gave the game 80% of the display instead of its pinned window's size.
-    #[test]
-    fn a_pinned_window_is_the_game_s_size_after_the_settings_too() {
-        use crate::gamecpp::records::with_settings_mut;
-        let pin = |size| with_settings_mut(|s| (s.mWindowWidth, s.mWindowHeight) = size);
-        let mut session = SettingsSession { graphics: None, effects: None };
-        pin((1152, 864));
-        let listed = session.game_size(100, true);
-        pin((1100, 700));
-        let unlisted = session.game_size(100, true);
-        pin((0, 0));
-        // no mode has the second one: the game is 800 by 600 in it, as at the start
-        assert_eq!([listed, unlisted], [(1152, 864), (800, 600)]);
     }
 }

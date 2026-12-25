@@ -95,7 +95,7 @@ impl<'a, 'view> Geography<'a, 'view> {
     ) -> (bool, super::sm_capture::AreaResult) {
         use super::sm_capture::AreaResult;
         let world = self.world;
-        let record = || world.scenario().element(area).and_then(|e| e.as_area()).expect("live area").mFields.record();
+        let record = || world.scenario().element(area).and_then(|e| e.as_area()).expect("live area").fields.record();
         match point {
             AreaPoint::Tile(x, y) => {
                 let hit = contains_tile(self, &record(), x, y);
@@ -107,16 +107,16 @@ impl<'a, 'view> Geography<'a, 'view> {
                     (-1, false)
                 } else {
                     let source = world.units().get_by_handle(handle);
-                    let position = source.map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-                    let previous = source.and_then(|u| u.unit.mComplexUnit).map(|id| {
+                    let position = source.map(|u| u.rts.tile_or_far().into()).unwrap_or_default();
+                    let previous = source.and_then(|u| u.unit.complex_unit).map(|id| {
                         world
                             .units()
                             .get(id)
-                            .map(|u| (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32))
+                            .map(|u| (u.complex.u0dc.x as i32, u.complex.u0dc.y as i32))
                             .unwrap_or_default()
                     });
                     let hit = contains_unit(self, &record(), position, previous);
-                    (source.map_or(0, |u| u.rts.mUnitID as i32), hit)
+                    (source.map_or(0, |u| u.rts.unit_id as i32), hit)
                 };
                 (hit, AreaResult::Unit { id, hit })
             }
@@ -206,8 +206,8 @@ impl<'a> AreaCache<'a, 'a> {
     ) -> Option<Self> {
         let store = world.scenario();
         let id = *store.manager(manager)?.lists.list(super::lists::ScenarioElementKind::Areas).get(index)?;
-        let fields = &store.element(id)?.as_area()?.mFields;
-        if fields.mSelectMode == 1 {
+        let fields = &store.element(id)?.as_area()?.fields;
+        if fields.select_mode == 1 {
             crate::units::rec::order_terrain(world)?;
         }
         Some(Self::new(world, None, id, None))
@@ -234,7 +234,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
     }
 
     pub(super) fn effect_center(&mut self) -> Option<AreaCenter> {
-        let fields = &self.world.scenario().element(self.id)?.as_area()?.mFields;
+        let fields = &self.world.scenario().element(self.id)?.as_area()?.fields;
         if fields.is_unset() || fields.is_off_map() {
             return None;
         }
@@ -253,11 +253,11 @@ impl<'a, 'view> AreaCache<'a, 'view> {
 
     pub fn center(&mut self) -> Point {
         let mut record =
-            self.world.scenario().element(self.id).and_then(|e| e.as_area()).expect("live area").mFields.record();
+            self.world.scenario().element(self.id).and_then(|e| e.as_area()).expect("live area").fields.record();
         let point = center_tile(&mut self.geography(), &mut record);
         let area = self.world.scenario_mut().element_mut(self.id).and_then(|e| e.as_area_mut()).expect("live area");
-        area.mFields.mCenterTile.mX = record.center_x;
-        area.mFields.mCenterTile.mY = record.center_y;
+        area.fields.center_tile.x = record.center_x;
+        area.fields.center_tile.y = record.center_y;
         point
     }
 
@@ -269,14 +269,14 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         let world = &mut *self.world;
         let id = self.id;
         let tick = match crate::world::WorldView::header_of(world) {
-            Some(view) => view.physics().map_or(0, |p| p.mCurrentTick),
-            None => world.saved_physics().mCurrentTick,
+            Some(view) => view.physics().map_or(0, |p| p.current_tick),
+            None => world.saved_physics().current_tick,
         };
         let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
-        let count = area.mTiles.len();
-        let stale = if area.mFields.tiles_stale(count, tick) {
-            area.mTiles.clear();
-            Some(area.mFields.record())
+        let count = area.tiles.len();
+        let stale = if area.fields.tiles_stale(count, tick) {
+            area.tiles.clear();
+            Some(area.fields.record())
         } else {
             None
         };
@@ -285,15 +285,15 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         let rebuilt = stale.map(|record| {
             tiles(&mut self.geography(), &record)
                 .into_iter()
-                .map(|(x, y)| EeScenarioAreaPoint { mX: x, mY: y })
+                .map(|(x, y)| EeScenarioAreaPoint { x, y })
                 .collect::<Vec<_>>()
         });
         let area = self.world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
         if let Some(tiles) = rebuilt {
-            area.mTiles.with(|v| v.extend_from_slice(&tiles));
+            area.tiles.with(|v| v.extend_from_slice(&tiles));
         }
-        area.mFields.mTilesTime = tick;
-        let tiles_xy: Vec<_> = area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)).collect();
+        area.fields.tiles_time = tick;
+        let tiles_xy: Vec<_> = area.tiles.as_slice().iter().map(|p| (p.x, p.y)).collect();
 
         (tiles_xy, tick)
     }
@@ -319,7 +319,7 @@ pub struct EeScenarioAreaRecord {
     pub top: f32,
     pub right: f32,
     pub bottom: f32,
-    /// `mCenterTile` (in and out: the cache, -10000 while unset)
+    /// `center_tile` (in and out: the cache, -10000 while unset)
     pub center_x: i32,
     pub center_y: i32,
 }
@@ -527,15 +527,15 @@ mod tests {
         let mut world = crate::World::new();
         assert!(ScenarioEdit::new(&mut world, None).area(0).is_none());
         let id = world.scenario_mut().new_element(Areas);
-        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
-        fields.mSelectMode = 2;
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().fields;
+        fields.select_mode = 2;
         fields.set_anchor(3, 7);
         let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (3, 7));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
         assert!(cache.capture(CaptureScope::Object, AreaResult::Center(3, 7)).is_none());
         assert!(cache.capture(CaptureScope::Scenario, AreaResult::Center(3, 7)).is_some());
-        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().fields;
         fields.set_anchor(9, 4);
         let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (9, 4));
@@ -546,7 +546,7 @@ mod tests {
     fn camera_and_flare_share_the_center_even_when_installed_terrain_is_missing() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (slot, _) = map.take_next_tile(3.25).unwrap();
@@ -558,8 +558,8 @@ mod tests {
             (1, Some(AreaCenter { tile: (1, 0), height: Some(3.25) })),
             (0, Some(AreaCenter { tile: (0, 0), height: None })),
         ] {
-            let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
-            fields.mSelectMode = 2;
+            let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().fields;
+            fields.select_mode = 2;
             fields.set_anchor(x, 0);
             let mut cache = AreaCache::new(&mut world, None, id, None);
             assert_eq!(cache.effect_center(), expected);
@@ -572,11 +572,11 @@ mod tests {
         let mut world = crate::World::new();
         let id = world.scenario_mut().new_element(super::super::lists::ScenarioElementKind::Areas);
         let area = world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap();
-        area.mFields.set_rectangle(super::super::area_fields::EeScenarioAreaRect {
-            mLeft: 2.,
-            mTop: 1.,
-            mRight: 5.,
-            mBottom: 4.,
+        area.fields.set_rectangle(super::super::area_fields::EeScenarioAreaRect {
+            left: 2.,
+            top: 1.,
+            right: 5.,
+            bottom: 4.,
         });
         let mut map = Geography::new(&world, None);
         assert!(map.query(&super::super::store::ScenarioLists::current(&world), 0, AreaPoint::Tile(2, 4)).is_none());

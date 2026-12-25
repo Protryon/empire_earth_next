@@ -1,0 +1,75 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -215,7 +215,7 @@
+         end
+     end
+     if threat > g.strength or (threat > 0 and not tower and not wall) then return end
+-    return true, tower, wall, blocked
++    return true, tower, wall, blocked, threat == 0
+ end
+
+ -- Resist a sortie at the gun line. Avoid chasing a defender under
+@@ -249,6 +249,44 @@
+     end
+ end
+
++-- A single gun can need several minutes to break a wall. Only
++-- commit spare melee escorts when the line is clear of defenders.
++local function help_at_wall(line, recs, t, view, slots)
++    if slots <= 0 then return end
++    if view.guard_hits then
++        for _, u in ipairs(recs) do
++            if view.guard_hits[u.id] then return end
++        end
++    end
++    if G.defended(G.defences_near(t.x,t.y,26,3),t.x,t.y) then return end
++    local troops = {}
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] and not weapon[u.type] and u.category == "soldier"
++                and (u.attack or 0) > 0 and (u.range or 0) <= 150
++                and ai.can_hurt(u.type, t.type) then
++            if u.action == "attack" and u.target == t.id then
++                G.committed[u.id] = true
++            elseif line.helpers and line.helpers[u.id] and view.time < line.helpers[u.id] then
++                G.committed[u.id] = true
++            else
++                troops[#troops+1] = u.id
++            end
++            slots = slots-1
++            if slots == 0 then break end
++        end
++    end
++    if #troops > 0 and ai.attack(troops, t.id) == "ok" then
++        line.helpers = line.helpers or {}
++        for _, id in ipairs(troops) do
++            G.committed[id], line.helpers[id] = true, view.time + 6000
++        end
++        if not line.helped then
++            print(string.format("classic_lua fort.assist target=%d gun=%d first=%d n=%d", t.id, line.gun, troops[1], #troops))
++            line.helped = true
++        end
++    end
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -279,7 +317,7 @@
+         end
+     end
+     if escorts < 3 then return end
+-    local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
++    local ok, tower, wall, blocked, clear = choose(g, recs, view, sx, sy, range)
+     if not ok then return end
+     if line and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
+@@ -344,6 +382,9 @@
+     local back = math.max(1, (t.range or 0)/100 + 4 - dist)
+     line.hx, line.hy = sx+round((sx-t.x)*back/dist), sy+round((sy-t.y)*back/dist)
+     line.firing, line.gun = now, guns[1].id
++    if line.wall and clear and #guns == 1 and (not g.shelter or now >= g.shelter.until_ms) then
++        help_at_wall(line, recs, t, view, math.min(6, escorts-4))
++    end
+     screen(line, recs, t, fresh)
+     return "hold"
+ end

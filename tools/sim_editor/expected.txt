@@ -3,21 +3,21 @@ step 6 blank 40 40 3                      # grass
 step 7 digest blank
 digest blank
   map size=80 tiles=3280 4394230ca4a1a9c3
-  mesh points=3435 ba25c17b8b759538
+  mesh points=3435 211be674da077758
   units 0 14650fb0739d0383
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=3544 5c12405f9308116e
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=3537 ef60261735c686cd
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49330 d34d2fd84a9f4a22
+  chunk 7 result=0 bytes=49330 490ea6f068487000
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 8 tab 2
 step 9 terrain 20 32 45 38 40             # ice
 step 10 terrain 22 42 50 47 46             # dark cracked mud
@@ -26,7 +26,7 @@ step 12 terrain 41 30 36 35 31             # forest maple: ambients only (trees)
 step 13 digest terrain
 digest terrain
   map size=80 tiles=3280 48e0f7aa96eed4a3
-  mesh points=3435 228888bcd5590466
+  mesh points=3435 940e686848461108
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -65,16 +65,16 @@ digest terrain
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=3671 9dc20e0af99a53dd
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=3657 31ecc7a4bdb2074f
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49393 36c04b32f3e9a6f7
+  chunk 7 result=0 bytes=49393 f05e7138764364c1
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 14 tab 1
 step 15 elevation raise 3 34 52 38 48
 step 16 elevation hills 2 48 52 52 48
@@ -82,7 +82,7 @@ step 17 elevation level 0 36 50 37 49
 step 18 digest elevation
 digest elevation
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -121,16 +121,16 @@ digest elevation
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49432 69f6960efed52889
+  chunk 7 result=0 bytes=49432 47069935586670ab
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 19 tab 3
 step 20 place 1 32 40.5 40.5 0             # citizen
 step 21 place 1 32 41.5 40.5 1.5
@@ -140,7 +140,7 @@ step 24 place 2 34 46 34 0                 # barracks
 step 25 digest place
 digest place
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -184,23 +184,23 @@ digest place
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49471 cb24992a5e206522
+  chunk 7 result=0 bytes=49471 cdadb9718845390c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 26 select @40,40
 step 27 add @41,40
 step 28 rotate 0.75
 step 29 digest rotate
 digest rotate
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -244,22 +244,22 @@ digest rotate
   selection 16777216 16777217
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49471 cb24992a5e206522
+  chunk 7 result=0 bytes=49471 cdadb9718845390c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 30 toggle @41,40
 step 31 delete 1 group
 step 32 digest delete
 digest delete
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -302,22 +302,22 @@ digest delete
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49463 c42fa657cd983658
+  chunk 7 result=0 bytes=49463 4b3e52d89345634e
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 33 pickup @44,38
 step 34 putdown 39 43 2.0
 step 35 digest move
 digest move
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -360,23 +360,23 @@ digest move
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49465 9720e7df67ff8fd4
+  chunk 7 result=0 bytes=49465 6d0d4ca93c374726
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 36 delete @46,34
 step 37 wall 1 3085 33 44 33 38            # palisade
 step 38 gate 1 3087 33 41 2                # along the wall (direction 2: y)
 step 39 digest wall
 digest wall
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 0 type=239 player=0 tile=30,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 1 type=239 player=0 tile=31,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 2 type=439 player=0 tile=32,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -425,22 +425,22 @@ digest wall
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49590 82e87957404e9ce4
+  chunk 7 result=0 bytes=49590 0bbb0dddb20a70ea
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 40 tab 2
 step 41 bulldoze 30 36 33 33
 step 42 digest bulldoze
 digest bulldoze
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 4 type=239 player=0 tile=34,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 5 type=439 player=0 tile=35,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 10 type=439 player=0 tile=34,35 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -473,21 +473,21 @@ digest bulldoze
   selection
   paint area 0,0,0,0
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 09b75af2040b794c
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 43 area 35 36 41 44
 step 44 digest area
 digest area
   map size=80 tiles=3280 200f1ea6ed280d82
-  mesh points=3435 bbe182599cd438d5
+  mesh points=3435 8ef810df18878387
   unit 4 type=239 player=0 tile=34,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 5 type=439 player=0 tile=35,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 10 type=439 player=0 tile=34,35 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -520,36 +520,36 @@ digest area
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 09b75af2040b794c
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 45 quicksave gate
 step 46 savefile gate
 savefile gate
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=4036 96c5b5250131d1d8
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=4035 29be0fdd3cf120d1
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49644 09b75af2040b794c
+  chunk 7 result=0 bytes=49644 819fd24d8dc672aa
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
   rest 0
 step 47 random 0 0
 step 48 digest random
 digest random
   map size=84 tiles=3612 c9cb36199dec6523
-  mesh points=3775 597d2a0eabfb9f24
+  mesh points=3775 00cb786cbb565560
   unit 34 type=544 player=0 tile=9,40 hp=10 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 290 type=340 player=0 tile=52,58 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 162 type=315 player=0 tile=42,7 hp=1 sel=0 built=1 cargo=0 at=0x1.5400000000000p+5,0x1.e000000000000p+2,0x0.0000000000000p+0 m=af454c8e7e8b8d26
@@ -876,16 +876,16 @@ digest random
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=29833 c99f32722e289dba
-  chunk 3 result=0 bytes=28 15df64960dd66f82
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=29850 2e4a77658f6ca201
+  chunk 3 result=0 bytes=28 aba03d8f326e7a80
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=70250 224d397037b97adc
+  chunk 7 result=0 bytes=70250 2f2063ad0d0e5862
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 50 tab 0
 step 51 elevfile ridge 64 48 40 4 12 150   # width height, water cutoff and depth, land height and cutoff
   elevation file ridge listed
@@ -893,21 +893,21 @@ step 52 blank 40 40 3
 step 53 digest elevation-file
 digest elevation-file
   map size=70 tiles=2470 2c24e27678858f46
-  mesh points=2605 0c9e347a4534131b
+  mesh points=2605 1bee5e130f20f10c
   units 0 14650fb0739d0383
   selection
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=9166 6a8151745a03b587
-  chunk 3 result=0 bytes=28 ead0776a0e75bfcf
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55624 ecfc6cf57a026107
+  chunk 7 result=0 bytes=55624 a2672511fe494fcd
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 54 elevfile -
 step 55 tab 3
 step 56 ghost 1 37 38 42 0                 # house: snapped to its tiles
@@ -933,7 +933,7 @@ step 65 placeghost 1
 step 66 digest ghost-place
 digest ghost-place
   map size=70 tiles=2470 2c24e27678858f46
-  mesh points=2605 0c9e347a4534131b
+  mesh points=2605 1bee5e130f20f10c
   unit 16777237 type=37 player=1 tile=38,42 hp=500 sel=0 built=1 cargo=0 at=0x1.3400000000000p+5,0x1.5400000000000p+5,0x1.8000000000000p+3 m=244cb219446ee359
   unit 16777238 type=209 player=1 tile=42,40 hp=1500 sel=1 built=1 cargo=1 at=0x1.5400000000000p+5,0x1.4400000000000p+5,0x1.8000000000000p+3 m=bd6c133f97b87961
   unit 16777239 type=32 player=1 tile=-10000,-10000 hp=65 sel=0 built=1 cargo=0 at=-0x1.3880000000000p+13,-0x1.3880000000000p+13,0x1.8000000000000p+3 m=c28dd07191618979
@@ -943,16 +943,16 @@ digest ghost-place
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=9166 6a8151745a03b587
-  chunk 3 result=0 bytes=28 ead0776a0e75bfcf
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55662 722be4c78305fdd8
+  chunk 7 result=0 bytes=55662 ef9c47383d63696e
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 67 pickup @36,36                      # the clubman
 step 68 ghostat 40 46
   ghosts 20@40,46+
@@ -966,7 +966,7 @@ step 72 drop @42,40
 step 73 digest drop
 digest drop
   map size=70 tiles=2470 2c24e27678858f46
-  mesh points=2605 0c9e347a4534131b
+  mesh points=2605 1bee5e130f20f10c
   unit 16777237 type=37 player=1 tile=38,42 hp=500 sel=0 built=1 cargo=0 at=0x1.3400000000000p+5,0x1.5400000000000p+5,0x1.8000000000000p+3 m=244cb219446ee359
   unit 16777238 type=209 player=1 tile=42,40 hp=1500 sel=1 built=1 cargo=2 at=0x1.5400000000000p+5,0x1.4400000000000p+5,0x1.8000000000000p+3 m=bd6c133f97b87961
   unit 16777239 type=32 player=1 tile=-10000,-10000 hp=65 sel=0 built=1 cargo=0 at=-0x1.3880000000000p+13,-0x1.3880000000000p+13,0x1.8000000000000p+3 m=c28dd07191618979
@@ -976,22 +976,22 @@ digest drop
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=9166 6a8151745a03b587
-  chunk 3 result=0 bytes=28 ead0776a0e75bfcf
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 e1db0648355a45ca
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 74 pickup @38,42                      # the house, then the move cancelled
 step 75 cancelmove
 step 76 digest cancel
 digest cancel
   map size=70 tiles=2470 2c24e27678858f46
-  mesh points=2605 0c9e347a4534131b
+  mesh points=2605 1bee5e130f20f10c
   unit 16777237 type=37 player=1 tile=-10000,-10000 hp=500 sel=0 built=1 cargo=0 at=0x1.3400000000000p+5,0x1.5400000000000p+5,0x1.8000000000000p+3 m=244cb219446ee359
   unit 16777238 type=209 player=1 tile=42,40 hp=1500 sel=1 built=1 cargo=2 at=0x1.5400000000000p+5,0x1.4400000000000p+5,0x1.8000000000000p+3 m=bd6c133f97b87961
   unit 16777239 type=32 player=1 tile=-10000,-10000 hp=65 sel=0 built=1 cargo=0 at=-0x1.3880000000000p+13,-0x1.3880000000000p+13,0x1.8000000000000p+3 m=c28dd07191618979
@@ -1001,16 +1001,16 @@ digest cancel
   selection 16777238
   paint area 35,36,41,44
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=9166 6a8151745a03b587
-  chunk 3 result=0 bytes=28 ead0776a0e75bfcf
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 e1db0648355a45ca
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 78 check 0x12 0                       # unchecked: the UI hidden (the box shows the UI while checked, as the original); no views before tab 4
 step 79 view
   view 0,0,0,0 hidden=1
@@ -1021,16 +1021,16 @@ step 82 click quicksave
 step 83 editorsave
 editorsave
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 07074356b64f5ebf
-  chunk 4 result=0 bytes=9166 6a8151745a03b587
-  chunk 3 result=0 bytes=28 ead0776a0e75bfcf
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 9c26d0fccd71fa71
+  chunk 4 result=0 bytes=9162 5a25133dc42f4fbb
+  chunk 3 result=0 bytes=28 a8087383acbf1dbd
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55664 e1db0648355a45ca
+  chunk 7 result=0 bytes=55664 e501c538884fce00
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
   rest 0
 step 86 tab 4
 step 87 view
@@ -8108,7 +8108,7 @@ step 1384 seed
 step 1385 digest mapseed
 digest mapseed
   map size=84 tiles=3612 47cc487333060a6d
-  mesh points=3775 270f064c406863a2
+  mesh points=3775 eccb7027b61e6017
   unit 344 type=554 player=0 tile=26,64 hp=100 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 472 type=341 player=0 tile=38,16 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 345 type=554 player=0 tile=42,46 hp=100 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -8383,16 +8383,16 @@ digest mapseed
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 efa4ca6f02c0433e
-  chunk 4 result=0 bytes=20219 04a06e84b7777ef5
-  chunk 3 result=0 bytes=28 33fa30bf49651e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 8b6d4da956b729b0
+  chunk 4 result=0 bytes=20242 e2d5ddb8afe33a9f
+  chunk 3 result=0 bytes=28 22fb98c0d5398e67
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55399 4cd71bbf38f01194
+  chunk 7 result=0 bytes=55548 27b01b474ccf8bea
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1386 radio 0x6e
 step 1387 form 0 999 1
   c12 UITextLabel id=0x66 ix=12 g=1 r=130,616,204,626 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=11 '' lines=1 'Map Width'
@@ -8476,21 +8476,21 @@ step 1400 seed
 step 1401 digest mapblank
 digest mapblank
   map size=110 tiles=6110 54115ab45bdb31ab
-  mesh points=6325 632f08509d33a3cd
+  mesh points=6325 afcbc048558ebad8
   units 0 14650fb0739d0383
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 e681c6c835cbb6de
-  chunk 4 result=0 bytes=5965 325d86dc1d50c334
-  chunk 3 result=0 bytes=28 94ffd2dcb8782685
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 2ed00952bf193378
+  chunk 4 result=0 bytes=5895 96779db35c45462e
+  chunk 3 result=0 bytes=28 85ae739727fa0c4b
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49922 0442ffb91fce176c
+  chunk 7 result=0 bytes=50071 9fabc9604261468d
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1402 radio 0x6f
 step 1403 buttonup 0x65
 step 1404 seed
@@ -8525,7 +8525,7 @@ step 1405 form 0 999 1
 step 1406 digest maprandom
 digest maprandom
   map size=84 tiles=3612 1b4d906689ae3771
-  mesh points=3775 a8bd136407c8eddc
+  mesh points=3775 a9f96d58df0f7cfb
   unit 590 type=570 player=0 tile=22,33 hp=10 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 846 type=356 player=0 tile=54,67 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
   unit 718 type=356 player=0 tile=56,36 hp=1 sel=0 built=0 cargo=0 at=0x0.0000000000000p+0,0x0.0000000000000p+0,0x0.0000000000000p+0 m=14650fb0739d0383
@@ -8880,16 +8880,16 @@ digest maprandom
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2cb643c8baeb92b3
-  chunk 4 result=0 bytes=25482 d221b9860e457af1
-  chunk 3 result=0 bytes=28 724ab1251056920a
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=25504 08c04d09fef82f5d
+  chunk 3 result=0 bytes=28 ba33ecd7766bd75c
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=53289 a51fe7f81934e6e2
+  chunk 7 result=0 bytes=53437 06faba05fd76bb36
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1407 tab 3
 step 1408 tab 0
 step 1409 form 0 999 1
@@ -9195,7 +9195,7 @@ step 1510 terrainpaint 36 40 38 38
 step 1511 digest terrain8
 digest terrain8
   map size=80 tiles=3280 4394230ca4a1a9c3
-  mesh points=3435 1a5432ae2070c6dd
+  mesh points=3435 9641b4078e9434ad
   unit 16777267 type=209 player=1 tile=42,40 hp=1500 sel=0 built=1 cargo=0 at=0x1.5400000000000p+5,0x1.4400000000000p+5,0x0.0000000000000p+0 m=be45d23f9871aeae
   unit 16777268 type=32 player=1 tile=36,44 hp=110 sel=0 built=1 cargo=0 at=0x1.2400000000000p+5,0x1.6400000000000p+5,0x0.0000000000000p+0 m=9fae8c44faeedb36
   unit 33554454 type=20 player=2 tile=44,44 hp=135 sel=0 built=1 cargo=0 at=0x1.6400000000000p+5,0x1.6400000000000p+5,0x0.0000000000000p+0 m=1eeac8fa5c9366d6
@@ -9203,16 +9203,16 @@ digest terrain8
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2cb643c8baeb92b3
-  chunk 4 result=0 bytes=3508 a5b0ef001a4f5bb2
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=3535 5dba0e55c407c169
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 79729b2bd8b89689
+  chunk 7 result=0 bytes=50039 48f321ebbe9c489c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1512 radio 0xca                         # bulldozer: the terrain controls hidden
 step 1513 terrainstate
   terrain selected=0 terrains 62 61 60 59 63 34 31 24 22 19 25 37 42 41 40 28 76 3 21 16 56 64 17 20 84 85 80 86 87 81 82 88 89 83 90 91 92 23 33 58 65 18 66 52 39 57 30 67 69 68 27 79 32 72 53 70 38 71 54 73 26 35 36 colors 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67
@@ -9224,7 +9224,7 @@ step 1514 terrainpaint 34 36 36 34
 step 1515 digest bulldoze8
 digest bulldoze8
   map size=80 tiles=3280 4394230ca4a1a9c3
-  mesh points=3435 1a5432ae2070c6dd
+  mesh points=3435 9641b4078e9434ad
   unit 16777267 type=209 player=1 tile=42,40 hp=1500 sel=0 built=1 cargo=0 at=0x1.5400000000000p+5,0x1.4400000000000p+5,0x0.0000000000000p+0 m=be45d23f9871aeae
   unit 16777268 type=32 player=1 tile=36,44 hp=110 sel=0 built=1 cargo=0 at=0x1.2400000000000p+5,0x1.6400000000000p+5,0x0.0000000000000p+0 m=9fae8c44faeedb36
   unit 33554454 type=20 player=2 tile=44,44 hp=135 sel=0 built=1 cargo=0 at=0x1.6400000000000p+5,0x1.6400000000000p+5,0x0.0000000000000p+0 m=1eeac8fa5c9366d6
@@ -9232,16 +9232,16 @@ digest bulldoze8
   selection
   paint area 7,9,7,9
   chunk 1 result=0 (differs by run)
-  chunk 2 result=0 bytes=20 2cb643c8baeb92b3
-  chunk 4 result=0 bytes=3508 a5b0ef001a4f5bb2
-  chunk 3 result=0 bytes=28 e25da08d22811e5d
-  chunk 6 result=0 bytes=42 7fb9bc5c874a87e3
-  chunk 10 result=0 bytes=28 acfba993b2dc681f
+  chunk 2 result=0 bytes=20 6481279585c32199
+  chunk 4 result=0 bytes=3535 5dba0e55c407c169
+  chunk 3 result=0 bytes=28 499661218fd73eb3
+  chunk 6 result=0 bytes=42 ac85afd03019c6f9
+  chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 79729b2bd8b89689
+  chunk 7 result=0 bytes=50039 48f321ebbe9c489c
   chunk 8 result=0 (differs by run)
-  chunk 11 result=0 bytes=28 caceedb18aa4ef4e
+  chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1516 radio 0xc8
 step 1517 terrainstate
   terrain selected=0 terrains 62 61 60 59 63 34 31 24 22 19 25 37 42 41 40 28 76 3 21 16 56 64 17 20 84 85 80 86 87 81 82 88 89 83 90 91 92 23 33 58 65 18 66 52 39 57 30 67 69 68 27 79 32 72 53 70 38 71 54 73 26 35 36 colors 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67

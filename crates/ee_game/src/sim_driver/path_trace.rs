@@ -1,6 +1,7 @@
 //! Optional live movement trace and explicit single-player order fixture.
 use ee_sim::unit_ids::Domains;
-use ee_sim::units::location::{get_in, GOAL_LOCATION};
+use ee_sim::unit_ids::EEUnitGoalKind;
+use ee_sim::units::location::get_in;
 use ee_sim::world::PlayerView;
 use std::{
     collections::BTreeSet,
@@ -84,9 +85,13 @@ impl Trace {
                 // Active goal skips temporary formation waypoints.
                 let goal = u
                     .active_goal_in(world)
-                    .filter(|g| g.0 == GOAL_LOCATION)
+                    .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
                     .and_then(|_| u.active_goal_id())
-                    .or_else(|| u.goal_in(world).filter(|g| g.0 == GOAL_LOCATION).and_then(|_| u.goal_id()));
+                    .or_else(|| {
+                        u.goal_in(world)
+                            .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
+                            .and_then(|_| u.goal_id())
+                    });
                 let [x, y, _] = u.location_in(world);
                 if let Some(handle) = goal.filter(|_| alive) {
                     let Some(class) = u.class_in(world) else { continue };
@@ -104,10 +109,10 @@ impl Trace {
                         let terrain = world
                             .map()
                             .and_then(|m| m.tile(tx.floor() as i64, ty.floor() as i64))
-                            .map_or(-1, |tile| tile.terrain_type());
+                            .map(|tile| tile.terrain_type());
                         let stats = u.stats();
                         let fields = &class.unit_class().fields;
-                        let passable = if (0..32).contains(&terrain) && (terrain as usize) < fields.mTerrainTypes.len()
+                        let passable = if let Some(terrain) = terrain.filter(|t| t.index() < fields.terrain_types.len())
                         {
                             i32::from(ee_sim::units::cls_answers::can_move_on_terrain(
                                 fields,
@@ -117,21 +122,22 @@ impl Trace {
                         } else {
                             -1
                         };
+                        let terrain = terrain.map_or(-1, |t| t.raw());
                         let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
                             self.file,
                             "{id},{x},{y},{handle},{tx},{ty},{domain},{},{},{},{},{},{},{terrain},{passable},{wx},{wy},{},{},{},{}",
                             player.id(),
-                            class.unit_type(),
+                            class.unit_type().raw(),
                             u.active_group_id().map_or(0, |id| id.to_raw()),
-                            cx.mCollisionState,
-                            cx.mNumPathRequests,
-                            cx.mVelocity,
+                            cx.collision_state,
+                            cx.num_path_requests,
+                            cx.velocity,
                             path.map_or(0, |p| p.len()),
-                            cx.mCollisionResolutionCount,
-                            cx.mCurrentPhysicsAction,
-                            cx.mBlockingUnit.map_or(0, |id| id.to_raw())
+                            cx.collision_resolution_count,
+                            cx.current_physics_action,
+                            cx.blocking_unit.map_or(0, |id| id.to_raw())
                         )?;
                         next.insert(id);
                         continue;
@@ -144,10 +150,10 @@ impl Trace {
                         self.file,
                         "{id},{x},{y},{},{},{},{},{},{}",
                         if alive { "ended" } else { "removed" },
-                        u.goal_in(world).map_or(0, |g| g.0),
-                        u.active_goal_in(world).map_or(0, |g| g.0),
-                        u.command_type(),
-                        u.complex_fields().mCurrentPhysicsAction,
+                        u.goal_in(world).and_then(|g| g.0).map_or(0, |kind| kind as u8),
+                        u.active_goal_in(world).and_then(|g| g.0).map_or(0, |kind| kind as u8),
+                        u.command_type() as u32,
+                        u.complex_fields().current_physics_action,
                         u.active_group_id().map_or(0, |id| id.to_raw())
                     )?;
                 }
@@ -161,7 +167,7 @@ impl Trace {
 /// Only enabled by the controlled EE-SIM benchmark. Send the same selection
 /// and ground order records as the local player's ordinary input.
 struct Fixture {
-    kind: u64,
+    kind: Option<ee_sim::ids::ClassId>,
     count: usize,
     target: [f32; 2],
     formation: bool,
@@ -180,7 +186,7 @@ impl Fixture {
         }
         let positions = BufWriter::new(File::create(path.with_extension("units")).map_err(|e| e.to_string())?);
         Ok(Some(Self {
-            kind: kind.into(),
+            kind: u16::try_from(kind).ok().map(ee_sim::ids::ClassId::new),
             count: count as usize,
             target: [x as f32 + 0.5, y as f32 + 0.5],
             formation: formation != 0,
@@ -191,14 +197,14 @@ impl Fixture {
 
     fn tick(&mut self, ms: i32, world: &ee_sim::World) -> io::Result<()> {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-        use ee_sim::message_ids::EEMessageID as M;
+        use ee_sim::message_ids::GameMessageKind as M;
         if self.count == 0 {
             if !self.sent {
                 let Some(map) = world.map() else { return Ok(()) };
                 for y in 0..map.size() {
                     for x in 0..map.size() {
                         if let Some(tile) = map.tile(x, y) {
-                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type(), tile.units().len())?;
+                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type().raw(), tile.units().len())?;
                         }
                     }
                 }
@@ -215,29 +221,28 @@ impl Fixture {
             for u in player.units_in(world) {
                 if !u.is_complex()
                     || u.hit_points() <= 0
-                    || u.class_in(world).is_none_or(|c| c.unit_type() != self.kind)
+                    || u.class_in(world).is_none_or(|c| Some(c.unit_type()) != self.kind)
                 {
                     continue;
                 }
                 ids.push(u.id());
                 let [x, y, _] = u.location_in(world);
-                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type())?;
+                writeln!(self.positions, "{ms},{},{x},{y},{}", u.id(), u.command_type() as u32)?;
             }
         }
         if !self.sent && ms >= 15000 && ids.len() == self.count {
             let send = |msg| {
                 crate::gamecpp::net::global()
-                    .local_input(msg, 255)
+                    .local_input(msg, None)
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();
-            let class = u16::try_from(self.kind).ok().map(ee_sim::ids::ClassId::new);
-            let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::kMessageSelectUnits as u8);
+            let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::SelectUnits);
             for (kind, data) in packets {
-                send(crate::gamecpp::msg_objs::selection_record(kind, &data, class))?;
+                send(crate::gamecpp::msg_objs::selection_record(kind, &data, self.kind))?;
             }
             send(new_record(
-                M::kMessagePathTo as u8,
+                M::PathTo,
                 &[
                     V::float(0.),
                     V::float(self.target[0]),

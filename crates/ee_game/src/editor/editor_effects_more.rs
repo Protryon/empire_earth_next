@@ -36,7 +36,7 @@ impl MediaTypes {
             }
             DetailEvent::Store => {
                 if let Some(action) = c.choice(0).selected.and_then(MediaKind::from_code) {
-                    c.fields.mMediaAction = action.code();
+                    c.fields.media_action = action.code();
                     self.action.set(Some(action));
                 }
                 media(c, cur(), DetailEvent::Hide, sim_world);
@@ -49,7 +49,7 @@ impl MediaTypes {
                 media(c, cur(), DetailEvent::Hide, sim_world);
             }
             DetailEvent::Load => {
-                let action = c.fields.mMediaAction;
+                let action = c.fields.media_action;
                 self.action.set(MediaKind::from_code(action));
                 c.select_choice(0, action);
                 media(c, cur(), DetailEvent::Show, sim_world);
@@ -110,10 +110,10 @@ fn media<H: DetailHost + ?Sized>(
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
         (ChangeText, DetailEvent::Store) => {
             if let Some(s) = c.choice(5).selected {
-                c.fields.mTextObject = s as u32;
+                c.fields.text_object = s as u32;
             }
             let clear = c.radio_checked(0);
-            c.fields.mIsClearText = clear;
+            c.fields.is_clear_text = clear;
             if !clear {
                 let text = c.edit_text(EffectText::Line);
                 c.set_record_text(RecordText::EffectDescription, &text, sim_world);
@@ -128,7 +128,7 @@ fn media<H: DetailHost + ?Sized>(
             c.hide_text(EffectText::Line);
         }
         (ChangeText, DetailEvent::Load) => {
-            let (object, clear) = (c.fields.mTextObject, c.fields.mIsClearText);
+            let (object, clear) = (c.fields.text_object, c.fields.is_clear_text);
             c.select_choice(5, object as u32);
             if clear {
                 c.check(0);
@@ -155,18 +155,18 @@ fn media<H: DetailHost + ?Sized>(
         // send dialogue (`EESETSETMediaSendDialog`)
         (SendDialogue, DetailEvent::Store) => {
             if let Some(s) = c.target(1).selected {
-                c.fields.mObject = s as u32;
+                c.fields.object = s as u32;
             }
             let p = c.player(0);
-            c.fields.mMessagePlayer = p as u32;
+            c.fields.message_player = p as u32;
             let d = c.amount().value();
-            c.fields.mDuration = d as u32;
+            c.fields.duration = d as u32;
             let message = c.edit_text(EffectText::Dialogue);
             c.set_record_text(RecordText::EffectMessage, &message, sim_world);
             let file = c.edit_text(EffectText::Line);
             c.set_record_text(RecordText::EffectFile, &file, sim_world);
             let v = c.slider(0);
-            c.fields.mIntValue1 = v.wrapping_sub(1) as i32;
+            c.fields.int_value1 = v.wrapping_sub(1) as i32;
         }
         (SendDialogue, DetailEvent::Hide) => {
             c.hide(Caption, 2);
@@ -184,7 +184,7 @@ fn media<H: DetailHost + ?Sized>(
             c.hide(Caption, 8);
         }
         (SendDialogue, DetailEvent::Load) => {
-            let (p, d, o, v) = (c.fields.mMessagePlayer, c.fields.mDuration, c.fields.mObject, c.fields.mIntValue1);
+            let (p, d, o, v) = (c.fields.message_player, c.fields.duration, c.fields.object, c.fields.int_value1);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
             let message = c.record_text(RecordText::EffectMessage, sim_world);
@@ -237,9 +237,9 @@ fn media<H: DetailHost + ?Sized>(
         // send chat message (`EESETSETMediaSendMessage`)
         (SendChat, DetailEvent::Store) => {
             let p = c.player(0);
-            c.fields.mMessagePlayer = p as u32;
+            c.fields.message_player = p as u32;
             let d = c.amount().value();
-            c.fields.mDuration = d as u32;
+            c.fields.duration = d as u32;
             let message = c.edit_text(EffectText::Message);
             c.set_record_text(RecordText::EffectMessage, &message, sim_world);
         }
@@ -252,7 +252,7 @@ fn media<H: DetailHost + ?Sized>(
             c.hide_text(EffectText::Message);
         }
         (SendChat, DetailEvent::Load) => {
-            let (p, d) = (c.fields.mMessagePlayer, c.fields.mDuration);
+            let (p, d) = (c.fields.message_player, c.fields.duration);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
             let message = c.record_text(RecordText::EffectMessage, sim_world);
@@ -313,7 +313,7 @@ impl GameTypes {
             }
             DetailEvent::Store => {
                 if let Some(action) = c.choice(0).selected.and_then(GameAction::from_code) {
-                    c.fields.mGameAction = action.code();
+                    c.fields.game_action = action.code();
                     self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
@@ -326,7 +326,7 @@ impl GameTypes {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
             DetailEvent::Load => {
-                let action = c.fields.mGameAction;
+                let action = c.fields.game_action;
                 self.action.set(GameAction::from_code(action));
                 c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
@@ -361,12 +361,12 @@ impl GameTypes {
 }
 
 /// `EESETSETGameDayNight` (the hour 0..23) and `EESETSETGameStartCinematic` (`speed`: the game speed 0..29 shown
-/// as 0.1..3.0): `mSliders[0]` and its value label `mLabels[3]`; both store into `mDaylightHour`.
+/// as 0.1..3.0): `mSliders[0]` and its value label `mLabels[3]`; both store into `daylight_hour`.
 fn hour_slider<H: DetailHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
             let v = c.slider(0);
-            c.fields.mDaylightHour = v as u32;
+            c.fields.daylight_hour = v as u32;
         }
         DetailEvent::Hide => {
             c.align(2, TextAlignment::Left);
@@ -377,7 +377,7 @@ fn hour_slider<H: DetailHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: DetailE
             c.hide(Caption, 3);
         }
         DetailEvent::Load => {
-            let hour = c.fields.mDaylightHour;
+            let hour = c.fields.daylight_hour;
             if speed {
                 let text = crate::editor::editor_tabsx::c_float_text(b"%#2.1f", ((hour as f32 + 1.0) * 0.1) as f64);
                 c.text(3, &text);
@@ -410,7 +410,7 @@ fn cycle_time<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
     match slot {
         DetailEvent::Store => {
             let v = c.amount().value();
-            c.fields.mCycleTime = v as u32;
+            c.fields.cycle_time = v as u32;
         }
         DetailEvent::Hide => {
             c.align(2, TextAlignment::Left);
@@ -419,7 +419,7 @@ fn cycle_time<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
             c.hide(Caption, 3);
         }
         DetailEvent::Load => {
-            let v = c.fields.mCycleTime;
+            let v = c.fields.cycle_time;
             c.set_amount(v as i32);
         }
         DetailEvent::Show => {
@@ -450,16 +450,16 @@ fn place<H: DetailHost + ?Sized>(
         DetailEvent::Store => {
             if let Some(s) = c.choice(1).selected {
                 if let Some(id) = list.get(s as usize) {
-                    c.fields.mPlacedEffect = id as u32;
+                    c.fields.placed_effect = id as u32;
                 }
             }
             let area = c.radio_checked(0);
-            c.fields.mUsesPlaceArea = area;
+            c.fields.uses_place_area = area;
             if let Some(s) = c.choice(2).selected {
                 if area {
-                    c.fields.mPlaceArea = s as u32;
+                    c.fields.place_area = s as u32;
                 } else {
-                    c.fields.mPlaceObject = s as u32;
+                    c.fields.place_object = s as u32;
                 }
             }
         }
@@ -474,7 +474,7 @@ fn place<H: DetailHost + ?Sized>(
         DetailEvent::Load => {
             let e = c.fields;
             let pick = |c: &mut Fx<H>| {
-                let found = list.position(e.mPlacedEffect as i32);
+                let found = list.position(e.placed_effect as i32);
                 match found {
                     Some(p) => c.select_choice(1, p as u32),
                     None => {
@@ -484,8 +484,8 @@ fn place<H: DetailHost + ?Sized>(
                     }
                 }
             };
-            let area = e.mUsesPlaceArea;
-            let at = if area { e.mPlaceArea } else { e.mPlaceObject };
+            let area = e.uses_place_area;
+            let at = if area { e.place_area } else { e.place_object };
             if graphic {
                 pick(c);
                 c.bind_pair(0, RadioAction::Place);
@@ -544,11 +544,11 @@ fn ambient_weather<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent) {
     match slot {
         DetailEvent::Store => {
             let on = c.effect_check(0);
-            c.fields.mIsOn = on;
+            c.fields.is_on = on;
         }
         DetailEvent::Hide => c.hide_check(0),
         DetailEvent::Load => {
-            let on = c.fields.mIsOn;
+            let on = c.fields.is_on;
             c.set_checked(0, on);
         }
         DetailEvent::Show => {
@@ -586,11 +586,11 @@ impl AiTypes {
             }
             DetailEvent::Store => {
                 if let Some(action) = c.choice(0).selected.and_then(ComputerAction::from_code) {
-                    c.fields.mAIAction = action.code();
+                    c.fields.ai_action = action.code();
                     self.action.set(Some(action));
                 }
                 let p = c.player(0);
-                c.fields.mPlayer = p as u32;
+                c.fields.player = p as u32;
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
@@ -603,7 +603,7 @@ impl AiTypes {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
             DetailEvent::Load => {
-                let (action, p) = (c.fields.mAIAction, c.fields.mPlayer);
+                let (action, p) = (c.fields.ai_action, c.fields.player);
                 self.action.set(ComputerAction::from_code(action));
                 c.select_choice(0, action);
                 c.set_player(0, p as u32);
@@ -649,19 +649,19 @@ impl AiTypes {
             DetailEvent::Store => {
                 let s = c.target(1).selected;
                 let area = c.radio_checked(0);
-                c.fields.mUsesTargetArea = area;
+                c.fields.uses_target_area = area;
                 // the original stores an unset selection when there is none: kept then
                 if let Some(s) = s {
                     if area {
-                        c.fields.mTargetArea = s as u32;
+                        c.fields.target_area = s as u32;
                     } else {
-                        c.fields.mTargetObject = s as u32;
+                        c.fields.target_object = s as u32;
                     }
                 }
                 let attack = c.effect_check(0);
-                c.fields.mIsAttack = attack;
+                c.fields.is_attack = attack;
                 let favorites = c.effect_check(1);
-                c.fields.mUsesFavorites = favorites;
+                c.fields.uses_favorites = favorites;
                 let added = c.model.edit().trigger_draft.military.added.clone();
                 c.set_objects(&added, sim_world);
             }
@@ -679,12 +679,12 @@ impl AiTypes {
             }
             DetailEvent::Load => {
                 let e = c.fields;
-                let area = e.mUsesTargetArea;
+                let area = e.uses_target_area;
                 c.check(if area { 0 } else { 1 });
                 c.fill_scenario(3, 1, area, sim_world);
-                c.select_target(1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
-                c.set_checked(0, e.mIsAttack);
-                c.set_checked(1, e.mUsesFavorites);
+                c.select_target(1, if area { e.target_area as u32 } else { e.target_object as u32 });
+                c.set_checked(0, e.is_attack);
+                c.set_checked(1, e.uses_favorites);
                 let added = c.objects(sim_world);
                 let names = c.names(NameList::Objects, sim_world);
                 c.model.edit().trigger_draft.military.load(names, added);
@@ -724,14 +724,14 @@ impl AiTypes {
                 let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.get(s as usize)) else {
                     return;
                 };
-                let scale = c.h.behavior(b as usize).mFloatSliderScale;
-                c.fields.mAIAttribute = b as u32;
+                let scale = c.h.behavior(b as usize).float_slider_scale;
+                c.fields.ai_attribute = b as u32;
                 let v = c.text_int(6);
-                c.fields.mIntValue1 = v as i32;
+                c.fields.int_value1 = v as i32;
                 let v = c.text_int(9);
-                c.fields.mIntValue2 = v as i32;
+                c.fields.int_value2 = v as i32;
                 let v = c.slider(2);
-                c.fields.mFloatValue = v as f32 / scale as f32;
+                c.fields.float_value = v as f32 / scale as f32;
             }
             DetailEvent::Hide => {
                 for k in [4, 7, 10, 3] {
@@ -763,23 +763,23 @@ impl AiTypes {
             }
             DetailEvent::Load => {
                 let e = c.fields;
-                let found = self.attributes.position(e.mAIAttribute as i32);
+                let found = self.attributes.position(e.ai_attribute as i32);
                 let at = found.unwrap_or(0);
                 c.select_choice(1, at as u32);
                 // the original reads past an empty list: nothing more then
                 let Some(b) = self.attributes.get(at) else { return };
                 self.show_ranges(c, at as u32, sim_world);
-                c.set_slider(0, e.mIntValue1 as i32, sim_world);
-                c.number(6, e.mIntValue1 as i32);
-                c.set_slider(1, e.mIntValue2 as i32, sim_world);
-                c.number(9, e.mIntValue2 as i32);
-                let mut scale = c.h.behavior(b as usize).mFloatSliderScale;
+                c.set_slider(0, e.int_value1 as i32, sim_world);
+                c.number(6, e.int_value1 as i32);
+                c.set_slider(1, e.int_value2 as i32, sim_world);
+                c.number(9, e.int_value2 as i32);
+                let mut scale = c.h.behavior(b as usize).float_slider_scale;
                 if scale == 0 {
                     scale = 1;
                 }
-                let v = (e.mFloatValue * scale as f32 + 0.0001f32) as i32;
+                let v = (e.float_value * scale as f32 + 0.0001f32) as i32;
                 c.set_slider(2, v, sim_world);
-                let text = ee_render::cformat::format_g(e.mFloatValue as f64).into_bytes();
+                let text = ee_render::cformat::format_g(e.float_value as f64).into_bytes();
                 c.text(12, &text);
             }
             DetailEvent::Show => {
@@ -788,7 +788,7 @@ impl AiTypes {
                 self.attributes.clear();
                 let n = c.h.behavior_count() as u32;
                 for i in 0..n {
-                    if !c.h.behavior(i as usize).mIsSettable {
+                    if !c.h.behavior(i as usize).is_settable {
                         continue;
                     }
                     lines.push(c.string(i + IDS_CP_BEHAVIOR_FIRST, sim_world));
@@ -835,9 +835,9 @@ impl AiTypes {
         let help = b.wrapping_add(IDS_CP_BEHAVIOR_HELP_FIRST);
         let row = c.h.behavior(b as usize);
         let ranges = [
-            (row.mIntValue1Min, row.mIntValue1Max),
-            (row.mIntValue2Min, row.mIntValue2Max),
-            (row.mFloatSliderMin, row.mFloatSliderMax),
+            (row.int_value1_min, row.int_value1_max),
+            (row.int_value2_min, row.int_value2_max),
+            (row.float_slider_min, row.float_slider_max),
         ];
         for (k, (lo, hi)) in ranges.into_iter().enumerate() {
             let k = k as u32;
@@ -857,7 +857,7 @@ impl AiTypes {
                 let v = c.slider(k);
                 c.number(value, v);
             } else {
-                let mut scale = row.mFloatSliderScale;
+                let mut scale = row.float_slider_scale;
                 if scale == 0 {
                     scale = 1;
                 }
@@ -884,9 +884,9 @@ impl AiTypes {
                     let Some(s) = c.choice(k).selected else { continue };
                     let Some(t) = list.get(s as usize) else { continue };
                     match k {
-                        1 => c.fields.mObject = t as u32,
-                        2 => c.fields.mIntValue1 = t as i32,
-                        _ => c.fields.mIntValue2 = t as i32,
+                        1 => c.fields.object = t as u32,
+                        2 => c.fields.int_value1 = t as i32,
+                        _ => c.fields.int_value2 = t as i32,
                     }
                 }
             }
@@ -902,9 +902,9 @@ impl AiTypes {
                 let e = c.fields;
                 for (k, list) in lists {
                     let want = match k {
-                        1 => e.mObject as i32,
-                        2 => e.mIntValue1 as i32,
-                        _ => e.mIntValue2 as i32,
+                        1 => e.object as i32,
+                        2 => e.int_value1 as i32,
+                        _ => e.int_value2 as i32,
                     };
                     let found = list.position(want);
                     c.select_choice(k, found.map_or(0, |p| p as u32));
@@ -920,7 +920,7 @@ impl AiTypes {
                         FavoriteDomain::Sea => &self.sea,
                         FavoriteDomain::Land => &self.land,
                     };
-                    list.push(entry.unit_type);
+                    list.push(entry.unit_type.raw().into());
                 }
                 let y = c.player_rect(0)[3] + 5.0;
                 label(c, 3, IDS_FAVORITE_AIR, 10.0, y, 200.0, 20.0, sim_world);
@@ -950,19 +950,19 @@ fn military_target<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim
         DetailEvent::Store => {
             let s = c.target(1).selected;
             let area = c.radio_checked(2);
-            c.fields.mUsesTargetArea = area;
+            c.fields.uses_target_area = area;
             // the original stores an unset selection when there is none: kept then
             if let Some(s) = s {
                 if area {
-                    c.fields.mTargetArea = s as u32;
+                    c.fields.target_area = s as u32;
                 } else {
-                    c.fields.mTargetObject = s as u32;
+                    c.fields.target_object = s as u32;
                 }
             }
             let add = c.radio_checked(0);
-            c.fields.mIsAddTarget = add;
+            c.fields.is_add_target = add;
             let attack = c.radio_checked(4);
-            c.fields.mIsAttack = attack;
+            c.fields.is_attack = attack;
         }
         DetailEvent::Hide => {
             for k in [0, 1, 3, 2, 4, 5] {
@@ -973,12 +973,12 @@ fn military_target<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim
         }
         DetailEvent::Load => {
             let e = c.fields;
-            let area = e.mUsesTargetArea;
+            let area = e.uses_target_area;
             c.check(if area { 2 } else { 3 });
             c.fill_scenario(3, 1, area, sim_world);
-            c.select_target(1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
-            c.check(if e.mIsAddTarget { 0 } else { 1 });
-            c.check(if e.mIsAttack { 4 } else { 5 });
+            c.select_target(1, if area { e.target_area as u32 } else { e.target_object as u32 });
+            c.check(if e.is_add_target { 0 } else { 1 });
+            c.check(if e.is_attack { 4 } else { 5 });
             c.bind_pair(2, RadioAction::Scenario);
         }
         DetailEvent::Show => {
@@ -1009,7 +1009,7 @@ fn build_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_wo
     match slot {
         DetailEvent::Store => {
             if let Some(s) = c.target(1).selected {
-                c.fields.mTargetObject = s as u32;
+                c.fields.target_object = s as u32;
             }
         }
         DetailEvent::Hide => {
@@ -1017,7 +1017,7 @@ fn build_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_wo
             c.hide_target(1);
         }
         DetailEvent::Load => {
-            let o = c.fields.mTargetObject;
+            let o = c.fields.target_object;
             c.select_target(1, o as u32);
         }
         DetailEvent::Show => {
@@ -1034,9 +1034,9 @@ fn toggle_ai<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     match slot {
         DetailEvent::Store => {
             let on = c.radio_checked(0);
-            c.fields.mIsOn = on;
+            c.fields.is_on = on;
             if let Some(s) = c.choice(1).selected {
-                c.fields.mAIToggle = s as u32;
+                c.fields.ai_toggle = s as u32;
             }
         }
         DetailEvent::Hide => {
@@ -1046,7 +1046,7 @@ fn toggle_ai<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
             c.hide_radio(1);
         }
         DetailEvent::Load => {
-            let (on, toggle) = (c.fields.mIsOn, c.fields.mAIToggle);
+            let (on, toggle) = (c.fields.is_on, c.fields.ai_toggle);
             c.check(if on { 0 } else { 1 });
             c.select_choice(1, toggle as u32);
         }

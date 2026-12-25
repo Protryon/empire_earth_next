@@ -360,6 +360,8 @@ pub struct EditorForm {
     /// The load thread, from the form's opening to its exit.
     load_thread: RefCell<Option<Loader>>,
     pub(crate) model: SharedEditorModel,
+    /// What the mods' handlers asked of this editor.
+    pub(crate) requests: crate::editor::editor_mods::Requests,
     #[cfg(not(test))]
     pub(super) tabs: crate::editor::editor_groups_ffi::Tabs,
     #[cfg(not(test))]
@@ -392,6 +394,7 @@ impl EditorForm {
             shell,
             session,
             model: SharedEditorModel::default(),
+            requests: Default::default(),
             #[cfg(not(test))]
             tabs: Default::default(),
             #[cfg(not(test))]
@@ -937,34 +940,34 @@ impl ScenarioRecords for ScenarioLists<'_> {
         self.list(list).len()
     }
     fn trigger(&self, index: usize) -> Option<EeScenarioTriggerFields> {
-        Some(ScenarioLists::trigger(self, index)?.mFields)
+        Some(ScenarioLists::trigger(self, index)?.fields)
     }
     fn condition(&self, index: usize) -> Option<EeScenarioConditionFields> {
-        Some(self.element(ScenarioElementKind::Conditions, index)?.as_condition()?.mFields)
+        Some(self.element(ScenarioElementKind::Conditions, index)?.as_condition()?.fields)
     }
     fn effect(&self, index: usize) -> Option<EeScenarioEffectFields> {
-        Some(self.element(ScenarioElementKind::Effects, index)?.as_effect()?.mFields)
+        Some(self.element(ScenarioElementKind::Effects, index)?.as_effect()?.fields)
     }
     fn object(&self, index: usize) -> Option<EeScenarioObjectFields> {
-        Some(ScenarioLists::object(self, index)?.mFields)
+        Some(ScenarioLists::object(self, index)?.fields)
     }
     fn name(&self, list: ScenarioElementKind, index: usize) -> Vec<u8> {
         self.element(list, index).map(|element| element.name().bytes_vec()).unwrap_or_default()
     }
     fn trigger_description(&self, index: usize) -> Vec<u8> {
-        ScenarioLists::trigger(self, index).map(|trigger| trigger.mText.bytes_vec()).unwrap_or_default()
+        ScenarioLists::trigger(self, index).map(|trigger| trigger.text.bytes_vec()).unwrap_or_default()
     }
     fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper> {
-        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.mConditions.items);
+        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.conditions.items);
         entries.iter().map(|&entry| self.condition_entry(entry).copied().unwrap_or_default()).collect()
     }
     fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper> {
-        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.mEffects.items);
+        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.effects.items);
         entries.iter().map(|&entry| self.effect_entry(entry).copied().unwrap_or_default()).collect()
     }
     fn effect_objects(&self, index: usize) -> Vec<u32> {
         let effect = self.element(ScenarioElementKind::Effects, index).and_then(ScenarioElement::as_effect);
-        effect.map(|effect| effect.mObjects.items.to_vec()).unwrap_or_default()
+        effect.map(|effect| effect.objects.items.to_vec()).unwrap_or_default()
     }
 }
 
@@ -1009,19 +1012,19 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
         if !text.is_empty() {
             line(&mut out, &[b"Description:\n\"", &text, b"\"\n"]);
         }
-        if !fields.mIsOn {
+        if !fields.is_on {
             out.extend_from_slice(b"\tTrigger starts OFF\n");
         }
-        if fields.mConditionDuration != 0 {
-            line(&mut out, &[b"\tConditions True for ", ld(fields.mConditionDuration as i32).as_bytes(), b"\n"]);
+        if fields.condition_duration != 0 {
+            line(&mut out, &[b"\tConditions True for ", ld(fields.condition_duration as i32).as_bytes(), b"\n"]);
         }
-        if fields.mIsLooping {
+        if fields.is_looping {
             out.extend_from_slice(b"\tLooping\n");
         }
         out.extend_from_slice(b"\tIf ");
         for entry in &conditions_of[t] {
-            let condition = entry.mValue as usize;
-            if entry.mIsNot {
+            let condition = entry.value as usize;
+            if entry.is_not {
                 out.extend_from_slice(b" NOT");
             }
             if r.condition(condition).is_some() && condition < n_conditions {
@@ -1030,13 +1033,13 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             } else {
                 out.extend_from_slice(b" (BAD CONDITION) ");
             }
-            operator(&mut out, entry.mOperator);
+            operator(&mut out, entry.operator);
         }
         out.extend_from_slice(b"\n\tThen ");
         for entry in &effects_of[t] {
-            let effect = entry.mEffectIndex as usize;
-            if entry.mDelay != 0 {
-                line(&mut out, &[b" (Delay ", ld(entry.mDelay as i32).as_bytes(), b" sec) "]);
+            let effect = entry.effect_index as usize;
+            if entry.delay != 0 {
+                line(&mut out, &[b" (Delay ", ld(entry.delay as i32).as_bytes(), b" sec) "]);
             }
             if r.effect(effect).is_some() && effect < n_effects {
                 let name = r.name(Effects, effect);
@@ -1044,7 +1047,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             } else {
                 out.extend_from_slice(b" (BAD EFFECT) ");
             }
-            operator(&mut out, entry.mOperator);
+            operator(&mut out, entry.operator);
         }
         out.extend_from_slice(b"\n\n");
     }
@@ -1058,7 +1061,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             if !unused {
                 break;
             }
-            if list.iter().any(|entry| entry.mEffectIndex as usize == i) {
+            if list.iter().any(|entry| entry.effect_index as usize == i) {
                 unused = false;
             }
         }
@@ -1069,7 +1072,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     }
 
     let conditions: Vec<Option<EeScenarioConditionFields>> = (0..n_conditions).map(|c| r.condition(c)).collect();
-    let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.mValue as usize == c));
+    let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.value as usize == c));
     for (i, c) in conditions.iter().enumerate().skip(1) {
         let Some(c) = c else { continue };
         let unused = !c.is(ConditionKind::AlwaysTrue) && !c.is(ConditionKind::Object) && !used_condition(i);
@@ -1095,12 +1098,12 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
                 unused = false;
             }
             if unused
-                && (e.mTargetObject == iv
-                    || e.mPlaceObject == iv
-                    || e.mTextObject == iv
-                    || e.mObject == iv
-                    || e.mTaskObject == iv
-                    || e.mLocationObject == iv)
+                && (e.target_object == iv
+                    || e.place_object == iv
+                    || e.text_object == iv
+                    || e.object == iv
+                    || e.task_object == iv
+                    || e.location_object == iv)
             {
                 unused = false;
             }
@@ -1110,7 +1113,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
                 break;
             }
             let Some(c) = c else { continue };
-            if !c.is(ConditionKind::Object) || c.mObjectIndex != iv {
+            if !c.is(ConditionKind::Object) || c.object_index != iv {
                 continue;
             }
             if used_condition(j) {
@@ -1121,7 +1124,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             if !unused {
                 break;
             }
-            if o.mParent == iv || o.mNearObject == iv {
+            if o.parent == iv || o.near_object == iv {
                 unused = false;
             }
         }
@@ -1137,8 +1140,8 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             .iter()
             .skip(1)
             .flatten()
-            .any(|e| e.mTargetArea == iv || e.mPlaceArea == iv || e.mTaskArea == iv || e.mLocationArea == iv);
-        if unused && objects.iter().skip(1).flatten().any(|o| o.mArea == iv) {
+            .any(|e| e.target_area == iv || e.place_area == iv || e.task_area == iv || e.location_area == iv);
+        if unused && objects.iter().skip(1).flatten().any(|o| o.area == iv) {
             unused = false;
         }
         if unused {
@@ -1149,11 +1152,11 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
 
     for (t, effects_of_t) in effects_of.iter().enumerate() {
         let Some(fields) = r.trigger(t) else { continue };
-        if !fields.mIsLooping {
+        if !fields.is_looping {
             continue;
         }
         for entry in effects_of_t {
-            let k = entry.mEffectIndex as usize;
+            let k = entry.effect_index as usize;
             // a missing effect is listed as BAD EFFECT above
             let Some(e) = effects.get(k).copied().flatten() else { continue };
             if let Some(

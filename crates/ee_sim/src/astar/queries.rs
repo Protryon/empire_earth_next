@@ -5,6 +5,8 @@
 //! Part of the deterministic game (RUST_PLAN 2.1): no arithmetic, the C++'s loop orders (from the last index down)
 //! and its ties (the first largest from the top).
 
+use crate::astar::kinds::ContinentCategory;
+
 /// `kAIChainLandCliff` .. `kAIChainLandCliffSpace` (ee/EEAIKindIDs.h).
 pub const CHAIN_LAND_CLIFF: i32 = 1;
 pub const CHAIN_LAND_WATER: i32 = 2;
@@ -55,21 +57,20 @@ pub fn adjacent_ids(flags: &[bool], width: usize, id: u16, with_self: bool) -> V
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeContinentSize {
     pub present: bool,
-    pub category: u8,
-    /// `mTiles.Size()` (a `long`)
+    pub category: Option<ContinentCategory>,
+    /// `tiles.Size()` (a `long`)
     pub size: i32,
 }
 
-/// 0x422952: the index of the largest continent of category `kind` (`(char)inKind`; 0 any), -1 if none. From the
+/// 0x422952: the index of the largest continent of `category` (`None`: any), -1 if none. From the
 /// last down, a later one replaces the best only when strictly larger.
-pub fn largest_continent(continents: &[EeContinentSize], kind: i8) -> i32 {
+pub fn largest_continent(continents: &[EeContinentSize], category: Option<ContinentCategory>) -> i32 {
     let mut best: i32 = -1;
     for (i, c) in continents.iter().enumerate().rev() {
         if !c.present {
             continue;
         }
-        // `mCategory == (char)inKind`: the byte widened unsigned, the char signed
-        let fits = kind == 0 || c.category as i32 == kind as i32;
+        let fits = category.is_none() || c.category == category;
         if best == -1 {
             if fits {
                 best = i as i32;
@@ -116,14 +117,17 @@ mod tests {
 
     #[test]
     fn largest() {
-        let c = |category: u8, size: i32| EeContinentSize { present: true, category, size };
+        let c = |category: u32, size: i32| EeContinentSize {
+            present: true,
+            category: ContinentCategory::from_id(category),
+            size,
+        };
         let list = [EeContinentSize::default(), c(1, 10), c(2, 50), c(1, 10), c(1, 4)];
         // ties keep the higher index (found first from the top)
-        assert_eq!(largest_continent(&list, 1), 3);
-        assert_eq!(largest_continent(&list, 0), 2);
-        assert_eq!(largest_continent(&list, 2), 2);
-        assert_eq!(largest_continent(&list, 4), -1);
-        assert_eq!(largest_continent(&[], 0), -1);
-        assert_eq!(largest_continent(&[c(200, 1)], -56), -1);
+        assert_eq!(largest_continent(&list, ContinentCategory::from_id(1)), 3);
+        assert_eq!(largest_continent(&list, ContinentCategory::from_id(0)), 2);
+        assert_eq!(largest_continent(&list, ContinentCategory::from_id(2)), 2);
+        assert_eq!(largest_continent(&list, ContinentCategory::from_id(4)), -1);
+        assert_eq!(largest_continent(&[], None), -1);
     }
 }

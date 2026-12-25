@@ -10,8 +10,8 @@ use super::targets::FrameTargets;
 use super::test_gpu;
 use super::textures::{Image, TextureLoad, Textures};
 use super::world2d::{
-    build_line_vertices, build_quad_vertices, scissor_rect, BarSlot, World2dAlign, World2dDraws, World2dLabel,
-    World2dLine, LINE_OFFSET,
+    build_line_vertices, build_quad_vertices, scissor_rect, World2dAlign, World2dDraws, World2dLabel, World2dLine,
+    LINE_OFFSET,
 };
 use super::{Pass, Renderer};
 use crate::gestate::CompareFunction;
@@ -116,20 +116,6 @@ fn image_color_key_clears_only_matching_blue_texels() {
         Image { width: 2, height: 1, rgba: vec![0, 0, 255, 255, 255, 0, 0, 255] }.with_color_key(POINTER_COLOR_KEY);
     assert_eq!(&img.rgba[0..4], &[0, 0, 255, 0]);
     assert_eq!(&img.rgba[4..8], &[255, 0, 0, 255]);
-}
-
-#[test]
-fn renderer_bar_slots_preserve_unset_fields() {
-    let mut r = Renderer::new();
-    r.begin_frame((100, 100));
-    let green = Rgba::new(0.0, 1.0, 0.0, 1.0);
-    r.set_bar_slot(BarSlot::Fill, Some(Rect::new(1.0, 2.0, 10.0, 3.0)), Some([green; 4]));
-    r.set_bar_slot(BarSlot::Fill, Some(Rect::new(5.0, 6.0, 10.0, 3.0)), None);
-    r.push_bar_slot(BarSlot::Fill);
-    let f = r.frame_mut().unwrap();
-    assert_eq!(f.world2d.quads.len(), 1);
-    assert_eq!(f.world2d.quads[0].rect, Rect::new(5.0, 6.0, 10.0, 3.0));
-    assert_eq!(f.world2d.quads[0].colors, [green; 4]);
 }
 
 // ---- GPU fallback-adapter pixel tests

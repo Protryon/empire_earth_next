@@ -8,6 +8,8 @@ pub(crate) struct CampaignManager {
     pub(crate) campaign_name: Vec<u8>,
     pub(crate) scenario_name: Vec<u8>,
     pub(crate) first_scenario: Vec<u8>,
+    /// Why the last campaign did not load.
+    pub(crate) load_error: Vec<u8>,
     pub(crate) difficulty: i32,
     pub(crate) checksum: u32,
     pub(crate) all_scenarios_open: bool,
@@ -22,7 +24,8 @@ impl CampaignManager {
             campaign_name: Vec::new(),
             scenario_name: Vec::new(),
             first_scenario: Vec::new(),
-            difficulty: crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel),
+            load_error: Vec::new(),
+            difficulty: crate::gamecpp::global_objects::with_settings(|p| p.computer_player_difficulty_level),
             checksum: 0,
             all_scenarios_open: false,
         }

@@ -11,13 +11,18 @@ use crate::astar::cm_query;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::manager;
 use crate::astar::objects;
+use crate::game_ids::ResourceType;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
-/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
+/// A unit's id (-1 for none) and tile (`tile_x`, `tile_y`) read from `w`.
 pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
-    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| {
+        let [x, y] = u.rts.tile_or_far();
+        (i64::from(u.rts.unit_id), x, y)
+    })
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
@@ -191,7 +196,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     let remaining = tile.is_some_and(|tl| {
         crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
             && tl.units_in(world).flatten().any(|u| {
-                u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.mResourceType) == RESOURCE_WOOD)
+                u.class_in(world).is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD)
                     && u.resource_amount() > 0
             })
     });
@@ -203,8 +208,6 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     cm_query::remove_forest_tile(world, r, x, y, !remaining);
     q.state_in(world, r);
 }
-
-const RESOURCE_WOOD: i64 = 3;
 
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped using the owning `areas` table.
 pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecord, sector: Option<AreaHandle>) {
@@ -274,11 +277,11 @@ impl EeAStarCmRecord {
         Some(points)
     }
 
-    /// `GetLargestContinent(kind)`.
-    pub fn largest_continent_in(&self, world: &crate::World, kind: i32) -> i32 {
+    /// `GetLargestContinent(category)`, of any category for `None`.
+    pub fn largest_continent_in(&self, world: &crate::World, category: Option<ContinentCategory>) -> i32 {
         let mut q = Query::new(self, cap::Kind::LargestContinent);
-        q.i(kind as i64);
-        let result = cm_query::largest_continent_in(world, self, kind as i8) as i32;
+        q.i(category.map_or(0, |c| c as i64));
+        let result = cm_query::largest_continent_in(world, self, category) as i32;
         q.i(result as i64);
         result
     }
@@ -295,17 +298,21 @@ impl EeAStarCmRecord {
 
     /// The candidate list belongs to the current world. Leave the query
     /// open until the RNG observer has run and the selected identity is read.
-    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<AreaRef>, Query) {
+    pub(super) fn random_area_in(&self, world: &crate::World, kind: AreaType, continent: u16) -> (Vec<AreaRef>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
         (cm_query::matching_areas_in(world, self, kind, continent), q)
     }
 
-    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<AreaHandle>, Query) {
+    pub(super) fn random_continent_in(
+        &self,
+        world: &crate::World,
+        category: ContinentCategory,
+    ) -> (Vec<AreaHandle>, Query) {
         let mut q = Query::new(self, cap::Kind::RandomContinent);
-        q.i(kind as i64);
-        (cm_query::matching_continents_in(world, self, kind as u8), q)
+        q.i(category as i64);
+        (cm_query::matching_continents_in(world, self, Some(category)), q)
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -335,8 +342,8 @@ mod tests {
         let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
         let handle = owner.update(|world| {
             let mut land = Box::<objects::EeAStarContinentObj>::default();
-            land.rec.category = 3;
-            land.base.area.area_type = 7;
+            land.rec.category = Some(ContinentCategory::Cliff);
+            land.base.area.area_type = Some(AreaType::Hill);
             land.base.tiles.set.create(&[TilePoint { x: 2, y: 4 }]);
             let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
             {
@@ -379,12 +386,14 @@ mod tests {
         manager.width = 2;
         manager.height = 2;
         manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
-        let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut one = Box::new(crate::world::Unit::new(false));
+        one.rts.tile_xy = Some([0, 0]);
+        let (_, first) = world.units_mut().insert(one, false);
         let mut other = Box::new(crate::world::Unit::new(false));
-        other.rts.mTileX = 1;
+        other.rts.tile_xy.get_or_insert_default()[0] = 1;
         let (id, second) = world.units_mut().insert(other, false);
         assert!(!in_same_continent(&world, &manager, Some(first), Some(second)));
-        world.units_mut().get_mut(id).unwrap().rts.mTileX = 0;
+        world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = 0;
         assert!(in_same_continent(&world, &manager, Some(first), Some(second)));
     }
 }

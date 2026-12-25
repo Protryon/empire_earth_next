@@ -4,11 +4,11 @@
 //! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_arena::EffectId;
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
@@ -19,7 +19,7 @@ pub trait StoreAccess {
 
 /// The effects and the goal markers as the manager calls them (the C++'s).
 pub trait ManagerHost {
-    fn kind(&mut self, e: EffectId) -> EffectKind;
+    fn kind(&mut self, e: EffectId) -> GraphicKind;
     fn handle(&mut self, e: EffectId) -> u32;
     fn loaded_registration(&mut self, e: EffectId) -> (u32, Option<Projectile>) {
         (self.handle(e), None)
@@ -37,7 +37,7 @@ pub trait ManagerHost {
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectId) -> bool;
     /// a load-time effect of a saved kind (none: a kind that has none)
-    fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> Option<EffectId>;
+    fn new_loaded(&mut self, kind: GraphicKind, _sim_world: &ee_sim::World) -> Option<EffectId>;
     fn load<F: FileIo>(&mut self, e: EffectId, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()>;
     fn save<F: FileIo>(&mut self, e: EffectId, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()>;
     fn goals_update(&mut self, sim_world: &mut ee_sim::World);
@@ -130,7 +130,7 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: FileIo>(
     let last = last?;
     for _ in 0..file.read_i32()? {
         let kind = file.read_u32()?;
-        if let Some(e) = h.new_loaded(EffectKind(kind as i32), sim_world) {
+        if let Some(e) = h.new_loaded(GraphicKind(kind as i32), sim_world) {
             let loaded = h.load(e, file, sim_world);
             let handle = h.handle(e);
             let new_handle = version <= SaveVersion::minor(0xc8) && (handle == NO_HANDLE || handle > last);
@@ -221,6 +221,7 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
+    use crate::gfx::effect_record::{of, own};
     use ee_base::fs::Error;
     use std::collections::BTreeMap;
 
@@ -277,8 +278,8 @@ mod tests {
     }
 
     impl ManagerHost for Host {
-        fn kind(&mut self, e: EffectId) -> EffectKind {
-            EffectKind(self.fx[&e].kind)
+        fn kind(&mut self, e: EffectId) -> GraphicKind {
+            GraphicKind(self.fx[&e].kind)
         }
         fn handle(&mut self, e: EffectId) -> u32 {
             self.fx[&e].handle
@@ -327,7 +328,7 @@ mod tests {
         fn above_detail(&mut self, e: EffectId) -> bool {
             self.fx[&e].above
         }
-        fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> Option<EffectId> {
+        fn new_loaded(&mut self, kind: GraphicKind, _sim_world: &ee_sim::World) -> Option<EffectId> {
             if kind.0 == 0x11 || kind.0 as u32 > 0x47 {
                 return None;
             }
@@ -515,9 +516,7 @@ mod tests {
         made(&mut store, &mut host, 6, sim_world);
         store.0.queue_destroy(1);
         let tiles = vec![[1, 2], [3, 4], [1, 2]];
-        for (rain, graphic_id, kind) in
-            [(true, 0x54, storm::EE_GFX_EFFECT_KIND_RAIN), (false, 0xac, storm::EE_GFX_EFFECT_KIND_SNOW)]
-        {
+        for (rain, graphic_id, kind) in [(true, 0x54, GraphicKind::RAIN), (false, 0xac, GraphicKind::SNOW)] {
             let archive = storm::ArchivedStorm {
                 handle: 2,
                 graphic_id,
@@ -539,13 +538,19 @@ mod tests {
             file.at = 6;
             let mut record = state::EeGfxEffectRecord::new(kind);
             let mut base = state::EeGfxEffectLoaded::default();
-            assert_eq!(state::load_base(&mut record, &mut file, &mut base), Ok(()));
-            assert_eq!((record.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
-            assert_eq!(state::load_3d(&mut record, &mut file), Ok(()));
+            assert_eq!(state::load_base(&mut record.base, &mut file, &mut base), Ok(()));
+            assert_eq!(
+                (record.base.handle, base.graphic_effect, base.unit),
+                (2, Some(graphic_id as u32), Some(u32::MAX))
+            );
+            assert_eq!(state::load_3d(&mut record.base, &mut file), Ok(()));
             let mut lists = storm::EeGfxStormLists::default();
-            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), Ok(()));
+            assert_eq!(storm::load_storm(of!(record, Storm), &mut lists, &mut file), Ok(()));
             assert_eq!(lists.tiles, tiles);
-            assert_eq!((record.storm.center_x, record.storm.center_y, record.storm.intensity), (1, 2, 0.5));
+            assert_eq!(
+                (own!(record, Storm).center_x, own!(record, Storm).center_y, own!(record, Storm).intensity),
+                (1, 2, 0.5)
+            );
             assert_eq!(&file.items[file.at..], &[('u', 6), ('u', 3), ('u', 0), ('u', 1), ('u', 1)]);
             assert_eq!(store.0.find(2), None);
         }

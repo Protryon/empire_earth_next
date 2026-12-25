@@ -1,7 +1,6 @@
-//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit`
-//! and `AddKey`): ee_game app camera_ffi.rs's callback answered in Rust, each C++ call or member a one-statement
-//! case of EECameraControl.cpp's `EECore10OpD7`. The context is the
-//! camera; a unit is resolved from its id each call (NULL for none or one that no longer resolves).
+//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit` and
+//! `AddKey`): the answers to ee_game app camera.rs's questions. The context is the camera; a unit is resolved from its
+//! id each call (`None` for none or one that no longer resolves).
 //!
 //! The camera runs on the UI thread and the physics thread's update (the tour draws it; the app capture profile
 //! compares CAMU).
@@ -10,7 +9,7 @@
 use ee_render::camera::GameCamera;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::gfx::camera::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EeGfxEdgePlanes;
 
 use crate::app::camera::{
     self, CameraHost, EeAppCameraFields, EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_ALIVE, EE_APP_CAMERA_CINEMATIC,
@@ -19,7 +18,6 @@ use crate::app::camera::{
 };
 
 use super::records::UnitKey;
-use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{HandleKey, MapHandle, UnitHandle};
 
 fn publish(fields: &EeAppCameraFields, targets: &GameCamera) {
@@ -191,9 +189,7 @@ pub fn set_offset_turn(
 /// `GetHandleID` of the unit, or the camera's id for none.
 #[cfg(not(test))]
 fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-        super::records::with_unit(unit, |unit| crate::rts::units::unit_handle_id(&unit.rts), sim_world)
-    })
+    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| super::records::with_unit(unit, |unit| unit.rts.unit_id, sim_world))
 }
 
 /// The offset turn that looks at this unit, or the no-unit target.
@@ -242,7 +238,7 @@ pub fn set_location(
 /// `EECameraID`: a unit's handle id, or none.
 fn unit_id(_owner: &crate::sim_world::WorldCell, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
     unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-        crate::gamecpp::records::with_unit_in(unit, |u| u.rts.mUnitID as u32, sim_world)
+        crate::gamecpp::records::with_unit_in(unit, |u| u.rts.unit_id as u32, sim_world)
     })
 }
 
@@ -278,7 +274,7 @@ pub(crate) fn swap_unit(
         (resolve(EE_APP_CAMERA_UNIT_A), resolve(EE_APP_CAMERA_UNIT_B))
     };
     if b == Some(old) && a == Some(old) {
-        let id = sim_world.units().get_by_handle(new).expect("replacement unit").rts.mUnitID;
+        let id = sim_world.units().get_by_handle(new).expect("replacement unit").rts.unit_id;
         host.apply(|c, h| {
             let (face, yaw, pitch) = (c.follows_unit_b, c.turn_yaw, c.turn_pitch);
             camera::follow(c, h, id, face, 1., yaw, pitch, sim_world)
@@ -295,13 +291,8 @@ pub(crate) fn swap_unit(
 
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
-/// `SetChanged`.
-pub fn ee_screenscpp_camera_set_changed(owner: &crate::sim_world::WorldCell) {
-    set_changed(owner);
-}
-
 /// `SetLocation((x, y, z), flag1, flag2)`.
-pub fn ee_screenscpp_camera_set_location(
+pub fn camera_set_location(
     x: f32,
     y: f32,
     z: f32,
@@ -314,7 +305,7 @@ pub fn ee_screenscpp_camera_set_location(
 }
 
 /// `Follow(unit, follow, 1, 0, 0)`.
-pub fn ee_screenscpp_camera_follow(
+pub fn camera_follow(
     unit: Option<ee_sim::ids::UnitHandle>,
     flag: bool,
     sim_world: &mut ee_sim::World,
@@ -324,13 +315,13 @@ pub fn ee_screenscpp_camera_follow(
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
-pub fn unit_state(exists: bool, hit_points: i32, tile_x: i32, tile_y: i32) -> u32 {
+pub fn unit_state(exists: bool, hit_points: i32, on_map: bool) -> u32 {
     if !exists {
         return 0;
     }
     EE_APP_CAMERA_EXISTS
         | if hit_points > 0 { EE_APP_CAMERA_ALIVE } else { 0 }
-        | if tile_x != OFF_MAP && tile_y != OFF_MAP { EE_APP_CAMERA_ON_MAP } else { 0 }
+        | if on_map { EE_APP_CAMERA_ON_MAP } else { 0 }
 }
 
 /// The world's switches as the camera's flag bits.
@@ -363,7 +354,7 @@ impl<'a> CameraIoHost<'a> {
         targets: &'a GameCamera,
     ) -> Self {
         Self {
-            map: sim_world.rts_record.mMap,
+            map: sim_world.rts_record.map,
             owner,
             targets,
             #[cfg(test)]
@@ -523,7 +514,7 @@ impl CameraHost for CameraIoHost<'_> {
         crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
     }
     fn view_distance(&mut self) -> f32 {
-        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::view::camera_math::REAR_NORMAL)
     }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);
@@ -555,15 +546,15 @@ impl CameraHost for CameraIoHost<'_> {
         crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
     }
     fn unit_state(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
-        self.read_active(id, |_, u| Some(unit_state(true, u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY)), sim_world)
+        self.read_active(id, |_, u| Some(unit_state(true, u.unit.hit_points, u.rts.tile_xy.is_some())), sim_world)
             .unwrap_or(0)
     }
     fn container(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
         self.read_active(
             id,
             |world, unit| {
-                let complex = world.units().get(unit.unit.mComplexUnit?)?;
-                Some(world.units().get(complex.complex.mContainer?)?.rts.mUnitID)
+                let complex = world.units().get(unit.unit.complex_unit?)?;
+                Some(world.units().get(complex.complex.container?)?.rts.unit_id)
             },
             sim_world,
         )
@@ -576,9 +567,9 @@ impl CameraHost for CameraIoHost<'_> {
         self.read_active(
             id,
             |world, unit| {
-                let complex = world.units().get(unit.unit.mComplexUnit?)?;
-                let class = world.class(unit.unit.mUnitClass?)?;
-                (!class.fields.mFacesCamera).then_some(complex.physical_model.location)
+                let complex = world.units().get(unit.unit.complex_unit?)?;
+                let class = world.class(unit.unit.unit_class?)?;
+                (!class.fields.faces_camera).then_some(complex.physical_model.location)
             },
             sim_world,
         )
@@ -586,15 +577,15 @@ impl CameraHost for CameraIoHost<'_> {
     fn follow_rate(&mut self, id: u32, sim_world: &ee_sim::World) -> Option<f32> {
         let velocity = self.read_active(
             id,
-            |world, unit| Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity),
+            |world, unit| Some(world.units().get(unit.unit.complex_unit?)?.complex.velocity),
             sim_world,
         )?;
-        (!sim_world.world_record.mInCinematic).then_some(velocity * sim_world.rts_record.mGameSpeed)
+        (!sim_world.world_record.in_cinematic).then_some(velocity * sim_world.rts_record.game_speed)
     }
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
             id,
-            |world, unit| Some((unit.key(), unit.rts.mPlayer.and_then(|id| world.player_key(id)))),
+            |world, unit| Some((unit.key(), unit.rts.player.and_then(|id| world.player_key(id)))),
             sim_world,
         ) else {
             return false;
@@ -616,17 +607,17 @@ impl CameraHost for CameraIoHost<'_> {
     fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
         switches(
             self.targets.free(),
-            super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
-            sim_world.world_record.mInCinematic,
-            super::orthographic(),
+            super::records::with_settings(|s| s.b5c6), // gFarRearClipping
+            sim_world.world_record.in_cinematic,
+            self.targets.orthographic(),
             self.map.is_some(),
         )
     }
     fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
-        sim_world.rts_record.mTransformation
+        sim_world.rts_record.transformation
     }
     fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32 {
-        sim_world.rts_record.mCameraYaw
+        sim_world.rts_record.camera_yaw
     }
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         mesh_valid(self.map, x, y, true, sim_world)
@@ -643,32 +634,28 @@ impl CameraHost for CameraIoHost<'_> {
         EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
-        super::map::screen_line(ee_base::math::types::Ge2DPoint { x, y })
+        super::map::screen_line(self.targets, ee_base::math::types::Ge2DPoint { x, y })
     }
     fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
         let (tile, point) = super::map_more::location_on_line(self.map, line, true, sim_world);
         point.filter(|_| tile.is_some())
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = super::rast::game_viewport().x_center;
-        let y = super::rast::game_viewport().y_center;
-        let z = super::rast::game_viewport().half_height;
-        (x, y, z)
+        let viewport = self.targets.viewport();
+        (viewport.x_center, viewport.y_center, viewport.half_height)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        let camera = super::rast::game_viewport().camera.m;
+        let camera = self.targets.viewport().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        super::rast::game_viewport().front_clipping_distance
+        self.targets.viewport().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::rast::update_game_viewport(|viewport| {
+        self.targets.edit_viewport(|viewport| {
             viewport.set_front_clipping_distance(front);
             viewport.set_rear_clipping_distance(rear);
-            *viewport
         });
-        self.targets.set_projection(viewport, super::orthographic());
     }
 }
 
@@ -708,10 +695,10 @@ mod tests {
 
     #[test]
     fn a_units_state_bits() {
-        assert_eq!(unit_state(false, 10, 0, 0), 0);
-        assert_eq!(unit_state(true, 10, 3, 4), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE | EE_APP_CAMERA_ON_MAP);
-        assert_eq!(unit_state(true, 0, OFF_MAP, 4), EE_APP_CAMERA_EXISTS);
-        assert_eq!(unit_state(true, 1, 4, OFF_MAP), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE);
+        assert_eq!(unit_state(false, 10, true), 0);
+        assert_eq!(unit_state(true, 10, true), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE | EE_APP_CAMERA_ON_MAP);
+        assert_eq!(unit_state(true, 0, false), EE_APP_CAMERA_EXISTS);
+        assert_eq!(unit_state(true, 1, false), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE);
     }
 
     #[test]
@@ -780,7 +767,10 @@ mod reading_tests {
         use std::cell::RefCell;
         use std::collections::BTreeMap;
 
-        fn build_world(serial: u32, specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<Option<UnitHandle>>) {
+        fn build_world(
+            serial: u32,
+            specs: &[(u32, i32, Option<[i32; 2]>, f32)],
+        ) -> (TestOwner, Vec<Option<UnitHandle>>) {
             let mut world = ee_sim::World::new();
             // Two worlds number their records alike: the second one leaves out the first serials.
             world.skip_handles(serial);
@@ -791,33 +781,31 @@ mod reading_tests {
                     let tree = tech.new_tree();
                     let epoch = tech.prepare_epoch(tree, 0);
                     let citizen = tech.prepare_node(epoch);
-                    tech.node_data_mut(citizen).unwrap().fields.mID =
-                        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+                    tech.node_data_mut(citizen).unwrap().fields.id = ee_data::known::tech::CITIZEN;
                     tech.index_database_node(epoch, 0, citizen);
                     tree
                 };
                 let mut pl = Box::new(ee_sim::world::Player::new());
-                pl.rts.mPlayerID = 1;
-                pl.objects.mTechnologies = Some(tree);
+                pl.rts.player_id = 1;
+                pl.objects.technologies = Some(tree);
                 pl.lists = Some(Box::default());
                 let player = w.register_unplaced_player(pl);
                 let class_id = ee_sim::ids::ClassId::new(1);
                 let mut cls = ee_sim::world::UnitClass::new();
-                cls.fields.mFacesCamera = false;
+                cls.fields.faces_camera = false;
                 w.unit_classes_mut().insert(class_id, cls);
                 let mut stats = ee_sim::world::UnitClassUpgrade::new(None);
-                stats.fields.mCameraFocus = 0.5;
+                stats.fields.camera_focus = 0.5;
                 let stats_handle = w.register_upgrade(stats);
                 let mut out = Vec::new();
-                for &(id, hp, (tx, ty), pos_x) in specs {
+                for &(id, hp, tile, pos_x) in specs {
                     let mut unit = Box::new(ee_sim::world::Unit::new(true));
-                    unit.rts.mUnitID = id;
-                    unit.rts.mTileX = tx;
-                    unit.rts.mTileY = ty;
-                    unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                    unit.unit.mHitPoints = hp;
-                    unit.unit.mUnitClass = Some(class_id);
-                    unit.unit.mStats = Some(stats_handle);
+                    unit.rts.unit_id = id;
+                    unit.rts.tile_xy = tile;
+                    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+                    unit.unit.hit_points = hp;
+                    unit.unit.unit_class = Some(class_id);
+                    unit.unit.stats = Some(stats_handle);
                     unit.physical_model.scale = 1.0;
                     unit.physical_model.location.m[0][3] = pos_x;
                     unit.physical_model.built = Some(ee_sim::world::unit::BuiltModel {
@@ -829,7 +817,7 @@ mod reading_tests {
                         mesh: Default::default(),
                     });
                     let (uid, handle) = w.units_mut().insert(unit, false);
-                    w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+                    w.units_mut().get_mut(uid).unwrap().unit.complex_unit = Some(uid);
                     w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending.push(handle);
                     out.push(Some(handle));
                 }
@@ -844,8 +832,8 @@ mod reading_tests {
         let shared_id = 0x0100_0007;
         let next_id = 0x0100_0008;
         let (first_world, first_handles) =
-            build_world(0, &[(shared_id, 50, (3, 4), 12.0), (next_id, 25, (6, 7), 34.0)]);
-        let (second_world, second_handles) = build_world(9, &[(shared_id, 0, (OFF_MAP, 4), 99.0)]);
+            build_world(0, &[(shared_id, 50, Some([3, 4]), 12.0), (next_id, 25, Some([6, 7]), 34.0)]);
+        let (second_world, second_handles) = build_world(9, &[(shared_id, 0, None, 99.0)]);
         let first_shared = first_world.shared();
         let second_shared = second_world.shared();
 

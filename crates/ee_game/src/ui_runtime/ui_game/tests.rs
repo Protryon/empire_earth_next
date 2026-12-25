@@ -36,7 +36,6 @@ enum Op {
     StopSounds = 30,
     SwapSplash = 31,
     ServerLoad = 32,
-    OptionsLock = 33,
     OptionsDefaults = 34,
     FileIsScenario = 35,
     LoadOptions = 36,
@@ -99,8 +98,9 @@ enum Op {
 }
 
 /// The recorded posts to the retired pointer thread, the thread's name, which nothing set, and the lock of the queue
-/// around the messages' receipt: a signal is taken under the queue's own lock.
-const RETIRED: [i64; 4] = [44, 41, 48, 39];
+/// around the messages' receipt: a signal is taken under the queue's own lock. 33 is the lock
+/// of the lobby's options, which the World guards now.
+const RETIRED: [i64; 5] = [44, 41, 48, 39, 33];
 /// The two screens the records name by their forms' ids.
 const SPLASH: i64 = 23;
 const SUMMARY: i64 = 25;
@@ -151,12 +151,6 @@ impl<R: Record> StartHost for R {
     }
     fn graphics_paused(&mut self) -> bool {
         self.ask(Op::GraphicsPaused, &[]) != 0
-    }
-    fn lock_options(&mut self, _: &mut World) {
-        self.ask(Op::OptionsLock, &[1]);
-    }
-    fn unlock_options(&mut self, _: &mut World) {
-        self.ask(Op::OptionsLock, &[]);
     }
     fn set_screen_active(&mut self, active: bool, _: &mut World) {
         self.ask(if active { Op::ScreenActive } else { Op::ScreenInactive }, &[]);
@@ -302,10 +296,10 @@ impl<R: Record> StartHost for R {
     fn prepare_map_save(&mut self, _: &mut World) {
         self.ask(Op::PrepareSave, &[]);
     }
-    fn save_default_scenario(&mut self, _: &mut World) -> bool {
-        self.ask(Op::SaveScenario, &[]) == 0
+    fn save_default_scenario(&mut self, _: &mut World) -> Result<(), Vec<u8>> {
+        (self.ask(Op::SaveScenario, &[]) == 0).then_some(()).ok_or_else(Vec::new)
     }
-    fn show_save_error(&mut self) {
+    fn show_save_error(&mut self, _: &[u8]) {
         self.ask(Op::SaveError, &[]);
     }
     fn select_default_scenario(&mut self, _: &mut World) {
@@ -997,7 +991,7 @@ impl Restarted {
     fn set_clock(world: &mut World, tick: u32) {
         let clock = world.saved_physics();
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mCurrentTick: tick as _,
+            current_tick: tick as _,
             ..clock
         });
     }
@@ -1009,7 +1003,7 @@ impl Record for Restarted {
             let owner = self.owner;
             self.loader = Some(std::thread::spawn(move || {
                 owner.command(|world| {
-                    let found = world.saved_physics().mCurrentTick;
+                    let found = world.saved_physics().current_tick;
                     Self::set_clock(world, Self::SAVED);
                     found
                 })
@@ -1035,6 +1029,6 @@ fn a_restart_resets_the_clock_before_the_save_is_loaded() {
     let mut h = Restarted { owner, loader: None };
     restart_game(&mut h, &mut ReleasedWorld::new(owner));
     let found = h.loader.take().expect("the save's load").join().unwrap();
-    let clock = owner.command(|world| world.saved_physics().mCurrentTick);
+    let clock = owner.command(|world| world.saved_physics().current_tick);
     assert_eq!((found, clock), (0, Restarted::SAVED));
 }

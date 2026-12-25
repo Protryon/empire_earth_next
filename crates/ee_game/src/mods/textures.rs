@@ -13,20 +13,17 @@ use crate::gamecpp::texture_layers::TextureLayers;
 use ee_data::traits::Retexture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureLibrary};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::World;
 
 /// Whether a mod gives any unit another texture.
 fn any() -> bool {
-    static ANY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ANY.get_or_init(|| {
-        let mods = super::active();
-        !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
-    })
+    let mods = super::active();
+    !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
 }
 
 /// The texture of a unit class: the first of the player's traits' that covers it in the epoch, else of everyone's.
-fn chosen<'a>(all: impl IntoIterator<Item = &'a Retexture>, class: i32, epoch: i32) -> Option<&'a str> {
+fn chosen<'a>(all: impl IntoIterator<Item = &'a Retexture>, class: ClassId, epoch: i32) -> Option<&'a str> {
     let covers = |r: &&Retexture| r.unit == class && r.epochs.contains(&epoch);
     all.into_iter().find(covers).map(|r| r.texture.as_str())
 }
@@ -49,7 +46,7 @@ pub(crate) struct UnitTextures<'a> {
     /// None when no mod gives a unit another texture.
     library: Option<Arc<TextureLibrary>>,
     /// By player and unit class, as far as a unit was drawn.
-    names: RefCell<BTreeMap<(i32, i32), Option<String>>>,
+    names: RefCell<BTreeMap<(PlayerId, ClassId), Option<String>>>,
 }
 
 impl<'a> UnitTextures<'a> {
@@ -61,24 +58,27 @@ impl<'a> UnitTextures<'a> {
     }
 
     /// What a unit is drawn with in the place of `own`, which its graphic has for the part that is drawn (`None`: that
-    /// one): the mods' texture for it, and the layers laid on that.
+    /// one): the mods' texture for it, and the layers laid on that. A unit without a player has its own texture.
     pub(crate) fn drawn(
         &self,
         world: &World,
-        player: i32,
-        class: i32,
+        player: Option<PlayerId>,
+        class: ClassId,
         graphic: &Gobj,
         own: Option<AnimatedTextureId>,
     ) -> Option<AnimatedTextureId> {
+        let player = player?;
         let given = own.and_then(|own| self.of_unit(world, player, class, graphic, own));
-        layered(own, given, |under| self.textures.borrow_mut().layers.texture_for(player, class, under, world))
+        layered(own, given, |under| {
+            self.textures.borrow_mut().layers.texture_for(player, class.raw().into(), under, world)
+        })
     }
 
     fn of_unit(
         &self,
         world: &World,
-        player: i32,
-        class: i32,
+        player: PlayerId,
+        class: ClassId,
         graphic: &Gobj,
         own: AnimatedTextureId,
     ) -> Option<AnimatedTextureId> {
@@ -89,14 +89,14 @@ impl<'a> UnitTextures<'a> {
         self.textures.borrow_mut().given.texture(
             library,
             name,
-            (fields.mHasAlpha, fields.mCreateMipMaps, fields.mMipMapBias),
+            (fields.has_alpha, fields.create_mip_maps, fields.mip_map_bias),
         )
     }
 
-    fn name(world: &World, player: i32, class: i32) -> Option<String> {
-        let player = world.player(PlayerId::from_index(usize::try_from(player).ok()?)?)?;
+    fn name(world: &World, player: PlayerId, class: ClassId) -> Option<String> {
+        let player = world.player(player)?;
         let tree = ee_sim::tech::nodes::active_tree(world, player.handle())?;
-        let epoch = world.tech().tree_fields(tree).mCurrentEpoch;
+        let epoch = world.tech().tree_fields(tree).current_epoch;
         let traits = world.player_traits(player);
         let all = traits.into_iter().flat_map(|t| &t.retextures).chain(&super::active().retextures);
         chosen(all, class, epoch).map(str::to_string)
@@ -151,11 +151,11 @@ impl Given {
         self.textures.insert(name.to_string(), None);
         let (library, name, answer) = (library.clone(), name.to_string(), self.answer.clone());
         let load = crate::gamecpp::global_objects::with_settings(|p| {
-            let detail = (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop);
+            let detail = (p.texture_bit_depth as u32, p.mip_levels_to_drop);
             ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
         });
         let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
-            let texture = crate::gamecpp::ro_models::load_animated(&library, &name, &load);
+            let texture = library.load(&name, &load);
             if texture.is_none() {
                 super::running::tell(vec![format!(
                     "the texture {name} cannot be read: its units are drawn with their own"
@@ -214,14 +214,14 @@ mod tests {
     #[test]
     fn the_first_texture_that_covers_the_unit_in_the_epoch_is_drawn() {
         let of = |unit, texture: &str, epochs: &[i32]| Retexture {
-            unit,
+            unit: ClassId::new(unit),
             texture: texture.to_string(),
             epochs: epochs.to_vec(),
         };
         let all = [of(1, "a", &[2, 3]), of(1, "b", &[3, 4]), of(2, "c", &[0])];
         let cases = [((1, 3), Some("a")), ((1, 4), Some("b")), ((1, 5), None), ((2, 0), Some("c")), ((3, 0), None)];
         for ((class, epoch), want) in cases {
-            assert_eq!(chosen(&all, class, epoch), want);
+            assert_eq!(chosen(&all, ClassId::new(class), epoch), want);
         }
     }
 }

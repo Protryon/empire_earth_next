@@ -3,8 +3,8 @@ use crate::hud::hud_ctl::replay::{cases, editor_cases, f, flag, hex_f, rect, Cas
 
 fn digest(r: &EeScreensSelectUnitsFields) -> String {
     let base = digest_base(r);
-    if r.mTrigger {
-        format!("{base} 1 {}", flag(r.mRightButton))
+    if r.trigger {
+        format!("{base} 1 {}", flag(r.right_button))
     } else {
         base
     }
@@ -13,13 +13,13 @@ fn digest(r: &EeScreensSelectUnitsFields) -> String {
 fn digest_base(r: &EeScreensSelectUnitsFields) -> String {
     format!(
         "{} {} {} {} {} {} {}",
-        rect(&r.mRA0),
-        f(r.mDragStart.x),
-        f(r.mDragStart.y),
-        f(r.mDragEnd.x),
-        f(r.mDragEnd.y),
-        flag(r.mDragging),
-        flag(r.mD1)
+        rect(&r.ra0),
+        f(r.drag_start.x),
+        f(r.drag_start.y),
+        f(r.drag_end.x),
+        f(r.drag_end.y),
+        flag(r.dragging),
+        flag(r.d1)
     )
 }
 
@@ -27,14 +27,14 @@ fn digest_base(r: &EeScreensSelectUnitsFields) -> String {
 fn load(s: &str) -> EeScreensSelectUnitsFields {
     let v: Vec<&str> = s.split(' ').collect();
     EeScreensSelectUnitsFields {
-        mRA0: EeScreensRect::new(hex_f(v[0]), hex_f(v[1]), hex_f(v[2]), hex_f(v[3])),
-        mDragStart: EeScreensPoint { x: hex_f(v[4]), y: hex_f(v[5]) },
-        mDragEnd: EeScreensPoint { x: hex_f(v[6]), y: hex_f(v[7]) },
-        mDragging: v[8] == "1",
-        mD1: v[9] == "1",
+        ra0: EeScreensRect::new(hex_f(v[0]), hex_f(v[1]), hex_f(v[2]), hex_f(v[3])),
+        drag_start: EeScreensPoint { x: hex_f(v[4]), y: hex_f(v[5]) },
+        drag_end: EeScreensPoint { x: hex_f(v[6]), y: hex_f(v[7]) },
+        dragging: v[8] == "1",
+        d1: v[9] == "1",
         // (the trigger tab's golden: its two flags after the original's ten)
-        mTrigger: v.get(10) == Some(&"1"),
-        mRightButton: v.get(11) == Some(&"1"),
+        trigger: v.get(10) == Some(&"1"),
+        right_button: v.get(11) == Some(&"1"),
     }
 }
 
@@ -56,7 +56,7 @@ fn replays_the_trigger_tabs_golden() {
 fn replay(all: &[Case], trigger: bool) -> usize {
     let mut calls = 0;
     for (n, case) in all.iter().enumerate() {
-        let rec = Rec::new(EeScreensSelectUnitsFields { mTrigger: trigger, ..Default::default() });
+        let rec = Rec::new(EeScreensSelectUnitsFields { trigger, ..Default::default() });
         assert_eq!(rec.get(digest), case.init.record, "case {n} init");
         for (i, call) in case.calls.iter().enumerate() {
             let ctx = format!("case {n} call {i} {:?}", call.what);

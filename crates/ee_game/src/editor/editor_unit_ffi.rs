@@ -93,14 +93,13 @@ impl<'a> Host<'a> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
-        let technology =
-            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.mTechnology);
+        let technology = class.and_then(|c| c.fields.technology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
                 .and_then(|id| PlayerId::from_index(id as usize)),
             class,
-            node: get(player_tree(player, world), technology, world),
+            node: technology.and_then(|id| get(player_tree(player, world), id, world)),
         }
     }
 
@@ -110,8 +109,8 @@ impl<'a> Host<'a> {
 
     /// The tile under the mouse.
     fn mouse_tile(&self, world: &ee_sim::World) -> [i32; 2] {
-        let mouse = crate::gamecpp::msg_direct::mouse_position();
-        let at = crate::gamecpp::utilities::point_unit_or_tile(mouse, true, world).position;
+        let mouse = self.owner.mouse.position();
+        let at = crate::gamecpp::utilities::point_unit_or_tile(&self.owner.camera, mouse, true, world).position;
         [at.x as i32, at.y as i32]
     }
 
@@ -144,7 +143,7 @@ impl<'a> Host<'a> {
             return;
         };
         let gate = self.tools.gate.snapshot();
-        let player = player_in(sim_world, gate.player as u32 as usize);
+        let player = gate.player.and_then(|player| player_in(sim_world, player.index()));
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
@@ -154,7 +153,7 @@ impl<'a> Host<'a> {
         );
         // The preview can turn the gate from the direction of the wall it was found on.
         let mut direction = found as i32;
-        let mouse = crate::gamecpp::msg_direct::mouse_position();
+        let mouse = self.owner.mouse.position();
         crate::gamecpp::ghost_preview::preview_gate_at(self.owner, self.session, mouse, &mut direction, sim_world);
         self.tools.gate.set(|tool| tool.direction = direction);
     }
@@ -220,17 +219,16 @@ impl UnitHost for Host<'_> {
     fn start_build(&mut self, tool: BuildTool, player: PlayerId, line: usize, sim_world: &mut ee_sim::World) {
         let gate = i32::from(tool == BuildTool::Gate);
         traced(sim_world, EditorOp::StartBuild, [player.index() as i32, line as i32, gate, 0], |world| {
-            use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
+            use crate::input::placement_ffi::{gate_initialize, wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
-            let player_id = player.map_or(-1, |player| player.index() as i32);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = crate::tech_tree::objects::nd(node, world).mID as i32;
+            let technology = crate::tech_tree::objects::nd(node, world).id;
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
                     wall.set(|wall| wall.technology = Some(technology));
-                    ee_screens_wall_initialize(wall, player_id);
+                    wall_initialize(wall, player);
                 }
                 BuildTool::Gate => {
                     let gate = &self.tools.gate;
@@ -240,33 +238,33 @@ impl UnitHost for Host<'_> {
                         gate.wall_type = wall_type;
                         gate.unit_class = class;
                     });
-                    ee_screens_gate_initialize(self.owner, gate, player_id, world);
+                    gate_initialize(self.owner, gate, player, world);
                 }
             }
         });
     }
 
     fn cancel_build(&mut self, tool: BuildTool, sim_world: &mut ee_sim::World) {
-        use crate::input::placement_ffi::{ee_screens_gate_cancel, ee_screens_wall_cancel};
+        use crate::input::placement_ffi::{gate_cancel, wall_cancel};
         match tool {
-            BuildTool::Wall => ee_screens_wall_cancel(&self.tools.wall, sim_world),
-            BuildTool::Gate => ee_screens_gate_cancel(&self.tools.gate, sim_world),
+            BuildTool::Wall => wall_cancel(&self.tools.wall, sim_world),
+            BuildTool::Gate => gate_cancel(&self.tools.gate, sim_world),
         }
     }
 
     fn move_build(&mut self, tool: BuildTool, at: Ge2DPoint, sim_world: &mut ee_sim::World) {
-        use crate::hud::main_form_ffi::{ee_screens_gate_update, ee_screens_wall_update};
+        use crate::hud::main_form_ffi::{gate_update, wall_update};
         crate::ui_host::ui14a_direct::with_form_call(
             crate::sim_world::WorldScope::outputs(sim_world),
             crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
                 BuildTool::Wall => {
-                    call.o.mWall = Some(self.tools.wall.clone());
-                    ee_screens_wall_update(call, at.x, at.y, sim_world);
+                    call.o.wall = Some(self.tools.wall.clone());
+                    wall_update(call, at.x, at.y, sim_world);
                 }
                 BuildTool::Gate => {
-                    call.o.mGate = Some(self.tools.gate.clone());
-                    ee_screens_gate_update(call, at.x, at.y, sim_world);
+                    call.o.gate = Some(self.tools.gate.clone());
+                    gate_update(call, at.x, at.y, sim_world);
                 }
             },
         );
@@ -277,7 +275,7 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world).flatten() {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
@@ -290,15 +288,17 @@ impl UnitHost for Host<'_> {
             gate.set(|tool| tool.unit_class = class);
             ee_sim::units::unit_calls::game::kill_for(self.owner, unit, false, false, false, world);
             let player = crate::editor::editor_tech::owner_id(unit, world);
-            crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
+            crate::input::placement_ffi::gate_initialize(self.owner, gate, player, world);
         });
     }
 
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_in(world, gate.player as u32 as usize);
-            ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
+            let player = gate.player.and_then(|player| player_in(world, player.index()));
+            if let Some(wall_type) = gate.wall_type {
+                ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, wall_type, world);
+            }
         });
     }
 
@@ -315,7 +315,7 @@ impl UnitHost for Host<'_> {
     fn preview(&mut self, what: Placing, sim_world: &mut ee_sim::World) {
         match what {
             Placing::Unit => {
-                let mouse = crate::gamecpp::msg_direct::mouse_position();
+                let mouse = self.owner.mouse.position();
                 crate::gamecpp::ghost_preview::preview_at(self.owner, self.session, mouse, sim_world);
             }
             Placing::Wall => self.preview_wall(sim_world),
@@ -355,7 +355,7 @@ impl UnitHost for Host<'_> {
         traced_at(sim_world, EditorOp::Pick, ([0; 4], [at.x, at.y, 0.0, 0.0]), |world| {
             // The pick references the unit.
             let unit = crate::gamecpp::picker::pick_default_at(self.owner, [at.x, at.y], 0, true, world)?;
-            let id = try_with_unit_in(unit, |u| u.rts.mUnitID, world).filter(|&id| id != u32::MAX);
+            let id = try_with_unit_in(unit, |u| u.rts.unit_id, world).filter(|&id| id != u32::MAX);
             let gate = try_with_unit_class_in(unit, build::is_gate, world).unwrap_or(false);
             crate::gamecpp::unit_dereference(self.owner, unit, world);
             id.map(|id| Picked { id: SavedUnitId::new(id), gate })
@@ -389,8 +389,8 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoCount, [carrier, 0, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             ee_sim::units::ffi::resolve_unit_in(world, id)
-                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                .map_or(0, |u| u.complex.mCargo.len() as i32)
+                .and_then(|u| world.units().get(u.unit.complex_unit?))
+                .map_or(0, |u| u.complex.cargo.len() as i32)
         })
     }
 
@@ -409,7 +409,7 @@ impl UnitHost for Host<'_> {
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_base::math::types::Ge3DPoint> {
         use crate::input::cu_direct;
-        let hit = cu_direct::point_at(at, sim_world);
+        let hit = cu_direct::point_at(&self.owner.camera, at, sim_world);
         if hit.is_none() {
             let mut click = GameAction::new(ActionKind::EditorClick);
             cu_direct::execute_fields(
@@ -430,7 +430,7 @@ impl UnitHost for Host<'_> {
         height: f32,
     ) -> (Option<ee_base::math::types::Ge3DPoint>, f32) {
         (
-            crate::input::cu_direct::ground(&self.owner.camera.frame, at, height),
+            crate::input::cu_direct::ground(&self.owner.camera, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }
@@ -444,15 +444,14 @@ impl UnitHost for Host<'_> {
         }
     }
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
-        crate::ui_host::obj_direct::view_rect()
+        self.owner.camera.viewport().view_rectangle
     }
     fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
-        use crate::ui_host::{obj_direct::window_size, tk_direct::mouse_set_bounds};
-        if let Some(view) = rect {
-            mouse_set_bounds(view.left, view.top, view.right, view.bottom);
-        } else {
-            mouse_set_bounds(0.0, 0.0, window_size(false) as f32, window_size(true) as f32);
-        }
+        use crate::ui_host::obj_direct::window_size;
+        self.owner.mouse.set_bounds(match rect {
+            Some(view) => [view.left, view.top, view.right, view.bottom],
+            None => [0.0, 0.0, window_size(false) as f32, window_size(true) as f32],
+        });
     }
     fn select_world(&mut self, rect: Option<ee_base::math::types::GeRectangle>, sim_world: &mut ee_sim::World) {
         let mut action =
@@ -475,12 +474,12 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoAdd, [carrier, index, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             let selected = ee_sim::units::ffi::resolve_unit_in(world, id)?;
-            let complex = world.units().get(selected.unit.mComplexUnit?)?;
-            let cargo = complex.complex.mCargo.get(index as usize).copied().flatten()?;
+            let complex = world.units().get(selected.unit.complex_unit?)?;
+            let cargo = complex.complex.cargo.get(index as usize).copied().flatten()?;
             let unit = world.units().get(cargo)?;
-            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-            let name = class.map_or(0, |class| i64::from(class.fields.mNameStringID));
-            Some((unit.rts.mUnitID, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
+            let class = unit.unit.unit_class.and_then(|key| world.class(key));
+            let name = class.map_or(0, |class| i64::from(class.fields.name_string_id));
+            Some((unit.rts.unit_id, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
         })
     }
 
@@ -489,10 +488,10 @@ impl UnitHost for Host<'_> {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
-                UnitSort::Epoch => class.fields.mEpoch as i32,
-                UnitSort::Family => class.fields.mFamily as i32,
+                UnitSort::Epoch => class.fields.epoch as i32,
+                UnitSort::Family => class.fields.family.raw(),
             });
-            let name = record.map_or(0, |class| i64::from(class.fields.mNameStringID));
+            let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();
             classes::ClassRow { class, rank, name }
         })
@@ -502,19 +501,15 @@ impl UnitHost for Host<'_> {
 use crate::editor::editor_groups_ffi::unit_tab;
 
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
-pub(crate) fn ee_screens_seun_new(
-    form: FormKey,
-    index: &mut u32,
-    sim_world: &mut ee_sim::World,
-) -> std::rc::Rc<UnitTab> {
+pub(crate) fn units_tab_new(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> std::rc::Rc<UnitTab> {
     let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
     let tools = UnitTools::new();
     let placements = Placements::new(sim_world);
-    let view = crate::ui_host::obj_direct::view_rect();
+    let view = owner.camera.viewport().view_rectangle;
     std::rc::Rc::new(UnitTab::new(view, tools, form, index, model, session, owner, placements))
 }
 
-pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
+pub(crate) fn units_tab_free(tab: &UnitTab) {
     tab.destroy(&mut Host::of(tab));
 }
 

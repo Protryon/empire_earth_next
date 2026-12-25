@@ -22,6 +22,14 @@ With --leave-launch back|dissolve|tab|close: the joiner stops answering before t
 the host leaves: its game by Dissolve Game, then also the lobby by Logout, the lobby at once by Logout (and OK) from the LAN tab over
 its game, or the program by its window's close. The launch must be given up and must not go on past its 90 s; after Logout
 the lobby is opened again and a random map is played.
+With --lost-client two more players join, and the joiner stops answering (`silent`) or closes its game (`leaves`) while
+the host still waits for the last one: the host's server must give the joiner's seat up, the third player must see it,
+and the others play without it. With --lost-in-play too the joiner is lost after 15 s of play, and the game of the
+others must go on; summary.json has how long it stood still (`stalls`). There it can also leave by the pause menu
+(`exits`), or resign first and then leave (`resigns`). With `kicked` the host kicks the joiner from the
+staging room instead, before the launch.
+With --lost-host a third player joins, and the host leaves the running game: its window is closed (`leaves`) or it uses
+Exit game (`exits`). One of the two others must become the host, and an order of the other must run at both.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -74,6 +82,16 @@ def parse_lannet(text):
                 except ValueError:
                     pass
             return out
+    return None
+
+
+def parse_seats(text):
+    """The fixture's `seats` line -> dict(server=, state=, seats=[(kind, connected, name)]), or None without a session."""
+    for line in text.splitlines():
+        p = line.split()
+        if p[:2] == ['seats', 'server'] and len(p) >= 5:
+            seats = [seat.split(':', 2) for seat in p[5:]]
+            return dict(server=int(p[2]), state=int(p[4]), seats=[(int(k), int(r), name) for k, r, name in seats])
     return None
 
 
@@ -764,15 +782,66 @@ def net_refused_join(g, timeout):
     g.wait_net(lambda s: s.get('dialog') == 0 and s['ingame'] == 0, 'the join ended', 60)
 
 
-def cancel_logout(g, name):
-    """Logout in a game's room asks whether to leave the game; Cancel stays in it. `name`: the picture's."""
-    g.iclick('ws_logout', 'Logout in the game room')
+def ask_leaving(g, button):
+    """Leave Game (the host's Dissolve Game) or Logout pressed in a game's room: it asks whether to leave the game."""
+    g.iclick(button, f'{button} in the game room')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the question whether to leave the game', 30)
     g.iced_widget('lobby_confirm_cancel', 'the question')
-    time.sleep(1)
-    g.capture(name)
-    g.iclick('lobby_confirm_cancel', 'Cancel')
+
+
+def stay_in_room(g, button, name=None, escape=False):
+    """The question answered with Cancel, or with the Escape key. `name`: a picture's."""
+    ask_leaving(g, button)
+    if name:
+        time.sleep(1)
+        g.capture(name)
+    if escape:
+        fixture_driver.press_key(g, 'Escape')
+    else:
+        g.iclick('lobby_confirm_cancel', 'Cancel')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None, 'the question answered', 30)
+
+
+def leave_room(a, host, joiner, summary):
+    """--leave-room: Leave Game and Dissolve Game ask first. No stays, yes leaves (and the player can join again), and
+    the question goes with the room when the host ends the game or kicks the player."""
+    stay_in_room(joiner, 'ws_leave', 'leave-question', escape=True)
+    stay_in_room(joiner, 'ws_leave')
+    time.sleep(2)
+    host.wait_net(lambda s: s['staging'] == 2, 'the joiner still in the game', 5)
+    ask_leaving(joiner, 'ws_leave')
+    joiner.iclick('lobby_confirm_ok', 'OK (leave the game)')
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'out of the game', 30)
+    host.wait_net(lambda s: s['ingame'] == 1 and s['staging'] == 1, 'the joiner gone', 30)
+
+    net_join_game(joiner, a.discovery_timeout)
+    host.wait_net(lambda s: s['staging'] == 2, 'the joiner again', 30)
+    stay_in_room(host, 'ws_leave', 'dissolve-question', escape=True)
+    stay_in_room(host, 'ws_leave')
+    time.sleep(2)
+    joiner.wait_net(lambda s: s['ingame'] == 1 and s['staging'] == 2, 'the game still there', 5)
+    ask_leaving(joiner, 'ws_leave')
+    ask_leaving(host, 'ws_leave')
+    host.iclick('lobby_confirm_ok', 'OK (dissolve the game)')
+    host.wait_net(lambda s: s['ingame'] == 0 and s['hosting'] == 0, 'the game dissolved', 30)
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'the game gone', 30)
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) != 'yes_no', 'the question gone with the game', 30)
+    after = summary['after_dissolve'] = lobby_dialog(joiner.raw())
+    joiner.capture('dissolved')
+    if after == 'message_box':
+        joiner.iclick('lobby_error_back', 'OK')
+        joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) is None, 'the message closed', 30)
+
+    # (a LAN game does not take a kicked player back, so this comes last)
+    net_host_game(host, a.game_name + 'b')
+    net_join_game(joiner, a.discovery_timeout)
+    ask_leaving(joiner, 'ws_leave')
+    host.iclick('ws_slot_kick_1', 'Kick the joiner')
+    joiner.wait_net(lambda s: s['ingame'] == 0, 'kicked', 30)
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) == 'message_box', 'the kick\'s message, not the question', 30)
+    joiner.iclick('lobby_error_back', 'OK')
+    joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) is None, 'no question left', 30)
+    host.note(f'LEAVE ROOM asked and answered; the joiner\'s dialog after the end: {after}')
 
 
 def net_staging_tabs(g, host):
@@ -788,7 +857,8 @@ def net_staging_tabs(g, host):
         g.iclick('lan_tab_game', 'back to the Game tab')
         g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
         g.wait_net(same_game, 'still in the game', 30)
-    cancel_logout(g, 'lan-room-logout')
+    stay_in_room(g, 'ws_logout', 'lan-room-logout')
+    stay_in_room(g, 'ws_leave')
     g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
     g.wait_net(same_game, 'still in the game', 30)
     g.note('LOBBY the tabs over the game room')
@@ -1007,6 +1077,250 @@ def close_window(g):
     g.note('WINDOW close requested')
 
 
+LOST_WAIT = 80          # less than LAUNCH_WAIT: the host must not wait for a lost player until it gives the launch up
+LOST_IN_PLAY_WAIT = 200 # the running game may stand still this long after a player is lost
+
+
+def lost_in_play(a, ends, player, lose):
+    """Loses the `player` (its number in the game) by `lose()` and watches the others' ticks: their game may stand still
+    for up to LOST_IN_PLAY_WAIT, then it must run for a.play_seconds with no pause over 5 s, and the lost player must be
+    an observer in it, which is what a player removed from a running game becomes (the lobby's seats don't change then).
+    -> for each end the seconds after the loss at which its longest standstill began and ended, and the PTs after it."""
+    def removed(g):
+        return bool(next(p for p in g.state()['telemetry']['players'] if p['index'] == player)['observer'])
+
+    if a.lost_client != 'resigns':      # (one who resigned watches already)
+        for g in ends:
+            if removed(g):
+                raise RuntimeError(f'player {player} is no player at the {g.label} before it is lost')
+    lose()
+    start = time.monotonic()
+    gone = {}
+    moved = {g.label: [(0.0, g.state()['telemetry']['ticks'])] for g in ends}
+    while True:
+        time.sleep(0.25)
+        now = time.monotonic() - start
+        for g in ends:
+            g.check_alive()
+            ticks = g.state()['telemetry']['ticks']
+            if ticks != moved[g.label][-1][1]:
+                moved[g.label].append((now, ticks))
+            if g.label not in gone and removed(g):
+                gone[g.label] = round(now, 1)
+        # the last pause of over 5 s, the one that still lasts included
+        resumed = 0.0
+        for rows in moved.values():
+            times = [t for t, _ in rows] + [now]
+            resumed = max([resumed] + [b for a, b in zip(times, times[1:]) if b - a > 5])
+        if now - resumed >= a.play_seconds:
+            break
+        if resumed > LOST_IN_PLAY_WAIT:
+            raise RuntimeError(f'the game stood still {resumed:.0f} s after the player was lost')
+    out = {}
+    for g in ends:
+        rows = moved[g.label]
+        (began, at), (ended, _) = max(zip(rows, rows[1:]), key=lambda pair: pair[1][0] - pair[0][0])
+        out[g.label] = dict(began=round(began, 1), ended=round(ended, 1), seconds=round(ended - began, 1), at_pt=at,
+                            pts_after=rows[-1][1] - at, removed=gone.get(g.label))
+        g.note(f'STALL after the loss {out[g.label]}')
+        if out[g.label]['pts_after'] < 10 * a.play_seconds:
+            raise RuntimeError(f'the game of the {g.label} did not go on: {out[g.label]}')
+        if g.label not in gone:
+            raise RuntimeError(f'the {g.label} still has the lost player {player} in the game')
+    return out
+
+
+TOLD_WAIT = 20          # a player removed as out of sync must read of it within this time
+SILENCE = 95            # without that message it took the host for lost after 80 s, and made a game of its own
+
+
+def removed_player_stays_out(joiner, began, summary):
+    """The player removed as out of sync, told of it: past the time of a lost host it still has its message and is no
+    host, and OK takes it out of the game."""
+    fg = fixture_game
+    while time.monotonic() - began < SILENCE:
+        time.sleep(0.5)
+        joiner.check_alive()
+        form, seats = joiner.state()['form'], parse_seats(joiner.raw())
+        if form != fg.MESSAGE_BOX or seats and seats['server']:
+            raise RuntimeError(f'{time.monotonic() - began:.0f} s after it was removed the joiner has the form {form} '
+                               f'and the seats {seats}')
+    fg.click_widget(joiner, None, fg.MESSAGE_BOX, 'ok', 'read that it is out of sync')
+    st = joiner.wait(lambda s: s['form'] not in (fg.MESSAGE_BOX, GAME), 'out of the game', 60)
+    joiner.note(f'OUT of the game, at the form {st["form"]}')
+    summary['removed_player'] = st['form']
+
+
+def lost_client(a, host, joiner, third, late, summary):
+    """The joiner and the third player connect, then the joiner answers nothing more or leaves, while the host still
+    waits for the late one. Record what the host and the third player see of its seat. With a.lost_in_play the joiner is
+    lost from the running game."""
+    started, seen = time.monotonic(), summary.setdefault('seats', [])
+
+    def look():
+        for g in (host, third):
+            g.check_alive()
+            now = parse_seats(g.raw())
+            before = next((row['view'] for row in reversed(seen) if row['end'] == g.label), None)
+            if now != before:
+                seen.append(dict(second=round(time.monotonic() - started, 1), end=g.label, view=now))
+                g.note(f'SEATS {seen[-1]["second"]} s: {now}')
+
+    def seat(g, name):
+        return next((s for s in (parse_seats(g.raw()) or {}).get('seats', []) if s[2] == name), (0, 0, name))
+
+    def wait_seat(what, pred, timeout):
+        end = time.monotonic() + timeout
+        while not pred():
+            look()
+            if time.monotonic() > end:
+                raise RuntimeError(f'{what}: not in {timeout} s')
+            time.sleep(0.25)
+        look()
+
+    def lose_joiner(when):
+        if a.lost_client == 'silent':
+            os.kill(joiner.proc.pid, signal.SIGSTOP)
+            joiner.note(f'STOPPED {when}')
+        elif a.lost_client in ('exits', 'resigns'):
+            fixture_game.click_widget(joiner, None, fixture_game.MESSAGE_BOX, 'ok', f'leaves {when}')
+        elif a.lost_client == 'desync':
+            wound_joiner(joiner)
+            joiner.wait(lambda s: s['form'] == fixture_game.MESSAGE_BOX, 'the message that it is out of sync', TOLD_WAIT)
+            joiner.capture('told')
+        else:
+            close_window(joiner)
+            joiner.note(f'CLOSED {when}')
+
+    human, ends = 1, (host, third, late)
+    if a.lost_in_play:
+        host.iclick('ws_launch', 'Start Game')
+        wait_launched((host, joiner, third, late), 1)
+        for g in (host, joiner, third, late):
+            fixture_driver.wait_running(g, players=5, timeout=240)
+        time.sleep(15)
+        player = joiner.state()['telemetry']['local']
+        if a.lost_client in ('exits', 'resigns'):
+            fg = fixture_game
+            if a.lost_client == 'resigns':
+                fg.press(joiner, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to resign')
+                fg.press(joiner, None, PAUSE, 'resign', (fg.MESSAGE_BOX,), 'the question of Resign')
+                fg.press(joiner, None, fg.MESSAGE_BOX, 'ok', (GAME,), 'resigned')
+                time.sleep(5)       # the resignation is a message: it takes effect some ticks later
+            fg.press(joiner, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
+            fg.press(joiner, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
+        began = time.monotonic()
+        try:
+            summary['stalls'] = lost_in_play(a, ends, player, lambda: lose_joiner('in the running game'))
+            summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
+            host.capture('player-lost')
+            if a.lost_client == 'desync':
+                removed_player_stays_out(joiner, began, summary)
+            if a.lost_client in ('exits', 'resigns'):
+                joiner.wait(lambda s: fixture_game.POST_GAME in s['stack'], 'the summary of the player who left', 30)
+        finally:
+            if joiner.alive():
+                os.kill(joiner.proc.pid, signal.SIGCONT)
+        return
+    os.kill(late.proc.pid, signal.SIGSTOP)
+    late.note('STOPPED before the launch')
+    try:
+        host.iclick('ws_launch', 'Start Game')
+        for name in ('lanjoiner', 'lanthird'):
+            wait_seat(f'{name} connected', lambda name=name: seat(third, name)[:2] == (human, 1), 60)
+        lose_joiner('after its connection')
+        started = time.monotonic()
+        for g in (host, third):
+            wait_seat(f'the {g.label} without the lost player', lambda g=g: seat(g, 'lanjoiner')[0] != human, LOST_WAIT)
+        os.kill(late.proc.pid, signal.SIGCONT)
+        late.note('CONTINUED')
+        wait_launched(ends, 1)
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        look()
+        time.sleep(a.play_seconds)
+        summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
+    finally:
+        for g in (joiner, late):
+            if g.alive():
+                os.kill(g.proc.pid, signal.SIGCONT)
+
+
+LOST_HOST_WAIT = 240    # the others may take this long to find a new host: 80 s of silence, 7 s, 20 s for the players
+
+
+def lost_host(a, host, joiner, third, summary):
+    """The host leaves the running game: its window is closed, or it leaves by the pause menu. One of the other two must
+    become the host and the other its client, in a game that both play on: an order of the new client must run at both.
+    summary.json has what each saw, second by second (`seen`), whatever the outcome."""
+    fg, ends = fixture_game, (joiner, third)
+    host.iclick('ws_launch', 'Start Game')
+    wait_launched((host, *ends), 1)
+    for g in (host, *ends):
+        fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
+    time.sleep(15)
+    if a.lost_host == 'exits':
+        fg.press(host, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
+        fg.press(host, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
+        fg.click_widget(host, None, fg.MESSAGE_BOX, 'ok', 'leaves the running game')
+    else:
+        close_window(host)
+        host.note('CLOSED in the running game')
+    start = time.monotonic()
+    seen = summary['seen'] = {g.label: [] for g in ends}
+    moved = {g.label: [(0.0, g.state()['telemetry'].get('ticks'))] for g in ends}
+
+    def look():
+        now = time.monotonic() - start
+        for g in ends:
+            g.check_alive()
+            state, seats = g.state(), parse_seats(g.raw())
+            tel = state['telemetry']
+            view = dict(form=state['form'], role=seats and ('host' if seats['server'] else 'client'),
+                        session=seats and seats['state'], multiplayer=tel.get('multiplayer'),
+                        observers=[p['index'] for p in tel.get('players', []) if p['observer']])
+            rows = seen[g.label]
+            if not rows or rows[-1]['view'] != view:
+                rows.append(dict(second=round(now, 1), pt=tel.get('ticks'), view=view))
+                g.note(f'HOST LOST {now:.1f} s PT {tel.get("ticks")}: {view}')
+            if tel.get('ticks') != moved[g.label][-1][1]:
+                moved[g.label].append((now, tel.get('ticks')))
+        return now
+
+    try:
+        while True:
+            time.sleep(0.25)
+            now = look()
+            resumed = 0.0       # the end of the last pause of over 5 s, the one that still lasts included
+            for rows in moved.values():
+                times = [t for t, _ in rows] + [now]
+                resumed = max([resumed] + [b for a, b in zip(times, times[1:]) if b - a > 5])
+            roles = sorted(str(seen[g.label][-1]['view']['role']) for g in ends)
+            if now - resumed >= a.play_seconds and roles == ['client', 'host']:
+                break
+            if resumed > LOST_HOST_WAIT or now > LOST_HOST_WAIT + a.play_seconds:
+                raise RuntimeError(f'no game with a new host {now:.0f} s after the host was lost: {roles}, the last '
+                                   f'pause ended at {resumed:.0f} s')
+    finally:
+        summary['stalls'] = {}
+        for g in ends:
+            rows = moved[g.label]
+            rows = rows + [(time.monotonic() - start, rows[-1][1])]
+            (began, at), (ended, _) = max(zip(rows, rows[1:]), key=lambda pair: pair[1][0] - pair[0][0])
+            summary['stalls'][g.label] = dict(began=round(began, 1), ended=round(ended, 1),
+                                              seconds=round(ended - began, 1), at_pt=at, pts_after=rows[-1][1] - at)
+            g.note(f'STALL after the host was lost {summary["stalls"][g.label]}')
+        for g in ends:
+            if g.alive():
+                g.capture('host-lost')
+    client = next(g for g in ends if seen[g.label][-1]['view']['role'] == 'client')
+    joiner_orders(client, summary)
+    time.sleep(5)       # the order runs at both ends
+    summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
+    if a.checksums:
+        check_checksums(a, ends, summary, None)
+
+
 def leave_launch(a, host, joiner, summary):
     """The host leaves while its launch waits for a joiner that does not answer."""
     fg = fixture_game
@@ -1029,6 +1343,7 @@ def leave_launch(a, host, joiner, summary):
         if a.leave_launch == 'tab':
             host.iclick('ws_lan', 'the LAN tab over the game')
         else:
+            # not asked while the game starts
             host.iclick('ws_leave', 'Dissolve Game')
             host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
         if a.leave_launch != 'dissolve':
@@ -1117,8 +1432,8 @@ def add_computers(host, joiner, count):
     host.capture('staging-computers')
 
 
-def wound_joiner(host, joiner):
-    """--desync-check: the joiner alone changes a unit of the host -> the ticks between which it did."""
+def wound_joiner(joiner):
+    """--desync-check and --lost-client desync: the joiner alone changes a unit of the host -> the ticks between which it did."""
     before = joiner.state()['telemetry']['ticks']
     fixture_cmd(joiner, f'wound {GAME} {WOUNDED_UNIT} {WOUNDED_TO}', 'wounded', 'a unit wounded at one end')
     time.sleep(3)
@@ -1203,7 +1518,7 @@ def play(a, ends, out, summary, name='play'):
     if wanted and any((summary['final'][g.label].get('game_ms') or 0) < wanted for g in ends):
         raise RuntimeError(f'{a.max_game_seconds} s of game time not reached in {a.play_seconds} s')
     if a.checksums:
-        wounded = wound_joiner(*ends) if a.desync_check else None
+        wounded = wound_joiner(ends[1]) if a.desync_check else None
         check_checksums(a, ends, summary, wounded)
 
 
@@ -1438,6 +1753,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for g in (host, joiner):
             net_staging_tabs(g, g is host)
         summary['staging_tabs'] = True
+    if a.leave_room:
+        leave_room(a, host, joiner, summary)
+        summary['result'] = 'PASS'
+        return
     # (the observer seats are WON's: the lobby protocol's staging room has observer slots instead)
     if a.chat_smoke:
         net_staging_chat(host, joiner)
@@ -1459,6 +1778,35 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.lobby_only:
         if a.launch_holds:
             launch_holds(host, joiner, a, lambda: host.iclick('ws_launch', 'Start Game'), summary)
+        summary['result'] = 'PASS'
+        return
+    if a.lost_client or a.lost_host:
+        for count, g in enumerate(ends[2:], 3):
+            net_join_game(g, a.discovery_timeout)
+            host.wait_net(lambda s, count=count: s['staging'] >= count, f'the {g.label} player in the host\'s game', 60)
+            g.iclick('ws_ready', 'Ready')
+            host.wait_net(lambda s, count=count: s['ready'] >= before + count - 1, f'the {g.label} player ready', 30)
+        if a.lost_host:
+            lost_host(a, *ends, summary)
+            summary['result'] = 'PASS'
+            return
+        if a.lost_client == 'kicked':
+            host.iclick('ws_slot_kick_1', 'Kick the joiner')
+            host.wait_net(lambda s: s['staging'] == 3, 'the joiner kicked', 30)
+            joiner.wait_net(lambda s: s['ingame'] == 0, 'out of the game', 30)
+            joiner.wait_lobby(lambda s: lobby_dialog(joiner.raw()) is not None, 'the message about the kick', 30)
+            joiner.capture('kicked')
+            joiner.iclick('lobby_error_back', 'OK')
+            host.iclick('ws_launch', 'Start Game')
+            others = [host, *ends[2:]]
+            wait_launched(others, 1)
+            for g in others:
+                fixture_driver.wait_running(g, players=4, timeout=240)
+            time.sleep(a.play_seconds)
+            summary['final'] = {g.label: g.state()['telemetry'] for g in others}
+            summary['result'] = 'PASS'
+            return
+        lost_client(a, *ends, summary)
         summary['result'] = 'PASS'
         return
     if a.leave_launch:
@@ -1556,6 +1904,10 @@ def exercise_lan(a, info=None):
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner', joiner_stage)
         ends.append(joiner)
+        if a.lost_client or a.lost_host:
+            for label in ('third', 'late') if a.lost_client else ('third',):
+                time.sleep(3)
+                ends.append(End(a, out, label))
         summary['protocol'] = 'lobby'
         open_lan_screen(host, info)
         st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol')
@@ -1569,6 +1921,10 @@ def exercise_lan(a, info=None):
         summary['password_join'] = bool(password)
         set_lan_name(host, 'lanhost')
         set_lan_name(joiner, 'lanjoiner')
+        if a.lost_client or a.lost_host:
+            for g in ends[2:]:
+                open_lan_screen(g)
+                set_lan_name(g, 'lan' + g.label)
         exercise_lobby(a, host, joiner, ends, out, summary, password, saves)
     except Exception as e:
         summary['error'] = str(e)
@@ -1584,7 +1940,7 @@ def exercise_lan(a, info=None):
                 fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
             if summary['result'] == 'PASS':
                 check_refusals(out)
-            if a.joiner_orders and summary['result'] == 'PASS':
+            if (a.joiner_orders or a.lost_host) and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
             if a.computer and summary['result'] == 'PASS':
                 check_computer(out, summary, [s for s in (fixture_game.STAGE, joiner_stage) if s is not None])
@@ -1659,6 +2015,20 @@ def main():
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--leave-launch', choices=('back', 'dissolve', 'tab', 'close'),
                     help='the host leaves while its launch waits for a joiner that does not answer (POSIX)')
+    ap.add_argument('--leave-room', action='store_true',
+                    help='no match: Leave Game and Dissolve Game ask first; answered with no and with yes, and the '
+                         'question open when the player is kicked and when the host ends the game')
+    ap.add_argument('--lost-client', choices=('silent', 'leaves', 'exits', 'resigns', 'kicked', 'desync'),
+                    help='two more players join, and the joiner stops answering or leaves while the host waits for '
+                         'the last, or is kicked before the launch (POSIX); exits, resigns and desync need '
+                         '--lost-in-play')
+    ap.add_argument('--lost-in-play', action='store_true',
+                    help='with --lost-client: the joiner is lost from the running game; it stops answering (silent), its '
+                         'window is closed (leaves), it leaves by the pause menu, resigned before or not, or it alone '
+                         'changes a unit and is removed as out of sync (desync)')
+    ap.add_argument('--lost-host', choices=('leaves', 'exits'),
+                    help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
+                         'Exit game; one of the others must become the host of the game they play on (POSIX)')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--direct-join', action='store_true',
                     help='the joiner adds the host\'s address (127.0.0.1) on the Direct Connect tab and joins by it')
@@ -1684,8 +2054,17 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):
         ap.error('--leave-launch plays no LAN match')
-    if a.leave_launch and not hasattr(signal, 'SIGSTOP'):
-        ap.error('--leave-launch stops the joiner by a signal: not on Windows')
+    if a.leave_room and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary):
+        ap.error('--leave-room is a run of its own')
+    if a.lost_client and (a.lobby_only or a.leave_launch or a.share_file or a.return_via_summary):
+        ap.error('--lost-client is a run of its own')
+    if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns', 'desync') and not a.lost_in_play:
+        ap.error('--lost-in-play goes with --lost-client silent, leaves, exits, resigns or desync, the last three only with it')
+    if a.lost_host and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary
+                        or a.joiner_orders or a.desync_check):
+        ap.error('--lost-host is a run of its own')
+    if (a.leave_launch or a.lost_client or a.lost_host) and not hasattr(signal, 'SIGSTOP'):
+        ap.error('--leave-launch, --lost-client and --lost-host stop a player by a signal or an X11 message: not on Windows')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):

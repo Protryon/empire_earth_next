@@ -8,90 +8,91 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-pub const MODEL: GraphicKind = GraphicKind(0x39);
-
 /// `EEE2DParticle`'s and `EEE3DParticle`'s state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Particle {
-    /// `mVelocity` (saved)
+    /// `velocity` (saved)
     pub velocity: Ge3DPoint,
-    /// the renderer's moved position (2D `mDrawPosition`, 3D `mPosition`)
+    /// the renderer's moved position (2D `mDrawPosition`, 3D `position`)
     pub draw_position: Ge3DPoint,
     /// 0..1 (2D `mDrawAge`, 3D `mLifeFraction`)
     pub draw_age: f32,
     /// `mAge`: ms (saved)
     pub age: f32,
-    /// 2D `mRotation`, 3D `mYaw` (saved), 3D `mPitch`, `mRoll` (saved)
+    /// 2D `mRotation`, 3D `mYaw` (saved), 3D `pitch`, `roll` (saved)
     pub yaw: f32,
     pub pitch: f32,
     pub roll: f32,
-    /// `mBrightness` (saved)
+    /// `brightness` (saved)
     pub brightness: f32,
     /// `mLastTime`: the game clock at the last move (saved)
     pub last_time: f32,
-    /// `mDuration`
+    /// `duration`
     pub duration: f32,
     /// `mMoved`: the renderer moved it (the tick applies the position)
     pub moved: bool,
 }
 
-/// What a particle's set-up reads from its graphic effect: `mIntParam1` (0: random turn), `GetParam2()`,
-/// `GetParam3()` and (the 3D particle's other spelling of the same values) `mParam2`, `mParam3`.
+/// What a particle's set-up reads from its graphic effect. The brightness is drawn at random within the spread on both
+/// sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleSetUp {
-    pub int_param1: i32,
-    pub param2: f32,
-    pub param3: f32,
+    pub fixed_turn: bool,
+    pub brightness: f32,
+    pub brightness_spread: f32,
 }
 
 /// What a particle's move reads (the C++ fills it per call).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleTick {
-    /// `gPhysics->mGameClock`, `mGameOver`
+    /// `gPhysics->mGameClock`, `game_over`
     pub now: f32,
     pub game_over: bool,
-    /// `gWorld.mWindDirection`
+    /// `gWorld.wind_direction`
     pub wind: Ge3DPoint,
-    /// the effect's position (2D: `mPosition`; 3D: the transformation's)
+    /// the effect's position (2D: `position`; 3D: the transformation's)
     pub position: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mParam4`, `mParam8`, `GetParam9()`, `GetParam10()`, `mParam11`, `mFlag2`
+    /// the graphic effect's from here on (see [`ParticleMotion`])
     pub duration: u32,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
+    pub rise: f32,
+    pub gravity: f32,
+    pub wind_share: f32,
+    pub restitution: f32,
+    pub drag: f32,
+    pub bounces: bool,
 }
 
-/// What a particle or emitter move reads: the wind and the graphic effect's `GetParam4()`, `GetParam8()`, `GetParam9()`,
-/// `GetParam10()`, `mParam11`, `mFlag2`.
+/// What a particle's or an emitter's move reads: the wind and the graphic effect's own numbers, in tiles and seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleMotion {
     pub wind: Ge3DPoint,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
+    /// how fast it rises whatever its velocity
+    pub rise: f32,
+    pub gravity: f32,
+    /// how much of the wind carries it
+    pub wind_share: f32,
+    /// how much of its speed a bounce gives back
+    pub restitution: f32,
+    pub drag: f32,
+    /// off the ground; it then also ends off the map
+    pub bounces: bool,
 }
 
 impl ParticleMotion {
     pub fn advance(&self, velocity: &mut Ge3DPoint, origin: Ge3DPoint, step: f32) -> Ge3DPoint {
-        let drag = -self.param11;
+        let drag = -self.drag;
         let v = *velocity;
-        let fall = -self.param8 + v.z * drag;
+        let fall = -self.gravity + v.z * drag;
         *velocity = Ge3DPoint { x: v.x * drag * step + v.x, y: v.y * drag * step + v.y, z: fall * step + v.z };
         Ge3DPoint {
-            x: self.param9 * self.wind.x * step + velocity.x * step + origin.x,
-            y: self.param9 * self.wind.y * step + velocity.y * step + origin.y,
-            z: self.param9 * self.wind.z * step + self.param4 * step + velocity.z * step + origin.z,
+            x: self.wind_share * self.wind.x * step + velocity.x * step + origin.x,
+            y: self.wind_share * self.wind.y * step + velocity.y * step + origin.y,
+            z: self.wind_share * self.wind.z * step + self.rise * step + velocity.z * step + origin.z,
         }
     }
 
     pub fn terrain_tile(&self, position: Ge3DPoint) -> Option<[u32; 2]> {
-        self.flag2.then(|| [um::floor_unsigned(position.x), um::floor_unsigned(position.y)])
+        self.bounces.then(|| [um::floor_unsigned(position.x), um::floor_unsigned(position.y)])
     }
 }
 
@@ -169,17 +170,17 @@ impl Contact {
 
 impl Particle {
     pub fn set_up(&mut self, kind: GraphicKind, rng: &EffectRandom, s: &ParticleSetUp) {
-        let turn = || if s.int_param1 == 0 { rng.random() * std::f32::consts::TAU } else { 0.0 };
+        let turn = || if !s.fixed_turn { rng.random() * std::f32::consts::TAU } else { 0.0 };
         self.age = 0.0;
         self.yaw = turn();
-        let maximum = if kind == MODEL {
+        let maximum = if kind == GraphicKind::PARTICLE_3D {
             self.pitch = turn();
             self.roll = turn();
-            s.param3 + s.param2
+            s.brightness_spread + s.brightness
         } else {
-            s.param2 + s.param3
+            s.brightness + s.brightness_spread
         };
-        let minimum = s.param2 - s.param3;
+        let minimum = s.brightness - s.brightness_spread;
         let b = rng.random() * (maximum - minimum) + minimum;
         self.brightness = if b > 0.0 { b.min(1.0) } else { 0.0 };
     }
@@ -191,7 +192,7 @@ impl Particle {
     }
 
     pub fn update(&mut self, kind: GraphicKind, t: &ParticleTick) -> Update {
-        let model = kind == MODEL;
+        let model = kind == GraphicKind::PARTICLE_3D;
         let elapsed = t.now - self.last_time;
         if elapsed.is_nan() || elapsed.abs() <= 0.0001 || (!model && t.game_over) {
             return Update::Complete;
@@ -204,16 +205,16 @@ impl Particle {
         }
         let motion = ParticleMotion {
             wind: t.wind,
-            param4: t.param4,
-            param8: t.param8,
-            param9: t.param9,
-            param10: t.param10,
-            param11: t.param11,
-            flag2: t.flag2,
+            rise: t.rise,
+            gravity: t.gravity,
+            wind_share: t.wind_share,
+            restitution: t.restitution,
+            drag: t.drag,
+            bounces: t.bounces,
         };
         let position = motion.advance(&mut self.velocity, t.position, elapsed / 1000.0);
         if let Some(tile) = motion.terrain_tile(position) {
-            Update::Terrain(Contact { position, tile, model, duration, restitution: t.param10 })
+            Update::Terrain(Contact { position, tile, model, duration, restitution: t.restitution })
         } else {
             self.queue(position, duration);
             Update::Complete
@@ -223,7 +224,7 @@ impl Particle {
     pub fn step(&mut self, kind: GraphicKind, now: f32) -> Motion {
         let age = now - self.last_time + self.age;
         // Model particles survive an unordered comparison, sprites do not.
-        if age > self.duration || (kind != MODEL && (age.is_nan() || self.duration.is_nan())) {
+        if age > self.duration || (kind != GraphicKind::PARTICLE_3D && (age.is_nan() || self.duration.is_nan())) {
             Motion::Finished
         } else if std::mem::take(&mut self.moved) {
             Motion::Moved
@@ -240,8 +241,10 @@ mod tests {
     fn contact_and_step_consume_a_bounce_once() {
         let mut p =
             Particle { duration: 1000.0, velocity: Ge3DPoint { x: 0.0, y: 0.0, z: -2.0 }, ..Default::default() };
-        let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, param10: 0.5, ..Default::default() };
-        let Update::Terrain(contact) = p.update(MODEL, &tick) else { panic!("expected terrain query") };
+        let tick = ParticleTick { duration: 1000, now: 500.0, bounces: true, restitution: 0.5, ..Default::default() };
+        let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_3D, &tick) else {
+            panic!("expected terrain query")
+        };
         assert_eq!(contact.position.z, -1.0);
         assert_eq!(contact.off_map(), Update::Complete);
         assert_eq!(contact.surface(-2.0), Surface::AboveGround);
@@ -249,15 +252,17 @@ mod tests {
         assert!(!p.moved);
         contact.resolve(&mut p, Some((0.0, Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 })));
         assert_eq!((p.draw_age, p.draw_position.z, p.velocity.z), (0.5, 0.0, 1.0));
-        assert_eq!(p.step(MODEL, 1000.0), Motion::Moved);
-        assert_eq!(p.step(MODEL, 1000.0), Motion::Stationary);
-        assert_eq!(p.step(MODEL, 1001.0), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1000.0), Motion::Moved);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1000.0), Motion::Stationary);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1001.0), Motion::Finished);
     }
     #[test]
     fn sprites_check_space_and_expire_off_map() {
         let mut p = Particle::default();
-        let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, ..Default::default() };
-        let Update::Terrain(contact) = p.update(GraphicKind(0x2e), &tick) else { panic!("expected terrain query") };
+        let tick = ParticleTick { duration: 1000, now: 500.0, bounces: true, ..Default::default() };
+        let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_2D, &tick) else {
+            panic!("expected terrain query")
+        };
         assert_eq!(contact.surface(0.0), Surface::CheckSpace);
         assert_eq!(contact.off_map(), Update::Finished);
         assert!(!p.moved);
@@ -266,7 +271,7 @@ mod tests {
     #[test]
     fn sprite_and_model_expiry_differ_on_unordered_time() {
         let mut p = Particle::default();
-        assert_eq!(p.step(MODEL, f32::NAN), Motion::Stationary);
-        assert_eq!(p.step(GraphicKind(0x2e), f32::NAN), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, f32::NAN), Motion::Stationary);
+        assert_eq!(p.step(GraphicKind::PARTICLE_2D, f32::NAN), Motion::Finished);
     }
 }

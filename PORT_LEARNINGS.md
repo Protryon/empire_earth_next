@@ -49091,6 +49091,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   again.
 - **One round does not show every place.** rustc names one element of an array at a time, and it checks a crate only
   when the crates below it compile.
+- **`cargo check --workspace --all-targets` does not compile every test.** `ee_game` turns on `ee_sim`'s `test-world`
+  for the whole workspace, so a test under `cfg(not(feature = "test-world"))` is left out and its error shows only when
+  `ee_sim`'s own tests are built. Check `-p ee_sim --all-targets --features ee_sim/test-rng` as well.
 - **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
   changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
 
@@ -49183,3 +49186,117 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Merging render passes can change pixels on Metal,** a few hundred at the edges of trees, though the draws and their
   order are the same. WARP showed none. `@invariant` moves positions by a rounding error, and with them the ground's colours by one level.
 - **"Skipped" is not "passed":** 31 device tests asked for a fallback adapter, which macOS has not, and had never run there.
+
+## Powers aimed at a unit were never cast (2026-12-24)
+
+- **Seen:** a game that lets every caster use its power (EE-SIM, `sim_oracle.py crossings`). The order was accepted, the
+  caster walked into range and turned to its target, and then went idle with all its power.
+- **Which:** fire, plague, nano virus, shield battery, time warp, logic bomb, SAS bomb, conscription, and the special
+  attacks (the capital ship's weapon, flaming arrows, the pilum). For people and computer players alike.
+- **Why:** the caster's script asks `CalamityTargetStillValid` right before `CastCalamity`. The original called the base
+  class there by name (`theClass->EECalamityClass::CanCastAt(..., NULL)`): the caster lives and has the power, the
+  order's tile is in sight and not protected. d617a079e6 (18 November) folded the three base classes into
+  `EECalamityClass`, whose `CanCastAt` then ran the rule of the class's kind. The call by name still compiled, but it
+  meant something else: "is NULL a good target?", and the answer was always no.
+- **Fix:** `Cast::of_any_class` asks the common part only. The order is still checked with its target.
+- **What the original does not ask at that moment:** the target. One that died, left the map or cloaked is caught just
+  before (`EnemyUnitDestroyed`); one that is gone from the world by the cast itself. One that changed its owner or walked
+  off the order's tile is hit. The port does the same.
+- **When classes are folded, look for calls that name a base** (`object->Base::Method()`). They asked for the base on
+  purpose, and no compiler reports them.
+- **No comparison game showed it,** because the same mistake was in both programs and no computer player used such a power.
+  The usual games (seeds 2-4, late 3 and 5) are the same to the end with the fix. "Accepted" is not "done": check that
+  the power fell and the target felt it.
+- **Checked in EE-SIM:** both players cast each of them on a unit but two, flaming arrows (it needs a civilization's
+  power) and the pilum (gone from the Dark Age on). Neither was reached.
+- **A volcano with soldiers on its site is cast before and after the fix:** units that can move do not block the site. The
+  original's last question does not ask for a free site at all, and now neither does ours. That matters only when a
+  building was put there after the order; no game has shown that case.
+
+## The scripted editor gate failed unseen from 23 to 24 December
+
+Nobody ran `tools/sim_editor.py` for a day, and three changes met in it. The images of the batches showed which one did
+what: run the script on an old and a new image, each with the `data/` and `tools/` of its commit.
+
+- **A unit just placed was missing, at random.** Since 5ebe89c6d3 the headless interface loop has no pause, so a step
+  could come before the physics thread put the placed units on the map. Units that went there together also gave another
+  World in the save. Each step now flushes the world first (`sed_steps.rs`).
+- **"The scenario editor was used on thread driver".** Since 420ffab3b1 only the UI thread finds the editor. The driver
+  now asks it for the load thread (`sed_run.rs`). A release build only logs such a use; a debug build stops.
+- **Other digests of the mesh and the save chunks.** The ground's shades come from the game's seed since 6dd4ab043e
+  (meant), and the save version is 302 since efa6f2a589. The reference is renewed. Proof that nothing else changed: a
+  build of the new code with the old shades (seeded by the clock, which the script pins) and version 301 gave the old
+  reference, all 9,358 lines. In a quick save from before and after the change only the points' colour indices and the
+  4 bytes of the seed after them differ in the map's chunk.
+
+A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
+
+## The editor gate failed after a change of the saves (2026-12-24)
+
+- **Seen:** five of `sim_editor.py`'s 9,358 lines differed, all of chunk 7 (the World): 148 or 149 bytes more in each save.
+- **Cause:** 1f6b6110b3, on purpose. A save also keeps the exact statistics of a class whose speed differs from its base
+  class, and the script's maps have such classes. An `ee-sim` of the commit before it (f615dd6f3a) passes; one of
+  1f6b6110b3 gives exactly the five new digests.
+- **Fix:** the five lines of `tools/sim_editor/expected.txt` are renewed. Whoever changes what a save holds runs
+  `sim_editor.py` and renews the reference in the same commit.
+- **Also:** two runs in one stage disturbed each other (saved files in a list, the stage deleted under the second run).
+  A run holds a lock on its slot now.
+
+## A square without ground under every rally flag (2026-12-24)
+
+- **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
+  opaque plate of one colour (179, 197, 230) lay on it.
+- **Cause:** the ring that turns on the ground around the flag is a part of the flag's model with its own material, and
+  its texture is transparent but for the ring. dd3be00db0 (2026-12-22) moved the lookup of such parts from an effect's
+  creation to its drawing. The simulation's hosts got the new answer (`orbital_model`), the host of the drawing passes
+  (`DrawQueuedHost`) did not. The trait answered "no model" for it, so the part got no texture and did not turn.
+- **The same fault** left the rings of the priest tower's swirl without their texture (by its row and model; not
+  photographed) and stopped the parts of the hurricane, the anti-matter storm and the plague's animals.
+- **A default in a trait hides the host that forgot to answer.** `orbital_model` has none any more. The other answers
+  that a drawing pass needs have one only in the tests.
+- **The effects' own tests passed all the time:** their host also said "no model". The new tests draw through the
+  real `DrawQueuedHost`.
+- **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
+  open panel. Click twice, or place the pointer again, before you call it a fault of the game.
+
+## A remembered building had another player's mod texture (2026-12-24)
+
+- **Symptom:** none in the original's content. With a mod that gives players their own textures, a remembered building
+  or a building's preview was drawn with the texture of the wrong player, or with none.
+- **Cause:** the drawing code cut the player's 64-bit handle to an `i32` and took it for the player's seat. A handle's low
+  bits are a serial number, so they count the players in the order they were made. That was the seat only as long as
+  the players were made in seat order and in the first game.
+- **Fix:** `seat_of` in `render_object.rs` asks the World for the seat and gives a `PlayerId`.
+- **Where else:** the same cut (`as i32`, `as u32` behind a handle) was looked for in all crates. `SavedUnitId` and
+  `EffectHandle` are 32 bits wide and lose nothing.
+
+## Test values that became handles: 0 stood for none (2026-12-24)
+
+- **Symptom:** after 700 test numbers became `fixture(n)`, two tests failed with `0 is no handle`. Everything compiled.
+- **Cause:** a helper took the number as an argument, and one caller passed 0 for "no player".
+- **Fix:** such a helper takes `Numbered::numbered(n)`, which gives `None` for 0. After a rewrite by script, run the
+  crate's whole tests once: the compiler sees no difference between a 0 that means none and any other number.
+
+## The editor's live check sometimes stops at the quick load (branch rust-harness-iclick, 2026-12-24)
+
+- **Symptom:** `fixture_game.py`'s editor run failed once with `the fixture says 'rejected' for 'iclick 4294967295 26'`,
+  before any game had started. The same run had passed half an hour earlier.
+- **Cause:** a click names a widget by its index in the last listing. Under load the two listings that `settled_widget`
+  compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
+- **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
+  widget that stays rejected fails the run as before.
+
+## Units stood still in the editor's test, and painted ground was gone (2026-12-24)
+
+- **Symptom:** in a scenario's test no unit placed since the last load moved, whatever its order. It had a goal and a
+  finished path. The terrain painted since then was the old one again.
+- **Cause:** from save version 0.253 (3b09d73293, 9 November) a load leaves work for the game's first tick: the units'
+  order and step lists, later also terrain, technologies, rules, clock and seed. The editor never ticks. After a file
+  opened there, a quick load or a return from a test, that work waited for the first tick of the next test and took
+  effect on whatever the author had made by then, a new blank map too.
+- **Fix:** a load into the editor ends at once (`physics::finish_editor_load`). A load also starts the living, placed
+  units that a save has in no list: saves made in such a test are like that. Of 80 state dumps with 7,562 units, the 74
+  of healthy games have no such unit and the 6 of such tests have only such units.
+- **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
+  scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
+- **Where else:** whatever waits for "the first tick" must say what happens when none comes.

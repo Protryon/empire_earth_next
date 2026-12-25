@@ -24,7 +24,6 @@ pub mod editor_actions_host;
 pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
-pub(crate) use gfxops_direct::window_size as game_window_size;
 pub(crate) mod ghost_preview;
 pub mod graphics;
 pub mod message;
@@ -56,11 +55,10 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
-mod player_archive;
+pub mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
-pub(crate) mod slots;
 //
 //
 
@@ -100,7 +98,6 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 pub(crate) mod rmap_host;
-/// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
 pub(crate) mod scenario_text;
@@ -112,12 +109,9 @@ pub mod weather;
 //
 
 // ---- round 10, lane E: the entry, the start screen, the test drivers
-/// cbindgen:ignore
 pub mod saved_games;
-/// cbindgen:ignore
 pub mod start_screen;
 pub(crate) mod status;
-/// cbindgen:ignore
 pub mod world_stats;
 //
 //
@@ -125,10 +119,8 @@ pub mod world_stats;
 // ---- round 11, lane A: the Graphics Thread and the Map
 pub mod fx_world;
 pub mod map_more;
-pub mod ro_lists;
+pub(crate) mod pictures;
 pub mod ro_misc;
-pub mod ro_models;
-pub mod ro_raster;
 pub(crate) mod texture_layers;
 //
 //
@@ -181,10 +173,8 @@ mod texture_pack_scan_tests;
 
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
-/// cbindgen:ignore
 pub mod posix_main;
 pub mod teams;
-/// cbindgen:ignore
 pub mod window_pump;
 //
 
@@ -209,13 +199,14 @@ pub mod rast;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
-/// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
+/// Player `pl`'s `color` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {
-    let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
+    let c = records::with_player(pl, |p| p.objects.color, sim_world);
     [c.red, c.green, c.blue]
 }
 
@@ -240,19 +231,10 @@ pub(crate) fn unit_dereference(
 pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, _: &mut ee_sim::World) {
     ee_base::plat_core::message::show_message(title, text, flags);
 }
-pub(crate) fn gfx_resume_pause(resume: bool) {
-    #[cfg(not(test))]
-    crate::rts::graphics::request_pause(!resume);
-    #[cfg(test)]
-    let _ = resume;
-}
-/// Whether the campaign file loads (its error text in `err`).
-pub(crate) fn campaign_loads(file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
-    let file = wstr::bytes(file_str);
+/// Whether the campaign file loads.
+pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, &file, error, false, sim_world)
-    })
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -269,7 +251,7 @@ pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: 
         pl,
         |p| {
             let po = &mut p.objects;
-            ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+            ee_sim::units::player_rest::set_player_color(&mut po.color, &mut po.shade_color, c);
         },
         sim_world,
     );
@@ -285,14 +267,14 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
     ee_base::time::time_of_day()
 }
 
-/// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
+/// Saves the live calamity `calamity` (`load_or_save_calamity`).
 pub(crate) fn calamity_save(
     calamity: ee_sim::ids::CastHandle,
     file: &mut ee_base::fs::GameFile,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut record = records::calamity(calamity, sim_world).clone();
-    calamity_io::ee_gamecpp_calamity_io(&mut record, file, false, sim_world)
+    calamity_io::load_or_save_calamity(&mut record, file, false, sim_world)
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
@@ -300,48 +282,9 @@ pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
-/// A record its owner names by key and frees when it goes.
-pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
-
-impl<K: Copy> OwnedPtr<K> {
-    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
-        Self(p, free_fn)
-    }
-}
-
-impl<K: Copy> Drop for OwnedPtr<K> {
-    fn drop(&mut self) {
-        (self.1)(self.0);
-    }
-}
-
-/// Registers a new empty text.
-pub(crate) fn str_new() -> P {
-    global_objects::new_wide(ee_sim::wide_text::WideText::new())
-}
-
-/// Frees a text registered by `str_new`.
-pub(crate) fn str_free(p: P) {
-    global_objects::delete_wide(p);
-}
-
-/// Sets `gMouse`'s position and clamps to its bounds.
-pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
-}
-
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
-}
-
-pub(crate) fn options_player_new() -> P {
-    global_objects::opt_slot(global_objects::new_options(), 0)
-}
-pub(crate) fn options_player_delete(p: P) {
-    if p != 0 {
-        global_objects::delete_game_options(p - global_objects::opt_slot(0, 0));
-    }
 }
 
 /// Starts the network client threads.
@@ -351,18 +294,16 @@ pub(crate) fn entry_client_start_threads() {
     }
 }
 
-/// Replaces `world.mMap`, deleting any previous map.
+/// Replaces `world.map`, deleting any previous map.
 pub(crate) fn world_set_map(
     owner: &crate::sim_world::WorldCell,
-    w: P,
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let _ = w;
-    if let Some(old) = sim_world.rts_record.mMap {
+    if let Some(old) = sim_world.rts_record.map {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    sim_world.rts_record.mMap = map;
+    sim_world.rts_record.map = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -374,7 +315,7 @@ pub(crate) fn delete_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world
 
 /// Take the world's scenario manager away and delete it.
 pub(crate) fn drop_world_scenario(sim_world: &mut ee_sim::World) {
-    if let Some(manager) = sim_world.world_record.mScenarioManager.take() {
+    if let Some(manager) = sim_world.world_record.scenario_manager.take() {
         delete_scenario(manager, sim_world);
     }
 }
@@ -412,21 +353,14 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World
 
 /// Sets `gViewport`'s view rectangle.
 pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rect: &ee_base::math::types::GeRectangle) {
-    let vp = rast::update_game_viewport(|vp| {
-        vp.set_view_rectangle(rect);
-        *vp
-    });
-    rast::publish_projection(camera, &vp);
+    camera.edit_viewport(|vp| vp.set_view_rectangle(rect));
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
-pub(crate) fn window_os_op(op: u8) {
+pub(crate) fn window_os_op(owner: &crate::sim_world::WorldCell, op: u8) {
     #[cfg(not(test))]
     {
-        let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
-        if game_window().is_none() {
-            return;
-        }
+        let Some(os) = owner.window.platform_window() else { return };
         match op {
             0 => os.show(false),
             1 => os.raise(),
@@ -436,106 +370,17 @@ pub(crate) fn window_os_op(op: u8) {
         }
     }
     #[cfg(test)]
-    let _ = op;
+    let _ = (owner, op);
 }
 
-/// The game window: None before it is made and after it is deleted.
-static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
-
-/// The game window, or None before the window is made and after it is deleted.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Read both published dimensions without borrowing the window during a platform call.
-pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    Some(game_window()?.client_size())
-}
-
-/// The previous window is returned to the caller for teardown.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn set_game_window(
-    window: Option<ee_render::window::SharedWindow>,
-) -> Option<ee_render::window::SharedWindow> {
-    std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
-}
-
-/// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EffectQueue {
-    /// Pass 2: with the ground shadows.
-    Ground,
-    /// Pass 3: EEE3DGoal's 2D text overlay (R3.7 in-world 2D), with the unit labels.
-    Labels,
-    /// Pass 4: with the terrain.
-    Terrain,
-    /// Pass 5: with the units.
-    Units,
-    /// Pass 6: with the water.
-    Water,
-}
-
-impl EffectQueue {
-    /// `queues_draw`'s pass number.
-    fn pass(self) -> u32 {
-        match self {
-            Self::Ground => 2,
-            Self::Labels => 3,
-            Self::Terrain => 4,
-            Self::Units => 5,
-            Self::Water => 6,
-        }
-    }
-}
-
-/// Draws the effects of `queue` (`queues_draw`) in the graphics system the caller holds. The 3D queues are drawn in
-/// the effects' scene block; the labels' queue is 2D and is not.
-pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
-    let record = queue != EffectQueue::Labels;
-    if record {
-        ro_models::held::scene_effects(g, true);
-    }
-    ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
-    if record {
-        ro_models::held::scene_effects(g, false);
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
-pub(crate) fn world_read_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    if lock {
-        crate::sim_world::read_lock();
-    } else {
-        crate::sim_world::read_unlock();
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for writing.
-pub(crate) fn world_write_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    // Paired legacy calls can run inside a command that already owns the
-    // writer. Only the outer owner may release it. A read guard alone still
-    // cannot be upgraded to a writer.
-    thread_local! {
-        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    if lock {
-        if crate::sim_world::held_depths().1 != 0 {
-            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
-        } else {
-            crate::sim_world::write_lock();
-        }
-    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
-        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
-    } else {
-        crate::sim_world::write_unlock();
-    }
+/// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
+pub(crate) fn effect_queues_draw_in(
+    g: &mut ee_render::renderer::system::System,
+    queue: ee_render::gfx::effect_draw::EffectQueue,
+) {
+    g.begin_block(ee_render::renderer::RecordTarget::Effects);
+    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
 /// RAII shared read guard on [`crate::sim_world::WorldCell`]: acquires a read lock only when the
@@ -568,14 +413,9 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `gOrthographicView`.
-pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.mB5D6)
-}
-
 /// `unit->GetUnitID()` (0 for no unit).
 pub(crate) fn unit_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
-    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world))
+    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.unit_id as i64, sim_world))
 }
 
 /// `player->GetPlayerID()`.
@@ -585,11 +425,7 @@ pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
 
 /// The unit, when it is a complex one.
 pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-    u.key().filter(|&u| {
-        let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
-        EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0
-    })
+    u.key().filter(|&u| records::with_unit_in(u, |unit| unit.rts.object_kind.is_complex(), sim_world))
 }
 
 /// `cx->mGoalQueues[index].mGoals`.
@@ -603,32 +439,23 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> Option<EEUnitGoalKind> {
+    sim_world.goals().kind(goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: Option<ee_sim::ids::GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
-    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
+    goal.filter(|&goal| goal_kind(goal, sim_world) == Some(kind))
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: &mut GameFile) {
     let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
-}
-
-/// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
-pub(crate) fn opt_player_assign(dst: P, src: P) {
-    {
-        let value = crate::gamecpp::records::options_player(src);
-        crate::gamecpp::records::edit_options_player(dst, |r| *r = value);
-    }
-    wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 
 /// Put an action in the UI thread's queue (the tests have none).
@@ -647,12 +474,6 @@ pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     }
     #[cfg(test)]
     None
-}
-
-/// Constructs `gMouse` (`ge_direct::mouse_new`).
-pub(crate) fn mouse_new() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_new();
 }
 
 /// Creates the UI manager. It is ready once its constructor has run.
@@ -674,7 +495,7 @@ pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
-            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+            crate::ui_runtime::ui_make::ui_manager_delete(manager, sim_world);
         }
     }
 }
@@ -694,9 +515,8 @@ pub(crate) fn ui_editor_clear_selection(owner: &crate::sim_world::WorldCell, sim
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
-    let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
+pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: &[u8], sim_world: &mut ee_sim::World) {
+    crate::civilization::profile::Change::Civilization(name).apply(pl, sim_world);
 }
 
 /// A transformation's position.

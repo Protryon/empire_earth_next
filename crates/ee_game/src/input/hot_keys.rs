@@ -1,7 +1,9 @@
 //! Gameplay shortcuts: typed actions over a snapshot of the units.
 //! HUD idle buttons preserve Shift from the click.
 
-use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
+use ee_data::known;
+use ee_sim::ids::{ClassId, FamilyId};
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -19,7 +21,7 @@ pub enum Selection {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UnitSelection {
-    unit_type: i32,
+    unit_type: Option<ClassId>,
     idle_workers: bool,
     idle_military: bool,
     select_all: bool,
@@ -50,7 +52,7 @@ impl Aircraft {
 }
 
 impl Shortcut {
-    pub(crate) fn units(unit_type: i32, idle_workers: bool, idle_military: bool, select_all: bool) -> Self {
+    pub(crate) fn units(unit_type: Option<ClassId>, idle_workers: bool, idle_military: bool, select_all: bool) -> Self {
         Self::Units(UnitSelection { unit_type, idle_workers, idle_military, select_all })
     }
 
@@ -74,7 +76,7 @@ impl Shortcut {
                     | (units.idle_workers as u32) << 16
                     | (units.idle_military as u32) << 17
                     | (units.select_all as u32) << 18
-                    | (units.unit_type as u32 & 0xffff)
+                    | units.unit_type.map_or(0, |unit_type| unit_type.raw().into())
             }
         }
     }
@@ -97,8 +99,6 @@ impl Shortcut {
 }
 
 // Retained for the recorded screen operation trace.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_HK_SHIFT: u32 = 0x265;
 
 /// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,
 /// `command`, `max_velocity`, `complex_id`, `selected`) are filled for a complex, living unit on a tile; the
@@ -113,9 +113,9 @@ pub struct EeScreensHotKeyUnit {
     pub on_tile: bool,
     /// The selected group contains the complex unit.
     pub selected: bool,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub category: EEUnitCategory,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub max_velocity: f32,
     pub c_commandable: bool,
     /// The complex unit's tile x is not -10000.
@@ -126,21 +126,16 @@ pub struct EeScreensHotKeyUnit {
     /// The complex unit's class has the role `airplane`.
     pub c_airplane: bool,
     pub c_hit_points: i32,
-    pub c_goal_kind: Option<u32>,
-    pub c_family: u32,
+    /// `None` without a goal, `Some(None)` for one that is gone
+    pub c_goal_kind: Option<Option<EEUnitGoalKind>>,
+    pub c_family: FamilyId,
     pub c_ammo: u32,
-    pub c_type: i32,
+    pub c_type: ClassId,
     pub c_max_hit_points: i32,
     pub distance: f32,
 }
 
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
-const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-const TYPE_SPACE_FIGHTER: i32 = ee_data::known::unit::SP15_SPACE_FIGHTER;
-const TYPE_PLANETARY_FIGHTER: i32 = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER;
 
 /// The game's calls of the hot keys.
 pub trait HotKeyHost {
@@ -166,9 +161,8 @@ pub enum IdleUnit {
 
 impl IdleUnit {
     fn selection(self) -> UnitSelection {
-        const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
         UnitSelection {
-            unit_type: if self == Self::Citizen { TYPE_CITIZEN } else { 0 },
+            unit_type: (self == Self::Citizen).then_some(known::unit::CITIZEN),
             idle_workers: self == Self::Citizen,
             idle_military: self == Self::Military,
             select_all: false,
@@ -197,7 +191,7 @@ fn select_units<H: HotKeyHost + ?Sized>(
 ) {
     let UnitSelection { unit_type, idle_workers, idle_military, select_all } = selection;
     h.update_selection(sim_world);
-    let special = unit_type == TYPE_TOWN_CENTER;
+    let special = unit_type == Some(known::unit::B_TOWN_CENTER);
     // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
     let mut units: Vec<(usize, u32, bool)> = Vec::new();
     let all = h.units(false, sim_world);
@@ -205,20 +199,20 @@ fn select_units<H: HotKeyHost + ?Sized>(
         let entry = (i, u.complex_id, u.selected);
         let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen
             || u.category == EEUnitCategory::kUnitCategoryNavalCitizen;
-        let idle = u.command == EEUnitActionID::kActionIdle as u32;
-        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition as u32) {
+        let idle = u.command == EEUnitActionID::kActionIdle;
+        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition) {
             units.push(entry);
         }
         if idle_military && !citizen && idle && u.max_velocity > 0.0 {
             units.push(entry);
         }
-        if special && (u.unit_type == TYPE_CAPITOL || u.unit_type == TYPE_TOWN_CENTER) {
+        if special && (u.unit_type == known::unit::B_CAPITOL || u.unit_type == known::unit::B_TOWN_CENTER) {
             units.push(entry);
         }
-        if unit_type == TYPE_GRANARY && u.unit_type == TYPE_GRANARY_IMPROVED {
+        if unit_type == Some(known::unit::B_GRANARY) && u.unit_type == known::unit::B_GRANARY_IMPROVED {
             units.push(entry);
         }
-        if !idle_workers && !idle_military && !special && unit_type == u.unit_type {
+        if !idle_workers && !idle_military && !special && unit_type == Some(u.unit_type) {
             units.push(entry);
         }
     }
@@ -281,21 +275,19 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         && (u.c_on_tile || u.c_contained)
         && !u.c_disabled
         && !u.c_has_previous_part
-        && u.c_goal_kind.is_none_or(|goal| goal == EEUnitGoalKind::kGoalLocation as u32);
+        && u.c_goal_kind.is_none_or(|goal| goal == Some(EEUnitGoalKind::kGoalLocation));
     if !free {
         return false;
     }
     let ammo = u.c_ammo;
-    let is = |family: EEUnitFamily| u.c_family == family as u32;
+    let is = |family| u.c_family == family;
     let kind_matches = match kind {
-        Aircraft::Bomber => is(EEUnitFamily::kUnitFamilyBomber) && ammo == 0x1f,
-        Aircraft::AtomicBomber => is(EEUnitFamily::kUnitFamilyAtomicBomber) && ammo == 0x1f,
-        Aircraft::Fighter => is(EEUnitFamily::kUnitFamilyAircraft) && ammo == 0xc,
-        Aircraft::OtherFighter => {
-            is(EEUnitFamily::kUnitFamilyAircraft) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29)
-        }
-        Aircraft::Space => u.c_type == TYPE_SPACE_FIGHTER,
-        Aircraft::Planetary => u.c_type == TYPE_PLANETARY_FIGHTER,
+        Aircraft::Bomber => is(known::family::BOMBER) && ammo == 0x1f,
+        Aircraft::AtomicBomber => is(known::family::ATOMIC_BOMBER) && ammo == 0x1f,
+        Aircraft::Fighter => is(known::family::AIRCRAFT) && ammo == 0xc,
+        Aircraft::OtherFighter => is(known::family::AIRCRAFT) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29),
+        Aircraft::Space => u.c_type == known::unit::SP15_SPACE_FIGHTER,
+        Aircraft::Planetary => u.c_type == known::unit::A_FIGHTER15_PLANETARY_FIGHTER,
     };
     kind_matches && (!u.c_contained || u.c_hit_points == u.c_max_hit_points)
 }
@@ -348,7 +340,7 @@ mod tests {
 
     #[test]
     fn numbers() {
-        assert_eq!(Shortcut::units(0x20, true, false, true).number(), 0x0f05_0020);
+        assert_eq!(Shortcut::units(Some(ClassId::new(0x20)), true, false, true).number(), 0x0f05_0020);
         assert_eq!(Shortcut::Aircraft(Aircraft::Planetary).number(), 0x0e55);
         assert_eq!(Shortcut::Group { action: GroupAction::Create, group: 9 }.number(), 0x0e39);
     }

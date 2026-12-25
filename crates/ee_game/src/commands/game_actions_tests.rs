@@ -2,18 +2,15 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{ClassId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
-use ee_sim::unit_ids::EEUnitTypeID;
+use ee_data::known;
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
+use ee_sim::message_ids::GameMessageKind;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::lle::nemsg::NetMessage;
-
-/// The scroll's velocity is one static: its tests one at a time.
-static SCROLL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A host answering from a closure and logging every question and record.
 struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
@@ -32,7 +29,7 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
     fn zoom(&mut self) -> f32 {
         0.5
     }
-    fn select(&mut self, rect: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize {
+    fn select(&mut self, rect: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize {
         let edges = [rect.left, rect.top, rect.right, rect.bottom];
         self.call(SELECT_UNITS, 0, &[kind as i64, class.map_or(0, |class| class.raw().into())], &edges).0 as usize
     }
@@ -85,22 +82,22 @@ fn the_constructors_defaults() {
         fields.set_defaults();
         fields
     };
-    let none = EETechTreeTechID::kTechNone as i32;
     let calamity = made(ActionKind::Calamity);
-    assert_eq!((calamity.mTechnology, calamity.mValid), (none, 1));
-    assert_eq!(made(ActionKind::Build).mTechnology, none);
-    assert!(made(ActionKind::Scroll).mAccelerate);
+    assert_eq!((calamity.technology, calamity.valid), (None, 1));
+    assert_eq!(made(ActionKind::Build).technology, None);
+    assert!(made(ActionKind::Scroll).accelerate);
     // a queued action is made with them
     let queued = GameAction::new(ActionKind::Build);
-    assert_eq!(queued.mTechnology, none);
+    assert_eq!(queued.technology, None);
 }
 
 #[test]
 fn raising_an_improvement_of_a_deleted_unit_in_the_editor_does_nothing() {
     for (held, applied) in [(0, 0), (0x40, 1)] {
         let mut r = EeScreensGaFields::zeroed(ActionKind::Upgrade);
-        r.mUnit = 9;
-        r.mRaise = true;
+        r.unit = 9;
+        r.raise = true;
+        r.improvement = Some(EEImprovementKind::kImprovementAreaEffect);
         // (24: the unit the action holds by id)
         let mut h = script(|op, _, args, _| if (op, args[0]) == (UNIT, 24) { held } else { 0 });
         Ga::new(&mut r, &mut h).run(&mut ee_sim::World::new());
@@ -115,10 +112,10 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     let mut r = EeScreensGaFields::zeroed(ActionKind::MouseClick);
     let mut h = script(|_, _, _, _| 0);
     Ga::new(&mut r, &mut h).select_at_mouse(1, sim_world);
-    assert!(r.mMessage.is_none());
+    assert!(r.message.is_none());
     Ga::new(&mut r, &mut h).select_at_mouse(0, sim_world);
-    assert!(r.mMessage.is_none(), "the message goes with the post");
-    assert_eq!(h.posted[0].mMessage.as_ref().map(number_of), Some(0x1010));
+    assert!(r.message.is_none(), "the message goes with the post");
+    assert_eq!(h.posted[0].message.as_ref().map(number_of), Some(0x1010));
     assert!(h.log.iter().any(|l| l.starts_with("record 0x4b []")));
     assert!(h.log.last().unwrap().starts_with(&format!("{POST} ")));
 }
@@ -128,14 +125,14 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
 fn a_slot_posted_twice_before_the_queue_runs_sends_both_messages() {
     let world = &mut ee_sim::World::new();
     let mut click = GameAction::new(ActionKind::MouseClick);
-    click.mTechnology = 7;
+    click.technology = Some(TechnologyId::new(7));
     let mut h = script(|_, _, _, _| 0);
     for _ in 0..2 {
         Ga::new(&mut click, &mut h).select_at_mouse(0, world);
     }
     let mut sent = Vec::new();
     for mut action in std::mem::take(&mut h.posted) {
-        assert_eq!((action.mKind, action.mTechnology), (ActionKind::MouseClick, 7));
+        assert_eq!((action.kind, action.technology), (ActionKind::MouseClick, Some(TechnologyId::new(7))));
         let mut run = script(|op, message, _, _| {
             if op == SEND {
                 sent.push(message);
@@ -153,9 +150,9 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
     const ENEMY: i64 = 22;
     const BUILDING: i64 = 33;
     for (explored, viewer, expected) in [
-        (true, VIEWER, EEMessageID::kMessageAttackUnit),
-        (true, ENEMY, EEMessageID::kMessagePathTo),
-        (false, VIEWER, EEMessageID::kMessagePathTo),
+        (true, VIEWER, GameMessageKind::AttackUnit),
+        (true, ENEMY, GameMessageKind::PathTo),
+        (false, VIEWER, GameMessageKind::PathTo),
     ] {
         let mut fields = EeScreensGaFields::zeroed(ActionKind::MouseClick);
         let mut host = script(|op, _, args, _| match (op, args[0]) {
@@ -179,7 +176,7 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
         Ga::new(&mut fields, &mut host).click_execute(click, &mut ee_sim::World::new());
         let record = host.log.iter().find(|l| l.starts_with("record ")).unwrap();
         assert!(record.starts_with(&format!("record {:#x} ", expected as u32)), "{record}");
-        if expected == EEMessageID::kMessageAttackUnit {
+        if expected == GameMessageKind::AttackUnit {
             assert!(record.contains("[123 "), "{record}");
         }
     }
@@ -188,9 +185,9 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
 #[test]
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let sim_world = &mut ee_sim::World::new();
-    assert_eq!(lasso_type(0xdf, 0xdf), None);
-    assert_eq!(lasso_type(0xdf, 0xe0), Some(ClassId::new(0xdf)));
-    assert_eq!(lasso_type(0, 0xe0), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xdf), None);
+    assert_eq!(lasso_type(ClassId::new(0xdf), 0xe0), Some(ClassId::new(0xdf)));
+    assert_eq!(lasso_type(ClassId::new(0), 0xe0), None);
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
     let mut seen = Vec::new();
     let mut h = script(|op, _, i, f| match op {
@@ -201,11 +198,11 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
         }
         _ => 0,
     });
-    for (flags, ty) in [(0, 5u32), (2, 5), (1, 5), (4, 5), (1, 0xffff_ffff), (0, 0xdf)] {
+    for (flags, ty) in [(0, 5), (2, 5), (1, 5), (4, 5), (1, 0xffff), (0, 0xdf)] {
         Ga::new(&mut r, &mut h).lasso_select(
             GeRectangle { left: 11., top: 22., right: 33., bottom: 44. },
             flags,
-            lasso_type(ty, 0x300),
+            lasso_type(ClassId::new(ty), 0x300),
             9,
             sim_world,
         );
@@ -219,9 +216,9 @@ fn lasso_sends_all_packets_in_order_or_drops_them_on_cancel() {
     let world = &mut ee_sim::World::new();
     for cancel in [false, true] {
         let mut fields = EeScreensGaFields::zeroed(ActionKind::Lasso);
-        fields.mMessage = numbered(101);
+        fields.message = numbered(101);
         fields.selection_tail = [102, 103, 104].into_iter().filter_map(numbered).collect();
-        let held: Vec<_> = fields.mMessage.iter().chain(&fields.selection_tail).map(NetMessage::watch).collect();
+        let held: Vec<_> = fields.message.iter().chain(&fields.selection_tail).map(NetMessage::watch).collect();
         let mut calls = Vec::new();
         let mut host = script(|op, p, _, _| {
             calls.push((op, p));
@@ -244,8 +241,8 @@ fn lasso_sends_all_packets_in_order_or_drops_them_on_cancel() {
 fn the_build_centres_its_footprint() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = EeScreensGaFields::zeroed(ActionKind::Build);
-    r.mTechnology = 12;
-    r.mIsQueued = 1;
+    r.technology = Some(TechnologyId::new(12));
+    r.is_queued = 1;
     for (size, expect) in [(-1, "(10,20)"), (1, "(10,20)"), (2, "(9,19)"), (3, "(9,19)"), (4, "(8,18)")] {
         let mut h = script(|op, _, i, _| match (op, i[0]) {
             (TECH, K_CAN_PRODUCE) => 1,
@@ -262,13 +259,13 @@ fn the_build_centres_its_footprint() {
 fn camera_repositions_before_reapplying_zoom() {
     let world = &mut ee_sim::World::new();
     let mut fields = EeScreensGaFields::zeroed(ActionKind::CenterCamera);
-    fields.mUnitID = -1;
-    fields.mLocation = [3.5, 6.5, 1.25];
+    fields.unit_id = -1;
+    fields.location = [3.5, 6.5, 1.25];
     let mut h = script(|_, _, _, _| panic!("camera should use typed commands"));
     Ga::new(&mut fields, &mut h).run(world);
     assert_eq!(
         h.view,
-        [ViewCommand::SetLocation(fields.mLocation), ViewCommand::PreserveZoom, ViewCommand::MarkChanged,]
+        [ViewCommand::SetLocation(fields.location), ViewCommand::PreserveZoom, ViewCommand::MarkChanged,]
     );
 }
 
@@ -276,18 +273,18 @@ fn camera_repositions_before_reapplying_zoom() {
 fn camera_follow_resolves_the_target_again_at_dispatch() {
     let world = &mut ee_sim::World::new();
     let mut fields = EeScreensGaFields::zeroed(ActionKind::CenterCamera);
-    fields.mUnitID = 72;
+    fields.unit_id = 72;
     let mut h = script(|op, handle, i, _| match (op, handle, i[0]) {
         (WORLD_UNIT, 0, 72) => 0,
         (WORLD_UNIT, 0, 73) => 4,
         (UNIT, 4, U_TILE_NODE) => 1,
         (UNIT, 4, U_COMPLEX) => 5,
-        (CLASS, 5, C_TYPE) => EEUnitTypeID::kUnitTypeCameraObject as i64,
+        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT.raw().into(),
         other => panic!("unexpected camera lookup {other:?}"),
     });
     Ga::new(&mut fields, &mut h).run(world);
     assert!(h.view.is_empty(), "an expired unit cannot become a camera target");
-    fields.mUnitID = 73;
+    fields.unit_id = 73;
     Ga::new(&mut fields, &mut h).run(world);
     assert_eq!(h.view, [ViewCommand::Follow(UnitHandle::from_raw(4).unwrap())]);
 }
@@ -295,10 +292,8 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
 #[test]
 fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
     let sim_world = &mut ee_sim::World::new();
-    let _scroll = SCROLL_LOCK.lock().unwrap();
-    scroll_velocity_reset();
     let mut r = EeScreensGaFields::zeroed(ActionKind::Scroll);
-    r.mAccelerate = true;
+    r.accelerate = true;
     let mut running = false;
     let mut h = script(|op, _, i, f| match (op, i[0]) {
         (SCROLL, S_EDGES) => {
@@ -322,22 +317,53 @@ fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
         _ => 0,
     });
     assert!(Ga::new(&mut r, &mut h).scroll_update([1.0, 50.0]));
-    assert!(r.mScrollLeft && !r.mScrollRight && !r.mScrollUp && !r.mScrollDown);
-    assert_eq!(r.mElapsed, 1);
+    assert!(r.scroll_left && !r.scroll_right && !r.scroll_up && !r.scroll_down);
+    assert_eq!(r.elapsed, 1);
     Ga::new(&mut r, &mut h).run(sim_world);
     assert!(Ga::new(&mut r, &mut h).scroll_update([1.0, 50.0]));
-    assert_eq!(r.mElapsed, 3);
+    assert_eq!(r.elapsed, 3);
     assert!(!Ga::new(&mut r, &mut h).scroll_update([50.0, 50.0]));
     let stops = h.log.iter().filter(|l| l.starts_with(&format!("{SCROLL} 0x0 [{S_POLL_STOP},"))).count();
     assert_eq!(stops, 1);
     assert!(matches!(h.view.as_slice(), [ViewCommand::Scroll { dx, dy }] if *dx < 0.0 && *dy == 0.0));
-    scroll_velocity_reset();
+}
+
+/// The copy that a scroll posts runs with the speed that the last copy reached. Another scroll has its own.
+#[test]
+fn a_scroll_goes_on_with_its_own_speed() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = script(|op, _, i, f| {
+        match (op, i[0]) {
+            (SCROLL, S_EDGES) => f[..4].copy_from_slice(&[2.0, 2.0, 100.0, 100.0]),
+            (SCROLL, S_SPEED) => f[0] = 100.0,
+            _ => {}
+        }
+        0
+    });
+    let scroll = || {
+        let mut r = EeScreensGaFields::zeroed(ActionKind::Scroll);
+        r.accelerate = true;
+        r
+    };
+    let mut scrolls = [scroll(), scroll()];
+    for which in [0, 0, 1] {
+        let r = &mut scrolls[which];
+        assert!(Ga::new(r, &mut h).scroll_update([100.0, 50.0]));
+        let mut posted = EeScreensGaFields::zeroed(ActionKind::Scroll);
+        *posted = GaState::clone(r);
+        Ga::new(&mut posted, &mut h).run(sim_world);
+    }
+    let [ViewCommand::Scroll { dx: first, .. }, ViewCommand::Scroll { dx: second, .. }, ViewCommand::Scroll { dx: other, .. }] =
+        h.view.as_slice()
+    else {
+        panic!("three scrolls")
+    };
+    assert!(*first > 0.0 && second > first && other == first, "{first} {second} {other}");
 }
 
 #[test]
 fn replays_the_golden() {
     let sim_world = &mut ee_sim::World::new();
-    let _scroll = SCROLL_LOCK.lock().unwrap();
     let calls = crate::commands::game_actions_golden::replay(crate::commands::game_actions_golden::GOLDEN, sim_world);
     assert!(calls > 2000, "{calls} calls");
 }
@@ -361,7 +387,7 @@ impl Numbered for EditorScript {
     fn zoom(&mut self) -> f32 {
         unreachable!("editor script does not query zoom")
     }
-    fn select(&mut self, _: GeRectangle, _: Option<ClassId>, _: EEMessageID) -> usize {
+    fn select(&mut self, _: GeRectangle, _: Option<ClassId>, _: GameMessageKind) -> usize {
         unreachable!("editor uses its own selection messages")
     }
     fn pointed(&mut self) -> &mut Pointed {
@@ -403,7 +429,7 @@ fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
         for load in [false, true] {
             let mut fields = EeScreensGaFields::zeroed(ActionKind::EditorQuick);
             fields.data.name = name.as_bytes().to_vec();
-            fields.mIsLoad = load;
+            fields.is_load = load;
             let mut h = editor_script();
             let quick_load = QuickLoad::of(&fields);
             assert_eq!(quick_load.is_some(), load);
@@ -434,12 +460,12 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         assert!(h.calls.is_empty(), "kind {kind:?}");
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind:?}");
         // a message: applied once, dropped, then the refresh
-        r.mMessage = numbered(0x4400);
+        r.message = numbered(0x4400);
         let mut h = editor_script();
         Ga::new(&mut r, &mut h).run(sim_world);
         let want = if click { EditorCall::Click(0x4400) } else { EditorCall::Lasso(0x4400) };
         assert_eq!(h.calls, vec![want], "kind {kind:?}");
-        assert!(r.mMessage.is_none());
+        assert!(r.message.is_none());
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind:?}");
         // the game's click and lasso never reach the editor
         let mut h = editor_script();
@@ -449,7 +475,7 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         } else {
             let rectangle = GeRectangle { top: 99.0, ..Default::default() };
             assert_eq!(h.calls, vec![EditorCall::LassoInRectangle { rectangle }]);
-            assert_eq!(h.posted.iter().map(|action| action.mKind).collect::<Vec<_>>(), [kind]);
+            assert_eq!(h.posted.iter().map(|action| action.kind).collect::<Vec<_>>(), [kind]);
         }
     }
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
@@ -471,7 +497,7 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
         if rotating {
             assert!(h.posted.is_empty() && h.log.is_empty());
         } else {
-            assert_eq!(h.posted[0].mMessage.as_ref().map(number_of), Some(0x765));
+            assert_eq!(h.posted[0].message.as_ref().map(number_of), Some(0x765));
             assert_eq!(h.log, vec![format!("{POST} 0x0 [0, 0]")]);
         }
     }
@@ -490,7 +516,7 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     let mut h = editor_script();
     Ga::new(&mut r, &mut h).run(sim_world);
     assert!(h.calls.is_empty());
-    r.mPaint = Some(paint.clone());
+    r.paint = Some(paint.clone());
     Ga::new(&mut r, &mut h).run(sim_world);
     Ga::new(&mut r, &mut h).free(sim_world);
     assert_eq!(h.calls, vec![EditorCall::PaintRun(paint)]);
@@ -499,7 +525,7 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     let mut r = EeScreensGaFields::zeroed(ActionKind::EditorWhole);
     let mut h = editor_script();
     Ga::new(&mut r, &mut h).run(sim_world);
-    r.mAction = Some(action.clone());
+    r.action = Some(action.clone());
     Ga::new(&mut r, &mut h).run(sim_world);
     Ga::new(&mut r, &mut h).free(sim_world);
     assert_eq!(h.calls, vec![EditorCall::WholeRun(action)]);

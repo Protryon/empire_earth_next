@@ -37,7 +37,7 @@ Both research policies encountered the same failure
 on 1645. Count this as one failure repeated twice.
 The [probe](../../tools/classic_ai/pilots/recovery/stock-query.patch)
 adds a read of the active player's own five resources
-to a separate simulator build. A [one-step test](../../tools/classic_ai/pilots/recovery/stock.lua)
+to a separate simulator build. A [one-step test](../../tests/ai_units/stock.lua)
 queries them before and after training a citizen, checks
 the exact price and makes sure editing the result changes
 neither the view nor the game. Existing callback numbers
@@ -99,6 +99,23 @@ the delay reproduced the 5,027 remaining ticks. This
 is one selected failure, separate from the estimate
 of the effect of earlier research.
 
+## What if training comes first?
+
+On 1628 P2 with ten extra draws in the [two-seat test](CLASSIC_MINING_BOTH_SEATS.md),
+Classic had 18 gold miners and requested Metal Working
+with 207 wood. On the following turn, training left 162.
+Spending 100 immediately would leave just 62.
+
+The [old orders](results/classic_roll_train_reserve.csv)
+matched on both builds for 10,544 ticks and 81,027 events.
+With the live check the first change was the skipped
+purchase. The next combat hit 285 milliseconds later
+still showed the balance after training. Classic bought
+the upgrade 3.078 seconds later and had 107 wood left.
+A save between training and research reproduced the
+remaining 4,643 ticks. All [four mining upgrades](results/classic_roll_train_ledger.csv)
+were paid for and left at least 100 wood.
+
 ## Reproduction
 
 Use the [mining setup](CLASSIC_MINING_REPLAY.md#reproduction)
@@ -141,7 +158,7 @@ old=$exe
     cargo build --release --locked -p ee_game --bin ee-sim)
 new=$work/target-payment/release/ee-sim
 mkdir "$work/probes"
-cp "$p/stock.lua" "$work/probes/"
+cp tests/ai_units/stock.lua "$work/probes/"
 EE_AI_NEXT_SCRIPT=stock python3 -I tools/sim.py --data build/data-root --exe "$new" \
     --ai-scripts "$work/probes" --slot test-classic-stock -- \
     --seed 54 --engine next,classic --difficulty Hard --cheats none \
@@ -185,4 +202,15 @@ python3 -I "$p/copper_payment.py" --chisel "$work/polish" "$work/polishpay" "$wo
     "$old" "$new" "$work/pqReport"
 cmp "$work/pqReport/cases.csv" docs/Ai/results/classic_roll_chisel_reserve.csv
 cmp "$work/pqReport/ledger.csv" docs/Ai/results/classic_roll_chisel_ledger.csv
+
+exe=$old
+game "$work/mining2" rngmining10 1628 2 9000
+exe=$new
+game "$work/verifycash" rngmining10 1628 2 9000
+game "$work/verifycash" rngpaymine10 1628 2 9000
+game "$work/verifycashsave" rngpaymine10 1628 2 9000 --verify-save-at-ms 5030000
+python3 -I "$p/copper_payment.py" --train "$work/mining2" "$work/verifycash" "$work/verifycashsave" \
+    "$old" "$new" "$work/mcBudget"
+cmp "$work/mcBudget/cases.csv" docs/Ai/results/classic_roll_train_reserve.csv
+cmp "$work/mcBudget/ledger.csv" docs/Ai/results/classic_roll_train_ledger.csv
 ```

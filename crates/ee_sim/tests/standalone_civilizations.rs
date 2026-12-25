@@ -17,7 +17,7 @@ fn definitions(world: &mut World) {
     let categories = CivDatabase::categories(0, &data.rules, &[]);
     world.install_data(data.into());
     let mut bytes = 1u32.to_le_bytes().to_vec();
-    EeTechCivCategory { mIndex: 1, ..Default::default() }.write_le_bytes(&mut bytes);
+    EeTechCivCategory { index: 1, ..Default::default() }.write_le_bytes(&mut bytes);
     assert_eq!(categories.install(world.tech_mut(), &bytes), Ok(()));
 }
 
@@ -47,20 +47,20 @@ fn sparse_civilizations_restore_without_charging_or_replaying() {
     MatchArchive::decode(&empty).unwrap().install_progress(&mut World::new()).unwrap();
 
     let expected = store.update(|world| {
-        world.player_mut(gaia).unwrap().civilization.mName = WideText::new();
+        world.player_mut(gaia).unwrap().civilization.name = WideText::new();
         let player = world.player_mut(last).unwrap();
-        player.fields.mPopulationLimitBonus = 17;
-        player.saved.mCivUpgradesPurchased = true;
+        player.fields.population_limit_bonus = 17;
+        player.saved.civ_upgrades_purchased = true;
         let civ = &mut player.civilization;
-        civ.mName = WideText::from_bytes("México".as_bytes());
-        civ.mMaxPoints = 100;
-        civ.mAvailablePoints = u32::MAX;
-        civ.mUnchanged = true;
-        civ.mNoPointsAdded = true;
+        civ.name = WideText::from_bytes("México".as_bytes());
+        civ.max_points = 100;
+        civ.available_points = u32::MAX;
+        civ.unchanged = true;
+        civ.no_points_added = true;
         for level in [21, 2, 21] {
-            civ.mPurchasedUpgrades.push(make_upgrade(0, level));
+            civ.purchased_upgrades.push(make_upgrade(0, level));
         }
-        civ.mDeferredUpgrades.push(make_upgrade(0, 21));
+        civ.deferred_upgrades.push(make_upgrade(0, 21));
         civ.clone()
     });
     let bytes = save(&store).unwrap();
@@ -69,15 +69,15 @@ fn sparse_civilizations_restore_without_charging_or_replaying() {
     assert_eq!(archive.install_progress(&mut dest), Err("missing civilization owner"));
     archive.roster.install(&mut dest).unwrap();
     assert_eq!(archive.install_progress(&mut dest), Err("unknown civilization upgrade"));
-    assert!(dest.player(gaia).unwrap().civilization.mName.is_null());
+    assert!(dest.player(gaia).unwrap().civilization.name.is_null());
     definitions(&mut dest);
     for _ in 0..2 {
         archive.install_progress(&mut dest).unwrap();
-        assert_eq!(dest.player(gaia).unwrap().civilization.mName, WideText::new());
+        assert_eq!(dest.player(gaia).unwrap().civilization.name, WideText::new());
         let player = dest.player(last).unwrap();
         assert_eq!(player.civilization, expected);
-        assert_eq!(player.fields.mPopulationLimitBonus, 17);
-        assert!(player.saved.mCivUpgradesPurchased);
+        assert_eq!(player.fields.population_limit_bonus, 17);
+        assert!(player.saved.civ_upgrades_purchased);
         assert!(dest.take_outputs().unwrap_or_default().is_empty());
     }
 }
@@ -88,8 +88,8 @@ fn damaged_civilizations_fail_before_installation() {
     let store = source(&[id]);
     store.update(|world| {
         let civ = &mut world.player_mut(id).unwrap().civilization;
-        civ.mName = WideText::from_bytes(b"A");
-        civ.mDeferredUpgrades.push(make_upgrade(0, 21));
+        civ.name = WideText::from_bytes(b"A");
+        civ.deferred_upgrades.push(make_upgrade(0, 21));
     });
     let bytes = save(&store).unwrap();
     let start = bytes.windows(5).position(|w| w == b"EECV\x01").unwrap();
@@ -113,6 +113,6 @@ fn damaged_civilizations_fail_before_installation() {
         invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         assert!(MatchArchive::decode(&invalid).is_err());
     }
-    store.update(|world| world.player_mut(id).unwrap().civilization.mDeferredUpgrades.mCount = 0);
+    store.update(|world| world.player_mut(id).unwrap().civilization.deferred_upgrades.count = 0);
     assert_eq!(save(&store), Err("invalid civilization upgrades"));
 }

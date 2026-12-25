@@ -3,11 +3,8 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use super::wstr;
-use super::P;
-use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
-use crate::ui_runtime::world_stack;
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerId};
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -21,19 +18,10 @@ pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
     text(a) == text(b)
 }
 
-// ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
-
-/// `&player->mName` (a lobby slot player's UWideString).
-pub(crate) fn player_name_of(player: P) -> P {
-    super::global_objects::opt_player_name(player)
-}
-
-/// `to.mName = from.mName`.
-pub(crate) fn player_name_copy(to: P, from: P) {
-    wstr::assign_from(player_name_of(to), player_name_of(from));
-}
-
 // ---- the messages (NEMRecord, EEMRecord)
+
+/// How the answer to a join request writes "no seat".
+const NO_SEAT: u8 = 0xff;
 
 /// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
 /// wire order.
@@ -41,51 +29,62 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessage {
     let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
+        ee_sim::message_ids::EngineMessageKind::ClientConnectionRequest,
         &[i64::from(behind_firewall), i64::from(build.checksum)],
         &[&build.version, name],
     )
 }
 
-/// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
-/// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
+/// The answer to a client's request to join (`MSG_CLIENT_CONNECTION_REQUEST_RESPONSE`): the error, the seat, the
+/// connection and the current communications tick, then the version.
 pub(crate) fn new_connection_response(
     server: super::session_objs::SessionId,
     error: i64,
-    first: i64,
-    second: i64,
+    send_to: Option<NetSlot>,
+    seat: Option<LobbySeat>,
 ) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
-        &[i64::from(error as u32), i64::from(second as u8), i64::from(first as u8), i64::from(ct)],
+        ee_sim::message_ids::EngineMessageKind::ClientConnectionRequestResponse,
+        &[
+            i64::from(error as u32),
+            i64::from(seat.map_or(NO_SEAT, LobbySeat::raw)),
+            i64::from(NetSlot::to_wire(send_to)),
+            i64::from(ct),
+        ],
         &[&super::session_objs::build_identity(server).version],
     )
 }
 
-/// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
+/// `new EEMRecord(PlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
 pub(crate) fn new_slot_info(
     server: super::session_objs::SessionId,
-    player: u8,
-    slot: u8,
+    player: PlayerId,
+    slot: Option<NetSlot>,
     address: &[u8],
 ) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
-    let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
-    let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(address)];
-    new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
+    let firewalled = slot
+        .and_then(|client| super::session_objs::with_seats(server, |seats| seats.firewalled(client)))
+        .unwrap_or(false);
+    let values = [
+        V::integer(player.raw().into()),
+        V::integer(NetSlot::to_wire(slot).into()),
+        V::integer(i64::from(firewalled)),
+        V::string(address),
+    ];
+    new_record(ee_sim::message_ids::GameMessageKind::PlayerSlotInfo, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
-pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -> Option<Vec<u8>> {
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: NetSlot) -> Option<Vec<u8>> {
     super::session_objs::handles(server).server?.client_address(slot)
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
-pub(crate) fn local_address() -> Vec<u8> {
-    let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    ee_net::net::protocol::current().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
+pub(crate) fn local_address(cell: &crate::sim_world::WorldCell) -> Vec<u8> {
+    let adapter = super::global_objects::with_settings(|p| p.network_adapter as u32);
+    cell.network().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
 }
 
 // ---- the user interface
@@ -106,17 +105,6 @@ pub(crate) fn ui_host_migrated() {
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
     UiSignal::Lobby(LobbyUpdate::Form).post();
-}
-
-/// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
-pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
-    // the lobby's form is model-backed: it has no form object; its own posted event opens it
-    #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::post_open();
-        return;
-    }
-    UiSignal::OpenForm(crate::iced_ui::world_form_by_id(id as u32)).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
@@ -144,41 +132,7 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     let _ = (text, handler, flag);
 }
 
-/// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
-/// the screen stack.
-pub(crate) fn form_is_current(id: i64) -> bool {
-    match u32::try_from(id) {
-        Ok(form) if !crate::iced_ui::creates_toolkit_form(form) => crate::iced_ui::nav_top_form() == Some(form),
-        _ => crate::iced_ui::world_form_is_current(id as u32),
-    }
-}
-
-/// `gUIManager->Push(gUIManager->GetFormByID(id))`.
-pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
-    // the lobby's form is model-backed: it has no form object; its screen is pushed at once
-    #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::push(sim_world);
-        return;
-    }
-    world_stack::push(crate::iced_ui::world_form_by_id(id as u32), sim_world);
-}
-
-/// `EELobbyPostConnectStatus(connected)`.
-pub(crate) fn lobby_connect_status(connected: bool) {
-    // a lobby game's launch (Internet or LAN) waits for it too
-    #[cfg(not(test))]
-    crate::iced_ui::lobby_connect_status(connected);
-    #[cfg(test)]
-    let _ = connected;
-}
-
-/// `sprintf(out, format, arguments)` (c_format's conversions).
-pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
-    wstr::assign(out, &c_format(format, args));
-}
-
-// ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
+// ---- the objects the UI thread takes
 
 // ---- the sounds
 

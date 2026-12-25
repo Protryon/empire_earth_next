@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -144,7 +145,7 @@ impl WorldHost for World {
     fn ghost_fields(&self, u: UnitHandle, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
-            unit_type: 7,
+            unit_type: Some(ClassId::new(7)),
             player: 2,
             hit_points: 50,
             tile_x: 3,
@@ -241,7 +242,7 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(pending[4], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let found = l.ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
-    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
+    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (Some(ClassId::new(7)), 50, 125));
     let found = l.ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
     assert!(l.ghost_find(42).is_none());
@@ -408,21 +409,21 @@ fn loaded(ids: &[u32]) -> crate::World {
     let mut after = crate::world::unit::Before::Head;
     for &id in ids {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mUnitID = id;
-        u.rts.mPlayer = Some(seat);
-        u.rts.mTileX = if id == 9 { 3 } else { 1 };
-        u.rts.mIsValid = true;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        u.rts.unit_id = id;
+        u.rts.player = Some(seat);
+        u.rts.tile_xy.get_or_insert_default()[0] = if id == 9 { 3 } else { 1 };
+        u.rts.is_valid = true;
         u.tile_node = Some(Default::default());
-        u.rts.mPrevious = previous;
+        u.rts.previous = previous;
         let (key, h) = w.units_mut().insert(u, false);
         w.unit_ids.register(id, h);
         if let Some(k) = previous {
-            w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
+            w.units_mut().get_mut(k).unwrap().rts.next = Some(key)
         } else {
-            player.objects.mFirstUnit = Some(h);
+            player.objects.first_unit = Some(h);
         }
-        player.objects.mLastUnit = Some(h);
+        player.objects.last_unit = Some(h);
         previous = Some(key);
         let b = &mut player.buckets[id as usize & 127];
         if b.count == 0 {
@@ -432,7 +433,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         crate::units::placement::link_in(&mut w, h, after);
         after = crate::world::unit::Before::Unit(h);
     }
-    player.rts.mUnitCount = ids.len() as u32;
+    player.rts.unit_count = ids.len() as u32;
     w.set_player(seat, player);
     w
 }
@@ -444,11 +445,11 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
         crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
-        w.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
+        w.units_mut().get_mut(key).unwrap().rts.tile_node = Some(key);
         key
     });
     // A detached node can have an active entry even while off the map.
-    w.units_mut().get_mut(keys[3]).unwrap().rts.mTileX = -10000;
+    w.units_mut().get_mut(keys[3]).unwrap().rts.tile_xy = None;
     let chain = vec![5, 2, 9];
     let lists = [vec![12, 2], vec![5], vec![2]];
     for bad in [
@@ -497,7 +498,7 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
 /// A map of two by two tiles, with these units on the tile at (1, 0).
 fn map_with(world: &mut crate::World, ids: &[u32], terrain: &[i32; 4]) -> Option<MapHandle> {
     let mut map = crate::world::Map::new(1.0);
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
@@ -565,6 +566,131 @@ fn last_release_pauses_before_deactivation_and_list_publication() {
     assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [5]);
 }
 
+/// What a load leaves for the first tick is right for a game: nothing happens in between. The scenario editor has no
+/// ticks. There the load must end at once, or the first tick of the scenario's test takes back what the author did since.
+#[test]
+fn an_authors_changes_outlive_the_first_tick_only_when_the_load_has_ended() {
+    use crate::ids::{PlayerId, TechnologyId};
+    use crate::world::game_hooks::{LoadQueue, TestOwner};
+
+    #[derive(Debug, PartialEq)]
+    struct State {
+        stepped: Vec<u32>,
+        terrain: Vec<(u32, i32)>,
+        technology_allowed: bool,
+        rules: (i32, i32, bool),
+        clock: u32,
+        seed: u32,
+    }
+    let seat = PlayerId::new(0).unwrap();
+    let after_the_first_tick = |load_ends_in_the_editor: bool| {
+        let mut w = loaded(&[2, 5]);
+        let map = map_with(&mut w, &[], &[1; 4]);
+        let store = w.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
+        store.index_database_node(epoch, 0, node);
+        w.player_mut(seat).unwrap().objects.technologies = Some(tree);
+
+        // The file's work for the first tick.
+        w.fixups.restore_world(Pending::UnitOrder(vec![2, 5], [vec![2], vec![], vec![]]));
+        w.fixups.restore_terrain(vec![3; 4]);
+        w.fixups.restore_technologies(vec![vec![1000]]);
+        let rules = PlayerRules { population_bonus: 5, gatherer_limit: 6, instant_build: true, ..Default::default() };
+        w.fixups.restore_world(Pending::PlayerRules(vec![rules]));
+        w.fixups.restore_tick(41, 7);
+        let owner = TestOwner(std::sync::Mutex::new(w));
+        let first_tick = || assert!(LoadQueue::records_for(&owner).next().is_none());
+        if load_ends_in_the_editor {
+            first_tick();
+        }
+
+        // The author places a unit, paints the map, allows a technology and changes the player's rules; the test starts
+        // its own clock.
+        let mut w = owner.0.lock().unwrap();
+        active_ffi::active_set_list_in(&mut w, StepList::Update, &[2, 5]);
+        for id in [2, 5] {
+            let key = w.unit_id_of_handle(restored_unit(&w, id)).unwrap();
+            active_ffi::set_active_in(&mut w, id, true);
+            w.units_mut().set_holders(key, 3);
+        }
+        restore_terrain(&mut w, map, &[8; 4]);
+        w.tech_mut().fields_mut(node).is_allowed = true;
+        let fields = &mut w.player_mut(seat).unwrap().fields;
+        (fields.share_bonus, fields.mining_limit, fields.instant_build) = (50, 60, false);
+        w.restore_physics_tick(0, 70);
+        drop(w);
+        first_tick();
+
+        let w = owner.0.lock().unwrap();
+        let fields = &w.player(seat).unwrap().fields;
+        State {
+            stepped: active_ffi::active_list_in(&w, StepList::Update),
+            terrain: terrain_runs(&w, map).1,
+            technology_allowed: w.tech().fields(node).is_allowed,
+            rules: (fields.share_bonus, fields.mining_limit, fields.instant_build),
+            clock: w.saved_physics().current_tick,
+            seed: w.gameplay_seed(),
+        }
+    };
+    let author = State {
+        stepped: vec![2, 5],
+        terrain: vec![(4, 8)],
+        technology_allowed: true,
+        rules: (50, 60, false),
+        clock: 0,
+        seed: 70,
+    };
+    let file = State {
+        stepped: vec![2],
+        terrain: vec![(4, 3)],
+        technology_allowed: false,
+        rules: (5, 6, true),
+        clock: 41,
+        seed: 7,
+    };
+    assert_eq!([true, false].map(after_the_first_tick), [author, file]);
+}
+
+/// The editor's test of a scenario could begin with the step lists of an older load: units placed since then were in
+/// no list, never moved, and were saved like that.
+#[test]
+fn placed_units_that_are_in_no_saved_list_move_again() {
+    let order = |lists| Pending::UnitOrder(vec![2, 5, 12, 9], lists);
+    let world = || {
+        let mut w = loaded(&[2, 5, 12, 9]);
+        let class = crate::ids::ClassId::new(1);
+        w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        for id in [2, 5, 12, 9] {
+            let key = w.unit_id_of_handle(restored_unit(&w, id)).unwrap();
+            let unit = w.units_mut().get_mut(key).unwrap();
+            unit.unit.complex_unit = Some(key);
+            unit.unit.unit_class = Some(class);
+            unit.unit.hit_points = if id == 12 { 0 } else { 10 };
+        }
+        w
+    };
+    let lists = |w: &crate::World| StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(w, list));
+
+    let mut w = world();
+    let placed: Vec<_> = chain_ids(&w).into_iter().filter(|&id| id != 12).collect();
+    let warnings = order([vec![], vec![], vec![]]).apply(&mut w).unwrap().warnings;
+    assert!(warnings.contains("3 placed units were in no saved list"), "{warnings}");
+    let [stepped, ..] = lists(&w);
+    assert_eq!(stepped.iter().copied().collect::<std::collections::BTreeSet<_>>(), placed.into_iter().collect());
+    assert_eq!(w.active_lists.active, [2, 5, 9].into_iter().collect());
+    let key = w.unit_id_of_handle(restored_unit(&w, 2)).unwrap();
+    assert_eq!(w.units().holders(key), Some(3));
+
+    // Whatever is stepped or queued stays as it was saved, and a dying unit is let be.
+    let mut w = world();
+    let saved = [vec![9], vec![5], vec![2]];
+    assert!(order(saved.clone()).apply(&mut w).is_none());
+    assert_eq!(lists(&w), saved);
+}
+
 #[test]
 fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_long_lists() {
     let mut w = loaded(&[2, 0x82, 5]);
@@ -609,7 +735,7 @@ fn ghost_creation_requires_a_live_class_and_player() {
 fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 4;
+    map.rts.size = 4;
     map.reserve_tiles(1);
     map.reset_grid(16);
     let (slot, _) = map.take_next_tile(0.0).unwrap();
@@ -624,8 +750,8 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
         let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
         record.apply(&mut world, handle);
         let u = world.units().get_by_handle(handle).unwrap();
-        assert_eq!(u.rts.mTile, expected, "ghost {id}");
-        assert!(!u.rts.mIsValid);
+        assert_eq!(u.rts.tile, expected, "ghost {id}");
+        assert!(!u.rts.is_valid);
     }
     assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
 }
@@ -634,8 +760,8 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.unit.mResourceAmount = 128;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    u.unit.resource_amount = 128;
     let (_, h) = world.units_mut().insert(u, false);
     let mut g =
         EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
@@ -645,12 +771,12 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
     assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
-    assert_eq!(u.as_handle(), h.raw_u64());
-    assert!(!u.rts.mIsValid);
-    assert!(u.complex.mIsBuilt);
+    assert_eq!(u.key(), Some(h));
+    assert!(!u.rts.is_valid);
+    assert!(u.complex.is_built);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
-    assert_eq!(u.unit.mResourceAmount, 128);
-    world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    assert_eq!(u.unit.resource_amount, 128);
+    world.units_mut().get_by_handle_mut(h).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     assert!(
         matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == Some(h) && ghost.complex.is_none())
     );
@@ -658,17 +784,17 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
 
 #[test]
 fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::kinds::ObjectKind;
     let mut world = crate::World::new();
     let mut add = |kind| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 42;
-        unit.rts.mObjectKind.mValue = kind;
+        unit.rts.unit_id = 42;
+        unit.rts.object_kind = kind;
         world.units_mut().insert(unit, false).1
     };
-    let ghost = add(EE_OBJECT_COMPLEX_UNIT);
-    let simple = add(EE_OBJECT_UNIT);
-    let complex = add(EE_OBJECT_COMPLEX_UNIT);
+    let ghost = add(ObjectKind::ComplexUnit);
+    let simple = add(ObjectKind::Unit);
+    let complex = add(ObjectKind::ComplexUnit);
     world.world_save_ghosts.made.push(ghost);
     for (live, need_complex, expected) in [
         (None, false, ghost),
@@ -681,7 +807,7 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
-    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
             matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==Some(ghost))
@@ -736,11 +862,11 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let mut world = crate::World::new();
     let [first, second] = [11, 12].map(|id| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mUnitID = id;
+        unit.rts.unit_id = id;
         world.units_mut().insert(unit, false).1
     });
     let mut map = Map::new(1.0);
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for (x, y) in [(1, 1), (0, 0), (1, 0)] {
@@ -764,7 +890,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
     let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mMap = saved;
+    header.rts.map = saved;
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
@@ -849,7 +975,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let rows = [(77, FOREST_TILES.to_vec()), (88, FOREST_TILES.to_vec())];
     assert!(restore_forests(&mut world, Some(&manager), &rows, ForestLayout::Saved));
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 4;
+    map.rts.size = 4;
     map.reserve_tiles(1);
     map.reset_grid(16);
     let (slot, _) = map.take_next_tile(0.).unwrap();
@@ -859,14 +985,13 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let _snapshot = pm::install_standalone(&mut world, manager);
     world.set_standalone_rate(20, 1.);
     let mut tree = Box::new(crate::world::Unit::new(false));
-    tree.rts.mTileX = 2;
-    tree.rts.mTileY = 2;
+    tree.rts.tile_xy = Some([2, 2]);
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: time,
+            game_time: time,
             ..world.saved_physics()
         });
         assert_eq!(Regrowth::begin(&mut world, Some(tree), None).is_some(), time == 88);
@@ -887,31 +1012,31 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
     let mut w = crate::World::new();
     for (slot, rules) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
         let mut player = Box::new(Player::new());
-        (player.fields.mShareBonus, player.fields.mMiningLimit, player.fields.mInstantBuild) = rules;
+        (player.fields.share_bonus, player.fields.mining_limit, player.fields.instant_build) = rules;
         w.set_player(PlayerId::from_index(slot).unwrap(), player);
     }
     let rules = |w: &crate::World, slot| {
         let f = &w.player(PlayerId::from_index(slot).unwrap()).unwrap().fields;
-        (f.mShareBonus, f.mMiningLimit, f.mInstantBuild)
+        (f.share_bonus, f.mining_limit, f.instant_build)
     };
     // An epoch under research is locked, and a technology of the next epoch still lacks the epoch.
     let store = w.tech_mut();
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.node_data_mut(node).unwrap().fields.mID = 1000;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
     store.index_database_node(epoch, 0, node);
-    w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+    w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.technologies = Some(tree);
     let set = |w: &mut crate::World, states: [(bool, bool, u8); 2]| {
         for (id, state) in [epoch, node].into_iter().zip(states) {
             let f = w.tech_mut().fields_mut(id);
-            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags) = state;
+            (f.is_allowed, f.is_available, f.prerequisite_flags) = state;
         }
     };
     let techs = |w: &crate::World| {
         [epoch, node].map(|id| {
             let f = w.tech().fields(id);
-            (f.mIsAllowed, f.mIsAvailable, f.mPrerequisiteFlags)
+            (f.is_allowed, f.is_available, f.prerequisite_flags)
         })
     };
     let (played, loaded) = ([(false, true, 0), (true, false, 30)], [(true, true, 0), (true, true, 31)]);
@@ -924,7 +1049,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
         assert!(file.file.is_empty());
         for slot in [1, 3] {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
-            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = (7, 6, false);
+            (f.share_bonus, f.mining_limit, f.instant_build) = (7, 6, false);
         }
         set(&mut w, loaded);
         for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
@@ -937,7 +1062,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
         // the next round saves the triggers' values again
         for (slot, value) in [(1, (12, 9, true)), (3, (-4, 2, false))] {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
-            (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = value;
+            (f.share_bonus, f.mining_limit, f.instant_build) = value;
         }
     }
 }
@@ -955,18 +1080,18 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
     let build = |played: bool| {
         let mut w = crate::World::new();
         let mut class = UnitClass::new();
-        class.fields.mMaxVelocity = 0.5;
-        class.fields.mAcceleration = 2.;
+        class.fields.max_velocity = 0.5;
+        class.fields.acceleration = 2.;
         w.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.levels[1] = 3;
         upgrade.levels[2] = 2;
-        upgrade.fields.mAttack = if played { 19.500002 } else { 19.5 };
+        upgrade.fields.attack = if played { 19.500002 } else { 19.5 };
         if played {
-            upgrade.fields.mArmor = [0., 3., 7., 0., 0., 0.];
-            upgrade.fields.mMaxVelocity = 0.75;
-            upgrade.fields.mRange = 6.;
-            upgrade.fields.mLineOfSight = 9.;
+            upgrade.fields.armor = [0., 3., 7., 0., 0., 0.];
+            upgrade.fields.max_velocity = 0.75;
+            upgrade.fields.range = 6.;
+            upgrade.fields.line_of_sight = 9.;
         } else {
             // The same class gets another handle in the receiving world.
             w.register_upgrade(UnitClassUpgrade::new(None));
@@ -992,7 +1117,7 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
     };
     let (mut played, original) = build(true);
     let stats = played.upgrade(original).unwrap().fields;
-    assert_eq!(hit(stats.mAttack), 15);
+    assert_eq!(hit(stats.attack), 15);
     for (feature, kept) in [(SaveFeature::SharedFormations, false), (SaveFeature::ImprovedStats, true)] {
         let mut file = sample();
         file.has_upto = Some(feature);
@@ -1001,19 +1126,69 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
         assert_ne!(original, key);
         load_live(&mut file, &mut loaded);
         assert!(file.file.is_empty());
-        assert_eq!(hit(loaded.upgrade(key).unwrap().fields.mAttack), 14);
+        assert_eq!(hit(loaded.upgrade(key).unwrap().fields.attack), 14);
         for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
             assert!(pending.apply(&mut loaded).is_none());
         }
         let f = &loaded.upgrade(key).unwrap().fields;
-        assert_eq!(hit(f.mAttack), if kept { 15 } else { 14 });
+        assert_eq!(hit(f.attack), if kept { 15 } else { 14 });
         if kept {
-            assert_eq!(f.mAttack.to_bits(), stats.mAttack.to_bits());
-            assert_eq!(f.mArmor, stats.mArmor);
-            assert_eq!((f.mRange, f.mLineOfSight), (6., 9.));
-            assert_eq!((f.mMaxVelocity, f.mAcceleration), (0.75, 3.));
+            assert_eq!(f.attack.to_bits(), stats.attack.to_bits());
+            assert_eq!(f.armor, stats.armor);
+            assert_eq!((f.range, f.line_of_sight), (6., 9.));
+            assert_eq!((f.max_velocity, f.acceleration), (0.75, 3.));
         }
     }
+}
+
+#[test]
+fn technology_speed_without_bought_levels_survives_research_replay() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::stats::set_max_velocity;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+
+    let id = ClassId::new(32);
+    let seat = PlayerId::from_index(2).unwrap();
+    let build = |speed| {
+        let mut w = crate::World::new();
+        let mut class = UnitClass::new();
+        class.fields.max_velocity = 0.5;
+        class.fields.acceleration = 1.2;
+        class.fields.angular_acceleration = 0.7;
+        class.fields.max_angular_velocity = 1.;
+        class.fields.turret_max_angular_velocity = 1.;
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.levels.fill(1);
+        set_max_velocity(&mut upgrade.fields, &class.fields, speed);
+        w.unit_classes_mut().insert(id, class);
+        let key = w.register_upgrade(upgrade);
+        let mut player = Box::new(Player::new());
+        player.objects.upgrades = vec![None; id.index() + 1];
+        player.objects.upgrades[id.index()] = Some(key);
+        w.set_player(seat, player);
+        (w, key)
+    };
+    let (plain, key) = build(0.5);
+    assert!(ImprovedStats::capture(&plain, plain.upgrade(key).unwrap()).is_none());
+
+    // Both citizen classes in seed 1846 acquired these adjacent speeds in different orders.
+    let (mut played, key) = build(0.65000004);
+    let original = played.upgrade(key).unwrap().fields;
+    let mut file = sample();
+    file.has_upto = Some(SaveFeature::ImprovedStats);
+    save_live(&mut file, &mut played);
+    let (mut loaded, key) = build(0.65);
+    load_live(&mut file, &mut loaded);
+    assert!(file.file.is_empty());
+    assert_ne!(loaded.upgrade(key).unwrap().fields.acceleration, original.acceleration);
+    for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
+        assert!(pending.apply(&mut loaded).is_none());
+    }
+    let f = &loaded.upgrade(key).unwrap().fields;
+    assert_eq!(f.max_velocity.to_bits(), original.max_velocity.to_bits());
+    assert_eq!(f.acceleration.to_bits(), original.acceleration.to_bits());
+    assert_eq!(f.angular_acceleration.to_bits(), original.angular_acceleration.to_bits());
+    assert_eq!(f.inverse_max_velocity.to_bits(), original.inverse_max_velocity.to_bits());
 }
 
 #[test]
@@ -1053,8 +1228,8 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
             replace_group_in(&mut w, id, FormationSource::New(3));
             id
         });
-        player.objects.mActiveGroup = Some(ids[0]);
-        player.objects.mGroups[4] = Some(ids[1]);
+        player.objects.active_group = Some(ids[0]);
+        player.objects.groups[4] = Some(ids[1]);
         player.group_lists =
             Some(EeUnitsPlayerGroups { running: vec![ids[2], ids[3]], pending: vec![ids[4]], ..Default::default() });
         w.set_player(seat, player);
@@ -1068,8 +1243,8 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
             replace_group_in(&mut played, id, FormationSource::Shared(shared));
         }
         let fields = formation_fields_mut_in(&mut played, shared);
-        (fields.mCenter, fields.mHeading, fields.mMinRadius) = ([77.5, 37.5, 0.25], 1.5, 2.);
-        fields.mOrientation[0][1] = -0.5;
+        (fields.center, fields.heading, fields.min_radius) = ([77.5, 37.5, 0.25], 1.5, 2.);
+        fields.orientation[0][1] = -0.5;
         let fields = *fields;
         let mut file = sample();
         file.has_upto = Some(feature);

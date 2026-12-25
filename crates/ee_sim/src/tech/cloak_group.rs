@@ -1,19 +1,18 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::AreaEffectHandle,
     units::{
-        commands::{EE_ACTION_CALAMITY_PRE_CAST, EE_UNIT_TYPE_CAPITOL},
         goals::{CombatOrder, PendingCombatOrder},
-        kinds::EE_OBJECT_COMPLEX_UNIT,
-        rust_goal::{EeUnitsGoalHost, GoalHost, OpHost, GOAL_CAST_CALAMITY},
+        rust_goal::{EeUnitsGoalHost, GoalHost, OpHost},
         step::UnitStep,
     },
     world::{effects::EffectRequest, game_hooks::GameWorld, UnitView},
     World,
 };
-
-const CLOAK_TECHNOLOGY: i32 = ee_data::known::tech::CLOAKING_EFFECT;
+use ee_data::known;
 
 /// Collect the original roster once. A utility observer can change the
 /// area before the overlap scan, and each queued cast can change later
@@ -41,7 +40,11 @@ impl Event {
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
+                OpHost::with_owner(&table, owner).start_action(
+                    member,
+                    EEUnitActionID::kActionCalamityPreCast,
+                    sim_world,
+                );
             }
         }
     }
@@ -60,12 +63,11 @@ impl Propagation {
         let candidates = match self {
             Self::Start => {
                 let unit = world.units_mut().get_mut(step.key?)?;
-                unit.complex.mCloaked = 1;
-                let player = unit.rts.mPlayer;
-                let class = unit.unit.mUnitClass;
-                let capitol = class
-                    .and_then(|id| world.class(id))
-                    .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
+                unit.complex.cloaked = 1;
+                let player = unit.rts.player;
+                let class = unit.unit.unit_class;
+                let capitol =
+                    class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.unit_type == known::unit::B_CAPITOL);
                 let Some(player) = player.filter(|_| capitol).and_then(|id| world.player(id)).map(|p| p.raw_id())
                 else {
                     world.emit_effect(visual);
@@ -76,7 +78,7 @@ impl Propagation {
                     let mut candidates = Vec::new();
                     let search = crate::units::uu_ffi::PlayerUnits::collect(
                         world,
-                        EE_UNIT_TYPE_CAPITOL,
+                        known::unit::B_CAPITOL,
                         player as i32,
                         &mut candidates,
                     );
@@ -92,7 +94,7 @@ impl Propagation {
                         .and_then(|id| crate::world::PlayerView::from_world(world, id))
                         .into_iter()
                         .flat_map(|p| p.units_in(world))
-                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
+                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL))
                         .map(|u| u.key())
                         .collect::<Vec<_>>()
                 }
@@ -118,7 +120,7 @@ fn next_order(
     for member in members {
         let Some(id) = world.units().id_of_handle(member) else { continue };
         if let Some(tile) = prepare(UnitStep::retained(world, id), cost) {
-            let order = CombatOrder::Cast { target: None, tile, technology: CLOAK_TECHNOLOGY };
+            let order = CombatOrder::Cast { target: None, tile, technology: known::tech::CLOAKING_EFFECT };
             return Some(Event::Order(member, order.begin(world, Some(member))));
         }
     }
@@ -157,31 +159,31 @@ fn group(world: &World, caster: UnitHandle, candidates: &[UnitHandle], range: f3
 fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
     let key = step.key?;
     let unit = step.world.units().get(key)?;
-    if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT
-        || unit.unit.mHitPoints <= 0
+    if !unit.rts.object_kind.is_complex()
+        || unit.unit.hit_points <= 0
         || unit
             .complex
-            .mGoalState
+            .goal_state
             .and_then(|id| step.world.goals().get(id))
-            .is_some_and(|g| g.kind == GOAL_CAST_CALAMITY)
+            .is_some_and(|g| g.kind == EEUnitGoalKind::kGoalCastCalamity)
     {
         return None;
     }
     let unit = step.world.units_mut().get_mut(key)?;
-    unit.complex.mPower = unit.complex.mPower.max(cost);
-    Some([unit.rts.mTileX, unit.rts.mTileY])
+    unit.complex.power = unit.complex.power.max(cost);
+    Some(unit.rts.tile_or_far())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::graphic_effects::GraphicEffectId;
     fn capitol(world: &mut World, [x, y]: [i32; 2]) -> UnitHandle {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mHitPoints = 1;
-        unit.rts.mTileX = x;
-        unit.rts.mTileY = y;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
+        unit.unit.hit_points = 1;
+        unit.rts.tile_xy = Some([x, y]);
         unit.physical_model.location.m[0][3] = x as f32;
         unit.physical_model.location.m[1][3] = y as f32;
         world.units_mut().insert(unit, false).1
@@ -206,18 +208,18 @@ mod tests {
         let mut world = World::new();
         let unit = capitol(&mut world, [7, 8]);
         let id = world.units().id_of_handle(unit).unwrap();
-        let cast = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
-        world.units_mut().get_mut(id).unwrap().complex.mPower = 1;
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        let cast = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
+        world.units_mut().get_mut(id).unwrap().complex.power = 1;
+        world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 9), None);
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(cast);
+        world.units_mut().get_mut(id).unwrap().unit.hit_points = 1;
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(cast);
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 9), None);
-        assert_eq!(world.units().get(id).unwrap().complex.mPower, 1);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
+        assert_eq!(world.units().get(id).unwrap().complex.power, 1);
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = None;
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 9), Some([7, 8]));
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 5), Some([7, 8]));
-        assert_eq!(world.units().get(id).unwrap().complex.mPower, 9);
+        assert_eq!(world.units().get(id).unwrap().complex.power, 9);
     }
 
     #[test]
@@ -244,13 +246,13 @@ mod tests {
         owner.update(|world| {
             assert!(!world.has_outputs());
             let u = world.units().get_by_handle(member).unwrap();
-            assert_eq!(u.complex.mPower, 9);
-            assert_eq!(u.complex.mGoalState.unwrap(), goal);
+            assert_eq!(u.complex.power, 9);
+            assert_eq!(u.complex.goal_state.unwrap(), goal);
             assert!(matches!(world.goals().kind_state(goal), Some(GoalKind::Calamity(_))));
             let id = world.units().id_of_handle(second).unwrap();
-            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+            world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
             assert!(next_order(world, &mut members, 15, visual).is_none());
-            assert_eq!(world.units().get_by_handle(member).unwrap().complex.mPower, 9);
+            assert_eq!(world.units().get_by_handle(member).unwrap().complex.power, 9);
             assert_eq!(world.take_outputs().unwrap(), [Output::Effect { request: visual, reserved: None }]);
         });
     }

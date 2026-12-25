@@ -1,7 +1,8 @@
 //! A trigger condition's test (`EESMCondition::Evaluate`, `Compare`, `GetPlayerValue`) and the scenario's player
 //! choice (`EEScenarioManager::ChoosePlayer`) over the host's reads, in the original's order of reads and draws.
 
-use crate::game_ids::EEResourceType::{self, *};
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
@@ -20,7 +21,7 @@ pub struct EeScenarioCondition {
     pub diplomacy: u32,
     pub attribute: u32,
     pub other_attribute: u32,
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub amount: u32,
     pub object_index: u32,
     pub player: u32,
@@ -212,12 +213,11 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
     if host.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
         return 0;
     }
-    let resource = |sim_world: &mut crate::World, host: &mut H, r: EEResourceType| {
-        host.read(ScenarioRead::Resource(player, r as i32), sim_world) as i32
+    let resource = |sim_world: &mut crate::World, host: &mut H, r: ResourceType| {
+        host.read(ScenarioRead::Resource(player, r), sim_world) as i32
     };
     // the tributes of food, wood, stone, gold and iron: sent 0..4, received 5..9
-    let tribute =
-        |r: EEResourceType, first: i32| ScenarioRead::Tribute(player, first + r as i32 - kResourceFood as i32);
+    let tribute = |r: ResourceType, first: i32| ScenarioRead::Tribute(player, first + r.stock_index());
     let read = match PlayerValue::from_number(kind) {
         None => return 0,
         Some(PlayerValue::Random) => {
@@ -225,7 +225,7 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
             return player_value(host, player, pick, sim_world);
         }
         Some(PlayerValue::AllResources) => {
-            return [kResourceIron, kResourceGold, kResourceStone, kResourceWood, kResourceFood]
+            return [ResourceType::IRON, ResourceType::GOLD, ResourceType::STONE, ResourceType::WOOD, ResourceType::FOOD]
                 .into_iter()
                 .fold(0i32, |sum, r| sum.wrapping_add(resource(sim_world, host, r))) as u32;
         }
@@ -249,7 +249,13 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
 /// its capture have returned. Empty selections always fail, and only a
 /// group choice may stop at its first match.
 pub(super) trait ConditionHost: Host {
-    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, sim_world: &crate::World) -> bool;
+    fn matches_technology(
+        &mut self,
+        players: &[i32],
+        technology: TechnologyId,
+        any: bool,
+        sim_world: &crate::World,
+    ) -> bool;
 }
 
 pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool) -> bool {
@@ -265,7 +271,13 @@ pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool)
 
 #[cfg(not(test))]
 impl ConditionHost for EeScenarioHost<'_> {
-    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, sim_world: &crate::World) -> bool {
+    fn matches_technology(
+        &mut self,
+        players: &[i32],
+        technology: TechnologyId,
+        any: bool,
+        sim_world: &crate::World,
+    ) -> bool {
         self.scene.records(|records| records.matches_technology(players, technology, any), sim_world)
     }
 }
@@ -297,20 +309,20 @@ impl Evaluation {
             Some(ConditionKind::TriggerAttribute) => Self::Ready(
                 (!c.has_trigger_fired && !c.is_trigger_on)
                     || lists.trigger(c.trigger as usize).is_some_and(|trigger| {
-                        let state = &trigger.mFields;
-                        (!c.has_trigger_fired || state.mHasFired) && (!c.is_trigger_on || state.mIsOn)
+                        let state = &trigger.fields;
+                        (!c.has_trigger_fired || state.has_fired) && (!c.is_trigger_on || state.is_on)
                     }),
             ),
             Some(ConditionKind::GameAttribute) => {
-                let time = lists.manager().map_or(0., |manager| manager.fields.mTime);
+                let time = lists.manager().map_or(0., |manager| manager.fields.time);
                 Self::Ready(game_matches(&c, time, day, difficulty))
             }
             Some(ConditionKind::ChatContains) => Self::Chat {
                 needle: lists
                     .by_id(id)
                     .and_then(|element| element.as_condition())
-                    .map_or_else(Vec::new, |condition| condition.mChatText.bytes_vec()),
-                message: lists.manager().map_or_else(Vec::new, |manager| manager.data.mLastChatText.bytes_vec()),
+                    .map_or_else(Vec::new, |condition| condition.chat_text.bytes_vec()),
+                message: lists.manager().map_or_else(Vec::new, |manager| manager.data.last_chat_text.bytes_vec()),
             },
             None => Self::Ready(false),
         }
@@ -472,7 +484,7 @@ mod tests {
         fn matches_technology(
             &mut self,
             players: &[i32],
-            technology: i32,
+            technology: TechnologyId,
             any: bool,
             _sim_world: &crate::World,
         ) -> bool {
@@ -480,7 +492,8 @@ mod tests {
                 players.iter().map(|&player| {
                     self.exists[player as usize]
                         && player == 1
-                        && (technology == 4 || (technology == 100 && self.available))
+                        && (technology == TechnologyId::new(4)
+                            || (technology == TechnologyId::new(100) && self.available))
                 }),
                 any,
             )
@@ -571,7 +584,7 @@ mod tests {
     fn player_values_read_the_original_fields() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        for (r, v) in [(2, 10), (3, 20), (4, 30), (5, 40), (6, 50)] {
+        for (r, v) in ResourceType::STOCKED.into_iter().zip([10, 20, 30, 40, 50]) {
             w.values.insert(ScenarioRead::Resource(1, r), v);
         }
         assert_eq!(player_value(&mut w, 1, 1, sim_world), 150);
@@ -603,7 +616,7 @@ mod tests {
         assert_eq!(player_value(&mut w, 1, 61, sim_world), 12);
         assert_eq!(player_value(&mut w, 1, 62, sim_world), 0);
         // the sum wraps as the C++ longs do
-        w.values.insert(ScenarioRead::Resource(2, 6), -1);
+        w.values.insert(ScenarioRead::Resource(2, ResourceType::IRON), -1);
         assert_eq!(player_value(&mut w, 2, 1, sim_world), u32::MAX);
     }
 
@@ -621,7 +634,7 @@ mod tests {
     fn attribute_conditions_compare_against_the_amount_or_other_players() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        w.values.insert(ScenarioRead::Resource(3, 4), 30);
+        w.values.insert(ScenarioRead::Resource(3, ResourceType::STONE), 30);
         w.exists[3] = true;
         let mut c = condition(ConditionKind::PlayerAttribute);
         c.player = 9; // player 3
@@ -635,9 +648,9 @@ mod tests {
         c.other_player = 4;
         c.other_attribute = 2;
         c.op = Some(Comparison::Greater);
-        w.values.insert(ScenarioRead::Resource(2, 4), 20);
+        w.values.insert(ScenarioRead::Resource(2, ResourceType::STONE), 20);
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
-        w.values.insert(ScenarioRead::Resource(2, 4), 40);
+        w.values.insert(ScenarioRead::Resource(2, ResourceType::STONE), 40);
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
     }
 
@@ -671,11 +684,11 @@ mod tests {
         let mut w = world();
         let mut c = condition(ConditionKind::PlayerTechnology);
         c.player = 7;
-        c.technology = 4;
+        c.technology = TechnologyId::new(4);
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
-        c.technology = 5;
+        c.technology = TechnologyId::new(5);
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
-        c.technology = 100;
+        c.technology = TechnologyId::new(100);
         assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         w.available = true;
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
@@ -686,7 +699,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let mut c = condition(ConditionKind::PlayerTechnology);
-        c.technology = 4;
+        c.technology = TechnologyId::new(4);
         c.player = 3;
         w.human[2] = true;
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
@@ -740,8 +753,8 @@ mod tests {
         let mgr = store.manager_mut(manager).unwrap();
         mgr.lists.list_mut(Conditions).push(id);
         mgr.lists.list_mut(Triggers).push(trigger);
-        mgr.data.mLastChatText.assign_bytes(b"new MESSAGE");
-        store.element_mut(id).unwrap().as_condition_mut().unwrap().mChatText.assign_bytes(b"message");
+        mgr.data.last_chat_text.assign_bytes(b"new MESSAGE");
+        store.element_mut(id).unwrap().as_condition_mut().unwrap().chat_text.assign_bytes(b"message");
         let prepare =
             |store: &ScenarioStore, c| Evaluation::prepare(&ScenarioLists::new(store, Some(manager)), id, c, 0., 0);
         let mut w = world();
@@ -751,13 +764,13 @@ mod tests {
         c.has_trigger_fired = true;
         assert!(!prepare(&store, c).resolve(&mut w, sim_world));
         c.trigger = 0;
-        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
-        fields.mHasFired = true;
-        fields.mIsOn = false;
+        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
+        fields.has_fired = true;
+        fields.is_on = false;
         assert!(prepare(&store, c).resolve(&mut w, sim_world));
         c.is_trigger_on = true;
         assert!(!prepare(&store, c).resolve(&mut w, sim_world));
-        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields.is_on = true;
         let ready = prepare(&store, c);
         let chat = prepare(&store, condition(ConditionKind::ChatContains));
         store.remove_manager(manager);

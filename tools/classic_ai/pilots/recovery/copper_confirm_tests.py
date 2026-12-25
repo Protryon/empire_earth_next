@@ -29,8 +29,10 @@ def games():
 
 
 class Confirm(unittest.TestCase):
-    def test_held_out_defenses_use_only_the_tested_script_and_receipt(self):
-        for name, module, notice in (("nearhand", "lib/groups.lua", None), ("fed", "civ.lua", "repair.supply")):
+    def test_mirrored_matches_use_only_the_tested_script_and_receipt(self):
+        for name, module, notice in (("nearhand", "lib/groups.lua", None), ("fed", "civ.lua", "repair.supply"),
+                                     ("mining", "research.lua", "mining.request"),
+                                     ("paymine", "research.lua", "mining.request"), ("livegun", "units.lua", None)):
             run = SimpleNamespace(seat=2, seconds=9000)
             with self.subTest(name=name), patch.object(confirm.panel.audit, "load", return_value=run) as load, \
                     patch.object(confirm.panel, "score", return_value=([], [1])) as score:
@@ -132,9 +134,10 @@ class Confirm(unittest.TestCase):
                 row["roll_ms"] = "201"
         with self.assertRaises(ValueError):
             confirm.verify(rows, [1241, 1242], "call")
-        with self.assertRaises(ValueError):
-            confirm.verify([dict(r, policy="shade") if r["policy"] == "call" else r for r in rows],
-                           [1241, 1242], "shade")
+        for change in ("shade", "jobpay", "weapons"):
+            with self.assertRaises(ValueError):
+                confirm.verify([dict(r, policy=change) if r["policy"] == "call" else r for r in rows],
+                               [1241, 1242], change)
         for row in rows:
             if row["policy"] == "call":
                 row["policy"] = "draft"

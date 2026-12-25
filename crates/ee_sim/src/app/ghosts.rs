@@ -4,6 +4,7 @@
 //! world's (`World::ghost`); the list holds their ids. The original's
 //! `mGhostUnitsLock` is gone: whoever walks or replaces the placement borrows the world for all of it.
 
+use crate::ids::ClassId;
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
@@ -61,7 +62,7 @@ impl Window<'_> {
         GhostKey::Id(*self.slots.first()?).snapshot_in(self.world)
     }
     pub(crate) fn placeable(&self) -> bool {
-        self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
+        self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.can_place)
     }
     #[cfg(not(test))]
     pub(crate) fn pose_source(
@@ -77,11 +78,11 @@ impl Window<'_> {
         let Some(p) = self.placement() else { return Default::default() };
         let [x, y] = p.tile.map(|coord| i64::from(coord.wrapping_sub(1)));
         let can = self.world.map().and_then(|m| m.tile(x, y)).is_some_and(|tile| {
-            let set = self.world.ghost(*id).map_or(0, |o| o.fields.mUnitSet) as u32 as usize;
+            let set = self.world.ghost(*id).map_or(0, |o| o.fields.unit_set) as u32 as usize;
             tile.units().iter().any(|&unit| {
                 crate::units::rec::unit_in(self.world, unit)
-                    .and_then(|u| self.world.class(u.unit.mUnitClass?))
-                    .is_some_and(|c| crate::app::unit_sets::contains_in(self.world, set, c.fields.mUnitType))
+                    .and_then(|u| self.world.class(u.unit.unit_class?))
+                    .is_some_and(|c| crate::app::unit_sets::contains_in(self.world, set, c.fields.unit_type))
             })
         });
         (p, can)
@@ -89,10 +90,10 @@ impl Window<'_> {
     pub(crate) fn blocking_inputs(
         &self,
         [x, y]: [i32; 2],
-    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, i32)> {
+    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, ClassId)> {
         let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
-        Some((p.player, tile, p.class.kind as i32))
+        Some((p.player, tile, p.class.kind))
     }
     #[cfg(not(test))]
     pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {
@@ -125,26 +126,26 @@ pub fn locate(world: &mut crate::World, id: GhostId, position: [f32; 3]) -> Opti
 pub(crate) fn finish_location(world: &mut crate::World, id: GhostId, position: [f32; 3]) {
     let Some([x, y]) = locate(world, id, position) else { return };
     if world.map().and_then(|map| map.tile(x.into(), y.into())).is_none() {
-        world.ghost_mut(id).expect("just located").fields.mCanPlace = false;
+        world.ghost_mut(id).expect("just located").fields.can_place = false;
     }
 }
 
 fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Option<[i32; 2]> {
     use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
     let fields = &world.ghost(id)?.fields;
-    let unchanged = [fields.mTileX, fields.mTileY];
-    let Some(class) = fields.mUnitClass.and_then(|id| world.class(id)) else {
+    let unchanged = [fields.tile_x, fields.tile_y];
+    let Some(class) = fields.unit_class.and_then(|id| world.class(id)) else {
         return Some(unchanged);
     };
     let class = &class.fields;
     let Some(projection) =
-        Projection::for_class(class_kinds_of(class.mCategory), i64::from(class.mUnitType), class.mCruiseAltitude)
+        Projection::for_class(class_kinds_of(class.category), class.unit_type, class.cruise_altitude)
     else {
         return Some(unchanged);
     };
     let rts = crate::world::WorldView::from_world(world).expect("active world").rts();
-    Some(projection.tile(rts.get().mLine, position, |point| {
-        let map = world.map_by_handle(rts.get().mMap).expect("terrain map");
+    Some(projection.tile(rts.get().line, position, |point| {
+        let map = world.map_by_handle(rts.get().map).expect("terrain map");
         crate::terrain::ground::ground_point(&map.terrain, point).z
     }))
 }
@@ -183,8 +184,8 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 pub fn create_in(w: &mut crate::World, kind: usize, player: Option<crate::ids::PlayerHandle>) -> GhostId {
     let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
     obj.reset();
-    obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-    obj.fields.mPlayer = player;
+    obj.fields.unit_class = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
+    obj.fields.player = player;
     w.register_ghost(obj)
 }
 
@@ -225,7 +226,7 @@ mod tests {
         let preview = GhostPreview::default();
         let add = |x| {
             let id = with_world_mut(|w| w.register_ghost(Default::default()));
-            with_ghost_mut(GhostEdit::Publish(id), |g| g.fields.mTileX = x).unwrap();
+            with_ghost_mut(GhostEdit::Publish(id), |g| g.fields.tile_x = x).unwrap();
             id
         };
         add(1);
@@ -233,15 +234,15 @@ mod tests {
         assert!(with_world(|w| preview.draw_cursor(w).next_in(w)).is_none());
         preview.set_visible(true);
         let mut records = with_world(|w| preview.draw_cursor(w));
-        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 1);
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.tile_x, 1);
         with_ghost_mut(b, |g| {
-            g.fields.mTileX = 7;
-            g.fields.mCanPlace = true;
+            g.fields.tile_x = 7;
+            g.fields.can_place = true;
         });
         assert!(with_world(|w| window_in(w, GhostKey::Index(1), |list| list.placeable())));
         assert_eq!(with_world(|w| window_in(w, GhostKey::Id(b), |list| list.placement())).unwrap().tile[0], 7);
         add(3);
-        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 7);
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.tile_x, 7);
         assert!(with_world(|w| records.next_in(w)).is_none());
         with_world_mut(|w| {
             let first = at_in(w, 0).unwrap();
@@ -249,7 +250,7 @@ mod tests {
         });
         let mut records = with_world(|w| preview.draw_cursor(w));
         let draws = std::iter::from_fn(|| with_world(|w| records.next_in(w)));
-        assert_eq!(draws.map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        assert_eq!(draws.map(|g| g.fields.tile_x).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
         clear();
     }
@@ -273,13 +274,13 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = 1;
+        fields.fields.unit_type = ClassId::new(1);
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.unit.mUnitClass = Some(class);
+        unit.unit.unit_class = Some(class);
         let (_, handle) = world.units_mut().insert(unit, false);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         world.name_map(&mut map);
         map.reserve_tiles(1);
         map.reset_grid(4);
@@ -293,23 +294,23 @@ mod tests {
         let id = world.register_ghost(Default::default());
         let ghost = world.ghost_mut(id).unwrap();
         ghost.tile(1, 1);
-        ghost.fields.mUnitClass = Some(class);
-        ghost.fields.mCanPlace = true;
+        ghost.fields.unit_class = Some(class);
+        ghost.fields.can_place = true;
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
-        assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, ClassId::new(1))));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, ClassId::new(1))));
         let unit = handle;
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));
-        world.ghost_mut(id).unwrap().fields.mUnitClass = None;
+        world.ghost_mut(id).unwrap().fields.unit_class = None;
         finish_location(&mut world, id, [0.; 3]);
-        assert!(!world.ghost(id).unwrap().fields.mCanPlace);
+        assert!(!world.ghost(id).unwrap().fields.can_place);
         world.remove_ghost(id).unwrap();
         let replacement = world.register_ghost(Default::default());
-        world.ghost_mut(replacement).unwrap().fields.mCanPlace = true;
+        world.ghost_mut(replacement).unwrap().fields.can_place = true;
         finish_location(&mut world, id, [0.; 3]);
-        assert!(world.ghost(replacement).unwrap().fields.mCanPlace);
+        assert!(world.ghost(replacement).unwrap().fields.can_place);
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(!list.mining_site().1);
         assert_eq!(list.blocking_inputs([0, 0]), None);
@@ -319,9 +320,9 @@ mod tests {
     fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
         let id = with_world_mut(|w| w.register_ghost(Default::default()));
         let publish = GhostEdit::Publish(id);
-        with_ghost_mut(publish, |g| g.fields.mTileX = 23).unwrap();
+        with_ghost_mut(publish, |g| g.fields.tile_x = 23).unwrap();
         let replacement = with_world_mut(|w| {
-            assert_eq!(w.ghost(at_in(w, 0).unwrap()).unwrap().fields.mTileX, 23);
+            assert_eq!(w.ghost(at_in(w, 0).unwrap()).unwrap().fields.tile_x, 23);
             w.remove_ghost(id).unwrap();
             w.register_ghost(Default::default())
         });
@@ -369,7 +370,7 @@ mod tests {
     fn a_created_ghost_knows_its_owner_and_is_published_later() {
         let mut w = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.mPlayerID = 9;
+        owner.rts.player_id = 9;
         let player = w.register_unplaced_player(owner);
         let id = create_in(&mut w, 1, Some(player));
         let placement = Placement::read(&w, id).unwrap();

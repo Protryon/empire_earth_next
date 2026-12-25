@@ -1,8 +1,8 @@
-//! The smallest leaves of a unit's per-tick step (RUST_PLAN R5b.4 leaf 6, "the next three rounds" 1): the
-//! countdowns a class's `Update` runs every tick (`EEComplexUnit::UpdateReloadTimer`, `UpdateTargetSearchTimer`,
+//! The smallest leaves of a unit's per-tick step (RUST_PLAN R5b.4 leaf 6, "the next three rounds" 1): the countdowns a
+//! class's `Update` runs every tick (`EEComplexUnit::UpdateReloadTimer`, `UpdateTargetSearchTimer`,
 //! `UpdateHealSearchTimer`, the rotting countdowns `UpdateRottingAwayTime` and `UpdateResourcesRotting`),
 //! `EEUnitClass::RegeneratePower` and `UpdateCamouflageTimer`'s arithmetic (the timers as a decision whose events the
-//! C++ applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade).
+//! caller applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade).
 //!
 //! Each leaf takes the unit's members and returns what its caller writes back.
 //!
@@ -125,7 +125,7 @@ impl<'w> UnitStep<'w> {
     pub(super) fn new(world: &'w mut crate::World, unit: impl Into<UnitRef>, capture: bool) -> Self {
         let unit = unit.into();
         let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
-        let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
+        let id = row.map_or(0, |(_, u)| u.rts.unit_id);
         let key = row.map(|(key, _)| key);
         Self { world, handle: unit.handle, key, id, capture }
     }
@@ -145,7 +145,7 @@ impl<'w> UnitStep<'w> {
     pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {
         let capture = world.shared.recording.active();
         let row = world.units().get(key);
-        let (handle, id) = row.map_or((None, 0), |u| (u.key(), u.rts.mUnitID));
+        let (handle, id) = row.map_or((None, 0), |u| (u.key(), u.rts.unit_id));
         let key = row.map(|_| key);
         Self { world, handle, key, id, capture }
     }
@@ -232,8 +232,8 @@ fn drop_camouflage(out: &mut Vec<CamouflageEvent>) {
 }
 
 /// `EEUnitClass::UpdateCamouflageTimer`'s timers (0x63978b's first part): the camouflage timer (its top bit the
-/// camouflaged flag) counts down to the unit's camouflage, the second timer (`mU32C`) to its end; a player without
-/// vital buildings loses both. `no_vital`: `mNumVitalBuildings < 1` (no event changes it). Returns the events in the
+/// camouflaged flag) counts down to the unit's camouflage, the second timer (`u32c`) to its end; a player without
+/// vital buildings loses both. `no_vital`: `num_vital_buildings < 1` (no event changes it). Returns the events in the
 /// C++'s statement order.
 pub fn camouflage(timer: u32, second: u32, no_vital: bool, tick_ms: i64) -> Vec<CamouflageEvent> {
     let mut out = Vec::new();
@@ -412,7 +412,7 @@ mod tests {
         let want = 2.0f32 - 125.0f32 / 1000.0f32;
         assert_eq!(heal_countdown(2.0, 125.0).unwrap().to_bits(), want.to_bits());
         assert_eq!(heal_countdown(0.1, 125.0), Some(0.0));
-        // a tick that is not a whole millisecond (mTickTime is a float)
+        // a tick that is not a whole millisecond (tick_time is a float)
         let want = 0.7f32 - 124.99f32 / 1000.0f32;
         assert_eq!(heal_countdown(0.7, 124.99).unwrap().to_bits(), want.to_bits());
     }
@@ -450,8 +450,8 @@ mod tests {
         let player = PlayerId::new(1).unwrap();
         let saved = SavedUnitId::from_parts(player, 17).raw();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = saved;
-        unit.rts.mPlayer = Some(player);
+        unit.rts.unit_id = saved;
+        unit.rts.player = Some(player);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut seat = Box::new(crate::world::Player::new());
         let slot = saved as usize & 127;
@@ -502,7 +502,7 @@ mod tests {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.unit.mComplexUnit = Some(key);
+        site.unit.complex_unit = Some(key);
         let (_, mine) = world.units_mut().insert(site, false);
         {
             let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(Some(mine)));
@@ -517,7 +517,7 @@ mod tests {
     fn a_retained_generation_never_rebinds_to_a_reused_slot() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 71;
+        unit.rts.unit_id = 71;
         let key = world.units_mut().insert(unit, false).0;
         {
             let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
@@ -538,9 +538,9 @@ mod tests {
         let make_world = |unit_id: u32, initial_power: i32| {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mUnitID = unit_id;
-            u.complex.mPower = initial_power;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            u.rts.unit_id = unit_id;
+            u.complex.power = initial_power;
             let (uid, handle) = world.units_mut().insert(u, true);
             (world, uid, handle)
         };
@@ -555,7 +555,7 @@ mod tests {
 
             assert_eq!(step.key, Some(uid_a));
             assert_eq!(step.id, 0x1001);
-            step.world.units_mut().get_mut(uid_a).unwrap().complex.mPower = 111;
+            step.world.units_mut().get_mut(uid_a).unwrap().complex.power = 111;
             step.id
         };
         let seen_b = {
@@ -563,13 +563,13 @@ mod tests {
 
             assert_eq!(step.key, Some(uid_b));
             assert_eq!(step.id, 0x2002);
-            step.world.units_mut().get_mut(uid_b).unwrap().complex.mPower = 222;
+            step.world.units_mut().get_mut(uid_b).unwrap().complex.power = 222;
             step.id
         };
         assert_eq!((seen_a, seen_b), (0x1001, 0x2002));
 
-        let power_a = world_a.units().get(uid_a).unwrap().complex.mPower;
-        let power_b = world_b.units().get(uid_b).unwrap().complex.mPower;
+        let power_a = world_a.units().get(uid_a).unwrap().complex.power;
+        let power_b = world_b.units().get(uid_b).unwrap().complex.power;
         assert_eq!(power_a, 111);
         assert_eq!(power_b, 222);
 

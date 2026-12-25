@@ -1,0 +1,23 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -453,6 +453,20 @@
+                 hit.x, hit.y, gun.x, gun.y, tower.x, tower.y))
+         end
+     end
++
++    local t = ai.unit(h.id)
++    if not t or not t.armed or t.player == ai.me() or hits and hits[gun.id] then return end
++    local dist = d2(gun.x, gun.y, t.x, t.y) * 10000
++    if dist > gun.range^2 or dist <= (t.range+100)^2 then return end
++    for _, u in ipairs(recs) do
++        if h.waiting[u.id] and G.committed[u.id] then
++            if (gun.action == "attack" and gun.target == h.id)
++                    or ai.attack({gun.id}, h.id) == "ok" then
++                G.committed[gun.id], g.aims[gun.id] = true, nil
++            end
++            return
++        end
++    end
+ end
+
+ -- A separate attack with the same approach can see the same

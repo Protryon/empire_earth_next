@@ -8,6 +8,8 @@ use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;
 use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
+#[cfg(not(test))]
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::AiKind;
 
 /// Filename bytes can be non-UTF-8. Keep them separate from the localized display names.
@@ -33,8 +35,8 @@ pub(crate) fn civ_catalog(x: &mut impl CivHost, premade: &[ee_sim::tech::civ::Ee
     get_string(string_ids::IDS_NONE, &mut text);
     let mut entries = vec![(String::from_utf8_lossy(&text).into_owned(), Vec::new())];
     for civ in premade {
-        get_string(civ.mNameID as u32, &mut text);
-        let file = civ.mFileName.into_iter().take_while(|&c| c != 0).map(|c| c as u8).collect();
+        get_string(civ.name_id as u32, &mut text);
+        let file = civ.file_name.into_iter().take_while(|&c| c != 0).map(|c| c as u8).collect();
         entries.push((String::from_utf8_lossy(&text).into_owned(), file));
     }
     for name in x.custom_files() {
@@ -79,44 +81,35 @@ pub(crate) fn tech_filter(class: Option<(bool, AiKind)>) -> TechFilter {
 #[path = "editor_seplx_tests.rs"]
 mod tests;
 
-#[cfg(not(test))]
-thread_local! {
-    /// The database tree's technologies by [`TechFilter`].
-    static TECHS: core::cell::RefCell<[Vec<i32>; 4]> =
-        const { core::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]) };
-}
-
 /// Sort the database tree's technologies into the lists [`visible_techs`] reads.
 #[cfg(not(test))]
 pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
     use crate::tech_tree::objects::{get, global_tree, nd};
     let tree = global_tree(sim_world);
-    let mut lists: [Vec<i32>; 4] = Default::default();
+    let mut lists: [Vec<TechnologyId>; 4] = Default::default();
     for id in crate::tech_tree::host::node_ids(tree, sim_world) {
-        let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).mUnitClass;
-        let facts = usize::try_from(class).ok().and_then(|class| {
+        let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).unit_class;
+        let facts = class.and_then(|class| {
             crate::gamecpp::records::with_class_at_in(sim_world, class, |c| {
-                (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.mAIKind)
+                (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.ai_kind)
             })
         });
         lists[tech_filter(facts) as usize].push(id);
     }
-    TECHS.with(|t| *t.borrow_mut() = lists);
+    sim_world.editor.technologies = lists;
 }
 
 #[cfg(not(test))]
-pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<i32>; 2] {
+pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<TechnologyId>; 2] {
     use crate::tech_tree::objects::{get, nd, nf, player_tree};
     let tree = player_tree(crate::gamecpp::records::player_in(sim_world, player.index()), sim_world);
-    TECHS.with(|t| {
-        let mut lists = [Vec::new(), Vec::new()];
-        for &id in &t.borrow()[filter as usize] {
-            if let Some(node) = get(tree, id, sim_world) {
-                if nd(node, sim_world).mShowInEditor {
-                    lists[usize::from(nf(node, sim_world).mScenEditorObsoleted)].push(id);
-                }
+    let mut lists = [Vec::new(), Vec::new()];
+    for &id in &sim_world.editor.technologies[filter as usize] {
+        if let Some(node) = get(tree, id, sim_world) {
+            if nd(node, sim_world).show_in_editor {
+                lists[usize::from(nf(node, sim_world).scen_editor_obsoleted)].push(id);
             }
         }
-        lists
-    })
+    }
+    lists
 }

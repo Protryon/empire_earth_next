@@ -6,6 +6,7 @@
 
 use std::cell::Cell;
 
+use ee_sim::ids::ScenarioElementId;
 use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
@@ -55,29 +56,47 @@ impl StoredTrigger {
     }
 }
 
-/// The scenario's triggers, each named by its place in the scenario's list, and the trigger tab's text boxes.
-/// Nothing happens for a trigger that is not there.
+/// The scenario's triggers and the trigger tab's text boxes.
 pub trait TriggerPageHost {
     /// The trigger tab's text box and alphabetical sort hidden.
     fn activate(&mut self, sim_world: &mut ee_sim::World);
     fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World);
-    fn trigger(&mut self, trigger: u32, sim_world: &ee_sim::World) -> Option<StoredTrigger>;
+    /// The trigger at a place of the scenario's list. Nothing happens for one that is not there.
+    fn trigger_at(&self, place: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId>;
+    fn trigger(&mut self, trigger: ScenarioElementId, sim_world: &ee_sim::World) -> StoredTrigger;
     /// The trigger's name and text shown on the trigger tab / taken from it.
-    fn show_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World);
-    fn store_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World);
-    fn set_settings(&mut self, trigger: u32, settings: TriggerSettings, sim_world: &mut ee_sim::World);
+    fn show_texts(&mut self, trigger: ScenarioElementId, sim_world: &mut ee_sim::World);
+    fn store_texts(&mut self, trigger: ScenarioElementId, sim_world: &mut ee_sim::World);
+    fn set_settings(&mut self, trigger: ScenarioElementId, settings: TriggerSettings, sim_world: &mut ee_sim::World);
     /// The clause `index`'s condition / effect; its operator is kept.
-    fn set_condition(&mut self, trigger: u32, index: usize, clause: ConditionClause, sim_world: &mut ee_sim::World);
-    fn set_effect(&mut self, trigger: u32, index: usize, clause: EffectClause, sim_world: &mut ee_sim::World);
+    fn set_condition(
+        &mut self,
+        trigger: ScenarioElementId,
+        index: usize,
+        clause: ConditionClause,
+        sim_world: &mut ee_sim::World,
+    );
+    fn set_effect(
+        &mut self,
+        trigger: ScenarioElementId,
+        index: usize,
+        clause: EffectClause,
+        sim_world: &mut ee_sim::World,
+    );
     /// An operator on the last clause adds the next one.
     fn set_operator(
         &mut self,
-        trigger: u32,
+        trigger: ScenarioElementId,
         clause: (TriggerList, usize),
         operator: Join,
         sim_world: &mut ee_sim::World,
     );
-    fn delete_clause(&mut self, trigger: u32, clause: (TriggerList, usize), sim_world: &mut ee_sim::World);
+    fn delete_clause(
+        &mut self,
+        trigger: ScenarioElementId,
+        clause: (TriggerList, usize),
+        sim_world: &mut ee_sim::World,
+    );
 }
 
 /// One of the two rows the page shows of a trigger's conditions or effects.
@@ -291,8 +310,18 @@ impl Trigger {
 
     /// Write the draft, flags and visible rows to the scenario. A disabled timer stores zero.
     pub fn store<H: TriggerPageHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
-        let Some(stored) = h.trigger(selection, sim_world) else { return };
-        h.store_texts(selection, sim_world);
+        let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
+        self.store_into(h, trigger, sim_world);
+    }
+
+    fn store_into<H: TriggerPageHost + ?Sized>(
+        &self,
+        h: &mut H,
+        trigger: ScenarioElementId,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let stored = h.trigger(trigger, sim_world);
+        h.store_texts(trigger, sim_world);
         let options = self.model.edit().trigger_options.clone();
         let settings = TriggerSettings {
             on: options.on,
@@ -300,7 +329,7 @@ impl Trigger {
             looping: options.looping,
             cinematic: options.cinematic,
         };
-        h.set_settings(selection, settings, sim_world);
+        h.set_settings(trigger, settings, sim_world);
         let rows = self.model.edit().trigger_rows.clone();
         // a row past the last clause has nothing to write to
         let clause = |list, slot: usize| {
@@ -310,14 +339,14 @@ impl Trigger {
         for (slot, row) in rows.conditions.iter().enumerate() {
             if let Some(index) = clause(TriggerList::Conditions, slot) {
                 let clause = ConditionClause { negated: row.negated, condition: row.target, ..Default::default() };
-                h.set_condition(selection, index, clause, sim_world);
+                h.set_condition(trigger, index, clause, sim_world);
             }
         }
         for (slot, row) in rows.effects.iter().enumerate() {
             if let Some(index) = clause(TriggerList::Effects, slot) {
                 let delay = crate::campaign::atoi(row.delay.as_bytes());
                 let clause = EffectClause { delay, effect: row.target, ..Default::default() };
-                h.set_effect(selection, index, clause, sim_world);
+                h.set_effect(trigger, index, clause, sim_world);
             }
         }
     }
@@ -331,19 +360,20 @@ impl Trigger {
         row: ClauseRow,
         sim_world: &mut ee_sim::World,
     ) {
-        self.store(h, selection, sim_world);
+        let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
+        self.store_into(h, trigger, sim_world);
         let operator = self.model.edit().trigger_rows.row_mut(row).map(|shown| shown.operator);
         let Some(operator) = operator else {
-            self.load(h, selection, sim_world);
+            self.load_from(h, trigger, sim_world);
             return;
         };
         let first = self.first(row.list);
         let index = first.get() + row.slot as i32;
-        h.set_operator(selection, (row.list, index as u32 as usize), operator, sim_world);
+        h.set_operator(trigger, (row.list, index as u32 as usize), operator, sim_world);
         if row.slot == 1 {
             first.set(first.get() + 1);
         }
-        self.load(h, selection, sim_world);
+        self.load_from(h, trigger, sim_world);
     }
 
     /// The rows' steps (`EESEETriggerChangeIndex`): stored, stepped, loaded.
@@ -354,14 +384,15 @@ impl Trigger {
         (list, to): (TriggerList, StepTo),
         sim_world: &mut ee_sim::World,
     ) {
-        self.store(h, selection, sim_world);
+        let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
+        self.store_into(h, trigger, sim_world);
         let step = match to {
             StepTo::Back => -1,
             StepTo::On => 1,
         };
         let first = self.first(list);
         first.set(first.get() + step);
-        self.load(h, selection, sim_world);
+        self.load_from(h, trigger, sim_world);
     }
 
     pub fn show_options(&self, visible: bool) {
@@ -370,9 +401,19 @@ impl Trigger {
 
     /// Reload both visible row pairs, resetting the window when it extends past the final clause.
     pub fn load<H: TriggerPageHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
+        let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
+        self.load_from(h, trigger, sim_world);
+    }
+
+    fn load_from<H: TriggerPageHost + ?Sized>(
+        &self,
+        h: &mut H,
+        trigger: ScenarioElementId,
+        sim_world: &mut ee_sim::World,
+    ) {
         // Read the whole trigger before locking. Host calls may re-enter the editor.
-        let Some(stored) = h.trigger(selection, sim_world) else { return };
-        h.show_texts(selection, sim_world);
+        let stored = h.trigger(trigger, sim_world);
+        h.show_texts(trigger, sim_world);
         {
             let mut model = self.model.edit();
             let settings = stored.settings;
@@ -428,17 +469,18 @@ impl Trigger {
         row: ClauseRow,
         sim_world: &mut ee_sim::World,
     ) {
-        self.store(h, selection, sim_world);
+        let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
+        self.store_into(h, trigger, sim_world);
         let list = row.list;
         let first = self.first(list);
         let clause = (first.get() + row.slot as i32) as u32 as usize;
-        h.delete_clause(selection, (list, clause), sim_world);
-        let count = h.trigger(selection, sim_world).map_or(0, |trigger| trigger.count(list));
+        h.delete_clause(trigger, (list, clause), sim_world);
+        let count = h.trigger(trigger, sim_world).count(list);
         let index = first.get() as u32;
         if index.wrapping_add(1) == count && index > 0 {
             first.set(index as i32 - 1);
         }
-        self.load(h, selection, sim_world);
+        self.load_from(h, trigger, sim_world);
     }
 }
 
@@ -488,6 +530,8 @@ mod tests {
 
     use super::*;
 
+    const TRIGGER: ScenarioElementId = ScenarioElementId::from_parts(7, 1);
+
     /// A scenario with one trigger, without any control handles.
     #[derive(Default)]
     struct Rec {
@@ -501,25 +545,41 @@ mod tests {
         fn edit_list(&mut self, edit: ListEdit, _: &mut ee_sim::World) {
             self.edits.push(edit);
         }
-        fn trigger(&mut self, trigger: u32, _: &ee_sim::World) -> Option<StoredTrigger> {
-            (trigger == 0).then(|| self.stored.clone())
+        fn trigger_at(&self, place: u32, _: &ee_sim::World) -> Option<ScenarioElementId> {
+            (place == 0).then_some(TRIGGER)
         }
-        fn show_texts(&mut self, _: u32, _: &mut ee_sim::World) {
+        fn trigger(&mut self, trigger: ScenarioElementId, _: &ee_sim::World) -> StoredTrigger {
+            assert_eq!(trigger, TRIGGER);
+            self.stored.clone()
+        }
+        fn show_texts(&mut self, _: ScenarioElementId, _: &mut ee_sim::World) {
             self.shown += 1;
         }
-        fn store_texts(&mut self, _: u32, _: &mut ee_sim::World) {}
-        fn set_settings(&mut self, _: u32, settings: TriggerSettings, _: &mut ee_sim::World) {
+        fn store_texts(&mut self, _: ScenarioElementId, _: &mut ee_sim::World) {}
+        fn set_settings(&mut self, _: ScenarioElementId, settings: TriggerSettings, _: &mut ee_sim::World) {
             self.stored.settings = settings;
         }
-        fn set_condition(&mut self, _: u32, index: usize, clause: ConditionClause, _: &mut ee_sim::World) {
+        fn set_condition(
+            &mut self,
+            _: ScenarioElementId,
+            index: usize,
+            clause: ConditionClause,
+            _: &mut ee_sim::World,
+        ) {
             let operator = self.stored.conditions[index].operator;
             self.stored.conditions[index] = ConditionClause { operator, ..clause };
         }
-        fn set_effect(&mut self, _: u32, index: usize, clause: EffectClause, _: &mut ee_sim::World) {
+        fn set_effect(&mut self, _: ScenarioElementId, index: usize, clause: EffectClause, _: &mut ee_sim::World) {
             let operator = self.stored.effects[index].operator;
             self.stored.effects[index] = EffectClause { operator, ..clause };
         }
-        fn set_operator(&mut self, _: u32, (list, index): (TriggerList, usize), operator: Join, _: &mut ee_sim::World) {
+        fn set_operator(
+            &mut self,
+            _: ScenarioElementId,
+            (list, index): (TriggerList, usize),
+            operator: Join,
+            _: &mut ee_sim::World,
+        ) {
             assert_eq!(list, TriggerList::Conditions);
             let list = &mut self.stored.conditions;
             list[index].operator = operator;
@@ -527,7 +587,7 @@ mod tests {
                 list.push(ConditionClause::default());
             }
         }
-        fn delete_clause(&mut self, _: u32, (list, index): (TriggerList, usize), _: &mut ee_sim::World) {
+        fn delete_clause(&mut self, _: ScenarioElementId, (list, index): (TriggerList, usize), _: &mut ee_sim::World) {
             match list {
                 TriggerList::Conditions => {
                     self.stored.conditions.remove(index);
@@ -653,8 +713,13 @@ mod tests {
         t.model.edit().trigger_options.on = true;
         t.store(&mut h, 1, sim_world);
         t.load(&mut h, 1, sim_world);
-        assert_eq!((h.stored, h.shown), (StoredTrigger::default(), 0));
+        assert_eq!((&h.stored, h.shown), (&StoredTrigger::default(), 0));
         assert_eq!(t.model.edit().trigger_statement, None);
+        let second = ClauseRow { list: TriggerList::Conditions, slot: 1 };
+        t.change_operator(&mut h, 1, second, sim_world);
+        t.step(&mut h, 1, (TriggerList::Effects, StepTo::On), sim_world);
+        t.remove_entry(&mut h, 1, second, sim_world);
+        assert_eq!((h.shown, t.first_condition.get(), t.first_effect.get()), (0, 0, 0));
     }
 
     #[test]

@@ -22,7 +22,9 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
     let (is_up, top, over_a_form, was_up, held, openings) = mailbox(|m| {
         m.nav.prune(&m.world_forms);
         let (is_up, top) = (m.nav.has(ScreenId::ModForm), m.nav.top(&m.world_forms));
-        let openings = m.nav.openings(&m.world_forms);
+        // (scripts know a form by its number)
+        let openings = m.nav.openings(&m.world_forms).into_iter();
+        let openings: Vec<_> = openings.filter_map(|(screen, at)| Some((screen.toolkit_form()?, at))).collect();
         (is_up, top, !m.world_forms.is_empty(), m.mod_form.is_up, m.mod_form.holds, openings)
     });
     // (the lobby's screens lie over all of these)
@@ -41,7 +43,7 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
     let can_open = (top.is_some() || over_a_form) && top != Some(ScreenId::Splash) && !in_lobby;
     let opens = screens.open && !is_up && can_open;
     let closes = !screens.open && in_front;
-    let holds = screens.open && screens.pauses && world.world_record.mGameScreenActive;
+    let holds = screens.open && screens.pauses && world.world_record.game_screen_active;
     if opens || closes || holds != held {
         let _world = WorldReadGuard::acquire();
         if opens {
@@ -90,7 +92,7 @@ pub(super) fn act(action: Action, world: &mut ee_sim::World) {
             let c = &made().controls[control];
             let presses = matches!(c.kind, ControlKind::Button { .. } | ControlKind::CheckBox | ControlKind::Radio);
             if did == Did::Press && presses && !c.sound.is_empty() {
-                mailbox(|m| m.sound_cache.play_ui_sound(&c.sound));
+                super::super::theme::play_ui_sound(&c.sound);
             }
             presentation::did(world, control, did);
         }

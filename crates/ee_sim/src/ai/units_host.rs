@@ -6,23 +6,15 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
 use super::*;
+use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::world::UnitView;
-
-/// cbindgen:ignore
-mod k {
-    pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
-    pub(super) const CATEGORY_WATER: i32 = 2;
-    /// `kAITileCliff`, `kAITileForest`
-    pub(super) const TILE_CLIFF: usize = 3;
-    pub(super) const TILE_FOREST: usize = 4;
-}
-
-pub(super) const GOAL_GATHER: u8 = 6;
 
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(class.category())
@@ -31,12 +23,12 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
 pub(super) fn can_place(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    ty: i32,
+    class: ClassId,
     x: i32,
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, Some(me.0), class, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -95,11 +87,11 @@ pub(super) fn facts(
             let u = UnitView::from_world_handle(w, handle)?;
             let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
             if let Some(waiting) = goal.gather_waiting {
-                let r = u.resource_type() as i32 - 2;
+                let r = u.resource_type().stock_index();
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }
-                f.waiting = waiting && u.complex_fields().mCurrentPhysicsAction != 0;
+                f.waiting = waiting && u.complex_fields().current_physics_action != 0;
             }
             let target = goal.unit;
             let units = w.units();
@@ -108,20 +100,20 @@ pub(super) fn facts(
                 f.stance = index as i32;
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));
-            f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
+            f.inside = u.complex_fields().container.and_then(|id| units.get(id)).map(|v| v.rts.unit_id as i32);
             let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t)).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
-                && u.command_type() == k::ACTION_WAIT_FOR_SITE
+                && u.command_type() == EEUnitActionID::kActionWaitForBuildSiteToClear
                 && target_u
-                    .and_then(|v| v.unit.mComplexUnit)
+                    .and_then(|v| v.unit.complex_unit)
                     .and_then(|cid| units.get(cid))
-                    .is_some_and(|cu| !cu.complex.mIsBuilt);
-            let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+                    .is_some_and(|cu| !cu.complex.is_built);
+            let target_id = target_u.filter(|v| v.rts.is_valid).map(|v| v.rts.unit_id as i32);
             let home_base_id =
-                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.is_valid).map(|v| v.rts.unit_id as i32);
             let moving_class = u
                 .class_in(w)
-                .filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0)
+                .filter(|k| !is_building(k) && k.unit_class().fields.max_velocity > 0.0)
                 .map(|k| k.handle());
             if unbuilt {
                 f.stalled = goal.site_taken(w);
@@ -132,12 +124,12 @@ pub(super) fn facts(
             if let Some(id) = home_base_id {
                 f.home_base = id;
             }
-            f.garrisoned = u.complex_fields().mGarrisonCount as i32;
+            f.garrisoned = u.complex_fields().garrison_count as i32;
             if let Some(class) = moving_class {
                 f.moves = true;
                 let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), Some(u.key()));
-                f.crosses_forest = crosses[k::TILE_FOREST];
-                f.crosses_cliff = crosses[k::TILE_CLIFF];
+                f.crosses_forest = crosses[TileKind::Forest as usize];
+                f.crosses_cliff = crosses[TileKind::Cliff as usize];
             }
             seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
         },
@@ -145,43 +137,43 @@ pub(super) fn facts(
     )
 }
 
-/// ai.tuning's values beyond the computer player's record.
+/// ai.tuning's values beyond the computer player's record, and what the map is like.
 pub(super) fn tuning(
     w: &crate::World,
     view: Option<WorldView<'_>>,
     me: PlayerView<'_>,
     t: &mut EeAiUnitsTuning,
-) -> Option<u32> {
+) -> Option<MapCharacteristics> {
     // Never fill missing published fields from a staged match. In replay
     // both the match options and the per-seat lobby settings are required.
     let (options, difficulty, map) = if let Some(view) = view {
-        (*view.game_options().get(), view.lobby_options().get().mDifficulty, view.in_arena(w).map().map(|m| m.as_map()))
+        (*view.game_options().get(), view.lobby_options().get().difficulty, view.in_arena(w).map().map(|m| m.as_map()))
     } else {
         (w.standalone_options?, w.population_rules?.lobby_difficulty, w.map())
     };
     t.deathmatch = crate::cp::player_game::is_deathmatch(&options);
-    t.all_managers = options.mResources == 5;
-    t.epoch_start = options.mEpochStart;
-    t.epoch_end = options.mEpochEnd;
-    t.era_start = w.tech().era_number(options.mEpochStart);
-    t.era_end = w.tech().era_number(options.mEpochEnd);
+    t.all_managers = options.resources == 5;
+    t.epoch_start = options.epoch_start;
+    t.epoch_end = options.epoch_end;
+    t.era_start = w.tech().era_number(options.epoch_start);
+    t.era_end = w.tech().era_number(options.epoch_end);
     t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
-    let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
+    let characteristics = map.map_or(MapCharacteristics::NONE, |m| m.fields.map_characteristics);
 
     if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;
-        t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
+        t.largest_sea = r.largest_continent_in(w, Some(ContinentCategory::Water));
     }
     let row = |i| w.data.cp_behavior(i);
-    t.epoch_advance_time_scale = row(94).mFloatValue;
+    t.epoch_advance_time_scale = row(94).float_value;
     let (f, d) = (row(124), row(125));
     t.carrier_fighters =
-        [f.mIntValue1, f.mIntValue2, f.mFloatValue as i32, d.mIntValue1, d.mIntValue2, d.mFloatValue as i32];
-    t.population_cap_own_weight = row(93).mFloatValue;
-    t.population_cap_other_weight = row(92).mFloatValue;
+        [f.int_value1, f.int_value2, f.float_value as i32, d.int_value1, d.int_value2, d.float_value as i32];
+    t.population_cap_own_weight = row(93).float_value;
+    t.population_cap_other_weight = row(92).float_value;
     let entry = crate::ai::next_game::capabilities_of(me.player());
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
@@ -222,7 +214,7 @@ pub(super) fn tuning(
     t.prehistoric_peace = settings.prehistoric_peace_on(id);
     t.stone_peace = settings.stone_peace_on(id);
     t.naval_flee = settings.naval_flee_on(id);
-    Some(kind)
+    Some(characteristics)
 }
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
@@ -246,7 +238,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
                 if !class.land_building() {
                     return None;
                 }
-                let (x, y) = v.tile_xy();
+                let (x, y) = v.tile_or_far();
                 let own_wall = v.player_in(world).is_some_and(|p| p.key() == me.0)
                     && class.wall()
                     && class.category() != EEUnitCategory::kUnitCategoryGate
@@ -270,7 +262,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHa
             && u.hit_points() > 0
             && u.player_in(world)?.key() == player.0
             && u.complex_unit_in(world)?.is_built())
-        .then(|| (u.tile_xy(), class.unit_type() as u32))
+        .then(|| (u.tile_or_far(), class.unit_type()))
     });
     let n = crate::units::uu_note::Note::begin(world, 41);
     n.i(x as i64).i(y as i64);

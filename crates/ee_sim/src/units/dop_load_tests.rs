@@ -27,7 +27,7 @@ impl SaveIo for File {
                 if let Some(inner) = self.nested.as_deref_mut() {
                     let (status, queue) = build_queue(inner, 0xf8);
                     assert_eq!(status, 0);
-                    inner.unit().complex.mBuildQueue = queue;
+                    inner.unit().complex.build_queue = queue;
                 }
                 self.data.pop_front().map(|x| *v = x as u32)
             }
@@ -50,17 +50,17 @@ fn build_flags_are_local_to_each_load_and_absent_before_0xf8() {
         nested: Some(Box::new(File { data: [1, 33, 7].into(), ..Default::default() })),
         ..Default::default()
     };
-    let entry = |tech, flag| EeUnitsProductionEntry { mTechnology: tech, mFlag: flag };
-    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(44, -1)]));
-    assert_eq!(f.nested.as_mut().unwrap().unit().complex.mBuildQueue, [entry(33, 7)]);
+    let entry = |tech, flag| EeUnitsProductionEntry { technology: tech, flag };
+    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(TechnologyId::new(44), -1)]));
+    assert_eq!(f.nested.as_mut().unwrap().unit().complex.build_queue, [entry(TechnologyId::new(33), 7)]);
     assert_eq!(f.reads, ['i', 'i', 'u']);
     f.data = [2, 10, 11].into();
-    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(10, 0), entry(11, 0)]));
+    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(TechnologyId::new(10), 0), entry(TechnologyId::new(11), 0)]));
     f.nested = None;
     f.data = [3, 10].into();
     assert_eq!(build_queue(&mut f, 0xf8), (1, vec![]));
     f.data = [2, 42, 3, 5].into();
-    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(42, 3)]));
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(TechnologyId::new(42), 3)]));
 }
 
 #[test]
@@ -86,6 +86,8 @@ fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
     let ids = &f.unit().pending_load_refs().unwrap().held_units;
     assert_eq!(ids.len(), 3);
     assert_eq!(&ids[..2], &[7, 7]);
+    f.data = [-1, 7].into();
+    assert_eq!(held_units(&mut f, &mut value, sim_world), (1, true));
     f.data = [1].into();
     assert_eq!(held_units(&mut f, &mut value, sim_world), (1, false));
     assert_eq!(f.unit().pending_load_refs().unwrap().held_units, [7]);
@@ -95,11 +97,14 @@ fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
 fn the_unit_variables_go_to_their_slots() {
     let sim_world = &mut crate::World::new();
     let mut f = File { data: [2, 30, 31].into(), ..Default::default() };
-    f.unit().complex.mUnitVariables = vec![0, 0, 9];
+    f.unit().complex.unit_variables = vec![0, 0, 9];
     let mut state = 0;
     assert_eq!(unit_variables(&mut f, &mut state, sim_world), 0);
     assert_eq!(state, 31);
-    assert_eq!(f.unit().complex.mUnitVariables, [30, 31, 9]);
+    assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
+    f.data = [4, 1, 2, 3, 4].into();
+    assert_eq!(unit_variables(&mut f, &mut state, sim_world), 1);
+    assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
 }
 
 #[test]
@@ -132,7 +137,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let unit = owner.update(|w| {
         let mut u = Box::new(Unit::new(true));
-        u.complex.mTurretAngles = vec![3., 4.];
+        u.complex.turret_angles = vec![3., 4.];
         w.units_mut().insert(u, false).1
     });
     let mut s = EeUnitsLiveState {
@@ -166,7 +171,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     };
     restore(None, s.clone(), Box::new(|_| panic!("stale unit")));
     assert!(owner
-        .update(|sim_world| with_unit_in(owner, unit, |u| u.complex.mIgnoredTargets.is_empty(), sim_world))
+        .update(|sim_world| with_unit_in(owner, unit, |u| u.complex.ignored_targets.is_empty(), sim_world))
         .unwrap());
     restore(
         Some(unit),
@@ -186,29 +191,29 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
                 unit,
                 |u| {
                     let x = &u.complex;
-                    assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
+                    assert_eq!((x.animation_fraction, x.next_frame, x.collision_radius), (0.75, -1, 2.5));
                     assert_eq!(
-                        (x.mPushVelocityX, x.mPushVelocityY, x.mF24C, x.mAIState, x.mNextTriggerTime),
+                        (x.push_velocity_x, x.push_velocity_y, x.f24c, x.ai_state, x.next_trigger_time),
                         (-1., 0.5, 7., 7, 981)
                     );
                     assert_eq!(
                         (
-                            x.mFlightTime,
-                            x.mRottingAwayTime,
-                            x.mCurrentResearch,
-                            x.mLastHitPoints,
-                            x.mGarrisonCount,
-                            x.mPower
+                            x.flight_time,
+                            x.rotting_away_time,
+                            x.current_research,
+                            x.last_hit_points,
+                            x.garrison_count,
+                            x.power
                         ),
-                        (-5, 6, -2, 321, 4, 11)
+                        (-5, 6, Some(TechnologyId::new(-2)), 321, 4, 11)
                     );
-                    let target = &x.mIgnoredTargets[0];
+                    let target = &x.ignored_targets[0];
                     assert_eq!(
-                        (target.mTileX, target.mTileY, target.mFromX, target.mFromY, target.mUnitID, target.mTime),
+                        (target.tile_x, target.tile_y, target.from_x, target.from_y, target.unit_id, target.time),
                         (1, 2, 3, 4, u32::MAX, 6)
                     );
-                    assert_eq!(x.mBoundedPathTiles, [EeUnitsTilePoint { mX: 5, mY: -9 }]);
-                    assert_eq!(x.mTurretAngles, [0.25, 4.]);
+                    assert_eq!(x.bounded_path_tiles, [EeUnitsTilePoint { x: 5, y: -9 }]);
+                    assert_eq!(x.turret_angles, [0.25, 4.]);
                 },
                 sim_world,
             )
@@ -227,9 +232,9 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
                 owner,
                 unit,
                 |u| {
-                    assert_eq!((u.physical_model.frame, u.complex.mPower), (33, 11));
-                    assert!(u.complex.mIgnoredTargets.is_empty() && u.complex.mBoundedPathTiles.is_empty());
-                    assert_eq!(u.complex.mTurretAngles, [0.25, 0.75]);
+                    assert_eq!((u.physical_model.frame, u.complex.power), (33, 11));
+                    assert!(u.complex.ignored_targets.is_empty() && u.complex.bounded_path_tiles.is_empty());
+                    assert_eq!(u.complex.turret_angles, [0.25, 0.75]);
                 },
                 sim_world,
             )
@@ -245,12 +250,12 @@ fn model_lookup_can_replace_the_unit_before_angle_restoration() {
     let state = EeUnitsLiveState { turret_angles: vec![4.], ..Default::default() };
     let post = live_apply(&mut world, unit, Some(unit), state).unwrap();
     let mut old_record = world.units_mut().remove(old).unwrap();
-    old_record.unit.complex.mTurretAngles = vec![8.];
+    old_record.unit.complex.turret_angles = vec![8.];
     let (new, handle) = world.units_mut().insert(old_record.unit, false);
     assert_eq!(handle, unit);
     assert_ne!(new, old);
     let owner: &dyn crate::world::game_hooks::GameWorld =
         &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     owner.update(|w| post.limit(1).unwrap().apply(w));
-    owner.inspect(|w| assert_eq!(w.units().get(new).unwrap().complex.mTurretAngles, [8.]));
+    owner.inspect(|w| assert_eq!(w.units().get(new).unwrap().complex.turret_angles, [8.]));
 }

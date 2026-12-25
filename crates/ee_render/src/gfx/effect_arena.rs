@@ -9,12 +9,16 @@
 //! through the call's ask (`effect_obj.rs`), and a second borrow of the same effect on that thread is a bug that
 //! panics instead of aliasing it.
 
+use crate::gfx::effect_draw::EffectQueue;
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use crate::gfx::effect_obj::{EeGfxEffectWorld, Effect, RegionTables, RenderQueue};
-use crate::gfx::manager_obj::EeGfxManagerWorld;
+use crate::gfx::effect_game::EffectGame;
+use crate::gfx::effect_obj::{Effect, RegionTables, RenderQueue};
+use crate::gfx::manager_obj::EeGfxEffectManager;
+use ee_sim::ids::EffectManagerHandle;
+use ee_sim::world::keyed::Keyed;
 
 /// An effect's handle in the arena: its slot and the slot's generation when it was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,16 +52,18 @@ struct Arena {
     free: Vec<u32>,
 }
 
-/// The live effects, their map regions and their render queues, and the game's answers to them.
+/// The live effects, their managers, map regions and render queues, and the game around them.
 #[derive(Default)]
 pub struct LiveEffects {
     /// none in tests that ask nothing
-    game: Option<(EeGfxEffectWorld, EeGfxManagerWorld)>,
+    game: Option<Box<dyn EffectGame>>,
     arena: parking_lot::Mutex<Arena>,
     /// the maps' effect regions
     pub(super) regions: parking_lot::Mutex<RegionTables>,
     /// one queue per pass (the original's `gEffectQueues[5]`), each effect referenced while queued
-    pub(super) queues: parking_lot::Mutex<[RenderQueue; 5]>,
+    pub(super) queues: parking_lot::Mutex<[RenderQueue; EffectQueue::ALL.len()]>,
+    /// The game's manager, and that of a game being made or loaded. Locked for one look or change.
+    managers: parking_lot::Mutex<Keyed<EffectManagerHandle, Arc<EeGfxEffectManager>>>,
 }
 
 /// One effect of its owner's, live or not: what a call on it needs.
@@ -85,24 +91,35 @@ impl EffectLink {
 }
 
 impl LiveEffects {
-    pub fn new(world: EeGfxEffectWorld, manager: EeGfxManagerWorld) -> Self {
-        Self { game: Some((world, manager)), ..Self::default() }
+    pub fn new(game: Box<dyn EffectGame>) -> Self {
+        Self { game: Some(game), ..Self::default() }
     }
 
-    /// The game's answers to the effects.
+    /// The game around the effects.
     ///
     /// # Panics
     /// When the effects were made without a game.
-    pub(crate) fn world(&self) -> &EeGfxEffectWorld {
-        &self.game.as_ref().expect("the effects' game").0
+    pub(crate) fn game(&self) -> &dyn EffectGame {
+        &**self.game.as_ref().expect("the effects' game")
     }
 
-    /// The game's answers to the effect manager.
-    ///
-    /// # Panics
-    /// When the effects were made without a game.
-    pub(crate) fn manager_world(&self) -> &EeGfxManagerWorld {
-        &self.game.as_ref().expect("the effects' game").1
+    /// Keeps `manager` until [`take_manager`](Self::take_manager), for the handle by which a game knows it.
+    pub fn add_manager(&self, manager: EeGfxEffectManager) -> EffectManagerHandle {
+        self.managers.lock().insert(Arc::new(manager))
+    }
+
+    pub fn manager(&self, manager: EffectManagerHandle) -> Option<Arc<EeGfxEffectManager>> {
+        self.managers.lock().get(manager).cloned()
+    }
+
+    /// The manager of the game that is played (none between games).
+    pub fn current_manager(&self, world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
+        self.manager(world.world_record.effect_manager?)
+    }
+
+    /// Takes the manager out, for its end ([`EeGfxEffectManager::free`]).
+    pub fn take_manager(&self, manager: EffectManagerHandle) -> Option<Arc<EeGfxEffectManager>> {
+        self.managers.lock().remove(manager)
     }
 
     /// The effect `id` names here.
@@ -131,9 +148,9 @@ impl LiveEffects {
 }
 
 impl<'a> EffectRef<'a> {
-    /// The game's answers to the effects.
-    pub(crate) fn world(self) -> &'a EeGfxEffectWorld {
-        self.effects.world()
+    /// The game around the effects.
+    pub(crate) fn game(self) -> &'a dyn EffectGame {
+        self.effects.game()
     }
 
     pub fn id(self) -> EffectId {

@@ -1,12 +1,11 @@
 //! The unit picker's bodies (was EEUnitPicker.cpp; game core lane round 9): its walks' host (ee_gfx pick_walk.rs's
-//! questions of the units, the classes and the picker), Contains, the pick's reference, AddUnit's entry,
-//! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
-//! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
+//! questions of the units, the classes and the picker), Contains, the pick's reference, AddUnit's entry, Clear, Reset
+//! and the fog factor. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
-use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
-use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
+use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
+use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
@@ -67,6 +66,12 @@ pub fn contains(owner: &crate::sim_world::WorldCell, id: u32) -> bool {
     owner.picker.lock().ids.contains(&id)
 }
 
+/// Whether the frame already draws `unit`: every drawn unit and every remembered copy is in the picker.
+pub(crate) fn draws(owner: &crate::sim_world::WorldCell, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> bool {
+    let id = super::records::try_with_unit_in(unit, |u| u.rts.unit_id, sim_world);
+    id.is_some_and(|id| contains(owner, id))
+}
+
 /// Picks a unit from `gUnitPicker` at screen point `at`.
 pub(crate) fn pick_default_at(
     owner: &crate::sim_world::WorldCell,
@@ -75,7 +80,6 @@ pub(crate) fn pick_default_at(
     reference: bool,
     sim_world: &mut ee_sim::World,
 ) -> Option<UnitHandle> {
-    let _world = super::WorldReadGuard::acquire();
     let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
     if reference && unit.is_some() {
         super::unit_reference(owner, unit, sim_world);
@@ -95,8 +99,8 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.ids.clear();
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
-    k.orthographic = super::orthographic();
-    k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
+    k.orthographic = owner.camera.orthographic();
+    k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -115,18 +119,18 @@ pub fn add_unit(
     let (admitted, id, model, simple_graphic) = super::records::read_unit_in(
         super::records::UnitKey::of(unit),
         |world, u| {
-            let class = &world.class(u.unit.mUnitClass?)?.fields;
+            let class = &world.class(u.unit.unit_class?)?.fields;
             let add = EeGfxPickAdd {
                 count: index as u32,
                 capacity: picker.entries.len() as u32,
                 pixel_size,
-                unit_type: class.mUnitType,
-                category: class.mCategory,
-                projectile: class.mIsProjectile,
+                unit_type: class.unit_type,
+                category: class.category,
+                projectile: class.is_projectile,
                 player_missile: class.has_role(Role::PlayerMissile),
                 free_camera,
             };
-            let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
+            let model = u.unit.complex_unit.and_then(|id| world.units().get(id)).map(|cx| {
                 let pm = &cx.physical_model;
                 (pm.model, pm.built.clone(), pm.scale, pm.frame)
             });
@@ -140,7 +144,7 @@ pub fn add_unit(
             } else {
                 None
             };
-            Some((admitted, u.rts.mUnitID, model, simple_graphic))
+            Some((admitted, u.rts.unit_id, model, simple_graphic))
         },
         sim_world,
     )
@@ -205,29 +209,29 @@ impl PickHost for Walk {
         super::records::read_unit_in(
             key,
             |world, u| {
-                let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
+                let class = &world.class(u.unit.unit_class.expect("picked unit class")).expect("live class").fields;
+                let owner = u.rts.player.and_then(|id| world.player_key(id));
                 let facts = EeGfxPickUnit {
-                    complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
+                    complex: u.unit.complex_unit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
                     armed: owner == gaia
                         && ee_sim::world::UnitView::from_world_handle(world, u.key())
                             .and_then(|view| view.stats())
-                            .is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0),
-                    wall: class.mIsWall,
-                    hit_points: u.unit.mHitPoints,
-                    family: class.mFamily,
-                    category: class.mCategory,
-                    resource_type: u.unit.mResourceType,
-                    resource_amount: u.unit.mResourceAmount as i32,
+                            .is_some_and(|stats| stats.upgrade().fields.attack > 0.0),
+                    wall: class.is_wall,
+                    hit_points: u.unit.hit_points,
+                    family: class.family,
+                    category: class.category,
+                    resource_type: u.unit.resource_type,
+                    resource_amount: u.unit.resource_amount as i32,
                 };
                 Some((
                     Candidate {
                         ally: super::map::player_is_ally(super::map::local(world), owner, world),
                         id: world.units().id_of_handle(u.key())?,
-                        land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory),
+                        land_building: ee_sim::units::cls_dispatch::is_land_building(class.category),
                     },
-                    EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
+                    EeGfxPickFindUnit { facts, on_map: u.rts.tile_xy.is_some() },
                 ))
             },
             sim_world,
@@ -288,22 +292,22 @@ impl PickHost for Walk {
                 let uid = units.id_of_handle(u.key())?;
                 let oid = super::records::outer_part(units, uid);
                 let outer = units.get(oid).expect("live outer unit");
-                let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.handle());
+                let class = &w.class(u.unit.unit_class.expect("picked unit class")).expect("live class").fields;
+                let player = u.rts.player.and_then(|pid| w.player(pid)).map(|p| p.handle());
                 Some(EeGfxPickBoxUnit {
-                    complex: u.unit.mComplexUnit.is_some(),
-                    pickable: ee_sim::units::cls_dispatch::pickable(class.mCategory, class.mUnitType, class.mIsFlare),
-                    alive: u.unit.mHitPoints > 0,
-                    category: class.mCategory,
-                    unit_type: class.mUnitType,
+                    complex: u.unit.complex_unit.is_some(),
+                    pickable: ee_sim::units::cls_dispatch::pickable(class.category, class.unit_type, class.is_flare),
+                    alive: u.unit.hit_points > 0,
+                    category: class.category,
+                    unit_type: class.unit_type,
                     player_missile: class.has_role(Role::PlayerMissile),
                     player,
-                    outer_id: outer.rts.mUnitID,
+                    outer_id: outer.rts.unit_id,
                     outer_land_building: outer
                         .unit
-                        .mUnitClass
+                        .unit_class
                         .and_then(|id| w.class(id))
-                        .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.mCategory)),
+                        .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.category)),
                 })
             },
             sim_world,
@@ -343,7 +347,7 @@ fn find_unit(
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
         free_camera: owner.camera.free(),
-        window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
+        window_width: super::global_objects::with_settings(|p| p.game_window_width),
     };
     let (mut host, entries) = k.walk(models.clone());
     pick_walk::find_unit(&mut host, &*models, entries, &view, point, prefer_resources != 0, sim_world)
@@ -367,20 +371,18 @@ pub fn pick_ids(
     class: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) -> Vec<u32> {
-    let _world = super::WorldReadGuard::acquire();
     let mut picker = owner.picker.lock();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());
     if !entries.is_empty() {
-        let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
+        let planes = host.viewport.frustum_world_planes(rectangle, owner.camera.orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {
             PickScope::Pickable => {
-                pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), unit_type, sim_world);
+                pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), class, sim_world);
             }
             PickScope::Owned(player) => {
-                pick_walk::pick_units(&mut host, &*models, entries, Some(sides), player, unit_type, sim_world);
+                pick_walk::pick_units(&mut host, &*models, entries, Some(sides), player, class, sim_world);
             }
         }
     }
@@ -404,6 +406,21 @@ mod tests {
         assert!(!contains(&played, 31));
     }
     use ee_sim::world::unit::{Unit, Units};
+
+    /// The fish out of sight and their remembered copy used to be drawn both, one school in the other.
+    #[test]
+    fn a_unit_in_the_picker_is_drawn_already() {
+        let owner = WorldCell::isolated();
+        let mut world = ee_sim::World::new();
+        let [drawn, other] = [31, 32].map(|id| {
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.unit_id = id;
+            Some(world.units_mut().insert(unit, false).1)
+        });
+        assert!(!draws(&owner, drawn, &world));
+        owner.picker.lock().add(31);
+        assert_eq!([drawn, other, None].map(|unit| draws(&owner, unit, &world)), [true, false, false]);
+    }
 
     #[test]
     fn a_ranked_pick_cannot_follow_a_recycled_slot() {

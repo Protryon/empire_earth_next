@@ -8,7 +8,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
-pub(crate) fn tank() -> CemModel {
+fn tank() -> CemModel {
     let child_cem = CemModel {
         result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
@@ -208,7 +208,7 @@ fn an_edit(points: Vec<[f32; 3]>, uvs: Vec<[f32; 2]>) -> VertexEdit {
     let mut d = ModelDrawState::default();
     let points = points.into_iter().map(|[x, y, z]| [x + 0.5, y, z * 2.0]).collect();
     let uvs = uvs.into_iter().map(|[u, v]| [u, v + 0.25]).collect();
-    d.push_vertex_edit(&[], Some(points), uvs);
+    d.edit_vertices(&[], Some(points), uvs);
     d.vertex_edit(&[]).cloned().unwrap()
 }
 
@@ -222,8 +222,8 @@ fn a_lazy_static_registration_equals_the_eager_one() {
     let eager_id = eager.register_cem_model(&model, &[]).expect("eager");
     let cache = ModelCache::new();
     let root = cache.store(&ModelKey::unshared(b"tank"), &model).expect("stored");
-    let view = cache.draw_view(root).expect("live");
-    assert_eq!(cache.render_entries(root).map(|(_, loaded)| loaded), Some(true));
+    let view = cache.draw_view(root, true).expect("live");
+    assert!(view.loaded);
     let mut lazy = Renderer::new();
     let lazy_id = lazy.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("lazy");
 
@@ -266,18 +266,19 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     assert!(Arc::ptr_eq(&cache.info(grandchild).unwrap(), info.sub_model(0).unwrap().sub_model(0).unwrap()));
     assert_eq!((cache.parent(grandchild), cache.parent(child), cache.parent(root)), (Some(child), Some(root), None));
     assert_eq!(cache.sub_models(root), [Some(child)]);
-    assert_eq!(cache.with_root_draw(grandchild, |_, path| path.to_vec()), Some(vec![0, 0]));
-    assert_eq!(cache.with_root_draw(root, |_, path| path.to_vec()), Some(Vec::new()));
+    assert_eq!(cache.root_and_path(grandchild), Some((root, vec![0, 0])));
+    assert_eq!(cache.root_and_path(root), Some((root, Vec::new())));
     let mut turned = GeTransformation::IDENTITY;
     turned.m[0][3] = 4.0;
-    cache.with_root_draw(grandchild, |d, path| d.set_pre(path, turned.m));
-    cache.with_root_draw(root, |d, path| d.set_opacity(path, 0.5));
-    let view = cache.draw_view(root).unwrap();
+    let mut pose = ModelDrawState::default();
+    pose.set_pre(&[0, 0], turned.m);
+    pose.set_opacity(&[], 0.5);
+    cache.set_draw(root, pose.clone());
+    assert_eq!(cache.last_drawn(root), Some(pose));
+    let view = cache.draw_view(root, false).unwrap();
     assert_eq!(view.draw.node(&[0, 0]).and_then(|o| o.pre_transform), Some(turned.m));
     assert_eq!(view.draw.opacity, 0.5);
-    let paths: Vec<_> = view.nodes.iter().map(|n| n.path.clone()).collect();
-    assert_eq!(paths, [vec![], vec![0], vec![0, 0]]);
-    assert_eq!(cache.with_root(root, |draw, _, _| *draw == view.draw), Some(true));
+    assert!(view.nodes.is_empty());
     assert_eq!(cache.remove(root), Ok(()));
 }
 
@@ -301,8 +302,8 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     assert!(!cache.is_live(root) && !cache.is_live(child));
     assert!(cache.info(root).is_none());
     assert!(cache.render_entries(root).is_none());
-    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
-    assert!(cache.draw_view(root).is_none());
+    assert!(cache.root_and_path(child).is_none() && cache.last_drawn(root).is_none());
+    assert!(cache.draw_view(root, true).is_none());
     assert!(cache.draws.lock().is_empty() && meshes.iter().all(|mesh| mesh.upgrade().is_none()));
     // a load of the name again makes a new model; the stale handle stays stale
     let again = cache.store(&ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
@@ -443,9 +444,9 @@ fn a_released_roots_renderer_entries_go_at_the_next_frame() {
     use crate::renderer::Renderer;
     let cache = ModelCache::new();
     let root = cache.store(&ModelKey::unshared(b"tank"), &tank()).expect("stored");
-    assert_eq!(cache.render_entries(root).map(|(e, _)| e.static_id), Some(None), "no renderer entry at the load");
+    assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
     let mut renderer = Renderer::new();
-    let view = cache.draw_view(root).expect("live");
+    let view = cache.draw_view(root, true).expect("live");
     let id = renderer.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("registered at a draw");
     cache.set_render_entries(root, RenderEntries { static_id: Some(id), dynamic_id: None });
     assert_eq!(cache.remove(root), Ok(()));

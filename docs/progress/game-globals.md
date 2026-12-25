@@ -80,12 +80,12 @@ The pattern also counts locks, id counters and tables whose type name it knows. 
 
 ## Other statics that moved
 
-- The 3D scene's state is one `GameScene` in the session's `GameMedia` ([game_scene.rs](../../crates/ee_render/src/gfx/game_scene.rs)): the environment and its light, the sway, music, scene and terrain clocks, the frame counter, the cliff and area textures and the initialised mark. Only the graphics thread steps them. The loading and UI threads reset them.
+- The 3D scene's state is one `GameScene` in the session's `GameMedia` ([game_scene.rs](../../crates/ee_render/src/frame/game_scene.rs)): the environment and its light, the sway, music, scene and terrain clocks, the frame counter, the cliff and area textures and the initialised mark. Only the graphics thread steps them. The loading and UI threads reset them.
 - `GAME_VERSION` joined the checksum in `BuildIdentity`. The network answers use their own session's identity, the settings screen its interface's.
 - The lobby slots' network slots and the firewall flags are `Seats`, part of a server's entry in the session table. A client's session or a closed one has none.
 - The session locks (selection, search, removal) are in the same entry instead of a second table.
 - `MINI_MAP_TRANSFORMATION` is `MiniMap::pixel_to_map()`. It is kept outside the installed map because a click may be queued before the map changes.
-- `GAME_TIMER` is `WorldCell::game_timer`.
+- `GAME_TIMER` is the physics object's own timer (`EeRtsPhysicsFields::timer`).
 
 ## Handles
 

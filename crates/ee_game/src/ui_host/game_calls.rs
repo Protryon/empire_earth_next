@@ -1,6 +1,6 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
 use crate::hud::main_form::{ControlGroup, UnitMenu};
-use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock};
+use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource};
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
@@ -17,49 +17,6 @@ pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     if c.gv_is_server() {
         c.server_refuse_boot(player);
     }
-}
-
-/// The host can reenter while the recursive lock is held. Each acquisition owns its own release.
-pub(crate) struct LobbyOptionsGuard<'a, H: ?Sized> {
-    pub(crate) host: &'a mut H,
-    pub(crate) world: &'a mut ee_sim::World,
-    release: Option<fn(&mut H, &mut ee_sim::World)>,
-}
-
-impl<'a, H: ?Sized> LobbyOptionsGuard<'a, H> {
-    pub(crate) fn acquire(
-        host: &'a mut H,
-        acquire: fn(&mut H, &mut ee_sim::World),
-        release: fn(&mut H, &mut ee_sim::World),
-        world: &'a mut ee_sim::World,
-    ) -> Self {
-        acquire(host, world);
-        Self { host, world, release: Some(release) }
-    }
-
-    /// Only the random-map protocol splits acquisition and release between separate host calls.
-    pub(crate) fn hand_off(mut self) {
-        self.release = None;
-    }
-}
-
-impl<H: ?Sized> Drop for LobbyOptionsGuard<'_, H> {
-    fn drop(&mut self) {
-        if let Some(release) = self.release {
-            release(self.host, self.world);
-        }
-    }
-}
-
-pub(crate) fn with_lobby_options<H: ?Sized, R>(
-    host: &mut H,
-    acquire: fn(&mut H, &mut ee_sim::World),
-    release: fn(&mut H, &mut ee_sim::World),
-    run: impl FnOnce(&mut H, &mut ee_sim::World) -> R,
-    world: &mut ee_sim::World,
-) -> R {
-    let guard = LobbyOptionsGuard::acquire(host, acquire, release, world);
-    run(guard.host, guard.world)
 }
 
 /// `gResource->GetString(id, s)` (the language strings; "" for a missing id).
@@ -107,17 +64,6 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 
 pub(crate) fn new_civilization<C: Cpp + ?Sized>(c: &mut C) {
     c.open_civ_builder();
-}
-
-pub(crate) fn begin_random_map<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let guard = LobbyOptionsGuard::acquire(
-        c,
-        |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
-        sim_world,
-    );
-    guard.host.options_from_last_game(guard.world);
-    guard.hand_off(); // random_map now owns the release via lobby_fill or LOBBY_END
 }
 
 /// `gCommunications` replaced by a new local server (the old one deleted), its threads started, no load
@@ -208,28 +154,20 @@ pub(crate) fn si_start_game<C: Cpp + ?Sized>(
     world_cell: &'static crate::sim_world::WorldCell,
 ) {
     // Prepare the scenario options before starting the local server.
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.options_set_defaults(sim_world);
-            if campaign {
-                c.options_set_load_type(4, sim_world);
-                c.options_campaign_difficulty(sim_world);
-                c.options_campaign_name(sim_world);
-                c.options_campaign_checksum(sim_world);
-                c.options_campaign_scenario(sim_world);
-                c.options_campaign_first_map(sim_world);
-            } else {
-                c.options_set_load_type(1, sim_world);
-                c.load_scenario_name_from_intro();
-            }
-            c.options_map_type_from_intro(sim_world);
-            c.options_set_multiplayer(false, sim_world);
-        },
-        sim_world,
-    );
+    c.options_set_defaults(sim_world);
+    if campaign {
+        c.options_set_load_type(4, sim_world);
+        c.options_campaign_difficulty(sim_world);
+        c.options_campaign_name(sim_world);
+        c.options_campaign_checksum(sim_world);
+        c.options_campaign_scenario(sim_world);
+        c.options_campaign_first_map(sim_world);
+    } else {
+        c.options_set_load_type(1, sim_world);
+        c.load_scenario_name_from_intro();
+    }
+    c.options_map_type_from_intro(sim_world);
+    c.options_set_multiplayer(false, sim_world);
     new_local_server(c, world_cell);
     c.server_stop_ping();
     c.server_set_load_state(true);
@@ -241,29 +179,7 @@ pub(crate) fn cs_set_difficulty<C: Cpp + ?Sized>(c: &mut C, difficulty: i32, sim
     c.campaign_set_difficulty(difficulty);
     c.set_difficulty_level(difficulty);
     c.set_difficulty_level2(difficulty);
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.options_set_difficulty(difficulty, sim_world);
-        },
-        sim_world,
-    );
-}
-
-pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
-    match lock {
-        OptionsLock::Read => c.options_read_lock(sim_world),
-        OptionsLock::Write => c.options_write_lock(sim_world),
-    }
-}
-
-pub(crate) fn le_unlock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
-    match lock {
-        OptionsLock::Read => c.options_read_unlock(sim_world),
-        OptionsLock::Write => c.options_write_unlock(sim_world),
-    }
+    c.options_set_difficulty(difficulty, sim_world);
 }
 
 pub(crate) fn le_difficulty_levels<C: Cpp + ?Sized>(c: &mut C, level: i32) {
@@ -278,24 +194,22 @@ pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C) {
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
     // Start: the server closed to new players
     c.server_allow_new_players(false);
-    c.server_set_game_state(2);
+    c.server_set_loading();
     c.server_set_load_responses(false);
     c.server_stop_ping();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
 }
 
-pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &mut ee_sim::World) {
-    if slot < 16 {
-        c.send_full_player(slot, sim_world);
-    }
-}
-
-pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
+/// The line of the options' map type in the map type box.
+pub(crate) fn le_find_generator<C: Cpp + ?Sized>(
+    c: &mut C,
+    source: LobbySource,
+    sim_world: &ee_sim::World,
+) -> Option<u32> {
     let mut line: u32 = 0;
-    let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);
-    let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
-    (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
+    let found = c.find_generator(source, OutUL::of(&mut line), sim_world) == 0;
+    found.then_some(line)
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
@@ -313,13 +227,13 @@ pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C) {
 pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Play Scenario: the scenario load form swapped in for the menu (keeping its music), the game paused, the
     // main game form remembered
-    const SCENARIO_LOAD: u32 = 20; // kFormScenarioLoad
+    const PICKER: crate::iced_ui::ScreenId = crate::iced_ui::ScreenId::ScenarioPicker;
     let mut music = Vec::new();
-    c.form_music(SCENARIO_LOAD, Out::of(&mut music));
-    c.form_set_music(SCENARIO_LOAD, Text::of(b""));
+    c.form_music(PICKER, Out::of(&mut music));
+    c.form_set_music(PICKER, Text::of(b""));
     c.manager_pop(sim_world);
-    c.manager_swap(crate::iced_ui::ScreenId::ScenarioPicker, sim_world);
-    c.form_set_music(SCENARIO_LOAD, Text::of(&music));
+    c.manager_swap(PICKER, sim_world);
+    c.form_set_music(PICKER, Text::of(&music));
     c.server_pause();
     c.post_pause_information(true);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::InGame, false);
@@ -439,14 +353,6 @@ pub(crate) fn pgs_campaign_clear<C: Cpp + ?Sized>(c: &mut C) {
     c.pgs_campaign_set_description(Text::of(b""));
 }
 
-pub(crate) fn ss_lock<C: Cpp + ?Sized>(c: &mut C, acquire: bool, sim_world: &mut ee_sim::World) {
-    if acquire {
-        c.lobby_options_read_lock(sim_world);
-    } else {
-        c.lobby_options_read_unlock(sim_world);
-    }
-}
-
 /// The civilization chosen requested for the current player.
 pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     c: &mut C,
@@ -464,13 +370,7 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn le_random_map_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let copy = match c.lobby_copy() {
-        Some(copy) => copy,
-        None => c.lobby_copy_new(sim_world),
-    };
-    c.lobby_copy_from_options(copy, sim_world);
-    c.lobby_copy_clear_load_type(copy);
-    c.options_from_lobby_copy(copy, sim_world);
+    c.random_map_options(sim_world);
 }
 
 pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -498,8 +398,8 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
-    c.sc_mg_pointer(pointer);
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape, owner: &crate::sim_world::WorldCell) {
+    c.sc_mg_pointer(pointer, owner);
 }
 
 pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -576,8 +476,8 @@ pub(crate) fn music_stop<C: Cpp + ?Sized>(c: &mut C) {
     c.rc_music_stop();
 }
 
-pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32) {
-    c.rc_mouse_sensitivity(sensitivity);
+pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32, owner: &crate::sim_world::WorldCell) {
+    c.rc_mouse_sensitivity(sensitivity, owner);
 }
 
 pub(crate) fn left_handed<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
@@ -592,8 +492,8 @@ pub(crate) fn texture_resolution<C: Cpp + ?Sized>(c: &mut C, resolution: i32) {
     c.rc_texture_resolution(resolution);
 }
 
-pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
-    c.rc_ambient(enabled);
+pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool, owner: &crate::sim_world::WorldCell) {
+    c.rc_ambient(enabled, owner);
 }
 
 pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -609,15 +509,11 @@ pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {
 }
 
 pub(crate) fn create_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_create_editor(manager, sim_world);
-    }
+    c.rc_create_editor(sim_world);
 }
 
 pub(crate) fn start_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_start_editor(manager, sim_world);
-    }
+    c.rc_start_editor(sim_world);
 }
 
 pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {

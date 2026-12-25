@@ -3,15 +3,18 @@
 
 #![cfg(not(test))]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
 use crate::units::{unit_geom, uu_direct};
 
-/// A unit's tile (`mTileX`, `mTileY`, 32-bit longs)
+/// A unit's tile (`tile_x`, `tile_y`, 32-bit longs)
 fn tile_of(world: &crate::World, u: UnitHandle) -> (i32, i32) {
-    let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_xy())).expect("a live unit");
+    let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_or_far())).expect("a live unit");
     (x as i32, y as i32)
 }
 
@@ -56,8 +59,8 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle> {
         self.tile_record(tile).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32 {
-        self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> TerrainType {
+        self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or_default()
     }
     fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32 {
         self.tile_record(tile).map(|v| v.height()).unwrap_or(0.0)
@@ -86,18 +89,15 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle> {
         crate::units::gather::active_resource_in(&self.0, goal)
     }
-    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32> {
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<ClassId> {
         let world = self.0.deref();
         let (kind, class) = crate::units::build::target_type_and_class_in(world, goal);
-        crate::units::host_fwd::class_fields_in(world, class)
-            .expect("a build target's class")
-            .mIsWall
-            .then_some(kind as u32)
+        crate::units::host_fwd::class_fields_in(world, class).expect("a build target's class").is_wall.then_some(kind)
     }
-    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: u32) -> bool {
+    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
-        let held = crate::units::rec::unit_in(&self.0, storage).map_or(0, |u| u.unit.mResourceType);
-        held == 1 || held == resource_type
+        let held = crate::units::rec::unit_in(&self.0, storage).map_or(ResourceType::NONE, |u| u.unit.resource_type);
+        held == ResourceType::ANY || held == resource_type
     }
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
         unit_geom::distance_squared_to_unit_of_in(&self.0, a, b)
@@ -110,39 +110,39 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     }
 }
 impl StorageRecords for Arena<&mut crate::World> {
-    fn empty_load(&mut self, u: UnitHandle, resource_type: u32) {
+    fn empty_load(&mut self, u: UnitHandle, resource_type: ResourceType) {
         super::uc_body::UnitEdit::EmptyLoad(resource_type).apply_in(self.0, u);
     }
 }
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
-/// complex unit's (`mComplexUnit`) and its class's.
+/// complex unit's (`complex_unit`) and its class's.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
 fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCzUnit {
     let class = u.class_in(world);
     let x = u.complex_unit_in(world);
-    let (tx, ty) = u.tile_xy();
+    let (tx, ty) = u.tile_or_far();
     let mut o = EeUnitsCzUnit {
         obj: Some(u.key()),
         complex: x.as_ref().map(|x| x.key()),
         player: u.player_in(world).map(|p| p.key()),
         goal_state: x.and_then(|x| x.goal_id()),
-        goal_kind: x.and_then(|x| x.goal_in(world)).map_or(-1, |g| i32::from(g.0)),
+        goal_kind: x.and_then(|x| x.goal_in(world)).and_then(|g| g.0),
         tile_x: tx as i32,
         tile_y: ty as i32,
         hit_points: u.hit_points() as i32,
-        resource_type: u.resource_type() as u32,
+        resource_type: u.resource_type(),
         on_map: u8::from(u.has_tile_node()),
-        disabled: u8::from(x.is_some_and(|x| x.complex_fields().mIsDisabled)),
+        disabled: u8::from(x.is_some_and(|x| x.complex_fields().is_disabled)),
         built: u8::from(x.is_some_and(|x| x.is_built())),
-        foundation: u8::from(x.is_some_and(|x| x.complex_fields().mIsFoundation)),
+        foundation: u8::from(x.is_some_and(|x| x.complex_fields().is_foundation)),
         ..EeUnitsCzUnit::default()
     };
     if let Some(c) = class {
         o.category = c.category();
-        o.unit_type = c.unit_type() as u32;
-        o.set_roles = c.unit_class().fields.mSetRoles;
-        o.family = c.family() as u32;
+        o.unit_type = c.unit_type();
+        o.set_roles = c.unit_class().fields.set_roles;
+        o.family = c.family();
         o.tile_size = c.tile_size() as i32;
         o.drop_site = u8::from(crate::units::rust_goal::class_drop_site(&c));
     }

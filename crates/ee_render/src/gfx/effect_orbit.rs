@@ -1,10 +1,10 @@
 //! The 3D effects with orbiting parts whole in Rust: the linear projectile (kind 0x25, `EEE3DLinearProjectile`,
 //! deleted): a model flying straight from one point to another in about the effect's duration (+-12.5% at random),
-//! drawn in pass 5 alpha blended with its orbiting parts turned and fading over the last fifth of its path; the
+//! drawn among the units alpha blended with its orbiting parts turned and fading over the last fifth of its path; the
 //! disease (0x23, `EEE3DDisease`) and the virus (0x42, `EEE3DVirus`), both deleted: the graphic's model on a unit
 //! playing its animation 13 over the effect's duration with the animation's sound (the host's), the disease at the
-//! unit's location, the virus at its first tag point with its texture scrolled in u, drawn in pass 5 alpha blended
-//! with z writes, unit lit, their orbitals turned, fading over the last tenth of their life.
+//! unit's location, the virus at its first tag point with its texture scrolled in u, drawn among the units alpha
+//! blended with z writes, unit lit, their orbitals turned, fading over the last tenth of their life.
 //!
 //! The hurricane (`effect_hurricane.rs`) shares the orbitals and the animation.
 //!
@@ -12,41 +12,31 @@
 //! graphic's model, turning at its speed (radians a second, `EEOrbital::Update`), set as that model's pre-model
 //! transformation (`SetOrientationYPR(angle, 0, 0)`) before the draw. They are owned by the record
 //! (`EeGfxEffectOrbit::orbitals`, made on first use, freed with it). `EEE3DRust` holds the graphic object and answers
-//! the world (`EeGfxEffect3DHost`); the draws go through the rasterizer table (`raster.rs`).
-//!
-//! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
-//! move), so no Rust reference to it lives across one.
+//! the world (`effect_live.rs`); the draws go through the rasterizer table (`raster.rs`).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
-use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
+use crate::gfx::effect_record::{EffectBase, OrbitState};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::EeGfxModel;
-use ee_base::math::um::lrintf;
+use ee_base::math::um::{advance_orbital, lrintf, TWO_PI};
 
-/// `kEffect3DLinearProjectile`.
-pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x25);
-/// `kEffect3DDisease`, `kEffect3DVirus`.
-pub const EE_GFX_EFFECT_KIND_DISEASE: EffectKind = EffectKind(0x23);
-pub const EE_GFX_EFFECT_KIND_VIRUS: EffectKind = EffectKind(0x42);
-
-/// The graphic object's animation 13 (`mStartFrames[13]`, `mFrameTimes[13]` in ms, `mFrameCounts[13]`).
+/// The graphic object's animation 13 (`start_frames[13]`, `frame_times[13]` in ms, `frame_counts[13]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxAnimation {
     pub start: u32,
     pub frame_time: u32,
     pub frame_count: u32,
 }
-
-use ee_base::math::um::{advance_orbital, TWO_PI};
 
 /// One orbiting part (`EEOrbital`): its speed (radians a second) and its angle. A drawing asks the host for its model.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,7 +52,7 @@ impl EeGfxOrbital {
     }
 }
 
-/// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
+/// The effect's orbitals (`orbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxOrbitals {
     pub list: Vec<EeGfxOrbital>,
@@ -76,14 +66,14 @@ pub struct EeGfxEffectOrbit {
     pub orbitals: Option<Box<EeGfxOrbitals>>,
     /// `mOrbitalCount`: the graphic's orbital count when they were copied
     pub count: i32,
-    /// the disease's and virus's `mTime` (ms into the frame) and `mFrame` (both saved), the draw's frame
+    /// the disease's and virus's `time` (ms into the frame) and `frame` (both saved), the draw's frame
     pub time: f32,
     pub frame: u32,
     pub draw_frame: u32,
     /// the virus's `mScroll` (the texture's u offset, saved) and the draw's copy
     pub scroll: f32,
     pub draw_scroll: f32,
-    /// the hurricane's (`effect_hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `mScale` (0.1..1),
+    /// the hurricane's (`effect_hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `scale` (0.1..1),
     /// both saved, and the draw's scale
     pub spawn_time: f32,
     pub scale: f32,
@@ -107,31 +97,30 @@ impl Default for EeGfxEffectOrbit {
     }
 }
 
-/// The record's orbitals (made on first use).
-///
-/// # Safety
-/// `r` is a live record; the result is used only until the next call that may free or replace them.
-fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
-    r.orbit.orbitals.get_or_insert_with(Box::default)
+/// What the linear projectile and the diseases ask.
+pub trait OrbitHost: EffectHost + RandomHost + PlaceHost + OrbitalHost {
+    fn animation(&mut self) -> EeGfxAnimation;
+    fn animation_sound(&mut self, frame: u32, changed: bool);
+    fn follow_unit(&mut self, r: &mut EffectBase);
 }
 
-/// Copies the graphic's orbitals (`GetOrbitalCount`, `GetOrbital`), at random starting angles when `turn`
-/// (`GetRandom() * 2 pi`, one draw each in order).
-///
-/// # Safety
-/// As `orbit`.
-pub(crate) fn copy_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, turn: bool) {
+/// The orbitals (made on first use).
+pub(crate) fn orbitals(o: &mut EeGfxEffectOrbit) -> &mut EeGfxOrbitals {
+    o.orbitals.get_or_insert_with(Box::default)
+}
+
+/// Copies the graphic's orbitals (`GetOrbitalCount`, `GetOrbital`), at starting angles drawn from `random`
+/// (`GetRandom() * 2 pi`, one draw each in order), else at their own.
+pub(crate) fn copy_orbitals<H: OrbitalHost>(orbit: &mut EeGfxEffectOrbit, h: &mut H, random: Option<&EffectRandom>) {
     let count = h.orbital_count();
-    let rng = (turn && count > 0).then(|| h.effect_random());
-    // SAFETY (every access below): the function's contract; the host's orbital calls do not reach the record
     {
-        r.orbit.count = count as i32;
-        let o = orbitals(r);
+        orbit.count = count as i32;
+        let o = orbitals(orbit);
         o.angles.resize(count as usize, 0.0);
         for i in 0..count {
             let orbital = h.orbital(i);
             o.list.push(orbital);
-            if let Some(rng) = &rng {
+            if let Some(rng) = random {
                 o.list[i as usize].angle = rng.random() * TWO_PI;
             }
         }
@@ -139,14 +128,10 @@ pub(crate) fn copy_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut 
 }
 
 /// `Update` of each orbital.
-///
-/// # Safety
-/// As `orbit`.
-pub(crate) fn update_orbitals(r: &mut EeGfxEffectRecord, tick_seconds: f32) {
-    // SAFETY: the function's contract
+pub(crate) fn update_orbitals(orbit: &mut EeGfxEffectOrbit, tick_seconds: f32) {
     {
-        let count = r.orbit.count;
-        let o = orbitals(r);
+        let count = orbit.count;
+        let o = orbitals(orbit);
         for i in 0..count.max(0) as usize {
             o.list[i].update(tick_seconds);
         }
@@ -154,14 +139,10 @@ pub(crate) fn update_orbitals(r: &mut EeGfxEffectRecord, tick_seconds: f32) {
 }
 
 /// `Queue`'s copy of the orbitals' angles.
-///
-/// # Safety
-/// As `orbit`.
-pub(crate) fn keep_angles(r: &mut EeGfxEffectRecord) {
-    // SAFETY: the function's contract
+pub(crate) fn keep_angles(orbit: &mut EeGfxEffectOrbit) {
     {
-        let count = r.orbit.count;
-        let o = orbitals(r);
+        let count = orbit.count;
+        let o = orbitals(orbit);
         for i in 0..count.max(0) as usize {
             o.angles[i] = o.list[i].angle;
         }
@@ -169,165 +150,133 @@ pub(crate) fn keep_angles(r: &mut EeGfxEffectRecord) {
 }
 
 /// Each orbital's model turned to its kept angle (its pre-model transformation).
-///
-/// # Safety
-/// As `orbit`.
-pub(crate) fn turn_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) {
-    // SAFETY: the function's contract; the rasterizer does not reach the record
-    {
-        let count = r.orbit.count;
-        let o = orbitals(r);
-        let mut t = identity();
-        for i in 0..count.max(0) as usize {
-            t.set_orientation(RotationOrder::Ypr, o.angles[i], 0.0, 0.0);
-            x.model_pre_transform(h.orbital_model(i as u32), &t);
-        }
+pub(crate) fn turn_orbitals(orbit: &EeGfxEffectOrbit, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let Some(o) = &orbit.orbitals else { return };
+    let mut t = identity();
+    for (i, angle) in (0..orbit.count).zip(&o.angles) {
+        t.set_orientation(RotationOrder::Ypr, *angle, 0.0, 0.0);
+        x.model_pre_transform(pictures.orbital_model(i as u32), &t);
     }
 }
 
 /// The draw of the model at `opacity` (fading below 1).
 fn draw_faded(x: &mut DrawList, model: EeGfxModel, opacity: Option<f32>) {
-    match opacity {
-        Some(o) => {
-            x.model_opacity(model, o);
-            x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
-        }
-        None => x.model_draw(model, 1.0),
+    if let Some(o) = opacity {
+        x.model_opacity(model, o);
     }
+    x.model_draw(model, 1.0);
 }
 
 /// The orbiting effects' virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-pub(crate) fn orbit<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+pub(crate) fn orbit<H: OrbitHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, OrbitState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
-    if r.kind != EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE {
-        return sick(op, r, g, h, x);
+    if r.base.kind != GraphicKind::LINEAR_PROJECTILE {
+        return sick(op, r, g, h);
     }
     match op {
         // from `shot.path.start` to `shot.location` (the C++ constructor's points)
-        EeGfxEffect3DOp::Create => {
-            let (from, to) = (r.shot.path.start, r.shot.location);
+        EffectOp::Start(EffectStart::Between { from, to }) => {
             let mut t = identity();
             {
-                r.shot.path.direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
-                r.shot.location = Ge3DPoint::default();
+                let direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+                r.own.shot.path = Ge3DLine { start: from, direction };
                 t.m[0][3] = from.x;
                 t.m[1][3] = from.y;
                 t.m[2][3] = from.z;
-                r.transformation = t;
+                r.base.transformation = t;
             }
-            h.move_to_transformation(r);
+            h.move_to_transformation(r.base);
             let duration = g.duration as f32;
             {
-                r.bounding_radius = g.size;
-                r.shot.speed = 1000.0 / (((h.effect_random().random() - 0.5) * duration) * 0.25 + duration) / 1000.0;
+                r.base.bounding_radius = g.size;
+                r.own.shot.speed =
+                    1000.0 / (((h.effect_random().random() - 0.5) * duration) * 0.25 + duration) / 1000.0;
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
-            copy_orbitals(r, h, true);
+            let rng = h.effect_random();
+            copy_orbitals(&mut r.own.orbit, h, Some(&rng));
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
             {
-                r.shot.draw_position = r.shot.position;
-                let t = r.transformation;
-                r.shot.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-                keep_angles(r);
+                r.own.shot.draw_position = r.own.shot.position;
+                let t = r.base.transformation;
+                r.own.shot.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                keep_angles(&mut r.own.orbit);
             }
-            h.queue(3);
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass5 => draw_projectile(r, g, h, x),
-        EeGfxEffect3DOp::Step => {
-            update_orbitals(r, g.tick_seconds);
+        EffectOp::Step => {
+            update_orbitals(&mut r.own.orbit, g.tick_seconds);
             let position = {
-                r.shot.position += g.tick_time * r.shot.speed;
-                r.shot.position
+                r.own.shot.position += g.tick_time * r.own.shot.speed;
+                r.own.shot.position
             };
             if position <= 1.0 {
-                let point = r.shot.path.point_at(position);
+                let point = r.own.shot.path.point_at(position);
                 let mut t = identity();
                 t.m[0][3] = point.x;
                 t.m[1][3] = point.y;
                 t.m[2][3] = point.z;
-                r.transformation = t;
-                h.move_to_transformation(r);
+                r.base.transformation = t;
+                h.move_to_transformation(r.base);
                 Ok(())
             } else {
-                r.shot.position = 1.0;
+                r.own.shot.position = 1.0;
                 Err(Stop::Ended)
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
-/// The projectile's pass 5.
-///
-/// # Safety
-/// As `orbit`.
-fn draw_projectile<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
-    let model = h.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.lighting(EeGfxLighting::Prelit);
-    // SAFETY (every access below): the function's contract
-    let (location, draw_position) = (r.shot.location, r.shot.draw_position);
-    let mut t = identity();
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
-    x.model_transform(model, &t);
-    x.set_shading_source(ShadingSource::Material);
+/// The projectile's draw.
+fn draw_projectile(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::BLENDED }, g);
+    let (location, draw_position) = (r.own.shot.location, r.own.shot.draw_position);
+    x.model_transform(model, &GeTransformation::at(&location));
     x.model_scale(model, g.size);
-    turn_orbitals(r, h, x);
-    let texture = h.texture();
+    turn_orbitals(&r.own.orbit, pictures, x);
+    let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     draw_faded(x, model, if draw_position >= 0.8 { Some((1.0 - draw_position) * 5.0) } else { None });
-    Ok(())
 }
 
 /// `Load` after the base's (the projectile's): the media and the orbitals (at random angles; both results ignored),
 /// then the position, speed and path; the first read error. The disease's and virus's: `load_sick`.
-///
-/// # Safety
-/// `r` is a live record.
-pub(crate) fn load_orbit<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
-    if r.kind != EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE {
+pub(crate) fn load_orbit<H: EffectHost + RandomHost + OrbitalHost, F: FileIo>(
+    r: &mut EffectOf<'_, OrbitState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if r.base.kind != GraphicKind::LINEAR_PROJECTILE {
         return load_sick(r, f, h);
     }
     let _ = h.load_media();
-    copy_orbitals(r, h, true);
-    let s = &mut r.shot;
+    let rng = h.effect_random();
+    copy_orbitals(&mut r.own.orbit, h, Some(&rng));
+    let s = &mut r.own.shot;
     s.position = f.read_f32()?;
     s.speed = f.read_f32()?;
     load_line(f, &mut s.path)
 }
 
 /// `Save` after the base's (ignored): the position, speed and path; the first write error.
-pub(crate) fn save_orbit<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    if r.kind != EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE {
+pub(crate) fn save_orbit<F: FileIo>(r: &EffectOf<'_, OrbitState>, f: &mut F) -> Result<()> {
+    if r.base.kind != GraphicKind::LINEAR_PROJECTILE {
         return save_sick(r, f);
     }
-    let s = &r.shot;
+    let s = &r.own.shot;
     f.write_f32(s.position)?;
     f.write_f32(s.speed)?;
     save_line(f, &s.path)
@@ -336,83 +285,74 @@ pub(crate) fn save_orbit<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<
 /// The disease's and the virus's virtuals: a model on a unit playing the graphic's animation 13 over the effect's
 /// duration, its orbitals turning, with the animation's sound at the unit (the host's); the disease stands on its
 /// unit's location, the virus on its first tag point (`FollowUnit`) with its texture scrolled in u.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-fn sick<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
-    let virus = r.kind == EE_GFX_EFFECT_KIND_VIRUS;
+fn sick<H: OrbitHost>(op: EffectOp, r: &mut EffectOf<'_, OrbitState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+    let virus = r.base.kind == GraphicKind::VIRUS;
     match op {
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let animation = h.animation();
             {
-                r.orbit.frame = animation.start;
-                r.orbit.time = 0.0;
-                r.aged.age = 0.0;
-                copy_orbitals(r, h, false);
+                r.own.orbit.frame = animation.start;
+                r.own.orbit.time = 0.0;
+                r.own.aged.age = 0.0;
+                copy_orbitals(&mut r.own.orbit, h, None);
             }
             if virus {
-                h.follow_unit(r);
+                h.follow_unit(r.base);
             } else {
                 let location = h.unit_location();
-                r.transformation = location;
-                h.move_to_transformation(r);
+                r.base.transformation = location;
+                h.move_to_transformation(r.base);
             }
-            r.bounding_radius = g.size;
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
             {
-                r.orbit.draw_frame = r.orbit.frame;
-                r.aged.draw_age = r.aged.age;
+                r.own.orbit.draw_frame = r.own.orbit.frame;
+                r.own.aged.draw_age = r.own.aged.age;
                 if virus {
-                    r.orbit.draw_scroll = r.orbit.scroll;
+                    r.own.orbit.draw_scroll = r.own.orbit.scroll;
                 }
-                let t = r.transformation;
-                r.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-                keep_angles(r);
+                let t = r.base.transformation;
+                r.own.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                keep_angles(&mut r.own.orbit);
             }
-            h.queue(3);
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass5 => draw_sick(r, g, h, x, virus),
-        EeGfxEffect3DOp::Step => step_sick(r, g, h, virus),
-        _ => Ok(()),
+        EffectOp::Step => step_sick(r, g, h, virus),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The disease's and the virus's step: 7 once the unit is dead or the duration is over.
-///
-/// # Safety
-/// As `sick`.
-fn step_sick<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, virus: bool) -> OpResult {
+fn step_sick<H: OrbitHost>(
+    r: &mut EffectOf<'_, OrbitState>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    virus: bool,
+) -> OpResult {
     let animation = h.animation();
-    // SAFETY (every access below): the function's contract
-    let (old, mut time) = (r.orbit.frame, r.orbit.time);
+    let (old, mut time) = (r.own.orbit.frame, r.own.orbit.time);
     let mut frame = old;
     let start = frame == animation.start && time == 0.0;
     if g.unit_hit_points <= 0 {
         return Err(Stop::Ended);
     }
     let age = {
-        r.aged.age += g.tick_time / g.duration as f32;
-        r.aged.age
+        r.own.aged.age += g.tick_time / g.duration as f32;
+        r.own.aged.age
     };
     if age > 1.0 {
         return Err(Stop::Ended);
     }
     if virus {
+        let &EeGfxGraphicFacts { param1: scroll_speed, .. } = g;
         {
-            let o = &mut r.orbit;
-            o.scroll += g.param1 * g.tick_time;
+            let o = &mut r.own.orbit;
+            o.scroll += scroll_speed * g.tick_time;
             if o.scroll > 1.0 {
                 o.scroll -= 1.0;
             }
@@ -420,11 +360,11 @@ fn step_sick<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, 
                 o.scroll += 1.0;
             }
         }
-        h.follow_unit(r);
+        h.follow_unit(r.base);
     } else {
         let location = h.unit_location();
-        r.transformation = location;
-        h.move_to_transformation(r);
+        r.base.transformation = location;
+        h.move_to_transformation(r.base);
     }
     time = g.tick_time + time;
     let frame_time = animation.frame_time as f32;
@@ -435,86 +375,86 @@ fn step_sick<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, 
         frame = frame.wrapping_add(old).checked_rem(animation.frame_count).unwrap_or(0);
     }
     {
-        r.orbit.time = time;
-        r.orbit.frame = frame;
-        update_orbitals(r, g.tick_seconds);
+        r.own.orbit.time = time;
+        r.own.orbit.frame = frame;
+        update_orbitals(&mut r.own.orbit, g.tick_seconds);
     }
     h.animation_sound(frame, start || frame != old);
     Ok(())
 }
 
-/// The disease's and the virus's pass 5.
-///
-/// # Safety
-/// As `sick`.
-fn draw_sick<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-    virus: bool,
-) -> OpResult {
-    let model = h.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    if !virus {
-        x.set_shading_source(ShadingSource::Material);
-    }
-    x.lighting(EeGfxLighting::Unit);
-    // SAFETY (every access below): the function's contract
+/// The disease's and the virus's draw.
+fn draw_sick(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(Look::SOLID, g);
     let (location, draw_frame, draw_age, draw_scroll) =
-        (r.aged.location, r.orbit.draw_frame, r.aged.draw_age, r.orbit.draw_scroll);
-    let mut t = identity();
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
-    x.model_transform(model, &t);
+        (r.own.aged.location, r.own.orbit.draw_frame, r.own.aged.draw_age, r.own.orbit.draw_scroll);
+    x.model_transform(model, &GeTransformation::at(&location));
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size);
-    if virus {
+    if r.base.kind == GraphicKind::VIRUS {
         x.model_scroll_u(model, draw_scroll);
     }
-    turn_orbitals(r, h, x);
-    let texture = h.texture();
+    turn_orbitals(&r.own.orbit, pictures, x);
+    let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     draw_faded(x, model, if draw_age >= 0.9 { Some((1.0 - draw_age) * 10.0) } else { None });
-    if virus {
-        x.model_restore_u(model);
-    }
-    Ok(())
 }
 
 /// The disease's and the virus's `Load` after the base's: the media and the orbitals (both results ignored), then
 /// the time, frame, age and (the virus's) scroll; the first read error.
-///
-/// # Safety
-/// `r` is a live record.
-fn load_sick<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
+fn load_sick<H: EffectHost + OrbitalHost, F: FileIo>(
+    r: &mut EffectOf<'_, OrbitState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     let _ = h.load_media();
-    copy_orbitals(r, h, false);
-    r.orbit.time = f.read_f32()?;
-    r.orbit.frame = f.read_u32()?;
-    r.aged.age = f.read_f32()?;
-    if r.kind == EE_GFX_EFFECT_KIND_VIRUS {
-        r.orbit.scroll = f.read_f32()?;
+    copy_orbitals(&mut r.own.orbit, h, None);
+    r.own.orbit.time = f.read_f32()?;
+    r.own.orbit.frame = f.read_u32()?;
+    r.own.aged.age = f.read_f32()?;
+    if r.base.kind == GraphicKind::VIRUS {
+        r.own.orbit.scroll = f.read_f32()?;
     }
     Ok(())
 }
 
 /// The disease's and the virus's `Save` after the base's (ignored).
-fn save_sick<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    f.write_f32(r.orbit.time)?;
-    f.write_u32(r.orbit.frame)?;
-    f.write_f32(r.aged.age)?;
-    if r.kind == EE_GFX_EFFECT_KIND_VIRUS {
-        f.write_f32(r.orbit.scroll)?;
+fn save_sick<F: FileIo>(r: &EffectOf<'_, OrbitState>, f: &mut F) -> Result<()> {
+    f.write_f32(r.own.orbit.time)?;
+    f.write_u32(r.own.orbit.frame)?;
+    f.write_f32(r.own.aged.age)?;
+    if r.base.kind == GraphicKind::VIRUS {
+        f.write_f32(r.own.orbit.scroll)?;
     }
     Ok(())
 }
 
 // ---- EEOrbital's members (EEOrbital.cpp 0x208c9b..0x208e6b, the Graphics + LLE cluster's round 1)
 
+/// The projectile, the disease or the virus.
+pub(crate) fn draw(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    if r.base.kind == GraphicKind::LINEAR_PROJECTILE {
+        draw_projectile(r, g, pictures, x);
+    } else {
+        draw_sick(r, g, pictures, x);
+    }
+}
+
 #[cfg(test)]
 #[path = "effect_orbit_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`; the base's result is ignored.
+pub(crate) fn orbit_file<H: EffectHost + RandomHost + OrbitalHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, OrbitState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        load_orbit(r, f, h)
+    } else {
+        save_orbit(r, f)
+    }
+}

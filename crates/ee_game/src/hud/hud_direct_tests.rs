@@ -139,10 +139,10 @@ fn replacing_a_group_preserves_only_in_flight_status_updates() {
     let mut group = make_group();
     let previous = std::rc::Rc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
-    fill.o.mBox = group.status.clone();
+    fill.o.status_box = group.status.clone();
     fill.edit_fields(|fields| fields.icons[2] = Some(4));
     let mut refresh = BoxCallHead::default();
-    refresh.o.mBox = group.status.clone();
+    refresh.o.status_box = group.status.clone();
     drop(fill);
     group = make_group();
     assert_eq!(refresh.fields().icons[2], Some(4));
@@ -168,23 +168,23 @@ fn the_main_game_events_use_the_form_record() {
     use crate::hud::main_form::MainPanel;
     use crate::hud::main_form_fields::*;
     let form = crate::ui_runtime::world_form::register_hud(
-        crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        crate::ui_runtime::world_form::FormSpec::default(),
         crate::sim_world::cell(),
         Default::default(),
     );
     let key = Some(form);
-    with_fields(key, |fields| fields.mUIState = MouseMode::Wall);
+    with_fields(key, |fields| fields.ui_state = MouseMode::Wall);
     assert_eq!(ui_state(key), MouseMode::Wall);
     lock_cursor(key, true);
     set_main_panel(key, MainPanel::Statistics);
-    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, MainPanel::Statistics)));
+    assert_eq!(with_fields(key, |f| (f.is_cursor_locked, f.current_group)), Some((true, MainPanel::Statistics)));
     lock_cursor(key, false);
-    assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
+    assert_eq!(with_fields(key, |f| f.is_cursor_locked), Some(false));
     // no form: nothing is read or written
     assert_eq!(ui_state(None), MouseMode::Normal);
     lock_cursor(None, true);
     set_main_panel(None, MainPanel::Unit);
-    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, MainPanel::Statistics)));
+    assert_eq!(with_fields(key, |f| (f.is_cursor_locked, f.current_group)), Some((false, MainPanel::Statistics)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     assert_eq!(ui_state(key), MouseMode::Normal);
 }
@@ -193,7 +193,7 @@ fn the_main_game_events_use_the_form_record() {
 fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shift: bool, click: bool) -> bool {
     let scope = crate::sim_world::WorldScope::read();
     let mut call = head(&scope, "");
-    call.o.mForm = Some(form);
+    call.o.form = Some(form);
     let mut fake = crate::ui_host::game_cpp::Fake::default();
     fake.answer("view_contains", &[1])
         .answer("map_shift_value", &[shift.into()])
@@ -208,7 +208,7 @@ fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shif
 fn an_order_with_shift_held_does_not_reach_the_next_game() {
     let game = || {
         crate::ui_runtime::world_form::register_hud(
-            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::ui_runtime::world_form::FormSpec::default(),
             crate::sim_world::cell(),
             Default::default(),
         )

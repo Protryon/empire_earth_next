@@ -5,7 +5,7 @@ use std::collections::HashMap;
 /// A player (0x100) whose towns are objects with fields; the calls made.
 #[derive(Default)]
 struct World {
-    context_player: u64,
+    context_player: Option<PlayerHandle>,
     towns: Vec<Option<TownHandle>>,
     fields: HashMap<TownHandle, EeTownFields>,
     registered: Vec<TownHandle>,
@@ -36,13 +36,7 @@ impl FilePrims for NoFile {
 
 impl TownSplitHost for &mut World {
     fn player(&self, index: u32) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(if self.context_player != 0 {
-            self.context_player
-        } else if index < 2 {
-            0x100
-        } else {
-            0
-        })
+        self.context_player.or((index < 2).then_some(PlayerHandle::fixture(0x100)))
     }
     fn players(&self) -> u32 {
         2
@@ -65,7 +59,7 @@ impl TownSplitHost for &mut World {
         assert_eq!(player.raw(), 0x100);
         self.next += 1;
         let town = TownHandle::from_u64(self.next).unwrap();
-        self.fields.insert(town, EeTownFields { mTownID: id, ..Default::default() });
+        self.fields.insert(town, EeTownFields { town_id: id, ..Default::default() });
         town
     }
     fn restore_area(&mut self, _: TownHandle, _: &[u8]) -> bool {
@@ -101,7 +95,7 @@ fn town_slots<const N: usize>(towns: [u64; N]) -> Vec<Option<TownHandle>> {
 #[test]
 fn a_town_is_read_by_slot_of_the_world_player() {
     let mut w = World { towns: town_slots([0x10, 0]), ..Default::default() };
-    w.fields.insert(town(0x10), EeTownFields { mTownID: 42, mNumWonders: 9, mNearWater: true, ..Default::default() });
+    w.fields.insert(town(0x10), EeTownFields { town_id: 42, num_wonders: 9, near_water: true, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     assert_eq!(s.occupied(1), [0]);
     let row = s.snapshot(1, 0);
@@ -114,8 +108,9 @@ fn a_town_is_read_by_slot_of_the_world_player() {
 
 #[test]
 fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
-    let mut w = World { context_player: 0x100, towns: town_slots([1]), ..Default::default() };
-    w.fields.insert(town(1), EeTownFields { mContinent: 7, ..Default::default() });
+    let mut w =
+        World { context_player: Some(PlayerHandle::fixture(0x100)), towns: town_slots([1]), ..Default::default() };
+    w.fields.insert(town(1), EeTownFields { continent: 7, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
     let saved =
@@ -128,7 +123,7 @@ fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
 
 #[test]
 fn made_towns_are_committed_in_order_or_discarded() {
-    let mut w = World { context_player: 0x100, readable: true, ..Default::default() };
+    let mut w = World { context_player: Some(PlayerHandle::fixture(0x100)), readable: true, ..Default::default() };
     let mut s = TownSplit::new(&mut w);
     let mut io = SavedTown { id: 7, continent: 0x1_0003, ..Default::default() };
     io.counters[0] = 11;
@@ -138,8 +133,8 @@ fn made_towns_are_committed_in_order_or_discarded() {
     assert!(s.made.is_empty());
     assert_eq!(s.h.towns, town_slots([1, 2]));
     assert_eq!(s.h.registered, [1, 2].map(town));
-    assert_eq!(s.h.fields[&town(1)].mContinent, 3);
-    assert_eq!(s.h.fields[&town(2)].mValue, 11);
+    assert_eq!(s.h.fields[&town(1)].continent, 3);
+    assert_eq!(s.h.fields[&town(2)].value, 11);
     s.h.readable = false;
     assert!(!s.stage(0, &io));
     assert_eq!(s.h.deleted, [3].map(town));
@@ -147,7 +142,11 @@ fn made_towns_are_committed_in_order_or_discarded() {
 
 #[test]
 fn the_order_is_the_slots_and_the_primitives_are_the_file() {
-    let mut w = World { context_player: 0x100, towns: town_slots([0x10, 0x20, 0x30]), ..Default::default() };
+    let mut w = World {
+        context_player: Some(PlayerHandle::fixture(0x100)),
+        towns: town_slots([0x10, 0x20, 0x30]),
+        ..Default::default()
+    };
     let mut s = TownSplit::new(&mut w);
     s.reorder(0, &[2, 0]);
     assert_eq!(s.h.towns, town_slots([0x30, 0x10]));
@@ -164,7 +163,7 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     let owner_handle = world.name_player(&mut owner);
     let town = world.towns_mut().alloc_town(owner_handle).1;
     let record = world.towns_mut().get_mut(town).unwrap();
-    record.town.mTownID = 31;
+    record.town.town_id = 31;
     record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
@@ -181,9 +180,9 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let slot = PlayerId::new(1).unwrap();
     let install = |world: &mut crate::World| {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = 1;
-        let (_, herd) = world.areas_mut().alloc_herd(9);
-        world.areas_mut().herd_fields_mut(herd).unwrap().mID = 17;
+        player.rts.player_id = 1;
+        let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+        world.areas_mut().herd_fields_mut(herd).unwrap().id = 17;
         player.lists = Some(Box::default());
         player.lists.as_mut().unwrap().herds.push(Some(herd));
         world.set_player(slot, player);
@@ -192,7 +191,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let mut source = crate::World::new();
     let (owner, herd) = install(&mut source);
     let (_, town) = source.towns_mut().alloc_town(owner);
-    source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
+    source.towns_mut().get_mut(town).unwrap().town.town_id = 17;
     slots_mut(&mut source, owner).push(Some(town));
     let mut record = EeAStarCmRecord::new();
     record.last_serial = 101;
@@ -229,10 +228,10 @@ fn town_restart_recomputes_saved_flags_across_empty_slots() {
     let towns = [10, 11].map(|id| {
         let (_, town) = world.towns_mut().alloc_town(owner);
         let fields = &mut world.towns_mut().get_mut(town).unwrap().town;
-        fields.mTownID = id;
-        fields.mNearWater = true;
-        fields.mNearMapEdge = true;
-        fields.mContinent = 0;
+        fields.town_id = id;
+        fields.near_water = true;
+        fields.near_map_edge = true;
+        fields.continent = 0;
         town
     });
     slots_mut(&mut world, owner).extend([Some(towns[0]), None, Some(towns[1])]);
@@ -240,7 +239,7 @@ fn town_restart_recomputes_saved_flags_across_empty_slots() {
     assert_eq!(slots(&world, owner), &[Some(towns[0]), None, Some(towns[1])]);
     for (index, town) in towns.into_iter().enumerate() {
         let fields = &world.towns().get(town).unwrap().town;
-        assert_eq!(fields.mTownID, index as i32 + 10);
-        assert!(!fields.mNearWater && !fields.mNearMapEdge);
+        assert_eq!(fields.town_id, index as i32 + 10);
+        assert!(!fields.near_water && !fields.near_map_edge);
     }
 }

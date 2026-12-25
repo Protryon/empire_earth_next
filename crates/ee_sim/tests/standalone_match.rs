@@ -5,7 +5,7 @@ use ee_sim::{
     scenario::{round::OfflineRound, stream::new_offline_manager},
     units::{
         game_over::OfflineVictory,
-        kinds::EE_OBJECT_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
     },
     world::{game_hooks::WorldStore, Unit},
@@ -18,15 +18,15 @@ fn human() -> PlayerId {
 
 fn install_unit(world: &mut World) -> UnitId {
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    unit.rts.mUnitID = SavedUnitId::from_parts(human(), 1).raw();
-    unit.rts.mPlayer = Some(human());
-    unit.unit.mHitPoints = 50;
+    unit.rts.object_kind = ObjectKind::Unit;
+    unit.rts.unit_id = SavedUnitId::from_parts(human(), 1).raw();
+    unit.rts.player = Some(human());
+    unit.unit.hit_points = 50;
     let (key, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(human()).unwrap();
-    player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = Some(handle);
-    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.rts.unit_count = 1;
+    player.objects.first_unit = Some(handle);
+    player.objects.last_unit = player.objects.first_unit;
     player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
     key
@@ -36,15 +36,15 @@ fn source() -> (WorldStore, Server, OfflineRound) {
     let mut world = World::new();
     let mut seat = Seat::human(human());
     seat.next_unit = 77;
-    seat.saved.mResourceCaps[3] = 712;
+    seat.saved.resource_caps[3] = 712;
     Roster { seats: vec![seat], teams: vec![vec![human()]] }.install(&mut world).unwrap();
     let key = install_unit(&mut world);
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 37;
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 37;
     world.set_standalone_rate(4, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mCurrentTick: 17,
-        mNumTicksDone: 16,
-        mTicksToProcess: 1,
+        current_tick: 17,
+        num_ticks_done: 16,
+        ticks_to_process: 1,
         ..world.saved_physics()
     });
     world.restore_gameplay_seed(741);
@@ -74,8 +74,8 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     let (source, server, round) = source();
     source.update(|world| {
         let fields = &mut world.player_mut(human()).unwrap().fields;
-        fields.mTributeFee = 0.25;
-        fields.mPopulationLimitBonus = 12;
+        fields.tribute_fee = 0.25;
+        fields.population_limit_bonus = 12;
     });
     let sections = MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&round), ai: false };
     let bytes = MatchArchive::save(&source, &server, sections).unwrap();
@@ -85,29 +85,29 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     assert_eq!(units.player(), Some(human()));
     let mut world = World::new();
     archive.roster.install(&mut world).unwrap();
-    assert_eq!(world.player(human()).unwrap().saved.mResourceCaps[3], 712);
+    assert_eq!(world.player(human()).unwrap().saved.resource_caps[3], 712);
     assert!(units.restore(&mut world).is_err());
     units.install(&mut world).unwrap();
     assert!(units.install(&mut world).is_err());
     let seat = world.player(human()).unwrap();
-    assert_eq!(seat.rts.mUnitCount, 1);
-    assert_eq!(seat.rts.mNextUniqueID, 77);
-    let unit = world.units().get_by_handle(seat.objects.mFirstUnit).unwrap();
-    assert_eq!(unit.unit.mHitPoints, 37);
-    assert_eq!(unit.rts.mUnitID, SavedUnitId::from_parts(human(), 1).raw());
+    assert_eq!(seat.rts.unit_count, 1);
+    assert_eq!(seat.rts.next_unique_id, 77);
+    let unit = world.units().get_by_handle(seat.objects.first_unit).unwrap();
+    assert_eq!(unit.unit.hit_points, 37);
+    assert_eq!(unit.rts.unit_id, SavedUnitId::from_parts(human(), 1).raw());
     units.restore(&mut world).unwrap();
     let destination = WorldStore::new(world);
     // Installing a tech tree must not apply the saved bonus twice.
     destination.update(|world| {
         let fields = &mut world.player_mut(human()).unwrap().fields;
-        assert_eq!(fields.mTributeFee, 0.25);
-        assert_eq!(fields.mPopulationLimitBonus, 12);
-        fields.mPopulationLimitBonus += 12;
+        assert_eq!(fields.tribute_fee, 0.25);
+        assert_eq!(fields.population_limit_bonus, 12);
+        fields.population_limit_bonus += 12;
     });
     let seed = destination.inspect(|world| world.gameplay_seed());
     assert_eq!(archive.restore_turn(&destination, None).err(), Some("restore the roster before the server turn"));
     assert_eq!(destination.inspect(|world| world.gameplay_seed()), seed);
-    destination.update(|world| world.player_mut(human()).unwrap().fields.mPopulationLimitBonus = 12);
+    destination.update(|world| world.player_mut(human()).unwrap().fields.population_limit_bonus = 12);
     let resumed = archive.restore_turn(&destination, None).unwrap();
     let scenario = destination.update(|world| {
         let existing = new_offline_manager(world.scenario_mut());
@@ -117,7 +117,7 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     });
     assert_eq!(resumed.cursor.selection[1], 9);
     assert_eq!(destination.inspect(|world| world.gameplay_seed()), 741);
-    assert_eq!(destination.inspect(|world| world.saved_physics()).mTicksToProcess, 1);
+    assert_eq!(destination.inspect(|world| world.saved_physics()).ticks_to_process, 1);
     let sections =
         MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
     assert_eq!(MatchArchive::save(&destination, &resumed, sections).unwrap(), bytes);
@@ -182,13 +182,13 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         seat.next_unit = 150;
         Roster { seats: vec![seat], teams: Vec::new() }.install(world).unwrap();
         let mut class = UnitClass::new();
-        class.fields.mIsComplex = 1;
-        class.fields.mUnitType = 7;
+        class.fields.is_complex = 1;
+        class.fields.unit_type = ClassId::new(7);
         world.unit_classes_mut().insert(class_id, class);
     };
     let upgrade = |world: &mut World, hp| {
         let mut stats = UnitClassUpgrade::new(Some(class_id));
-        stats.fields.mMaxHitPoints = hp;
+        stats.fields.max_hit_points = hp;
         let handle = world.register_upgrade(stats);
         let slots = &mut world.player_mut(human()).unwrap().objects.upgrades;
         slots.resize(8, None);
@@ -201,25 +201,25 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     // Two IDs in the same bucket. List order is the reverse of saved-ID order.
     let head = install_unit(&mut source);
     let first = source.units_mut().get_mut(head).unwrap();
-    first.rts.mUnitID = SavedUnitId::from_parts(human(), 129).raw();
+    first.rts.unit_id = SavedUnitId::from_parts(human(), 129).raw();
     let id = SavedUnitId::from_parts(human(), 1);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mUnitID = id.raw();
-    unit.rts.mPlayer = Some(human());
-    unit.rts.mPrevious = Some(head);
-    unit.unit.mUnitClass = Some(class_id);
-    unit.unit.mStats = stats;
-    unit.unit.mHitPoints = 78;
-    unit.complex.mReloadTimer = 43;
+    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+    unit.rts.unit_id = id.raw();
+    unit.rts.player = Some(human());
+    unit.rts.previous = Some(head);
+    unit.unit.unit_class = Some(class_id);
+    unit.unit.stats = stats;
+    unit.unit.hit_points = 78;
+    unit.complex.reload_timer = 43;
     let (tail, handle) = source.units_mut().insert(unit, false);
-    source.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
-    source.units_mut().get_mut(head).unwrap().rts.mNext = Some(tail);
+    source.units_mut().get_mut(tail).unwrap().unit.complex_unit = Some(tail);
+    source.units_mut().get_mut(head).unwrap().rts.next = Some(tail);
     source.units_mut().register_saved_id(id, tail);
     let seat = source.player_mut(human()).unwrap();
-    seat.rts.mUnitCount = 2;
+    seat.rts.unit_count = 2;
     seat.buckets[1].count = 2;
-    seat.objects.mLastUnit = Some(handle);
+    seat.objects.last_unit = Some(handle);
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut target = World::new();
@@ -228,19 +228,19 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     let _ = upgrade(&mut target, 99);
     assert!(archive.install(&mut target).is_err());
     assert!(target.units().is_empty());
-    assert_eq!(target.player(human()).unwrap().rts.mUnitCount, 0);
+    assert_eq!(target.player(human()).unwrap().rts.unit_count, 0);
     let stats = upgrade(&mut target, 100);
     archive.install(&mut target).unwrap();
     let player = target.player(human()).unwrap();
-    assert_eq!(player.rts.mUnitCount, 2);
-    assert_eq!(player.rts.mNextUniqueID, 150);
+    assert_eq!(player.rts.unit_count, 2);
+    assert_eq!(player.rts.next_unique_id, 150);
     assert_eq!(player.buckets[1].count, 2);
     let root = target.units().id_by_saved(id).unwrap();
     let unit = target.units().get(root).unwrap();
-    assert_eq!(unit.unit.mStats, stats);
-    assert_eq!(unit.unit.mComplexUnit, Some(root));
-    assert_eq!(unit.complex.mReloadTimer, 43);
-    assert_eq!(unit.unit.mHitPoints, 78);
+    assert_eq!(unit.unit.stats, stats);
+    assert_eq!(unit.unit.complex_unit, Some(root));
+    assert_eq!(unit.complex.reload_timer, 43);
+    assert_eq!(unit.unit.hit_points, 78);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
 
@@ -281,11 +281,11 @@ fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advan
     let key = target.update(install_unit);
     reject();
     target.update(|world| {
-        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 37;
-        world.player_mut(human()).unwrap().saved.mResourceCaps[3] -= 1;
+        world.units_mut().get_mut(key).unwrap().unit.hit_points = 37;
+        world.player_mut(human()).unwrap().saved.resource_caps[3] -= 1;
     });
     reject();
-    target.update(|world| world.player_mut(human()).unwrap().saved.mResourceCaps[3] += 1);
+    target.update(|world| world.player_mut(human()).unwrap().saved.resource_caps[3] += 1);
     archive.restore_turn(&target, None).unwrap();
     assert_eq!(target.inspect(|world| world.gameplay_seed()), 741);
 }
@@ -312,7 +312,9 @@ fn resume_recreates_the_scenario_after_binding_the_turn_without_a_script_control
 
 #[test]
 fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
+    use ee_sim::game_ids::EEImprovementKind::{kImprovementAttack, kImprovementHitPoints};
     use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
+    let orders = vec![kImprovementHitPoints, kImprovementAttack, kImprovementHitPoints];
     let bind = |world: &mut World, class| {
         let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
         world.player_mut(human()).unwrap().objects.upgrades.push(Some(handle));
@@ -321,9 +323,9 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     source.update(|world| {
         bind(world, 0);
         bind(world, 1);
-        let queue = &mut world.player_mut(human()).unwrap().fields.mQueued;
-        queue.map.insert(0, (0., vec![]));
-        queue.map.insert(1, (12.5, vec![9, 1, 9]));
+        let queue = &mut world.player_mut(human()).unwrap().fields.queued;
+        queue.map.insert(ClassId::new(0), (0., vec![]));
+        queue.map.insert(ClassId::new(1), (12.5, orders.clone()));
     });
     let sections = || MatchSections { terrain: false, units: MatchUnits::Player(human()), round: None, ai: false };
     let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
@@ -331,9 +333,9 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     let mut world = World::new();
     archive.roster.install(&mut world).unwrap();
     archive.units.as_ref().unwrap().install(&mut world).unwrap();
-    let queue = &world.player(human()).unwrap().fields.mQueued;
-    assert_eq!(queue.map[&0], (0., vec![]));
-    assert_eq!(queue.map[&1], (12.5, vec![9, 1, 9]));
+    let queue = &world.player(human()).unwrap().fields.queued;
+    assert_eq!(queue.map[&ClassId::new(0)], (0., vec![]));
+    assert_eq!(queue.map[&ClassId::new(1)], (12.5, orders));
     let target = WorldStore::new(world);
     let clock = target.inspect(|world| world.saved_physics());
     let reject = || {
@@ -359,37 +361,37 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
     use ee_sim::{app::options_fields::EeAppOptionsFields, units::player_econ::PopulationRules};
     let (source, server, _) = source();
     let options = EeAppOptionsFields {
-        mGameSpeed: 3,
-        mLoadType: 2,
-        mMapSize: 4,
-        mEpochStart: 15,
-        mEpochEnd: 14,
-        mVariant: 2,
-        mResources: 4,
-        mUnitLimit: 1201,
-        mWondersForVictory: 5,
-        mDifficulty: 2,
-        mCampaignChecksum: 0xfedc_1234,
-        mVictory: true,
-        mLockTeams: false,
-        mLockSpeed: true,
-        mLockDifficulty: true,
-        mRevealMap: false,
-        mCheatCodes: true,
-        mRecordGames: false,
-        mAllowCustomCivs: true,
-        mB407: true,
-        mIsMultiplayer: false,
-        mIsScenarioGame: false,
+        game_speed: 3,
+        load_type: 2,
+        map_size: 4,
+        epoch_start: 15,
+        epoch_end: 14,
+        variant: 2,
+        resources: 4,
+        unit_limit: 1201,
+        wonders_for_victory: 5,
+        difficulty: 2,
+        campaign_checksum: 0xfedc_1234,
+        victory: true,
+        lock_teams: false,
+        lock_speed: true,
+        lock_difficulty: true,
+        reveal_map: false,
+        cheat_codes: true,
+        record_games: false,
+        allow_custom_civs: true,
+        b407: true,
+        is_multiplayer: false,
+        is_scenario_game: false,
     };
     let population = PopulationRules { player_limit: 600, deathmatch: true, lobby_difficulty: 2, wonders_to_win: 5 };
     source.update(|world| {
         world.standalone_options = Some(options);
         world.population_rules = Some(population);
         let seat = world.player_mut(human()).unwrap();
-        seat.saved.mPopLimit = 42;
-        seat.saved.mPopulationCount = 73;
-        seat.fields.mPopulationLimitBonus = 12;
+        seat.saved.pop_limit = 42;
+        seat.saved.population_count = 73;
+        seat.fields.population_limit_bonus = 12;
     });
     let sections = || MatchSections { terrain: false, units: MatchUnits::All, round: None, ai: false };
     let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
@@ -405,7 +407,7 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
         assert_eq!(world.standalone_options, Some(options));
         assert_eq!(world.population_rules, Some(population));
         let player = world.player(human()).unwrap();
-        assert_eq!((player.saved.mPopLimit, player.saved.mPopulationCount), (42, 73));
+        assert_eq!((player.saved.pop_limit, player.saved.population_count), (42, 73));
         assert_eq!(world.population_rules.unwrap().limit_for(player), 612);
     });
     assert_eq!(MatchArchive::save(&target, &resumed, sections()).unwrap(), bytes);
@@ -418,7 +420,7 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
     unlocked[start] = 3;
     let mut world = World::new();
     MatchArchive::decode(&unlocked).unwrap().install_rules(&mut world);
-    assert_eq!(world.standalone_options, Some(EeAppOptionsFields { mLockDifficulty: false, ..options }));
+    assert_eq!(world.standalone_options, Some(EeAppOptionsFields { lock_difficulty: false, ..options }));
 
     for end in start..bytes.len() {
         assert!(MatchArchive::decode(&bytes[..end]).is_err());

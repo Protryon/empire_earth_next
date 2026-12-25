@@ -1,11 +1,14 @@
 use super::*;
+use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
+use crate::unit_ids::EEUnitActionID;
 
 #[test]
 fn tile_facts_keep_signed_ai_values_and_null_nodes() {
     let mut map = Map::new(1.);
-    map.rts.mSize = 2;
-    map.rts.mU19561C = 2;
-    map.rts.mF1955F4 = 2.;
+    map.rts.size = 2;
+    map.rts.u19561c = 2;
+    map.rts.f1955f4 = 2.;
     map.reserve_tiles(4);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(-0.5).unwrap();
@@ -14,11 +17,11 @@ fn tile_facts_keep_signed_ai_values_and_null_nodes() {
     assert!(TileFacts::at(&map, 0, 1).is_none());
     assert!(!TileFacts::at(&map, 1, 0).unwrap().occupied);
     let tile = map.tile_mut(1, 0).unwrap();
-    tile.set_terrain_type(15);
+    tile.set_terrain_type(TerrainType::new(15));
     tile.set_ai_value(-17);
     tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
     let facts = TileFacts::at(&map, 1, 0).unwrap();
-    assert_eq!((facts.terrain, facts.ai), (15, -17));
+    assert_eq!((facts.terrain, facts.ai), (TerrainType::new(15), -17));
     assert_eq!(height_level(facts.height, facts.step), -1);
     assert!(facts.occupied);
 }
@@ -28,7 +31,7 @@ fn unit() -> TileUnit {
         id: 7,
         hit_points: 10,
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
-        unit_type: 0,
+        unit_type: ClassId::default(),
         blocks_tile: true,
         is_wall: false,
         foundation: false,
@@ -54,13 +57,13 @@ fn the_area_blocker_is_a_live_tile_blocker_or_gate_not_a_foundation() {
 #[test]
 fn the_wood_kinds_by_tree_type() {
     for t in [0xee, 0xef, 0x151, 0x152, 0x153, 0x154, 0x155, 0x156, 0x157, 0x158] {
-        assert_eq!(resource_kind(t), 1, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 1, "{t:#x}");
     }
     for t in [0x159, 0x15a, 0x15e, 0x15f, 0x160, 0x161] {
-        assert_eq!(resource_kind(t), 3, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 3, "{t:#x}");
     }
     for t in [0, 0xed, 0xf0, 0x150, 0x15b, 0x15c, 0x15d, 0x162] {
-        assert_eq!(resource_kind(t), 2, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)), 2, "{t:#x}");
     }
 }
 
@@ -83,7 +86,7 @@ fn mover() -> Mover {
         foundation: false,
         active_group: None,
         collision_radius: 0.5,
-        command_type: ACTION_IDLE,
+        command_type: EEUnitActionID::kActionIdle,
         velocity: 0.0,
         domains: Domains::SEA,
         category: Some(EEUnitCategory::kUnitCategoryAmbient),
@@ -119,11 +122,21 @@ fn the_crowd_cost_counts_idle_and_attacking_collidable_units() {
         50
     );
     assert_eq!(
-        crowd_step(&Mover { command_type: ACTION_ATTACK_ENEMY_UNIT, ..m }, Some(UnitHandle::fixture(1)), None, true),
+        crowd_step(
+            &Mover { command_type: EEUnitActionID::kActionAttackEnemyUnit, ..m },
+            Some(UnitHandle::fixture(1)),
+            None,
+            true
+        ),
         50
     );
     assert_eq!(
-        crowd_step(&Mover { command_type: 1, ..m }, Some(UnitHandle::fixture(1)), None, true),
+        crowd_step(
+            &Mover { command_type: EEUnitActionID::kActionPrepareToMove, ..m },
+            Some(UnitHandle::fixture(1)),
+            None,
+            true
+        ),
         0,
         "moving units are no crowd"
     );
@@ -205,7 +218,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     fn session(state: i32) -> (crate::World, Option<crate::ids::UnitId>) {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mWaterState = state;
+        unit.complex.water_state = state;
         let (id, _) = world.units_mut().insert(unit, false);
         (world, Some(id))
     }
@@ -213,7 +226,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     let (mut b, second) = session(3);
     assert_eq!(first, second);
     let only_in_b = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
-    b.units_mut().get_mut(only_in_b).unwrap().complex.mWaterState = 4;
+    b.units_mut().get_mut(only_in_b).unwrap().complex.water_state = 4;
     let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
     let mut other = EeAStarWorldView::default();
@@ -252,14 +265,14 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
 fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(1);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(1, 0, Some(index));
     map.tile_mut(1, 0).unwrap().set_ai_value(-17);
     let handle = world.install_map(map);
-    assert_eq!(ee_astar_tile_flag(&world, 1, 0), 0);
+    assert_eq!(astar_tile_flag(&world, 1, 0), 0);
     world.set_standalone_rate(2, 1.);
     let mut terrain = EeAStarCmRecord::new();
     terrain.width = 2;

@@ -1,12 +1,13 @@
-//! The simulation capture's tech tree and effect records (`ee/EETechCapture.h`, written with `EE_SIM_CAPTURE`) and
-//! their replay: the decisions this crate makes are recomputed from each record's inputs and compared with what the
-//! game did (`tools/sim_capture.py replay`, over captures recorded from the C++ before it moved here).
+//! The simulation capture's tech tree and effect records (written with `EE_SIM_CAPTURE`) and their replay: the
+//! decisions this crate makes are recomputed from each record's inputs and compared with what the game did
+//! (`tools/sim_capture.py replay`, over captures recorded from the C++ before it moved here).
 //!
 //! Replayed: TNRS (a node's or an epoch's research decision), TNPR (a prerequisite), TSOL (an epoch's counter and
 //! availability), TSWP (every node's availability and obsolescence, the prerequisite closure, the tree's checksum)
 //! and EVHP (a rescaled unit). The other records (costs, effects' before/after values, calamities) carry no
 //! replayable inputs; the digests of `sim_capture.py check` gate them.
 
+use crate::ids::TechnologyId;
 use crate::tech::effects;
 use crate::tech::tree::{self, EeTechChecksumEntry, EeTechEpochCounter, EeTechNode, EeTechTreeState, PrerequisiteView};
 use crate::tech_tree_ids::EETechKind;
@@ -81,7 +82,7 @@ pub struct CapturedNode {
 }
 
 fn node(r: &mut Reader) -> Result<CapturedNode, String> {
-    let id = r.i32()?;
+    let id = TechnologyId::new(r.i32()?);
     let epoch = r.i32()?;
     let obsolete_epoch = r.i32()?;
     let flags = r.u32()?;
@@ -96,7 +97,7 @@ fn node(r: &mut Reader) -> Result<CapturedNode, String> {
     };
     let kind = r.i32()?;
     let data = r.u32()?;
-    let prerequisites = [r.i32()?, r.i32()?, r.i32()?, r.i32()?];
+    let prerequisites = [r.i32()?, r.i32()?, r.i32()?, r.i32()?].map(TechnologyId::new);
     Ok(CapturedNode {
         node: EeTechNode {
             id,
@@ -146,10 +147,10 @@ impl Replay {
     }
 }
 
-struct SweepTree<'a>(&'a BTreeMap<i32, [i32; 4]>);
+struct SweepTree<'a>(&'a BTreeMap<TechnologyId, [TechnologyId; 4]>);
 
 impl PrerequisiteView for SweepTree<'_> {
-    fn prerequisites(&self, id: i32) -> Option<[i32; 4]> {
+    fn prerequisites(&self, id: TechnologyId) -> Option<[TechnologyId; 4]> {
         self.0.get(&id).copied()
     }
 }
@@ -164,9 +165,9 @@ struct SweepNode {
 }
 
 fn check_sweep(out: &mut Replay, checksum_index: usize, checksum: u32, nodes: &[SweepNode]) {
-    let prerequisites: BTreeMap<i32, [i32; 4]> =
+    let prerequisites: BTreeMap<TechnologyId, [TechnologyId; 4]> =
         nodes.iter().map(|n| (n.node.node.id, n.node.node.prerequisites)).collect();
-    let ids: Vec<i32> = nodes.iter().map(|n| n.node.node.id).collect();
+    let ids: Vec<TechnologyId> = nodes.iter().map(|n| n.node.node.id).collect();
     let view = SweepTree(&prerequisites);
     for n in nodes {
         let (node, tree) = (&n.node.node, &n.node.tree);
@@ -176,7 +177,11 @@ fn check_sweep(out: &mut Replay, checksum_index: usize, checksum: u32, nodes: &[
         out.check("TSWP", n.index, available == n.available && obsolete == n.obsolete, || {
             format!(
                 "node {} available {} obsolete {} (game: {} {})",
-                node.id, available, obsolete, n.available, n.obsolete
+                node.id.raw(),
+                available,
+                obsolete,
+                n.available,
+                n.obsolete
             )
         });
         let mut bits = vec![0u32; ids.len().div_ceil(32)];
@@ -185,7 +190,7 @@ fn check_sweep(out: &mut Replay, checksum_index: usize, checksum: u32, nodes: &[
                 bits[j / 32] |= 1 << (j % 32);
             }
         }
-        out.check("TSWP", n.index, bits == n.bits, || format!("node {} DependsOn closure differs", node.id));
+        out.check("TSWP", n.index, bits == n.bits, || format!("node {} DependsOn closure differs", node.id.raw()));
     }
     let entries: Vec<EeTechChecksumEntry> = nodes
         .iter()
@@ -223,16 +228,16 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                         "TNRS",
                         index,
                         want.result as i32 == result && (!want.research || after.node.researched),
-                        || format!("node {} result {} (game {result})", before.node.id, want.result as i32),
+                        || format!("node {} result {} (game {result})", before.node.id.raw(), want.result as i32),
                     );
                     // without research no event ran: the delay counts down from the one before
                     if let Some(delay) = delay {
                         out.check("TNRS", index, after.node.research_delay == delay, || {
-                            format!("node {} delay {delay} (game {})", before.node.id, after.node.research_delay)
+                            format!("node {} delay {delay} (game {})", before.node.id.raw(), after.node.research_delay)
                         });
                     }
                 } else {
-                    let id = r.i32()?;
+                    let id = TechnologyId::new(r.i32()?);
                     let (before, _) = epoch(&mut r)?;
                     let result = r.i32()?;
                     let (after, _) = epoch(&mut r)?;
@@ -242,7 +247,7 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                             "TNRS",
                             index,
                             want.result as i32 == result && (!want.research || after.node.researched),
-                            || format!("epoch {id} result {} (game {result})", want.result as i32),
+                            || format!("epoch {} result {} (game {result})", id.raw(), want.result as i32),
                         );
                     }
                 }
@@ -250,7 +255,7 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
             TAG_PREREQUISITE => {
                 r.i32()?;
                 let before = node(&mut r)?;
-                let id = r.i32()?;
+                let id = TechnologyId::new(r.i32()?);
                 let after = node(&mut r)?;
                 let want = tree::set_prerequisite(&before.node, id, before.tree.epoch_count);
                 let available = before.node.available || want.becomes_available;
@@ -260,8 +265,13 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                     want.flags == after.node.prerequisite_flags && available == after.node.available,
                     || {
                         format!(
-                            "node {} prerequisite {id}: flags {:#x} available {} (game {:#x} {})",
-                            before.node.id, want.flags, available, after.node.prerequisite_flags, after.node.available
+                            "node {} prerequisite {}: flags {:#x} available {} (game {:#x} {})",
+                            before.node.id.raw(),
+                            id.raw(),
+                            want.flags,
+                            available,
+                            after.node.prerequisite_flags,
+                            after.node.available
                         )
                     },
                 );
@@ -284,7 +294,11 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                     || {
                         format!(
                             "epoch {} counter {} available {} (game {} {})",
-                            before.node.id, want.current, available, after_counter.current, after.node.available
+                            before.node.id.raw(),
+                            want.current,
+                            available,
+                            after_counter.current,
+                            after.node.available
                         )
                     },
                 );
@@ -358,8 +372,8 @@ mod tests {
     }
 
     // id, epoch, obsolete epoch, flags, delay, prerequisite flags, cur, start, end, wonders, epochs, kind, data, p1..p4
-    fn node_words(id: i32, flags: u32, prerequisite_flags: u32, p: [i32; 4]) -> Vec<u32> {
-        let mut w = vec![id as u32, 2, 14, flags, 0, prerequisite_flags, 3, 0, 14, 1, 15, 0, 0];
+    fn node_words(id: TechnologyId, flags: u32, prerequisite_flags: u32, p: [i32; 4]) -> Vec<u32> {
+        let mut w = vec![id.raw() as u32, 2, 14, flags, 0, prerequisite_flags, 3, 0, 14, 1, 15, 0, 0];
         w.extend(p.iter().map(|x| *x as u32));
         w
     }
@@ -380,9 +394,9 @@ mod tests {
     fn replays_a_prerequisite_and_a_rescale() {
         let mut data = Vec::new();
         let mut w = vec![1u32];
-        w.extend(node_words(2001, 0, 0x1d, [1500, 0, 0, 0]));
+        w.extend(node_words(TechnologyId::new(2001), 0, 0x1d, [1500, 0, 0, 0]));
         w.push(1500);
-        w.extend(node_words(2001, 4, 0x1f, [1500, 0, 0, 0]));
+        w.extend(node_words(TechnologyId::new(2001), 4, 0x1f, [1500, 0, 0, 0]));
         put(&mut data, b"TNPR", &w);
         put(&mut data, b"EVHP", &[0, 7, 33, 100, 120, 40.0f32.to_bits()]);
         let out = replay(&data).unwrap();
@@ -400,16 +414,16 @@ mod tests {
         let mut data = Vec::new();
         // two nodes: 1000 (researched), 1001 depending on 1000 (available)
         let checksum = tree::checksum(&[
-            EeTechChecksumEntry { id: 1000, researched: true, obsolete: false, pad: [0; 2] },
-            EeTechChecksumEntry { id: 1001, researched: false, obsolete: false, pad: [0; 2] },
+            EeTechChecksumEntry { id: TechnologyId::new(1000), researched: true, obsolete: false, pad: [0; 2] },
+            EeTechChecksumEntry { id: TechnologyId::new(1001), researched: false, obsolete: false, pad: [0; 2] },
         ]);
         put(&mut data, b"TSWP", &[0, 1, 3, 0, 14, 1, 2, checksum]);
         let mut a = vec![1u32, 1];
-        a.extend(node_words(1000, 1 | 4, 0x1f, [0, 0, 0, 0]));
+        a.extend(node_words(TechnologyId::new(1000), 1 | 4, 0x1f, [0, 0, 0, 0]));
         a.extend([0, 0, 0, 0, 0, 0b01]); // not available (researched), not obsolete, class, no costs, no sum, closure
         put(&mut data, b"TSWP", &a);
         let mut b = vec![1u32, 1];
-        b.extend(node_words(1001, 4, 0x1f, [1000, 0, 0, 0]));
+        b.extend(node_words(TechnologyId::new(1001), 4, 0x1f, [1000, 0, 0, 0]));
         b.extend([1, 0, 0, 0, 0, 0b11]);
         put(&mut data, b"TSWP", &b);
         let out = replay(&data).unwrap();

@@ -1,17 +1,14 @@
 //! Compound unit operations preserve the order of model queries, actions and trace events.
 
-use crate::ids::{PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
-/// `kUnitTypePathPoint`
-const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// a gate's rise
 const GATE_RISE_Z: f32 = 1.2;
-/// `kUnitTypeWallSpace`
-const TYPE_WALL_SPACE: i32 = ee_data::known::unit::B_WALL_SPACE;
 
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
@@ -19,7 +16,7 @@ pub trait Records {
     fn top_point(&mut self, unit: Option<UnitHandle>) -> Option<[f32; 3]>;
     fn box_top(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     fn unit_id(&mut self, unit: Option<UnitHandle>) -> i32;
-    fn class_type(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn class_type(&mut self, unit: Option<UnitHandle>) -> ClassId;
     fn space_wall_available(&mut self, player: Option<PlayerHandle>) -> bool;
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool;
     fn resource_amount(&mut self, unit: Option<UnitHandle>) -> i32;
@@ -35,8 +32,8 @@ pub trait Records {
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool;
     fn unit_under_mouse(&mut self) -> Option<SavedUnitId>;
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle>;
-    fn type_weight(&mut self, kind: i32) -> i32;
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool;
+    fn type_weight(&mut self, kind: ClassId) -> i32;
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool;
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32;
     fn complex_hp(&mut self, unit: Option<UnitHandle>) -> f32;
     fn complex_max_hp(&mut self, unit: Option<UnitHandle>) -> f32;
@@ -111,7 +108,7 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_
 
 /// The resource check is last and only runs on removable ambient units.
 pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: Option<UnitHandle>) -> Option<bool> {
-    if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
+    if !r.is_ambient(unit) || r.class_type(unit) == known::unit::PATHPOINT || !r.deletable(unit) {
         return None;
     }
     Some(r.resource_amount(unit) != 0)
@@ -130,7 +127,7 @@ pub(super) fn step_aside(h: &mut impl UuOps, movement: super::uu_world::SiteMove
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
-pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>, unit_type: i32) -> bool {
+pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>, unit_type: ClassId) -> bool {
     let Some(id) = r.unit_under_mouse() else { return false };
     let carrier = r.world_unit(id);
     let transport = if carrier.is_some() { r.complex(carrier) } else { None };
@@ -142,7 +139,7 @@ pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>
 }
 
 pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
-    r.class_type(unit) == TYPE_WALL_SPACE && r.space_wall_available(player)
+    r.class_type(unit) == known::unit::B_WALL_SPACE && r.space_wall_available(player)
 }
 
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)

@@ -154,8 +154,25 @@ def overlay_files(candidate, modules):
     return files
 
 
+def private_imports(text):
+    """pair.prepare redirects every Classic consumer on a seat with a private groups script."""
+    return text.replace(b'require("lib.groups")', b'require("classic_lua.trial_groups")')
+
+
+def private_reference(folder, other):
+    """Compare to the exact incumbent after the same namespace rewrite, without running it."""
+    expected = {}
+    for name in other:
+        old = (folder/name).read_bytes().replace(folder.name.encode()+b".", b"classic_lua.")
+        expected[name] = sha256(private_imports(old)).hexdigest()
+    return expected
+
+
 def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, focus="all",
-         keep_openings=False):
+         keep_openings=False, from_start=False):
+    if from_start and (offset or world or focus != "all"):
+        raise ValueError("opening tests cannot add or realign random draws")
+    transition = (seed, arm, "transition") if from_start else (seed, "transition")
     tag = "rng" + arm + ("again" if repeat else f"{offset:02d}")
     path = root / tag / str(seed)
     cfg = json.loads((path / "config.json").read_text())
@@ -172,6 +189,9 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     script = path / "scripts"
     modules, other = (verified_modules(script, i) for i in (seat, 3-seat))
     same(seen, "opponent", other, path)
+    private = "lib/groups.lua" in candidate and "trial_groups.lua" not in other
+    if private:
+        other = private_reference(script / bank.duel.ENGINES[2-seat], other)
     changed = {k for k in set(modules) | set(other) if modules.get(k) != other.get(k)}
     if changed != overlay_files(candidate, modules):
         raise ValueError(f"wrong staged modules in {path}")
@@ -180,6 +200,8 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     original = main.replace(bank.duel.ENGINES[2-seat].encode()+b".", b"classic_lua.")
     skip = 0 if world else offset
     generated = copper_roll.inject(original, skip, focus)
+    if private:
+        generated = private_imports(generated)
     if generated.replace(b"classic_lua.", owner+b".") != (script / owner.decode() / "main.lua").read_bytes():
         raise ValueError(f"expected only the declared extra draws in {path}")
     if sha256(generated).hexdigest() != modules["main.lua"]:
@@ -197,12 +219,12 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
         if not keep_openings or world:
             raise ValueError(f"seat did not reach Copper in {path}")
         check_missed(report, LOG.path_lines(log), seat)
-        same(seen, (seed, "transition"), None, path)
+        same(seen, transition, None, path)
         return Run(path, seat, seed, arm, offset, cfg["seconds"], None, (), game, "", "")
     ms, draws = parse_probe(LOG.path_lines(log), seat, skip)
     if not 0 <= ms - copper < 2000:
         raise ValueError(f"unexpected delay after reaching Copper in {path}")
-    same(seen, (seed, "transition"), (copper, ms), path)
+    same(seen, transition, (copper, ms), path)
     if world:
         ms, before, draws = world_probe((path / "log").read_text(errors="replace"), offset, ms)
         same(seen, (seed, "world"), (ms, before), path)

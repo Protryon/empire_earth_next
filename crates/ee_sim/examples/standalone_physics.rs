@@ -90,14 +90,14 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
             }
             Event::SeatOut(id) => {
                 emit(3);
-                emit(*id);
+                emit(id.raw().into());
             }
             Event::LocalPlayerOut => emit(4),
             Event::Preload(post) => {
                 emit(5);
                 emit(0x40a);
                 emit(post.player as u32);
-                emit(post.technology as u32);
+                emit(post.technology.raw() as u32);
             }
             Event::SavedGroup(index) => {
                 emit(6);
@@ -190,7 +190,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
             (reference.step_with_commands(true, commands), other, actual)
         };
         assert_ne!(other.seed, expected.seed, "tick {tick}, unrelated RNG stream");
-        assert_eq!(expected.clock.mNumTicksDone, tick);
+        assert_eq!(expected.clock.num_ticks_done, tick);
         compare(tick, &expected, &actual);
         let sampled = delayed.step_with_commands(true, commands);
         compare(tick, &expected, &sampled);

@@ -69,7 +69,7 @@ pub fn captured<R: Copy>(
 /// Read the manager alongside its store without re-entering global World access.
 pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
     let view = crate::world::view::WorldView::header_of(world)?;
-    view.fields().get().mScenarioManager
+    view.fields().get().scenario_manager
 }
 
 /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
@@ -85,12 +85,14 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
         .list(lists::ScenarioElementKind::Areas)
         .iter()
         .map(|&area| {
-            let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
+            let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.fields);
             area_fields::region_input(fields)
         })
         .unzip()
 }
 
+#[cfg(not(test))]
+use crate::ids::ClassId;
 #[cfg(not(test))]
 pub use game::*;
 
@@ -159,7 +161,7 @@ pub mod game {
                 .deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)), sim_world);
         }
         fn restore_game_speed(&mut self, sim_world: &mut crate::World) {
-            let speed = self.view(sim_world).fields().get().mSavedGameSpeed;
+            let speed = self.view(sim_world).fields().get().saved_game_speed;
             self.scene.change_speed(speed, sim_world);
         }
         fn save_game_speed(&mut self, sim_world: &mut crate::World) {
@@ -217,7 +219,7 @@ pub mod game {
     ) -> bool {
         let result = evaluation.resolve(&mut host(scene, None), sim_world);
         if let Some(seed) = seed {
-            cap::ee_scenario_cap_condition(scene, id, result, seed, sim_world);
+            cap::capture_condition(scene, id, result, seed, sim_world);
         }
         result
     }
@@ -303,7 +305,7 @@ pub mod game {
                 Continue(resume) => Phase::Resume(id, before, scan, resume, inputs),
                 Break(result) => {
                     if let Some(before) = before {
-                        cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before, sim_world);
+                        cap::capture_object_end(scene, id, include_dead, result, &before, sim_world);
                     }
                     if finish.is_none() {
                         return Some(result);
@@ -315,7 +317,11 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32, sim_world: &mut crate::World) -> i32 {
+    pub(crate) fn pick_object_type(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        sim_world: &mut crate::World,
+    ) -> Option<ClassId> {
         let pick = scene.records(|records| records.class_pick(&records.current_lists(), index, sim_world), sim_world);
         scene.choose_class(pick, sim_world)
     }
@@ -324,7 +330,7 @@ pub mod game {
     pub(crate) fn find_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
-        unit_type: u32,
+        unit_type: ClassId,
         point: &mut ee_base::math::types::Ge2DPoint,
         sim_world: &mut crate::World,
     ) -> bool {
@@ -337,7 +343,7 @@ pub mod game {
     fn attempt_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
-        unit_type: u32,
+        unit_type: ClassId,
         location: &mut [f32; 2],
         random: bool,
         sim_world: &mut crate::World,
@@ -361,7 +367,7 @@ pub mod game {
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
-            cap::ee_scenario_cap_placement(scene, search.object, unit_type, random, found, position, seed, sim_world);
+            cap::capture_placement(scene, search.object, unit_type, random, found, position, seed, sim_world);
         }
         found
     }
@@ -378,7 +384,7 @@ pub mod game {
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
-    pub(crate) fn ee_scenario_en_change_unit(
+    pub(crate) fn change_unit(
         scene: v::ScenarioContext<'_>,
         target: crate::scenario::unit_change::UnitIdentity,
         change: crate::scenario::effect_types::AttributeChange,
@@ -424,7 +430,7 @@ pub mod game {
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
-            cap::ee_scenario_cap_unit_change(
+            cap::capture_unit_change(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
@@ -584,7 +590,7 @@ pub mod game {
         };
         run();
         if let Some(s) = seed {
-            cap::ee_scenario_cap_player_attribute(
+            cap::capture_player_attribute(
                 scene,
                 player,
                 attribute,
@@ -608,7 +614,7 @@ pub mod game {
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         with_run(effect.id, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
         if let Some(s) = seed {
-            cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
+            cap::capture_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
         }
     }
 
@@ -634,14 +640,14 @@ pub mod game {
         let expanded = crate::scenario::tokens::expand_tokens(&mut host(scene, Some(run.effect)), kept, sim_world);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
-            cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s, sim_world);
+            cap::capture_tokens(scene, kept, result.as_bytes(), s, sim_world);
         }
         run.text.assign_bytes(result.as_bytes());
     }
 
     // ------------------------------------------------------------------------- the media strings, messages
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
-    pub fn ee_scenario_en_media_io(
+    pub fn media_strings_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
         file: &mut ee_base::fs::GameFile,
         save: bool,
@@ -703,7 +709,7 @@ pub mod game {
         seed: u32,
         sim_world: &mut crate::World,
     ) {
-        cap::ee_scenario_cap_unit_change(
+        cap::capture_unit_change(
             scene,
             crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
             args,
@@ -830,7 +836,7 @@ pub mod game {
                 let call = (|world: &mut crate::World| -> Result<_, RoundError> {
                     let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
                     if starting {
-                        if !state.fields.mB234 {
+                        if !state.fields.b234 {
                             return Ok(Break(()));
                         }
                         starting = false;

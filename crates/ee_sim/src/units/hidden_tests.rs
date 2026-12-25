@@ -1,6 +1,7 @@
 //! The hidden walk over a mock map: the original's tiles, order, phases and writes.
 
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
 use std::collections::BTreeMap;
@@ -54,7 +55,7 @@ fn part(tag: usize) -> UnitHandle {
 fn complex_me(x: i64, y: i64) -> HiddenSelf {
     HiddenSelf {
         complex: true,
-        tile: (x, y),
+        tile: Some((x, y)),
         tile_size: 1,
         can_be_hidden: true,
         seen_by_local: true,
@@ -135,7 +136,7 @@ fn cloaked_enemy_rechecks_behind_obstacles_in_phase() {
 #[test]
 fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
     let mut m = Mock { time: 3000, ..Default::default() };
-    let me = HiddenSelf { tile: (3, 3), tile_size: 1, foundation: false, ..Default::default() };
+    let me = HiddenSelf { tile: Some((3, 3)), tile_size: 1, foundation: false, ..Default::default() };
     m.flags.insert(1, bits(HIDDEN));
     // a moving object (no complex unit, no obstacle)
     m.tiles.insert((3, 4), vec![40]);
@@ -151,7 +152,7 @@ fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
         HiddenFacts {
             complex: Some(part(41)),
             can_be_hidden: true,
-            resource_type: 2,
+            resource_type: ResourceType::FOOD,
             resource_amount: 3,
             ..Default::default()
         },
@@ -180,30 +181,30 @@ fn foundations_are_never_reported_hidden() {
 
 #[test]
 fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
-    use crate::units::{eu_body::write_position, kinds::EE_OBJECT_COMPLEX_UNIT};
+    use crate::units::{eu_body::write_position, kinds::ObjectKind};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, UnitClass};
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut obstacle = UnitClass::new();
-    obstacle.fields.mIsObstacle = true;
-    obstacle.fields.mDomains = Domains::NONE;
-    obstacle.fields.mMaxVelocity = 0.;
-    obstacle.fields.mIsProjectile = false;
-    obstacle.fields.mTileSize = 1;
+    obstacle.fields.is_obstacle = true;
+    obstacle.fields.domains = Domains::NONE;
+    obstacle.fields.max_velocity = 0.;
+    obstacle.fields.is_projectile = false;
+    obstacle.fields.tile_size = 1;
     world.unit_classes_mut().insert(class, obstacle);
     let mut item = Box::new(Unit::new(true));
-    item.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    item.unit.mUnitClass = Some(class);
-    item.complex.mCanBeHidden = false;
+    item.rts.object_kind = ObjectKind::ComplexUnit;
+    item.unit.unit_class = Some(class);
+    item.complex.can_be_hidden = false;
     let (_, moving) = world.units_mut().insert(item, false);
     let mut blocker = Box::new(Unit::new(true));
-    blocker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    blocker.complex.mCanBeHidden = true;
-    blocker.unit.mHitPoints = 5;
+    blocker.rts.object_kind = ObjectKind::ComplexUnit;
+    blocker.complex.can_be_hidden = true;
+    blocker.unit.hit_points = 5;
     let (key, other) = world.units_mut().insert(blocker, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 3;
+    map.rts.size = 3;
     map.reserve_tiles(2);
     map.reset_grid(9);
     for y in [1, 2] {
@@ -215,16 +216,16 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     let check = |world: &mut crate::World| {
         let view = UnitView::from_world_handle(world, moving).unwrap();
         view.set_hidden_flags(HiddenFlags::HIDDEN);
-        let linked = write_position(world, moving, (1, 1));
+        let linked = write_position(world, moving, Some((1, 1)));
         let flags = UnitView::from_world_handle(world, moving).unwrap().hidden_flags();
         (linked, flags.hidden())
     };
     assert_eq!(check(&mut world), (None, false));
     world.set_standalone_rate(20, 1.);
     assert_eq!(check(&mut world), (Some(true), true));
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
     assert_eq!(check(&mut world), (Some(true), false));
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 5;
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 5;
     let header = FakeWorld::default();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     assert_eq!(check(&mut world), (None, false));

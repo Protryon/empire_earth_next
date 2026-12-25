@@ -1,10 +1,11 @@
 //! Complex unit load sections. Slot indices and build flags belong to one
 //! entry at a time. File transfers may synchronously load another unit.
 
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
-use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
+use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint, UNIT_VARIABLES};
 pub(super) trait Restore: SaveIo {
     fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World);
 }
@@ -36,7 +37,7 @@ pub(super) fn build_queue<H: SaveIo + ?Sized>(h: &mut H, minor: u32) -> (i32, Ve
             r = h.read_ulong(&mut flag);
         }
         if r == 0 {
-            entries.push(EeUnitsProductionEntry { mTechnology: tech, mFlag: flag as i32 });
+            entries.push(EeUnitsProductionEntry { technology: TechnologyId::new(tech), flag: flag as i32 });
         }
     }
     (r, entries)
@@ -62,8 +63,12 @@ pub(super) fn ids<H: SaveIo + ?Sized>(h: &mut H, value: &mut i64) -> (i32, Vec<u
 /// elements left leaves for `LoadLateVersions` (the bool). The result.
 pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64, sim_world: &mut crate::World) -> (i32, bool) {
     let (mut r, count) = signed(h, 0);
+    let fits = usize::try_from(count).is_ok_and(|n| h.remaining_bytes().is_none_or(|remaining| n <= remaining / 4));
+    if !fits {
+        return (1, true);
+    }
     h.edit(UnitEdit::ResizeHeld(count as i32 as usize), sim_world);
-    for n in 0..count.max(0) {
+    for n in 0..count {
         if r != 0 {
             return (r, true);
         }
@@ -76,6 +81,9 @@ pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64, sim_wo
 /// The unit variables: a `long` count, then `long`s read into the original's `theState` (`state`). The result.
 pub(super) fn unit_variables<H: Restore + ?Sized>(h: &mut H, state: &mut i64, sim_world: &mut crate::World) -> i32 {
     let (mut r, count) = signed(h, 0);
+    if count > UNIT_VARIABLES as i64 {
+        return 1;
+    }
     let mut k = 0i64;
     while k < count && r == 0 {
         (r, *state) = signed(h, *state);
@@ -260,34 +268,34 @@ pub(crate) fn live_apply(
     let id = world.units().id_of_handle(unit)?;
     let u = world.units_mut().get_mut(id)?;
     let x = &mut u.complex;
-    x.mAnimationFraction = s.animation_fraction;
-    x.mNextFrame = s.next_frame as i32;
-    x.mCollisionRadius = s.collision_radius;
-    x.mPushVelocityX = s.push_velocity_x;
-    x.mPushVelocityY = s.push_velocity_y;
-    x.mF24C = s.f24c;
-    x.mAIState = s.ai_state as i32;
-    x.mNextTriggerTime = s.next_trigger_time as u32;
-    x.mIgnoredTargets.clear();
-    x.mIgnoredTargets.extend(s.ignored_targets.iter().map(|entry| EeUnitsIgnoredTarget {
-        mTileX: entry[0] as i32,
-        mTileY: entry[1] as i32,
-        mFromX: entry[2] as i32,
-        mFromY: entry[3] as i32,
-        mUnitID: entry[4] as u32,
-        mTime: entry[5] as u32,
+    x.animation_fraction = s.animation_fraction;
+    x.next_frame = s.next_frame as i32;
+    x.collision_radius = s.collision_radius;
+    x.push_velocity_x = s.push_velocity_x;
+    x.push_velocity_y = s.push_velocity_y;
+    x.f24c = s.f24c;
+    x.ai_state = s.ai_state as i32;
+    x.next_trigger_time = s.next_trigger_time as u32;
+    x.ignored_targets.clear();
+    x.ignored_targets.extend(s.ignored_targets.iter().map(|entry| EeUnitsIgnoredTarget {
+        tile_x: entry[0] as i32,
+        tile_y: entry[1] as i32,
+        from_x: entry[2] as i32,
+        from_y: entry[3] as i32,
+        unit_id: entry[4] as u32,
+        time: entry[5] as u32,
     }));
-    x.mBoundedPathTiles.clear();
-    x.mBoundedPathTiles
-        .extend(s.bounded_path_tiles.iter().map(|&(x, y)| EeUnitsTilePoint { mX: x as i32, mY: y as i32 }));
+    x.bounded_path_tiles.clear();
+    x.bounded_path_tiles
+        .extend(s.bounded_path_tiles.iter().map(|&(x, y)| EeUnitsTilePoint { x: x as i32, y: y as i32 }));
     if s.running {
         u.physical_model.frame = s.frame as u32;
-        x.mFlightTime = s.flight_time as i32;
-        x.mRottingAwayTime = s.rotting_away_time as i32;
-        x.mCurrentResearch = s.current_research as i32;
-        x.mLastHitPoints = s.last_hit_points as i32;
-        x.mGarrisonCount = s.garrison_count as i32;
-        x.mPower = s.power as i32;
+        x.flight_time = s.flight_time as i32;
+        x.rotting_away_time = s.rotting_away_time as i32;
+        x.current_research = TechnologyId::from_record(s.current_research as i32);
+        x.last_hit_points = s.last_hit_points as i32;
+        x.garrison_count = s.garrison_count as i32;
+        x.power = s.power as i32;
     }
     Some(LoadedTurrets { id, angles: s.turret_angles })
 }
@@ -305,7 +313,7 @@ impl LoadedTurrets {
     }
     pub(crate) fn apply(self, world: &mut crate::World) {
         if let Some(u) = world.units_mut().get_mut(self.id) {
-            let dst = &mut u.complex.mTurretAngles;
+            let dst = &mut u.complex.turret_angles;
             let n = dst.len().min(self.angles.len());
             dst[..n].copy_from_slice(&self.angles[..n]);
         }

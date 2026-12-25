@@ -45,7 +45,7 @@ DEFAULT_DBUIFORMS = ROOT / 'data' / 'db' / 'dbuiforms.csv'
 
 # (key prefix, source file under crates/ee_game/src/iced_ui, enum name): every variant is a view of its screen
 CODE_VIEW_ENUMS = (
-    ('screen', 'mod.rs', 'ScreenId'),
+    ('screen', 'screen_ids.rs', 'ScreenId'),
     ('editor_tab', 'scenario_editor.rs', 'EditorTab'),
     ('subscreen', 'editor_subscreens.rs', 'Subscreen'),
     ('players_page', '../editor/editor_players.rs', 'PlayerPage'),
@@ -125,6 +125,11 @@ def _enum_variants(source, name):
     return variants
 
 
+def _module_source(path):
+    """A Rust module's source: its file and the files of its folder."""
+    return '\n'.join(p.read_text(encoding='utf-8') for p in [path, *sorted(path.with_suffix('').rglob('*.rs'))])
+
+
 def derive_code_views(iced_ui_dir=DEFAULT_ICED_UI):
     """The views the code has (`CODE_VIEW_ENUMS`, the settings' in-game variant, `HUD_SELECTION_STATES`) -> (set of
     'prefix:Variant' keys, errors)."""
@@ -135,13 +140,13 @@ def derive_code_views(iced_ui_dir=DEFAULT_ICED_UI):
         if not path.is_file():
             errors.append(f'code views: {path} missing (enum {enum})')
             continue
-        variants = _enum_variants(path.read_text(encoding='utf-8'), enum)
+        variants = _enum_variants(_module_source(path), enum)
         if not variants:
             errors.append(f'code views: no `pub enum {enum}` with variants in {file_name}')
             continue
         keys.update(f'{prefix}:{v}' for v in variants)
     settings = iced_ui_dir / 'settings.rs'
-    if settings.is_file() and re.search(r'\bin_game: bool\b', settings.read_text(encoding='utf-8')):
+    if settings.is_file() and re.search(r'\bin_game: bool\b', _module_source(settings)):
         keys.update(('settings_variant:OutOfGame', 'settings_variant:InGame'))
     keys.update(f'hud_state:{s}' for s in HUD_SELECTION_STATES)
     return keys, errors

@@ -8,6 +8,8 @@
 
 use super::*;
 use crate::ai::CpHandle;
+use crate::game_ids::ResourceType;
+use crate::rmap::kinds::MapCharacteristics;
 use crate::world::UnitView;
 
 /// Lua reads and affordability checks are complete before the first debit.
@@ -23,11 +25,10 @@ pub(super) struct GiveTribute {
 impl crate::units::player::PlayerMutation for GiveTribute {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        for (k, amount) in self.amounts.into_iter().enumerate() {
+        for (resource, amount) in ResourceType::STOCKED.into_iter().zip(self.amounts) {
             if amount <= 0 {
                 continue;
             }
-            let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
             crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
             transfer.transfer_in(world, Some(self.from.0), Some(self.to));
@@ -46,7 +47,7 @@ pub(super) enum Fortification {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Fortification) -> i32 {
+pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Fortification) -> ClassId {
     use crate::cp::Selection;
     let scope = crate::cp::place_capture::placement_in(
         world,
@@ -65,7 +66,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
         Fortification::Wall => crate::cp::placement::wall_class(era),
     };
     if let Some(mut scope) = scope {
-        scope.word(class as u32);
+        scope.word(class.raw() as u32);
         scope.finish_placement(world);
     }
     class
@@ -87,9 +88,9 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         let Some(table) = map.standalone_influence.as_deref() else { return false };
         (crate::world::MapView::from_map(map), table, table.region_size())
     };
-    let flags: u32 = map.as_map().fields.mMapCharacteristics;
-    let height: i32 = map.as_map().rts.mL195610;
-    let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
+    let height: i32 = map.as_map().rts.l195610;
+    let small =
+        map.as_map().fields.map_characteristics.has_any(MapCharacteristics::ISLANDS_OR_PLANETS) && height <= 0x2a;
     let r = if small { 1 } else { size };
     let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
     let regions = crate::cp::influence::EeCpRect {
@@ -107,8 +108,8 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
     units.under([left, top, right, bottom]).any(|handle| {
         UnitView::from_world_handle(world, handle).is_some_and(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.key() != g.me_handle.0);
-            let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-            theirs && active_threat(v.hit_points(), attack, v.complex_fields().mTargetSearchTimer)
+            let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.attack);
+            theirs && active_threat(v.hit_points(), attack, v.complex_fields().target_search_timer)
         })
     })
 }
@@ -118,9 +119,9 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
 pub(super) fn citizen_upgrade(world: &crate::World, event_id: i32) -> bool {
     let table = &world.tech().events;
     let Some(event) = table.event_by_id(event_id) else { return false };
-    event.effects.iter().take(event.mNumEffects as usize).any(|&id| {
+    event.effects.iter().take(event.num_effects as usize).any(|&id| {
         table.effect_by_index(id as u32).is_some_and(|effect| {
-            crate::ai::units_research::gathering_improvement(effect.mKind, effect.mUnitClass, effect.mAttribute)
+            crate::ai::units_research::gathering_improvement(effect.kind, effect.unit_class, effect.attribute)
         })
     })
 }

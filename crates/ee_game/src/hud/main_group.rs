@@ -5,7 +5,7 @@
 use crate::hud::command_panel::{Command, PanelMode};
 use crate::iced_ui::hud;
 use crate::input::mouse_modes::MouseMode;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{TechnologyId, UnitHandle};
 use ee_sim::World;
 
 /// A unit in the arena for the length of one panel call.
@@ -20,7 +20,7 @@ pub struct UnitTraits {
     /// The unit is the current player's.
     pub local: bool,
     pub land_citizen: bool,
-    /// The unit is a market (`kUnitTypeMarketCP`).
+    /// The unit is a market (`known::unit::B_MARKET_CP`).
     pub market: bool,
 }
 
@@ -105,7 +105,7 @@ pub trait GroupHost {
     fn reset_pending(&mut self) -> bool;
     fn clear_reset(&mut self);
 
-    /// The form's interface state (`mUIState`).
+    /// The form's interface state (`ui_state`).
     fn ui_state(&mut self) -> MouseMode;
     fn in_cinematic(&mut self, world: &World) -> bool;
     fn show_control(&mut self, control: u32, shown: bool);
@@ -115,7 +115,7 @@ pub trait GroupHost {
     /// The units in the current player's selected group.
     fn selected_count(&mut self, world: &World) -> usize;
     fn selected(&mut self, index: usize, world: &World) -> Option<PanelUnit>;
-    /// The current player's `mSelectedViewedUnit`.
+    /// The current player's `selected_viewed_unit`.
     fn viewed_unit(&mut self, world: &World) -> Option<PanelUnit>;
     /// `gWorld.GetUnit(id)`.
     fn world_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit>;
@@ -125,7 +125,7 @@ pub trait GroupHost {
     fn unit_hit_points(&mut self, unit: PanelUnit, world: &World) -> i32;
     fn unit_id(&mut self, unit: PanelUnit, world: &World) -> u32;
     fn unit_traits(&mut self, unit: PanelUnit, world: &World) -> UnitTraits;
-    /// The unit's class's `mL294`.
+    /// The unit's class's `l294`.
     fn unit_class_value(&mut self, unit: PanelUnit, world: &World) -> i32;
     /// The unit is on the map and the current player's.
     fn on_map_and_local(&mut self, unit: PanelUnit, world: &World) -> bool;
@@ -136,14 +136,20 @@ pub trait GroupHost {
     fn is_worker(&mut self, unit: PanelUnit, world: &World) -> bool;
     /// `None` for a behavior without a face.
     fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<Behavior>;
-    /// The unit's class's `mCommands[index]`.
+    /// The unit's class's `commands[index]`.
     fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> Command;
-    /// The unit's player has not reached `kTechEpochAtomicWW2`.
+    /// The unit's player has not reached the epoch of the atomic bombers.
     fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool;
     /// The time left in the unit's goal queue.
     fn goal_time_left(&mut self, unit: PanelUnit, queue: u32, world: &World) -> u32;
     fn queue_len(&mut self, unit: PanelUnit, queue: BuildQueue, world: &World) -> u32;
-    fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, world: &World) -> i32;
+    fn queued_technology(
+        &mut self,
+        unit: PanelUnit,
+        queue: BuildQueue,
+        index: u32,
+        world: &World,
+    ) -> Option<TechnologyId>;
     /// The market's cloak effect added or removed.
     fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World);
     /// The formation type of the current player's selected group.
@@ -178,7 +184,7 @@ pub trait GroupHost {
     /// The mods may give the research buttons other numbers than their counts.
     fn number_buttons(&mut self, _unit: PanelUnit, _world: &World) {}
     /// The technology a control researches, `None` for a command.
-    fn research_technology(&mut self, control: u32) -> Option<i32>;
+    fn research_technology(&mut self, control: u32) -> Option<TechnologyId>;
 }
 
 /// `GetSelectedUnit` (0x268162): the first living selected unit (the last one when none lives), else none, else the
@@ -385,11 +391,10 @@ pub fn update(h: &mut impl GroupHost, unit: PanelUnit, world: &mut World) {
                 run += 1;
                 k += 1;
             }
-            for control in RESEARCH_BUTTONS {
-                if h.research_technology(control) == Some(key) {
-                    h.add_queued(control, run);
-                    break;
-                }
+            // a button without a technology is a command: nothing queued is counted on it
+            let button = key.and_then(|_| RESEARCH_BUTTONS.into_iter().find(|&at| h.research_technology(at) == key));
+            if let Some(control) = button {
+                h.add_queued(control, run);
             }
             j += 1;
         }

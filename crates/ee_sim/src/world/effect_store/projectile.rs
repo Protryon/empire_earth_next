@@ -28,7 +28,7 @@ impl Projectile {
             EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, None),
             _ => return None,
         };
-        let kind = world.shared.graphic_effects.read(request.graphic_effect?, |r| GraphicKind(r.fields.mKind))?;
+        let kind = world.shared.graphic_effects.read(request.graphic_effect?, |r| GraphicKind(r.fields.kind))?;
         let from = UnitView::from_world_handle(world, source)?;
         let to = UnitView::from_world_handle(world, target);
         from.complex_unit_in(world)?;
@@ -47,7 +47,7 @@ impl ProjectileLaunch {
         // The live caller has retained both endpoints. Read the clock now,
         // before recording the weapon sample. Point beams need no target tag.
         let time = match request.place {
-            EffectPlace::BetweenUnits { .. } => world.saved_physics().mGameTime,
+            EffectPlace::BetweenUnits { .. } => world.saved_physics().game_time,
             _ => 0,
         };
         let table = &world.shared.graphic_effects;
@@ -64,7 +64,7 @@ impl ProjectileLaunch {
                     start,
                     direction: GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z },
                 };
-                let flight = ShotFlight::launch(&path, fields.mDuration);
+                let flight = ShotFlight::launch(&path, fields.duration);
                 let shot = ProjectileClock::Shot(flight).bind(victim.unit_id(), None).with_impact(
                     linked,
                     path,
@@ -83,7 +83,7 @@ impl ProjectileLaunch {
                     _ => return None,
                 };
                 let mut beam = Tracer::default();
-                beam.set_up(fields.mFlag1, fields.mParam4);
+                beam.set_up(fields.flag1, fields.param4);
                 let projectile = ProjectileClock::beam(&beam, &fields, linked.is_some())
                     .bind(None, victim)
                     .with_impact(linked, Default::default(), Default::default(), point);
@@ -103,19 +103,19 @@ mod tests {
     fn point_beams_follow_session_flags_and_admission_without_media_setup() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        let unit = UnitView::from_world_id(&world, id).unwrap().handle();
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+        let unit = UnitView::from_world_id(&world, id).unwrap().key();
         let at = Ge3DPoint::new(1., 4., 9.);
         let table = &world.shared.graphic_effects;
         let row = |continuous| {
             Some(EffectRow {
                 fields: EeDataGraphicEffectFields {
-                    mKind: 0x40,
-                    mDuration: 10,
-                    mParam7: 0.5,
-                    mFlag1: continuous,
+                    kind: 0x40,
+                    duration: 10,
+                    param7: 0.5,
+                    flag1: continuous,
                     ..Default::default()
                 },
                 object: None,
@@ -133,8 +133,8 @@ mod tests {
             place: EffectPlace::UnitToPoint { unit: crate::ids::UnitHandle::from_u64(unit), at, goal_index: 0 },
         };
         assert!(Projectile::from_request(&world, request(1, 0)).is_none());
-        let mut timed = Projectile::from_request(&world, request(1, unit)).unwrap();
-        let mut continuous = Projectile::from_request(&world, request(2, unit)).unwrap();
+        let mut timed = Projectile::from_request(&world, request(1, unit.raw_u64())).unwrap();
+        let mut continuous = Projectile::from_request(&world, request(2, unit.raw_u64())).unwrap();
         let linked = table.id(3).unwrap();
         assert_eq!(timed.advance(5.).2, None);
         let (frame, hit, child) = timed.advance(6.);

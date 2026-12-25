@@ -82,7 +82,7 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
         }
         // A scenario can leave a computer dormant until a later trigger.
         // Keep its slot in the rotation without granting startup resources.
-        let starting = saved.is_none() || (!cp.fields.mActive && !cp.fields.mIsStarted);
+        let starting = saved.is_none() || (!cp.fields.active && !cp.fields.is_started);
         check_installed(world, slot, p, starting)?;
         let handle = CpHandle(p.handle());
         if starting {
@@ -96,7 +96,7 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
         // Do not construct name records until the full roster validates.
         for &handle in &players {
             let player = world.player_by_handle_mut(handle.0).expect("validated computer seat");
-            player.names.mCivilizationFile.ensure_allocated();
+            player.names.civilization_file.ensure_allocated();
         }
     }
     let schedule = &mut world.ai_schedule;
@@ -121,10 +121,10 @@ fn check_installed(
     if starting && (world.standalone_options.is_none() || world.population_rules.is_none()) {
         return Err("AI startup requires installed match options and population rules");
     }
-    if cp.fields.mIsStarted == starting
-        || cp.fields.mLists.is_none()
+    if cp.fields.is_started == starting
+        || cp.fields.lists.is_none()
         || cp.objects.placement.is_none()
-        || player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).is_none()
+        || player.objects.technologies.and_then(|id| world.tech().tree(id)).is_none()
     {
         return Err("AI replay requires restored computer managers");
     }
@@ -286,10 +286,10 @@ impl Tick {
             let Some(cp) = player.computer() else { continue };
             let me = CpHandle(player.handle());
             let scheduled = schedule.players.contains(&me);
-            let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && cp.objects.has_strategy();
+            let micro = cp.fields.active && cp.objects.units_state.is_some() && cp.objects.has_strategy();
             // Check the restored managers again before issuing any command
             // or consuming a reply. A micro-only seat needs no managers.
-            if micro && view.is_none() && (slot.index() == 0 || player.rts.mPlayerID as usize != slot.index()) {
+            if micro && view.is_none() && (slot.index() == 0 || player.rts.player_id as usize != slot.index()) {
                 return Err("AI replay computer slot mismatch");
             }
             if scheduled && schedule.installed {
@@ -401,7 +401,7 @@ impl<'a> Run<'a> {
         if matches!(self.phase, Phase::Report) {
             let player = self
                 .player
-                .and_then(|seat| seat.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32))
+                .and_then(|seat| seat.read_in(world, |_, (player, _)| player.rts.player_id as u32))
                 .unwrap_or(0);
             self.phase = Phase::Commit;
             return Advance::Profile { player, time: self.tick.time };
@@ -416,7 +416,7 @@ impl<'a> Run<'a> {
         ) && matches!(self.scripts.source, VmSource::Standalone(_))
             && self.scripts.world.header().is_none()
         {
-            self.scripts.installed_time = Some(world.saved_physics().mGameTime);
+            self.scripts.installed_time = Some(world.saved_physics().game_time);
         }
         if self.pending.is_some() {
             Advance::Work
@@ -576,7 +576,7 @@ pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, 
     for (id, player) in world.players() {
         let Some(cp) = player.computer() else { continue };
         let handle = CpHandle(player.handle());
-        let starting = !cp.fields.mActive && schedule.pending_start.contains(&handle);
+        let starting = !cp.fields.active && schedule.pending_start.contains(&handle);
         check_installed(world, id, player, starting)?;
         if handles.next().copied() != Some(handle) {
             return Err("AI schedule roster changed");

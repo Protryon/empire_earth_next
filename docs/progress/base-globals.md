@@ -49,10 +49,163 @@ The reentrant mutex of `ts/sync.rs` had one user left, the section around the pl
 (`WorldCell::ghost_section`). The ghosts belong to the World, and everyone who took the section had the World borrowed for
 all of it, so it kept nobody out. Both are gone.
 
-Kept: `ts/sync.rs`'s event and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
-and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
+The game's timer was behind three locks: `WorldCell::game_timer`, the slot in the physics object, and the mutex inside
+`time/mod.rs` `Timer`. The first two only held the same object, which nothing but the physics used. `Timer` is gone:
+the physics object holds the running `SystemTimer` under one lock, and starts it with the interval and the event that
+it has anyway. One lock stays, since the physics thread is not the only one that starts and stops the timer: a load and
+a change of speed do too, from the thread that holds the World.
+
+The read/write lock of `ts/sync.rs` had one user left, the lock of the lobby's options (below). Both are gone.
+
+Kept: `ts/sync.rs`'s event, which is the primitive itself; `plat_core/time.rs` `SystemTimer`, because the timer's thread
+and its owner share whether it still runs.
 `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.
+
+## The lock of the lobby's options
+
+`WorldCell::lobby_lock` held a change of the options in several steps together. Everyone but two took it with the World
+held already, which does the same. Those two enter the World now:
+
+- the loader, when it names the scenario editor's default file (`state::set_default_scenario`);
+- the server's threads, when they boot a player who stopped answering in the open lobby (`GameServer::boot_player`). The
+  order of the locks there, tick lock, World, tick lock again, then the session's own, stands at `GameServer::edit`.
+
+The options themselves were in a table of the process, found by a number that had been an address (`global_objects::OPTIONS`),
+and each access took its lock. It is gone. `GameOptions` (`ee_sim::app::options`) is a value with named fields: the plain
+members, the sixteen slots with their names, the four texts.
+
+| Options | Where they are | Who changes them |
+|---|---|---|
+| the running game's | `World::game_options` | whoever has the World |
+| the lobby's | `World::lobby_options` | the same; the network's threads enter the World for it |
+| those of a game being loaded | `StagedGame::options`, `persist_parts::Header` | the load |
+| the last game's | a field of the settings' value (`global_objects::Settings`), under the settings' lock | the UI thread |
+| the lobby screen's copy for a new random map | `LobbyForm` | the UI thread |
+
+A lobby screen says which options it means with a `LobbySource`, not with an address. Three things to keep:
+
+- `logic::boot` gets the World only from an open lobby, whose options it changes. While a game loads it runs on a server's
+  thread without the World.
+- The answer that a player has joined enters the World in every game. It has one sender, `connection_request`, inside the
+  request's own edit of the World; it waits until that edit is over and is filtered by the same thread, which still holds the
+  tick lock. So the order stays tick lock, World.
+- A client starts its connection from inside an edit of the World too. What it learns of the connection goes to the UI thread
+  (`LobbyUpdate::Client`), which looks up whether the lobby is a multiplayer one.
+
+The lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
+(`golden_lobby*.txt`, `golden_menus.txt`, `golden_save_load.txt`, `golden_scenario_screens.txt`, `golden_single_player.txt`,
+`golden_splash.txt`), or are passed over (`ui_game`, `ui_manager`).
+
+## The values each thread has of its own
+
+`thread_local!` stands in 39 places (24 December). Eleven are of tests alone: the three in `ee_sim`, the one in
+`fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `picker.rs` and `hud_views.rs`.
+So the simulation has none. The others:
+
+| Value | Where | Who reads it | Verdict |
+|---|---|---|---|
+| `PUMP` | `ee_base` `ts/mod.rs` | the UI thread: a wait dispatches window events | stays: an `Rc`, and which thread has it is the question that `on_pump_thread` answers |
+| `PINNED` | `ee_base` `time/mod.rs` | `current_time`, on every call | stays for now: two test drivers pin the time of one thread. It goes when the script's steps and the frame are given their time |
+| `TICKING`, `TOLD` | `ee_render` `media.rs` | the renderer's tables: a tick must not wait for one | stays: a check of what this thread is doing |
+| `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
+| `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
+| `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | stays until the question carries it as an argument, through every price and limit. A field of the World would be wrong: a tick releases the World between its parts, and the interface may ask then |
+| `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
+| the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
+| `RUNTIME` | `iced_ui/runtime.rs` | the graphics thread | stays: the overlay, which must be dropped on that thread |
+| `THREAD` | `ui_host/sgvw.rs` | a trace, off by default | stays: the number of the thread |
+| `PANIC` | `ee_fuzz` `runner.rs` | the fuzzer's runs | stays: a test tool |
+| `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | stay: the state of the screens. No other thread can reach it, so nothing waits. See below why they are not one value |
+
+Why the screens' state is not one value that the UI thread hands down: one event starts another inside it. A menu pushes a
+screen, and the screen's opening event runs while the first event still has its own state. So the value would have to
+go through every host function that takes the World today, some hundred of them. It would free no lock and end no wait,
+because there is none.
+
+Gone too: the time of the editor's scripted steps and the actions they keep (`CLOCK`, `KEPT`). They are the script's
+(`sed_run.rs` `EditorScript`), which its thread owns: a step takes them to the UI thread, and its answer brings them back.
+
+Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
+(`World::map_edit_scope`).
+
+The compiler of the db tables (`TEXT_DIRECTORY`, `CONTENT` in `db_text.rs`) is a value of the start, `DbText`, which ends
+with it. Before, the texts of all tables stayed in memory for the whole run.
+
+`NESTED_WRITES`, with `world_write_lock` and `world_read_lock`: the paired calls of the UI thread (`UiLock`, the queue's
+`with_batch`), of a player's slot information, of the editor's text files and of the scene's release, and 15
+`WorldReadGuard`s. All of them had the World in hand as an argument. It is lent only to a thread that holds the gate, so
+each could only count a level of nesting.
+
+What the mods' handlers ask of the scenario editor (`WAITING` in `mods/editor.rs`) belongs to the editor it is asked of.
+Its form has the list (`editor_mods.rs` `Requests`), and the other threads get it with the view of the editor.
+
+## Atomics and values made once
+
+The atomics that belong to the process, outside tests (24 December):
+
+| Value | Where | Verdict |
+|---|---|---|
+| `NEXT` in `PanelKey`, `FormKey`, `post_dialog`; `NEXT_ID` of the windows; `LAST` in `enter_catalog`; `COUNTER` of the temporary files; `THREADS` in `sgvw.rs` | `ee_game`, `ee_base` | stay: numbers that nothing else in the process may have. They hold no state of a game or a window |
+| `OPEN`, `SHOWN` | `lobby/shell.rs` | stay: the lobby tells them to the graphics thread, which asks at each frame. They go to the owner of the screens when there is one |
+| `LOCK_READY` | `sim_world.rs` | stays with the gate, which the process has once |
+| `ASKED`, `STARTED_IN` | `restart.rs` | stay: the program starts itself again after everything else has ended |
+| `ACTIVE`, `CURRENT` | `plat_core/sim_clock.rs` | stay: the test drivers' time scale, which every clock of the process follows |
+| `IN_VERIFY` | `error/mod.rs` | stays: a failure inside the report of a failure |
+| `ONCE`, `BEGUN`, `WRITTEN`, `RECENT`, `NOTED` | `ee_game_platform` `fault.rs`, `crash_report.rs` | stay: the handlers of a crash, which can take no lock and get no argument |
+| `PAINTED`, `BITMAP_HANDLE`, `MEMORY_DC`, `SIZE` | `ee_game_platform` `splash.rs` | stay: Windows calls the window procedure, and hands it nothing of ours without unsafe code |
+| the 13 counters of `ee_data_startup` | `ee_data` | stay: a measuring program's allocator |
+| the 19 of the UI fixture | `fixture/{boxsel,force,host,lobby,orders,poll,scene}.rs` | a test driver's; they are looked at when its operations have their types |
+
+Gone:
+
+- `SCROLL_VELOCITY_X`, `_Y`: an edge scroll and the copies of it that it posts share their speed (`ScrollVelocity`). The game's
+  and the editor's scroll have one each.
+- `CONNECTION`, the answer of the host to a client of a launched game: a field of the client's session (`accepted`). An
+  answer that comes late from a session given up cannot reach the next one any more.
+- `REPORTED`, with `rts/units.rs`: a check that a living unit has a number.
+
+What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
+
+| Value | Where | Verdict |
+|---|---|---|
+| `OWNER`, twice | `lib.rs` | stays: the root, from which everything else is passed down |
+| `ACTIVE`, `NONE`, `LIMITS` | `mods.rs` | stay: the mods of this run of the program, which nothing changes |
+| `PRESENTATION` | `mods/presentation.rs` | stays: the handlers of the mods in `ACTIVE`, made once from them and alive in the menus and through every game |
+| `DIR`, `AIS`, `MENU`, `HASH`, `CHOICES` | `cp_engine.rs` | stay: read once from the computer players' files |
+| `STRINGS`, `MOD_EPOCHS`, `MOD_MAP_SIZES`, `THEME`, `HEIGHTS` | `lobby/strings.rs`, `iced_ui/theme.rs`, `startup.rs` | stay: texts, colours and font sizes, the same for the whole run |
+| `DATABASE`, `SETTINGS` | `database.rs`, `global_objects.rs` | not values made once: a table and the settings behind their locks, see above |
+| `GATE` | `sim_world.rs` | stays as long as other threads than the physics thread enter the World |
+| `PLAYED` | `game_log.rs` | stays: what every exit of the program waits for, also one from a failed check |
+| `DRIVER` | `sim_driver/driver.rs` | stays: EE-SIM's own, which its program makes once |
+| `LOG`, `SINK`, `LEVEL`, `DIRECTORY`, `START` | `window_pump.rs`, `sgvw.rs`, `texture_pack_log.rs`, `fixture/poll.rs` | stay: read once from the environment, for diagnostics and the test driver |
+
+Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick's), the minimap's `LIGHT` (computed when the
+terrain is drawn), the mods' `ANY` (asked of the mods at each frame), the graphics thread's `THREAD`
+(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), the
+game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`), its `GAME_WINDOW` (`WorldCell::window`; `ee_render`
+`window.rs` `GameWindow`) and the window's `REDRAW` (with the graphics thread's state). The window was behind a mutex, and a
+second one inside held it through each of the platform's calls. It is opened once and never replaced, so the value needs
+no lock: the window's number is set once, and the size stands beside it in one atomic.
+
+Stays: `DATA_PATH` (`startup.rs`), the folders and archives that this run of the program reads. The loaders ask for it on
+their own threads, before there is a game. Its lock is held while one `Arc` is copied.
+
+## The locks of `ee_render`
+
+Read on 24 December on `b72c058319`, for one question: can two threads each wait for a lock the other has? By reading,
+not by a run. I found no such pair.
+
+| Lock | Where | Who, and in what order | Verdict |
+|---|---|---|---|
+| the graphics system | `renderer/system.rs` | the graphics thread for a whole frame; the UI thread at the start, the end, a display change and for a picture | stays. A second use on one thread, or one in a tick, stops the game with a message instead of hanging |
+| the textures | `renderer/textures.rs` | the graphics thread inside the system; a loader alone. Files are read and pictures made outside it | stays, with the same two checks |
+| the models: `loading`, `table`, `draws`, `released_entries` | `model_cache.rs` | always in this order | stay. `loading` is held while a file is read, so that two threads don't read one model twice; it can make a loader wait, not hang |
+| a graphic's `loader`, `loaded` | `gfx/gobj_media.rs` | the loader puts the media in, a drawing looks at it. The load runs outside both | stay |
+| the effects' `arena`, `managers`, `regions`, `queues`, a manager's `containers` | `gfx/effect_arena.rs`, `effect_obj.rs`, `manager_obj.rs` | the physics and the graphics thread, one at a time: whoever runs or draws the effects has the World | stay. Each is held for one look into a table. Only the test capture holds one (`containers`) while it takes another |
+| one effect's own lock | `gfx/effect_arena.rs` | as above | stays: it is what lends an effect out once at a time. An effect changes the World and makes other effects while it runs, so it cannot be a plain field of the World |
+| the camera's record | `camera.rs` | all; held for one copy or one change | stays |
+| the pointer's motion, the window, the screen's settings, the capture hook, the counts of the built models, the pack that is in use, the messages already given | `view/cursor.rs`, `window.rs`, `renderer/settings.rs`, `renderer/built_models.rs`, `renderer/texture_pack_log.rs` | two or more threads; held for one copy or one change | stay |
 
 ## Waiting for the main thread
 
@@ -80,3 +233,33 @@ from whoever opened it, down to the function that reads or writes a field:
 The entry (`gamecpp/entry.rs`) owns it as a `Shutdown` and runs it, last registered first. With the `update_saved_games`
 command the list never runs, as before: its closures are dropped at the end, where the process-wide list kept them until the
 process was gone.
+
+## Open
+
+Nothing.
+
+## The locks of `ee_audio` and `ee_net`
+
+Read on 24 December on `62116d0581`, for the same question. By reading, not by a run. I found no pair that waits for each
+other. In `ee_net` three queues had two locks each, one inside the other; they have one each now.
+
+`ee_audio`, in the order in which they are taken:
+
+| Lock | Where | Under it | Verdict |
+|---|---|---|---|
+| the screens' music | `sound/managerobj.rs` `menu_music` | the manager | stays. The track is decoded outside it |
+| the manager | `sound/managerobj.rs` `state` | the path, the nodes, the mixer's channels | stays. A sound that is loaded (`load`) is read and decoded under it, so a sound that starts meanwhile waits for the disk. It ends, but the waiter can be a physics tick with the World in hand. The screens' music shows the way out: decode first |
+| the conductor | `sound/conductorobj.rs` `playback` | the mixer's music source, the performance | stays |
+| the mixer's `sources`, then the performance; its `state`, `stats` | `mixer/mixer.rs`, `dmusic/seam.rs` | nothing else | stay: the device's thread takes them for each buffer |
+| the mixers, managers and nodes of the engine; the path; the device | `sound/engine.rs`, `managerobj.rs`, `mixer/plugin.rs` | nothing | stay. The device's thread is waited for outside all of them |
+
+`ee_net`:
+
+| Lock | Where | Under it | Verdict |
+|---|---|---|---|
+| the server's tick | `net/server.rs` `sct_lock` | the World, and all the locks below | stays: tick first, then the World (rust-game1.md, "Nested, in one order") |
+| the server's inputs | `net/server.rs` `inputs` | nothing | one lock now. The second was held while the first playable tick took in a saved game's orders, and an input's filter can wait for the World. A save asks for the waiting orders with the World in hand. The orders that can wait there need no World, so nothing hung |
+| the sent messages | `net/msgmgr.rs` `s` | nothing | one lock now |
+| the client's incoming messages | `net/client.rs` `incoming` | nothing | one lock now. The second was held while a message was handled, with its wait for the World; the receiving thread waits for the end of that by an event anyway |
+| the client's connection, answer, throttle and waiting inputs; the server's checks, reconnections, slots and waited-for messages; the tuning | `net/client.rs`, `net/server.rs`, `net/tune.rs` | nothing | stay: each for one read or one write |
+| the protocol's session, the sockets, the relay's state, the clients of the TCP plug-in | `net/protocol.rs`, `net/tokio_host.rs`, `net/relay_host.rs`, `ee_net_tcp` | nothing | stay. Sockets are opened, waited for and closed outside them |

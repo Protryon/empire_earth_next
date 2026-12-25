@@ -1,6 +1,6 @@
 //! Rebuild units in owner-list order, then attach the saved spatial lists. UnitId and upgrade handles
 //! are local to the destination and never cross the archive boundary.
-use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use super::{ObjectKind, Row, UnitArchive};
 use crate::{
     ids::{PlayerId, SavedUnitId, StatsHandle},
     units::player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
@@ -22,10 +22,10 @@ impl UnitArchive {
         }
         for (id, seat) in world.players().filter(|(id, _)| self.player.is_none_or(|slot| slot == *id)) {
             if seat.raw_id() != u32::from(id.raw())
-                || seat.rts.mUnitCount != 0
+                || seat.rts.unit_count != 0
                 || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
-                || seat.objects.mFirstUnit.is_some()
-                || seat.objects.mLastUnit.is_some()
+                || seat.objects.first_unit.is_some()
+                || seat.objects.last_unit.is_some()
                 || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first.is_some())
             {
                 return Err("expected empty unit roster");
@@ -33,10 +33,10 @@ impl UnitArchive {
         }
         if world.units().entries().any(|(_, entry)| {
             if self.roster_only && Self::detached(world, entry) {
-                return entry.pooled || self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
+                return entry.pooled || self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.unit_id));
             }
             let r = &entry.unit.rts;
-            self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
+            self.player.is_none_or(|slot| r.player == Some(slot) || SavedUnitId::new(r.unit_id).player() == Some(slot))
         }) {
             return Err("unit seat already populated");
         }
@@ -131,12 +131,12 @@ impl UnitArchive {
             let b = &row.binding;
             let complex = row.idle.is_some();
             let mut u = Box::new(Unit::new(complex));
-            u.rts.mUnitID = id.raw();
-            u.rts.mPlayer = Some(b.owner);
-            u.rts.mObjectKind.mValue = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
-            u.rts.mPrevious = previous;
-            u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
-            u.unit.mStats = stats;
+            u.rts.unit_id = id.raw();
+            u.rts.player = Some(b.owner);
+            u.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
+            u.rts.previous = previous;
+            u.unit.unit_class = b.class.as_ref().map(|c| c.id);
+            u.unit.stats = stats;
             // The goal queues it rebuilds name their unit.
             world.units_mut().name(&mut u);
             row.apply(&mut u, command);
@@ -145,7 +145,7 @@ impl UnitArchive {
             let (key, _) = units.insert(u, false);
             let handle = units.key_of(key).expect("a new unit has a handle");
             if complex {
-                units.get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                units.get_mut(key).unwrap().unit.complex_unit = Some(key);
             }
             if row.is_ghost() {
                 // The base reference was temporary during native load.
@@ -153,7 +153,7 @@ impl UnitArchive {
                 units.set_holders(key, 0);
                 if complex {
                     let unit = units.get_mut(key).unwrap();
-                    unit.rts.mTileNode = Some(key);
+                    unit.rts.tile_node = Some(key);
                     unit.tile_node = Some(Default::default());
                 }
                 world.unit_ids.register(id.raw(), handle);
@@ -163,17 +163,17 @@ impl UnitArchive {
                 units.register_saved_id(id, key);
             }
             if let Some(prev) = previous {
-                units.get_mut(prev).unwrap().rts.mNext = Some(key);
+                units.get_mut(prev).unwrap().rts.next = Some(key);
             }
             previous = (!b.last).then_some(key);
             let seat = world.player_mut(b.owner).unwrap();
             if b.first {
-                seat.objects.mFirstUnit = Some(handle);
+                seat.objects.first_unit = Some(handle);
             }
             if b.last {
-                seat.objects.mLastUnit = Some(handle);
+                seat.objects.last_unit = Some(handle);
             }
-            seat.rts.mUnitCount += 1;
+            seat.rts.unit_count += 1;
             let bucket = &mut seat.buckets[id.sequence() as usize & 0x7f];
             if bucket.count == 0 {
                 bucket.first = Some(handle);
@@ -201,7 +201,7 @@ impl UnitArchive {
             world.atcs_mut().get_mut(key).expect("validated air controller").used_cargo = weight;
         }
         for node in locks {
-            world.tech_mut().fields_mut(node).mIsAllowed = false;
+            world.tech_mut().fields_mut(node).is_allowed = false;
         }
         // Pool and holder restoration can reset an entry to Live.
         // Apply saved death state only after rebuilding those links.
@@ -240,16 +240,16 @@ impl Row {
         let seat = world.player(self.binding.owner).ok_or("missing unit seat")?;
         let Some(class) = &self.binding.class else { return Ok(None) };
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
-        if fields.mUnitType != class.kind
-            || fields.mCategory != class.category
-            || (super::requires_complex_class(self.idle.as_ref(), fields) && fields.mIsComplex == 0)
+        if fields.unit_type != class.kind
+            || fields.category != class.category
+            || (super::requires_complex_class(self.idle.as_ref(), fields) && fields.is_complex == 0)
         {
             return Err("unit class mismatch");
         }
         let Some(max_hp) = class.max_hp else { return Ok(None) };
-        let &handle = seat.objects.upgrades.get(class.kind as usize).ok_or("missing upgrade slot")?;
+        let &handle = seat.objects.upgrades.get(class.kind.index()).ok_or("missing upgrade slot")?;
         let stats = world.upgrade(handle).ok_or("missing unit upgrade")?;
-        if stats.links.mUnitClass != Some(class.id) || stats.fields.mMaxHitPoints != max_hp {
+        if stats.links.unit_class != Some(class.id) || stats.fields.max_hit_points != max_hp {
             return Err("unit upgrade mismatch");
         }
         Ok(handle)

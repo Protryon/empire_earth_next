@@ -1,4 +1,5 @@
 //! Placement and displacement on an installed map without a published game.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::ClassId,
@@ -12,22 +13,22 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     let mut world = World::new();
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand;
-    row.fields.mDomains = Domains::LAND;
-    row.fields.mTileSize = 1;
-    row.fields.mTerrainTypes[0] = true;
-    row.fields.mTerrainTypes[1] = false;
+    row.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand;
+    row.fields.domains = Domains::LAND;
+    row.fields.tile_size = 1;
+    row.fields.terrain_types[0] = true;
+    row.fields.terrain_types[1] = false;
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(class);
-    unit.unit.mHitPoints = 1;
+    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+    unit.unit.unit_class = Some(class);
+    unit.unit.hit_points = 1;
     unit.physical_model.location.m[2][3] = 9.;
     let (key, actor) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
 
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 8;
+    map.rts.size = 8;
     map.reserve_tiles(3);
     map.reset_grid(64);
     map.terrain.create_flat_mesh(4, 4);
@@ -36,7 +37,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
         map.set_grid_slot(x, 3, Some(slot));
     }
     map.tile_mut(3, 3).unwrap().add_unit_raw(actor);
-    map.tile_mut(2, 3).unwrap().set_terrain_type(1);
+    map.tile_mut(2, 3).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     for x in 4..=5 {
         for y in 3..=4 {
             map.terrain.set_z(x, y, 4.);

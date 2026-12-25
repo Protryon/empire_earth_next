@@ -4,114 +4,88 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
-use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
-
-/// The citizen beam.
-pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
+use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
 
 /// The beam's unit as its step reads it (`EEE3DCitizenBeam::Step`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxBeamUnit {
     /// the unit is a complex unit
     pub complex: bool,
-    /// `mAnimation`, `GetFrame()`
+    /// `animation`, `GetFrame()`
     pub animation: i32,
     pub frame: i32,
 }
 
+/// What the citizen's beam asks.
+pub trait BeamHost: EffectHost {
+    fn beam_start(&mut self) -> Ge3DPoint;
+    fn beam_unit(&mut self) -> EeGfxBeamUnit;
+    fn beam_hidden(&mut self) -> bool;
+    fn place_linked(&mut self, point: &Ge3DPoint);
+}
+
 /// The beam's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
-pub(crate) fn beam<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+pub(crate) fn beam<H: BeamHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
     match op {
-        EeGfxEffect3DOp::Create => {
-            // the C++ put the target in the end; the line is the original member's default (`GE3DLine()`: from
-            // the origin along +x) until the beam aims, and an unaimed beam saves it so
-            {
-                let s = &mut r.shot;
-                s.end.z = g.param1 + s.end.z;
-                s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
-                s.active = false;
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
+            let &EeGfxGraphicFacts { param1: raised, .. } = g;
+            // the line is the original member's default (`GE3DLine()`: from the origin along +x) until the beam aims,
+            // and an unaimed beam saves it so
+            let s = &mut *r.own;
+            if let EffectOp::Start(EffectStart::At(target)) = op {
+                s.end = target;
             }
+            s.end.z = raised + s.end.z;
+            s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
+            s.active = false;
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
-            r.bounding_radius = g.size;
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
             {
-                let t = r.transformation;
-                let s = &mut r.shot;
+                let t = r.base.transformation;
+                let s = &mut *r.own;
                 s.draw_active = s.active;
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(4);
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = (r.transformation, r.shot);
-            let model = h.model();
-            if !s.draw_active {
-                return Ok(());
-            }
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_shading_source(ShadingSource::Material);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.texture();
-            x.model_own_texture(model, texture);
-            let location = s.location;
-            let value = x.fog_factor(&location, fog);
-            t.m[0][3] = location.x;
-            t.m[1][3] = location.y;
-            t.m[2][3] = location.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, s.scale);
-            x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
-            Ok(())
-        }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
+            let &EeGfxGraphicFacts { int_param1: animation, int_param2: first_frame, int_param3: end_frame, .. } = g;
             let mut active = false;
             let u = h.beam_unit();
-            if u.complex && u.animation == g.int_param1 && u.frame >= g.int_param2 && u.frame < g.int_param3 {
+            if u.complex && u.animation == animation && u.frame >= first_frame && u.frame < end_frame {
                 active = true;
                 if h.beam_hidden() {
                     active = false;
-                } else if !r.shot.active {
+                } else if !r.own.active {
                     aim(r, h);
-                    let middle = r.shot.middle;
+                    let middle = r.own.middle;
                     h.place_linked(&middle);
                 }
             }
             {
-                let s = &mut r.shot;
+                let s = &mut *r.own;
                 s.active = active;
                 if active {
                     s.scale = (1.0 - (g.game_time_bits & 7) as f32 * 0.03) * g.size;
@@ -119,24 +93,18 @@ pub(crate) fn beam<H: Effect3DHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// `Aim`: the line from the unit's first tag point to the end, the transformation a quarter unit out along it
 /// facing along it, the middle half a unit out.
-///
-/// # Safety
-/// As `beam`.
-fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
+fn aim<H: BeamHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
     let start = h.beam_start();
-    // SAFETY: the function's contract
-    let end = r.shot.end;
+    let end = r.own.end;
     let mut d = ee_base::math::types::GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-    {
-        r.shot.path.start = start;
-        r.shot.path.direction = d;
-    }
+    r.own.path.start = start;
+    r.own.path.direction = d;
     d.normalize();
     let yaw = um_arctan2(-d.x, d.y);
     let pitch = um_arccos(-d.z) - 1.5707964;
@@ -145,17 +113,15 @@ fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     t.m[1][3] = d.y * 0.25 + start.y;
     t.m[2][3] = d.z * 0.25 + start.z;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
-    r.transformation = t;
-    h.move_to_transformation(r);
-    {
-        r.shot.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
-    }
+    r.base.transformation = t;
+    h.move_to_transformation(r.base);
+    r.own.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
 }
 
 /// The beam's own Load after the base's (ignored) and the media load (whose result stops it): the unused float,
 /// the end, the line, the middle and the active flag; the first error.
-pub fn load_beam<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &mut r.shot;
+pub fn load_beam<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &mut *r.own;
     s.unused = f.read_f32()?;
     s.end = load_point(f)?;
     load_line(f, &mut s.path)?;
@@ -165,8 +131,8 @@ pub fn load_beam<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> 
 }
 
 /// The beam's own Save after the base's (whose result stops it).
-pub fn save_beam<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &r.shot;
+pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &*r.own;
     f.write_f32(s.unused)?;
     save_point(f, &s.end)?;
     save_line(f, &s.path)?;
@@ -174,6 +140,47 @@ pub fn save_beam<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     f.write_bool(s.active)
 }
 
+/// The beam, additive and lit by the fog at its start.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectShot>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let (mut t, s) = (r.base.transformation, *r.own);
+    let model = pictures.model();
+    if !s.draw_active {
+        return;
+    }
+    x.look(Look::ADDED, g);
+    let texture = pictures.texture(0);
+    x.model_own_texture(model, texture);
+    let location = s.location;
+    let value = x.fog_factor(&location);
+    t.place(&location);
+    x.model_transform(model, &t);
+    x.model_scale(model, s.scale);
+    x.light(value);
+    x.model_draw(model, 1.0);
+}
+
 #[cfg(test)]
 #[path = "effect_beam_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`. The base's result is ignored on loading, where the media's error stops it.
+pub(crate) fn beam_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    before: Result<()>,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        h.load_media()?;
+        load_beam(r, f)
+    } else {
+        before?;
+        save_beam(r, f)
+    }
+}

@@ -1,14 +1,15 @@
 //! The continent manager's last loops over its objects, line by line, with the objects behind a host the C++
 //! implements: `GetTilesNextTo` (0x422f5f, with `EEGetSquareRingTiles` 0x6492c2's ring order), `PruneChokePoints`
-//! (0x424cc0: a choke point touching the map edge whose areas all touch it too goes), and `CreateScenarioAreas`'
-//! choice of the scenario areas and their tile rectangles (0x4214bf). The geometry the prune asks (the areas'
-//! closest points, on `U2DSparseArray`/`U2DPolygon<long>`) and the objects it deletes stay C++.
+//! (0x424cc0: a choke point touching the map edge whose areas all touch it too goes), and `CreateScenarioAreas`' choice
+//! of the scenario areas and their tile rectangles (0x4214bf). The geometry the prune asks (the areas' closest points,
+//! on `U2DSparseArray`/`U2DPolygon<long>`) and the objects it deletes are the host's.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): the C++'s loop orders (from the last index down), its
 //! questions in its order (the host may answer from the live objects), `long` as `i32`, the float rectangle's
 //! sides truncated as the C++'s `(long)` casts.
 
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::ContinentCategory;
 
 /// `EEGetSquareRingTiles(x, y, radius)`: the row at `y + radius` from the left, then the sides from `y + radius - 1`
 /// down (the left tile, then the right one), then the row at `y - radius` from the left.
@@ -67,9 +68,6 @@ pub fn tiles_next_to(
     !out.is_empty()
 }
 
-/// `kContinentCategoryMapEdge`.
-pub const CATEGORY_MAP_EDGE: i32 = 5;
-
 /// What `PruneChokePoints` asks of the manager's objects.
 pub trait PruneHost {
     /// Whether choke point `choke` (an index in the manager's list) exists.
@@ -86,11 +84,12 @@ pub trait PruneHost {
     fn remove(&mut self, choke: usize);
 }
 
-/// `PruneChokePoints`: `categories` the continents' categories by index (-1 for none), `chokes` the choke point
+/// `PruneChokePoints`: `categories` the continents' categories by index (`None` for none), `chokes` the choke point
 /// list's length. A choke point that a map edge continent touches goes when its areas touch the map edge
 /// continents (other than themselves) at least `areas - 1` times and at least once.
-pub fn prune_choke_points(categories: &[i32], chokes: usize, host: &mut dyn PruneHost) {
-    let edges: Vec<usize> = (0..categories.len()).rev().filter(|&i| categories[i] == CATEGORY_MAP_EDGE).collect();
+pub fn prune_choke_points(categories: &[Option<ContinentCategory>], chokes: usize, host: &mut dyn PruneHost) {
+    let edges: Vec<usize> =
+        (0..categories.len()).rev().filter(|&i| categories[i] == Some(ContinentCategory::MapEdge)).collect();
     for j in (0..chokes).rev() {
         if !host.choke_exists(j) {
             continue;
@@ -257,7 +256,8 @@ mod tests {
     #[test]
     fn prune_asks_in_the_cpp_order_and_removes() {
         // continents 0 (land), 1 and 3 map edges, 2 none
-        let categories = [1, CATEGORY_MAP_EDGE, -1, CATEGORY_MAP_EDGE];
+        let categories =
+            [Some(ContinentCategory::Land), Some(ContinentCategory::MapEdge), None, Some(ContinentCategory::MapEdge)];
         let mut host = Host {
             exists: vec![true, false, true],
             // choke 0: areas continent 0 and edge 3 (the latter skipped against itself); choke 2: one area

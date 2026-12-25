@@ -9,17 +9,17 @@
 //!
 //! The models a unit is hit by are the simulation's own ([`ee_sim::geom::catalog`]); nothing here reaches them.
 //!
-//! **Locks.** Acquire the model table before the draw map when both are needed, and either before the texture library's.
+//! **Locks.** Acquire the model table before the draw map when both are needed.
 //! Release both before calling the graphics system. Loads have their own lock.
 
 use crate::model_table::ModelTable;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::graphic::ModelKey;
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::{Mutex, RwLock};
-use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
@@ -283,27 +283,7 @@ struct Node {
     key: Option<CachedKey>,
 }
 
-type DrawNodes = FxHashMap<ModelHandle, Box<Node>>;
-
-/// The models' draw states held for a run of setters ([`ModelCache::hold_draws`]).
-pub struct HeldDraws<'a> {
-    table: parking_lot::RwLockReadGuard<'a, ModelTable>,
-    draws: parking_lot::MutexGuard<'a, DrawNodes>,
-}
-
-impl HeldDraws<'_> {
-    /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a root)
-    /// and `h`'s record; None for a stale handle.
-    pub fn edit<R>(
-        &mut self,
-        h: ModelHandle,
-        f: impl FnOnce(&mut ModelDrawState, &[u32], &ModelInfo) -> R,
-    ) -> Option<R> {
-        let (root, path) = root_path(&self.table, h)?;
-        let info = &self.table.get(h)?.info;
-        Some(f(&mut self.draws.get_mut(&root)?.draw, &path, info))
-    }
-}
+type DrawNodes = BTreeMap<ModelHandle, Box<Node>>;
 
 /// `h`'s root and `h`'s sub-model path from it (empty for a root). A parent that does not list its child ends
 /// the walk there.
@@ -361,7 +341,7 @@ impl ModelCache {
         ModelCache {
             loading: Mutex::new(()),
             table: RwLock::new(ModelTable::new()),
-            draws: Mutex::new(FxHashMap::with_hasher(FxBuildHasher)),
+            draws: Mutex::new(BTreeMap::new()),
             released_entries: Mutex::new(Vec::new()),
         }
     }
@@ -530,7 +510,7 @@ impl ModelCache {
         self.nodes().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
     }
 
-    /// `mReferenceCount` (0 for a stale handle).
+    /// `reference_count` (0 for a stale handle).
     pub fn references(&self, h: ModelHandle) -> u32 {
         self.nodes().get(h).map_or(0, |n| n.references)
     }
@@ -540,29 +520,33 @@ impl ModelCache {
         self.nodes().get(h).is_some()
     }
 
-    /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a
-    /// root); None for a stale handle.
-    pub fn with_root_draw<R>(&self, h: ModelHandle, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        self.hold_draws().edit(h, |draw, path, _| f(draw, path))
+    /// The root of `h`'s model and `h`'s sub-model path from it (empty for a root); None for a stale handle.
+    pub fn root_and_path(&self, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
+        root_path(&self.nodes(), h)
     }
 
-    /// The draw states held for several setters, so that a unit's draw locks once and not for each of them.
-    pub fn hold_draws(&self) -> HeldDraws<'_> {
-        HeldDraws { table: self.nodes(), draws: self.draws() }
+    /// The pose the root `h` was last drawn in; None for a stale handle.
+    pub fn last_drawn(&self, h: ModelHandle) -> Option<ModelDrawState> {
+        self.draws().get(&h).map(|node| node.draw.clone())
     }
 
-    /// The root's renderer entries, and whether it was stored from a file (its static one can be registered at a
-    /// static draw); None for a stale handle.
-    pub fn render_entries(&self, h: ModelHandle) -> Option<(RenderEntries, bool)> {
-        self.with_root(h, |_, entries, loaded| (entries, loaded))
+    /// The sub-model path of `part` from `root` (empty for the root itself); None for a node of another model or a stale
+    /// handle.
+    pub fn path_in(&self, root: ModelHandle, part: ModelHandle) -> Option<Vec<u32>> {
+        root_path(&self.nodes(), part).filter(|(of, _)| *of == root).map(|(_, path)| path)
     }
 
-    /// `f` on the root's draw state, its renderer entries and whether it was stored from a file; None for a stale
-    /// handle. `f` runs in the draw states' lock.
-    pub fn with_root<R>(&self, h: ModelHandle, f: impl FnOnce(&ModelDrawState, RenderEntries, bool) -> R) -> Option<R> {
-        let table = self.nodes();
-        table.get(h)?;
-        self.draws().get(&h).map(|n| f(&n.draw, n.render, n.loaded))
+    /// The whole draw state of the root `h` replaced (a stale handle: nothing).
+    pub fn set_draw(&self, h: ModelHandle, draw: ModelDrawState) {
+        if let Some(node) = self.draws().get_mut(&h) {
+            node.draw = draw;
+        }
+    }
+
+    /// The root's renderer entries; None for a stale handle.
+    pub fn render_entries(&self, h: ModelHandle) -> Option<RenderEntries> {
+        self.nodes().get(h)?;
+        self.draws().get(&h).map(|n| n.render)
     }
 
     /// The root's renderer entries set.
@@ -575,15 +559,19 @@ impl ModelCache {
         }
     }
 
-    /// What a draw that makes the root's renderer entry needs from the cache: its draw state and every node of its
-    /// hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key (cached on the node
-    /// for the path and vertex edit it was hashed with). None for a stale handle.
-    pub fn draw_view(&self, h: ModelHandle) -> Option<DrawView> {
+    /// What a draw of the root `h` needs from the cache: its draw state and renderer entries, and with `nodes`, every
+    /// node of its hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key
+    /// (cached on the node for the path and vertex edit it was hashed with). None for a stale handle.
+    pub fn draw_view(&self, h: ModelHandle, nodes: bool) -> Option<DrawView> {
         let table = self.nodes();
         table.get(h)?;
         let mut draws = self.draws();
         let root = draws.get(&h)?;
-        let mut view = DrawView { draw: root.draw.clone(), nodes: Vec::new() };
+        let (draw, render, loaded) = (root.draw.clone(), root.render, root.loaded);
+        let mut view = DrawView { draw, render, loaded, nodes: Vec::new() };
+        if !nodes {
+            return Some(view);
+        }
         let mut queue = vec![(h, None, Vec::new())];
         let mut at = 0;
         while at < queue.len() {
@@ -620,6 +608,9 @@ impl ModelCache {
 /// What a draw of a root needs ([`ModelCache::draw_view`]).
 pub struct DrawView {
     pub draw: ModelDrawState,
+    pub render: RenderEntries,
+    /// A root stored from a file: its static renderer entry can be registered at a static draw.
+    pub loaded: bool,
     pub nodes: Vec<DrawNode>,
 }
 

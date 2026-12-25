@@ -87,36 +87,6 @@ impl SaveLoadEvent {
     }
 }
 
-// ---- the numbers of the screens' shared view, of the lobby's host and of the replays
-
-#[cfg(test)]
-pub const EE_SCREENS_OP_CURRENT_FORM_IS: u32 = 0x171; // (form) -> the manager's current form is it
-#[cfg(test)]
-pub const EE_SCREENS_OP_POST_EVENT: u32 = 0x172; // (code) gUserInterface->PostEvent(the code's event, NULL)
-#[cfg(test)]
-pub const EE_SCREENS_OP_FORM_LIST_SELECTED: u32 = 0x173; // (form + 1 or 0: the event's, control) -> the selection, MAX: none
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MULTIPLAYER_SESSION: u32 = 0x175; // -> gCommunications->GetIsMultiplayerSession()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's mInScenarioEditor
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when running: PauseGame, the pause posted
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CTS_PROCESSED: u32 = 0x179; // -> gCommunications->GetNumberOfCTsProcessedInPhysics()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM: u32 = 0x17d; // OpenForm(gSavedMainGameForm)
-/// Texts.
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_SAVED_EXTENSION: u32 = 0x40; // gSavedGameExtension
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_SCENARIO_EXTENSION: u32 = 0x41; // gScenarioExtension
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_LOAD_SAVED_NAME: u32 = 0x42; // gLoadSavedGameName; put: the settings' SetLoadSavedGameName
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_LOAD_SCENARIO_NAME: u32 = 0x43; // gLoadScenarioName; put: SetLoadScenarioName
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_FILE_LIST: u32 = 0x44; // put (form << 16 | control, extension\0directory\0name): the fill
-
 /// The file list of a screen, by its control's number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FileList {
@@ -482,11 +452,34 @@ pub(crate) fn dispatch(
     }
 }
 
+/// A folder's file `names` as a file list's lines: those whose last four bytes are `extension`, without them, sorted
+/// case-folded (a stable sort: equal lines keep the folder's order).
+pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
+    let mut lines: Vec<Vec<u8>> = names
+        .into_iter()
+        .filter(|n| n.len() >= 4 && n[n.len() - 4..] == *extension)
+        .map(|n| n[..n.len() - 4].to_vec())
+        .collect();
+    lines.sort_by(|l, r| crate::civilization::civ_list::compare_no_case(l, r));
+    lines
+}
+
 #[cfg(test)]
 mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_lists_lines_are_its_folders_files_with_the_extension() {
+        let names =
+            ["b.ees", "A.ees", "c.txt", "ees", ".ees", "Zed.EES", "a.ees", "x.eesx"].map(|n| n.as_bytes().to_vec());
+        // the last four bytes are the extension (exactly: not ".EES"), cut off; sorted case-folded, equal ones in the
+        // folder's order
+        let lines = lines_of(names.to_vec(), b".ees");
+        assert_eq!(lines, [&b""[..], b"A", b"a", b"b"].map(<[u8]>::to_vec));
+        assert!(lines_of(Vec::new(), b".ees").is_empty());
+    }
 
     #[test]
     fn the_control_tables() {

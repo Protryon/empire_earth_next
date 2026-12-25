@@ -1,6 +1,7 @@
 //! AGPL capture checks for goal sampling, publication order, reservations and the final random draw.
 
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ fn a_record_draws_once_after_the_pending_groups() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 2;
+    player.rts.player_id = 2;
     player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
         pending: vec![1, 4, 9].into_iter().map(|n| crate::ids::GroupId::from_parts(n, 1)).collect(),
         ..Default::default()
@@ -44,8 +45,8 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     world.set_player(slot, player);
     let goal = moving([1., 2., 3.], true, 0.).insert_in(&mut world, true).unwrap();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mGoalState = Some(goal);
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit.complex.goal_state = Some(goal);
     let (id, _) = world.units_mut().insert(unit, true);
     let members = [world.units().key_of(id).unwrap()];
     let mut pass =
@@ -55,7 +56,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let _ = call;
     let start = r.data.len();
     let base = world.goals().get(goal).unwrap();
-    assert_eq!(&r.data[start - 8..start - 4], &i32::from(base.kind).to_le_bytes());
+    assert_eq!(&r.data[start - 8..start - 4], &(base.kind as i32).to_le_bytes());
     assert_eq!(&r.data[start - 4..], &base.id.to_le_bytes());
     write_location(&mut r, [3., 2., 1.]);
     assert_eq!(&r.data[start..], &[3.0f32, 2.0, 1.0].map(f32::to_le_bytes).concat());
@@ -110,7 +111,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 2;
+    player.rts.player_id = 2;
     player.group_lists = Some(Default::default());
     world.set_player(id, player);
     let owner = world.player_key(id);
@@ -127,14 +128,14 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
             group,
             goal: Some(None),
             queued: Some(true),
-            action: Some(ACTION_ATTACK_LOCATION as i32),
+            action: Some(EEUnitActionID::kActionAttackLocation),
             special_attack: true,
             ..GroupOrder::new(group)
         },
     );
     let fields = go::active_group_fields(&world, group);
-    assert!(fields.mIsQueued && fields.mIsSpecialAttack && !fields.mMovesTogether);
-    assert_eq!(fields.mAction, ACTION_ATTACK_LOCATION as i32);
+    assert!(fields.is_queued && fields.is_special_attack && !fields.moves_together);
+    assert_eq!(fields.action, EEUnitActionID::kActionAttackLocation);
     assert_eq!(pending(&world), [group]);
 }
 
@@ -145,8 +146,8 @@ fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() 
     let mut members = Vec::new();
     for id in (1..=6).rev() {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = id;
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location.m[0][3] = id as f32;
         let id = world.units_mut().insert(unit, false).0;
         members.push(world.units().key_of(id).unwrap());

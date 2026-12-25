@@ -6,10 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-/// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
-pub const TERRAIN_SPACE: i32 = 0xc;
-
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reach {
@@ -17,14 +13,16 @@ pub struct Reach {
     pub domains: Domains,
     pub can_space: bool,
     /// the complex unit's class: category, domains, type (None: no complex unit)
-    pub complex: Option<(EEUnitCategory, Domains, u64)>,
+    pub complex: Option<(EEUnitCategory, Domains, ClassId)>,
 }
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
-use crate::ids::{AreaHandle, UnitHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::{AreaHandle, ClassId, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
+use ee_data::known;
 
 /// Only assigning a missing planet or recording a footprint requires
 /// leaving the initial World read. All other routes finish in that read.
@@ -82,7 +80,7 @@ impl ReachInput {
             let kind = if domains.has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::Space };
             return Footprint { unit: self.complex, kind };
         }
-        if !domains.has(Domains::AIR) && unit_type != TYPE_AIRPORT {
+        if !domains.has(Domains::AIR) && unit_type != known::unit::B_AIRPORT {
             return Done(false);
         }
         if !self.space_map || !blocked {
@@ -103,20 +101,20 @@ impl ReachInput {
         let class = u.class_in(world);
         let complex = u.complex_unit_in(world);
         let reach = Reach {
-            domains: class.map_or(Domains::NONE, |c| c.unit_class().fields.mDomains),
+            domains: class.map_or(Domains::NONE, |c| c.unit_class().fields.domains),
             can_space: class.is_some_and(|c| {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().as_ref().map(|s| &s.upgrade().fields),
-                    TERRAIN_SPACE,
+                    TerrainType::SPACE,
                 )
             }),
             complex: complex
                 .and_then(|c| c.class_in(world))
-                .map(|c| (c.category(), c.unit_class().fields.mDomains, c.unit_type())),
+                .map(|c| (c.category(), c.unit_class().fields.domains, c.unit_type())),
         };
         let tile = |v: crate::world::UnitView<'_>| {
-            let (x, y) = v.tile_xy();
+            let (x, y) = v.tile_or_far();
             (x as i32, y as i32)
         };
         Some(Self {
@@ -125,7 +123,7 @@ impl ReachInput {
             tile: tile(u),
             complex: complex.map(|c| c.key()),
             complex_tile: complex.map_or((0, 0), tile),
-            planet: complex.filter(|c| c.is_complex()).map_or(0, |c| c.complex_fields().mPlanetID),
+            planet: complex.filter(|c| c.is_complex()).map_or(0, |c| c.complex_fields().planet_id),
             space_map: world.map().is_some_and(|m| m.terrain.is_space_map()),
         })
     }
@@ -235,7 +233,7 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
         || size <= 0
         || grid.next_path_area_id == 0
         || grid.width != grid.height
-        || map.rts.mSize != size
+        || map.rts.size != size
         || map.grid_len() != cells
         || grid.sub_sector_ids.as_ref().is_some_and(|ids| ids.len() != cells)
         || grid.continent_ids.as_ref().is_some_and(|ids| ids.len() != cells)
@@ -383,7 +381,7 @@ mod game {
                 let ready = world.map().is_some()
                     && order_terrain(world).is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
                 let blocks = u.is_some_and(|u| {
-                    !(u.is_complex() && u.complex_fields().mIsFoundation)
+                    !(u.is_complex() && u.complex_fields().is_foundation)
                         && u.class_in(world)
                             .is_some_and(|c| c.blocks_tile() || c.category() == EEUnitCategory::kUnitCategoryGate)
                 });

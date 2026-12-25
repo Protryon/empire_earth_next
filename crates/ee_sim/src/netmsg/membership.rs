@@ -1,7 +1,8 @@
 //! Membership is applied inside the caller's fast-selection scope. Membership
 //! notifications can modify the selection before the next unit or replay pass.
-use super::{accepted, box_ids, t, Record, Simulation, View};
+use super::{accepted, box_ids, Record, Simulation, View};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::World;
 
@@ -49,7 +50,7 @@ impl AcceptedSelection {
     /// temporary selection scope. Only toggles run twice during replay.
     pub fn decode(
         slot: u8,
-        kind: u8,
+        kind: Kind,
         fields: &mut [u8; EE_NETMSG_RECORD_BYTES],
         list: &[u8],
         executing_selection: bool,
@@ -65,22 +66,22 @@ impl AcceptedSelection {
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>, list: &[u8]) -> Option<Self> {
         let edit = match record.message_type {
-            t::SELECT_UNITS => Edit::Replace(box_ids(list)),
-            t::ADD_UNITS_TO_SELECTED_GROUP => Edit::Add(box_ids(list)),
-            t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP => Edit::Toggle(box_ids(list)),
-            t::ADD_UNIT_TO_SELECTED_GROUP => Edit::ToggleOne(record.u32(1)),
-            t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP => Edit::AddOne(record.u32(1)),
-            t::REMOVE_UNIT_FROM_SELECTED_GROUP => Edit::Remove(record.i32(1)),
-            t::SELECT_UNIT => Edit::Select(record.u32(1)),
-            t::UNSELECT_ALL_UNITS => Edit::Clear,
-            t::SELECT_THESE_UNITS => {
+            Kind::SelectUnits => Edit::Replace(box_ids(list)),
+            Kind::AddUnitsToSelectedGroup => Edit::Add(box_ids(list)),
+            Kind::AddAndRemoveUnitsFromSelectedGroup => Edit::Toggle(box_ids(list)),
+            Kind::AddUnitToSelectedGroup => Edit::ToggleOne(record.u32(1)),
+            Kind::AlwaysAddUnitToSelectedGroup => Edit::AddOne(record.u32(1)),
+            Kind::RemoveUnitFromSelectedGroup => Edit::Remove(record.i32(1)),
+            Kind::SelectUnit => Edit::Select(record.u32(1)),
+            Kind::UnselectAllUnits => Edit::Clear,
+            Kind::SelectTheseUnits => {
                 Edit::Explicit(list.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect())
             }
-            t::SAVED_GROUP_ADD_SELECTION => Edit::AddSaved(record.u8(1)),
-            t::SAVED_GROUP_CLEAR => Edit::ClearSaved(record.u8(1)),
-            t::SAVED_GROUP_SELECT => Edit::Recall { index: record.u8(1), center_camera: record.bool(2) },
-            t::SAVED_GROUP_CREATE => Edit::CreateSaved(record.u8(1)),
-            t::SELECT_PATROL_GROUP => Edit::Patrol(record.u32(1)),
+            Kind::SavedGroupAddSelection => Edit::AddSaved(record.u8(1)),
+            Kind::SavedGroupClear => Edit::ClearSaved(record.u8(1)),
+            Kind::SavedGroupSelect => Edit::Recall { index: record.u8(1), center_camera: record.bool(2) },
+            Kind::SavedGroupCreate => Edit::CreateSaved(record.u8(1)),
+            Kind::SelectPatrolGroup => Edit::Patrol(record.u32(1)),
             _ => return None,
         };
         Some(Self { slot, edit, executing_selection: false })
@@ -88,13 +89,13 @@ impl AcceptedSelection {
 
     fn prepare(&self, world: &World) -> Option<Selection> {
         let p = accepted::sender(world, self.slot)?;
-        let active = p.objects.mActiveGroup;
+        let active = p.objects.active_group;
         let mut selection = Selection { player: Some(p.handle()), active, ..Default::default() };
         match self.edit {
             Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = Some(accepted::linked_unit(world, id)?),
             Edit::CreateSaved(_) if View(world).group_count(Some(active?)) == 0 => return None,
             Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) | Edit::Recall { index, .. } => {
-                let saved = p.objects.mGroups.get(index as usize).copied().flatten()?;
+                let saved = p.objects.groups.get(index as usize).copied().flatten()?;
                 selection.saved = Some(saved);
                 if matches!(self.edit, Edit::Recall { .. }) {
                     world.groups().get(saved)?;
@@ -105,13 +106,12 @@ impl AcceptedSelection {
                 }
             }
             Edit::Patrol(id) => {
-                use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
                 let unit = world.units().get_by_handle(accepted::linked_unit(world, id)?)?;
-                if object_kinds_of(unit.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT == 0 {
+                if !unit.rts.object_kind.is_complex() {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points = world.patrol_groups().get(unit.complex.mPatrolGroup?)?.points().to_vec();
+                selection.points = world.patrol_groups().get(unit.complex.patrol_group?)?.points().to_vec();
             }
             _ => {}
         }
@@ -253,7 +253,7 @@ impl Selection {
         use crate::units::group_obj::MemberSource;
         let member = match edit {
             Edit::ToggleOne(id) => {
-                let group = world.player_by_handle(self.player)?.objects.mActiveGroup;
+                let group = world.player_by_handle(self.player)?.objects.active_group;
                 let remove = View(world).group_contains(group, View(world).complex(self.unit));
                 self.index += 1;
                 return Some(Action::Toggle { id: *id, remove });
@@ -312,20 +312,20 @@ mod tests {
         let mut w = World::new();
         let slot = PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.mSlot = 4;
+        p.rts.slot = 4;
         let player = w.name_player(&mut p);
         w.set_player(slot, p);
         let id = SavedUnitId::from_parts(slot, 9).raw();
-        let kind = t::ADD_UNIT_TO_SELECTED_GROUP;
+        let kind = Kind::AddUnitToSelectedGroup;
         let mut record = [0; EE_NETMSG_RECORD_BYTES];
-        let offset = record_member(kind, 1).offset as usize;
+        let offset = record_member(kind, 1).unwrap().offset;
         record[offset..offset + 4].copy_from_slice(&id.to_le_bytes());
         let input = AcceptedSelection::decode(4, kind, &mut record, &[], true).unwrap();
         let recording = w.shared.recording.clone();
         let bytes = crate::app::capture::tests::recorded_on("toggle", recording, |_| {
             assert!(input.prepare(&w).is_none());
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             let (_, unit) = w.units_mut().insert(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
             bucket.first = Some(unit);
@@ -349,11 +349,11 @@ mod tests {
         let ids = [9, 10].map(|number| SavedUnitId::from_parts(owner, number).raw());
         let [_, whole] = [(ids[0], false), (ids[1], true)].map(|(number, complex)| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = number;
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = 10;
+            unit.rts.unit_id = number;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.unit.hit_points = 10;
             let (id, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -374,8 +374,8 @@ mod tests {
         let mut world = World::new();
         let mut add = || {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = 10;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.unit.hit_points = 10;
             let id = world.units_mut().insert(unit, false).0;
             world.units().key_of(id).unwrap()
         };
@@ -403,13 +403,13 @@ mod tests {
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut pass =
             Selection { player: world.player_key(player), unit: Some(unit), passes: 2, ..Default::default() };
         let toggle = Edit::ToggleOne(23);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
-        world.player_mut(player).unwrap().objects.mActiveGroup = Some(group);
+        world.player_mut(player).unwrap().objects.active_group = Some(group);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
         assert_eq!(pass.index, 2);
         assert!(matches!(pass.advance(&mut world, &Edit::Clear), Some(Action::Once)));
@@ -419,7 +419,7 @@ mod tests {
     fn explicit_membership_clears_before_resolving_the_first_wire_id() {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 4;
+        player.rts.slot = 4;
         world.set_player(PlayerId::new(1).unwrap(), player);
         let input = AcceptedSelection { slot: 4, edit: Edit::Explicit(vec![0]), executing_selection: false };
         let step = SelectionPass::new(input).advance(&mut world).unwrap();
@@ -432,8 +432,8 @@ mod tests {
     #[test]
     fn explicit_membership_owns_complete_ids_in_wire_order() {
         let mut list = vec![255, 255, 255, 254, 5, 0, 0, 0, 5, 0, 0, 0, 255];
-        let input =
-            AcceptedSelection::decode(1, t::SELECT_THESE_UNITS, &mut [0; EE_NETMSG_RECORD_BYTES], &list, true).unwrap();
+        let input = AcceptedSelection::decode(1, Kind::SelectTheseUnits, &mut [0; EE_NETMSG_RECORD_BYTES], &list, true)
+            .unwrap();
         list.clear();
         assert_eq!(input.edit, Edit::Explicit(vec![0xfeff_ffff, 5, 5]));
         assert!(!input.executing_selection);

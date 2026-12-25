@@ -7,15 +7,20 @@
 //!
 //! The world is the round-1 [`UuHost`] and the [`UuWorld`] questions and writes below (one C++ function each,
 //! `ee_units_uu_host_world`). Determinism (RUST_PLAN 2.1): the C++'s statements and float operations in order, its
-//! sorts as MSVC sorts them ([`crate::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
+//! sorts as MSVC sorts them ([`super::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
 //! called as often and in the same order.
 
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons
 // (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
-use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::{ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -45,28 +50,6 @@ pub enum WallPlacement<'a> {
     Complete(&'a mut dyn FnMut(Option<UnitHandle>, &mut crate::World)),
 }
 
-/// The values the bodies test (the C++ enums').
-/// cbindgen:ignore
-pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-    pub const UU_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-    pub const UU_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-    pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-    pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-    pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-    pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
-    pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
-    pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
-    pub const UU_ACTION_IDLE: i32 = 5000;
-    pub const UU_RESOURCE_FOOD: u32 = 2;
-    pub const UU_RESOURCE_WOOD: u32 = 3;
-    pub const UU_RESOURCE_STONE: u32 = 4;
-    pub const UU_RESOURCE_GOLD: u32 = 5;
-    pub const UU_RESOURCE_IRON: u32 = 6;
-}
-use k2::*;
-
 /// The sound falloff factors (`gF564520`, `gF56451C`, `gF564518`: the unit's dynamic initializers, unfolded).
 const PAN_DEAD_ZONE: f32 = 0.25;
 const EDGE_FALLOFF: f32 = 0.25;
@@ -74,7 +57,7 @@ const BEHIND_LIMIT: f32 = 4.0;
 
 /// The camera's view of a sound's location: whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
-/// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
+/// (`gWorld.transformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUuSoundView {
     pub seen: u8,
@@ -96,7 +79,7 @@ pub trait WorldSearch: super::uu::SearchTerrain {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
-    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool;
+    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: ClassId) -> bool;
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle>;
 }
 
@@ -285,7 +268,7 @@ pub(super) fn unit_tiles_from(
     margin: f32,
     _sim_world: &crate::World,
 ) {
-    if u.tile_x() == -10000 || u.tile_y() == -10000 {
+    if u.0.rts.tile_xy.is_none() {
         return;
     }
     let class = u.class();
@@ -347,9 +330,9 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
                 let v = reader.record(Some(unit));
                 let actor = super::unit_queries::UnitQueries { unit: Some(unit), class: v.0.class_obj };
                 let include = match filter {
-                    1 => !reader.moves_on(actor, 1),
-                    2 => reader.moves_on(actor, 1),
-                    3 => reader.moves_on(actor, 0xc),
+                    1 => !reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    2 => reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    3 => reader.moves_on(actor, TerrainType::SPACE),
                     _ => true,
                 };
                 if include {
@@ -724,7 +707,7 @@ impl BuildingClearance {
 pub(crate) enum ClearanceSite {
     Current { unit: Option<UnitHandle> },
     Unpack { source: Option<UnitHandle>, replacement: Option<UnitHandle>, player: Option<PlayerHandle> },
-    Volcano { caster: Option<UnitHandle>, kind: i32, at: Tile },
+    Volcano { caster: Option<UnitHandle>, class: ClassId, at: Tile },
 }
 
 #[derive(Debug, PartialEq)]
@@ -741,7 +724,7 @@ impl ClearanceSite {
         match self {
             Self::Current { unit } => {
                 let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit");
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 SiteInputs {
                     unit,
                     class: u.class_in(world).map(|c| c.handle()),
@@ -756,16 +739,16 @@ impl ClearanceSite {
                     unit: replacement,
                     class: super::rec::unit_class_handle_in(world, replacement),
                     player,
-                    at: [old.rts.mTileX, old.rts.mTileY],
+                    at: old.rts.tile_or_far(),
                     force: true,
                 }
             }
-            Self::Volcano { caster, kind, at } => {
+            Self::Volcano { caster, class, at } => {
                 let caster = super::unit_queries::UnitQueries { unit: caster, class: None }.resolve(world);
                 SiteInputs {
                     unit: None,
-                    class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
-                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
+                    class: world.class(class).map(|class| class.as_handle()),
+                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.player)),
                     at,
                     force: true,
                 }
@@ -824,13 +807,18 @@ impl SiteClearance {
                 continue;
             }
             let cc = UuView(c).class();
-            if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !self.force {
+            if (cc.family() != known::family::ANIMAL || c.stats_attack != 0.0) && !self.force {
                 if o.player != self.player
                     && (o.player.is_none() || self.player.is_none() || reader.hostile(self.player, o.player_id))
                 {
                     continue;
                 }
-                if !matches!(c.command, UU_ACTION_IDLE | UU_ACTION_WAIT_FOR_OPEN_POSITION | UU_ACTION_GATHER_RESOURCE) {
+                if !matches!(
+                    c.command,
+                    EEUnitActionID::kActionIdle
+                        | EEUnitActionID::kActionWaitForOpenPosition
+                        | EEUnitActionID::kActionGatherResource
+                ) {
                     continue;
                 }
             }
@@ -840,7 +828,7 @@ impl SiteClearance {
                     class: self.class,
                     force: self.force,
                     complex: o.complex,
-                    id: c.rts.mUnitID as i32,
+                    id: c.rts.unit_id as i32,
                     at: self.site.at,
                 });
             }
@@ -869,8 +857,7 @@ impl WallCrew {
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
-        let kind = reader.goal(unit);
-        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+        if reader.goal(unit).is_some_and(|kind| kind != Some(EEUnitGoalKind::kGoalBuildRepair)) {
             restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);
@@ -982,7 +969,7 @@ pub fn shape_wall<H: UnitEdits + ?Sized>(
 
 pub(super) struct WallClass {
     handle: Option<UnitClassHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     capture: crate::units::uu_line::CombatCapture,
 }
 
@@ -996,7 +983,7 @@ impl WallClass {
         if self.handle.is_none() {
             -2
         } else {
-            i64::from(self.unit_type)
+            self.unit_type.raw().into()
         }
     }
 }
@@ -1007,7 +994,7 @@ impl WallClass {
 /// animation. Junctions are determined only after all pieces are in place.
 pub(super) struct WallPlan {
     class: Option<UnitClassHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     player: Option<PlayerHandle>,
     map: Option<MapHandle>,
     tiles: std::vec::IntoIter<Tile>,
@@ -1087,7 +1074,7 @@ impl WallPlan {
             let at = self.tiles.next()?;
             let corner = self.corners.next().expect("one corner per wall tile");
             if allowed {
-                let site = PlacementSite::read(reader, self.unit_type as i32, at);
+                let site = PlacementSite::read(reader, self.unit_type, at);
                 if check_site(reader, self.player, None, site, skip_player_checks, false, &mut None, sim_world) {
                     self.placed.push(at);
                     return Some(WallAction::Place(at, corner));
@@ -1158,7 +1145,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
+    if unit_type != known::unit::X_CAMERA_OBJECT {
         let Some(tile) = tile else { return false };
         if !reader.editor_transport_takes(player, unit_type) {
             let class = UuClassView(c.fields, c.obj);
@@ -1172,7 +1159,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
             }
             if class.tile_size() <= 1
                 && c.land_building == 0
-                && (class.unit_type() == super::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1)
+                && (class.unit_type() == known::unit::PATHPOINT || class.is_complex() == 1)
                 && !editor_spacing_clear(reader, class, at, x, y, sim_world)
             {
                 return false;
@@ -1590,11 +1577,11 @@ impl DepositCredit {
         world: &mut crate::World,
         container: Option<UnitHandle>,
         carrier: Option<UnitHandle>,
-    ) -> (Option<PlayerHandle>, u32) {
+    ) -> (Option<PlayerHandle>, ResourceType) {
         let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
-        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
+        let resource = world.units().get_by_handle(carrier).map_or(ResourceType::NONE, |u| u.unit.resource_type);
         if let Some(player) = player {
-            super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+            super::player_kind::add_resource_in(world, player, resource, self.amount);
         }
         (player, resource)
     }
@@ -1626,8 +1613,8 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let mut near = false;
     let mut bonus = 0.0f32;
     let level = UuView(c).garrison_count();
-    let class = |h: &mut H, unit_type: i32| {
-        let c = h.class_at(unit_type as usize).unwrap_or_default();
+    let class = |h: &mut H, unit_type: ClassId| {
+        let c = h.class_at(unit_type).unwrap_or_default();
         UuClassView(c.fields, c.obj)
     };
     // the garrison's first and second levels: max(0, min(level, first)), min(level - first, second - first) unsigned
@@ -1638,40 +1625,40 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         let room = second.wrapping_sub(low) as u32;
         (low, if rest < room { rest } else { room })
     };
-    let (last, target) = if kind == UU_RESOURCE_GOLD
-        || kind == UU_RESOURCE_IRON
-        || kind == UU_RESOURCE_STONE
-        || kind == UU_RESOURCE_FOOD
+    let (last, target) = if kind == ResourceType::GOLD
+        || kind == ResourceType::IRON
+        || kind == ResourceType::STONE
+        || kind == ResourceType::FOOD
     {
         let (last, target) = h.last_resource(unit);
         (last, Some(target))
     } else {
         (None, None)
     };
-    if (kind == UU_RESOURCE_GOLD || kind == UU_RESOURCE_IRON || kind == UU_RESOURCE_STONE)
+    if (kind == ResourceType::GOLD || kind == ResourceType::IRON || kind == ResourceType::STONE)
         && last.is_some()
         && h.distance_squared_to_unit(container, last) <= 20.0
     {
-        let settlement = class(h, UU_TYPE_SETTLEMENT);
-        let town_center = class(h, UU_TYPE_TOWN_CENTER);
-        let capitol = class(h, UU_TYPE_CAPITOL);
+        let settlement = class(h, known::unit::B_SETTLEMENT);
+        let town_center = class(h, known::unit::B_TOWN_CENTER);
+        let capitol = class(h, known::unit::B_CAPITOL);
         let (first, second) = levels(settlement.garrison_capacity(), town_center.garrison_capacity());
         let third = (level as u32).wrapping_sub(second).wrapping_sub(first as u32);
         bonus = third as f32 * capitol.garrison_bonus()
             + town_center.garrison_bonus() * (second as i32) as f32
             + settlement.garrison_bonus() * first as f32;
         near = true;
-    } else if kind == UU_RESOURCE_FOOD
+    } else if kind == ResourceType::FOOD
         && last.is_some()
-        && h.record(last).class().unit_type() == UU_TYPE_FARM
+        && h.record(last).class().unit_type() == known::unit::B_FARM
         && {
-            let t = UuView(c).class().unit_type() as i32;
-            t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY
+            let t = UuView(c).class().unit_type();
+            t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY
         }
         && h.distance_squared_to_unit(container, last) <= 20.0
     {
-        let granary = class(h, UU_TYPE_GRANARY);
-        let improved = class(h, UU_TYPE_GRANARY_IMPROVED);
+        let granary = class(h, known::unit::B_GRANARY);
+        let improved = class(h, known::unit::B_GRANARY_IMPROVED);
         let (first, second) = levels(granary.garrison_capacity(), improved.garrison_capacity());
         bonus = improved.garrison_bonus() * (second as i32) as f32 + granary.garrison_bonus() * first as f32;
         near = true;
@@ -1683,11 +1670,11 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         None
     };
     let series = match kind {
-        UU_RESOURCE_FOOD => 7,
-        UU_RESOURCE_WOOD => 8,
-        UU_RESOURCE_STONE => 10,
-        UU_RESOURCE_GOLD => 9,
-        UU_RESOURCE_IRON => 0xb,
+        ResourceType::FOOD => 7,
+        ResourceType::WOOD => 8,
+        ResourceType::STONE => 10,
+        ResourceType::GOLD => 9,
+        ResourceType::IRON => 0xb,
         _ => 0,
     };
     Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect }

@@ -8,10 +8,9 @@
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
 
+use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
 
-/// `kTerrainCliff`: the terrain type `UpdateCliffs` gives a steep tile.
-pub(crate) const TERRAIN_CLIFF: i32 = 9;
 /// `kCliffNormalTolerance`.
 const CLIFF_NORMAL_TOLERANCE: f32 = 0.075;
 /// `kChecksumScale`.
@@ -20,17 +19,17 @@ const CHECKSUM_SCALE: f32 = -1000.0;
 /// The map's numbers the bodies read (`RTSMap`'s and `EEMap`'s plain members, names kept).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppMapDims {
-    /// `mSize`: the square's side in tiles
+    /// `size`: the square's side in tiles
     pub size: i32,
-    /// `mL195610` and `mL195614`: the diamond's two side lengths
+    /// `l195610` and `l195614`: the diamond's two side lengths
     pub l195610: i32,
     pub l195614: i32,
-    /// `mF1955F4`: the tile height (`GetF1955F4`)
+    /// `f1955f4`: the tile height (`GetF1955F4`)
     pub f1955f4: f32,
-    /// `mU195650`: the base terrain; `mU19565C`: the cliff terrain
+    /// `u195650`: the base terrain; `u19565c`: the cliff terrain
     pub base_terrain: i32,
     pub cliff_terrain: i32,
-    /// `mU19561C`: the player count
+    /// `u19561c`: the player count
     pub players: u32,
 }
 
@@ -38,7 +37,7 @@ pub struct EeAppMapDims {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Terrain {
     pub texture_set: i32,
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     pub color_type: i32,
 }
 
@@ -47,10 +46,10 @@ pub struct Terrain {
 pub trait MapHost {
     /// `GetTile(x, y) != NULL`
     fn tile(&mut self, x: i32, y: i32) -> bool;
-    /// the tile's `mTerrainType` (the tile exists)
-    fn terrain_type(&mut self, x: i32, y: i32) -> i32;
+    /// the tile's `terrain_type` (the tile exists)
+    fn terrain_type(&mut self, x: i32, y: i32) -> TerrainType;
     /// `GetTile(x, y)->SetTerrainType(t, (x, y), this)` (the tile exists)
-    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32);
+    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType);
     /// `SetTileTerrain(x, y, set, unload)`
     fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool);
     /// `EETerrainTable::Get(id)`'s numbers (the row exists, as the C++ assumed)
@@ -218,12 +217,12 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
         None => world.map(),
     };
     let Some(map) = map else { return 0 };
-    let size = u(map.rts.mSize);
+    let size = u(map.rts.size);
     if size == 0 {
         return 0;
     }
     let handle = map.key();
-    let before = map.fields.mChecksumCursor;
+    let before = map.fields.checksum_cursor;
     let start_x = before % size;
     let start_y = before / size;
     let mut sum: i32 = 0;
@@ -232,13 +231,13 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
     for y in start_y..end_y {
         for x in start_x..end_x {
             let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { continue };
-            sum = sum.wrapping_add(tile.terrain_type());
-            for player in 0..map.rts.mU19561C {
+            sum = sum.wrapping_add(tile.terrain_type().raw());
+            for player in 0..map.rts.u19561c {
                 sum = sum.wrapping_add(tile.visibility(player as usize) as i32);
             }
             for &id in tile.doppelgangers() {
                 let image = crate::units::obj_fields::DoppelgangerView::new(world, id).expect("live tile image");
-                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.mUnitID as i32);
+                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.unit_id as i32);
             }
             // A tile-only standalone map has no corner heights.
             if map.terrain.point_rows().is_empty() {
@@ -261,7 +260,7 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
             next
         }
     };
-    world.map_by_handle_mut(handle).expect("sampled map").fields.mChecksumCursor = cursor;
+    world.map_by_handle_mut(handle).expect("sampled map").fields.checksum_cursor = cursor;
     let recording = &world.shared.recording;
     if recording.active() {
         let mut r = Payload::default();
@@ -417,7 +416,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
                 continue;
             }
             let (x, y) = (x as i32, y as i32);
-            h.set_terrain_type(x, y, TERRAIN_CLIFF);
+            h.set_terrain_type(x, y, TerrainType::CLIFF);
             for tx in x - 1..x + 1 {
                 for ty in y - 1..y + 1 {
                     if !h.tile(tx, ty) {
@@ -448,7 +447,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
     }
     for x in u(left)..u(right) {
         for y in u(bottom)..u(top) {
-            if !h.tile(x as i32, y as i32) || h.terrain_type(x as i32, y as i32) == TERRAIN_CLIFF {
+            if !h.tile(x as i32, y as i32) || h.terrain_type(x as i32, y as i32) == TerrainType::CLIFF {
                 continue;
             }
             let mut count = 0;
@@ -469,7 +468,7 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
                 }
             }
             if count >= 3 {
-                h.set_terrain_type(x as i32, y as i32, TERRAIN_CLIFF);
+                h.set_terrain_type(x as i32, y as i32, TerrainType::CLIFF);
             }
         }
     }
@@ -484,7 +483,7 @@ pub fn remove_flat_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: u32, rig
                 continue;
             }
             let (min, max) = corners(h, x, y);
-            if !(max - min < flat) || h.terrain_type(x as i32, y as i32) != TERRAIN_CLIFF {
+            if !(max - min < flat) || h.terrain_type(x as i32, y as i32) != TerrainType::CLIFF {
                 continue;
             }
             paint_terrain(h, d, x as i32, y as i32, d.base_terrain);

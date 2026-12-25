@@ -5,9 +5,10 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
+use ee_data::known;
 
 use super::cu_small::ModelChange;
 use super::dop_records::RecordUpdate;
@@ -25,8 +26,8 @@ pub(crate) fn class_fields_in(
 /// Resolve the tool style against the same session as the unit's technology tree.
 pub(crate) fn high_tech_tools(world: &crate::World, unit: UnitHandle) -> bool {
     let epoch = crate::world::UnitView::from_world_handle(world, unit)
-        .and_then(|view| view.player_in(world)?.player().objects.mTechnologies)
-        .map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+        .and_then(|view| view.player_in(world)?.player().objects.technologies)
+        .map_or(0, |tree| world.tech().tree_fields(tree).current_epoch);
     world.data.rules.epoch(epoch).is_some_and(|media| media.high_tech_tools)
 }
 
@@ -35,7 +36,7 @@ pub(crate) fn class_of_kind_in(
     class: Option<UnitClassHandle>,
     kinds: crate::units::kinds::ClassKinds,
 ) -> Option<UnitClassHandle> {
-    let category = class_fields_in(world, class)?.mCategory;
+    let category = class_fields_in(world, class)?.category;
     class.filter(|_| crate::units::kinds::class_kinds_of(category).is(kinds))
 }
 
@@ -72,7 +73,7 @@ impl UnitModel {
 
     pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
         let model = record.and_then(|u| {
-            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let class = u.unit.unit_class.and_then(|id| world.class(id));
             crate::units::uu_body::linked_graphic(world, u, class)
         });
         UnitModel::from_record(world, record, model)
@@ -86,8 +87,8 @@ impl UnitModel {
         Self {
             graphics: world.graphics().clone(),
             handle,
-            animation: record.map_or(0, |u| u.complex.mAnimation as usize),
-            weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
+            animation: record.map_or(0, |u| u.complex.animation as usize),
+            weapon_tag: record.map_or(0, |u| u.complex.weapon_tag_point as usize),
             frame: record.map_or(0, |u| u.physical_model.frame),
         }
     }
@@ -106,13 +107,13 @@ pub(super) fn pay_class(
         player,
         |edit| {
             let world = &mut *edit.world;
-            let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology);
+            let technology = super::rec::ClassRef::Handle(class).resolve(world).and_then(|c| c.fields.technology);
             let node = world
                 .player_by_handle(player)
-                .and_then(|p| p.objects.mTechnologies)
-                .and_then(|tree| world.tech().tree_get(tree, technology));
+                .and_then(|p| p.objects.technologies)
+                .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
-                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+                crate::cp::player_game::pay_in(world, player, node, Some(known::unit::CITIZEN), 1.);
             }
         },
         sim_world,
@@ -152,7 +153,7 @@ pub(crate) fn restore_cloaks(
     use crate::units::rec;
     loop {
         let (record, class) = rec::unit_and_class_in(world, unit)?;
-        let effects = record.complex.mAffectingAreaEffects.items();
+        let effects = record.complex.affecting_area_effects.items();
         index = effects
             .iter()
             .enumerate()
@@ -167,20 +168,21 @@ pub(crate) fn restore_cloaks(
             && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
                 let cx = &record.complex;
                 crate::tech::area_effect::camouflage_active(
-                    crate::units::script::command_kind(world, cx.mCommand) == 5000,
-                    cx.mCamouflageTimer,
-                    cx.mU32C > 0,
+                    crate::units::script::command_kind(world, cx.command)
+                        == crate::unit_ids::EEUnitActionID::kActionIdle,
+                    cx.camouflage_timer,
+                    cx.u32c > 0,
                 ) && crate::app::unit_sets::contains_in(
                     world,
-                    power.mUnitSet as u32 as usize,
-                    class.map_or(0, |c| c.fields.mUnitType),
+                    power.unit_set as u32 as usize,
+                    class.map(|c| c.fields.unit_type).unwrap_or_default(),
                 )
             })
         {
             continue;
         }
         let show = crate::units::uu_reads::cloaked_from_viewer(world, record);
-        let cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
+        let cloakable = class.is_some_and(|c| c.fields.is_cloakable);
         crate::units::player_rest::CloakChange::Cloakable(cloakable).apply_in(world.units_mut(), unit);
         if show {
             let record = world.units().get_by_handle(unit)?;
@@ -222,22 +224,22 @@ impl super::cu_records::RecordQuery for ModelSource {
     type Value = Option<ModelTarget>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let (id, handle) = if matches!(self, Self::Farm) {
-            let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
+            let complex = world.units().get_by_handle(unit)?.unit.complex_unit?;
             (complex, world.units().key_of(complex)?)
         } else {
             let unit = unit?;
             (world.units().id_of_handle(unit)?, unit)
         };
         let u = world.units().get(id)?;
-        let class = || world.class(u.unit.mUnitClass?);
+        let class = || world.class(u.unit.unit_class?);
         let asset = match self {
             Self::Farm => ModelAsset::Direct(None),
             Self::Scaled(model) => ModelAsset::Direct(model),
             Self::Animation => {
-                ModelAsset::Part(super::uu_body::linked_graphic(world, u, class()), u.complex.mAnimation as usize)
+                ModelAsset::Part(super::uu_body::linked_graphic(world, u, class()), u.complex.animation as usize)
             }
             Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
-            Self::Foundation => ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class())),
+            Self::Foundation => ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.player, class())),
         };
         Some(ModelTarget { id, handle, asset, graphics: world.graphics().clone() })
     }
@@ -335,28 +337,28 @@ pub(super) struct PlacementUpgrade {
 }
 
 pub(super) enum Placement {
-    Origin(i32, [f32; 2]),
+    Origin(ClassId, [f32; 2]),
     Finish(crate::units::uh_body::Creation),
 }
 
-pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placement) -> PlacementUpgrade {
+pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
     let view = crate::world::WorldView::from_world(world);
     let local = matches!(phase, Placement::Finish(_))
-        && player == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
+        && player == view.as_ref().and_then(|w| w.current_player_id()).unwrap_or(PlayerId::GAIA);
     let (unit_type, center) = match phase {
         Placement::Origin(kind, center) => (kind, Some(center)),
         Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
         Placement::Finish(Creation::Building(unit)) => {
             let sound = crate::units::rec::unit_in(world, unit)
                 .filter(|_| local)
-                .and_then(|u| world.upgrade(u.unit.mStats)?.links.mCreationSound);
+                .and_then(|u| world.upgrade(u.unit.stats)?.links.creation_sound);
             return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
-    let player = super::rec::order_player(world, player as usize);
-    let class = world.unit_classes().at(unit_type as usize);
-    let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
+    let player = super::rec::order_player(world, player.index());
+    let class = world.unit_classes().at(unit_type.index());
+    let slot = class.map_or(0, |k| k.fields.unit_type.index());
     let upgrade = player
         .as_ref()
         .and_then(|p| world.player_by_handle(p.key()))
@@ -364,17 +366,17 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         .and_then(|&id| world.upgrade(id));
     let origin = center.and_then(|point| {
         let map = super::rec::order_map(world)?;
-        let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
+        let scale = class.and(upgrade).map_or(0., |u| u.fields.scale);
         crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
     });
-    let creation_sound = player.and(upgrade.filter(|_| local)).and_then(|u| u.links.mCreationSound);
+    let creation_sound = player.and(upgrade.filter(|_| local)).and_then(|u| u.links.creation_sound);
     PlacementUpgrade { origin, creation_sound: creation_sound.map(|sound| audio::Cue::new(world, sound)) }
 }
 
-impl RecordUpdate<i64> for crate::units::uh_body::Creation {
+impl RecordUpdate<PlayerId> for crate::units::uh_body::Creation {
     type Output = ();
 
-    fn apply(self, world: &mut crate::World, player: i64) {
+    fn apply(self, world: &mut crate::World, player: PlayerId) {
         if let Self::Unit { unit, .. } = self {
             crate::units::uc_body::ready_placed_unit(world, unit);
         }
@@ -385,7 +387,12 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64, sim_world: &mut crate::World) {
+    fn finish_placement(
+        &mut self,
+        source: crate::units::uh_body::Creation,
+        player: PlayerId,
+        sim_world: &mut crate::World,
+    ) {
         source.commit_in(self.0, player, sim_world);
     }
 }
@@ -399,7 +406,7 @@ pub(crate) fn pursuing_in(
 ) -> bool {
     let query = super::unit_queries::UnitQueries { unit: candidate, class: None }.resolve(world);
     let Some(unit) = query.unit() else { return false };
-    if include_gather && unit.complex.mLauncherClass.is_some() {
+    if include_gather && unit.complex.launcher_class.is_some() {
         return false;
     }
     let goal = query.current_goal();

@@ -55,7 +55,7 @@ fn played() -> World {
     let given = world.mods.give(player(2));
     given.tags.push("Île".into());
     given.traits.push("Riders".into());
-    given.replacements.push(ReplacedUnit { old: 5, new: 1200 });
+    given.replacements.push(ReplacedUnit::from_numbers(5, 1200).unwrap());
     let skin =
         |color| TextureLayer { name: "skin".into(), mode: LayerMode::Scale, color, units: vec![5, 9], epochs: vec![3] };
     let laid = [Some(skin(Some([1, 2, 255]))), Some(skin(None)), None];
@@ -253,7 +253,7 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     world.mods.install(Some(handlers.clone()), events, properties());
     let mut add = |id| {
         let mut unit = Unit::new(true);
-        unit.rts.mUnitID = id;
+        unit.rts.unit_id = id;
         world.units_mut().insert(Box::new(unit), false).1
     };
     let (old, new) = (add(12), add(u32::MAX));
@@ -266,7 +266,7 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     assert!(handlers.0.lock().unwrap().is_empty());
     assert_eq!(world.mods.property(0, 12), Whole(5));
 
-    world.units_mut().get_by_handle_mut(new).unwrap().rts.mUnitID = 40;
+    world.units_mut().get_by_handle_mut(new).unwrap().rts.unit_id = 40;
     world.unit_arrives(new);
     let told = [(SimEvent::UnitPlaced, vec![Whole(40)]), (SimEvent::UnitConverted, vec![Whole(12), Whole(40)])];
     assert_eq!(*handlers.0.lock().unwrap(), told);

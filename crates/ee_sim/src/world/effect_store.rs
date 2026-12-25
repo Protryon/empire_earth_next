@@ -16,6 +16,7 @@ pub mod smoke;
 pub mod tracer;
 pub mod wall;
 
+use ee_data::known;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hash};
 use std::sync::{
@@ -26,10 +27,8 @@ use std::sync::{
 use super::effects::EFFECT_NOT_MADE;
 use super::graphic_effects::GraphicKind;
 use super::handle_map::HandleHasher;
-/// `kEffect3DMultiEffect`: created unsaved.
-const MULTI_EFFECT: i32 = 0x3b;
 
-/// The manager's creation entry points (the effects' constructors differ by entry; the C++ keeps them).
+/// The manager's creation entry points (the effects' constructors differ by entry).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectEntry {
     /// `CreateUnitEffect`: on a unit
@@ -73,48 +72,102 @@ fn needs(entry: EffectEntry, kind: GraphicKind) -> Option<Needs> {
     use EffectEntry::*;
     use Needs::*;
     match entry {
-        Unit => match kind.0 {
-            4 | 5 | 6 | 7 | 3 | 14 | 13 | 8 | 2 | 0x28 | 0x2e | 0x41 | 0x3f | 0x3e | 0x3b | 0x3a | 0x44 => {
-                Some(Nothing)
-            }
-            9 | 18 | 10 | 16 | 15 | 0x18 | 0x27 | 0x24 | 0x23 | 0x1e | 0x29 | 0x34 | 0x2f | 0x2c | 0x2b | 0x35
-            | 0x42 | 0x47 | 0x46 | 0x45 => Some(From),
+        Unit => match kind {
+            GraphicKind::EXPLOSION
+            | GraphicKind::FIRE
+            | GraphicKind::IMPACT
+            | GraphicKind::IMPACT_BLOOD
+            | GraphicKind::EXHAUST_TRAIL
+            | GraphicKind::FIRE_TRAIL
+            | GraphicKind::LIGHT_GLOW
+            | GraphicKind::LIGHTNING
+            | GraphicKind::ICON
+            | GraphicKind::NUCLEAR_EXPLOSION
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::CONFIRMATION
+            | GraphicKind::TELEPORT
+            | GraphicKind::DAMAGED
+            | GraphicKind::MULTI_EFFECT
+            | GraphicKind::EMITTER
+            | GraphicKind::TIME_WARP => Some(Nothing),
+            GraphicKind::MUZZLE_FLASH
+            | GraphicKind::SHOCKWAVE
+            | GraphicKind::PLASMA_PULSE
+            | GraphicKind::CIRCULAR_ICONS
+            | GraphicKind::SQUARE_ICONS
+            | GraphicKind::BLAST_WAVE
+            | GraphicKind::ADDITIVE_PASS
+            | GraphicKind::HURRICANE
+            | GraphicKind::DISEASE
+            | GraphicKind::DESTRUCTION_SMOKE
+            | GraphicKind::FARM
+            | GraphicKind::ENERGY_WALL
+            | GraphicKind::PULSE_WAVE
+            | GraphicKind::DAMAGE_SMOKE
+            | GraphicKind::SMOKE_GENERATOR
+            | GraphicKind::DAMAGE_VENT
+            | GraphicKind::VIRUS
+            | GraphicKind::ENERGY_WAVE
+            | GraphicKind::SCREEN_FLASH
+            | GraphicKind::SHIELD => Some(From),
             _ => None,
         },
-        // muzzle blast, tracers, 2D projectile, tracer beam: both; winter breath: the first; shells: none
-        BetweenUnits => match kind.0 {
-            0x14 | 0x21 | 0x30 | 0x40 => Some(Both),
-            0x16 => Some(From),
-            0x26 => Some(Nothing),
+        BetweenUnits => match kind {
+            GraphicKind::SMOKE_MUZZLE_BLAST
+            | GraphicKind::TRACERS
+            | GraphicKind::PROJECTILE_2D
+            | GraphicKind::TRACER_BEAM => Some(Both),
+            GraphicKind::WINTER_BREATH => Some(From),
+            GraphicKind::SHELLS => Some(Nothing),
             _ => None,
         },
-        // muzzle blast, 2D projectile, citizen beam, tracer beam, pulse cannon ball: the unit; confirmation: none
-        UnitToPoint => match kind.0 {
-            0x14 | 0x30 | 0x33 | 0x40 | 0x43 => Some(From),
-            0x41 => Some(Nothing),
+        UnitToPoint => match kind {
+            GraphicKind::SMOKE_MUZZLE_BLAST
+            | GraphicKind::PROJECTILE_2D
+            | GraphicKind::CITIZEN_BEAM
+            | GraphicKind::TRACER_BEAM
+            | GraphicKind::PULSE_CANNON_BALL => Some(From),
+            GraphicKind::CONFIRMATION => Some(Nothing),
             _ => None,
         },
-        Placed => match kind.0 {
-            2 | 6 | 8 | 0xb | 0x12 | 0x18 | 0x1b | 0x20 | 0x22 | 0x2b | 0x2e | 0x31 | 0x32 | 0x39 | 0x3a | 0x3b
-            | 0x3c => Some(Nothing),
+        Placed => match kind {
+            GraphicKind::ICON
+            | GraphicKind::IMPACT
+            | GraphicKind::LIGHTNING
+            | GraphicKind::SMOKE_PLUME
+            | GraphicKind::SHOCKWAVE
+            | GraphicKind::BLAST_WAVE
+            | GraphicKind::WATER_SPLASH
+            | GraphicKind::VOLCANO
+            | GraphicKind::WATER_RIPPLE
+            | GraphicKind::SMOKE_GENERATOR
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::VORTEX
+            | GraphicKind::DECAL
+            | GraphicKind::PARTICLE_3D
+            | GraphicKind::EMITTER
+            | GraphicKind::MULTI_EFFECT
+            | GraphicKind::GOAL => Some(Nothing),
             _ => None,
         },
-        Transformation => match kind.0 {
-            0x22 | 0x32 => Some(Nothing),
+        Transformation => match kind {
+            GraphicKind::WATER_RIPPLE | GraphicKind::DECAL => Some(Nothing),
             _ => None,
         },
-        Line => match kind.0 {
-            0xc | 0x2e | 0x39 | 0x3a | 0x3b => Some(Nothing),
+        Line => match kind {
+            GraphicKind::VELOCITY_PARTICLE
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::PARTICLE_3D
+            | GraphicKind::EMITTER
+            | GraphicKind::MULTI_EFFECT => Some(Nothing),
             _ => None,
         },
-        // earthquake, 3D projectile, marching line
-        Between => match kind.0 {
-            0x1a | 0x25 | 0x2d => Some(Nothing),
+        Between => match kind {
+            GraphicKind::EARTHQUAKE | GraphicKind::LINEAR_PROJECTILE | GraphicKind::MARCHING_LINE => Some(Nothing),
             _ => None,
         },
-        // rain, snow
-        Weather => match kind.0 {
-            0x2a | 0x3d => Some(Nothing),
+        Weather => match kind {
+            GraphicKind::RAIN | GraphicKind::SNOW => Some(Nothing),
             _ => None,
         },
     }
@@ -144,7 +197,7 @@ pub fn plan(entry: EffectEntry, kind: GraphicKind, detail_ok: bool, from_alive: 
     if !units_ok {
         return none(EFFECT_NOT_MADE);
     }
-    EffectPlan { create: true, saved: kind.0 != MULTI_EFFECT, result: 0 }
+    EffectPlan { create: true, saved: kind != GraphicKind::MULTI_EFFECT, result: 0 }
 }
 
 /// Check unit admission using a single snapshot of the source and target.
@@ -374,7 +427,7 @@ pub struct EffectTick {
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
     /// The local viewer at this phase of queue construction.
-    pub viewer: i32,
+    pub viewer: Option<crate::ids::PlayerId>,
     /// `gPhysics->mSpeed`
     pub speed: f32,
     /// `gWorld.GetGameSpeed()`
@@ -382,7 +435,7 @@ pub struct EffectTick {
     /// `gPhysics->mGameTime`, `gPhysics->GetGameClock()`
     pub game_time: i64,
     pub game_clock: f32,
-    /// `gPhysics->mGameOver`, `gWorld.mWindDirection`
+    /// `gPhysics->mGameOver`, `gWorld.wind_direction`
     pub game_over: bool,
     pub wind: ee_base::math::types::Ge3DPoint,
 }
@@ -390,12 +443,12 @@ pub struct EffectTick {
 impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
     fn from(clock: crate::units::physics_save::EeUnitsPhysicsSaved) -> Self {
         Self {
-            tick_seconds: clock.mTickSeconds,
-            tick_time: clock.mTickTime,
-            game_time_bits: clock.mGameTime as u32,
-            game_time: i64::from(clock.mGameTime),
-            game_clock: clock.mGameClock,
-            game_over: clock.mGameOver,
+            tick_seconds: clock.tick_seconds,
+            tick_time: clock.tick_time,
+            game_time_bits: clock.game_time as u32,
+            game_time: i64::from(clock.game_time),
+            game_clock: clock.game_clock,
+            game_over: clock.game_over,
             ..Default::default()
         }
     }
@@ -452,12 +505,6 @@ pub enum EffectAction<K> {
     AreaIcon(K),
 }
 
-impl GraphicKind {
-    pub fn is_area_icon(self) -> bool {
-        matches!(self.0, 0xf | 0x10)
-    }
-}
-
 /// Only the connected projection uses the viewer, selection and placement
 /// ghosts. They cannot affect the simulation's retirement decision.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -470,20 +517,21 @@ pub enum IconFrame {
 
 impl IconFrame {
     pub fn owned_by(world: &crate::World, complex: super::UnitView<'_>, viewer: Option<super::PlayerView<'_>>) -> bool {
-        complex.player_in(world).map(|p| p.handle()) == viewer.map(|p| p.handle()) && complex.is_built()
+        complex.player_in(world).map(|p| p.key()) == viewer.map(|p| p.key()) && complex.is_built()
     }
 
     fn project(world: &crate::World, id: crate::ids::UnitId) -> Self {
         fn selected(world: &crate::World, id: crate::ids::UnitId) -> Option<bool> {
             let complex = world.units().get(id)?;
-            let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
-            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup;
+            let kind = world.class(complex.unit.unit_class?)?.fields.unit_type;
+            let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
-            let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
-            // Town centers and capitols share a selection.
-            const TOWN: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
-            const CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-            Some(has(kind) || (matches!(kind, TOWN | CAPITOL) && (has(TOWN) || has(CAPITOL))))
+            let has = |ty| group.type_counts.contains_key(&ty);
+            Some(
+                has(kind)
+                    || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)
+                        && (has(known::unit::B_TOWN_CENTER) || has(known::unit::B_CAPITOL))),
+            )
         }
 
         let Some(complex) = super::UnitView::from_world_id(world, id) else { return Self::Hidden };
@@ -607,8 +655,8 @@ impl<K: Copy + Eq + Hash> EffectUpdate<K> {
         let alive = icon
             .attachment
             .and_then(|key| world.units().get(key))
-            .filter(|unit| unit.unit.mHitPoints > 0)
-            .and_then(|unit| unit.unit.mComplexUnit)
+            .filter(|unit| unit.unit.hit_points > 0)
+            .and_then(|unit| unit.unit.complex_unit)
             .filter(|&id| world.units().get(id).is_some());
         let pending = alive.and_then(|id| crate::units::cu_world::PendingAreaIcon::read(world, id));
         if let (Some(id), None) = (alive, &pending) {
@@ -673,13 +721,13 @@ mod tests {
         let c = |saved| EffectPlan { create: true, saved, result: 0 };
         let n = |result| EffectPlan { create: false, saved: true, result };
         // An area icon needs its unit at every detail level.
-        for kind in [GraphicKind(0xf), GraphicKind(0x10)] {
+        for kind in [GraphicKind::SQUARE_ICONS, GraphicKind::CIRCULAR_ICONS] {
             assert_eq!(plan(Unit, kind, false, true, false), c(true));
             assert_eq!(plan(Unit, kind, false, false, false), n(10));
             assert_eq!(plan(Placed, kind, false, true, false), n(0));
         }
         // Pure visuals above the detail setting: nothing, 0.
-        assert_eq!(plan(Unit, GraphicKind(4), false, true, true), n(0));
+        assert_eq!(plan(Unit, GraphicKind::EXPLOSION, false, true, true), n(0));
         assert_eq!(plan(Unit, GraphicKind(99), false, true, true), n(0));
         // unknown kinds: 10, but 0 for the point pair and the weather
         for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
@@ -687,25 +735,25 @@ mod tests {
             assert_eq!(plan(entry, GraphicKind(-1), true, true, true), n(10), "{entry:?}");
         }
         assert_eq!(plan(Between, GraphicKind(0x11), true, true, true), n(0));
-        assert_eq!(plan(Weather, GraphicKind(4), true, true, true), n(0));
+        assert_eq!(plan(Weather, GraphicKind::EXPLOSION, true, true, true), n(0));
         // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, GraphicKind(4), true, false, false), c(true));
-        assert_eq!(plan(Unit, GraphicKind(9), true, false, false), n(10));
-        assert_eq!(plan(Unit, GraphicKind(9), true, true, false), c(true));
-        assert_eq!(plan(Unit, GraphicKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Unit, GraphicKind::EXPLOSION, true, false, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind::MUZZLE_FLASH, true, false, false), n(10));
+        assert_eq!(plan(Unit, GraphicKind::MUZZLE_FLASH, true, true, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
         // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x16), true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x26), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, GraphicKind(0x41), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, GraphicKind(0x43), true, false, false), n(10));
-        assert_eq!(plan(Placed, GraphicKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Placed, GraphicKind(0x3c), true, false, false), c(true));
-        assert_eq!(plan(Line, GraphicKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Transformation, GraphicKind(0x32), true, false, false), c(true));
-        assert_eq!(plan(Between, GraphicKind(0x2d), true, false, false), c(true));
-        assert_eq!(plan(Weather, GraphicKind(0x3d), true, false, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::TRACER_BEAM, true, true, false), n(10));
+        assert_eq!(plan(BetweenUnits, GraphicKind::TRACER_BEAM, true, true, true), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::WINTER_BREATH, true, true, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::SHELLS, true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind::CONFIRMATION, true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind::PULSE_CANNON_BALL, true, false, false), n(10));
+        assert_eq!(plan(Placed, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
+        assert_eq!(plan(Placed, GraphicKind::GOAL, true, false, false), c(true));
+        assert_eq!(plan(Line, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
+        assert_eq!(plan(Transformation, GraphicKind::DECAL, true, false, false), c(true));
+        assert_eq!(plan(Between, GraphicKind::MARCHING_LINE, true, false, false), c(true));
+        assert_eq!(plan(Weather, GraphicKind::SNOW, true, false, false), c(true));
         // every kind each entry creates (the C++ switches' cases)
         let count = |entry| (-1..0x60).filter(|&k| needs(entry, GraphicKind(k)).is_some()).count();
         assert_eq!(
@@ -824,10 +872,10 @@ mod tests {
         use tracer::{BeamClock, ProjectileClock, ShotFlight, Tracer, TracerTick};
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location = GeTransformation::IDENTITY;
         let (id, _) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut store = EffectStore::new();
         let path = Ge3DLine { start: Ge3DPoint::new(0., 2., 0.), direction: GeVector { x: 0., y: 8., z: 0. } };
@@ -931,8 +979,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |points| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = points;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.unit.hit_points = points;
             world.units_mut().insert(unit, false).0
         };
         let base = insert(1);
@@ -940,10 +988,10 @@ mod tests {
         let live = insert(1);
         let dead = insert(0);
         for id in [old, live, dead] {
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(if id == old { old } else { base });
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(if id == old { old } else { base });
         }
-        world.units_mut().get_mut(base).unwrap().complex.mNumAreaEffects = 1;
-        world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(base).unwrap().complex.num_area_effects = 1;
+        world.units_mut().get_mut(old).unwrap().complex.num_area_effects = 1;
         let owner = super::super::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut store = EffectStore::new();
         for (key, id) in [(1, live), (2, old), (3, dead), (4, live)] {
@@ -977,8 +1025,8 @@ mod tests {
         assert_eq!(update.advance(&mut store), None);
         assert_eq!(store.count(), 1);
         let world = owner.0.lock().unwrap();
-        assert_eq!(world.units().get(base).unwrap().complex.mNumAreaEffects, 0);
-        assert_eq!(world.units().get(old).unwrap().complex.mNumAreaEffects, 1);
+        assert_eq!(world.units().get(base).unwrap().complex.num_area_effects, 0);
+        assert_eq!(world.units().get(old).unwrap().complex.num_area_effects, 1);
     }
 
     #[test]
@@ -987,35 +1035,35 @@ mod tests {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView};
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
-        header.rts.mNumPlayers = 2;
-        header.fields.mCurrentPlayer = 1;
+        header.rts.num_players = 2;
+        header.fields.current_player = 1;
         let slot = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         let group = world.groups_mut().alloc(Default::default());
-        player.objects.mActiveGroup = Some(group);
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        player.objects.active_group = Some(group);
+        header.rts.players[1] = Some(world.name_player(&mut player));
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);
         let mut town = UnitClass::new();
-        town.fields.mUnitType = 0x23;
+        town.fields.unit_type = ClassId::new(0x23);
         world.unit_classes_mut().insert(class, town);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mPlayer = Some(slot);
-        unit.complex.mIsBuilt = true;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.unit_class = Some(class);
+        unit.rts.player = Some(slot);
+        unit.complex.is_built = true;
         let (id, _) = world.units_mut().insert(unit, false);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
-        world.groups_mut().get_mut(group).unwrap().type_counts.insert(0x29, 1);
+        world.groups_mut().get_mut(group).unwrap().type_counts.insert(ClassId::new(0x29), 1);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
         world.groups_mut().get_mut(group).unwrap().type_counts.clear();
         crate::app::ghosts::push_in(&mut world, GhostId::from_parts(1, 1));
         assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
-        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = false;
+        world.units_mut().get_mut(id).unwrap().complex.is_built = false;
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
-        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
-        world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+        world.units_mut().get_mut(id).unwrap().complex.is_built = true;
+        world.units_mut().get_mut(id).unwrap().rts.player = None;
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
     }
 

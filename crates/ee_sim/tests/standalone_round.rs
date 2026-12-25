@@ -62,7 +62,7 @@ fn active_and_paused_dialogs_keep_their_acknowledgment_order_after_restore() {
         let mut dialog = Dialog::Choose;
         assert!(matches!(dialog.resume(world, manager, false), DialogAction::Post(_)));
         assert!(matches!(dialog.resume(world, manager, false), DialogAction::Finish(0)));
-        world.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap()
+        world.scenario().manager(manager).unwrap().fields.showing_dialog.unwrap()
     };
     let first = present(&mut source, &round);
     let image = round.checkpoint(&mut source).unwrap();
@@ -107,12 +107,12 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
     };
     let queue = &mut source.scenario_mut().manager_mut(manager).unwrap().messages;
     queue.resize(2);
-    queue.items[1].mText.assign_bytes(b"To the river");
-    queue.items[1].mSound.assign_bytes(b"river.wav");
+    queue.items[1].text.assign_bytes(b"To the river");
+    queue.items[1].sound.assign_bytes(b"river.wav");
     let mut dialog = Dialog::Choose;
     assert!(matches!(dialog.resume(&mut source, manager, false), DialogAction::Post(_)));
     assert!(matches!(dialog.resume(&mut source, manager, false), DialogAction::Finish(0)));
-    let id = source.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap();
+    let id = source.scenario().manager(manager).unwrap().fields.showing_dialog.unwrap();
     let image = round.checkpoint(&mut source).unwrap();
     let mut world = World::new();
     let mut copy = OfflineRound::restore(&mut world, &image).unwrap();
@@ -148,11 +148,11 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
                 panic!("expected one queued dialog")
             };
             assert_ne!(*next, id);
-            assert_eq!(message.mText.bytes(), b"To the river");
-            assert_eq!(message.mSound.bytes(), b"river.wav");
+            assert_eq!(message.text.bytes(), b"To the river");
+            assert_eq!(message.sound.bytes(), b"river.wav");
             assert_eq!(
                 Some(*next),
-                store.inspect(|world| world.scenario().manager(copy.victory.manager).unwrap().fields.mShowingDialog)
+                store.inspect(|world| world.scenario().manager(copy.victory.manager).unwrap().fields.showing_dialog)
             );
         }
     }
@@ -172,8 +172,8 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     let roster = |speed| {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
-        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.rts.player_id = 1;
+        player.kind.kind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, player);
         world.initialize_player_groups(seat);
         world.set_standalone_rate(2, speed);
@@ -198,10 +198,10 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     // A due ordinary effect following Start must wait even on this same tick.
     for (action, hour, time, cinematic) in [(4, 4, 500, false), (0, 9, 500, false), (4, 1, 1000, true)] {
         let id = store.new_element(Effects);
-        let f = &mut store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
-        f.mType = 5;
-        f.mGameAction = action;
-        f.mDaylightHour = hour;
+        let f = &mut store.element_mut(id).unwrap().as_effect_mut().unwrap().fields;
+        f.kind = 5;
+        f.game_action = action;
+        f.daylight_hour = hour;
         let m = store.manager_mut(manager).unwrap();
         let index = m.lists.list(Effects).len();
         m.lists.list_mut(Effects).push(id);
@@ -216,9 +216,9 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         let outputs = world.take_outputs().unwrap();
         assert!(outputs.contains(&Output::ScenarioCamera(ScenarioCamera::Save(manager))));
         assert!(outputs.contains(&Output::Cinematic(CinematicCue::Letterbox { enabled: true, duration_ms: 3000 })));
-        assert_eq!(world.saved_physics().mTickSeconds, 0.25);
+        assert_eq!(world.saved_physics().tick_seconds, 0.25);
         let m = world.scenario().manager(manager).unwrap();
-        assert_eq!(m.fields.mCinematicStartTime, 500.);
+        assert_eq!(m.fields.cinematic_start_time, 500.);
         assert_eq!(m.timed.entries.len(), 2);
         round.checkpoint(world).unwrap()
     });
@@ -236,12 +236,12 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         assert_eq!(round.speed, 0.2);
         owner.update(|world| {
             let m = world.scenario().manager(round.victory.manager).unwrap();
-            assert_eq!(m.fields.mTime, 1000.);
-            assert_eq!(m.fields.mCinematicStartTime, 500.);
+            assert_eq!(m.fields.time, 1000.);
+            assert_eq!(m.fields.cinematic_start_time, 500.);
             assert!(round.end_cinematic(world).unwrap());
             assert!(!round.end_cinematic(world).unwrap());
             let m = world.scenario().manager(round.victory.manager).unwrap();
-            assert_eq!(m.timed.entries[0].mTime, 4000);
+            assert_eq!(m.timed.entries[0].time, 4000);
             round.checkpoint(world).unwrap()
         })
     };
@@ -272,23 +272,23 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         // only until the final phase of the manager update, even on reload.
         let (id, handle) = owner.update(|world| {
             let mut target = Box::new(ee_sim::world::Unit::new(true));
-            target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            target.unit.mHitPoints = 100;
+            target.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+            target.unit.hit_points = 100;
             world.units_mut().insert(target, false)
         });
         let strike = || {
             owner.update(|sim_world| {
                 ee_sim::units::eu_hit::game::run_take_hit(owner, (handle, None), 7, 0, 0, sim_world)
             });
-            owner.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints)
+            owner.inspect(|world| world.units().get(id).unwrap().unit.hit_points)
         };
         assert_eq!(strike(), 100);
         assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
         assert!(!round.victory.cinematic);
         assert_eq!(strike(), 93);
         assert_eq!(round.speed, 1.);
-        assert_eq!(owner.inspect(|world| world.saved_physics()).mTickSeconds, 0.5);
-        assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.mTime), 1500.);
+        assert_eq!(owner.inspect(|world| world.saved_physics()).tick_seconds, 0.5);
+        assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.time), 1500.);
         for _ in 0..5 {
             assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
         }
@@ -311,8 +311,8 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     let roster = |speed| {
         let mut world = World::new();
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = 1;
-        p.kind.mKind = EeUnitsPlayerKindTag::Human;
+        p.rts.player_id = 1;
+        p.kind.kind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, p);
         world.set_standalone_rate(2, speed);
         world
@@ -323,8 +323,8 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     let intro = store.new_element(Triggers);
     let after = store.new_element(Triggers);
     store.manager_mut(manager).unwrap().lists.list_mut(Triggers).extend([intro, after]);
-    store.element_mut(intro).unwrap().as_trigger_mut().unwrap().mFields.mIsInCinematic = true;
-    store.element_mut(after).unwrap().as_trigger_mut().unwrap().mFields.mConditionDuration = 1;
+    store.element_mut(intro).unwrap().as_trigger_mut().unwrap().fields.is_in_cinematic = true;
+    store.element_mut(after).unwrap().as_trigger_mut().unwrap().fields.condition_duration = 1;
     // The first trigger starts a scene and schedules two lines, an end
     // request and a later daylight change that the end must cancel.
     for (action, hour, text) in [(4, 4, ""), (0, 0, "Hold."), (0, 0, "Advance."), (5, 0, ""), (0, 18, ""), (0, 12, "")]
@@ -333,16 +333,16 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         store.manager_mut(manager).unwrap().lists.list_mut(Effects).push(id);
         let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
         if text.is_empty() {
-            effect.mFields.mType = 5;
-            effect.mFields.mGameAction = action;
-            effect.mFields.mDaylightHour = hour;
+            effect.fields.kind = 5;
+            effect.fields.game_action = action;
+            effect.fields.daylight_hour = hour;
         } else {
-            effect.mFields.mType = 4;
-            effect.mFields.mMediaAction = 2;
-            effect.mFields.mMessagePlayer = 7;
-            effect.mFields.mObject = 0;
-            effect.mFields.mDuration = 2;
-            effect.mMessage.assign_bytes(text.as_bytes());
+            effect.fields.kind = 4;
+            effect.fields.media_action = 2;
+            effect.fields.message_player = 7;
+            effect.fields.object = 0;
+            effect.fields.duration = 2;
+            effect.message.assign_bytes(text.as_bytes());
         }
     }
     let mut entries = store.trigger_entries(intro);
@@ -387,8 +387,8 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
             .into_iter()
             .filter_map(|o| match o {
                 Output::ScenarioDialog { id, message } => {
-                    assert_eq!(message.mText.bytes(), expected);
-                    assert!(message.mFields.mIsCinematic);
+                    assert_eq!(message.text.bytes(), expected);
+                    assert!(message.fields.is_cinematic);
                     Some(id)
                 }
                 _ => None,
@@ -407,8 +407,8 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     for (session, round) in [(&live, &mut round), (&copy, &mut loaded)] {
         session.update(|world| {
             let m = world.scenario().manager(round.victory.manager).unwrap();
-            assert_eq!(m.fields.mTime, 2000.);
-            assert_eq!(m.fields.mShowingDialog, Some(first));
+            assert_eq!(m.fields.time, 2000.);
+            assert_eq!(m.fields.showing_dialog, Some(first));
             assert_eq!(m.messages.items.len(), 1);
             assert!(round.complete_dialog(world, first, false));
             assert!(!round.complete_dialog(world, first, false));
@@ -431,8 +431,8 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
             let store = world.scenario();
             let m = store.manager(round.victory.manager).unwrap();
             let delayed = store.element(m.lists.list(Triggers)[1]).unwrap().as_trigger().unwrap();
-            assert_eq!(delayed.mFields.mConditionStartTime, 6000);
-            assert!(!delayed.mFields.mHasFired);
+            assert_eq!(delayed.fields.condition_start_time, 6000);
+            assert!(!delayed.fields.has_fired);
             assert!(m.timed.entries.is_empty());
         });
         for _ in 0..7 {
@@ -464,9 +464,9 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     let (resume, mut resumed) = restore(&canceled);
     resume.inspect(|world| {
         let m = world.scenario().manager(resumed.victory.manager).unwrap();
-        assert!(m.fields.mIsEndingCinematic);
+        assert!(m.fields.is_ending_cinematic);
         assert!(!m.timed.entries.is_empty());
-        assert!(m.timed.entries.iter().all(|entry| entry.mHasRun));
+        assert!(m.timed.entries.iter().all(|entry| entry.has_run));
     });
     for _ in 0..7 {
         assert_eq!(resume.update(|sim_world| resumed.run(&resume, sim_world)), Ok(0));
@@ -489,7 +489,7 @@ fn partially_consumed_duplicate_timers_keep_their_queue_positions() {
     let timers = &mut world.scenario_mut().manager_mut(manager).unwrap().timed;
     timers.add(0, 500, false);
     timers.add(0, 500, false);
-    timers.entries[0].mHasRun = true;
+    timers.entries[0].has_run = true;
     let expected = timers.entries.clone();
     let bytes = round.checkpoint(&mut world).unwrap();
     // Keep a valid inner manager but truncate the supplement to one flag.

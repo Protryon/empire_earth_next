@@ -4,7 +4,8 @@
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
-    ids::{PlayerId, SavedUnitId},
+    game_ids::EEImprovementKind,
+    ids::{ClassId, PlayerId, SavedUnitId},
     units::{
         atc::EeUnitsAtc,
         atc_save,
@@ -61,6 +62,20 @@ fn ids(file: &mut NativeFields<'_>) -> Result<Vec<SavedUnitId>, &'static str> {
     Ok(list(file)?.into_iter().map(SavedUnitId::new).collect())
 }
 
+fn improvements(file: &mut NativeFields<'_>) -> Result<EeUnitsQueued, &'static str> {
+    let mut queued = EeUnitsQueued::default();
+    for _ in 0..file.number()? {
+        let class = u16::try_from(file.number()?).map_err(|_| "invalid improvement class")?;
+        let timer = f32::from_bits(file.number()?);
+        let kinds: Option<_> = list(file)?.into_iter().map(EEImprovementKind::from_id).collect();
+        let kinds = kinds.ok_or("invalid improvement queue")?;
+        if queued.map.insert(ClassId::new(class), (timer, kinds)).is_some() {
+            return Err("duplicate queued improvement");
+        }
+    }
+    Ok(queued)
+}
+
 fn group(file: &mut NativeFields<'_>, known: &BTreeSet<SavedUnitId>) -> Result<NativeGroup, &'static str> {
     let formation = file.number()?;
     let members = ids(file)?;
@@ -79,9 +94,9 @@ fn install_civilization(
     civilization: &EeGameCivFields,
     queued: &EeUnitsQueued,
 ) -> Result<(), &'static str> {
-    let bought = &civilization.mPurchasedUpgrades;
-    let deferred = &civilization.mDeferredUpgrades;
-    if bought.mCount != bought.as_slice().len() || deferred.mCount != 0 || !deferred.as_slice().is_empty() {
+    let bought = &civilization.purchased_upgrades;
+    let deferred = &civilization.deferred_upgrades;
+    if bought.count != bought.as_slice().len() || deferred.count != 0 || !deferred.as_slice().is_empty() {
         return Err("invalid native civilization lists");
     }
     if !bought.known_in(world) {
@@ -92,7 +107,7 @@ fn install_civilization(
     queued.check_classes(world, player)?;
     let player = world.player_mut(id).expect("validated native civilization owner");
     player.civilization.clone_from(civilization);
-    player.fields.mQueued.clone_from(queued);
+    player.fields.queued.clone_from(queued);
     Ok(())
 }
 
@@ -119,14 +134,14 @@ impl NativePlayerState {
         let research = staged.has_tech_tree.then(|| NativeResearch::read(&mut tail, tech)).transpose()?;
         let mut file = NativeFields(tail);
         let mut saved = EeUnitsPlayerSaved {
-            mScenarioVariables: staged.player.variables,
-            mPopLimit: file.number()? as i32,
+            scenario_variables: staged.player.variables,
+            pop_limit: file.number()? as i32,
             ..Default::default()
         };
-        if file.number()? as usize != saved.mResourceCaps.len() {
+        if file.number()? as usize != saved.resource_caps.len() {
             return Err("invalid resource cap count");
         }
-        for cap in &mut saved.mResourceCaps {
+        for cap in &mut saved.resource_caps {
             *cap = file.number()? as i32;
         }
         let mut patrols = Vec::new();
@@ -143,9 +158,9 @@ impl NativePlayerState {
         if player_stats::load(&mut statistics, &mut end_time, &mut file) != 0 {
             return Err("invalid player statistics");
         }
-        saved.mPopulationCount = file.number()? as i32;
-        saved.mEndOfGameCount = file.number()? as i32;
-        for (enemy, chat) in saved.mEnemies.iter_mut().zip(&mut saved.mSendChatMessage) {
+        saved.population_count = file.number()? as i32;
+        saved.end_of_game_count = file.number()? as i32;
+        for (enemy, chat) in saved.enemies.iter_mut().zip(&mut saved.send_chat_message) {
             *enemy = file.number()?;
             *chat = file.flag()?;
         }
@@ -166,33 +181,26 @@ impl NativePlayerState {
             slot if slot < 20 => Some(slot as usize),
             _ => return Err("invalid selected group index"),
         };
-        saved.mCombatState = file.number()?;
-        saved.mNumCapitols = file.number()? as i32;
-        saved.mSharedLOS = file.flag()?;
-        saved.mChatType = file.number()?;
+        saved.combat_state = file.number()?;
+        saved.num_capitols = file.number()? as i32;
+        saved.shared_los = file.flag()?;
+        saved.chat_type = file.number()?;
         let mut civilization = EeGameCivFields::default();
         for _ in 0..file.number()? {
-            civilization.mPurchasedUpgrades.push(file.number()?);
+            civilization.purchased_upgrades.push(file.number()?);
         }
-        civilization.mAvailablePoints = file.number()?;
-        civilization.mMaxPoints = file.number()?;
-        civilization.mNoPointsAdded = file.flag()?;
-        civilization.mUnchanged = file.flag()?;
-        civilization.mName = WideText::from_bytes(file.text()?);
+        civilization.available_points = file.number()?;
+        civilization.max_points = file.number()?;
+        civilization.no_points_added = file.flag()?;
+        civilization.unchanged = file.flag()?;
+        civilization.name = WideText::from_bytes(file.text()?);
         let members = own.iter().copied().collect();
         let mut groups: [NativeGroup; 20] = Default::default();
         for hotkey in &mut groups {
             *hotkey = group(&mut file, &members)?;
         }
         let civilization_file = file.text()?.to_vec();
-        let mut queued = EeUnitsQueued::default();
-        for _ in 0..file.number()? {
-            let id = file.number()?;
-            let timer = f32::from_bits(file.number()?);
-            if queued.map.insert(id, (timer, list(&mut file)?)).is_some() {
-                return Err("duplicate queued improvement");
-            }
-        }
+        let queued = improvements(&mut file)?;
         let sites = ids(&mut file)?;
         let mut herds = Vec::new();
         for _ in 0..file.number()? {
@@ -206,10 +214,10 @@ impl NativePlayerState {
         if file.number()? != 2 || file.number()? != 5 {
             return Err("invalid tribute dimensions");
         }
-        for tribute in &mut saved.mTributes {
+        for tribute in &mut saved.tributes {
             *tribute = file.number()?;
         }
-        saved.mGameResult = file.number()?;
+        saved.game_result = file.number()?;
         let mut events = Vec::new();
         for _ in 0..file.number()? {
             let mut event = EeUnitsPlayerEvent::default();
@@ -218,12 +226,12 @@ impl NativePlayerState {
             }
             events.push(event);
         }
-        saved.mHighGroundBonus = f32::from_bits(file.number()?);
-        saved.mHealTimer = f32::from_bits(file.number()?);
-        saved.mDisconnected = file.flag()?;
-        saved.mCivilizationLocked = file.flag()?;
-        saved.mCivilizationChosen = file.flag()?;
-        saved.mCivUpgradesPurchased = file.flag()?;
+        saved.high_ground_bonus = f32::from_bits(file.number()?);
+        saved.heal_timer = f32::from_bits(file.number()?);
+        saved.disconnected = file.flag()?;
+        saved.civilization_locked = file.flag()?;
+        saved.civilization_chosen = file.flag()?;
+        saved.civ_upgrades_purchased = file.flag()?;
         let mut off_map = Vec::new();
         for _ in 0..file.number()? {
             let mut entry = EeUnitsOffMapInfo::default();
@@ -233,12 +241,12 @@ impl NativePlayerState {
             off_map.push(entry);
         }
         let wonders = ids(&mut file)?;
-        saved.mFreeUnitCounter = file.number()?;
-        for amount in saved.mResourceTrade.iter_mut().chain(&mut saved.mInsuranceRefunds) {
+        saved.free_unit_counter = file.number()?;
+        for amount in saved.resource_trade.iter_mut().chain(&mut saved.insurance_refunds) {
             *amount = file.number()? as i32;
         }
-        saved.mNumVitalBuildings = file.number()? as i32;
-        saved.mFreeUnitInterval = file.number()?;
+        saved.num_vital_buildings = file.number()? as i32;
+        saved.free_unit_interval = file.number()?;
         *bytes = file.0;
         Ok(Self {
             staged,
@@ -271,7 +279,7 @@ mod tests {
     #[test]
     fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {
         use crate::{
-            ids::ClassId,
+            game_ids::EEImprovementKind::*,
             tech::civ::make_upgrade,
             world::{Player, UnitClassUpgrade},
         };
@@ -282,9 +290,9 @@ mod tests {
         player.objects.upgrades.push(Some(world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(0))))));
         world.set_player(id, player);
         let mut civ =
-            EeGameCivFields { mAvailablePoints: u32::MAX, mName: WideText::from_bytes(b"Saved"), ..Default::default() };
+            EeGameCivFields { available_points: u32::MAX, name: WideText::from_bytes(b"Saved"), ..Default::default() };
         for level in [21, 2] {
-            civ.mPurchasedUpgrades.push(make_upgrade(0, level));
+            civ.purchased_upgrades.push(make_upgrade(0, level));
             std::sync::Arc::make_mut(&mut world.data)
                 .rules
                 .civ_builder
@@ -292,25 +300,44 @@ mod tests {
                 .push(CivAttribute { level: level as i32, ..Default::default() });
         }
         let mut queued = EeUnitsQueued::default();
-        queued.map.insert(0, (1.25, vec![9, 1, 9]));
+        queued
+            .map
+            .insert(ClassId::new(0), (1.25, vec![kImprovementHitPoints, kImprovementAttack, kImprovementHitPoints]));
         assert!(install_civilization(&mut world, id, &civ, &queued).is_err());
         world.tech_mut().civ_mut().add_category(&Default::default());
         install_civilization(&mut world, id, &civ, &queued).unwrap();
         let player = world.player(id).unwrap();
         assert_eq!(player.civilization, civ);
-        assert_eq!(player.fields.mQueued, queued);
+        assert_eq!(player.fields.queued, queued);
         let mut changed = civ.clone();
-        changed.mAvailablePoints = 5;
-        for (class, time, index) in [(1, 1., 1), (0, f32::NAN, 9), (0, -1., 9), (0, 1., 13), (0, 1., 16)] {
+        changed.available_points = 5;
+        for (class, time, kind) in
+            [(1, 1., kImprovementAttack), (0, f32::NAN, kImprovementHitPoints), (0, -1., kImprovementHitPoints)]
+        {
             let mut invalid = queued.clone();
-            invalid.map.insert(class, (time, vec![index]));
+            invalid.map.insert(ClassId::new(class), (time, vec![kind]));
             assert!(install_civilization(&mut world, id, &changed, &invalid).is_err());
         }
-        changed.mDeferredUpgrades.push(make_upgrade(0, 21));
+        changed.deferred_upgrades.push(make_upgrade(0, 21));
         assert!(install_civilization(&mut world, id, &changed, &queued).is_err());
         let player = world.player(id).unwrap();
         assert_eq!(player.civilization, civ);
-        assert_eq!(player.fields.mQueued, queued);
+        assert_eq!(player.fields.queued, queued);
+    }
+
+    #[test]
+    fn improvements_reject_numbers_that_name_no_class_or_kind() {
+        let read = |class: u32, kind: u32| {
+            let words = [1, class, 1.25f32.to_bits(), 1, kind];
+            let bytes: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+            improvements(&mut NativeFields(&bytes))
+        };
+        let queued = read(7, 9).unwrap();
+        assert_eq!(queued.map[&ClassId::new(7)], (1.25, vec![EEImprovementKind::kImprovementHitPoints]));
+        assert_eq!(read(0x1_0000, 9), Err("invalid improvement class"));
+        for kind in [13, 16, u32::MAX] {
+            assert_eq!(read(7, kind), Err("invalid improvement queue"));
+        }
     }
 
     #[test]
@@ -342,6 +369,6 @@ mod tests {
         let mut bytes = vec![0; 32 + 2 + 4 + 1 + 36 + 2 + 4 + 16];
         bytes.extend(u32::MAX.to_le_bytes());
         assert_ne!(herd.load_saved(0, 285, &mut SaveFile::new(&mut NativeFields(&bytes))), 0);
-        assert!(herd.mLists.units.is_empty());
+        assert!(herd.lists.units.is_empty());
     }
 }

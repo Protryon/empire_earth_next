@@ -1,7 +1,7 @@
 //! Technology lists use the same IDs for selection, transfers, the dependency marks and the replay.
 //! MSVC's sort order for duplicate labels is part of the scenario editor's behavior.
 
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, TechnologyId};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Side {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TechList {
-    pub ids: Arc<[i32]>,
+    pub ids: Arc<[TechnologyId]>,
     pub labels: Arc<[String]>,
     pub selected: Option<usize>,
     pub top: usize,
@@ -77,21 +77,25 @@ impl TechList {
         self.selected = Some(line);
         self.top = self.top.clamp((line + 1).saturating_sub(Self::SHOWN), line);
     }
-    fn selected_id(&self) -> Option<i32> {
+    fn selected_id(&self) -> Option<TechnologyId> {
         self.ids.get(self.selected?).copied()
     }
-    pub fn restore(&mut self, id: Option<i32>) {
+    pub fn restore(&mut self, id: Option<TechnologyId>) {
         let line = id.and_then(|t| self.ids.iter().position(|&id| id == t)).unwrap_or(0);
         self.select(line);
     }
 
     /// Select the next technology left in this list after a transfer. The reverse search stops before row zero.
-    pub fn neighbor(&self, range: std::ops::RangeInclusive<usize>, stays: impl Fn(i32) -> bool) -> Option<i32> {
+    pub fn neighbor(
+        &self,
+        range: std::ops::RangeInclusive<usize>,
+        stays: impl Fn(TechnologyId) -> bool,
+    ) -> Option<TechnologyId> {
         self.ids.get(range.clone())?;
         let (first, last) = range.into_inner();
         self.ids[last..].iter().chain(self.ids[..=first].iter().skip(1).rev()).copied().find(|&t| stays(t))
     }
-    pub fn marks(&self, depends: impl Fn(i32, i32) -> bool) -> Vec<usize> {
+    pub fn marks(&self, depends: impl Fn(TechnologyId, TechnologyId) -> bool) -> Vec<usize> {
         let Some(selected) = self.selected_id() else { return Vec::new() };
         self.ids
             .iter()
@@ -121,8 +125,8 @@ fn less(by_epoch: bool, l: &Key, r: &Key) -> bool {
 }
 
 /// `Rebuild`'s sort: the ids ordered as `std::sort` with the predicate over their keys.
-fn sort_techs(techs: &mut [i32], keys: &dyn Fn(i32) -> Key, by_epoch: bool) {
-    let mut keyed: Vec<(i32, usize)> = Vec::with_capacity(techs.len());
+fn sort_techs(techs: &mut [TechnologyId], keys: &dyn Fn(TechnologyId) -> Key, by_epoch: bool) {
+    let mut keyed: Vec<(TechnologyId, usize)> = Vec::with_capacity(techs.len());
     let mut table: Vec<Key> = Vec::with_capacity(techs.len());
     for &t in techs.iter() {
         keyed.push((t, table.len()));
@@ -149,7 +153,7 @@ pub(crate) mod live {
 
     pub fn rebuild(
         _owner: &crate::sim_world::WorldCell,
-        input: [Vec<i32>; 2],
+        input: [Vec<TechnologyId>; 2],
         filter: TechFilter,
         by_epoch: bool,
         sim_world: &ee_sim::World,
@@ -169,13 +173,13 @@ pub(crate) mod live {
                         .expect("the tree's tech node");
                     let data = &store.node_data(node).expect("a loaded tech node's data").fields;
                     let name_id = if filter == TechFilter::Technologies {
-                        i64::from(data.mNameID)
+                        i64::from(data.name_id)
                     } else {
-                        ee_sim::units::rec::ClassRef::at(data.mUnitClass as usize)
-                            .and_then(|class| class.resolve(world))
-                            .map_or(0, |class| i64::from(class.fields.mNameStringID))
+                        data.unit_class
+                            .and_then(|class| world.class(class))
+                            .map_or(0, |class| i64::from(class.fields.name_string_id))
                     };
-                    (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.mID), name_id })
+                    (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.id), name_id })
                 })
                 .collect::<std::collections::BTreeMap<_, _>>()
         };
@@ -210,7 +214,7 @@ pub(crate) mod live {
         rebuild(owner, ids, filter, by_epoch, sim_world)
     }
 
-    fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> usize {
+    fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechTreeId> {
         player_tree(published_player(player.raw().into(), sim_world), sim_world)
     }
 
@@ -218,15 +222,10 @@ pub(crate) mod live {
         if list.selected.is_none() {
             return Vec::new();
         }
-        let tree = tree_of(player, sim_world);
-        list.marks(|t, s| {
-            let (t, s) = (i64::from(t), i64::from(s));
-            match side {
-                Side::Enabled => tree::sh_tree_depends(tree, t, s, sim_world) != 0,
-                Side::Disabled => {
-                    tree::sh_tree_depends(tree, s, tech::sh_tree_data_id(tree, t, sim_world), sim_world) != 0
-                }
-            }
+        let Some(tree) = tree_of(player, sim_world) else { return Vec::new() };
+        list.marks(|t, s| match side {
+            Side::Enabled => tree::sh_tree_depends(tree, t, s, sim_world),
+            Side::Disabled => tree::sh_tree_depends(tree, s, tech::sh_tree_data_id(tree, t, sim_world), sim_world),
         })
     }
 
@@ -243,18 +242,17 @@ pub(crate) mod live {
         let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
-        let tree = tree_of(player, sim_world);
+        let Some(tree) = tree_of(player, sim_world) else { return };
         let disable = side == Side::Enabled;
         let mut reached = false;
         for &id in moving {
-            tree::sh_tree_set_obsoleted(owner, tree, i64::from(id), disable, sim_world);
-            reached |= tree::sh_tree_epoch_reached(tree, i64::from(id), sim_world);
+            tree::sh_tree_set_obsoleted(owner, tree, id, disable, sim_world);
+            reached |= tree::sh_tree_epoch_reached(tree, id, sim_world);
         }
         if reached {
             crate::ui_host::ui15a_direct::sh_tree_mark_player(tree, sim_world);
         }
-        let next =
-            source.neighbor(range, |id| (tree::sh_tree_obsoleted(tree, i64::from(id), sim_world) != 0) != disable);
+        let next = source.neighbor(range, |id| tree::sh_tree_obsoleted(tree, id, sim_world) != disable);
         let other = side.other() as usize;
         let saved = lists[other].selected_id();
         let mut rebuilt = fill(owner, filter, player, by_epoch, sim_world);
@@ -268,14 +266,18 @@ pub(crate) mod live {
 mod tests {
     use super::*;
 
+    fn tech(id: i32) -> TechnologyId {
+        TechnologyId::new(id)
+    }
+
     #[test]
     fn transferred_technologies_keep_the_next_survivor_and_the_other_selection() {
-        let mut list = TechList { ids: Arc::from([41, 43, 47, 53, 59]), ..Default::default() };
-        assert_eq!(list.neighbor(1..=2, |id| id == 59), Some(59));
-        assert_eq!(list.neighbor(3..=4, |id| id == 43), Some(43));
-        assert_eq!(list.neighbor(1..=4, |id| id == 41), None);
+        let mut list = TechList { ids: Arc::from([41, 43, 47, 53, 59].map(TechnologyId::new)), ..Default::default() };
+        assert_eq!(list.neighbor(1..=2, |id| id == tech(59)), Some(tech(59)));
+        assert_eq!(list.neighbor(3..=4, |id| id == tech(43)), Some(tech(43)));
+        assert_eq!(list.neighbor(1..=4, |id| id == tech(41)), None);
         assert_eq!(list.neighbor(0..=5, |_| true), None);
-        list.restore(Some(47));
+        list.restore(Some(tech(47)));
         assert_eq!(list.selected, Some(2));
         list.restore(None);
         assert_eq!(list.selected, Some(0));
@@ -285,19 +287,20 @@ mod tests {
 
     #[test]
     fn marks_only_include_visible_dependents_relative_to_the_window() {
-        let mut list = TechList { ids: (0..80).collect(), ..Default::default() };
+        let mut list = TechList { ids: (0..80).map(TechnologyId::new).collect(), ..Default::default() };
         list.select(40);
         assert_eq!(list.top, 15);
-        assert_eq!(list.marks(|t, s| s == 40 && [13, 16, 40, 41].contains(&t)), [1]);
+        assert_eq!(list.marks(|t, s| s == tech(40) && [13, 16, 40, 41].contains(&t.raw())), [1]);
         list.select(0);
         assert_eq!(list.top, 0);
-        assert_eq!(list.marks(|t, _| t == 1), [1]);
+        assert_eq!(list.marks(|t, _| t == tech(1)), [1]);
     }
 
     #[test]
     fn rebuild_sorts_by_epoch_then_name_as_msvc_sort() {
         // equal keys keep the introsort's order; the names sort bytewise
-        let names = |t: i32| -> Key {
+        let names = |t: TechnologyId| -> Key {
+            let t = t.raw();
             let n: &[u8] = match t % 4 {
                 0 => b"Archer",
                 1 => b"Zebra",
@@ -306,18 +309,18 @@ mod tests {
             };
             Key { epoch: t / 10, name: n.to_vec() }
         };
-        let mut v: Vec<i32> = (0..60).rev().collect();
+        let mut v: Vec<TechnologyId> = (0..60).rev().map(TechnologyId::new).collect();
         sort_techs(&mut v, &names, true);
         for w in v.windows(2) {
             let (a, b) = (names(w[0]), names(w[1]));
             assert!(!less(true, &b, &a));
         }
         // the same permutation as the MSVC sort over the ids with the keys' predicate
-        let mut ids: Vec<i32> = (0..60).rev().collect();
+        let mut ids: Vec<TechnologyId> = (0..60).rev().map(TechnologyId::new).collect();
         ee_sim::units::msvc_sort::sort_by(&mut ids, |a, b| less(true, &names(*a), &names(*b)));
         assert_eq!(v, ids);
         // by name only
-        let mut w: Vec<i32> = (0..8).collect();
+        let mut w: Vec<TechnologyId> = (0..8).map(TechnologyId::new).collect();
         sort_techs(&mut w, &names, false);
         assert_eq!(names(w[0]).name, b"Archer");
         assert_eq!(names(w[7]).name, b"archer");

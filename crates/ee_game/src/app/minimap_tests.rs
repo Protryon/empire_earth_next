@@ -3,7 +3,6 @@
 
 use super::{
     diagonal_order, index, CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, Pixels, TileSight, CELLS,
-    OFF_MAP,
 };
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::GeVector;
@@ -244,10 +243,10 @@ fn units_move_between_cells_and_hide_on_unseen_tiles() {
     let mut f = Fixture::new();
     let mut h = Mock::default();
     let unit = EeAppMiniMapItem { unit: true, ..building(1, 0x0a0, 0) };
-    f.map.move_unit(&unit, [OFF_MAP, OFF_MAP], [6, 6]);
+    f.map.move_unit(&unit, None, Some([6, 6]));
     assert_eq!(f.pixel(&mut h, 6, 6), 0x0a0);
     // within the cell (6.5 -> 6, 7.5 -> 8: another cell); (6, 6) -> (6, 6) is no move at all
-    f.map.move_unit(&unit, [6, 6], [6, 7]);
+    f.map.move_unit(&unit, Some([6, 6]), Some([6, 7]));
     assert!(f.map.units[6 * 64 + 6].is_empty());
     assert_eq!(f.map.units[6 * 64 + 8][0].y, 7);
     assert_eq!(f.pixel(&mut h, 6, 6), 0xf000);
@@ -256,7 +255,7 @@ fn units_move_between_cells_and_hide_on_unseen_tiles() {
     f.map.mark(6, 8);
     assert_eq!(f.pixel(&mut h, 6, 8), 0xf000);
     // the same cell: the dot's tile updated, no redraw
-    f.map.move_unit(&unit, [6, 7], [5, 7]);
+    f.map.move_unit(&unit, Some([6, 7]), Some([5, 7]));
     assert_eq!((f.map.units[6 * 64 + 8][0].x, f.map.units[6 * 64 + 8][0].y), (5, 7));
 }
 
@@ -265,7 +264,7 @@ fn recolor_skips_gaia() {
     let mut f = Fixture::new();
     f.map.building(&building(0, 0x100, 0), 1, 1, true);
     f.map.building(&building(2, 0x200, 0), 3, 3, true);
-    f.map.move_unit(&EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, [OFF_MAP, OFF_MAP], [5, 5]);
+    f.map.move_unit(&EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, None, Some([5, 5]));
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
     units[2] = 0xa;

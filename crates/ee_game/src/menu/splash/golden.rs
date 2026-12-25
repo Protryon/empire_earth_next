@@ -1,6 +1,6 @@
 //! The loading screen against the real C++: a scratch driver (`build/sc11/ss_driver.cpp`) ran the unmodified
 //! `EEUIESSEOpen.cpp` over a fake form 23 (labels, status bars with their vertex arrays, background 0x84), the lobby
-//! options' 16 slots (type, colour, local flag, name) and read lock, the communications' human count, the decryption
+//! options' 16 slots (type, colour, local flag, name), the communications' human count, the decryption
 //! (`D:` and the first six characters), the registered name and the player colours: one session of 2,000 cases, each
 //! drawing that state (printed) and firing the open event (`golden_splash.txt`). The replay prints what the driver's
 //! fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the same file, and
@@ -28,17 +28,11 @@ fn bits_of(colour: [f32; 3]) -> String {
 }
 
 impl SplashHost for World {
-    fn lock_options(&mut self, _: &mut ee_sim::World) {
-        self.out.push("  readlock".into());
-    }
-    fn unlock_options(&mut self, _: &mut ee_sim::World) {
-        self.out.push("  readunlock".into());
-    }
     fn human_count(&mut self, _: &mut ee_sim::World) -> u32 {
         self.humans
     }
-    fn slot(&mut self, index: u32, _: &mut ee_sim::World) -> SplashSlot {
-        let (kind, _, local, _) = &self.slots[index as usize];
+    fn slot(&mut self, seat: LobbySeat, _: &mut ee_sim::World) -> SplashSlot {
+        let (kind, _, local, _) = &self.slots[seat.index()];
         SplashSlot { kind: PlayerKind::from_number(*kind), local: *local }
     }
     fn set_local_row(&mut self, row: u32, _: &mut ee_sim::World) {
@@ -48,11 +42,11 @@ impl SplashHost for World {
         let control = control.number();
         self.out.push(format!("  mode {control} 1"));
     }
-    fn init_bar(&mut self, bar: Control, player_slot: Option<u32>, _: &mut ee_sim::World) {
+    fn init_bar(&mut self, bar: Control, seat: Option<LobbySeat>, _: &mut ee_sim::World) {
         let bar = bar.number();
         self.out.push(format!("  opacity {bar} {:08x}", 1.0f32.to_bits()));
-        if let Some(slot) = player_slot {
-            let colour = self.slots[slot as usize].1;
+        if let Some(seat) = seat {
+            let colour = self.slots[seat.index()].1;
             self.out.push(format!("  playercolor {colour}"));
             let i = (colour & 15) as f32;
             let rgb = [i * 0.0625, 1.0 - i * 0.0625, (colour & 15) as f32 % 3.0 * 0.5];
@@ -87,7 +81,7 @@ impl SplashHost for World {
             SplashText::Title => decrypt(&mut self.out, TITLE),
             SplashText::Copyright => decrypt(&mut self.out, COPYRIGHT),
             SplashText::RegisteredName => "Max \u{c9}".as_bytes().to_vec(),
-            SplashText::SlotName(arg) => self.slots[arg as usize].3.clone().into_bytes(),
+            SplashText::SeatName(seat) => self.slots[seat.index()].3.clone().into_bytes(),
         }
     }
     fn label(&mut self, control: Control, text: &[u8], _sim_world: &mut ee_sim::World) {
@@ -150,8 +144,6 @@ fn observer_before_local_player_takes_a_row_and_no_player_colour() {
     session.slots[4] = (1, 3, true, "local".into());
     open(&mut session, &mut ee_sim::World::new());
     assert_eq!(session.local, 1);
-    assert_eq!(session.out.first().unwrap(), "  readlock");
-    assert_eq!(session.out.last().unwrap(), "  readunlock");
     let colours: Vec<_> =
         session.out.iter().filter(|line| line.starts_with("  playercolor")).map(String::as_str).collect();
     assert_eq!(colours, ["  playercolor 3"]);

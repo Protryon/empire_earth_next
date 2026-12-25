@@ -4,6 +4,7 @@
 
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::storage::*;
+use crate::game_ids::TerrainType;
 
 fn hashed(w: i32) -> Storage {
     let mut s = Storage::new(StorageKind::Hashed);
@@ -470,6 +471,7 @@ fn flood_without_corners_uses_the_diagonal_tests_first() {
 // ---- the flood goals' tile tests (goals.rs) ----
 
 use crate::astar::goals::*;
+use crate::astar::kinds::ContinentCategory;
 
 /// A map of terrains (`.` land, `~` deep water, `#` cliff, `*` space), heights and continents; its edge is the
 /// outer ring; it records every query in order.
@@ -502,13 +504,13 @@ impl View for MapView {
         self.queries.push(format!("has {x} {y}"));
         x >= 0 && y >= 0 && x < self.n() && y < self.n()
     }
-    fn terrain(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
         self.queries.push(format!("terrain {x} {y}"));
         match self.rows[y as usize][x as usize] {
-            b'~' => TERRAIN_DEEP_WATER,
-            b'#' => TERRAIN_CLIFF,
-            b'*' => TERRAIN_SPACE,
-            _ => 0,
+            b'~' => TerrainType::DEEP_WATER,
+            b'#' => TerrainType::CLIFF,
+            b'*' => TerrainType::SPACE,
+            _ => TerrainType::LAND,
         }
     }
     fn is_edge(&mut self, x: i32, y: i32) -> bool {
@@ -536,7 +538,7 @@ fn continent_first_tile_picks_the_kind_then_matches_it() {
     let mut v = MapView::new(ISLES.to_vec());
     let mut fill = EeAStarContinentFill::default();
     assert!(continent_accept(&mut fill, &mut v, 1, 1));
-    assert_eq!(fill, EeAStarContinentFill { kind: CATEGORY_WATER, tile_count: 1 });
+    assert_eq!(fill, EeAStarContinentFill { kind: Some(ContinentCategory::Water), tile_count: 1 });
     assert_eq!(v.queries, ["has 1 1", "terrain 1 1", "edge 1 1", "edge 1 1"]);
     assert!(continent_accept(&mut fill, &mut v, 2, 1));
     assert!(!continent_accept(&mut fill, &mut v, 3, 1)); // cliff
@@ -553,20 +555,17 @@ fn continent_edge_tiles_make_their_own_continents() {
     let mut v = MapView::new(ISLES.to_vec());
     let mut fill = EeAStarContinentFill::default();
     assert!(continent_accept(&mut fill, &mut v, 0, 0));
-    assert_eq!(fill.kind, CATEGORY_MAP_EDGE);
+    assert_eq!(fill.kind, Some(ContinentCategory::MapEdge));
     assert!(continent_accept(&mut fill, &mut v, 4, 2));
     assert!(!continent_accept(&mut fill, &mut v, 3, 3)); // land, not an edge
     let mut land = EeAStarContinentFill::default();
     assert!(continent_accept(&mut land, &mut v, 3, 3));
-    assert_eq!(land.kind, CATEGORY_LAND);
+    assert_eq!(land.kind, Some(ContinentCategory::Land));
     assert!(!continent_accept(&mut land, &mut v, 4, 3)); // land on the edge
     assert!(!continent_accept(&mut land, &mut v, 2, 2)); // space
     let mut space = EeAStarContinentFill::default();
     assert!(continent_accept(&mut space, &mut v, 2, 2));
-    assert_eq!(space.kind, CATEGORY_SPACE);
-    // an unknown kind matches nothing
-    let mut odd = EeAStarContinentFill { kind: 9, tile_count: 0 };
-    assert!(!continent_accept(&mut odd, &mut v, 3, 3));
+    assert_eq!(space.kind, Some(ContinentCategory::Space));
 }
 
 #[test]

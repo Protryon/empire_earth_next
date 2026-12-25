@@ -8,9 +8,10 @@
 //! the flagged runs between areas become the choke points.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): integer arithmetic only, the C++'s loop order, and the serial it
-//! spreads is the last non-zero-kind neighbour's in that order, zero or not (the C++ keeps that variable outside the
-//! tile loops, but only uses it when a non-zero kind was read, so nothing carries over).
+//! spreads is the last non-zero-kind neighbour's in that order, zero or not (the original kept that variable outside
+//! the tile loops, but only used it when a non-zero kind was read, so nothing carries over).
 
+use crate::astar::kinds::ContinentCategory;
 /// A tile of an area of its own (`0x36`).
 pub const KIND_AREA: i32 = 0x36;
 
@@ -80,7 +81,7 @@ pub fn smooth(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeChokeTileInfo {
     pub tile: bool,
-    pub category: u8,
+    pub category: Option<ContinentCategory>,
     pub continent_serial: u32,
     pub resource: bool,
     pub forest: bool,
@@ -88,17 +89,13 @@ pub struct EeChokeTileInfo {
     pub forest_tiles: i32,
 }
 
-/// `EEAIContinentCategory`'s land and cliff.
-const CATEGORY_LAND: u8 = 1;
-const CATEGORY_CLIFF: u8 = 3;
-
 /// 0x41ccd0 `EEAIChokeGetTileSerial`: whether a tile belongs to a fixed area, and its serial: a water, space or edge
 /// continent's; on land or cliff with a resource, the forest's over 6 tiles (0 for a smaller one), or the
 /// continent's outside a listed forest. Where the map has no tile: an area with serial -1 (the C++'s `long` -1).
 pub fn tile_serial(info: &EeChokeTileInfo) -> Option<u32> {
     if !info.tile {
         Some(u32::MAX)
-    } else if info.category != CATEGORY_LAND && info.category != CATEGORY_CLIFF {
+    } else if info.category != Some(ContinentCategory::Land) && info.category != Some(ContinentCategory::Cliff) {
         Some(info.continent_serial)
     } else if info.resource {
         if info.forest {
@@ -178,20 +175,37 @@ mod build_tests {
     use super::*;
 
     fn area(serial: u32) -> EeChokeTileInfo {
-        EeChokeTileInfo { tile: true, category: 2, continent_serial: serial, ..Default::default() }
+        EeChokeTileInfo {
+            tile: true,
+            category: Some(ContinentCategory::Water),
+            continent_serial: serial,
+            ..Default::default()
+        }
     }
 
     fn land() -> EeChokeTileInfo {
-        EeChokeTileInfo { tile: true, category: 1, continent_serial: 3, ..Default::default() }
+        EeChokeTileInfo {
+            tile: true,
+            category: Some(ContinentCategory::Land),
+            continent_serial: 3,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn a_tiles_serial_is_its_continents_or_its_big_forests() {
         assert_eq!(tile_serial(&area(5)), Some(5));
-        assert_eq!(tile_serial(&EeChokeTileInfo { category: 5, continent_serial: 9, ..area(0) }), Some(9));
+        assert_eq!(
+            tile_serial(&EeChokeTileInfo {
+                category: Some(ContinentCategory::MapEdge),
+                continent_serial: 9,
+                ..area(0)
+            }),
+            Some(9)
+        );
         assert_eq!(tile_serial(&EeChokeTileInfo::default()), Some(u32::MAX));
         assert_eq!(tile_serial(&land()), None);
-        assert_eq!(tile_serial(&EeChokeTileInfo { category: 3, ..land() }), None);
+        assert_eq!(tile_serial(&EeChokeTileInfo { category: Some(ContinentCategory::Cliff), ..land() }), None);
         let wood = EeChokeTileInfo { resource: true, ..land() };
         assert_eq!(tile_serial(&wood), Some(3));
         let small = EeChokeTileInfo { forest: true, forest_serial: 8, forest_tiles: 6, ..wood };
@@ -199,7 +213,7 @@ mod build_tests {
         let big = EeChokeTileInfo { forest_tiles: 7, ..small };
         assert_eq!(tile_serial(&big), Some(8));
         // a forest listed at a tile of a cliff continent counts the same way
-        assert_eq!(tile_serial(&EeChokeTileInfo { category: 3, ..big }), Some(8));
+        assert_eq!(tile_serial(&EeChokeTileInfo { category: Some(ContinentCategory::Cliff), ..big }), Some(8));
     }
 
     #[test]
@@ -385,10 +399,25 @@ mod tests {
     #[test]
     fn the_choke_grids_are_local_to_one_fill() {
         // a 3 x 3 map: every tile land but the corners' area tiles
-        let land = EeChokeTileInfo { tile: true, category: 1, continent_serial: 3, ..Default::default() };
+        let land = EeChokeTileInfo {
+            tile: true,
+            category: Some(ContinentCategory::Land),
+            continent_serial: 3,
+            ..Default::default()
+        };
         let mut infos = [land; 9];
-        infos[0] = EeChokeTileInfo { tile: true, category: 2, continent_serial: 4, ..Default::default() };
-        infos[8] = EeChokeTileInfo { tile: true, category: 2, continent_serial: 6, ..Default::default() };
+        infos[0] = EeChokeTileInfo {
+            tile: true,
+            category: Some(ContinentCategory::Water),
+            continent_serial: 4,
+            ..Default::default()
+        };
+        infos[8] = EeChokeTileInfo {
+            tile: true,
+            category: Some(ContinentCategory::Water),
+            continent_serial: 6,
+            ..Default::default()
+        };
         let mut grids = Grids::build(3, 1, &infos);
         let other = Grids::build(3, 1, &infos);
         // A single pass does no smoothing.

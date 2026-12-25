@@ -2,7 +2,9 @@
 //! lines to the game's queue. The game opens the file, writes it and decides when to
 //! sample, so neither a counter nor a line can wait for the file.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::message_ids::MessageKind;
 use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -182,10 +184,10 @@ impl GameLog {
 
     /// The connection `slot` sent a message that the host does not take, or an order for what another player has. A game
     /// has one line for each type: a player who sends many of them must not fill the file.
-    pub fn refused(&self, slot: u8, message_type: u8) {
-        if self.is_open() && !self.refused[usize::from(message_type)].swap(true, Ordering::SeqCst) {
+    pub fn refused(&self, slot: u8, kind: MessageKind) {
+        if self.is_open() && !self.refused[usize::from(kind.byte())].swap(true, Ordering::SeqCst) {
             let time = self.time.load(Ordering::SeqCst);
-            self.write(format!("EE-GAME {time} p0 refused type={message_type:#04x} slot={slot}\n"));
+            self.write(format!("EE-GAME {time} p0 refused type={:#04x} slot={slot}\n", kind.byte()));
         }
     }
 
@@ -221,10 +223,10 @@ impl GameLog {
         self.totals[player].take()
     }
 
-    pub(crate) fn income(&self, player: &crate::world::Player, resource: i32, amount: i32) {
+    pub(crate) fn income(&self, player: &crate::world::Player, resource: ResourceType, amount: i32) {
         if amount > 0 && self.is_open() {
             if let Some(value) =
-                self.totals.get(player.raw_id() as usize).and_then(|row| row.income.get(resource as usize))
+                self.totals.get(player.raw_id() as usize).and_then(|row| row.income.get(resource.index()))
             {
                 value.fetch_add(i64::from(amount), Ordering::SeqCst);
             }
@@ -251,9 +253,9 @@ impl GameLog {
         let Some(cx) = u.complex_unit_in(world) else { return };
         let attacker = cx
             .complex_fields()
-            .mLastAttacker
+            .last_attacker
             .and_then(|a| world.units().get(a))
-            .and_then(|a| a.rts.mPlayer)
+            .and_then(|a| a.rts.player)
             .and_then(|p| world.player(p));
         let by = match attacker {
             Some(p) if p.raw_id() != 0 => usize::from(!p.is_human()),
@@ -352,18 +354,21 @@ mod tests {
 
     #[test]
     fn a_game_has_one_line_for_each_refused_type() {
+        use crate::message_ids::{EngineMessageKind, GameMessageKind};
+        let load = GameMessageKind::LoadOrSaveGame.into();
+        let add = EngineMessageKind::AddPlayer.into();
         let log = GameLog::default();
         let records = log.connect().unwrap();
-        log.refused(1, 0x64);
+        log.refused(1, load);
         log.start();
         log.set_time(4500);
         for slot in [1, 1, 2] {
-            log.refused(slot, 0x64);
-            log.refused(slot, 0x05);
+            log.refused(slot, load);
+            log.refused(slot, add);
         }
-        let game = "EE-GAME 4500 p0 refused type=0x64 slot=1\nEE-GAME 4500 p0 refused type=0x05 slot=1\n";
+        let game = "EE-GAME 4500 p0 refused type=0x64 slot=1\nEE-GAME 4500 p0 refused type=0x20 slot=1\n";
         log.start();
-        log.refused(2, 0x64);
+        log.refused(2, load);
         log.close();
         assert_eq!(received(&records), format!("{game}EE-GAME 4500 p0 refused type=0x64 slot=2\n|"));
     }
@@ -373,9 +378,9 @@ mod tests {
         let world = crate::World::new();
         let log = &world.shared.log;
         let mut one = Player::new();
-        one.rts.mPlayerID = 1;
+        one.rts.player_id = 1;
         let mut two = Player::new();
-        two.rts.mPlayerID = 2;
+        two.rts.player_id = 2;
         let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let records = log.connect().unwrap();
@@ -383,10 +388,10 @@ mod tests {
         log.start();
         assert!(!crate::World::new().shared.log.is_open());
         log.write("start\n".into());
-        ai.income(&one, 2, 8);
-        ai.income(&one, 2, -4);
-        ai.income(&one, -1, 5);
-        ai.income(&two, 6, 1);
+        ai.income(&one, ResourceType::FOOD, 8);
+        ai.income(&one, ResourceType::FOOD, -4);
+        ai.income(&one, ResourceType::new(-1), 5);
+        ai.income(&two, ResourceType::IRON, 1);
         assert_eq!(log.take(1).income, [0, 0, 8, 0, 0, 0, 0]);
         assert_eq!(log.take(1), Sample::default());
         assert_eq!(log.take(2).income[6], 1);
@@ -401,28 +406,28 @@ mod tests {
     fn loss_resolves_attacker_in_supplying_world_before_removal() {
         let mut w = crate::World::new();
         let mut owner = Box::new(Player::new());
-        owner.rts.mPlayerID = 1;
+        owner.rts.player_id = 1;
         let handle = w.name_player(&mut owner);
         w.set_player(PlayerId::new(1).unwrap(), owner);
         let mut killer = Box::new(Player::new_computer());
-        killer.rts.mPlayerID = 2;
+        killer.rts.player_id = 2;
         let k = PlayerId::new(2).unwrap();
         w.set_player(k, killer);
         let mut enemy = Box::new(Unit::new(true));
-        enemy.rts.mPlayer = Some(k);
+        enemy.rts.player = Some(k);
         let (attacker, _) = w.units_mut().insert(enemy, false);
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.unit_classes_mut().insert(ClassId::new(0), class);
         let mut victim = Box::new(Unit::new(true));
-        victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        victim.unit.mUnitClass = Some(ClassId::new(0));
-        victim.complex.mLastAttacker = Some(attacker);
+        victim.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        victim.unit.unit_class = Some(ClassId::new(0));
+        victim.complex.last_attacker = Some(attacker);
         let (id, unit) = w.units_mut().insert(victim, false);
-        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
         w.shared.log.unit_lost(&w, Some(handle), unit);
-        w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
+        w.units_mut().get_mut(id).unwrap().complex.last_attacker = None;
         w.shared.log.unit_lost(&w, Some(handle), unit);
         let writer = &w.shared.log;
         let sample = writer.take(1);

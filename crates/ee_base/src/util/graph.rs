@@ -1,13 +1,6 @@
 //! `UGraphSeries` and `UGraph` whole in Rust (LLE lane round 7): a set of named series of integer points that the
 //! post-game statistics fill and `UIGraph`/`UILineGraph` draw.
 //!
-//! The C++ classes keep their names and are views: `UGraphSeries` holds one [`GraphSeries`] pointer, `UGraph` an
-//! [`Graph`] pointer and its three `UWideString`s (the title and the axis labels, C++ string handles).
-//! A graph's series are a `Vec` of series pointers, so `UGraph::GetSeries` hands out the address of one slot as a
-//! `const UGraphSeries&` (a class whose only member is that pointer), and `GetDataPoint` the address of a point,
-//! laid out as `U2DPoint<long>` (x, y as the build's `long`). Like the C++ vector's, such a reference lasts until
-//! the next change of its container.
-//!
 //! The arithmetic is the original's: `long` comparisons, the empty range 0x7fffffff..INT32_MIN, the data points
 //! sorted by x then y (a total order: the sort's result is unique), `RemoveDataPoint`/`RemoveSeries` leaving the
 //! range as it was, and `CombineGraph`'s value lookup with the round 1 fix (the found point's value is kept).

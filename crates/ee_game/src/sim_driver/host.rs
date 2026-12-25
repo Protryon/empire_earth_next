@@ -2,6 +2,8 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
+use ee_sim::ids::PlayerId;
+
 /// The session's physics clock and worker state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -39,17 +41,17 @@ pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
 /// The game as the driver sees it.
+use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;
 use crate::sim_world::ReleasedWorld;
 
 pub trait Game: Send + Sync {
-    fn top_form(&self) -> u32;
-    fn top_form_class(&self) -> String;
+    fn top_form(&self) -> Option<ScreenId>;
     /// The text of the message box on top that waits for its OK.
     fn message(&self) -> Option<String>;
     /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
     /// thread did not answer.
-    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
     /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
     fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
@@ -61,7 +63,7 @@ pub trait Game: Send + Sync {
     fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool;
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
-    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
     /// The clock of `sim_world`, for the samples and the end of the run.
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics;
     /// The same for the driver's own thread, which has no World: as of the last finished edit.
@@ -95,17 +97,16 @@ pub trait Game: Send + Sync {
     fn wait_stopped(&self, owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool;
     fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches);
     fn cancel_game(&self);
-    fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot;
     fn volcano(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot;
     fn volcano_boulders(&self, sim_world: &mut ee_sim::World) -> Vec<u32>;
@@ -133,7 +134,7 @@ pub trait Game: Send + Sync {
     );
     fn capture_storms(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     );
@@ -146,7 +147,7 @@ pub trait Game: Send + Sync {
     );
     fn end_sweep(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -171,8 +172,8 @@ pub trait Game: Send + Sync {
     fn unit_value(
         &self,
         player: ee_sim::ids::PlayerHandle,
-        technology: i32,
-        unit_type: u32,
+        technology: Option<ee_sim::ids::TechnologyId>,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32;
 }
@@ -181,17 +182,14 @@ pub trait Game: Send + Sync {
 pub struct CppGame;
 
 impl Game for CppGame {
-    fn top_form(&self) -> u32 {
+    fn top_form(&self) -> Option<ScreenId> {
         super::sim_host::top_form()
-    }
-    fn top_form_class(&self) -> String {
-        super::sim_host::top_form_class()
     }
     fn message(&self) -> Option<String> {
         super::sim_host::message()
     }
-    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
-        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(form, control, sim_world))
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(screen, control, sim_world))
     }
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
         super::sim_host::combo_lines(control)
@@ -214,8 +212,8 @@ impl Game for CppGame {
     fn list_select(&self, which: i32, index: u32) -> bool {
         super::sim_host::list_select(which, index)
     }
-    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::control_with_event(form, event, sim_world)
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+        super::sim_host::control_with_event(screen, event, sim_world)
     }
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics {
         super::sim_host::physics(owner, crate::gamecpp::records::PhysicsStatus::of(sim_world))
@@ -274,13 +272,10 @@ impl Game for CppGame {
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
     }
-    fn editor_step(&self, words: &[String]) -> super::editor::Step {
-        super::sed_steps::step(words)
-    }
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot {
         super::sim_host::flare(owner, player, sim_world)
@@ -288,7 +283,7 @@ impl Game for CppGame {
     fn volcano(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        player: u32,
+        player: PlayerId,
         sim_world: &mut ee_sim::World,
     ) -> EeSimDriverSpot {
         super::sim_host::volcano(player, sim_world, owner)
@@ -315,7 +310,7 @@ impl Game for CppGame {
         super::sim_host::capture_five_minutes(owner, token, shared, sim_world)
     }
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording) {
-        crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep(recording)
+        crate::gamecpp::msg_capture::capture_message_sweep(recording)
     }
     fn cast_calamities(
         &self,
@@ -325,7 +320,7 @@ impl Game for CppGame {
         sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) = world.and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world)) {
-            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
+            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
     fn capture_minute(
@@ -344,25 +339,25 @@ impl Game for CppGame {
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(owner, world, recording, sim_world)
+        crate::gamecpp::cheats::run_cheat_sweep(owner, world, recording, sim_world)
     }
     fn capture_storms(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared, sim_world)
+        crate::gamecpp::weather::capture_storm_sweep(owner, shared, sim_world)
     }
     fn end_sweep(
         &self,
-        arena: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     ) {
-        super::sim_host::end_sweep(arena, arg, token, shared, sim_world)
+        super::sim_host::end_sweep(owner, arg, token, shared, sim_world)
     }
     fn close_scenario_dialog(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         super::sim_host::close_scenario_dialog(owner, sim_world)
@@ -393,7 +388,7 @@ impl Game for CppGame {
         super::stdio::write(stream, bytes, flush)
     }
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell) {
-        owner.set_tick_hook(Box::new(super::ffi::ee_sim_driver_tick_dump));
+        owner.set_tick_hook(Box::new(super::ffi::sim_driver_tick_dump));
     }
     fn quit(&self, code: i32) -> ! {
         crate::game_log::finish();
@@ -402,8 +397,8 @@ impl Game for CppGame {
     fn unit_value(
         &self,
         player: ee_sim::ids::PlayerHandle,
-        technology: i32,
-        unit_type: u32,
+        technology: Option<ee_sim::ids::TechnologyId>,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type, sim_world)

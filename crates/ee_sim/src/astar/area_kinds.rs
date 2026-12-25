@@ -1,19 +1,18 @@
-//! The other area kinds' records: `EEAIPathArea`, `EEAIChokePoint`, `EEAIForest`, `EEAIHill` and
-//! `EEAIRectangleArea`'s own members (the area's are `area`'s), each the C++ class's private base like
-//! `EEAIContinent`'s record (`continent`). The lists are Rust behind opaque handles: a path area's sorted sector
-//! ids (`AddSectorID`: `binary_search`, then `push_back` and `std::sort`), a choke point's area serials
-//! (`AddAreaSerials` appends). The forest's resource kind (`UpdateResourceKind`) and its counts' upkeep when a tile
-//! goes (`RemoveTile`) are here.
+//! The other area kinds' records: `EEAIPathArea`, `EEAIChokePoint`, `EEAIForest`, `EEAIHill` and `EEAIRectangleArea`'s
+//! own members (the area's are `area`'s). The lists: a path area's sorted sector ids (`AddSectorID`: `binary_search`,
+//! then `push_back` and `std::sort`), a choke point's area serials (`AddAreaSerials` appends). The forest's resource
+//! kind (`UpdateResourceKind`) and its counts' upkeep when a tile goes (`RemoveTile`) are here.
 //!
 //! RUST_PLAN 2.1: `long` is `c_long`, the C++'s; the orders are the C++'s.
 
 use crate::astar::area_geom::EeHullRect;
+use crate::astar::kinds::TileKind;
 
-/// A list of ids (opaque to C++).
+/// A list of ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarIdList(pub Vec<u16>);
 
-/// A list of area serials (opaque to C++).
+/// A list of area serials.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSerialList(pub Vec<u32>);
 
@@ -24,11 +23,11 @@ pub struct EeAStarPathAreaRecord {
     pub sector_ids: Vec<u16>,
     /// `mContinentID`
     pub continent_id: u16,
-    /// `mID`: the index in the manager's path areas
+    /// `id`: the index in the manager's path areas
     pub id: u16,
-    /// `mKind`: the tile kind (`EEAIGetTileKind`)
-    pub kind: i32,
-    /// `mUnitID`: the wall or gate of an obstacle area, -1
+    /// `kind`: the tile kind (`EEAIGetTileKind`)
+    pub kind: Option<TileKind>,
+    /// `unit_id`: the wall or gate of an obstacle area, -1
     pub unit_id: i32,
     /// the region ids by kind
     pub surface_region: u16,
@@ -42,7 +41,7 @@ pub struct EeAStarPathAreaRecord {
 pub struct EeAStarChokeRecord {
     /// `mAreaSerials`: the areas it joins
     pub area_serials: Vec<u32>,
-    /// `mIndex`: its index in the manager's choke points
+    /// `index`: its index in the manager's choke points
     pub index: i32,
     /// `mContinentID`
     pub continent_id: u16,
@@ -61,7 +60,7 @@ pub struct EeAStarForestRecord {
     pub l78: i32,
     /// `mNextRenewal`: the game time of the next regrowth
     pub next_renewal: u32,
-    /// `mContinentID`, `mID`
+    /// `mContinentID`, `id`
     pub continent_id: u16,
     pub id: u16,
 }
@@ -76,7 +75,7 @@ pub struct EeAStarHillRecord {
 /// `EEAIRectangleArea`'s members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarRectRecord {
-    /// `mRect`: the scenario area's tiles
+    /// `rect`: the scenario area's tiles
     pub rect: EeHullRect,
     /// `mScenarioAreaID`
     pub scenario_area_id: i32,
@@ -86,7 +85,7 @@ pub struct EeAStarRectRecord {
     pub num_space_tiles: i32,
     /// `mContinentID`: the continent with most of its tiles
     pub continent_id: u16,
-    /// `mID`
+    /// `id`
     pub id: u16,
 }
 
@@ -137,7 +136,7 @@ impl EeAStarPathAreaRecord {
             sector_ids: Vec::new(),
             continent_id: 0,
             id: 0,
-            kind: 0,
+            kind: None,
             unit_id: -1,
             surface_region: 0,
             water_body: 0,

@@ -1,0 +1,26 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4016,6 +4016,23 @@
+                         end
+                     end
+                 end
++                local closest, distance
++                if target then
++                    for _, id in ipairs(ai.units{type = C.priest_tower, built = true}) do
++                        local tower = ai.unit(id)
++                        if tower then
++                            local here = d2(tower.x, tower.y, target.x, target.y)
++                            if not distance or here < distance then closest, distance = tower, here end
++                        end
++                    end
++                end
++                local base = ai.class(C.priest_tower)
++                print(string.format("classic_lua temple.tower old=%d new=%d at=%d x=%d y=%d"
++                    .. " id=%d d2=%d base=%d attack=%d range=%d power=%d order=%s target=%d",
++                    e.unit, e.new, e.time, closest and closest.x or -1, closest and closest.y or -1,
++                    closest and closest.id or -1, distance or -1, base and base.range or -1,
++                    base and base.attack or -1, closest and closest.range or -1, closest and closest.power or -1,
++                    closest and closest.action or "-", closest and closest.target or -1))
+                 print(string.format("classic_lua temple.receive old=%d new=%d at=%d x=%d y=%d home=%d,%d"
+                     .. " class=%s closest=%d dist=%d reach=%d candidates=%d order=%s power=%d",
+                     e.unit, e.new, e.time, target and target.x or -1, target and target.y or -1,

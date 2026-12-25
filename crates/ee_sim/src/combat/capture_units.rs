@@ -1,23 +1,23 @@
 //! TEST ONLY: the combat records of a unit's state (the units' lane, round 5; were EECombatGoals.cpp's
 //! `EECombatCaptureShot`, `EECombatCaptureXAction`, `EECombatCaptureHostRead`, `EECombatCaptureXRead`): each call's
-//! words, read through the world views, then folded (capture_fold.rs: CBSO, CBXA, CBQR, CBXR). The C++ callers
-//! call these entry points through ee/EECombatGoals.h's inline members of the same names.
+//! words, read through the world views, then folded (capture_fold.rs: CBSO, CBXA, CBQR, CBXR).
 
 use crate::combat::cg_query::{ActionRecord, ShotRecord};
-use crate::combat::goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT};
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 
 /// What a shot's and an action's record read of a unit (`EEComplexUnit`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnitFacts {
     pub id: u32,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub animation: u32,
     pub physics_action: u32,
     pub hit_points: u32,
     /// the goal's kind (None: no goal) and, for an attack goal, its target's id (0 none); for an attack-ground goal,
     /// its point's bits
-    pub goal: Option<u8>,
+    pub goal: Option<EEUnitGoalKind>,
     pub attack_target: u32,
     pub ground: [u32; 3],
     pub location: [f32; 3],
@@ -45,14 +45,14 @@ pub fn shot_words(func: ShotRecord, u: &UnitFacts, before: u32) -> [u32; 22] {
     r[0] = func as u32;
     r[1] = u.id;
     r[2] = before;
-    r[3] = u.command;
+    r[3] = u.command as u32;
     r[4] = u.animation;
     r[5] = u.physics_action;
     r[6] = u.hit_points;
-    r[7] = u.goal.map_or(0xffff_ffff, u32::from);
+    r[7] = u.goal.map_or(0xffff_ffff, |kind| kind as u32);
     match u.goal {
-        Some(GOAL_ATTACK_UNIT) => r[8] = u.attack_target,
-        Some(GOAL_ATTACK_GROUND) => r[9..12].copy_from_slice(&u.ground),
+        Some(EEUnitGoalKind::kGoalAttackUnit) => r[8] = u.attack_target,
+        Some(EEUnitGoalKind::kGoalAttackGround) => r[9..12].copy_from_slice(&u.ground),
         _ => {}
     }
     r[12] = u.location[0].to_bits();
@@ -75,7 +75,7 @@ pub fn action_words(func: ActionRecord, u: &UnitFacts, target: Option<&UnitFacts
         u.id,
         target.map_or(0, |t| t.id),
         before,
-        u.command,
+        u.command as u32,
         u.animation,
         u.hit_points,
         u.reload_timer,
@@ -85,9 +85,9 @@ pub fn action_words(func: ActionRecord, u: &UnitFacts, target: Option<&UnitFacts
         u32::from(u.special_attack),
         u32::from(u.firing_high),
         u.experience,
-        u.goal.map_or(0xffff_ffff, u32::from),
+        u.goal.map_or(0xffff_ffff, |kind| kind as u32),
         // EECombatShotTarget: the attack goal's target
-        if u.goal == Some(GOAL_ATTACK_UNIT) { u.attack_target } else { 0 },
+        if u.goal == Some(EEUnitGoalKind::kGoalAttackUnit) { u.attack_target } else { 0 },
         target.map_or(0, |t| t.hit_points),
         target.map_or(0, |t| t.resource_amount),
         u.last_attacker,
@@ -100,30 +100,30 @@ pub fn action_words(func: ActionRecord, u: &UnitFacts, target: Option<&UnitFacts
 fn impact_words(w: &crate::World, unit: Option<crate::ids::UnitId>, found: Option<UnitHandle>) -> [u32; 7] {
     let source = unit.and_then(|id| w.units().get(id));
     let target = source
-        .and_then(|u| u.complex.mGoalState)
+        .and_then(|u| u.complex.goal_state)
         .and_then(|id| w.goals().get(id))
-        .filter(|g| g.kind == GOAL_ATTACK_UNIT)
+        .filter(|g| g.kind == EEUnitGoalKind::kGoalAttackUnit)
         .and_then(|g| match &g.state {
             crate::world::GoalKind::AttackUnit(attack) => w.units().get_by_handle(attack.target),
             _ => None,
         });
     let firing = source
-        .and_then(|u| u.complex.mOwner)
+        .and_then(|u| u.complex.owner)
         .and_then(|id| w.units().get(id))
-        .map_or(u32::MAX, |owner| u32::from(owner.complex.mIsFiringHigh));
+        .map_or(u32::MAX, |owner| u32::from(owner.complex.is_firing_high));
     [
         crate::combat::cg_query::HostRead::ImpactUnit as u32,
-        source.map_or(0, |u| u.rts.mUnitID),
-        target.map_or(0, |u| u.rts.mUnitID),
+        source.map_or(0, |u| u.rts.unit_id),
+        target.map_or(0, |u| u.rts.unit_id),
         u32::from(found.is_some()),
-        w.units().get_by_handle(found).map_or(0, |u| u.rts.mUnitID),
+        w.units().get_by_handle(found).map_or(0, |u| u.rts.unit_id),
         firing,
         0,
     ]
 }
 
 fn gate_words(world: &crate::World, pair: [Option<UnitHandle>; 2], result: bool) -> [u32; 7] {
-    let [source, other] = pair.map(|handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID));
+    let [source, other] = pair.map(|handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.unit_id));
     [super::cg_query::HostRead::GateClosed as u32, source, other, u32::from(result), 0, 0, 0]
 }
 
@@ -137,10 +137,10 @@ pub(super) fn capture_gate(world: &crate::World, pair: [Option<UnitHandle>; 2], 
 fn enemy_words(source: &crate::world::Unit, result: bool) -> [u32; 7] {
     [
         super::cg_query::HostRead::EnemyInRange as u32,
-        source.rts.mUnitID,
+        source.rts.unit_id,
         0,
         u32::from(result),
-        source.complex.mTargetSearchTimer as u32,
+        source.complex.target_search_timer as u32,
         0,
         0,
     ]
@@ -164,10 +164,10 @@ pub(super) enum IgnoreChange {
 fn ignored_words(world: &crate::World, [unit, target]: [Option<UnitHandle>; 2], change: IgnoreChange) -> [u32; 7] {
     use super::cg_query::ExtraRead;
     let source = world.units().get_by_handle(unit);
-    let entries = source.map_or(&[][..], |u| u.complex.mIgnoredTargets.as_slice());
+    let entries = source.map_or(&[][..], |u| u.complex.ignored_targets.as_slice());
     let mut hash = 0x811c_9dc5u32;
     for e in entries {
-        let fields = [e.mTileX as u32, e.mTileY as u32, e.mFromX as u32, e.mFromY as u32, e.mUnitID, e.mTime];
+        let fields = [e.tile_x as u32, e.tile_y as u32, e.from_x as u32, e.from_y as u32, e.unit_id, e.time];
         for b in fields.iter().flat_map(|f| f.to_le_bytes()) {
             hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
         }
@@ -180,8 +180,8 @@ fn ignored_words(world: &crate::World, [unit, target]: [Option<UnitHandle>; 2], 
     };
     [
         func as u32,
-        source.map_or(0, |u| u.rts.mUnitID),
-        world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
+        source.map_or(0, |u| u.rts.unit_id),
+        world.units().get_by_handle(target).map_or(0, |u| u.rts.unit_id),
         result,
         location,
         entries.len() as u32,
@@ -206,7 +206,7 @@ pub(super) mod facts {
 
     /// A unit's id through the units arena (0 for no unit), resolved against `w`.
     pub(super) fn id_in(w: &crate::World, unit: Option<UnitHandle>) -> u32 {
-        w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
+        w.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id)
     }
 
     pub(crate) fn facts_in(w: &crate::World, u: &UnitView<'_>) -> UnitFacts {
@@ -214,7 +214,7 @@ pub(super) mod facts {
             id: u.id(),
             hit_points: u.hit_points() as u32,
             resource_amount: u.resource_amount() as u32,
-            tile_x: u.tile_xy().0 as u32,
+            tile_x: u.tile_or_far().0 as u32,
             ..Default::default()
         };
         if !u.is_complex() {
@@ -222,19 +222,19 @@ pub(super) mod facts {
         }
         let c = u.complex_fields();
         f.command = u.command_type();
-        f.animation = c.mAnimation;
-        f.physics_action = c.mCurrentPhysicsAction;
-        let goal_id = c.mActiveGoal;
+        f.animation = c.animation;
+        f.physics_action = c.current_physics_action;
+        let goal_id = c.active_goal;
         f.goal = goal_id.and_then(|gid| w.goals().get(gid).map(|x| x.kind));
         match f.goal {
-            Some(GOAL_ATTACK_UNIT) => {
+            Some(EEUnitGoalKind::kGoalAttackUnit) => {
                 let target = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
                     _ => None,
                 };
                 f.attack_target = id_in(w, target);
             }
-            Some(GOAL_ATTACK_GROUND) => {
+            Some(EEUnitGoalKind::kGoalAttackGround) => {
                 f.ground = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackGround(g)) => g.target,
                     _ => [0; 3],
@@ -243,20 +243,20 @@ pub(super) mod facts {
             _ => {}
         }
         f.location = u.location_in(w);
-        f.rotting = c.mRottingAwayTime as u32;
-        f.flight_time = c.mFlightTime as u32;
-        f.cloaked = c.mCloaked;
-        f.opacity = c.mOpacity;
-        f.velocity = c.mVelocity;
-        f.population = u.player_id().and_then(|pid| w.player(pid)).map_or(0, |p| p.saved.mPopulationCount as u32);
-        f.reload_timer = c.mReloadTimer as u32;
-        f.weapon_tag_point = c.mWeaponTagPoint;
-        f.ammunition = c.mAmmunition;
-        f.special_attack = c.mIsSpecialAttack;
-        f.firing_high = c.mIsFiringHigh;
-        f.experience = u32::from(c.mExperience);
-        f.last_attacker = c.mLastAttacker.and_then(|id| w.units().get(id)).map_or(0, |v| v.rts.mUnitID);
-        f.target_search_timer = c.mTargetSearchTimer as u32;
+        f.rotting = c.rotting_away_time as u32;
+        f.flight_time = c.flight_time as u32;
+        f.cloaked = c.cloaked;
+        f.opacity = c.opacity;
+        f.velocity = c.velocity;
+        f.population = u.player_id().and_then(|pid| w.player(pid)).map_or(0, |p| p.saved.population_count as u32);
+        f.reload_timer = c.reload_timer as u32;
+        f.weapon_tag_point = c.weapon_tag_point;
+        f.ammunition = c.ammunition;
+        f.special_attack = c.is_special_attack;
+        f.firing_high = c.is_firing_high;
+        f.experience = u32::from(c.experience);
+        f.last_attacker = c.last_attacker.and_then(|id| w.units().get(id)).map_or(0, |v| v.rts.unit_id);
+        f.target_search_timer = c.target_search_timer as u32;
         f
     }
 }
@@ -278,7 +278,7 @@ pub(crate) mod game {
     pub(crate) struct ShotCapture {
         pub func: ShotRecord,
         pub unit: Option<UnitHandle>,
-        pub before: u32,
+        pub before: EEUnitActionID,
     }
 
     impl ShotCapture {
@@ -303,7 +303,7 @@ pub(crate) mod game {
                 )
             });
             if let Some(u) = facts {
-                recording.fold_combat(Batch::Shots, &bytes(&shot_words(self.func, &u, self.before)));
+                recording.fold_combat(Batch::Shots, &bytes(&shot_words(self.func, &u, self.before as u32)));
             }
         }
     }
@@ -358,7 +358,7 @@ pub(crate) mod game {
             world_owner,
             |source| {
                 let view = source.unit();
-                let id = view.map_or(0, |v| v.rts.mUnitID);
+                let id = view.map_or(0, |v| v.rts.unit_id);
                 ReadSample::read(source.world, id, || prepare(view))
             },
             sim_world,
@@ -407,10 +407,10 @@ mod tests {
     #[test]
     fn enemy_capture_keeps_raw_post_search_timer_bits() {
         let mut source = crate::world::Unit::new(true);
-        source.rts.mUnitID = 42;
-        source.complex.mTargetSearchTimer = 250;
+        source.rts.unit_id = 42;
+        source.complex.target_search_timer = 250;
         assert_eq!(enemy_words(&source, true), [4, 42, 0, 1, 250, 0, 0]);
-        source.complex.mTargetSearchTimer = -1;
+        source.complex.target_search_timer = -1;
         assert_eq!(enemy_words(&source, false), [4, 42, 0, 0, u32::MAX, 0, 0]);
     }
 
@@ -419,7 +419,7 @@ mod tests {
         let mut world = crate::World::new();
         let [(_, unit), (target, other)] = [42, 77].map(|id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             world.units_mut().insert(unit, false)
         });
         assert_eq!(gate_words(&world, [Some(unit), Some(other)], true), [3, 42, 77, 1, 0, 0, 0]);
@@ -433,9 +433,8 @@ mod tests {
         let mut world = crate::World::new();
         let pair = [1007, 1100].map(|id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mUnitID = id;
-            unit.rts.mTileX = 1;
-            unit.rts.mTileY = 2;
+            unit.rts.unit_id = id;
+            unit.rts.tile_xy = Some([1, 2]);
             world.units_mut().insert(unit, false).1
         });
         let [unit, target] = pair;
@@ -448,7 +447,7 @@ mod tests {
         }
         assert_eq!(ignored_words(&world, pair.map(Some), IgnoreChange::Remember), [2, 1007, 1100, 0, 0, 1, hash]);
         assert!(is_target_ignored(&mut world, Some(unit), Some(target), false));
-        world.units_mut().get_by_handle_mut(target).unwrap().rts.mTileX = 7;
+        world.units_mut().get_by_handle_mut(target).unwrap().rts.tile_xy.get_or_insert_default()[0] = 7;
         let result = is_target_ignored(&mut world, Some(unit), Some(target), true);
         assert!(!result);
         assert_eq!(
@@ -463,7 +462,7 @@ mod tests {
         let mut w = crate::World::new();
         let mut add = |id| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.mUnitID = id;
+            u.rts.unit_id = id;
             w.units_mut().insert(u, false)
         };
         let (source, _) = add(11);
@@ -471,16 +470,16 @@ mod tests {
         let (_, target) = add(13);
         let (_, found) = add(14);
         assert_eq!(impact_words(&w, Some(source), None), [1, 11, 0, 0, 0, u32::MAX, 0]);
-        let goal = w.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         w.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 target: Some(target),
                 ..Default::default()
             });
-        w.units_mut().get_mut(owner).unwrap().complex.mIsFiringHigh = true;
+        w.units_mut().get_mut(owner).unwrap().complex.is_firing_high = true;
         let u = w.units_mut().get_mut(source).unwrap();
-        u.complex.mOwner = Some(owner);
-        u.complex.mGoalState = Some(goal);
+        u.complex.owner = Some(owner);
+        u.complex.goal_state = Some(goal);
         assert_eq!(impact_words(&w, Some(source), Some(found)), [1, 11, 13, 1, 14, 1, 0]);
     }
 
@@ -488,7 +487,7 @@ mod tests {
     fn a_shot_record_puts_the_goal_target_where_its_kind_says() {
         let mut u = UnitFacts {
             id: 7,
-            goal: Some(GOAL_ATTACK_UNIT),
+            goal: Some(EEUnitGoalKind::kGoalAttackUnit),
             attack_target: 9,
             ground: [1, 2, 3],
             ..Default::default()
@@ -499,7 +498,7 @@ mod tests {
         assert_eq!(r[7], 2);
         assert_eq!(&r[8..12], &[9, 0, 0, 0]);
         assert_eq!(r[12], 1.0f32.to_bits());
-        u.goal = Some(GOAL_ATTACK_GROUND);
+        u.goal = Some(EEUnitGoalKind::kGoalAttackGround);
         assert_eq!(&shot_words(ShotRecord::TorpedoUpdate, &u, 4)[8..12], &[0, 1, 2, 3]);
         u.goal = None;
         let r = shot_words(ShotRecord::TorpedoUpdate, &u, 4);
@@ -511,7 +510,7 @@ mod tests {
     fn an_action_record_reads_its_target() {
         let u = UnitFacts {
             id: 1,
-            goal: Some(GOAL_ATTACK_UNIT),
+            goal: Some(EEUnitGoalKind::kGoalAttackUnit),
             attack_target: 3,
             special_attack: true,
             ..Default::default()

@@ -24,7 +24,6 @@ pub(crate) fn sh_has_user_interface() -> bool {
     crate::ui_runtime::ui_objects::ui().is_some()
 }
 pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
-    let _guard = crate::gamecpp::WorldReadGuard::acquire();
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
         ee_sim::units::uu_cases::set_sight_updates_in(ui.owner, true, sim_world);
     }
@@ -39,7 +38,7 @@ pub(crate) fn sbt_node_hot_key(
     node: ee_sim::ids::TechNodeId,
     sim_world: &ee_sim::World,
 ) -> Option<crate::input::hotkeyobj::HotKey> {
-    crate::input::hotkeyobj::database_key(crate::tech_tree::objects::nd(node, sim_world).mHotKey)
+    crate::input::hotkeyobj::database_key(crate::tech_tree::objects::nd(node, sim_world).hot_key)
 }
 /// `order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
@@ -60,11 +59,11 @@ pub(crate) fn mg_minutes_seconds(
     seconds: EeScreensShimULongOut,
     world: &ee_sim::World,
 ) {
-    let time = if time == 0 { world.saved_physics().mGameTime as u32 } else { time };
+    let time = if time == 0 { world.saved_physics().game_time as u32 } else { time };
     (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(time);
 }
 pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
-    crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(blinking, sim_world);
+    crate::civilization::civ_whole_ffi::civ_builder_set_blinking(blinking, sim_world);
 }
 
 /// `gMusicManager->Start()`.
@@ -75,5 +74,5 @@ pub(crate) fn ug_is_client() -> bool {
     crate::gamecpp::net::global().is_client()
 }
 pub(crate) fn sbt_game_clock(world: &ee_sim::World) -> f32 {
-    world.saved_physics().mGameClock
+    world.saved_physics().game_clock
 }

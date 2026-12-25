@@ -1,64 +1,62 @@
-//! The game options' plain members (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as the records
-//! the C++ classes derive from. Their bodies are ee_game's (app game_options.rs, which re-exports them); the records
-//! are here so the simulation reads the options through the world's view (`WorldView::game_options`).
-
-#![allow(non_snake_case)]
+//! The game options' plain members (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as records. Their
+//! bodies are ee_game's (app game_options.rs, which re-exports them); the records are here so the simulation reads the
+//! options through the world's view (`WorldView::game_options`).
 
 /// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsPlayerFields {
     /// A [`PlayerKind`]'s number: saved and sent, and taken as it comes.
-    pub mType: u32,
-    pub mLoadedType: i32,
+    pub kind: u32,
+    pub loaded_type: i32,
     /// the lobby's ping meter
-    pub mPing: f32,
+    pub ping: f32,
     /// the slot index
-    pub mSlot: u32,
-    pub mColor: u32,
-    pub mTeam: u32,
-    pub mStartingCitizens: u32,
-    pub mIsLocal: bool,
-    pub mIsReady: bool,
-    pub mB36: bool,
+    pub slot: u32,
+    pub color: u32,
+    pub team: u32,
+    pub starting_citizens: u32,
+    pub is_local: bool,
+    pub is_ready: bool,
+    pub b36: bool,
     /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
-    pub mEngine: u32,
+    pub engine: u32,
     /// port: a computer slot's own difficulty (an index into gameoptions.yaml `difficulties`, as
     /// `EEGameOptions::mDifficulty`), None the game's. The lobby's choice for the game's start (EEMFullPlayerInformation
     /// carries it); not saved: a saved game's computer players keep their own (`EEComputerPlayer::mDifficulty`)
-    pub mComputerDifficulty: Option<u8>,
+    pub computer_difficulty: Option<u8>,
 }
 
-/// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
+/// `EEGameOptions`' plain members (without the slots, strings and lock), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsFields {
-    pub mGameSpeed: u32,
+    pub game_speed: u32,
     /// 0 new game, 1 scenario, 2 saved game ... (< `load_types`)
-    pub mLoadType: u32,
-    pub mMapSize: u32,
-    pub mEpochStart: i32,
-    pub mEpochEnd: i32,
-    pub mVariant: u32,
-    pub mResources: u32,
-    pub mUnitLimit: u32,
-    pub mWondersForVictory: u32,
-    pub mDifficulty: u32,
-    pub mCampaignChecksum: u32,
-    pub mVictory: bool,
-    pub mLockTeams: bool,
-    pub mLockSpeed: bool,
-    pub mRevealMap: bool,
-    pub mCheatCodes: bool,
-    pub mRecordGames: bool,
-    pub mAllowCustomCivs: bool,
-    pub mB407: bool,
-    pub mIsMultiplayer: bool,
-    pub mIsScenarioGame: bool,
+    pub load_type: u32,
+    pub map_size: u32,
+    pub epoch_start: i32,
+    pub epoch_end: i32,
+    pub variant: u32,
+    pub resources: u32,
+    pub unit_limit: u32,
+    pub wonders_for_victory: u32,
+    pub difficulty: u32,
+    pub campaign_checksum: u32,
+    pub victory: bool,
+    pub lock_teams: bool,
+    pub lock_speed: bool,
+    pub reveal_map: bool,
+    pub cheat_codes: bool,
+    pub record_games: bool,
+    pub allow_custom_civs: bool,
+    pub b407: bool,
+    pub is_multiplayer: bool,
+    pub is_scenario_game: bool,
     /// port: Lock Difficulty (the LAN lobby's choice, beside Lock Speed): on, no computer player's AI or difficulty
     /// changes during a multiplayer game; off, only the host changes them
-    pub mLockDifficulty: bool,
+    pub lock_difficulty: bool,
 }
 
-/// Who plays a slot of the options. The numbers are those saved and sent ([`EeAppOptionsPlayerFields::mType`]).
+/// Who plays a slot of the options. The numbers are those saved and sent ([`EeAppOptionsPlayerFields::kind`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlayerKind {
     #[default]
@@ -73,12 +71,30 @@ pub enum PlayerKind {
 }
 
 impl EeAppOptionsPlayerFields {
+    /// A slot anyone may take, with nothing chosen.
+    pub const fn open() -> Self {
+        Self {
+            kind: PlayerKind::Open as u32,
+            loaded_type: PlayerKind::Open as i32,
+            ping: 0.0,
+            slot: 0,
+            color: 0,
+            team: 0,
+            starting_citizens: 0,
+            is_local: false,
+            is_ready: false,
+            b36: true,
+            engine: 0,
+            computer_difficulty: None,
+        }
+    }
+
     pub fn kind(&self) -> PlayerKind {
-        PlayerKind::from_number(self.mType)
+        PlayerKind::from_number(self.kind)
     }
 
     pub fn set_kind(&mut self, kind: PlayerKind) {
-        self.mType = kind as u32;
+        self.kind = kind as u32;
     }
 }
 
@@ -189,32 +205,32 @@ impl LobbyOption {
     pub fn set(self, o: &mut EeAppOptionsFields, value: i64) {
         let on = value != 0;
         match self {
-            Self::LoadType => o.mLoadType = value as u32,
-            Self::MapSize => o.mMapSize = value as u32,
+            Self::LoadType => o.load_type = value as u32,
+            Self::MapSize => o.map_size = value as u32,
             Self::MapType => {}
-            Self::Resources => o.mResources = value as u32,
-            Self::EpochStart => o.mEpochStart = value as i32,
-            Self::EpochEnd => o.mEpochEnd = value as i32,
-            Self::UnitLimit => o.mUnitLimit = value as u32,
-            Self::Wonders => o.mWondersForVictory = value as u32,
-            Self::Variant => o.mVariant = value as u32,
-            Self::Difficulty => o.mDifficulty = value as u32,
-            Self::Speed => o.mGameSpeed = value as u32,
-            Self::RecordGames => o.mRecordGames = on,
-            Self::CustomCivs => o.mAllowCustomCivs = on,
-            Self::RevealMap => o.mRevealMap = on,
-            Self::LockTeams => o.mLockTeams = on,
-            Self::LockSpeed => o.mLockSpeed = on,
-            Self::CheatCodes => o.mCheatCodes = on,
-            Self::Victory => o.mVictory = on,
-            Self::LockDifficulty => o.mLockDifficulty = on,
+            Self::Resources => o.resources = value as u32,
+            Self::EpochStart => o.epoch_start = value as i32,
+            Self::EpochEnd => o.epoch_end = value as i32,
+            Self::UnitLimit => o.unit_limit = value as u32,
+            Self::Wonders => o.wonders_for_victory = value as u32,
+            Self::Variant => o.variant = value as u32,
+            Self::Difficulty => o.difficulty = value as u32,
+            Self::Speed => o.game_speed = value as u32,
+            Self::RecordGames => o.record_games = on,
+            Self::CustomCivs => o.allow_custom_civs = on,
+            Self::RevealMap => o.reveal_map = on,
+            Self::LockTeams => o.lock_teams = on,
+            Self::LockSpeed => o.lock_speed = on,
+            Self::CheatCodes => o.cheat_codes = on,
+            Self::Victory => o.victory = on,
+            Self::LockDifficulty => o.lock_difficulty = on,
         }
     }
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
 pub fn is_deathmatch(options: &EeAppOptionsFields) -> bool {
-    options.mResources == 4 && !options.mIsScenarioGame
+    options.resources == 4 && !options.is_scenario_game
 }
 
 #[cfg(test)]
@@ -255,13 +271,13 @@ mod tests {
         assert_eq!([-1, 18, 19].map(LobbyOption::from_number), [None; 3]);
         let mut o = EeAppOptionsFields::default();
         LobbyOption::LockDifficulty.set(&mut o, 1);
-        assert!(o.mLockDifficulty);
+        assert!(o.lock_difficulty);
         LobbyOption::EpochStart.set(&mut o, -1);
         LobbyOption::LoadType.set(&mut o, 2);
-        assert_eq!((o.mEpochStart, o.mLoadType), (-1, 2));
+        assert_eq!((o.epoch_start, o.load_type), (-1, 2));
         LobbyOption::RevealMap.set(&mut o, 5);
-        assert!(o.mRevealMap);
+        assert!(o.reveal_map);
         LobbyOption::RevealMap.set(&mut o, 0);
-        assert!(!o.mRevealMap);
+        assert!(!o.reveal_map);
     }
 }

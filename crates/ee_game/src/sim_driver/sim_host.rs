@@ -7,11 +7,13 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
+use ee_data::known;
 
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
@@ -33,17 +35,11 @@ fn capture_only(recording: &cap::Recording, tag: i64) {
     }
 }
 
-const FORM_LOBBY: u32 = 26;
 const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
 /// The visible screen, including model-backed dialogs over the game or editor.
-pub fn top_form() -> u32 {
-    crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
-}
-
-/// The driver's timeout diagnostic identifies the same screen as top_form.
-pub fn top_form_class() -> String {
-    ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
+pub fn top_form() -> Option<ScreenId> {
+    crate::iced_ui::fixture_navigation().last().copied()
 }
 
 /// The text of the message box on top that waits for its OK. A question or the box of a connection being made is none.
@@ -59,14 +55,15 @@ pub fn message() -> Option<String> {
 }
 
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
-pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
-    if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::act(index, crate::lobby::setup_model::LobbyAct::Click, sim_world);
+    if screen == ScreenId::RandomMap && crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) {
+        let Some(control) = LobbyControl::from_number(index) else { return 1 };
+        crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Click, sim_world);
         return 0;
     }
-    match crate::iced_ui::nav_click(form, index, sim_world) {
+    match crate::iced_ui::nav_click(screen, index, sim_world) {
         Some(true) => 0,
         Some(false) => 2,
         None => 1,
@@ -76,22 +73,21 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return None;
     }
-    let control = u32::try_from(index).ok()?;
+    let control = LobbyControl::from_number(u32::try_from(index).ok()?)?;
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        let (ok, selection) = c.current();
-        Some((lines, if ok { selection as i32 } else { -1 }))
+        Some((lines, c.current().map_or(-1, |line| line as i32)))
     })
 }
 
 /// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
 /// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
 pub fn lobby_ready() -> bool {
-    crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
+    crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) && crate::iced_ui::with_lobby(|m| m.updated)
 }
 
 /// Twice through the interface's queue: the second time takes what handling the first posted.
@@ -104,20 +100,19 @@ pub fn interface_idle() -> bool {
 /// what the loading posted to them. Before this, a late input of theirs would reach a tick that depends on the
 /// threads' timing.
 pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
-    use ee_net::net::{ffi_server::EeNetSvGet, server::STATE_RUNNING};
     let net = gc::net::global();
-    if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
+    if net.game_state() != ee_net::net::server::GameState::Running {
         return false;
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
     let world = &mut crate::sim_world::ReleasedWorld::new(owner);
-    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload, world) == 0 && interface_idle()
+    tick_over && crate::preload::wait_for_queue(&owner.preload, world) == 0 && interface_idle()
 }
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Ok(control) = u32::try_from(index) else { return false };
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    let Some(control) = u32::try_from(index).ok().and_then(LobbyControl::from_number) else { return false };
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return false;
     }
     #[cfg(not(test))]
@@ -154,8 +149,8 @@ pub fn list_select(which: i32, line: u32) -> bool {
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
+pub fn control_with_event(screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+    crate::iced_ui::nav_event_control(screen, event, sim_world).map_or(-1, |control| control as i32)
 }
 
 pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
@@ -178,8 +173,7 @@ pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time
 
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
-    crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && owner.status.latest().has_map
+    crate::iced_ui::fixture_navigation().last() == Some(&ScreenId::ScenarioEditor) && owner.status.latest().has_map
 }
 
 /// Buy the same upgrades as a local player before the first AI turn.
@@ -213,13 +207,13 @@ pub fn prepare_local_ai(
             return Err("invalid or empty local civilization".into());
         }
         let choice = Civilization { name: read.name.ok_or("missing civilization name")?, upgrades: read.upgrades };
-        let custom = view.lobby_options().get().mAllowCustomCivs;
+        let custom = view.lobby_options().get().allow_custom_civs;
         let options = view.game_options();
         let options = options.get();
         let rules = RequestRules {
             game: Some(civ_file::RequestOptions {
-                allow_custom: options.mAllowCustomCivs,
-                scenario: options.mIsScenarioGame,
+                allow_custom: options.allow_custom_civs,
+                scenario: options.is_scenario_game,
             }),
             editor: false,
             lobby_custom: custom,
@@ -227,21 +221,21 @@ pub fn prepare_local_ai(
         UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }
             .validate(world, Some(player), Some(player), rules)
             .map_err(|_| {
-                format!("local civilization refused with {} points available", seat.civilization.mAvailablePoints)
+                format!("local civilization refused with {} points available", seat.civilization.available_points)
             })?;
         let grant = GrantRules { can_buy: true, allow_custom: custom, local: Some(id) };
         choice.accept(owner, id, grant, world).ok_or("local civilization already chosen")?.finish(world);
         let actual = &world.player_by_handle(player).ok_or("missing local player")?.civilization;
         // (a mod's handler may have refused one)
         let asked = world.hears(ee_data::mod_events::SimEvent::CanBuyCivAttribute);
-        if !asked && actual.mPurchasedUpgrades.as_slice() != choice.upgrades {
+        if !asked && actual.purchased_upgrades.as_slice() != choice.upgrades {
             return Err("local civilization purchases did not match the requested upgrades".into());
         }
         description.push_str(&format!(
             " civ={} purchases={:?} remaining={}",
             String::from_utf8_lossy(&choice.name),
-            actual.mPurchasedUpgrades.as_slice(),
-            actual.mAvailablePoints
+            actual.purchased_upgrades.as_slice(),
+            actual.available_points
         ));
     }
     if !options.opponent_civ.is_empty() {
@@ -250,7 +244,7 @@ pub fn prepare_local_ai(
         let view = header.of(world);
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
-            .find_map(|i| view.player_handle(i))
+            .find_map(|i| view.player_key(i))
             .and_then(|handle| world.player_by_handle_mut(handle))
             .and_then(|p| p.computer_mut())
             .ok_or("missing computer opponent")?;
@@ -265,7 +259,11 @@ pub fn prepare_local_ai(
 /// The save restores the controllers and their purchases. The simulator's
 /// victory policy lives outside the archive. With an AI in the local seat,
 /// both the no-human shortcut and the idle-human protection must stay off.
-pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Options, world: &mut ee_sim::World) {
+pub(super) fn restore_local_seat(
+    local: Option<PlayerHandle>,
+    options: &mut super::options::Options,
+    world: &mut ee_sim::World,
+) {
     if world.player_by_handle(local).is_some_and(|p| p.is_computer()) {
         options.no_human_defeat = false;
         options.human_out = false;
@@ -286,18 +284,18 @@ pub fn prepare_human(
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
+    let Some(human) = header.of(sim_world).current_player_key() else { return };
     let prepared = (|world: &mut ee_sim::World| {
-        let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
-        player.saved.mCivilizationChosen = true;
-        player.saved.mCivilizationLocked = true;
+        let Some(player) = world.player_by_handle_mut(human) else { return false };
+        player.saved.civilization_chosen = true;
+        player.saved.civilization_locked = true;
         true
     })(sim_world);
     if !prepared || !human_out {
         return;
     }
     for i in 1..header.of(sim_world).num_players() as usize {
-        let Some(other) = header.of(sim_world).player_handle(i).map(|handle| handle as usize) else { continue };
+        let Some(other) = header.of(sim_world).player_key(i) else { continue };
         if other == human {
             continue;
         }
@@ -311,7 +309,7 @@ pub fn prepare_human(
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+    let tick = i64::from(crate::gamecpp::net::global().cts_processed());
     let time = i64::from(ee_base::time::current_time());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
@@ -323,7 +321,7 @@ pub fn request_save(name: &str) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(server) = gc::net::global().server {
         server.send_to_all_and_wait(message, 15000, 12).ok();
     }
@@ -372,14 +370,14 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 }
 
 /// The player's first living building.
-fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-    let p = crate::tech_tree::objects::published_player(player as i64, sim_world);
+fn first_building(player: PlayerId, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+    let p = crate::tech_tree::objects::published_player(player.raw().into(), sim_world);
     let mut next = crate::gamecpp::records::first_unit(p, sim_world);
     while let Some(u) = next {
-        if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
-            && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
+        if crate::gamecpp::records::with_unit(u, |rec| rec.unit.complex_unit.is_some(), sim_world)
+            && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.hit_points, sim_world) as i64) as i32 > 0
             && ee_sim::units::cls_dispatch::is_building(
-                gc::records::try_with_unit_class_in(u, |class| class.fields.mCategory, sim_world)
+                gc::records::try_with_unit_class_in(u, |class| class.fields.category, sim_world)
                     .expect("live unit class"),
             )
         {
@@ -394,7 +392,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local(sim_world);
@@ -406,7 +404,7 @@ pub fn flare(
         let Some(unit) = world.units().get_by_handle(spot) else {
             return EeSimDriverSpot::default();
         };
-        let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
+        let [x, y] = unit.rts.tile_or_far();
         let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
     })
@@ -414,7 +412,7 @@ pub fn flare(
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
 pub fn volcano(
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
     world_cell: &dyn ee_sim::world::game_hooks::GameWorld,
 ) -> EeSimDriverSpot {
@@ -428,9 +426,13 @@ pub fn volcano(
     let Some((x, y, order)) = read_unit_in(
         UnitKey::of(spot),
         |_, unit| {
-            let x = unit.rts.mTileX + 6;
-            let y = unit.rts.mTileY + 6;
-            let order = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) };
+            let [x, y] = unit.rts.tile_or_far().map(|v| v + 6);
+            let order = CastOrder {
+                class: ee_data::known::calamity::VOLCANO,
+                caster: u32::MAX,
+                player: player.raw().into(),
+                target: CastTarget::Location(x, y),
+            };
             Some((x, y, order))
         },
         sim_world,
@@ -447,13 +449,13 @@ pub fn volcano(
 
 /// The volcano's boulders on the map (every player's volcano projectiles' ids).
 pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
-    let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
+    let boulder = known::unit::VOLCANO_PROJECTILE;
     let mut out = Vec::new();
-    for i in 0..i64::from(sim_world.rts_record.mNumPlayers) {
+    for i in 0..i64::from(sim_world.rts_record.num_players) {
         let p = crate::tech_tree::objects::published_player(i, sim_world);
         let mut next = crate::gamecpp::records::first_unit(p, sim_world);
         while let Some(u) = next {
-            if i64::from(super::dump::unit_type_raw(u, sim_world) as i32) == boulder {
+            if super::dump::unit_type(u, sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
             next = crate::gamecpp::records::next_unit(u, sim_world);
@@ -472,12 +474,12 @@ pub fn rules_problems() -> Vec<String> {
     crate::gamecpp::database::overrides().problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
-/// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; none and `false` before
+/// The world's map and lock-ready flag (`gWorld.map`, [`crate::sim_world::is_lock_ready`]; none and `false` before
 /// the world is made, and in a unit test).
 pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (Option<ee_sim::ids::MapHandle>, bool) {
     #[cfg(not(test))]
     {
-        (sim_world.rts_record.mMap, crate::sim_world::is_lock_ready())
+        (sim_world.rts_record.map, crate::sim_world::is_lock_ready())
     }
     #[cfg(test)]
     (None, false)
@@ -527,12 +529,12 @@ fn combat_capture_sweep(
     let clock = sim_world.saved_physics();
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         recording: &shared.recording,
-        tick_ms: clock.mTickTimeMs as i32,
-        tick_seconds: clock.mTickSeconds,
+        tick_ms: clock.tick_time_ms as i32,
+        tick_seconds: clock.tick_seconds,
         regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
-        conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
+        conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).long_value,
     };
-    super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);
+    super::combat_sweep::sim_driver_combat_sweep(owner, &sweep, view, sim_world);
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
@@ -542,13 +544,13 @@ fn armed_units(player: PlayerHandle, sim_world: &ee_sim::World) -> Vec<UnitHandl
     while let Some(u) = next {
         next = crate::gamecpp::records::next_unit(u, sim_world);
         let Some(c) = crate::gamecpp::records::complex_unit(u, sim_world) else { continue };
-        if (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
-            && crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats.is_some(), sim_world)
-            && gc::records::with_unit(c, |unit| unit.rts.mTileNode.is_some(), sim_world)
-            && (crate::gamecpp::records::with_unit(c, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
+        if (crate::gamecpp::records::with_unit(u, |rec| rec.unit.hit_points, sim_world) as i64) as i32 > 0
+            && crate::gamecpp::records::with_unit(u, |rec| rec.unit.stats.is_some(), sim_world)
+            && gc::records::with_unit(c, |unit| unit.rts.tile_node.is_some(), sim_world)
+            && crate::gamecpp::records::with_unit(c, |rec| rec.rts.tile_xy.is_some(), sim_world)
             && gc::records::with_upgrade(
-                gc::records::with_unit(c, |unit| unit.unit.mStats, sim_world),
-                |stats| stats.fields.mAttack,
+                gc::records::with_unit(c, |unit| unit.unit.stats, sim_world),
+                |stats| stats.fields.attack,
                 sim_world,
             ) > 0.0
             && !ee_sim::units::uc_is::is_priest(gc::records::class_of(c, sim_world), sim_world)
@@ -572,31 +574,19 @@ fn list_search_sweep(
     sim_world: &mut ee_sim::World,
 ) {
     capture_only(recording, tag(b"CBSL"));
-    for p in 1..i64::from(sim_world.rts_record.mNumPlayers) {
+    for p in 1..i64::from(sim_world.rts_record.num_players) {
         let player = crate::tech_tree::objects::published_player(p, sim_world);
         let Some(player) = player else { continue };
         let all = armed_units(player, sim_world);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let saved = crate::gamecpp::records::with_unit(a, |rec| rec.complex.mIgnoredTargets.clone(), sim_world);
-            let (x, y) = (
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY, sim_world) as i64),
-            );
-            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), [x as i32, y as i32], 1.0, sim_world);
-            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets.clone_from(&saved), sim_world);
-            let (x, y) = (
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY, sim_world) as i64),
-            );
-            ee_sim::units::uu_search::game::search_along_list_in(
-                owner,
-                Some(a),
-                [(x + 2) as i32, (y - 2) as i32],
-                1.5,
-                sim_world,
-            );
-            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets = saved, sim_world);
+            let saved = crate::gamecpp::records::with_unit(a, |rec| rec.complex.ignored_targets.clone(), sim_world);
+            let tile = crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_or_far(), sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), tile, 1.0, sim_world);
+            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.ignored_targets.clone_from(&saved), sim_world);
+            let [x, y] = crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_or_far(), sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), [x + 2, y - 2], 1.5, sim_world);
+            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.ignored_targets = saved, sim_world);
         }
     }
     capture_only(recording, 0);
@@ -608,15 +598,15 @@ fn missile_classes_keep_slot_order_and_the_first_launcher() {
     let mut world = ee_sim::World::new();
     let table = world.unit_classes_mut();
     let mut missile = UnitClass::new();
-    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile;
+    missile.fields.category = EEUnitCategory::kUnitCategoryMissile;
     let id = ClassId::new(7);
     let launched = table.insert(id, missile);
     let mut torpedo = UnitClass::new();
-    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo;
+    torpedo.fields.category = EEUnitCategory::kUnitCategoryTorpedo;
     let unarmed = table.insert(ClassId::new(2), torpedo);
     let mut launcher = |i| {
         let mut class = UnitClass::new();
-        class.links.mProjectileClass = Some(id);
+        class.links.projectile_class = Some(id);
         table.insert(ClassId::new(i), class)
     };
     launcher(9);
@@ -631,14 +621,14 @@ fn missile_launchers(
 ) -> Vec<(UnitClassHandle, Option<UnitClassHandle>)> {
     let mut first = vec![None; table.len()];
     for (_, class) in table.iter() {
-        if let Some(slot) = class.links.mProjectileClass.and_then(|id| first.get_mut(id.index())) {
+        if let Some(slot) = class.links.projectile_class.and_then(|id| first.get_mut(id.index())) {
             slot.get_or_insert(class.as_handle());
         }
     }
     table
         .iter()
         .filter_map(|(id, class)| {
-            let category = class.fields.mCategory;
+            let category = class.fields.category;
             (category == EEUnitCategory::kUnitCategoryMissile || category == EEUnitCategory::kUnitCategoryTorpedo)
                 .then(|| (class.as_handle(), first[id.index()]))
         })
@@ -667,13 +657,13 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
         for unit in units {
             let Some(c) = unit.complex_unit_in(world) else { continue };
             if unit.hit_points() <= 0
-                || unit.unit_fields().mStats.is_none()
+                || unit.unit_fields().stats.is_none()
                 || !c.has_tile_node()
-                || c.tile_xy().0 == -10000
+                || c.tile_xy().is_none()
             {
                 continue;
             }
-            if !c.stats().is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0) {
+            if !c.stats().is_some_and(|stats| stats.upgrade().fields.attack > 0.0) {
                 continue;
             }
             let Some(class) = c.class_in(world) else { continue };
@@ -722,14 +712,13 @@ fn missile_sweep(
         let first = units.len().saturating_sub(4);
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &(class, launcher)) in missiles.iter().enumerate() {
-                if (crate::gamecpp::records::with_unit(target, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 <= 0
-                    || (crate::gamecpp::records::with_unit(target, |rec| rec.rts.mTileX, sim_world) as i64) as i32
-                        == -10000
+                if (crate::gamecpp::records::with_unit(target, |rec| rec.unit.hit_points, sim_world) as i64) as i32 <= 0
+                    || crate::gamecpp::records::with_unit(target, |rec| rec.rts.tile_xy.is_none(), sim_world)
                 {
                     break;
                 }
                 let owner = crate::gamecpp::records::owner_of(a, sim_world);
-                let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
+                let tile = crate::gamecpp::records::with_unit(a, |unit| unit.rts.tile_or_far(), sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
@@ -771,12 +760,12 @@ fn missile_sweep(
                 );
                 crate::gamecpp::gameops_direct::cx_set_velocity(
                     m,
-                    crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity, sim_world),
+                    crate::gamecpp::records::with_unit(a, |rec| rec.complex.velocity, sim_world),
                     sim_world,
                 );
                 ee_sim::units::uck_dispatch::game::launch_projectile(arena, Some(class), Some(m), at, sim_world);
-                if crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world) == 0 {
-                    crate::gamecpp::records::with_unit_mut(m, |unit| unit.complex.mFlightTime = 300, sim_world);
+                if crate::gamecpp::records::with_unit(m, |rec| rec.complex.flight_time, sim_world) == 0 {
+                    crate::gamecpp::records::with_unit_mut(m, |unit| unit.complex.flight_time = 300, sim_world);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
@@ -785,17 +774,17 @@ fn missile_sweep(
                 }
                 let mut t = 0;
                 while t < 120
-                    && (crate::gamecpp::records::with_unit(m, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
-                    && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some(), sim_world)
+                    && crate::gamecpp::records::with_unit(m, |rec| rec.rts.tile_xy.is_some(), sim_world)
+                    && crate::gamecpp::records::with_unit(m, |rec| rec.complex.goal_state.is_some(), sim_world)
                 {
                     crate::test_fixture::class_step(arena, class, m, sim_world);
-                    let tick = sim_world.saved_physics().mTickTimeMs;
+                    let tick = sim_world.saved_physics().tick_time_ms;
                     let elapsed = if tick != 0 { tick } else { 1 };
-                    let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
+                    let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.flight_time, sim_world);
                     if flight != 0 {
                         crate::gamecpp::records::with_unit_mut(
                             m,
-                            |unit| unit.complex.mFlightTime = if flight > elapsed { flight - elapsed } else { 0 },
+                            |unit| unit.complex.flight_time = if flight > elapsed { flight - elapsed } else { 0 },
                             sim_world,
                         );
                     }
@@ -829,8 +818,8 @@ pub fn sight_capture_sweep(
     if !recording.active() || crate::gamecpp::map::map_in(sim_world).is_none() {
         return;
     }
-    let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
-    let map_size = (crate::gamecpp::records::world_map_rts(sim_world).mSize as i64) as i32;
+    let radius = world(WORLD_WONDER_SIGHT_RADIUS).float_value;
+    let map_size = (crate::gamecpp::records::world_map_rts(sim_world).size as i64) as i32;
     let size = map_size as f32;
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players(sim_world) as u32;
@@ -888,11 +877,11 @@ pub(super) fn capture_five_minutes(
     let rates = [
         1.0f32,
         1.0,
-        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
-        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
-        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).float_value,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).float_value2,
+        world(WORLD_TRADE_RATE_STONE_IRON).float_value,
         1.0,
-        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
+        world(WORLD_TRADE_RATE_STONE_IRON).float_value2,
     ];
     crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates, sim_world));
 }
@@ -907,7 +896,7 @@ pub(super) fn capture_minute(
     if recording.active() && sim_world.minimap.installed() {
         // The driver's own changes since the tick show as well.
         map.draw(&owner.minimap, sim_world);
-        crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
+        crate::app::world_capture::capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
     ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, None, sim_world, |_| {});
@@ -921,13 +910,13 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let Some(view) = scope.view_in(sim_world) else { return };
-        let Some(mid) = view.fields().get().mScenarioManager else {
+        let Some(mid) = view.fields().get().scenario_manager else {
             return;
         };
 
         let id = {
             let world = &*sim_world;
-            world.scenario().manager(mid).and_then(|m| m.fields.mShowingDialog)
+            world.scenario().manager(mid).and_then(|m| m.fields.showing_dialog)
         };
         if let Some(id) = id {
             crate::physics::show_dialog(owner, id, sim_world);
@@ -937,7 +926,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
 pub(super) fn end_sweep(
-    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     arg: i32,
     token: &ee_sim::world::WorldRead,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -947,7 +936,7 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        if let Some(manager) = crate::gamecpp::fx_world::current(sim_world) {
+        if let Some(manager) = crate::gamecpp::fx_world::current(owner, sim_world) {
             ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
         }
         recording.flush_combat();
@@ -957,13 +946,13 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, recording, sim_world);
+        ee_sim::units::ag_sweep::active_group_sweep(owner, recording, sim_world);
         recording.flush_combat();
         recording.close();
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep(arena, recording, sim_world);
+        list_search_sweep(owner, recording, sim_world);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight
@@ -971,7 +960,7 @@ pub(super) fn end_sweep(
         recording.flush_combat();
         capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
         recording.exclusive(true);
-        sight_capture_sweep(arena, recording, sim_world);
+        sight_capture_sweep(owner, recording, sim_world);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
@@ -981,7 +970,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, shared, sim_world);
+        missile_sweep(owner, shared, sim_world);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();
@@ -1000,9 +989,9 @@ mod tests {
         let mut options = super::super::options::Options::default();
         let id = ee_sim::ids::PlayerId::new(1).unwrap();
         let mut player = ee_sim::world::Player::new();
-        player.kind.mKind = Human;
+        player.kind.kind = Human;
         world.set_player(id, Box::new(player));
-        let local = world.player_handle(id);
+        let local = world.player_key(id);
         world.defeat_guard.configure(true);
         restore_local_seat(local, &mut options, &mut world);
         assert!(options.no_human_defeat && options.human_out);
@@ -1010,9 +999,9 @@ mod tests {
         assert!(world.defeat_guard.prevent_local_defeat());
 
         let mut computer = ee_sim::world::Player::new_computer();
-        computer.kind.mKind = Computer;
+        computer.kind.kind = Computer;
         world.set_player(id, Box::new(computer));
-        restore_local_seat(world.player_handle(id), &mut options, &mut world);
+        restore_local_seat(world.player_key(id), &mut options, &mut world);
         assert!(!options.no_human_defeat && !options.human_out);
         assert!(world.defeat_guard.computer_match);
         assert!(!world.defeat_guard.prevent_local_defeat());

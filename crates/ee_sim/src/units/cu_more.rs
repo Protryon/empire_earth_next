@@ -3,6 +3,7 @@
 //! single-precision operation order for yaw, height and tile calculations.
 
 use crate::app::capture_record::Record;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
@@ -10,6 +11,8 @@ use crate::units::cu_records::{ClassField, FloatField, Query};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
+#[cfg(not(test))]
+use ee_data::known;
 
 /// "TQRS", as `EECaptureTag` builds it (the first letter in the low byte)
 pub const TQRS: u32 = u32::from_le_bytes(*b"TQRS");
@@ -44,7 +47,7 @@ pub trait CuMoreHost: CuHost {
     fn queue_uncaptured(
         &mut self,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         front: bool,
         sim_world: &mut crate::World,
     );
@@ -52,7 +55,7 @@ pub trait CuMoreHost: CuHost {
 
 pub(super) fn research_prefix(
     owner: std::sync::Arc<crate::app::capture::Recording>,
-    technology: i32,
+    technology: TechnologyId,
     front: bool,
     mut read: impl FnMut(Query) -> i64,
 ) -> Record {
@@ -60,7 +63,7 @@ pub(super) fn research_prefix(
     r.i32(read(Query::PlayerId) as i32);
     r.i32(read(Query::UnitId) as i32);
     r.i32(read(Query::Class(ClassField::UnitType)) as i32);
-    r.i32(technology);
+    r.i32(technology.raw());
     r.u32(u32::from(front));
     r.u32(read(Query::QueueSize) as u32);
     r
@@ -72,7 +75,7 @@ pub(super) fn research_prefix(
 pub fn queue_research<H: CuMoreHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i32,
+    technology: TechnologyId,
     front: bool,
     owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
     sim_world: &mut crate::World,
@@ -117,7 +120,7 @@ impl EffectHeight {
     pub(crate) fn read(world: &crate::World, unit: Option<UnitHandle>, record: Option<&crate::world::Unit>) -> Self {
         use super::cu_records::RecordQuery;
         let graphic = record.and_then(|u| {
-            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let class = u.unit.unit_class.and_then(|id| world.class(id));
             super::uu_body::linked_graphic(world, u, class)
         });
         let scale = FloatField::Scale.resolve(world, unit);
@@ -130,7 +133,7 @@ impl EffectHeight {
             graphics: world.graphics().clone(),
             models: world.graphics().models().clone(),
             graphic,
-            animation: record.map_or(0, |u| u.complex.mAnimation as usize),
+            animation: record.map_or(0, |u| u.complex.animation as usize),
             frame: record.map_or(0, |u| u.physical_model.frame),
             location: GeTransformation { m: record.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) },
             scale,
@@ -217,14 +220,15 @@ impl super::step::UnitStep<'_> {
     /// placements also run for units being placed for the first time.
     fn settle_on_ground(self, point: Option<[f32; 3]>) {
         use crate::terrain::ground::{project_in, record_tilt, sample_tilt};
-        const CAMERA_OBJECT: u32 = ee_data::known::unit::X_CAMERA_OBJECT as u32;
         let Some((record, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
             return;
         };
         let transform = GeTransformation { m: record.physical_model.location.m };
         let at = match point {
             Some(point) => point,
-            None if record.rts.mTileNode.is_some() && class.is_some_and(|c| c.fields.mUnitType != CAMERA_OBJECT) => {
+            None if record.rts.tile_node.is_some()
+                && class.is_some_and(|c| c.fields.unit_type != known::unit::X_CAMERA_OBJECT) =>
+            {
                 [transform.x(), transform.y(), transform.z()]
             }
             None => return,
@@ -232,7 +236,7 @@ impl super::step::UnitStep<'_> {
         let mut point = project_in(self.world, None, at);
         if let Some(c) = class {
             let f = &c.fields;
-            super::uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |x, y| {
+            super::uck_dispatch::project_ground(f.category, f.unit_type, f.cruise_altitude, &mut point, |x, y| {
                 super::rec::MapSource::Order.select(self.world).expect("terrain map").terrain.mesh_z(x, y)
             });
         }
@@ -290,19 +294,19 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(
 /// tile, or for a walking or swimming unit, whose animation it switches by the water there.
 fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option<UnitHandle>) -> Option<[f32; 2]> {
     let at = [0, 1].map(|axis: usize| unit.physical_model.location.m[axis][3]);
-    if at.map(floor) != [unit.rts.mTileX, unit.rts.mTileY] {
+    if at.map(floor) != unit.rts.tile_or_far() {
         return None;
     }
-    if matches!(i64::from(unit.complex.mAnimation), super::cu_world::ANIMATION_WALK | super::cu_world::ANIMATION_SWIM) {
+    if matches!(i64::from(unit.complex.animation), super::cu_world::ANIMATION_WALK | super::cu_world::ANIMATION_SWIM) {
         return None;
     }
     let target = world.units().get_by_handle(target)?;
-    let class = target.unit.mUnitClass.and_then(|id| world.class(id));
-    let tile = [target.rts.mTileX, target.rts.mTileY].map(|tile| tile as f32);
-    let size = class.map_or(0, |c| c.fields.mTileSize);
+    let class = target.unit.unit_class.and_then(|id| world.class(id));
+    let tile = target.rts.tile_or_far().map(|tile| tile as f32);
+    let size = class.map_or(0, |c| c.fields.tile_size);
     let point = if size > 1 {
         tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)
-    } else if let Some(part) = target.unit.mComplexUnit {
+    } else if let Some(part) = target.unit.complex_unit {
         let model = &world.units().get(part)?.physical_model;
         let graphic = super::uu_body::linked_graphic(world, target, class);
         match world.graphics().top_point(graphic) {
@@ -436,7 +440,7 @@ pub mod game {
             let loc = crate::units::unit_queries::UnitQueries { unit: target, class: None }.inspect_link_for(
                 self.world_owner(),
                 |world, source| {
-                    let complex = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));
+                    let complex = source.and_then(|u| world.units().get(u.unit.complex_unit?));
                     GeTransformation { m: complex.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) }
                 },
                 sim_world,

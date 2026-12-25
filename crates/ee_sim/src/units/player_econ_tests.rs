@@ -1,5 +1,8 @@
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
+use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
+use crate::ids::TechnologyId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -10,14 +13,14 @@ struct Host {
 }
 
 impl PlayerHost for Host {
-    fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
+    fn class(&mut self, _: ClassId) -> Option<crate::units::player::Class> {
         None
     }
-    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
+    fn node(&mut self, tech: TechnologyId) -> Option<TechNodeId> {
         self.calls.push("node");
-        TechNodeId::tagged((i64::from(tech) + 1000) as u64)
+        TechNodeId::tagged((i64::from(tech.raw()) + 1000) as u64)
     }
-    fn cost(&mut self, _: Option<TechNodeId>, _: i32, _: i32) -> i32 {
+    fn cost(&mut self, _: Option<TechNodeId>, _: ResourceType, _: Option<ClassId>) -> i32 {
         self.calls.push("cost");
         10
     }
@@ -37,10 +40,10 @@ impl PlayerHost for Host {
         self.calls.push("info");
         Default::default()
     }
-    fn take(&mut self, _: i32, _: i32) {
+    fn take(&mut self, _: ResourceType, _: i32) {
         self.calls.push("take");
     }
-    fn add(&mut self, _: i32, _: i32) {
+    fn add(&mut self, _: ResourceType, _: i32) {
         self.calls.push("add");
     }
 }
@@ -78,12 +81,12 @@ impl EconHost for Econ {
 
 fn with_player(f: impl FnOnce(&mut Player<Host>)) {
     let saved = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerSaved {
-        mResourceCaps: [0, 0, 100, 100, 100, 100, 100],
+        resource_caps: [0, 0, 100, 100, 100, 100, 100],
         ..Default::default()
     }));
     let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields {
-        mNumHeroes: 42,
-        mNumHeroesInProduction: 7,
+        num_heroes: 42,
+        num_heroes_in_production: 7,
         ..Default::default()
     }));
     let mut h = Host::default();
@@ -100,7 +103,7 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
         assert!((Economy { p, e: &mut e }).can_afford(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             TechNodeId::tagged(1005),
-            (4, 1),
+            (Some(ClassId::new(4)), 1),
             sim_world
         ));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
@@ -155,29 +158,29 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     let tree = tech.new_tree();
     let epoch = tech.new_node(true);
     let data = tech.new_data();
-    tech.fields_mut(epoch).mTree = Some(tree);
-    tech.fields_mut(epoch).mData = Some(data);
+    tech.fields_mut(epoch).tree = Some(tree);
+    tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
     let data = tech.data_mut(data).unwrap();
-    data.fields.mID = 0;
-    data.fields.mCosts = [0, 0, 90, 0, 0, 0, 0];
-    data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
+    data.fields.id = TechnologyId::new(0);
+    data.fields.costs = [0, 0, 90, 0, 0, 0, 0];
+    data.classes.costs.push((ClassId::new(9), [0, 0, 10, 0, 0, 0, 0]));
     let [damaged, other] = [6, 9].map(|ty| {
         let id = crate::ids::ClassId::new(ty);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.mUnitType = ty as u32;
-        class.fields.mTechnology = 0;
+        class.fields.unit_type = ClassId::new(ty as u16);
+        class.fields.technology = Some(TechnologyId::new(0));
         w.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.unit.mUnitClass = Some(id);
+        unit.unit.unit_class = Some(id);
         let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
-        stats.fields.mMaxHitPoints = if ty == 6 { 200 } else { 20 };
-        unit.unit.mStats = Some(w.register_upgrade(stats));
+        stats.fields.max_hit_points = if ty == 6 { 200 } else { 20 };
+        unit.unit.stats = Some(w.register_upgrade(stats));
         w.units_mut().insert(unit, false).1
     });
     let mut pl = Box::new(crate::world::Player::new());
-    pl.objects.mTechnologies = Some(tree);
-    pl.saved.mResourceCaps[2] = 5;
+    pl.objects.technologies = Some(tree);
+    pl.saved.resource_caps[2] = 5;
     let player = w.register_unplaced_player(pl);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
     let refs = refs_of(&owner, Some(player)).unwrap();
@@ -188,6 +191,9 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
         assert!(!(Economy { p, e: &mut e }).can_repair((Some(damaged), other), 200, sim_world));
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
         assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
+        // A site that fell while the builder thought about it is not one the player cannot pay for.
+        assert!((Economy { p, e: &mut e }).can_repair((None, other), 0, sim_world));
+        assert_eq!(&e.records[2][..6], &[18, 3, 0, 9, 0, 1]);
     });
 }
 
@@ -197,7 +203,7 @@ fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
+        Economy { p, e: &mut e }.pay_improvement(None, kImprovementGunArmor, sim_world);
         assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
         assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
@@ -209,7 +215,8 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut ByteText::new()), sim_world);
+        let order = ImprovementOrder { unit_type: ClassId::new(1), kind: kImprovementArrowArmor };
+        Economy { p, e: &mut e }.can_improve(order, Some(&mut ByteText::new()), sim_world);
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);
@@ -263,12 +270,12 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
         Economy { p, e: &mut e }.refund(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             TechNodeId::tagged(1005),
-            -1,
+            None,
             0.75,
             sim_world,
         );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
-        assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
+        assert_eq!(e.records, [vec![8, 3, 5, 0, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });
 }
 
@@ -276,16 +283,17 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
 fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let mut world = crate::World::new();
     let mut p = Box::new(crate::world::Player::new_computer());
-    p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-    p.saved.mResourceCaps = [99, 98, 5, 4, 3, 2, 1];
-    p.saved.mPopulationCount = 15;
+    p.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    p.saved.resource_caps = [99, 98, 5, 4, 3, 2, 1];
+    p.saved.population_count = 15;
     let handle = world.register_unplaced_player(p);
     let node = world.tech_mut().new_node(true);
     let data = world.tech_mut().new_data();
-    world.tech_mut().fields_mut(node).mData = Some(data);
-    world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
+    world.tech_mut().fields_mut(node).data = Some(data);
+    world.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(37);
     assert_eq!(
-        crate::units::player::AffordQuote { node: None, unit_class: 8, count: 1 }.read(&world, Some(handle)),
+        crate::units::player::AffordQuote { node: None, unit_class: Some(ClassId::new(8)), count: 1 }
+            .read(&world, Some(handle)),
         (-1, false)
     );
     let participant = DecisionContext.read(&world, Some(handle));
@@ -294,7 +302,7 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let pending = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
-    world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
+    world.tech_mut().data_mut(data).unwrap().fields.id = TechnologyId::new(58);
     let paid = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
     assert_eq!(Receipt(Some(None)).read(&world, Some(handle)).technology, Some(-1));
@@ -307,7 +315,7 @@ fn a_missing_payment_still_records_the_null_technology_sentinel() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay(None, 2, 0.5, sim_world);
+        Economy { p, e: &mut e }.pay(None, Some(ClassId::new(2)), 0.5, sim_world);
         assert!(p.h.calls.is_empty());
         assert_eq!(e.records, [vec![6, 3, -1, 2, 0x3f000000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });

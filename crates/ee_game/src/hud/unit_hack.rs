@@ -7,13 +7,9 @@
 //! The placement needs a mode above 0, and nothing sets the mode (the constructor's 0): the original's placement
 //! returns after its tile and key reads, kept as it was.
 
+use ee_data::known;
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::unit_ids::EEUnitCategory;
-const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
-const TYPE_WAYPOINT: i32 = ee_data::known::unit::WAYPOINT;
-const TYPE_FOUNDATION_2X2: i32 = ee_data::known::unit::FOUNDATION_2X2;
-const TYPE_FOUNDATION_3X3: i32 = ee_data::known::unit::FOUNDATION_3X3;
-const TYPE_FOUNDATION_1X1: i32 = ee_data::known::unit::FOUNDATION_1X1;
-const TYPE_FOUNDATION_6X6: i32 = ee_data::known::unit::FOUNDATION_6X6;
 
 /// The form's two list boxes the hack reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,12 +40,12 @@ pub trait UnitHackHost {
     /// The key's value (0 when up).
     fn key(&mut self, key: HackKey) -> i32;
     /// Whether player slot `player` is empty or the local player.
-    fn player_skipped(&mut self, player: i32, sim_world: &ee_sim::World) -> bool;
-    fn local_player(&mut self) -> i32;
+    fn player_skipped(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn local_player(&mut self) -> Option<PlayerId>;
     /// `EEMHackANewUnit(unit_type, tile, player)` sent as local input.
-    fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]);
+    fn send_place(&mut self, unit_type: ClassId, player: PlayerId, tile: [f32; 2]);
     /// `EEMLoadUnitData(class, true)` sent as local input.
-    fn send_load(&mut self, class: i32);
+    fn send_load(&mut self, class: ClassId);
     /// Whether the view rectangle contains the point.
     fn in_view(&mut self, point: [f32; 2]) -> bool;
     fn left_just_pressed(&mut self) -> bool;
@@ -58,11 +54,11 @@ pub trait UnitHackHost {
     fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]>;
 }
 
-/// The hack's record (`mNames`, `mClassIDs`, `mMode`, `mL28`).
+/// The hack's record (`mNames`, `mClassIDs`, `mode`, `l28`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitHack {
     pub names: Vec<Vec<u8>>,
-    pub class_ids: Vec<i32>,
+    pub class_ids: Vec<ClassId>,
     pub mode: u32,
     pub l28: i32,
 }
@@ -74,10 +70,10 @@ impl UnitHack {
         let mut hack = UnitHack { l28: -1, ..Self::default() };
         for (id, class) in classes.iter() {
             let fields = &class.fields;
-            if !fields.mIsEnabled || !fields.mIsPlayerPlaceable {
+            if !fields.is_enabled || !fields.is_player_placeable {
                 continue;
             }
-            let category = fields.mCategory;
+            let category = fields.category;
             if matches!(
                 category,
                 EEUnitCategory::kUnitCategoryProjectile
@@ -87,22 +83,21 @@ impl UnitHack {
             ) {
                 continue;
             }
-            let unit_type = fields.mUnitType as i32;
             if matches!(
-                unit_type,
-                TYPE_WAYPOINT
-                    | TYPE_PATH_POINT
-                    | TYPE_FOUNDATION_1X1
-                    | TYPE_FOUNDATION_2X2
-                    | TYPE_FOUNDATION_3X3
-                    | TYPE_FOUNDATION_6X6
+                fields.unit_type,
+                known::unit::WAYPOINT
+                    | known::unit::PATHPOINT
+                    | known::unit::FOUNDATION_1X1
+                    | known::unit::FOUNDATION_2X2
+                    | known::unit::FOUNDATION_3X3
+                    | known::unit::FOUNDATION_6X6
             ) {
                 continue;
             }
             let name = class.name_bytes().to_vec();
             let at = hack.names.iter().position(|n| name < *n).unwrap_or(hack.names.len());
             hack.names.insert(at, name);
-            hack.class_ids.insert(at, id.index() as i32);
+            hack.class_ids.insert(at, id);
         }
         hack
     }
@@ -155,7 +150,9 @@ impl UnitHack {
             let entry = h.list_selection(HackList::Players).unwrap_or(0);
             listed_player(h, entry, sim_world)
         };
-        h.send_place(unit_type, player, tile);
+        if let Some(player) = player {
+            h.send_place(unit_type, player, tile);
+        }
     }
 
     /// 0x262d66: the left button over the game view: a press finds the point (and does nothing more: the
@@ -174,21 +171,11 @@ impl UnitHack {
     }
 }
 
-/// The player slot of the player list's entry `entry`: the slots counted past the empty ones and the local
-/// player's.
-fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32, sim_world: &ee_sim::World) -> i32 {
-    let mut slot = 0i32;
-    let mut left = entry.wrapping_add(1);
-    loop {
-        slot += 1;
-        while h.player_skipped(slot, sim_world) {
-            slot += 1;
-        }
-        left = left.wrapping_sub(1);
-        if left == 0 {
-            return slot;
-        }
-    }
+/// The player on line `entry` of the player list, which leaves out the empty places and the local player. None past
+/// its end.
+fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32, sim_world: &ee_sim::World) -> Option<PlayerId> {
+    let players = (1..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index);
+    players.filter(|&player| !h.player_skipped(player, sim_world)).nth(entry as usize)
 }
 
 #[cfg(test)]

@@ -38,6 +38,8 @@ TYPES = {'char': ('s8', 1), 'signed char': ('s8', 1), 'unsigned char': ('u8', 1)
 RUST_TYPES = {'char': 's8', 'bool': 'bool', 'i8': 's8', 'u8': 'u8', 'i16': 's16', 'u16': 'u16', 'i32': 's32',
               'u32': 'u32', 'f32': 'f32', 'c_char': 's8', 'c_short': 's16', 'c_ushort': 'u16', 'c_int': 's32',
               'c_uint': 'u32', 'c_uchar': 'u8', 'EeTechCivLevel': 'pair_f32'}
+# What a record holds in a type of its own: the column is the number that the type reads and writes.
+RUST_NUMBERS = {'Option<ClassId>': 'i32'}
 RUST_FIELD = re.compile(r'^pub\s+(\w+)\s*:\s*(?:\[\s*(\w+)\s*;\s*([^\]]+)\]|(\w+))\s*,\s*(?://.*)?$')
 SIZES = {'s8': 1, 'u8': 1, 'bool': 1, 's16': 2, 'u16': 2, 's32': 4, 'u32': 4, 'f32': 4, 'pair_f32': 8, 'str': 1,
          'raw': 1, 'pad': 1}
@@ -116,6 +118,8 @@ def _rust_fields(name):
             continue
         if not s or s.startswith('//') or s.startswith('#['):
             continue
+        for typed, number in RUST_NUMBERS.items():
+            s = s.replace(typed, number)
         fm = RUST_FIELD.match(s)
         if not fm:
             raise SystemExit(f'{name}: cannot read the Rust field {s!r}')

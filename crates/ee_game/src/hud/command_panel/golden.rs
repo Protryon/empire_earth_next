@@ -97,7 +97,7 @@ fn replays_the_cpp_golden() {
                     if count != 0 {
                         out.push(format!("  queuetext {count}"));
                     }
-                    let is_calamity = tech_is_calamity(kind, calamity);
+                    let is_calamity = kind == KIND_CALAMITY && calamity != 0;
                     if is_calamity {
                         out.push(format!("  calamity {calamity}"));
                         facts.calamity_cost = cost;
@@ -119,7 +119,7 @@ fn replays_the_cpp_golden() {
                         None => EeScreensButtonUnit::default(),
                         Some((ty, power, f)) => EeScreensButtonUnit {
                             present: true,
-                            unit_type: *ty,
+                            unit_type: ee_sim::ids::ClassId::new(u16::try_from(*ty).unwrap()),
                             power: *power,
                             in_set: by_type(*ty, 0),
                             cloaked: f[1],

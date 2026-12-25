@@ -1,6 +1,132 @@
 # Classic AI campaign
 
+## Rechecking earlier choices
+
+The [strategy review](CLASSIC_STRATEGY_REVIEW.md) follows the
+21 comparisons that retained a positive delivery lead after
+dropping any map and had a positive median map. It separates
+changes already in play from the experiments worth revisiting.
+The [siege exception](CLASSIC_TOWER_COVER.md#test-the-real-siege-exception)
+also exposed two mistaken assumptions in a test fixture. Use
+the real unit categories when testing a mixed group.
+
+The [weapon tests](CLASSIC_WEAPON_TARGETS.md) found 4,063
+choices that could do zero damage. Following two Sampsons
+through the same battle with eleven different draws exposed
+the cost of abandoning a barracks to demolish a settlement.
+On [128 fresh pairs](CLASSIC_WEAPON_TARGETS.md#fresh-maps-and-both-sides),
+the targeting and movement changes together saved some workers and
+buildings but lost military value even after dropping any one map.
+The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
+orders from the route the dog follows when it can explore.
+
+In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
+Yellow units near the first wall. Yellow built a siege factory
+and issued no training orders there. Track this separately from
+target choice by the units already in the field.
+
+The [replacement pilots](CLASSIC_REARM.md) count time in the field
+up to the first age payment in either game. Permitting limited use
+of the slowest resource helped rebuild the army. Much of the
+reduction in citizen losses came from one game.
+
+The [gate experiments](CLASSIC_FORWARD_TOWERS.md) check which side of
+the wall a tower covers. [Classic now covers the approach](CLASSIC_GATE_RELEASE.md).
+The 128 pairs cost 95 fewer citizens in combat. Two wins took
+longer. Spending more to replace soldiers while saving for an age
+remains experimental after a weaker military exchange.
+The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
+reverse those starts to find where an army loses its escort, when it
+buys a gun and what the gun hits.
+The [escort drills and saved assault](CLASSIC_ESCORT.md) separate
+reaching firing range, pulling infantry out of danger, destroying
+a tower and getting through the wall.
+The [follow-up attacks](CLASSIC_SIEGE_ORDERS.md) track each party
+and separate the decision to buy a Catapult from where to fire it.
+One spare weapon was counted repeatedly in a 32-slot attack order.
+
+The [default siege orders](CLASSIC_SIEGE_LIVE.md) pull infantry out
+of tower fire, cover the guns and use the opening. The first full
+match to use them finished 23 minutes 44 seconds earlier.
+Both versions won it. Six other matchups never used the orders.
+
+## One request while saving for the next age
+
+After the last Town Center or Capitol fell, the town
+manager could keep printing `epoch.advance` every second.
+The research manager still held an unpaid request and
+could start it after a rebuild. A new request now waits
+for a producer. An existing unpaid request retains its
+place and its single reservation. A paid order lost with
+the last town can still be requested again.
+
+The [regression test](../../tools/classic_ai/epoch_request_tests.lua)
+covers all three states. For playtest logs, `epoch.advance`
+means that Classic requested the age. A successful
+`next.cmd research` with that age ID is payment.
+`EE-GAME … epoch` records actual arrival.
+
+## Earlier gold and iron research in Classic
+
+**Shipped in `d0bfe824d1`.** The [new default](CLASSIC_MINING_LIVE.md)
+gained 10.1% in metal across a second set of 16 maps.
+The lead after unit losses rose 4,409 per game and
+2,987 on the median map. Renaissance arrivals rose from
+32 to 45. Both policies ended with 30 wins, 25 losses
+and 73 unfinished. The additional military losses
+under towers included soldiers that killed more workers
+and buildings. Check the value of those attacks before
+calling for a retreat.
+
+From Bronze, Classic can request mining upgrades even when
+low gold has stopped ordinary research. This applies to
+personalities using job-based hiring outside Deathmatch,
+island and planet games. It needs at least eight assigned
+miners of one metal. Classic prefers the larger crew and
+requires a producer and room in the existing epoch budget.
+It checks again after 30 seconds if nothing qualifies and
+waits five minutes after a request. Other research and
+the Prehistoric and Stone openings keep their old rules.
+
+The [two-seat trial](CLASSIC_MINING_BOTH_SEATS.md) gained
+14.2% in metal delivered. The version for play checks the
+[current balance](CLASSIC_RESEARCH_PAYMENT.md) just before
+payment so earlier orders still leave at least 150 food and
+100 wood after buying the upgrade. It [guards the queue](CLASSIC_MINING_QUEUE.md)
+at request time to avoid paying twice across an age change.
+The strategy log records `mining.request` with the technology
+and crew size. Use the accepted research order for the
+actual payment time.
+
 ## Retesting close decisions
+
+[A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
+hurt workers left in the original group. Moving the
+whole crew away from the attackers instead saved nine
+of 87 workers within two minutes. In the [follow-up](CLASSIC_WITHDRAWAL_FOLLOWUP.md)
+no orders changed in 32 fresh pairs. In four other
+raids deaths in the same crews fell from 44 to 20
+after two minutes and rose from 56 to 73 after ten.
+Follow the worker through subsequent orders before
+changing the destination.
+
+[Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
+gained 4,647 on average but changed only ten of 32
+games. The protected miners delivered less in five
+minutes even as the whole crew delivered more metal.
+In the [repeat](CLASSIC_MINER_REPEAT.md) the effects
+on deliveries reversed. The mean rose 703, the median
+map was flat and both apparent saves were later losses.
+Keep current assignments. A different rule cut repeated
+wood orders 63% but lost 5,266 on average.
+
+[Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
+increased metal receipts by 14.2% across 16 fresh maps.
+The delivery lead after losses rose 3,886 per game and
+3,341 on the median map. Renaissance arrivals rose from
+44 to 58. After extending the six disputed results the
+win counts tied. The [follow-up](CLASSIC_MINING_LIVE.md)
+verified 312 special payments and traced losses to towers.
 
 [Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
 raised immediate deposits but cost 116 resources from the
@@ -23,7 +149,8 @@ Across four draws it lost 1,642 on average and 1,750
 on the median map. Mining alone gained 9,195 in mean
 lead over ordinary play and 10,626 on the median map.
 It reached Bronze at much the same time and improved
-both gold and iron delivery. Check it from both seats.
+both gold and iron delivery. The two-seat trial above
+confirmed that result.
 
 [The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
 found three turns where an earlier order spent the wood
@@ -1552,6 +1679,22 @@ with several military responses.
 See the [overnight comparisons](CLASSIC_OVERNIGHT.md) for the post-militia hospital, economy, defense and attack experiments.
 
 ## Human playtests
+
+In the [fourth playtest](CLASSIC_GAME_4.md) Yellow twice sent land
+groups to an unfinished barracks while its military training slowed.
+The playtest report follows each group, the live cost of advancing
+and the remaining farm assignments. It includes commands for finding
+the same symptoms in a new log. The [replacement trials](CLASSIC_PRESSURE_PILOTS.md)
+compare training while saving for the next age and show exactly
+what the AI bought after a gold crew fled.
+Classic now [checks that a remote foundation still has a crew](CLASSIC_FRONTIER_AID.md)
+before committing a land force to defend it. The log marks
+declined assignments with `aid.empty`.
+The [guard and repair trials](CLASSIC_GUARD_DECISIONS.md) follow
+111 departures, including one party already chasing a Samson when
+the raid order arrived.
+The [granary replays](CLASSIC_FARM_RELIEF.md) distinguish protecting a
+farm district from leaving another part of town exposed.
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 

@@ -58,9 +58,9 @@ pub(crate) fn map_tab(key: TabKey) -> Option<Rc<MapTab>> {
 }
 
 /// Elevation actions re-anchor the current stroke after the map height changes.
-pub(crate) fn store_mouse_tile(sim_world: &ee_sim::World) {
+pub(crate) fn store_mouse_tile(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) {
     if let Some(TabObj::Elevation(t)) = current_tab(EditorPage::Elevation).and_then(find) {
-        t.canvas.store_mouse_tile(sim_world);
+        t.canvas.store_mouse_tile(owner, sim_world);
     }
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn create(editor: &EditorForm, page: EditorPage, index: &mut u32, sim
         EditorPage::Map => TabObj::Map(mount_map(form, index)),
         EditorPage::Elevation => TabObj::Elevation(mount_elevation(form, index)),
         EditorPage::Terrain => TabObj::Terrain(mount_terrain(form, index, sim_world)),
-        EditorPage::Units => TabObj::Units(ee_screens_seun_new(form, index, sim_world)),
+        EditorPage::Units => TabObj::Units(units_tab_new(form, index, sim_world)),
         EditorPage::Triggers => TabObj::Triggers(Rc::new(TriggerPages::new(form, index, sim_world))),
         EditorPage::Players => TabObj::Players(editor_players_ffi::create(form, index, sim_world)),
         EditorPage::Instructions => TabObj::Instructions(editor_instructions_ffi::create(form, index)),
@@ -122,12 +122,12 @@ pub(crate) fn create(editor: &EditorForm, page: EditorPage, index: &mut u32, sim
 /// Unregister before callbacks.
 pub(crate) fn remove(editor: &EditorForm, page: EditorPage, sim_world: &mut ee_sim::World) {
     match &editor.tabs.replace(page, None) {
-        Some(TabObj::Elevation(t)) => t.canvas.cancel(),
-        Some(TabObj::Terrain(t)) => t.canvas.cancel(),
+        Some(TabObj::Elevation(t)) => t.canvas.cancel(editor.owner),
+        Some(TabObj::Terrain(t)) => t.canvas.cancel(editor.owner),
         Some(TabObj::Units(t)) => {
             sim_world.editor.unit_under_mouse = None;
             sim_world.editor.placement_yaw = 0.0;
-            ee_screens_seun_free(t)
+            units_tab_free(t)
         }
         _ => {}
     }
@@ -137,30 +137,30 @@ pub(crate) fn dispatch(key: TabKey, call: GroupCall, sim_world: &mut ee_sim::Wor
     if !overrides(key.page, call) {
         return;
     }
-    let Some(tab) = find(key) else { return };
+    let Some((owner, tab)) = editor(key.form).and_then(|e| Some((e.owner, e.tabs.get(key.page)?))) else { return };
     match (&tab, call) {
         (TabObj::Map(t), _) => refresh_files(t),
-        (TabObj::Elevation(t), GroupCall::Leave) => t.canvas.cancel(),
+        (TabObj::Elevation(t), GroupCall::Leave) => t.canvas.cancel(owner),
         (TabObj::Elevation(t), GroupCall::MouseMove(at)) => {
             t.mouse_move(&mut CanvasHost, at, sim_world);
-            t.canvas.input(at, None, sim_world);
+            t.canvas.input(owner, at, None, sim_world);
         }
         (TabObj::Elevation(t), _) => {
             t.update(&mut CanvasHost, sim_world);
-            t.canvas.tick(sim_world);
+            t.canvas.tick(owner, sim_world);
         }
         (TabObj::Terrain(t), GroupCall::Leave) => {
-            t.canvas.cancel();
+            t.canvas.cancel(owner);
             t.leave(&mut CanvasHost, sim_world);
         }
         (TabObj::Terrain(t), GroupCall::Enter) => t.enter(&mut CanvasHost, sim_world),
         (TabObj::Terrain(t), GroupCall::MouseMove(at)) => {
             t.mouse_move(&mut CanvasHost, at, sim_world);
-            t.canvas.input(at, Some(t), sim_world);
+            t.canvas.input(owner, at, Some(t), sim_world);
         }
         (TabObj::Terrain(t), _) => {
             t.update(&mut CanvasHost, sim_world);
-            t.canvas.tick(sim_world);
+            t.canvas.tick(owner, sim_world);
         }
         (TabObj::Units(t), call) => {
             let event = match call {

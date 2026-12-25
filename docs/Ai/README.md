@@ -11,6 +11,31 @@ to its own [result tables](results/).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
+* [Trace Yellow’s last attacks](CLASSIC_GAME_4.md) and [test replacements while saving](CLASSIC_PRESSURE_PILOTS.md).
+* [Compare three ways to pay for troops while saving for an age](CLASSIC_REARM.md).
+* [Reconstruct the wall, its tower coverage and the missing siege weapons](CLASSIC_GAME_4_WALLS.md).
+* [Place and repair towers on the enemy side of a gate](CLASSIC_FORWARD_TOWERS.md).
+* [Check how often the new default towers fire and what they cost](CLASSIC_GATE_RELEASE.md).
+* [Track siege from an idle factory to a shot at a wall](CLASSIC_SIEGE_PRODUCTION.md).
+* [Pull infantry back and keep them safe until siege makes a passage](CLASSIC_ESCORT.md).
+* [Follow the same attack from its orders to its last surviving gun](CLASSIC_SIEGE_ORDERS.md).
+* [Test Classic's default siege orders against standard and upgraded towers](CLASSIC_SIEGE_LIVE.md).
+* [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
+* [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
+* [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
+* [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
+* [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
+* [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
+* [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
+* [Time a breach and trace every melee helper's losses](CLASSIC_WALL_HELP.md).
+* [Check which tower shots the player could see and when returning raiders died](CLASSIC_TOWER_VISIBILITY.md).
+* [Follow surviving raiders and compare four ways to bring them home](CLASSIC_RAID_RELEASE.md).
+* [Measure how much firepower returns after a gun loses its escort](CLASSIC_STRANDED_GUNS.md).
+* [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
+* [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
+* [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).
+* [Check siege targets and replay a settlement attack](CLASSIC_WEAPON_TARGETS.md).
+* [Test who controls the Canine Scout and where it goes](CLASSIC_DOG_DRAFT.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
@@ -49,6 +74,9 @@ to its own [result tables](results/).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
 * [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check earlier mining from both seats on fresh maps](CLASSIC_MINING_BOTH_SEATS.md).
+* [Verify the mining default, actual payments and the cost of attacks under towers](CLASSIC_MINING_LIVE.md).
+* [Extend all mining games to 300 minutes and compare early signs of victory](CLASSIC_LATE_WINNERS.md).
 * [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
 * [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
@@ -77,6 +105,7 @@ to its own [result tables](results/).
 * [Test the same exposed repair with and without an established food supply](CLASSIC_FOOD_REPAIRS.md).
 * [Compare those repairs with skipping the job in every food state](CLASSIC_REPAIR_TIMING.md).
 * [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
+* [Check what happened to the most promising older rules](CLASSIC_STRATEGY_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 
@@ -87,7 +116,11 @@ to its own [result tables](results/).
 * [Retest the guard, repair and retreat rules on eight fresh maps](CLASSIC_FRESH_DEFENSE.md).
 * [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
+* [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Follow cutters from a dangerous tree to a repair job and check the late economy](CLASSIC_CUTTER_REPAIRS.md).
+* [Repeat the miner test and play out the two apparent escapes](CLASSIC_MINER_REPEAT.md).
 * [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
+* [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).
 
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
@@ -96,6 +129,8 @@ to its own [result tables](results/).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
 * [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
+* [Compare split retreats with keeping the crew together](CLASSIC_WITHDRAWAL_SIDES.md).
+* [Follow the same workers for ten minutes after a new withdrawal order](CLASSIC_WITHDRAWAL_FOLLOWUP.md).
 
 ## Playtests and release checks
 

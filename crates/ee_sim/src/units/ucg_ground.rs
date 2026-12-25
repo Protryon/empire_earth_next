@@ -1,27 +1,21 @@
-//! The ground and sea classes' unit bodies over their C++ statements (the units' lane, round 7; were
-//! EEUnitClassGround.cpp): `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`,
-//! `ResourceSimpleUnitCreated`, `LandUnitCreated`, `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward`
-//! called it), `NavalUnitCreated`, `NavalHasArrived`, `UpdateResourceUnit`.
+//! The ground and sea classes' unit bodies over their host (the units' lane, round 7; were EEUnitClassGround.cpp):
+//! `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`, `ResourceSimpleUnitCreated`, `LandUnitCreated`,
+//! `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward` called it), `NavalUnitCreated`, `NavalHasArrived`,
+//! `UpdateResourceUnit`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 #[cfg(test)]
 use ee_base::math::um::floor;
-#[cfg(test)]
-pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
+use ee_data::known;
 
-const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
-const ACTION_FLY: u32 = 1006;
-#[cfg(test)]
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
-#[cfg(test)]
-const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
@@ -151,7 +145,7 @@ pub fn land_created<H: UcHost + ?Sized>(
     #[cfg(test)]
     {
         h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
-        if h.unit_type_id(unit, sim_world) == UNIT_TYPE_RADIO_MAN {
+        if h.unit_type_id(unit, sim_world) == known::unit::INF10_RADIO_MAN {
             h.edit_unit(unit, UnitEdit::PowerFromClass, sim_world);
         }
     }
@@ -174,7 +168,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
 ) {
-    let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE, sim_world);
+    let (plane_class, plane_profile) = h.class_by_type(known::unit::A_PARATROOPER_PLANE, sim_world);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
@@ -194,7 +188,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     h.edit_unit(plane, UnitEdit::FlightTime(1_000_000), sim_world);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true, sim_world);
-    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.start_unit_action(plane, EEUnitActionID::kActionFly, sim_world);
     h.unit_action_changed(plane, sim_world);
 }
 
@@ -214,7 +208,7 @@ pub fn naval_created<H: UcHost + ?Sized>(
 
 /// `NavalHasArrived(unit, value)`: whether the ship may stop (already sinking, a slow request, or at the path's end
 /// tile with its speed reached).
-// the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
+// the original's `collision_radius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 #[cfg(test)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
@@ -234,7 +228,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
             || hull.radius >= 2.0
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == Some(crate::unit_ids::EEUnitGoalKind::kGoalLocation)
             }))
     {
         return !(hull.radius < value);

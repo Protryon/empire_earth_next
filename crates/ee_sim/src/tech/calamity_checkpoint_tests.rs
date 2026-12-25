@@ -1,13 +1,14 @@
 use super::*;
-use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::ids::CalamityClassHandle;
+use crate::ids::CalamityId;
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 
 fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mUnitID = id;
+    unit.rts.unit_id = id;
     let (key, handle) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     (key, handle)
 }
 
@@ -22,7 +23,7 @@ fn classes(base: u64) -> [ClassSnapshot; 2] {
             handle: CalamityClassHandle::from_u64(base + 1),
             kind: Some(Calamity::kCalamityLeprosy),
             functor: Some(Default::default()),
-            functor_handle: ContagionFunctorHandle::from_u64(base + 2),
+            functor_handle: CalamityClassHandle::from_u64(base + 2),
             class_flags: 8,
             ..Default::default()
         },
@@ -43,34 +44,34 @@ fn source() -> WorldStore {
     let (caster_key, caster) = insert(&mut world, 71);
     let (target_key, target) = insert(&mut world, u32::MAX);
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = storm.handle;
-    head.links.mTargetUnit = Some(target);
-    head.fields.mHasTargetUnit = true;
-    head.fields.mTimeAlive = 900.;
-    head.fields.mIntPlaceHolder1 = -55;
-    head.links.mSound = std::num::NonZeroUsize::new(777).map(crate::units::audio::SoundNode);
-    head.links.mSecondarySound = std::num::NonZeroUsize::new(888).map(crate::units::audio::SoundNode);
-    head.links.mEffectHandle.mValue = 91;
-    head.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
-    head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 7, mY: 11 };
-    head.tail.mEffectGeneration.push(49);
+    head.links.class = storm.handle;
+    head.links.target_unit = Some(target);
+    head.fields.has_target_unit = true;
+    head.fields.time_alive = 900.;
+    head.fields.int_place_holder1 = -55;
+    head.links.sound = std::num::NonZeroUsize::new(777).map(crate::units::audio::SoundNode);
+    head.links.secondary_sound = std::num::NonZeroUsize::new(888).map(crate::units::audio::SoundNode);
+    head.links.effect_handle.value = 91;
+    head.links.target_location = Ge3DPoint::new(3., 4., 5.);
+    head.tail.tile_place_holder1 = EeCalamityTile { x: 7, y: 11 };
+    head.tail.effect_generation.push(49);
     world.units_mut().add_holder(target_key).unwrap();
     world.active_casts.activate_order(head, &storm);
     assert_eq!(CalamityCheckpoint::capture(&world), Err(Error::UnregisteredUnit));
-    world.units_mut().get_mut(target_key).unwrap().rts.mUnitID = 82;
+    world.units_mut().get_mut(target_key).unwrap().rts.unit_id = 82;
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = infection.handle;
-    head.fields.mIntPlaceHolder1 = 12;
-    head.links.mCasterUnit = Some(caster);
-    head.fields.mOriginatingUnitID = 71;
+    head.links.class = infection.handle;
+    head.fields.int_place_holder1 = 12;
+    head.links.caster_unit = Some(caster);
+    head.fields.originating_unit_id = 71;
     world.units_mut().add_holder(caster_key).unwrap();
     let (cast, _) = world.active_casts.activate_order(head, &infection);
     world.contagions.next_id = 17;
-    let fields = EeContagionHelperFields { mHelperID: 12, mTimeSinceLastSpread: 18., mTimeSinceLastUpdate: 67. };
+    let fields = EeContagionHelperFields { helper_id: 12, time_since_last_spread: 18., time_since_last_update: 67. };
     for key in [target_key, caster_key, target_key] {
         world.units_mut().add_holder(key).unwrap();
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.complex.mCalamityFlags = 8;
+        unit.complex.calamity_flags = 8;
     }
     world.contagions.stage_helper(fields, &infection, cast, vec![target, caster, target]);
     WorldStore::new(world)
@@ -83,7 +84,7 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     let checkpoint = src.inspect(CalamityCheckpoint::capture).unwrap();
     let checkpoint = CalamityCheckpoint::decode(&checkpoint.encode(sim_world).unwrap()).unwrap();
     let storm = &checkpoint.orders[0];
-    assert_eq!(storm.fields.mTargetUnitID, u32::MAX);
+    assert_eq!(storm.fields.target_unit_id, u32::MAX);
     assert_eq!(storm.target, Some(SavedUnitId::new(82)));
     let mut dest = setup(500);
     let (target_key, target) = insert(&mut dest, 82);
@@ -96,21 +97,21 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     dst.inspect(|world| {
         let db = &world.active_casts;
         let (_, _, fields, links) = db.order(0).unwrap();
-        assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(500)));
-        assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
-        assert_eq!(links.mTargetUnit, Some(target));
-        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (None, None, 0));
+        assert_eq!(links.class, Some(CalamityClassHandle::fixture(500)));
+        assert_ne!(links.target_unit, old_links.target_unit);
+        assert_eq!(links.target_unit, Some(target));
+        assert_eq!((links.sound, links.secondary_sound, links.effect_handle.value), (None, None, 0));
         assert_eq!(checksum(&fields, [3., 4., 5.], [7, 11]), checksum(&before, [3., 4., 5.], [7, 11]));
         let (second, _, _, links) = db.order(1).unwrap();
-        assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(501)));
-        assert_eq!(links.mCasterUnit, Some(caster));
+        assert_eq!(links.class, Some(CalamityClassHandle::fixture(501)));
+        assert_eq!(links.caster_unit, Some(caster));
         let helper = world.contagions.helper(12).unwrap();
         assert_eq!(helper.calamity, Some(second));
-        assert_eq!(helper.functor, Some(ContagionFunctorHandle::fixture(502)));
+        assert_eq!(helper.functor, Some(CalamityClassHandle::fixture(502)));
         assert_eq!(helper.units, [target, caster, target]);
         assert_eq!(world.units().holders(caster_key), Some(3));
         assert_eq!(world.units().holders(target_key), Some(4));
-        assert_eq!(world.units().get(target_key).unwrap().complex.mCalamityFlags, 8);
+        assert_eq!(world.units().get(target_key).unwrap().complex.calamity_flags, 8);
     });
     assert_eq!(dst.update(|w| checkpoint.restore(w)), Err(Error::DestinationOccupied));
     assert!(dst.update(World::take_outputs).is_none());
@@ -133,14 +134,14 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
     checkpoint.helpers[0].order = 0;
     assert_eq!(checkpoint.restore(&mut world), Err(Error::InvalidHelper(12)));
     checkpoint.helpers[0].order = 1;
-    checkpoint.orders[1].class_index = 0;
+    checkpoint.orders[1].calamity = CalamityId::new(0);
     assert_eq!(checkpoint.restore(&mut world), Err(Error::MissingClass));
     assert_eq!(world.contagions.next_id, 9);
     assert_eq!(world.contagions.helpers().len(), 0);
     assert_eq!(world.active_casts.active_count(), 0);
     for key in [target, caster] {
         assert_eq!(world.units().holders(key), Some(1));
-        assert_eq!(world.units().get(key).unwrap().complex.mCalamityFlags, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.calamity_flags, 0);
     }
 }
 
@@ -156,10 +157,10 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
         let db = &world.shared.environment.calamities;
         world.calamity_classes.replace_classes(vec![Some(class)]);
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = Some(CalamityClassHandle::fixture(101));
-        head.fields.mEpicenterFactor = factor;
-        head.links.mShakeLocation = at;
-        head.links.mTargetLocation = Ge3DPoint::new(2., 3., 0.);
+        head.links.class = Some(CalamityClassHandle::fixture(101));
+        head.fields.epicenter_factor = factor;
+        head.links.shake_location = at;
+        head.links.target_location = Ge3DPoint::new(2., 3., 0.);
         world.active_casts.activate_order(head, &class);
         world
     };
@@ -169,15 +170,15 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     let saved = CalamityCheckpoint::capture(&live).unwrap();
     assert_eq!(saved, CalamityCheckpoint::capture(&offline).unwrap());
     let (_, _, fields, links) = live.active_casts.order(0).unwrap();
-    assert_eq!(fields.mEpicenterFactor, 0.2);
-    assert_eq!(links.mShakeLocation, camera);
+    assert_eq!(fields.epicenter_factor, 0.2);
+    assert_eq!(links.shake_location, camera);
     let mut restored = World::new();
     restored.calamity_classes.replace_classes(vec![Some(class)]);
     saved.restore(&mut restored).unwrap();
     let (_, _, fields, links) = restored.active_casts.order(0).unwrap();
-    assert_eq!(fields.mEpicenterFactor, 1.);
-    assert_eq!(links.mShakeLocation, Ge3DPoint::default());
-    assert_eq!(links.mTargetLocation, Ge3DPoint::new(2., 3., 0.));
+    assert_eq!(fields.epicenter_factor, 1.);
+    assert_eq!(links.shake_location, Ge3DPoint::default());
+    assert_eq!(links.target_location, Ge3DPoint::new(2., 3., 0.));
 }
 
 #[test]
@@ -249,13 +250,13 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
     assert!(decode(&bytes).is_err());
     assert_eq!(archive.next_helper_id, 12);
     assert_eq!(archive.orders.len(), 2);
-    assert_eq!(archive.orders[0].fields.mIntPlaceHolder1, 10);
-    assert_eq!(archive.orders[1].fields.mIntPlaceHolder1, 12);
+    assert_eq!(archive.orders[0].fields.int_place_holder1, 10);
+    assert_eq!(archive.orders[1].fields.int_place_holder1, 12);
     let order = &archive.orders[0];
     assert_eq!(order.rectangle, GeRectangle { left: 1., top: 2., right: 3., bottom: 4. });
     assert_eq!(order.location, Ge3DPoint::new(5., 6., 7.));
     assert_eq!(order.generations, [0, 0, 0, 0, 0, 0, 42]);
-    assert_eq!(order.tile, EeCalamityTile { mX: 13, mY: 15 });
+    assert_eq!(order.tile, EeCalamityTile { x: 13, y: 15 });
     assert_eq!(archive.helpers.len(), 2);
     assert_eq!(archive.helpers[0].order, 1);
     assert_eq!(archive.helpers[1].order, 0);

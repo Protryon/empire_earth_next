@@ -6,7 +6,7 @@ use super::bodies::{
     SelectedOrders, UnitCommand, View,
 };
 use crate::ids::{GroupId, PlayerHandle, UnitHandle};
-use crate::message_ids::EEMessageID;
+use crate::message_ids::GameMessageKind;
 use crate::units::cu_body::game::Game;
 use crate::units::{cu_cargo, uu_body::Replacement};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView};
@@ -47,22 +47,22 @@ impl Orders {
         world: &mut crate::World,
         roster: Option<crate::world::view::Header>,
         sender: Option<PlayerHandle>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         record: &Record<'_>,
     ) -> Option<Action> {
         let sender = sender.and_then(|p| PlayerView::from_world_handle(world, p));
-        if let Some(order) = decode_order(record, kind as u8) {
+        if let Some(order) = decode_order(record, kind) {
             let route = order.route(record);
             let actor = match route {
                 OrderRoute::Independent => None,
-                OrderRoute::NamedGroup(index) => match roster {
-                    Some(header) => header.of(world).in_arena(world).player(index as usize),
+                OrderRoute::NamedGroup(named) => match roster {
+                    Some(header) => named.and_then(|named| header.of(world).in_arena(world).player(named.index())),
                     // An installed AI can only name its own selection. The
                     // sender already passed the borrowed-slot check.
                     None => {
                         let actor = sender?;
-                        let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
-                        if world.player(slot)?.handle() != actor.key() || actor.id() != u32::from(slot.raw()) {
+                        let named = named?;
+                        if world.player(named)?.handle() != actor.key() || actor.player_id() != Some(named) {
                             return None;
                         }
                         Some(actor)
@@ -74,17 +74,17 @@ impl Orders {
             let group = match route {
                 OrderRoute::Independent | OrderRoute::Sender => None,
                 OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
-                    actor.and_then(|p| p.player().objects.mActiveGroup)
+                    actor.and_then(|p| p.player().objects.active_group)
                 }
             };
             return Some(Action::Unit { player, group, order });
         }
-        if kind == EEMessageID::kMessageImproveUnit {
+        if kind == GameMessageKind::ImproveUnit {
             AcceptedImprovement::decode(record)?.apply_in(world)?;
             return Some(Action::Publish);
         }
-        let selection = sender.map_or((None, None), |p| (Some(p.key()), p.player().objects.mActiveGroup));
-        if kind == EEMessageID::kMessageReplantFarms {
+        let selection = sender.map_or((None, None), |p| (Some(p.key()), p.player().objects.active_group));
+        if kind == GameMessageKind::ReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
         let (orders, first) = SelectedOrders::start(

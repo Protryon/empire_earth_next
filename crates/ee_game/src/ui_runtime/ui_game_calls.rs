@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::iced_ui::ScreenId;
 use crate::physics::PhysicsTimer;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
@@ -38,19 +39,13 @@ impl<C: Cpp> GameHost<'_, C> {
 
 impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn pause_graphics(&mut self) {
-        pause_graphics(self.c);
+        pause_graphics(self.c, self.ui.owner);
     }
     fn resume_graphics(&mut self) {
-        self.c.ui_resume_graphics();
+        self.c.ui_resume_graphics(self.ui.owner);
     }
     fn graphics_paused(&mut self) -> bool {
-        self.c.ug_graphics_paused()
-    }
-    fn lock_options(&mut self, world: &mut World) {
-        self.c.options_write_lock(world);
-    }
-    fn unlock_options(&mut self, world: &mut World) {
-        self.c.options_write_unlock(world);
+        self.c.ug_graphics_paused(self.ui.owner)
     }
 
     fn set_screen_active(&mut self, active: bool, world: &mut World) {
@@ -185,14 +180,14 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_wait_for_preload(self.ui.owner, world);
     }
     fn release_scene(&mut self, world: &mut World) {
-        let resume = !self.c.gfx_paused();
+        let resume = !self.c.gfx_paused(self.ui.owner);
         if resume {
-            pause_graphics(self.c);
+            pause_graphics(self.c, self.ui.owner);
         }
-        self.c.gfx_wait_for_queue();
+        self.c.gfx_wait_for_queue(self.ui.owner);
         self.c.gfx_release_scene(world, self.ui.owner);
         if resume {
-            self.c.gfx_post_resume();
+            self.c.gfx_post_resume(self.ui.owner);
         }
     }
     fn clear_actions(&mut self, world: &mut World) {
@@ -200,8 +195,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
 
     fn restart_ambient_sounds(&mut self) {
-        self.c.ambient_enable_from_settings();
-        self.c.ambient_restart();
+        self.c.ambient_enable_from_settings(self.ui.owner);
+        self.c.ambient_restart(self.ui.owner);
     }
     fn start_music(&mut self) {
         self.c.ug_music(self.ui.owner);
@@ -219,11 +214,15 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn prepare_map_save(&mut self, world: &mut World) {
         self.c.ug_prepare_save(world, self.ui.owner);
     }
-    fn save_default_scenario(&mut self, world: &mut World) -> bool {
-        self.c.ug_save_scenario(world) as i32 == 0
+    fn save_default_scenario(&mut self, world: &mut World) -> Result<(), Vec<u8>> {
+        let mut why = Vec::new();
+        match self.c.ug_save_scenario(Out::of(&mut why), world) as i32 {
+            0 => Ok(()),
+            _ => Err(why),
+        }
     }
-    fn show_save_error(&mut self) {
-        self.c.ug_save_error();
+    fn show_save_error(&mut self, why: &[u8]) {
+        self.c.ug_save_error(Text::of(why));
     }
     fn select_default_scenario(&mut self, world: &mut World) {
         let mut extension = Vec::new();
@@ -238,9 +237,9 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.message(string_ids::IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
     fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
-        let header = self.c.header_new(world);
-        self.c.header_set_versions(&header);
-        self.c.header_load(&header, file, world) == 0
+        let mut header = self.c.header_new(world);
+        self.c.header_set_versions(&mut header);
+        self.c.header_load(&mut header, file, world) == 0
     }
     fn file_is_scenario(&mut self, file: &DataFile) -> bool {
         self.c.ug_file_is_scenario(Text::of(file.name()))
@@ -265,7 +264,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.server_allow_new_players(false);
         self.c.server_set_load_responses(false);
         self.c.server_set_load_state(true);
-        self.c.server_set_game_state(2);
+        self.c.server_set_loading();
         self.c.server_set_humans(1);
         self.c.server_set_multiplayer(false);
     }
@@ -290,18 +289,18 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn pause_for_editor(&mut self) {
         self.c.server_pause();
         self.c.music_pause(self.ui.owner);
-        self.c.ambient_stop_sounds();
-        self.c.ambient_pause();
+        self.c.ambient_stop_sounds(self.ui.owner);
+        self.c.ambient_pause(self.ui.owner);
         crate::menu::chat_log_ffi::clear(self.ui.owner);
     }
 
     fn builder_music(&mut self) -> Vec<u8> {
         let mut file = Vec::new();
-        self.c.form_music(iced_ui::FORM_CIV_BUILDER, Out::of(&mut file));
+        self.c.form_music(ScreenId::CivBuilder, Out::of(&mut file));
         file
     }
     fn set_builder_music(&mut self, file: &[u8]) {
-        self.c.form_set_music(iced_ui::FORM_CIV_BUILDER, Text::of(file));
+        self.c.form_set_music(ScreenId::CivBuilder, Text::of(file));
     }
     fn can_buy_civilization(&mut self, world: &mut World) -> bool {
         self.c.ug_can_buy_civ(world)

@@ -26,7 +26,7 @@ use ee_sim::{
 use std::rc::Rc;
 
 fn queue_two_ticks(world: &mut World) {
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 2, ..world.saved_physics() });
 }
 
 fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
@@ -42,7 +42,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     }
     let mut table = GraphicTable::default();
     let mut model = GraphicDefinition::default();
-    model.fields.mMediaIndex = 1;
+    model.fields.media_index = 1;
     // One attack point and no weapon: shots start and end at the default point.
     let shape = CemModel {
         counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
@@ -58,36 +58,36 @@ fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     let handle = table.push_with_geometry(model, geometry);
     world.install_graphics(table);
     let mut stats = UnitClassUpgrade::new(None);
-    stats.links.mModel = handle;
-    stats.fields.mMaxVelocity = 1.;
+    stats.links.model = handle;
+    stats.fields.max_velocity = 1.;
     let stats = Some(world.register_upgrade(stats));
     let class = ClassId::new(1);
     let mut space = UnitClass::new();
-    space.fields.mDomains = Domains::SPACE;
+    space.fields.domains = Domains::SPACE;
     world.unit_classes_mut().insert(class, space);
     let units = [(1., 1), (11., 2)].map(|(y, raw)| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = raw;
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mHitPoints = 1;
-        unit.unit.mStats = stats;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+        unit.rts.unit_id = raw;
+        unit.unit.unit_class = Some(class);
+        unit.unit.hit_points = 1;
+        unit.unit.stats = stats;
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[1][3] = y;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         world.units_mut().register_saved_id(SavedUnitId::new(raw), key);
         (key, handle)
     });
     let row = |kind, duration| {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
-                mKind: kind,
-                mParam2: if kind == 0x3e { 0.25 } else { 0. },
-                mDetailLevel: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
-                mDuration: duration,
-                mParam5: 0.75,
-                mParam7: 0.75,
+                kind,
+                param2: if kind == 0x3e { 0.25 } else { 0. },
+                detail_level: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
+                duration,
+                param5: 0.75,
+                param7: 0.75,
                 ..Default::default()
             },
             object: None,
@@ -125,7 +125,7 @@ fn area_icons_without_a_manager_preserve_the_same_checkpoint_at_low_and_high_det
         let (mut world, [(key, source), _]) = fixture(false);
         world.shared.graphic_effects.set_detail(detail);
         world.start_offline_projectiles();
-        world.units_mut().get_mut(key).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(key).unwrap().complex.num_area_effects = 1;
         for index in [4, 5] {
             assert!(!world.create_effect(icon(&world, index, source)).handle.is_none());
         }
@@ -137,7 +137,7 @@ fn area_icons_without_a_manager_preserve_the_same_checkpoint_at_low_and_high_det
         assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
         store.inspect(|w| {
             assert_eq!(w.units().holders(key), Some(2));
-            assert_eq!(w.units().get(key).unwrap().complex.mNumAreaEffects, 0);
+            assert_eq!(w.units().get(key).unwrap().complex.num_area_effects, 0);
             (bytes, w.checkpoint_projectiles().unwrap(), w.gameplay_seed())
         })
     };
@@ -158,15 +158,15 @@ fn icons_follow_the_swapped_unit_and_consume_counts_only_in_effect_order() {
         let canceled = world.create_effect(icon(&world, 4, from)).handle;
         world.destroy_effect(canceled);
         assert!(world.queue_unit_swap(UnitSwap { old, new }));
-        world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
-        world.units_mut().get_mut(new).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(old).unwrap().complex.num_area_effects = 1;
+        world.units_mut().get_mut(new).unwrap().complex.num_area_effects = 1;
         let store = Rc::new(WorldStore::new(world));
         store.update(|sim_world| flush_world(store.as_ref(), sim_world));
         let mut server = Server::default();
         let state = || {
             store.inspect(|w| {
                 [old, new]
-                    .map(|id| (w.units().get(id).unwrap().complex.mNumAreaEffects, w.units().holders(id).unwrap()))
+                    .map(|id| (w.units().get(id).unwrap().complex.num_area_effects, w.units().holders(id).unwrap()))
             })
         };
         assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
@@ -216,7 +216,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
         assert!(advance(&store, Inputs::default()).unwrap().is_none());
         store.inspect(|world| {
             assert_eq!(world.gameplay_seed(), 123);
-            assert_eq!(world.saved_physics().mNumTicksDone, 0);
+            assert_eq!(world.saved_physics().num_ticks_done, 0);
             assert_eq!([a, b].map(|id| world.units().holders(id).unwrap()), [1, 2]);
         });
     }
@@ -346,7 +346,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
             assert_eq!(keys.map(|id| w.units().holders(id).unwrap()), [1, 1]);
             (
                 points,
-                w.units().get(keys[1]).unwrap().complex.mRoll.to_bits(),
+                w.units().get(keys[1]).unwrap().complex.roll.to_bits(),
                 w.gameplay_seed(),
                 w.checkpoint_projectiles().unwrap(),
             )
@@ -373,7 +373,7 @@ fn missing_ambiguous_or_exhausted_unit_cannot_partially_restore() {
     assert_eq!(dest.units().holders(a), Some(1));
     dest.units_mut().set_holders(b, 1);
     let mut duplicate = Box::new(Unit::new(true));
-    duplicate.rts.mUnitID = 2;
+    duplicate.rts.unit_id = 2;
     let extra = dest.units_mut().insert(duplicate, false).0;
     assert!(dest.restore_projectiles(&bytes).is_err());
     dest.units_mut().remove(extra);
@@ -388,12 +388,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
         w.shared.graphic_effects.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields {
-                    mKind: 0x40,
-                    mDuration: duration,
-                    mParam7: 0.25,
-                    ..Default::default()
-                },
+                fields: EeDataGraphicEffectFields { kind: 0x40, duration, param7: 0.25, ..Default::default() },
                 object: None,
                 linked: [2, 0, 0],
             }),
@@ -489,7 +484,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
         let (other, handle) = world.units_mut().insert(removed.unit, false);
         assert_eq!(handle, to);
         assert_ne!(other, victim);
-        world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
+        world.units_mut().get_mut(other).unwrap().unit.complex_unit = Some(other);
         assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
         queue_two_ticks(&mut world);
         let store = Rc::new(WorldStore::new(world));
@@ -528,10 +523,10 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         roster.install(&mut w).unwrap();
         let class = ClassId::new(1);
         let row = w.unit_classes_mut().get_mut(class).unwrap();
-        row.fields.mIsComplex = 1;
-        row.fields.mUnitType = 1;
-        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats;
-        w.upgrade_mut(upgrade).unwrap().links.mUnitClass = Some(class);
+        row.fields.is_complex = 1;
+        row.fields.unit_type = ClassId::new(1);
+        let upgrade = w.units().get(units[0].0).unwrap().unit.stats;
+        w.upgrade_mut(upgrade).unwrap().links.unit_class = Some(class);
         w.player_mut(player).unwrap().objects.upgrades = vec![None, upgrade];
         (w, units)
     };
@@ -540,19 +535,19 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let ids = [1, 2].map(|i| SavedUnitId::from_parts(player, i));
     for ((key, handle), id) in [(a, from), (b, to)].into_iter().zip(ids) {
         let u = world.units_mut().get_mut(key).unwrap();
-        u.rts.mUnitID = id.raw();
-        u.rts.mPlayer = Some(player);
+        u.rts.unit_id = id.raw();
+        u.rts.player = Some(player);
         world.units_mut().register_saved_id(id, key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id.sequence() as usize];
         bucket.first = Some(handle);
         bucket.count = 1;
     }
-    world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
-    world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
+    world.units_mut().get_mut(a).unwrap().rts.next = Some(b);
+    world.units_mut().get_mut(b).unwrap().rts.previous = Some(a);
     let seat = world.player_mut(player).unwrap();
-    seat.rts.mUnitCount = 2;
-    seat.objects.mFirstUnit = Some(from);
-    seat.objects.mLastUnit = Some(to);
+    seat.rts.unit_count = 2;
+    seat.objects.first_unit = Some(from);
+    seat.objects.last_unit = Some(to);
 
     world.start_offline_projectiles();
     let active_icon = world.create_effect(icon(&world, 5, from)).handle;
@@ -570,7 +565,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     live.update(|w| {
         // An admitted icon survived the first tick. A rebuild before
         // checkpoint requests its retirement on the following tick.
-        w.units_mut().get_mut(a).unwrap().complex.mNumAreaEffects = 1;
+        w.units_mut().get_mut(a).unwrap().complex.num_area_effects = 1;
         // The beam follows the target. The shot continues along its initial line.
         w.units_mut().get_mut(b).unwrap().physical_model.location.m[1][3] = 23.;
         assert!(UnitArchive::capture(w).is_err());
@@ -596,7 +591,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let resumed = Rc::new(WorldStore::new(world));
     let mut restored = archive.restore_turn(&resumed, None).unwrap();
     assert_eq!(resumed.inspect(holds), [3, 3]);
-    assert_eq!(resumed.inspect(|w| w.units().get(keys[0]).unwrap().complex.mNumAreaEffects), 1);
+    assert_eq!(resumed.inspect(|w| w.units().get(keys[0]).unwrap().complex.num_area_effects), 1);
     assert_eq!(save(&resumed, &restored, MatchUnits::Roster).unwrap(), bytes);
 
     let finish = |store: &Rc<WorldStore>, server: &mut Server| {
@@ -611,8 +606,8 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
             })
             .collect();
         let roll = store.inspect(|w| {
-            assert_eq!(w.units().get_by_saved(ids[0]).unwrap().complex.mNumAreaEffects, 0);
-            w.units().get_by_saved(ids[1]).unwrap().complex.mRoll
+            assert_eq!(w.units().get_by_saved(ids[0]).unwrap().complex.num_area_effects, 0);
+            w.units().get_by_saved(ids[1]).unwrap().complex.roll
         });
         (impacts, roll.to_bits(), store.inspect(|world| world.gameplay_seed()))
     };
@@ -632,14 +627,14 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         rebuilt.units_mut().remove(key).unwrap();
     }
     second.units.unwrap().install(&mut rebuilt).unwrap();
-    assert_eq!(rebuilt.units().get_by_saved(ids[1]).unwrap().complex.mRoll.to_bits(), expected.1);
+    assert_eq!(rebuilt.units().get_by_saved(ids[1]).unwrap().complex.roll.to_bits(), expected.1);
     let mut damaged = UnitArchive::capture(&rebuilt).unwrap().encode().unwrap();
     let tail = damaged.last_chunk_mut::<4>().unwrap();
     assert_eq!(*tail, expected.1.to_le_bytes());
     *tail = f32::INFINITY.to_le_bytes();
     assert!(UnitArchive::decode(&damaged).is_err());
     let rebuilt_key = rebuilt.units().id_by_saved(ids[1]).unwrap();
-    rebuilt.units_mut().get_mut(rebuilt_key).unwrap().complex.mRoll = f32::NAN;
+    rebuilt.units_mut().get_mut(rebuilt_key).unwrap().complex.roll = f32::NAN;
     assert!(UnitArchive::capture(&rebuilt).is_err());
 }
 
@@ -662,12 +657,12 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
         assert_eq!(world.units().holders(id), Some(7));
     });
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
     });
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     store.inspect(|world| {
         assert_eq!(world.units().holders(id), Some(1));
-        assert_eq!(world.units().get(id).unwrap().complex.mRoll, 0.);
+        assert_eq!(world.units().get(id).unwrap().complex.roll, 0.);
     });
 }
 
@@ -692,10 +687,10 @@ fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
         let (key, address) = world.units_mut().insert(payload, false);
         assert_eq!(address, target);
         assert_ne!(key, old);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         world.units_mut().register_saved_id(SavedUnitId::new(2), key);
         world.units_mut().add_holder(key).unwrap();
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() });
         key
     });
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
@@ -900,7 +895,7 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     assert_eq!(holders(), [3, 4]);
     store.update(|w| {
         queue_two_ticks(w);
-        w.units_mut().get_mut(old).unwrap().unit.mHitPoints = 0;
+        w.units_mut().get_mut(old).unwrap().unit.hit_points = 0;
     });
     let mut server = Server::default();
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
@@ -936,9 +931,9 @@ fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick(
     let (mut restored, [(id, _), _]) = fixture(true);
     restored.restore_projectiles(&checkpoint).unwrap();
     assert_eq!(restored.checkpoint_projectiles().unwrap(), checkpoint);
-    let stats = restored.units().get(id).unwrap().unit.mStats;
-    restored.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 100;
-    restored.units_mut().get_mut(id).unwrap().unit.mHitPoints = 100;
+    let stats = restored.units().get(id).unwrap().unit.stats;
+    restored.upgrade_mut(stats).unwrap().fields.max_hit_points = 100;
+    restored.units_mut().get_mut(id).unwrap().unit.hit_points = 100;
     queue_two_ticks(&mut restored);
     let mut server = Server::default();
     let store = Rc::new(WorldStore::new(restored));

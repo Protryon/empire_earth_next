@@ -1,8 +1,8 @@
-//! The terrain's render object's sky and clouds (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`): the time of
-//! day's blend of the four sky bands (`UpdateSkyColors`: 17 steps, the fog colour the lowest band), the sky dome's
-//! and the star models' points stretched over the map's square, the cloud layer's points and its scrolled texture
-//! coordinates (`UpdateCloudLayer`), and the scenario editor's grid mode step (`StepGridMode`). The C++ keeps the
-//! models, every vertex-array call and the draws.
+//! The terrain's render object's sky and clouds (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`): the time of day's
+//! blend of the four sky bands (`UpdateSkyColors`: 17 steps, the fog colour the lowest band), the sky dome's and the
+//! star models' points stretched over the map's square, the cloud layer's points and its scrolled texture coordinates
+//! (`UpdateCloudLayer`), and the scenario editor's grid mode step (`StepGridMode`). The models, every vertex-array call
+//! and the draws are the caller's.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
@@ -99,7 +99,7 @@ fn sky_corners(size: i32, width: i32) -> [Ge2DPoint; 4] {
 
 /// `UpdateSkyColors`: the four bands' colours at `time_of_day` (0..1 in 16 steps, each blended with the next) from
 /// the 4 x 17 table `colors` (`gSkyColors`), and the models' points over a map of `size` tiles a side and width
-/// `width` (`mL195614`). A time past 1 read past a band in the original (and past the table from 17/16 on): the
+/// `width` (`l195614`). A time past 1 read past a band in the original (and past the table from 17/16 on): the
 /// table index is held at its last entry instead.
 pub fn sky_frame(time_of_day: f32, colors: &[EeGfxColor; 68], size: i32, width: i32) -> EeGfxSkyFrame {
     let time = time_of_day * 16.0;

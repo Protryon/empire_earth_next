@@ -7,7 +7,7 @@ struct Unit {
     built: bool,
     on_map: bool,
     cargo: u32,
-    unit_type: i32,
+    unit_type: ClassId,
     air_base: bool,
     crusader: bool,
     priest: bool,
@@ -40,7 +40,7 @@ struct World {
     t_hp: i32,
     t_max_hp: i32,
     t_attack: bool,
-    t_type: i32,
+    t_type: ClassId,
     t_tower: bool,
     t_category: Option<EEUnitCategory>,
     t_enterable: bool,
@@ -145,7 +145,7 @@ impl CursorHost for Host<'_> {
     fn target_attacks(&mut self, _: &ee_sim::World) -> bool {
         self.w.t_attack
     }
-    fn target_type(&mut self, _: &ee_sim::World) -> i32 {
+    fn target_type(&mut self, _: &ee_sim::World) -> ClassId {
         self.w.t_type
     }
     fn target_is_tower(&mut self, _: &ee_sim::World) -> bool {
@@ -181,7 +181,7 @@ impl CursorHost for Host<'_> {
     fn unit_cargo_count(&mut self, unit: u32, _: &ee_sim::World) -> u32 {
         self.unit(unit).cargo
     }
-    fn unit_type(&mut self, unit: u32, _: &ee_sim::World) -> i32 {
+    fn unit_type(&mut self, unit: u32, _: &ee_sim::World) -> ClassId {
         self.unit(unit).unit_type
     }
     fn unit_is_air_base(&mut self, unit: u32, _: &ee_sim::World) -> bool {
@@ -191,7 +191,7 @@ impl CursorHost for Host<'_> {
         self.unit(unit).crusader
     }
     fn unit_stores_missiles(&mut self, unit: u32, world: &ee_sim::World) -> bool {
-        ee_data::unit_roles::Role::StoresMissiles.is_given(self.unit_type(unit, world), 0)
+        ee_data::unit_roles::Role::StoresMissiles.is_given(self.unit_type(unit, world), None)
     }
     fn unit_is_priest(&mut self, unit: u32, _: &ee_sim::World) -> bool {
         self.unit(unit).priest
@@ -254,6 +254,9 @@ fn parse(line: &str) -> World {
     fn int(s: &str) -> i32 {
         s.parse().unwrap()
     }
+    fn class(s: &str) -> ClassId {
+        ClassId::new(s.parse().unwrap())
+    }
     let mut w = World::default();
     assert_eq!(t.n(), "W");
     w.mouse_ok = b(t.n());
@@ -273,7 +276,7 @@ fn parse(line: &str) -> World {
     w.t_hp = int(t.n());
     w.t_max_hp = int(t.n());
     w.t_attack = b(t.n());
-    w.t_type = int(t.n());
+    w.t_type = class(t.n());
     w.t_tower = b(t.n());
     w.t_category = EEUnitCategory::from_id(int(t.n()) as u32);
     w.t_enterable = b(t.n());
@@ -288,7 +291,7 @@ fn parse(line: &str) -> World {
             built: b(t.n()),
             on_map: b(t.n()),
             cargo: int(t.n()) as u32,
-            unit_type: int(t.n()),
+            unit_type: class(t.n()),
             air_base: b(t.n()),
             crusader: b(t.n()),
             priest: b(t.n()),

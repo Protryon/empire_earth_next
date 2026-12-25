@@ -8,8 +8,10 @@ use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use ee_data::known;
 
-/// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
+/// The patrol group's fields that the bodies read and write (`id`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GroupFields {
     pub id: u32,
@@ -198,7 +200,7 @@ impl Repair {
         }
         for id in ids {
             let unit = UnitQuery::WorldComplex(id).resolve(world).ok_or(3)?;
-            let old = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup);
+            let old = world.units().get_by_handle(unit).and_then(|u| u.complex.patrol_group);
             match old {
                 Some(old) if old != group => return Ok(Some(unit)),
                 None => {
@@ -415,7 +417,7 @@ impl EeUnitsPatrolGroup {
         let units = world.units();
         PatrolSave {
             fields: self.fields,
-            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.mUnitID as u32)).collect(),
+            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.unit_id as u32)).collect(),
             next_id: world.patrol_groups().next_id,
         }
     }
@@ -447,14 +449,14 @@ impl EeUnitsPatrolGroup {
     ) -> Option<UnitHandle> {
         let index = unit.filter(|_| !self.points.is_empty()).map(|unit| {
             point_index(&self.points, unit, || {
-                let tile = units.get_by_handle(unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                let tile = units.get_by_handle(unit).map_or([0, 0], |u| u.rts.tile_or_far());
                 self.closest(units, tile)
             })
         });
         adjacent(&self.points, index, direction, || self.fields.is_loop)
     }
 
-    /// `mID`
+    /// `id`
     pub fn id(&self) -> u32 {
         self.fields.id
     }
@@ -506,12 +508,8 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
     true
 }
 
-/// `kUnitTypePathPoint`
-#[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: u16 = ee_data::known::unit::PATHPOINT as u16;
-
 fn tile_of(world: &crate::World, handle: UnitHandle) -> (i64, i64) {
-    world.units().get_by_handle(handle).map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))
+    world.units().get_by_handle(handle).map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into())
 }
 
 /// Creation may have changed the route. Resolve the insertion position
@@ -674,7 +672,7 @@ impl<'a> Ffi<'a> {
         let owner = self.owner;
         crate::units::uck_dispatch::game::create_from_slot(
             owner,
-            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            known::unit::PATHPOINT,
             tile,
             player as i32,
             sim_world,
@@ -759,7 +757,7 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
             }
             RouteCursor::Goal { owner, goal, at } => {
                 let group = super::patrol::group_in(world, goal);
-                let player = world.player_by_handle(owner).map_or(0, |p| p.rts.mPlayerID);
+                let player = world.player_by_handle(owner).map_or(0, |p| p.rts.player_id);
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Ordered { player, command } => {
@@ -767,7 +765,7 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
                     PatrolAppend::Tile { group, at } => (Some(group), at),
                     PatrolAppend::Target { unit, target } => {
                         let group = world.command_member(unit).and_then(|u| u.patrol_group_id());
-                        let (x, y) = world.command_member(target).map_or((0, 0), |u| u.tile_xy());
+                        let (x, y) = world.command_member(target).map_or((0, 0), |u| u.tile_or_far());
                         (group, [x as f32 as i32, y as f32 as i32])
                     }
                 };
@@ -979,7 +977,7 @@ impl GoalMutation for Release {
         let (group, link) = match self {
             Self::Group(group) => (group, None),
             Self::Point(unit) => {
-                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup) else {
+                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.patrol_group) else {
                     return Break(false);
                 };
                 remove_point(world, group, unit);
@@ -989,7 +987,7 @@ impl GoalMutation for Release {
                 // SetPatrolGroup releases the old link even when the replacement
                 // is the same group. Unlike invalidation, keep the point list.
                 let link = Some((unit, next));
-                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup) else {
+                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.patrol_group) else {
                     set_link(world, link);
                     return Break(false);
                 };

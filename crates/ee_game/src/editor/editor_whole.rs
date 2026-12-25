@@ -146,7 +146,7 @@ pub struct SewWall {
     pub start: (f32, f32),
     pub end: (f32, f32),
     pub player: PlayerId,
-    pub technology: i32,
+    pub technology: ee_sim::ids::TechnologyId,
 }
 
 /// A queued gate.
@@ -155,7 +155,7 @@ pub struct SewGate {
     pub x: i32,
     pub y: i32,
     pub player: PlayerId,
-    pub technology: i32,
+    pub technology: ee_sim::ids::TechnologyId,
     pub direction: i32,
 }
 
@@ -445,7 +445,7 @@ impl SewAction {
         }
     }
 
-    /// A unit queued as `Place` queues one, without a ghost (the original's `mUnits.push_back`; not posted).
+    /// A unit queued as `Place` queues one, without a ghost (the original's `units.push_back`; not posted).
     pub fn place_push(&mut self, entry: crate::editor::editor_place::SepPlaced) {
         if let SewKind::PlaceUnit(place) = &mut self.kind {
             place.units.push(entry);
@@ -898,7 +898,13 @@ mod tests {
         }
 
         fn plan_wall(&mut self, wall: SewWall, _: &mut World) {
-            self.note(format!("wall: {:?} to {:?} {} {}", wall.start, wall.end, wall.player.index(), wall.technology));
+            self.note(format!(
+                "wall: {:?} to {:?} {} {}",
+                wall.start,
+                wall.end,
+                wall.player.index(),
+                wall.technology.raw()
+            ));
         }
         fn build_gate(&mut self, gate: SewGate, _: &mut World) {
             self.note(format!(
@@ -906,7 +912,7 @@ mod tests {
                 gate.x,
                 gate.y,
                 gate.player.index(),
-                gate.technology,
+                gate.technology.raw(),
                 gate.direction
             ));
         }
@@ -1041,8 +1047,24 @@ mod tests {
         let world = &mut World::new();
         let mut h = Rec::new();
         let mut w = make(&mut h, SewKind::PlaceWall { walls: Vec::new() }, world);
-        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: player(1), technology: 7 });
-        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: player(2), technology: 8 });
+        w.place_wall(
+            &mut h,
+            SewWall {
+                start: (1.0, 2.0),
+                end: (3.0, 4.0),
+                player: player(1),
+                technology: ee_sim::ids::TechnologyId::new(7),
+            },
+        );
+        w.place_wall(
+            &mut h,
+            SewWall {
+                start: (5.0, 6.0),
+                end: (7.0, 8.0),
+                player: player(2),
+                technology: ee_sim::ids::TechnologyId::new(8),
+            },
+        );
         assert_eq!(h.log, ["post", "post"]);
         h.log.clear();
         w.run(&mut h, world);
@@ -1050,11 +1072,19 @@ mod tests {
         let mut g = make(&mut h, SewKind::PlaceGate { gates: Vec::new() }, world);
         h.ghosts_ok = false;
         h.log.clear();
-        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: player(1), technology: 3, direction: 2 }, world));
+        assert!(!g.place_gate(
+            &mut h,
+            SewGate { x: 1, y: 2, player: player(1), technology: ee_sim::ids::TechnologyId::new(3), direction: 2 },
+            world
+        ));
         assert_eq!(h.log, [""; 0]);
         h.log.clear();
         h.ghosts_ok = true;
-        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));
+        assert!(g.place_gate(
+            &mut h,
+            SewGate { x: 4, y: 5, player: player(1), technology: ee_sim::ids::TechnologyId::new(3), direction: 0 },
+            world
+        ));
         assert_eq!(h.log, ["post"]);
         h.log.clear();
         g.run(&mut h, world);

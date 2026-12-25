@@ -7,6 +7,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::UnitClassHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
@@ -183,12 +184,11 @@ pub(super) enum Altitude {
 impl Altitude {
     pub(super) fn apply(self, world: &crate::World, class: Option<UnitClassHandle>, target: &mut [f32; 3]) {
         if let Self::Explore(goal) = self {
-            let kind = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
-            if super::goal_obj::goal_kind_at_in(world, goal) != kind {
+            if super::goal_obj::goal_kind_at_in(world, goal) != Some(EEUnitGoalKind::kGoalExplore) {
                 return;
             }
         }
-        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
     }
 }
 
@@ -226,7 +226,7 @@ pub fn random_point_ahead_in(
             let goal = super::goal_obj::GoalRecord::in_world(world, handle)
                 .prepare(Some(handle), super::rust_goal::GoalAction::Location)
                 .2;
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.defer_gameplay_draw()))
         },
         sim_world,
@@ -327,7 +327,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, handle) = world.units_mut().insert(unit, false);
         let seed = world.gameplay_seed();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

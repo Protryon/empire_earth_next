@@ -1,6 +1,7 @@
 //! Small standalone terrain and weather for the offline match replay.
 //! The match owns the clock, random stream and effect ID sequence.
 use ee_sim::app::storm::{StormKind, StormSchedule, StormState};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::ids::{EnvironmentHandle, PlayerId};
 use ee_sim::units::tick_driver::{offline, WeatherManager};
 use ee_sim::world::{game_hooks::WorldStore, Map};
@@ -11,7 +12,7 @@ pub(super) const MANAGER: EnvironmentHandle = EnvironmentHandle::from_raw(1).unw
 
 pub(super) fn install_map(world: &mut World) {
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 12;
+    map.rts.size = 12;
     map.reserve_tiles(144);
     map.reset_grid(144);
     for y in 0..12 {
@@ -29,12 +30,12 @@ pub(super) fn install_terrain(owner: &WorldStore) -> std::sync::Arc<ee_sim::asta
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::astar::continent_grid::TilePoint;
     fn node(x: i32, neighbors: &[u16]) -> StormSector<'_> {
-        StormSector { center: [x, 6], location: [x, 6], kind: 1, neighbors }
+        StormSector { center: [x, 6], location: [x, 6], kind: TileKind::Land, neighbors }
     }
     let terrain = StormTerrain {
         continents: &[
-            StormContinent { category: 1, tiles: &[TilePoint { x: 10, y: 6 }] },
-            StormContinent { category: 2, tiles: &[TilePoint { x: 2, y: 6 }] },
+            StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 10, y: 6 }] },
+            StormContinent { category: ContinentCategory::Water, tiles: &[TilePoint { x: 2, y: 6 }] },
         ],
         sectors: &[node(2, &[2]), node(6, &[1, 3]), node(10, &[2])],
         grid: &(0..144).map(|i| 1 + i / 48).collect::<Vec<_>>(),
@@ -73,7 +74,7 @@ impl Climate {
                     StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
                 });
             }
-            let next_step = (store.inspect(|world| world.saved_physics()).mGameClock as u32).wrapping_add(1000);
+            let next_step = (store.inspect(|world| world.saved_physics()).game_clock as u32).wrapping_add(1000);
             store.update(|world| world.storms.install_manager(MANAGER));
             StormSchedule { next_step, interval: 1000, ..Default::default() }
         };

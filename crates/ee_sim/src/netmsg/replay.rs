@@ -4,8 +4,9 @@
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
-use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
+use super::{DaylightCommand, PlayerOrder, PlayerStep, View};
 use crate::ids::PlayerHandle;
+use crate::message_ids::{GameMessageKind as Kind, MessageKind};
 use crate::netmsg::{
     batch::{FastSelection, Framing, Input, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
@@ -57,7 +58,7 @@ pub enum Supplement<'a> {
 pub struct Message<'a> {
     pub slot: u8,
     pub target: u8,
-    pub kind: u8,
+    pub kind: MessageKind,
     pub fast: u8,
     pub fields: [u8; EE_NETMSG_RECORD_BYTES],
     pub list: &'a [u8],
@@ -77,7 +78,7 @@ pub struct Cursor {
 pub enum Error {
     Count,
     InvalidPlayer { index: u32, slot: u8 },
-    Unsupported { index: u32, kind: u8 },
+    Unsupported { index: u32, kind: MessageKind },
 }
 
 /// Supplemental fields are indexed by command. Trailing defaults may
@@ -264,7 +265,7 @@ impl<'a, 'data> Execution<'a, 'data> {
             None
         } else {
             let Some(sender) = command_sender(world, slot) else { return Ok(None) };
-            let id = usize::from(sender.rts.mPlayerID as u8);
+            let id = usize::from(sender.rts.player_id as u8);
             if id >= SEATS {
                 return Err(Error::InvalidPlayer { index, slot });
             }
@@ -289,7 +290,6 @@ impl<'a, 'data> Execution<'a, 'data> {
         let kind = self.message.kind;
         while let Some(step) = sequence.next_step() {
             match step {
-                Lock | Unlock => {}
                 CurrentId => sequence.provide_id(0),
                 LastId => sequence.provide_id(cursor.selection[actor.unwrap().1]),
                 Decision(d) => d.record(&world.shared.recording),
@@ -361,7 +361,7 @@ impl Work {
                 }
             }
             Self::Group(player, group, order) => {
-                let mut record = Record::new(message.kind, &mut message.fields);
+                let mut record = message.record().expect("an order is a message of the game");
                 crate::units::ffi::unit_order(store, player, group, order, sim_world).write_back(&mut record);
             }
         }
@@ -370,6 +370,11 @@ impl Work {
 }
 
 impl Message<'_> {
+    /// The message's record; an engine message has none.
+    pub fn record(&mut self) -> Option<Record<'_>> {
+        Some(Record::new(self.kind.game()?, &mut self.fields))
+    }
+
     fn begin(
         &mut self,
         world: &mut crate::World,
@@ -379,7 +384,8 @@ impl Message<'_> {
         extra: Supplement<'_>,
     ) -> Result<Option<Work>, ()> {
         let slot = self.slot;
-        let record = Record::new(self.kind, &mut self.fields);
+        let MessageKind::Game(kind) = self.kind else { return Err(()) };
+        let record = Record::new(kind, &mut self.fields);
         if super::claim(world, slot, &record) != super::Claim::Holds {
             return Ok(None);
         }
@@ -399,14 +405,15 @@ impl Message<'_> {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
             }
-            None if self.kind == t::MIGRATION_SLOT_INFO => {
-                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+            None if kind == Kind::MigrationSlotInfo => {
+                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
+                let migration = crate::units::game_over::Migration { seat, slot: record.u8(2) };
                 migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
             // Legacy requests omit the proposed name. New tapes retain
             // it as Text. Only an explicit approval commits the upgrades.
-            None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
-            None if self.kind == t::CIV_UPGRADES_PURCHASED => {
+            None if kind == Kind::CivUpgradesRequested => {}
+            None if kind == Kind::CivUpgradesPurchased => {
                 let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
                 let Supplement::Civilization { name, resource, can_buy, allow_custom } = extra else {
                     return Err(());
@@ -421,17 +428,17 @@ impl Message<'_> {
                 let grant = GrantRules { can_buy, allow_custom, local };
                 return Ok(Some(Work::Grant(seat, choice, grant)));
             }
-            None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT) => {
+            None if matches!(kind, Kind::CivTimerExpired | Kind::Chat | Kind::InGameChat) => {
                 if !apply_local(world, slot, &record, local, rules.victory, extra) {
                     return Err(());
                 }
             }
             None if matches!(
-                self.kind,
-                t::PAY_TRIBUTE
-                    | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
-                    | t::SELECT_PLAYER_CHAT_TYPE
-                    | t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE
+                kind,
+                Kind::PayTribute
+                    | Kind::SelectCustomPlayerForChat
+                    | Kind::SelectPlayerChatType
+                    | Kind::ChangeSelectedUnitCollisionSphere
             ) =>
             {
                 return apply_player(world, slot, &record, extra)
@@ -440,7 +447,7 @@ impl Message<'_> {
                 if let Some(pass) = super::unit_walk::Pass::decode(&record, slot, super::PlacementMap::Active) {
                     return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
                 }
-                if let Some(order) = decode_order(&record, self.kind) {
+                if let Some(order) = decode_order(&record, kind) {
                     if !order.is_near() {
                         return Ok(None);
                     }
@@ -464,16 +471,16 @@ impl OrderRoute {
             Self::Independent => return Some((None, None)),
             Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), None)),
             Self::SenderGroup => command_sender(world, slot)?,
-            Self::NamedGroup(index) => {
-                let index = usize::try_from(index).ok()?;
+            Self::NamedGroup(player) => {
+                let player = player?;
                 if let Some(view) = crate::world::WorldView::from_world(world) {
-                    view.player(index)?.player()
+                    view.player(player.index())?.player()
                 } else {
-                    world.player(crate::ids::PlayerId::from_index(index)?)?
+                    world.player(player)?
                 }
             }
         };
-        Some((Some(player.handle()), player.objects.mActiveGroup))
+        Some((Some(player.handle()), player.objects.active_group))
     }
 }
 
@@ -488,7 +495,7 @@ fn apply_local(
     extra: Supplement<'_>,
 ) -> bool {
     match record.message_type {
-        t::CIV_TIMER_EXPIRED => {
+        Kind::CivTimerExpired => {
             // Countdown warnings are local audio and text only.
             if record.u8(1) == 0 {
                 let Some(local) = local_handle(world, local) else { return false };
@@ -497,8 +504,8 @@ fn apply_local(
                 }
             }
         }
-        t::CHAT => {} // Unused lobby chat.
-        t::IN_GAME_CHAT => {
+        Kind::Chat => {} // Unused lobby chat.
+        Kind::InGameChat => {
             // A live sender and viewer are required even when chat
             // preferences suppress the local line.
             if command_sender(world, slot).is_none() || local_handle(world, local).is_none() {
@@ -511,7 +518,7 @@ fn apply_local(
             };
             let Supplement::Chat(text) = extra else { return false };
             let Some(manager) = world.scenario_mut().manager_mut(manager) else { return false };
-            manager.data.mLastChatText.assign_bytes(ee_base::ustring::until_nul(text));
+            manager.data.last_chat_text.assign_bytes(ee_base::ustring::until_nul(text));
         }
         _ => unreachable!(),
     }
@@ -526,17 +533,18 @@ fn apply_player(
 ) -> Result<Option<Work>, ()> {
     let Some((Some(sender), group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
     let order = match record.message_type {
-        t::PAY_TRIBUTE => {
+        Kind::PayTribute => {
             let amounts = super::tribute_amounts(record);
-            let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {
+            let Some((to, _)) = OrderRoute::NamedGroup(crate::ids::PlayerId::new(record.u8(6))).resolve(world, slot)
+            else {
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);
             PlayerOrder::Tribute { from: Some(sender), to, amounts, order }
         }
-        t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
-        t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },
-        t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
+        Kind::SelectCustomPlayerForChat => PlayerOrder::ChatTarget { sender },
+        Kind::SelectPlayerChatType => PlayerOrder::ChatType { sender },
+        Kind::ChangeSelectedUnitCollisionSphere => {
             if group.is_none() {
                 return Ok(None);
             }

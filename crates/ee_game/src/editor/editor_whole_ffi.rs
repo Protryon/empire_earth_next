@@ -16,11 +16,11 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::map::{map_in, terrain_in, terrain_mut_in};
 use crate::gamecpp::minimap;
-use crate::gamecpp::records::{current_player_in, player_in, with_class_at_in};
+use crate::gamecpp::records::{current_player_in, player_in};
 use crate::sim_world::WorldCell;
 
 fn map(world: &World) -> Option<ee_sim::ids::MapHandle> {
-    world.rts_record.mMap
+    world.rts_record.map
 }
 
 /// The map a session edits.
@@ -85,8 +85,8 @@ impl ActionHost for Host<'_> {
         for place in places {
             // (an action before this one may have deleted it)
             let turns = resolve_unit_in(world, place.id).is_some_and(|unit| {
-                let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
-                unit.unit.mComplexUnit.is_some() && class.is_some_and(|c| c.fields.mAngularAcceleration > 0.0)
+                let class = unit.unit.unit_class.and_then(|class| world.class(class));
+                unit.unit.complex_unit.is_some() && class.is_some_and(|c| c.fields.angular_acceleration > 0.0)
             });
             let unit = UnitLookup::Live.resolve_in(world, place.id);
             let Some(unit) = unit.filter(|_| turns) else { continue };
@@ -108,7 +108,7 @@ impl ActionHost for Host<'_> {
     fn unit_player(&self, unit: SavedUnitId, world: &World) -> Option<PlayerId> {
         let unit = crate::rts::world::unit(&world.rts_record, unit.raw(), world);
         let id = world.units().id_of_handle(unit)?;
-        world.units().get(id)?.rts.mPlayer.or(PlayerId::from_index(0))
+        world.units().get(id)?.rts.player.or(PlayerId::from_index(0))
     }
 
     fn reset_world(&mut self, world: &mut World) {
@@ -119,8 +119,7 @@ impl ActionHost for Host<'_> {
     fn new_map(&mut self, grid: GridHeader, terrain: i32, world: &mut World) {
         let owner = self.live_world();
         let (map, _session) = crate::gamecpp::map_more::map_new(owner, grid, terrain, world);
-        let session = crate::gamecpp::records::world_handle(&world.shared);
-        crate::gamecpp::world_set_map(owner, session, Some(map), world);
+        crate::gamecpp::world_set_map(owner, Some(map), world);
     }
     fn elevation(&mut self) -> Option<SewElevation> {
         crate::editor::editor_elevation_file::read(crate::editor::editor_map_ffi::elevation_input()?)
@@ -136,7 +135,7 @@ impl ActionHost for Host<'_> {
     }
     fn post_ambient_paint(&mut self, terrain: i32, size: u32, world: &mut World) {
         let record = crate::gamecpp::db_media::terrain_slot(terrain as usize);
-        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).mColorType);
+        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).color_type);
         let last = (size as i32).wrapping_sub(1);
         let paint = PaintRef::new(SePaintKind::Terrain { terrain, texture });
         paint.queue_area([0, last, last, 0], world);
@@ -147,16 +146,16 @@ impl ActionHost for Host<'_> {
     }
     fn place_camera(&mut self, [x, y, z]: [f32; 3], world: &mut World) {
         let owner = self.live_world();
-        crate::gamecpp::camera_io::ee_screenscpp_camera_set_location(x, y, z, true, true, world, owner);
+        crate::gamecpp::camera_io::camera_set_location(x, y, z, true, true, world, owner);
     }
     fn set_minimap(&mut self, world: &mut World) {
         let minimap = &self.live_world().minimap;
-        minimap::ee_gamecpp_minimap_set_map(minimap, map(world), world);
-        crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, world);
+        minimap::minimap_set_map(minimap, map(world), world);
+        crate::hud::mini_map_calls::ffi::minimap_update(minimap, world);
     }
     fn redraw_minimap(&mut self, world: &mut World) {
-        minimap::ee_gamecpp_minimap_redraw_all(world);
-        minimap::ee_gamecpp_minimap_redraw(world);
+        minimap::minimap_redraw_all(world);
+        minimap::minimap_redraw(world);
     }
     fn resume(&mut self, world: &mut World) {
         // The editor has already paused drawing. Finish the pair in this
@@ -165,7 +164,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         crate::gamecpp::render_object::release_scene(owner, world);
         crate::gamecpp::render_object::initialise_scene(owner, &owner.camera);
-        crate::rts::graphics::request_pause(false);
+        owner.graphics_thread.request_pause(false);
     }
 
     fn map_size(&self, world: &World) -> u32 {
@@ -209,13 +208,13 @@ impl ActionHost for Host<'_> {
     }
 
     fn player_count(&self, world: &World) -> u32 {
-        world.rts_record.mNumPlayers
+        world.rts_record.num_players
     }
     fn player_slots(&self, world: &World) -> i32 {
-        world.world_record.mMaxPlayers
+        world.world_record.max_players
     }
     fn set_player_slots(&mut self, count: u32, world: &mut World) {
-        world.world_record.mMaxPlayers = count as i32;
+        world.world_record.max_players = count as i32;
     }
     fn local_player(&self, world: &World) -> i32 {
         crate::gamecpp::player_id(current_player_in(world), world) as i32
@@ -273,7 +272,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         let player = player_in(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
-        let class = with_class_at_in(world, nd(node, world).mUnitClass as usize, |class| class.handle());
+        let class = nd(node, world).unit_class.and_then(|class| world.class(class)).map(|class| class.as_handle());
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),
@@ -288,7 +287,7 @@ impl ActionHost for Host<'_> {
     }
     fn build_gate(&mut self, gate: SewGate, world: &mut World) {
         let SewGate { x, y, player, technology, direction } = gate;
-        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: player.index() as i32, technology, direction }
+        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: Some(player), technology, direction }
             .apply(self.live_world(), world);
     }
     fn select_unit_type(&mut self, world: &mut World) {

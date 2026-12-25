@@ -4,8 +4,9 @@
 
 use crate::combat::decide::{drop_point, DropKind, EeCombatDropIn};
 use crate::combat::reads::{QueryHost, Stored};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::world::WorldHost;
@@ -17,19 +18,7 @@ use ee_base::math::um::{sqrt, um_quadratic};
 const TAG_RANGE: u32 = u32::from_le_bytes(*b"CBRH");
 const TAG_REACH: u32 = u32::from_le_bytes(*b"CBRC");
 
-/// The unit types the bodies compare (ee/EEUnitClassIDs.h).
-#[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const TYPE_BALLOON_OBSERVATION: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
-const TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-const TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
-const TYPE_TANK_OBSTACLE: u32 = ee_data::known::unit::B_TANK_OBSTACLE as u32;
-const TYPE_VOLCANO: u32 = ee_data::known::unit::VOLCANO as u32;
-const TYPE_X11_PROPHET: u32 = ee_data::known::unit::X11_HAUPTMANN_DURER_PROPHET as u32;
-const TYPE_FLARE2: u32 = ee_data::known::unit::X_FLARE_2 as u32;
-const TYPE_BALLOON_HOT_AIR: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
-const TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
-/// the anti-air ammunition (`mAmmoType` 0x3c): its targets by the damage table
+/// the anti-air ammunition (`ammo_type` 0x3c): its targets by the damage table
 pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 
 #[cfg(test)]
@@ -38,7 +27,7 @@ fn hit_distance<H: WorldHost>(h: &mut H, target: Option<UnitHandle>, sim_world: 
 }
 
 fn sphere(w: &crate::World, object: Option<UnitHandle>) -> f32 {
-    super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere)
+    super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.inner_collision_sphere)
         .unwrap_or_default()
 }
 
@@ -55,7 +44,7 @@ fn range_input(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHa
         ..Default::default()
     };
     if input.crusader != 0 {
-        input.heal_range = super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange)
+        input.heal_range = super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.heal_range)
             .unwrap_or_default();
     }
     range_target(w, target, &mut input);
@@ -63,7 +52,7 @@ fn range_input(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHa
 }
 
 pub(crate) fn through_walls(w: &crate::World, unit: Option<UnitHandle>) -> bool {
-    super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mShootsHigh).unwrap_or_default()
+    super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.shoots_high).unwrap_or_default()
         || super::store::unit_of_in(w, unit)
             .and_then(|r| super::store::stats_of_in(w, r.stats))
             .is_some_and(|s| s.can_fire_over_walls != 0)
@@ -189,13 +178,16 @@ fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
 /// `EEIsAttackedBy(unit, target)`: the target's complex unit attacks the unit (never for a tower).
 pub fn is_attacked_by(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
     use super::query_views::class_value;
-    if class_value(world, unit, false, |_, c| c.unit_class().fields.mIsTower).unwrap_or(false) {
+    if class_value(world, unit, false, |_, c| c.unit_class().fields.is_tower).unwrap_or(false) {
         return false;
     }
     let Some(record) = super::store::unit_of_in(world, target) else { return false };
     let complex = super::reads::complex_in(world, target, record.complex);
     complex.is_some()
-        && class_value(world, complex, true, |u, _| u.goal_in(world).is_some_and(|g| g.0 == 2)).unwrap_or(false)
+        && class_value(world, complex, true, |u, _| {
+            u.goal_in(world).is_some_and(|g| g.0 == Some(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit))
+        })
+        .unwrap_or(false)
         && super::cg_query::shot_target_in(world, complex) == unit
 }
 
@@ -284,9 +276,9 @@ impl ReachKind {
         use super::query_views::class_value;
         let source = super::store::unit_of_in(w, unit).unwrap_or_default();
         let special = source.has_role(ee_data::unit_roles::Role::ActsAtHealRange)
-            && class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack).unwrap_or_default();
+            && class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack).unwrap_or_default();
         let reach = if special {
-            class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange).unwrap_or_default()
+            class_value(w, unit, false, |_, c| c.unit_class().fields.heal_range).unwrap_or_default()
         } else {
             super::store::stats_of_in(w, source.stats).map_or(0., |s| f32::from_bits(s.range))
         };
@@ -299,15 +291,15 @@ impl ReachKind {
             return Self::Melee;
         }
         let category = crate::world::UnitView::from_world_handle(w, unit)
-            .and_then(|u| u.class_in(w)?.links().mProjectileClass)
+            .and_then(|u| u.class_in(w)?.links().projectile_class)
             .and_then(|id| w.class(id))
-            .map(|c| c.fields.mCategory);
+            .map(|c| c.fields.category);
         if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
         let radius = match purpose {
             ReachUse::Check => {
-                class_value(w, unit, true, |u, _| u.complex_fields().mCollisionRadius).unwrap_or_default()
+                class_value(w, unit, true, |u, _| u.complex_fields().collision_radius).unwrap_or_default()
             }
             ReachUse::FiringPosition => sphere(w, unit),
         };
@@ -321,7 +313,8 @@ impl ReachKind {
         purpose: ReachUse,
         sim_world: &mut crate::World,
     ) -> Self {
-        let special = h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit);
+        let special =
+            h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit);
         let reach = if special { h.heal_range(sim_world, unit) } else { h.range(unit) };
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;
@@ -352,7 +345,7 @@ impl RangeSample {
 
     #[cfg(not(test))]
     fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>, sim_world: &mut crate::World) -> EeCombatRangeIn {
-        self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions, sim_world);
+        self.input.distance_squared = hit_distance_squared(h, None, self.positions, sim_world);
         // Only target zero can invoke a location goal. Its building
         // and sphere fields are always zero, even if the goal changed.
         self.input
@@ -406,7 +399,7 @@ impl ReachSample {
             Self::Unavailable => ReachResult::Direct(false),
             Self::Contact(mut input, positions) => {
                 // Melee always measures to the unit, never a reentrant drop goal.
-                input.distance_squared = hit_distance_squared(h, -10000., -10000., positions, sim_world);
+                input.distance_squared = hit_distance_squared(h, None, positions, sim_world);
                 ReachResult::Contact(finish_contact(h, input))
             }
             Self::Direct(sample) => {
@@ -414,7 +407,7 @@ impl ReachSample {
                 ReachResult::Direct(finish_range(h, unit, target, input, sim_world))
             }
             Self::Ballistic { radius, reach, positions } => {
-                let distance = hit_distance_squared(h, -10000., -10000., positions, sim_world);
+                let distance = hit_distance_squared(h, None, positions, sim_world);
                 let second_radius = if purpose == ReachUse::FiringPosition
                     && matches!(positions.1, HitAim::Ranged(DropPlan::Goal(_)))
                 {
@@ -467,7 +460,7 @@ impl FiringPoint {
                 [at.x, at.y, at.z].map(f32::to_bits)
             }
             Self::Tile(target) => {
-                let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+                let [x, y] = super::store::unit_of_in(w, target).map_or([0; 2], |r| r.tile_or_far());
                 point[0] = (x as f32 + 0.5).to_bits();
                 point[1] = (y as f32 + 0.5).to_bits();
                 point
@@ -564,7 +557,7 @@ pub(super) fn sight_in(
             Some(player) => player?,
             None => crate::world::WorldView::from_world(world)?.current_player()?.key(),
         };
-        world.player(world.player_id_of_addr(viewer)?)?.rts.mSaveVisMap.then_some(viewer)
+        world.player(world.player_id_of_addr(viewer)?)?.rts.save_vis_map.then_some(viewer)
     };
     let Some(player) = tracked() else { return Sight::Visible(true) };
     let record = unit_of_in(world, unit).unwrap_or_default();
@@ -585,12 +578,7 @@ pub(super) fn sight_in(
     if large || record.category == Some(EEUnitCategory::kUnitCategoryGate) {
         return Sight::Footprint(player);
     }
-    Sight::Visible(crate::units::tile_sight::sees_tile_in(
-        world,
-        Some(player),
-        [record.tile_x, record.tile_y],
-        explored,
-    ))
+    Sight::Visible(crate::units::tile_sight::sees_tile_in(world, Some(player), record.tile_or_far(), explored))
 }
 
 pub(super) fn footprint_seen(
@@ -708,13 +696,8 @@ pub(super) fn drop_input_in(
             ..Default::default()
         }
     } else if let Some(tile) = UnitView::from_world_handle(world, target).and_then(|u| u.tile_in(world)) {
-        EeCombatDropIn {
-            kind: DropKind::Tile,
-            tile_x: record.tile_x,
-            tile_y: record.tile_y,
-            tile_height: tile.height(),
-            ..Default::default()
-        }
+        let [tile_x, tile_y] = record.tile_or_far();
+        EeCombatDropIn { kind: DropKind::Tile, tile_x, tile_y, tile_height: tile.height(), ..Default::default() }
     } else {
         EeCombatDropIn { kind: DropKind::None, ..Default::default() }
     }
@@ -745,7 +728,7 @@ impl DropPlan {
                     u.class_in(world)?;
                     u.active_goal_in(world)
                 })
-                .and_then(|g| EEUnitGoalKind::from_id(g.0.into()));
+                .and_then(|g| g.0);
             if kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
                 return Self::Goal(goal);
             }
@@ -801,7 +784,7 @@ impl DropPlan {
                 let target = match request {
                     DropRequest::Target(target) => target,
                     DropRequest::StoredMissile => {
-                        if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
+                        if w.units().get_by_handle(unit)?.complex.cargo.is_empty() {
                             return None;
                         }
                         None
@@ -882,7 +865,7 @@ fn hit_position(w: &crate::World, target: Option<UnitHandle>) -> Ge3DPoint {
             if u.is_complex() {
                 return u.location_in(w);
             }
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height()))
         })
         .unwrap_or_default();
@@ -910,8 +893,7 @@ fn hit_positions(world: &crate::World, unit: Option<UnitHandle>, target: Option<
 /// Drop resolution can call into goals and must record CBDP before CBHD.
 fn hit_distance_squared(
     h: &mut impl WorldHost,
-    x: f32,
-    y: f32,
+    center: Option<[f32; 2]>,
     (from, aim): (Ge3DPoint, HitAim),
     sim_world: &mut crate::World,
 ) -> f32 {
@@ -919,7 +901,7 @@ fn hit_distance_squared(
         HitAim::Melee(to) => to,
         HitAim::Ranged(plan) => plan.resolve(h, sim_world).1,
     };
-    let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
+    let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], center };
     let distance = screen_hit_distance(&input);
     h.capture_bytes(TAG_HIT_DISTANCE, &input, &distance);
     distance
@@ -942,32 +924,31 @@ pub fn host_find_drop_location(
     target
 }
 
-/// `EEGetHitDistanceSquared(unit, target, x, y)` over `host`.
+/// `EEGetHitDistanceSquared` of the unit, or of a point instead of it, and the target over `host`.
 pub fn host_hit_distance_squared(
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
-    x: f32,
-    y: f32,
+    center: Option<[f32; 2]>,
     host: &crate::combat::world::EeCombatWorldHost,
     sim_world: &mut crate::World,
 ) -> f32 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
     let positions = h.read_records(|w| hit_positions(w, unit, target), sim_world);
-    hit_distance_squared(h, x, y, positions, sim_world)
+    hit_distance_squared(h, center, positions, sim_world)
 }
 
 /// Class and attacker facts resolved from a single world snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTargetableIn {
-    /// an attacker is given; its class's `mAmmoType`, `IsLandBuilding()`, its player's `mComputerPlayer != NULL`
+    /// an attacker is given; its class's `ammo_type`, `IsLandBuilding()`, its player's `computer_player != NULL`
     pub attacker: i32,
     pub ammo_type: i32,
     pub land_building: i32,
     pub computer: i32,
-    /// the class's `mCategory`, `mUnitType`, `mFamily`, `CanBeAttacked()`
+    /// the class's `category`, `unit_type`, `family`, `CanBeAttacked()`
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub anti_air_damage: f32,
     pub can_be_attacked: i32,
 }
@@ -989,16 +970,25 @@ pub fn targetable(i: &EeCombatTargetableIn) -> bool {
         return false;
     }
     let t = i.unit_type;
-    if t == TYPE_HURRICANE || t == TYPE_WAYPOINT || t == TYPE_TANK_OBSTACLE || t == TYPE_VOLCANO {
+    if t == known::unit::HURRICANE
+        || t == known::unit::WAYPOINT
+        || t == known::unit::B_TANK_OBSTACLE
+        || t == known::unit::VOLCANO
+    {
         return false;
     }
-    !(t > TYPE_X11_PROPHET && (t <= TYPE_FLARE2 || t == TYPE_ANTI_MATTER_STORM))
+    !(t > known::unit::X11_HAUPTMANN_DURER_PROPHET
+        && (t <= known::unit::X_FLARE_2 || t == known::unit::ANTI_MATTER_STORM))
 }
 
 /// `EECanTargetClass(unit, class)`: targetable, and the balloons only by buildings or computer players.
 pub fn can_target_class(i: &EeCombatTargetableIn) -> bool {
     let result = targetable(i);
-    if !result || i.attacker == 0 || (i.unit_type != TYPE_BALLOON_OBSERVATION && i.unit_type != TYPE_BALLOON_HOT_AIR) {
+    if !result
+        || i.attacker == 0
+        || (i.unit_type != known::unit::A_BALLOON10_OBSERVATION_BALLOON
+            && i.unit_type != known::unit::A_BALLOON09_HOT_AIR_BALLOON)
+    {
         return result;
     }
     i.land_building != 0 || i.computer != 0

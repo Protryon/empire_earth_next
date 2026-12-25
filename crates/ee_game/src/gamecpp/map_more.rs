@@ -5,9 +5,10 @@ use ee_base::fs::field_io::FileFieldIo;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
-use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
+use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
 
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
@@ -29,11 +30,10 @@ fn scoped(
     edit: impl FnOnce(&mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let outer = crate::app::map_capture::ee_app_capture_map_enter();
-    edit(sim_world);
+    let outer = sim_world.map_edit_scope(edit);
     super::global_objects::with_map(
         m,
-        |map| crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect),
+        |map| crate::app::map_capture::capture_map_edit(outer, map, kind, args, rect),
         sim_world,
     );
 }
@@ -182,8 +182,8 @@ pub fn set_cliff_texture(
         [cliff, 0, 0, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| {
-            super::global_objects::edit_map(map, |m| m.fields.mU19565C = cliff as u32, sim_world);
-            let size = super::map::rts(map, sim_world).mSize;
+            super::global_objects::edit_map(map, |m| m.fields.u19565c = cliff as u32, sim_world);
+            let size = super::map::rts(map, sim_world).size;
             update_cliffs(owner, map, [0, size, 0, size], sim_world);
         },
         sim_world,
@@ -211,11 +211,11 @@ fn alloc_map_base(
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.
     if terrain.is_none() {
-        map.fields.mU195650 = super::db_media::default_terrain() as u32;
+        map.fields.u195650 = super::db_media::default_terrain() as u32;
     }
     map_initialize(&mut map, &mut render);
     if let Some(terrain) = terrain {
-        map.fields.mU195650 = terrain as u32;
+        map.fields.u195650 = terrain as u32;
     }
     let (handle, session) = {
         let w = &mut *sim_world;
@@ -239,7 +239,7 @@ pub fn map_new(
 ) -> (MapHandle, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
     create_map(owner, map, grid, sim_world);
-    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.mU19565C =
+    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.u19565c =
         super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
@@ -305,6 +305,7 @@ impl Terrain for RaiseTiles<'_> {
 /// A screen ray can intersect the mesh outside the playable tile grid.
 /// Preserve the intersection even when there is no tile at that point.
 pub(crate) fn pick_tile(
+    camera: &ee_render::camera::GameCamera,
     map: impl HandleKey<MapHandle>,
     point: Ge2DPoint,
     water: bool,
@@ -316,7 +317,7 @@ pub(crate) fn pick_tile(
             terrain_tile_on_line(
                 &map.terrain,
                 |x, y| map.tile(x.into(), y.into()).and_then(|t| t.key()),
-                &screen_line(point),
+                &screen_line(camera, point),
                 water,
             )
         },
@@ -345,12 +346,13 @@ pub(crate) fn location_on_line(
 }
 
 pub(crate) fn location_at(
+    camera: &ee_render::camera::GameCamera,
     map: impl HandleKey<MapHandle>,
     at: Ge2DPoint,
     water: bool,
     sim_world: &ee_sim::World,
 ) -> (Option<TileHandle>, Option<Ge3DPoint>) {
-    location_on_line(map, &screen_line(at), water, sim_world)
+    location_on_line(map, &screen_line(camera, at), water, sim_world)
 }
 
 /// Bounds are left, right, top, bottom. The terrain pass expands them in place.
@@ -375,8 +377,8 @@ pub(crate) fn raise(
         raise,
     );
     let fields = &mut world.map_by_handle_mut(map).expect("terrain edit on installed map").rts;
-    fields.mL195600 = counters.mL195600;
-    fields.mL195604 = counters.mL195604;
+    fields.l195600 = counters.l195600;
+    fields.l195604 = counters.l195604;
 }
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
@@ -412,7 +414,7 @@ pub fn load(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_load(&mut c, major, minor, sim_world)
+    map_load(&mut c, major, minor, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -425,10 +427,14 @@ pub fn save(
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut c = context(owner, map, file, major, minor);
-    ee_units_map_save(&mut c, sim_world)
+    map_save(&mut c, sim_world)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
@@ -481,7 +487,7 @@ impl MapIo for MapTransfer<'_> {
     fn valid_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
         crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x as u32, y as u32), sim_world)
     }
-    fn select_terrain(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> Option<i32> {
+    fn select_terrain(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> Option<TerrainType> {
         let table = super::map::tile_terrain(self.map, x, y, sim_world);
         self.terrain = table.map(|(id, _)| id);
         table.map(|(_, kind)| kind)
@@ -489,7 +495,7 @@ impl MapIo for MapTransfer<'_> {
     fn space_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
         crate::rts::map::read_terrain(self.map, |t| t.is_space_tile(x as u32, y as u32), sim_world)
     }
-    fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32, sim_world: &mut ee_sim::World) {
+    fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: TerrainType, sim_world: &mut ee_sim::World) {
         map_set_terrain_type(self.map, x, y, terrain_type, sim_world);
     }
     fn load_selected_terrain(&mut self) {

@@ -13,6 +13,7 @@ use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
 use ee_sim::app::options_fields::PlayerKind;
+use ee_sim::ids::{LobbySeat, PlayerId};
 
 /// A group's record as the driver printed it (only the group's fields are filled, the rest are 0), in its C layout.
 #[repr(C)]
@@ -40,7 +41,7 @@ struct Recorded {
     saved_main_form: bool,
     max_zoom: f32,
     hidden_mode: i32,
-    /// The loaded header's `mNumPlayers` (0 without one).
+    /// The loaded header's `num_players` (0 without one).
     header_players: u32,
     // 2: the session
     is_server: bool,
@@ -69,7 +70,7 @@ struct Recorded {
     speed_step: f32,
     speed_low: f32,
     speed_high: f32,
-    /// The manager's main game form's `mHotKeyMode` (0 without the form).
+    /// The manager's main game form's `hot_key_mode` (0 without the form).
     hot_key_mode: u32,
     // 4: a player
     present: bool,
@@ -217,11 +218,18 @@ fn globals(v: &Recorded) -> Fake {
     f
 }
 
+fn player(number: u32) -> PlayerId {
+    PlayerId::from_index(number as usize).expect("a recorded player")
+}
+
+fn seat(index: u32) -> LobbySeat {
+    LobbySeat::from_index(index as usize).expect("a recorded slot")
+}
+
 impl Sample {
     fn slot(&self, index: u32) -> Fake {
         let mut f = Fake::default();
         if let Some((kind, local, name)) = self.slots.get(&index) {
-            f.answer("options_player", &[1]);
             let r = EeScreensLobbyPlayerRecord {
                 // (the driver filled some kinds with random numbers; the original read the low byte)
                 kind: PlayerKind::from_number(u32::from(*kind as u8)),
@@ -239,13 +247,13 @@ impl Sample {
         let mut rts = ee_sim::records::EeRtsWorldFields::default();
         let mut fields = ee_sim::records::EeWorldFields::default();
         if let Some(v) = self.values.get(&3) {
-            fields.mCurrentPlayer = v.current;
-            fields.mUserPaused = v.user_paused;
-            fields.mTeamsLocked = v.teams_locked;
-            fields.mCheatsEnabled = v.cheats;
-            rts.mNumPlayers = v.players;
-            rts.mGameSpeed = v.game_speed;
-            if let Some(slot) = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get_mut(i)) {
+            fields.current_player = v.current;
+            fields.user_paused = v.user_paused;
+            fields.teams_locked = v.teams_locked;
+            fields.cheats_enabled = v.cheats;
+            rts.num_players = v.players;
+            rts.game_speed = v.game_speed;
+            if let Some(slot) = usize::try_from(v.current).ok().and_then(|i| rts.players.get_mut(i)) {
                 *slot = ee_sim::ids::PlayerHandle::from_raw(v.has_player.into());
             }
         }
@@ -291,7 +299,7 @@ impl Sample {
             0x301 => human_count(&mut session(&of(2))),
             0x302 => {
                 // the driver's answer: the kind's low byte, the local flag above it
-                let slot = loading_slot(&mut self.slot(a), a, world);
+                let slot = loading_slot(&mut self.slot(a), seat(a), world);
                 let kind = self.slots.get(&a).map_or(0, |slot| slot.0 as u8);
                 assert_eq!(slot.kind, PlayerKind::from_number(kind.into()));
                 u32::from(kind) | u32::from(slot.local) << 8
@@ -344,10 +352,10 @@ impl Sample {
             0x60 => map_type(&mut self.nth((6, a), 0, "gt_map_type"), LobbySource::from_number(a), world),
             0x69 => missing_files(&mut settings(17, "gt_lobby_missing")),
             0x79 => current_player_name(&mut self.nth((3, CURRENT), 0, "gt_player_name_of"), world),
-            0x7b => player_name(&mut self.nth((3, a), 0, "gt_player_name_of"), a, world),
-            0x7c => civilization_name(&mut self.nth((3, a), 1, "gt_player_civilization"), a, world),
+            0x7b => player_name(&mut self.nth((3, a), 0, "gt_player_name_of"), player(a), world),
+            0x7c => civilization_name(&mut self.nth((3, a), 1, "gt_player_civilization"), player(a), world),
             0x94 => registered_name(&mut settings(13, "gt_u530bc8")),
-            0x95 => slot_name(&mut self.slot(a), a, world),
+            0x95 => slot_name(&mut self.slot(a), seat(a), world),
             _ => return None,
         })
     }

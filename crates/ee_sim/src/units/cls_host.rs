@@ -5,7 +5,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
+use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -28,7 +31,7 @@ pub(super) fn current_goal(
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<crate::ids::GoalId> {
-    rec::with_unit_in(owner, unit, |u| u.complex.mGoalState, sim_world).unwrap_or_default()
+    rec::with_unit_in(owner, unit, |u| u.complex.goal_state, sim_world).unwrap_or_default()
 }
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -87,8 +90,7 @@ impl<'w> TransportView<'w> {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
     }
     fn complex(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
-        rec::unit_in(self.world, unit)
-            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        rec::unit_in(self.world, unit).filter(|u| u.rts.object_kind.is_complex())
     }
 }
 
@@ -103,14 +105,17 @@ impl tr::TransportMap for TransportView<'_> {
         super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2, sim_world)
     }
     fn unload_origin(&mut self, unit: Option<UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
-        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| u.rts.tile_or_far());
         (tile, crate::units::uu_line::CombatCapture::new(&self.world.shared.recording))
     }
     fn unit(&mut self, obj: Option<UnitHandle>) -> tr::TrUnit {
-        let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else { return Default::default() };
+        let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else {
+            // (no unit: all zeros, its tile too)
+            return tr::TrUnit { tile: Some([0; 2]), ..Default::default() };
+        };
         tr::TrUnit {
             uu: crate::units::uu::unit_record(self.world, obj),
-            tile: [u.rts.mTileX, u.rts.mTileY],
+            tile: u.rts.tile_xy,
             class: cls.map(|c| c.fields).unwrap_or_default(),
             cx: u.complex.clone(),
         }
@@ -119,10 +124,8 @@ impl tr::TransportMap for TransportView<'_> {
         use super::uu::PlacementReader;
         super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(Some(tile))
-            .in_world(self.world)
-            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType {
+        rec::TileSource::Handle(Some(tile)).in_world(self.world).map_or(TerrainType::LAND, |t| t.terrain_type())
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
@@ -144,8 +147,8 @@ impl tr::TransportMap for TransportView<'_> {
     fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
     }
-    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8 {
-        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> Option<crate::astar::kinds::ContinentCategory> {
+        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).flatten()
     }
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle> {
         let table = crate::astar::cm::EeAStarCmTable::Continents;
@@ -184,14 +187,14 @@ impl tr::TransportMap for TransportView<'_> {
     fn blocked(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         tile: TileHandle,
         sim_world: &crate::World,
     ) -> bool {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
             (player, rec::TileSource::Handle(Some(tile))),
-            (unit_type as i32, 2),
+            (unit_type, 2),
             false,
             sim_world,
         )
@@ -231,11 +234,11 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn cargo(&mut self, unit: Option<UnitHandle>, index: i32) -> Option<UnitHandle> {
         let cargo =
-            self.complex(unit).and_then(|u| u.complex.mCargo.get(usize::try_from(index).ok()?)).copied().flatten();
+            self.complex(unit).and_then(|u| u.complex.cargo.get(usize::try_from(index).ok()?)).copied().flatten();
         cargo.and_then(|id| self.world.units().key_of(id))
     }
     fn container(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.complex(unit).and_then(|u| u.complex.mContainer).and_then(|id| self.world.units().key_of(id))
+        self.complex(unit).and_then(|u| u.complex.container).and_then(|id| self.world.units().key_of(id))
     }
     fn waypoints(&mut self, unit: Option<UnitHandle>) -> i32 {
         rec::unit_in(self.world, unit).and_then(|u| u.waypoints.as_deref()).map_or(0, |l| l.len() as i32)
@@ -249,9 +252,9 @@ impl tr::TransportMap for TransportView<'_> {
     fn queue_goals(&mut self, unit: Option<UnitHandle>, index: i32) -> i32 {
         crate::units::goals::with_queue_in(self.world, unit, index as u32 as usize, |q| q.len()).unwrap_or(0) as i32
     }
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         use super::uu::PlacementReader;
-        super::uu_cases::View(self.world).goal(unit)
+        super::uu_cases::View(self.world).goal(unit).flatten()
     }
 }
 
@@ -299,7 +302,7 @@ impl air::HeightMap for super::uu_cases::View<'_> {
         (self.transform(unit), self.capture())
     }
     fn physics_order(&mut self, unit: Option<UnitHandle>) -> u32 {
-        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.mCurrentPhysicsOrder)
+        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.current_physics_order)
     }
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
         air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
@@ -368,7 +371,7 @@ impl FlightHost for ClsGame<'_> {
         snap: bool,
         sim_world: &mut crate::World,
     ) {
-        crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(
+        crate::units::cls_move_host::class_add_waypoint_at(
             self.owner,
             unit,
             point.x,
@@ -388,7 +391,7 @@ impl FlightHost for ClsGame<'_> {
         sim_world: &mut crate::World,
     ) {
         // PathToward's one call
-        crate::units::cls_move_host::ee_units_mv_path_toward_in(
+        crate::units::cls_move_host::class_path_toward(
             self.owner,
             unit,
             from.x,
@@ -457,7 +460,7 @@ pub(super) fn naval_transport_arrived(world: &crate::World, unit: Option<UnitHan
 }
 
 /// `EEUnitClass::GetNextFlightState`.
-pub fn ee_units_cls_next_flight_state(
+pub fn class_next_flight_state(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
@@ -473,7 +476,7 @@ pub(super) enum ConditionAction {
     Launch(bool),
     Select(Option<UnitClassHandle>),
 }
-type AttackSearch = (u8, Option<super::uu_search::game::PreparedSearch>);
+type AttackSearch = (Option<EEUnitGoalKind>, Option<super::uu_search::game::PreparedSearch>);
 enum ConditionEffect {
     Attack(Option<crate::ids::GoalId>, Option<Box<AttackSearch>>),
     Launch(uai_cond::Departure),
@@ -518,14 +521,14 @@ impl CondHost for ClsGame<'_> {
     fn invoke_goal(
         &mut self,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         active: cond::ActiveGoal,
         sim_world: &mut crate::World,
     ) -> bool {
         match active.trigger {
             cond::GoalTrigger::Answered(answer) => answer,
             cond::GoalTrigger::Call(call) => {
-                let args = crate::units::rust_goal::GoalArgs::Event(unit, event.into());
+                let args = crate::units::rust_goal::GoalArgs::Event(unit, event);
                 call.invoke_in(self.owner, args, sim_world) != 0
             }
         }
@@ -569,7 +572,7 @@ impl CondHost for ClsGame<'_> {
         target: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0), sim_world)
+        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, None, sim_world)
     }
     fn enemy_in_range(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         crate::combat::cg_query::enemy_within_range_for(self.owner, unit, sim_world)
@@ -663,11 +666,11 @@ pub(super) fn finish_condition(
 }
 
 /// `EEUnitClass::BaseEvaluateCondition` (the common answer of the class `class`).
-pub fn ee_units_cls_base_condition(
+pub fn class_base_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut h = ClsGame::new(owner);

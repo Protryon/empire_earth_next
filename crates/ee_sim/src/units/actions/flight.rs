@@ -167,7 +167,7 @@ impl ActionReads<'_> {
             if spaceship {
                 air::spaceship_holding(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world);
             } else {
-                crate::units::cls_carrier_host::ee_units_cr_holding_pattern(self.owner, pair.0, pair.1, sim_world);
+                crate::units::cls_carrier_host::airplane_holding_pattern(self.owner, pair.0, pair.1, sim_world);
             }
         }
     }

@@ -1,9 +1,10 @@
 //! External route ownership in the standalone checkpoint. A caller key
 //! survives a reload. Path request IDs and arena handles are session-local.
+use crate::astar::kinds::MachineType;
 use crate::astar::{
-    area_goals::KIND_GATE,
     cm::{EeAStarCmFree, EeAStarCmTable},
     graph_search::GraphSearch,
+    kinds::TileKind,
     pm, request,
     world_view::search_terrain,
 };
@@ -17,7 +18,7 @@ pub(super) struct External {
     active: Option<Plan>,
 }
 struct Plan {
-    kind: i32,
+    kind: MachineType,
     revs: i32,
     passes: i32,
 }
@@ -67,7 +68,7 @@ impl External {
                 let sub = world.areas().sub(handle).ok_or(Error::Failed)?;
                 // AcceptNeighbor only looks up changing gate owners when
                 // the path mask itself does not already permit gates.
-                if !(0..17).contains(&sub.kind) || (sub.kind == KIND_GATE && !r.flags[KIND_GATE as usize]) {
+                if sub.kind == Some(TileKind::Gate) && !r.flags[TileKind::Gate as usize] {
                     return Err(Error::Failed);
                 }
             }
@@ -88,7 +89,7 @@ impl External {
         }
         if let Some(plan) = &self.active {
             file.write_i32(plan.passes)?;
-            file.write_i32(plan.kind)?;
+            file.write_i32(plan.kind.raw())?;
             file.write_i32(plan.revs)?;
         } else {
             file.write_i32(0)?;
@@ -125,7 +126,7 @@ impl External {
             }
             None
         } else {
-            Some(Plan { passes, kind: file.read_i32()?, revs: file.read_i32()? })
+            Some(Plan { passes, kind: MachineType::new(file.read_i32()?), revs: file.read_i32()? })
         };
         Ok(Self { key, record, active })
     }
@@ -142,7 +143,7 @@ impl External {
                 from: r.from.into(),
                 to: r.to.into(),
                 flags: request::EePathAsgFlags { player: 0, flags: r.flags },
-                kind: i64::from(plan.kind),
+                kind: plan.kind,
                 revs: i64::from(plan.revs),
                 modifier: None,
                 unlimited: false,

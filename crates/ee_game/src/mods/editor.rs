@@ -10,8 +10,8 @@ use std::sync::Arc;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::mod_events::{EditorAction, ScriptValue, ViewEvent};
 use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorUnit, UnitPlace};
+use ee_sim::game_ids::TerrainType;
 use ee_sim::World;
-use parking_lot::Mutex;
 
 use super::presentation::{self, ask_yes, show};
 use super::running::is_edited;
@@ -19,20 +19,12 @@ use crate::commands::game_actions::{ActionKind, GaState};
 use crate::editor::editor_actions::SePaintKind;
 use crate::editor::editor_form_ffi as form;
 use crate::editor::editor_map::MapMode;
-use crate::editor::editor_mods::{ControlChange, ModPanel};
+use crate::editor::editor_mods::{ControlChange, ModPanel, Requests};
 use crate::editor::editor_open;
 use crate::editor::editor_unit::ListLine;
 use crate::editor::editor_whole::SewKind;
 use crate::input::camera::{CameraEvent, ScrollDirection};
 use crate::ui_runtime::world_form::FormKey;
-
-/// What the handlers asked for, and the mod that holds a new map back. An editor begins and ends without either.
-struct Waiting {
-    asked: Vec<EditorRequest>,
-    held_by: Option<usize>,
-}
-
-static WAITING: Mutex<Waiting> = Mutex::new(Waiting { asked: Vec::new(), held_by: None });
 
 /// The open editor with its world, as a handler has it.
 struct OpenEditor<'a>(&'a World);
@@ -52,15 +44,15 @@ impl Editor for OpenEditor<'_> {
             return None;
         }
         let unit = ee_sim::units::ffi::resolve_unit_in(world, id)?;
-        let place = world.units().get(unit.unit.mComplexUnit?)?.physical_model.location;
-        let class = world.class(unit.unit.mUnitClass?)?;
+        let place = world.units().get(unit.unit.complex_unit?)?.physical_model.location;
+        let class = world.class(unit.unit.unit_class?)?;
         Some(EditorUnit {
             x: place.m[0][3],
             y: place.m[1][3],
             facing: place.yaw(),
-            unit_class: class.fields.mUnitType as i32,
-            player: unit.rts.mPlayer.map_or(0, |player| player.index() as i32),
-            size: class.fields.mInnerCollisionSphere,
+            unit_class: i32::from(class.fields.unit_type.raw()),
+            player: unit.rts.player.map_or(0, |player| player.index() as i32),
+            size: class.fields.inner_collision_sphere,
         })
     }
 
@@ -71,18 +63,7 @@ impl Editor for OpenEditor<'_> {
 
     fn ask(&self, request: EditorRequest) -> bool {
         // (the editor stays when it is left: in a game nothing would do what waits)
-        if !is_edited(self.0) {
-            return false;
-        }
-        let mut waiting = WAITING.lock();
-        if let EditorRequest::CreateMap { of } = request {
-            if waiting.held_by != Some(of) {
-                return false;
-            }
-            waiting.held_by = None;
-        }
-        waiting.asked.push(request);
-        true
+        is_edited(self.0) && editor_open::requests().is_some_and(|requests| requests.add(request))
     }
 }
 
@@ -101,7 +82,6 @@ fn number(n: f32) -> ScriptValue {
 
 /// The editor is made, each tab in it: it takes the mods' rows, controls and keys.
 pub(crate) fn made(world: &World) {
-    *WAITING.lock() = Waiting { asked: Vec::new(), held_by: None };
     let parts = presentation::with(world, |handlers, _| {
         let parts = handlers.editor_parts();
         if parts.is_empty() {
@@ -139,7 +119,6 @@ pub(crate) fn closed(world: &World) {
     ] {
         show(world, event, &[]);
     }
-    *WAITING.lock() = Waiting { asked: Vec::new(), held_by: None };
 }
 
 /// A pass of the unit tab: whether a class, a wall or a gate is being placed.
@@ -158,7 +137,13 @@ pub(crate) fn unit_listed(world: &World, line: ListLine, listed: bool) -> bool {
 }
 
 /// Create Map is asked for: whether it is made now, or a mod after the place `after` holds it back.
-pub(crate) fn creates_map(world: &World, mode: MapMode, size: usize, after: Option<usize>) -> bool {
+pub(crate) fn creates_map(
+    requests: &Requests,
+    world: &World,
+    mode: MapMode,
+    size: usize,
+    after: Option<usize>,
+) -> bool {
     if !presentation::hears(ViewEvent::EditorCreateMap) {
         return true;
     }
@@ -170,7 +155,7 @@ pub(crate) fn creates_map(world: &World, mode: MapMode, size: usize, after: Opti
     let args = [whole(kind), whole(size as i64)];
     let held = presentation::with(world, |handlers, seen| handlers.holds_map(seen, &args, after));
     let held = held.flatten();
-    WAITING.lock().held_by = held;
+    requests.hold_map(held);
     held.is_none()
 }
 
@@ -189,8 +174,6 @@ pub(crate) fn asks_paint_tile(world: &World) -> bool {
     presentation::hears(ViewEvent::EditorPaintTile) && is_edited(world)
 }
 
-const CLIFF: i32 = ee_sim::game_ids::EETerrainType::kTerrainCliff as i32;
-
 /// Whether the brush paints the tile, or plants something on it.
 pub(crate) fn paints_tile(world: &World, [x, y]: [i32; 2]) -> bool {
     let terrain = crate::gamecpp::map::terrain_in(world);
@@ -198,7 +181,8 @@ pub(crate) fn paints_tile(world: &World, [x, y]: [i32; 2]) -> bool {
     let corners = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)];
     let (low, high) = corners.iter().fold((f32::MAX, f32::MIN), |(low, high), z| (low.min(*z), high.max(*z)));
     let map = world.map_by_handle(crate::gamecpp::map::map_in(world));
-    let is_cliff = map.and_then(|map| map.tile(x.into(), y.into())).is_some_and(|tile| tile.terrain_type() == CLIFF);
+    let is_cliff =
+        map.and_then(|map| map.tile(x.into(), y.into())).is_some_and(|tile| tile.terrain_type() == TerrainType::CLIFF);
     let height = terrain.mesh_z(x as f32 + 0.5, y as f32 + 0.5);
     let args = [whole(x), whole(y), number(height), number(high - low), ScriptValue::YesNo(is_cliff)];
     ask_yes(world, ViewEvent::EditorPaintTile, &args, true)
@@ -241,8 +225,8 @@ pub(crate) fn action_begins(fields: &GaState, world: &World) -> Option<EditorAct
     if !presentation::hears(ViewEvent::EditorAction) || !is_edited(world) {
         return None;
     }
-    let paint = fields.mPaint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
-    let action = match (fields.mKind, &fields.mAction) {
+    let paint = fields.paint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
+    let action = match (fields.kind, &fields.action) {
         (ActionKind::EditorPaint, _) => action_of(None, paint),
         (ActionKind::EditorWhole, Some(whole)) => whole.with_ref(|action| action_of(Some(&action.kind), None))?,
         (ActionKind::Quick | ActionKind::EditorQuick, _) => EditorAction::QuickSaveLoad,
@@ -275,12 +259,11 @@ pub(crate) fn key(world: &World, key: usize) {
 }
 
 /// Does what the handlers asked for: at each pass of the editor.
-pub(crate) fn run_asked(world: &mut World) {
+pub(crate) fn run_asked(requests: &Requests, world: &mut World) {
     if !presentation::is_there() {
         return;
     }
-    let asked = std::mem::take(&mut WAITING.lock().asked);
-    for request in asked {
+    for request in requests.take() {
         match request {
             EditorRequest::Refill => form::refill_unit_list(world),
             EditorRequest::CreateMap { of } => crate::editor::editor_map_ffi::create_after(Some(of), world),

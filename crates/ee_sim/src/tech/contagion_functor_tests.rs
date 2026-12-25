@@ -3,15 +3,15 @@ use crate::world::graphic_effects::GraphicEffectId;
 
 fn class() -> EeCalamityClassFields {
     EeCalamityClassFields {
-        mUnitSet: 12,
-        mIsBlockedByImmunity: true,
-        mFunctorFlag: true,
-        mDamage: 7,
-        mDamageFactor: 3,
-        mBurn: 25,
-        mSpreadTime: 1500,
-        mRadius: 2.5,
-        mChance: 0.25,
+        unit_set: 12,
+        is_blocked_by_immunity: true,
+        functor_flag: true,
+        damage: 7,
+        damage_factor: 3,
+        burn: 25,
+        spread_time: 1500,
+        radius: 2.5,
+        chance: 0.25,
         ..EeCalamityClassFields::default()
     }
 }
@@ -20,24 +20,24 @@ fn class() -> EeCalamityClassFields {
 fn each_kind_keeps_what_its_constructor_stored() {
     let c = class();
     let fire = EeContagionFunctorFields::new(&c, FunctorKind::Fire);
-    assert_eq!((fire.mBurn, fire.mDamage, fire.mSpreadTime, fire.mRadius, fire.mChance), (25, 7, 1500, 2.5, 0.25));
-    assert_eq!((fire.mUnitSet, fire.mMode, fire.mUpdates, fire.mFlag), (12, 2, 0, false));
+    assert_eq!((fire.burn, fire.damage, fire.spread_time, fire.radius, fire.chance), (25, 7, 1500, 2.5, 0.25));
+    assert_eq!((fire.unit_set, fire.mode, fire.updates, fire.flag), (12, 2, 0, false));
     let plague = EeContagionFunctorFields::new(&c, FunctorKind::Plague);
-    assert_eq!((plague.mBurn, plague.mDamage, plague.mSpreadTime, plague.mRadius), (0, 7, 1500, 2.5));
+    assert_eq!((plague.burn, plague.damage, plague.spread_time, plague.radius), (0, 7, 1500, 2.5));
     let leprosy = EeContagionFunctorFields::new(&c, FunctorKind::Leprosy);
-    assert_eq!((leprosy.mDamage, leprosy.mSpreadTime, leprosy.mRadius, leprosy.mChance), (7, 1500, 0.0, 0.0));
+    assert_eq!((leprosy.damage, leprosy.spread_time, leprosy.radius, leprosy.chance), (7, 1500, 0.0, 0.0));
     let area = EeContagionFunctorFields::new(&c, FunctorKind::AreaEffect);
-    assert_eq!((area.mDamage, area.mSpreadTime, area.mFlag), (3, 1500, false));
+    assert_eq!((area.damage, area.spread_time, area.flag), (3, 1500, false));
     // the mind control and the extra damage pass no damage and no update time to their area effect base
     let extra = EeContagionFunctorFields::new(&c, FunctorKind::ExtraDamage);
-    assert_eq!((extra.mDamage, extra.mSpreadTime, extra.mFlag, extra.mUnitSet), (0, 0, true, 12));
+    assert_eq!((extra.damage, extra.spread_time, extra.flag, extra.unit_set), (0, 0, true, 12));
     let mind = EeContagionFunctorFields::new(&c, FunctorKind::MindControl);
-    assert_eq!((mind.mDamage, mind.mSpreadTime, mind.mFlag), (0, 0, false));
+    assert_eq!((mind.damage, mind.spread_time, mind.flag), (0, 0, false));
     let open = EeContagionFunctorFields::new(
-        &EeCalamityClassFields { mIsBlockedByImmunity: false, ..c },
+        &EeCalamityClassFields { is_blocked_by_immunity: false, ..c },
         FunctorKind::AreaEffect,
     );
-    assert_eq!(open.mMode, 3);
+    assert_eq!(open.mode, 3);
 }
 
 #[test]
@@ -89,9 +89,9 @@ fn the_getters_are_each_kinds_override_or_the_bases_default() {
 fn the_discrete_time_converts_as_the_members_type() {
     let mut f = EeContagionFunctorFields::new(&class(), FunctorKind::AreaEffect);
     assert_eq!(f.discrete_time(), 1500.0);
-    f.mSpreadTime = (-2i32) as u32;
+    f.spread_time = (-2i32) as u32;
     assert_eq!(f.discrete_time(), -2.0);
-    f.mKind = FunctorKind::Fire;
+    f.kind = FunctorKind::Fire;
     assert_eq!(f.discrete_time(), 4_294_967_294u32 as f32);
 }
 
@@ -104,26 +104,26 @@ fn apply_damages_by_kind_only_after_a_discrete_update() {
     let c = class();
     let mut fire = EeContagionFunctorFields::new(&c, FunctorKind::Fire);
     assert_eq!(fire.apply_damage(100, 1.0), EeContagionFunctorHit::default());
-    fire.mUpdates = 3;
+    fire.updates = 3;
     assert_eq!(fire.apply_damage(100, 1.0), hit(21));
     // the fire and the plague hit even for nothing
-    fire.mDamage = 0;
+    fire.damage = 0;
     assert_eq!(fire.apply_damage(100, 1.0), hit(0));
     let mut plague = EeContagionFunctorFields::new(&c, FunctorKind::Plague);
-    plague.mUpdates = 2;
+    plague.updates = 2;
     assert_eq!(plague.apply_damage(1, 1.0), hit(14));
     let mut leprosy = EeContagionFunctorFields::new(&c, FunctorKind::Leprosy);
-    leprosy.mUpdates = 2;
+    leprosy.updates = 2;
     assert_eq!(leprosy.apply_damage(100, 1.0), hit(14));
     assert_eq!(leprosy.apply_damage(10, 1.0), hit(9));
     assert_eq!(leprosy.apply_damage(2, 1.0), EeContagionFunctorHit::default());
     let mut area = EeContagionFunctorFields::new(&c, FunctorKind::AreaEffect);
-    area.mUpdates = 2;
+    area.updates = 2;
     assert_eq!(area.apply_damage(100, 1.5), hit(9));
     assert_eq!(area.apply_damage(100, 0.1), EeContagionFunctorHit::default());
     for kind in [FunctorKind::ExtraDamage, FunctorKind::MindControl] {
         let mut f = EeContagionFunctorFields::new(&c, kind);
-        f.mUpdates = 5;
+        f.updates = 5;
         assert_eq!(f.apply_damage(100, 1.0), EeContagionFunctorHit::default());
     }
 }
@@ -133,12 +133,12 @@ fn functor_periods_carry_the_remainder_into_the_next_update() {
     let class = class();
     let mut fire = ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, FunctorKind::Fire));
     let mut calamity =
-        crate::tech::calamity_record::EeCalamityFields { mTimeElapsedSinceLastUpdate: 500., ..Default::default() };
+        crate::tech::calamity_record::EeCalamityFields { time_elapsed_since_last_update: 500., ..Default::default() };
     fire.update(2700., &mut calamity);
-    assert_eq!(calamity.mDiscreteUpdateTime, 1500.);
-    assert_eq!((fire.fields.mUpdates, calamity.mTimeElapsedSinceLastUpdate), (2, 200.));
+    assert_eq!(calamity.discrete_update_time, 1500.);
+    assert_eq!((fire.fields.updates, calamity.time_elapsed_since_last_update), (2, 200.));
     fire.update(1300., &mut calamity);
-    assert_eq!((fire.fields.mUpdates, calamity.mTimeElapsedSinceLastUpdate), (1, 0.));
+    assert_eq!((fire.fields.updates, calamity.time_elapsed_since_last_update), (1, 0.));
 }
 
 #[test]
@@ -147,20 +147,20 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     let mut world = World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.links.mPlagueEffect = GraphicEffectId::from_handle(71);
-    class.links.mBattleCryEffect = GraphicEffectId::from_handle(72);
+    class.links.plague_effect = GraphicEffectId::from_handle(71);
+    class.links.battle_cry_effect = GraphicEffectId::from_handle(72);
     world.unit_classes_mut().insert(class_id, class);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mUnitClass = Some(class_id);
-    u.complex.mIsDeletable = true;
+    u.unit.unit_class = Some(class_id);
+    u.complex.is_deletable = true;
     let (id, unit) = world.units_mut().insert(u, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+    let victim = Victim::read(&world, unit).unwrap();
     let mut functor = ContagionFunctor::default();
-    functor.fields.mKind = FunctorKind::Plague;
+    functor.fields.kind = FunctorKind::Plague;
     assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Plague);
-    assert!(world.units().get(id).unwrap().complex.mIsDeletable);
-    functor.fields.mKind = FunctorKind::ExtraDamage;
+    assert!(world.units().get(id).unwrap().complex.is_deletable);
+    functor.fields.kind = FunctorKind::ExtraDamage;
     let cast = Cast { caster: Some(unit), ..Default::default() };
     assert_eq!(functor.infect_in(&mut world, victim, unit, cast), AfterEffect::Done);
     assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Morale);
@@ -168,10 +168,10 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
         |graphic| Output::Effect { request: unit_effect(unit, GraphicEffectId::from_handle(graphic)), reserved: None };
     assert_eq!(world.take_outputs().unwrap(), [effect(71), effect(72)]);
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Plague), None);
-    assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
-    let before = world.units().get(id).unwrap().complex.mNegativeMorale;
+    assert!(!world.units().get(id).unwrap().complex.is_deletable);
+    let before = world.units().get(id).unwrap().complex.negative_morale;
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Morale), None);
-    assert_eq!(world.units().get(id).unwrap().complex.mNegativeMorale, before.wrapping_add(1));
+    assert_eq!(world.units().get(id).unwrap().complex.negative_morale, before.wrapping_add(1));
     assert_eq!(
         victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::MindControl),
         Some(FollowUp::Halt { cx: unit, change: Some((Some(unit), 0)) })
@@ -182,17 +182,17 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
 fn fire_reads_live_health_and_skips_a_second_ignition() {
     let mut world = World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mMaxHitPoints = 80;
+    stats.fields.max_hit_points = 80;
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mStats = Some(world.register_upgrade(stats));
-    u.complex.mIsDeletable = true;
+    u.unit.stats = Some(world.register_upgrade(stats));
+    u.complex.is_deletable = true;
     let (id, unit) = world.units_mut().insert(u, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
-    let fields = EeContagionFunctorFields { mKind: FunctorKind::Fire, mBurn: 25, ..Default::default() };
-    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+    let victim = Victim::read(&world, unit).unwrap();
+    let fields = EeContagionFunctorFields { kind: FunctorKind::Fire, burn: 25, ..Default::default() };
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     world.shared.graphic_effects.replace(vec![Some(crate::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);
@@ -201,8 +201,8 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     let after = fire.infect_in(&mut world, victim, unit, Cast::default());
     assert_eq!(after, AfterEffect::Fire { damage: 20, reserved: Some(EffectHandle(1)) });
     let cx = &world.units().get(id).unwrap().complex;
-    assert!(!cx.mIsDeletable);
-    assert_eq!(cx.mFireEffect.mValue, 0);
+    assert!(!cx.is_deletable);
+    assert_eq!(cx.fire_effect.value, 0);
     assert_eq!(
         world.take_outputs().unwrap(),
         [crate::world::outputs::Output::Effect {
@@ -214,7 +214,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
         victim.finish_in(UnitStep::retained(&mut world, victim.key), after),
         Some(FollowUp::Hit { unit, damage: 20 })
     );
-    assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 1);
+    assert_eq!(world.units().get(id).unwrap().complex.fire_effect.value, 1);
     assert_eq!(
         fire.infect_in(&mut world, victim, unit, Cast::default()),
         AfterEffect::Fire { damage: 20, reserved: None }
@@ -226,14 +226,14 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
 fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_delivery() {
     let mut world = World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mAttack = 1.5;
+    stats.fields.attack = 1.5;
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mStats = Some(world.register_upgrade(stats));
+    u.unit.stats = Some(world.register_upgrade(stats));
     let (id, unit) = world.units_mut().insert(u, false);
     let fields =
-        EeContagionFunctorFields { mKind: FunctorKind::AreaEffect, mUpdates: 2, mDamage: 3, ..Default::default() };
+        EeContagionFunctorFields { kind: FunctorKind::AreaEffect, updates: 2, damage: 3, ..Default::default() };
     let area = ContagionFunctor { fields, effects: [None, None, GraphicEffectId::from_handle(83)] };
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    let victim = Victim::read(&world, unit).unwrap();
     let Tick { victim, after } = area.tick_in(&mut world, unit, victim).unwrap();
     assert_eq!(after, AfterEffect::TickDamage(9));
     assert_eq!(
@@ -253,15 +253,15 @@ fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
     let mut world = World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.unit.mComplexUnit = Some(id);
-    u.complex.mIsDeletable = true;
+    u.unit.complex_unit = Some(id);
+    u.complex.is_deletable = true;
     let mut plague = ContagionFunctor::default();
-    plague.fields.mKind = FunctorKind::Plague;
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    plague.fields.kind = FunctorKind::Plague;
+    let victim = Victim::read(&world, unit).unwrap();
     let Tick { victim, after } = plague.tick_in(&mut world, unit, victim).unwrap();
     assert_eq!(after, AfterEffect::Done);
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Plague), None);
-    assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
+    assert!(!world.units().get(id).unwrap().complex.is_deletable);
 }
 
 #[test]
@@ -269,15 +269,15 @@ fn silent_plague_finishes_in_place_but_visible_hits_wait_for_delivery() {
     let mut world = World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let row = world.units_mut().get_mut(key).unwrap();
-    row.unit.mComplexUnit = Some(key);
-    row.complex.mIsDeletable = true;
+    row.unit.complex_unit = Some(key);
+    row.complex.is_deletable = true;
     let mut plague = ContagionFunctor::default();
-    plague.fields.mKind = FunctorKind::Plague;
+    plague.fields.kind = FunctorKind::Plague;
     assert!(plague.apply_step(UnitStep::for_tick(&mut world, unit)).is_none());
-    assert!(!world.units().get(key).unwrap().complex.mIsDeletable);
+    assert!(!world.units().get(key).unwrap().complex.is_deletable);
 
-    plague.fields.mUpdates = 1;
-    plague.fields.mDamage = 7;
+    plague.fields.updates = 1;
+    plague.fields.damage = 7;
     let pending = plague.apply_step(UnitStep::for_tick(&mut world, unit)).unwrap();
     assert_eq!(pending.victim.key, key);
     assert!(matches!(pending.pause,Pause::Command(FollowUp::Hit {unit: target, damage:7}) if target == unit));

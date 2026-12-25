@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::*;
 use ee_base::math::types::GeTransformation;
@@ -42,14 +44,14 @@ impl GoalHost for World {
     fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
         true
     }
-    fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
-        0
+    fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
+        EEUnitActionID::kActionInvalid
     }
     fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {
         self.log.push("attempts 0".into());
     }
-    fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-        self.log.push(format!("start {u:x} {a}"));
+    fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+        self.log.push(format!("start {u:x} {a:?}"));
     }
     fn unit_position(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
         [0.0; 3]
@@ -63,8 +65,8 @@ impl GoalHost for World {
     fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
     fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
     fn drop_path(&mut self, _u: UnitHandle) {}
-    fn new_goal(&mut self, kind: u8, arg: bool, _sim_world: &mut crate::World) -> GoalId {
-        self.log.push(format!("new {kind} {arg}"));
+    fn new_goal(&mut self, kind: EEUnitGoalKind, arg: bool, _sim_world: &mut crate::World) -> GoalId {
+        self.log.push(format!("new {} {arg}", kind as u8));
         GoalId::fixture(self.next_goal)
     }
     fn file_open(&mut self) -> bool {
@@ -200,7 +202,7 @@ fn create_clone_destroy() {
     assert_eq!(get(g, sim_world), EeUnitsLocationGoal::default());
     let mut out = EeUnitsLocationGoal { yaw: 9.0, ..Default::default() };
     // SAFETY: a writable record
-    ee_units_location_goal_get(GoalId::fixture(0x71_0002), &mut out, sim_world);
+    location_goal_get(GoalId::fixture(0x71_0002), &mut out, sim_world);
     assert_eq!(out, EeUnitsLocationGoal::default());
 }
 
@@ -250,29 +252,29 @@ fn start_by_place_and_flags() {
     w.category = EEUnitCategory::kUnitCategoryResource;
     w.transformation = at(1.0, 1.0, 0.0, 0.0);
     run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
-    assert_eq!(w.log, ["search timer 7100 0", "start 7100 8000"]);
+    assert_eq!(w.log, ["search timer 7100 0", "start 7100 kActionPrepareToMove"]);
     // on the location: turn to face (the facing flag), else idle
     w.log.clear();
     w.transformation = at(4.0, 5.0, 0.0, 1.0);
     run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
-    assert_eq!(w.log, ["start 7100 9006"]);
+    assert_eq!(w.log, ["start 7100 kActionTurnToUnitFacing"]);
     let g2 = GoalId::fixture(0x73_0002);
     let mut w2 = new(g2, [4.0, 5.0, 0.0], 0.0, [1, 0, 0, 0], sim_world);
     w2.transformation = at(4.0, 5.0, 0.0, 0.0);
     run(GoalAction::Start, g2, GoalArgs::Unit(Some(U)), &mut w2, sim_world);
-    assert_eq!(w2.log, ["start 7100 5000"]);
+    assert_eq!(w2.log, ["start 7100 kActionIdle"]);
     // forced elsewhere: no timer reset
     w2.log.clear();
     w2.transformation = at(4.0, 5.5, 0.0, 0.0);
     run(GoalAction::Start, g2, GoalArgs::Unit(Some(U)), &mut w2, sim_world);
-    assert_eq!(w2.log, ["start 7100 8000"]);
+    assert_eq!(w2.log, ["start 7100 kActionPrepareToMove"]);
     // an aircraft prepares to move even on the location, its timer untouched
     for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
         w.log.clear();
         w.category = category;
         w.transformation = at(4.0, 5.0, 0.0, 0.0);
         run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
-        assert_eq!(w.log, ["start 7100 8000"]);
+        assert_eq!(w.log, ["start 7100 kActionPrepareToMove"]);
     }
     run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
     run(GoalAction::Destroy, g2, GoalArgs::None, &mut w2, sim_world);
@@ -295,7 +297,17 @@ fn facing_triggers() {
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw, ..get(g, sim_world) }, sim_world);
     w.transformation = t;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9015), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerCompletedUnitFacing),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["transform 7100"]);
     let mut want = t;
     want.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -318,17 +330,57 @@ fn facing_triggers() {
     // facing not required: no facing, or more than one goal queued (read only when facing)
     w.log.clear();
     w.queue_len = 1;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     w.queue_len = 2;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["queue", "queue"]);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { should_face: false, ..get(g, sim_world) }, sim_world);
     w.log.clear();
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert!(w.log.is_empty());
     // any other event: the base goal's
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9013), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerGoalIsPatrol),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 
@@ -423,7 +475,7 @@ fn dispatch_defaults() {
 #[test]
 fn base_goal_record() {
     let f = GoalBase {
-        action: 7,
+        action: EEUnitActionID::kActionIdle,
         b1c: true,
         id: 42,
         b1d: false,
@@ -434,54 +486,54 @@ fn base_goal_record() {
     };
     let mut w = World::default();
     assert_eq!(base_save(&mut w, 0, 283, &f), 0);
-    assert_eq!(w.file, vec![7, 1, 42, 0, 1000, 900]);
+    assert_eq!(w.file, vec![5000, 1, 42, 0, 1000, 900]);
 
     // The legacy version reads all six back
-    let mut w = World { reads: vec![7, 1, 42, 0, 1000, 900], ..Default::default() };
+    let mut w = World { reads: vec![5000, 1, 42, 0, 1000, 900], ..Default::default() };
     let mut g = GoalBase::default();
     assert_eq!(base_load(&mut w, 0, 0x10c, &mut g), 0);
     assert_eq!(g, f);
     assert!(w.reads.is_empty());
 
     // up to minor 14: the action only
-    let mut w = World { reads: vec![3, 9], ..Default::default() };
+    let mut w = World { reads: vec![5000, 9], ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
     assert_eq!(base_load(&mut w, 0, 14, &mut g), 0);
-    assert_eq!((g.action, g.id, w.reads.len()), (3, 5, 1));
+    assert_eq!((g.action, g.id, w.reads.len()), (EEUnitActionID::kActionIdle, 5, 1));
 
     // minor 99: the flag, no id (cleared), nothing more
-    let mut w = World { reads: vec![3, 1, 8], ..Default::default() };
+    let mut w = World { reads: vec![5000, 1, 8], ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
     assert_eq!(base_load(&mut w, 0, 99, &mut g), 0);
     assert_eq!((g.b1c, g.id, w.reads.len()), (true, 0, 1));
 
     // minor 134: the flag and the id
-    let mut w = World { reads: vec![3, 1, 8, 1], ..Default::default() };
+    let mut w = World { reads: vec![5000, 1, 8, 1], ..Default::default() };
     let mut g = GoalBase::default();
     assert_eq!(base_load(&mut w, 0, 134, &mut g), 0);
     assert_eq!((g.id, g.b1d, w.reads.len()), (8, false, 1));
 
     // minor 157: no creation time; minor 164: both times
-    let mut w = World { reads: vec![3, 0, 8, 1, 50, 60], ..Default::default() };
+    let mut w = World { reads: vec![5000, 0, 8, 1, 50, 60], ..Default::default() };
     let mut g = GoalBase { creation_time: 11, ..Default::default() };
     assert_eq!(base_load(&mut w, 0, 157, &mut g), 0);
     assert_eq!((g.b1d, g.start_time, g.creation_time, w.reads.len()), (true, 50, 11, 1));
-    let mut w = World { reads: vec![3, 0, 8, 1, 50, 60, 7, 1], ..Default::default() };
+    let mut w = World { reads: vec![5000, 0, 8, 1, 50, 60, 7, 1], ..Default::default() };
     assert_eq!(base_load(&mut w, 1, 100, &mut g), 0); // (a later major reads the id by its minor alone)
     assert_eq!((g.creation_time, g.path_attempts, g.inactive), (60, 7, true));
 
     // a failed flag read: the id is cleared and nothing more is read
-    let mut w = World { reads: vec![3, 1, 8, 1, 50, 60], fail_read_at: Some(1), ..Default::default() };
+    let mut w = World { reads: vec![5000, 1, 8, 1, 50, 60], fail_read_at: Some(1), ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
     assert_eq!(base_load(&mut w, 0, 200, &mut g), 2);
-    assert_eq!((g.action, g.id, w.reads.len()), (3, 0, 5));
+    assert_eq!((g.action, g.id, w.reads.len()), (EEUnitActionID::kActionIdle, 0, 5));
 }
 
 #[test]
 fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() {
     let mut goals = crate::world::goal::Goals::new();
-    let movement = goals.alloc(GOAL_LOCATION, true, 0);
-    let unload = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+    let movement = goals.alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+    let unload = goals.alloc(EEUnitGoalKind::kGoalUnloadTransport, false, 0);
     let location = EeUnitsLocationGoal { group_path_state: 3, forced_move: true, ..Default::default() };
     PathEdit::Location(location).apply_in(&mut goals, movement);
     PathEdit::Formation { behind: true }.apply_in(&mut goals, movement);
@@ -493,7 +545,7 @@ fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() 
     PathEdit::Formation { behind: false }.apply_in(&mut goals, unload);
     assert!(goals.get(unload).unwrap().b1d);
     goals.remove(movement);
-    let replacement = goals.alloc(GOAL_LOCATION, false, 0);
+    let replacement = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     PathEdit::Formation { behind: false }.apply_in(&mut goals, movement);
     assert!(!goals.get(replacement).unwrap().b1d);
 }

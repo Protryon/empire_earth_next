@@ -1,0 +1,113 @@
+//! Shared cursor state: the game's mouse owns it (ee_game `rts::mouse::GameMouse`); the input,
+//! the screens and the pointer pass read and set it through the owner.
+
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::Mutex;
+
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
+
+use crate::view::mouse;
+
+/// Position and its constraints change together. Keep this lock local to
+/// arithmetic, never across input callbacks, logging, or rendering.
+#[derive(Debug, Default)]
+struct Motion {
+    position: Ge2DPoint,
+    bounds: GeRectangle,
+    sensitivity: f32,
+}
+
+/// Independent signals use relaxed atomics. The overlay picture is fixed at construction.
+#[derive(Debug, Default)]
+pub struct MouseSignals {
+    pointer: AtomicI32,
+    frozen: AtomicBool,
+    shift: AtomicBool,
+    wheel: AtomicI32,
+    overlay: i32,
+    motion: Mutex<Motion>,
+}
+
+impl MouseSignals {
+    pub fn new(overlay: i32, sensitivity: f32) -> Self {
+        Self { overlay, motion: Mutex::new(Motion { sensitivity, ..Motion::default() }), ..Self::default() }
+    }
+    pub fn position(&self) -> Ge2DPoint {
+        self.motion.lock().unwrap().position
+    }
+    pub fn set_position(&self, position: Ge2DPoint) {
+        let mut motion = self.motion.lock().unwrap();
+        motion.position = mouse::clamp_position(position, &motion.bounds);
+    }
+    pub fn set_bounds(&self, bounds: GeRectangle, clamp: bool) {
+        let mut motion = self.motion.lock().unwrap();
+        motion.bounds = bounds;
+        if clamp {
+            motion.position = mouse::clamp_position(motion.position, &bounds);
+        }
+    }
+    pub fn sensitivity(&self) -> f32 {
+        self.motion.lock().unwrap().sensitivity
+    }
+    pub fn set_sensitivity(&self, sensitivity: f32) {
+        self.motion.lock().unwrap().sensitivity = sensitivity;
+    }
+    pub fn move_by(&self, desktop: [u32; 2], axes: [i32; 2], smallest: mouse::SmallestMove) -> mouse::EeGfxMouseMove {
+        let mut motion = self.motion.lock().unwrap();
+        let input = mouse::EeGfxMouseInput {
+            position: motion.position,
+            bounds: motion.bounds,
+            sensitivity: motion.sensitivity,
+            desktop_width: desktop[0],
+            desktop_height: desktop[1],
+            move_x: axes[0],
+            move_y: axes[1],
+        };
+        let movement = mouse::update_move(&input, smallest);
+        if movement.moved {
+            motion.position = movement.position;
+        }
+        movement
+    }
+    pub fn wheel(&self) -> i32 {
+        self.wheel.load(Ordering::Relaxed)
+    }
+    pub fn set_wheel(&self, value: i32) {
+        self.wheel.store(value, Ordering::Relaxed);
+    }
+    pub fn overlay(&self) -> i32 {
+        self.overlay
+    }
+    pub fn pointer(&self) -> i32 {
+        self.pointer.load(Ordering::Relaxed)
+    }
+    pub fn frozen(&self) -> bool {
+        self.frozen.load(Ordering::Relaxed)
+    }
+    pub fn shift_mode(&self) -> bool {
+        self.shift.load(Ordering::Relaxed)
+    }
+
+    pub fn set_pointer(&self, shape: i32) {
+        self.pointer.store(shape, Ordering::Relaxed);
+    }
+    pub fn set_frozen(&self, frozen: bool) {
+        self.frozen.store(frozen, Ordering::Relaxed);
+    }
+    pub fn set_shift_mode(&self, shift: bool) {
+        self.shift.store(shift, Ordering::Relaxed);
+    }
+    /// The pointer pass's reads, together: the position, the pointer and overlay pictures, the shift mode.
+    pub fn pointer_state(&self) -> ([f32; 2], u32, u32, bool) {
+        let at = self.position();
+        ([at.x, at.y], self.pointer().max(0) as u32, self.overlay().max(0) as u32, self.shift_mode())
+    }
+    /// The position put back as it was (the simulation fixture's: it may lie outside the current bounds).
+    pub fn restore_position(&self, position: Ge2DPoint) {
+        self.motion.lock().unwrap().position = position;
+    }
+}
+
+#[cfg(test)]
+#[path = "cursor_tests.rs"]
+mod tests;

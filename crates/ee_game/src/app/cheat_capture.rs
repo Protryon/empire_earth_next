@@ -9,6 +9,7 @@
 //! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::world::{Header, PlayerView, WorldView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
@@ -31,7 +32,7 @@ pub trait CheatSweepHost {
     fn parse(&mut self, line: &str, sim_world: &mut ee_sim::World) -> (i32, i32);
     /// `gCheatCodes->ApplyCheatCode(code, player, parameter)`
     fn apply(&mut self, cheat: CheatCall, sim_world: &mut ee_sim::World);
-    /// `gWorld.mCheatsEnabled = on`; returns the value before.
+    /// `gWorld.cheats_enabled = on`; returns the value before.
     fn set_enabled(&mut self, on: bool, sim_world: &mut ee_sim::World) -> bool;
     /// The camera's location at its fraction (x, y, z).
     fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3];
@@ -94,18 +95,15 @@ const CHEAT_LINES: [Line; 42] = [
     line("my name is methos", true, -1),
 ];
 
-/// `kResourceFood` .. `kResourceIron`
-const RESOURCES: std::ops::RangeInclusive<usize> = 2..=6;
-
 /// A player's part of CHEF.
 fn player_state(world: &ee_sim::World, r: &mut Payload, p: &PlayerView<'_>) {
-    let caps: [i32; 7] = p.player().saved.mResourceCaps;
-    for i in RESOURCES {
-        r.i32(caps[i]);
+    let caps: [i32; 7] = p.player().saved.resource_caps;
+    for resource in ResourceType::STOCKED {
+        r.i32(caps[resource.index()]);
     }
-    let instant: bool = p.player().fields.mInstantBuild;
+    let instant: bool = p.player().fields.instant_build;
     r.u32(u32::from(instant) | u32::from(p.sees_all()) << 1);
-    r.i32(p.player().objects.mTechnologies.map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch));
+    r.i32(p.player().objects.technologies.map_or(-1, |tree| world.tech().tree_fields(tree).current_epoch));
     let mut units = Fnv::default();
     let mut count = 0u32;
     for u in p.units_in(world) {
@@ -117,9 +115,9 @@ fn player_state(world: &ee_sim::World, r: &mut Payload, p: &PlayerView<'_>) {
         units.i32(amount);
         if let Some(x) = u.complex_unit_in(world) {
             let cf = x.complex_fields();
-            let flight: i32 = cf.mFlightTime;
-            let power: i32 = cf.mPower;
-            let commandable: bool = cf.mIsCommandable;
+            let flight: i32 = cf.flight_time;
+            let power: i32 = cf.power;
+            let commandable: bool = cf.is_commandable;
             units.bytes(&flight.to_le_bytes());
             units.bytes(&power.to_le_bytes());
             units.i32(i32::from(commandable));
@@ -229,8 +227,8 @@ mod tests {
         let mut world = ee_sim::World::new();
         let mut player = ee_sim::world::Player::new();
         let tree = world.tech_mut().new_tree();
-        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
-        player.objects.mTechnologies = Some(tree);
+        world.tech_mut().tree_fields_mut(tree).current_epoch = 4;
+        player.objects.technologies = Some(tree);
         let mut expected = Fnv::default();
         for level in [7, 2] {
             let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);

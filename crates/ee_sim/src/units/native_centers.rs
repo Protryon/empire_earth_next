@@ -4,7 +4,7 @@ use super::NativeComputer;
 use crate::{
     cp::lists::{CpCenter, EE_CP_LISTS_NONE},
     ids::{PlayerId, SavedUnitId, UnitId},
-    units::{ffi::UnitLookup, kinds::EE_OBJECT_COMPLEX_UNIT},
+    units::ffi::UnitLookup,
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 fn resolve(world: &World, saved: SavedUnitId) -> Result<UnitId, &'static str> {
     let key = world.units().id_by_saved(saved).ok_or("missing native center unit")?;
     let unit = world.units().get(key).ok_or("stale native center unit")?;
-    if unit.rts.mUnitID != saved.raw()
-        || !unit.rts.mIsValid
+    if unit.rts.unit_id != saved.raw()
+        || !unit.rts.is_valid
         || UnitLookup::Live.resolve_in(world, saved.raw()) != unit.key()
     {
         return Err("invalid native center unit");
@@ -29,7 +29,7 @@ impl NativeComputer {
         let lists = world
             .player(player)
             .and_then(|p| p.computer())
-            .and_then(|cp| cp.fields.mLists.as_ref())
+            .and_then(|cp| cp.fields.lists.as_ref())
             .ok_or("missing native center owner")?;
         if !lists.centers.is_empty() {
             return Err("native centers already installed");
@@ -50,7 +50,7 @@ impl NativeComputer {
             if source.main != EE_CP_LISTS_NONE {
                 let key = resolve(world, SavedUnitId::new(source.main))?;
                 let main = world.units().get(key).expect("resolved center unit");
-                if !main.is_complex_alloc() || main.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+                if !main.is_complex_alloc() || !main.rts.object_kind.is_complex() {
                     return Err("invalid native center main building");
                 }
                 *holders.entry(key).or_insert(0) += 1;
@@ -77,14 +77,15 @@ impl NativeComputer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::{Player, Unit};
 
     fn register(world: &mut World, id: u32, complex: bool) -> UnitId {
         let mut unit = Box::new(Unit::new(complex));
-        unit.rts.mIsValid = true;
-        unit.rts.mUnitID = id;
+        unit.rts.is_valid = true;
+        unit.rts.unit_id = id;
         if complex {
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
         }
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
@@ -97,7 +98,7 @@ mod tests {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new_computer());
-        player.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        player.computer_mut().unwrap().fields.lists = Some(Box::default());
         world.set_player(seat, player);
         let resource = register(&mut world, 9, false);
         let building = SavedUnitId::from_parts(seat, 1).raw();

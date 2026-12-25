@@ -4,8 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
-use crate::scenario::area_fields::NO_TILE;
-use crate::scenario::calamity_effects::CalamityIndex;
+use crate::ids::CalamityId;
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
 use crate::scenario::fields::EeScenarioEffectFields;
@@ -30,8 +29,7 @@ pub(super) fn taskable(u: &EffectUnit) -> bool {
 
 /// A unit on a map tile, or an aircraft in a container.
 pub(super) fn on_map_or_carried(u: &EffectUnit) -> bool {
-    let (x, y) = u.tile;
-    (x != NO_TILE && y != NO_TILE) || (u.flies() && u.container.is_some())
+    u.tile.is_some() || (u.flies() && u.container.is_some())
 }
 
 fn idle_aircraft(u: &EffectUnit) -> bool {
@@ -86,7 +84,7 @@ enum Next {
 
 /// Task-Object: the object's living units dealt round-robin to the task object's units, grouped per player.
 pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let (object, task) = (e.mObject, e.mTaskObject);
+    let (object, task) = (e.object, e.task_object);
     if h.prepare_object(object, super::object_effects::ObjectUse::Task(task), sim_world).is_none() {
         return;
     }
@@ -103,10 +101,8 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
     }
     let normal = action == TaskAction::Normal;
     for (t, &target) in targets.iter().take(pairs).enumerate() {
-        let (tx, ty) = tile(h, target, sim_world);
-        if tx == i64::from(NO_TILE) || ty == i64::from(NO_TILE) {
-            continue;
-        }
+        let Some((tx, ty)) = unit(h, target, sim_world).tile else { continue };
+        let (tx, ty) = (i64::from(tx), i64::from(ty));
         let per = by_player(h, &buckets[t], sim_world);
         for (p, units) in per.iter().enumerate() {
             if units.is_empty() {
@@ -160,9 +156,9 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
 }
 
 /// The calamity a task casts.
-fn calamity(action: TaskAction) -> Option<CalamityIndex> {
+fn calamity(action: TaskAction) -> Option<CalamityId> {
     match action {
-        TaskAction::Calamity(index) => Some(CalamityIndex(index)),
+        TaskAction::Calamity(id) => Some(id),
         _ => None,
     }
 }
@@ -296,7 +292,7 @@ fn load_units_follow<H: EffectHost>(h: &mut H, sim_world: &mut crate::World) {
 /// Task-Area: the object's living units sent to a random tile of the task area per player (move, patrol, unload,
 /// calamity); off-map units placed in the area; with the area unset, every unit taken off the map.
 pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let (object, area) = (e.mObject, e.mTaskArea);
+    let (object, area) = (e.object, e.task_area);
     if let Some(destination) = h.target_area(area, Some(object), sim_world) {
         let unset = matches!(destination, AreaTarget::Unset);
         let mut target = (0.0, 0.0);
@@ -359,8 +355,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                         sim_world,
                     );
                 }
-                TaskAction::Calamity(index) => {
-                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(TargetKind::Location) {
+                TaskAction::Calamity(id) => {
+                    if h.task_calamity_target(id, sim_world) == Some(TargetKind::Location) {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }
                 }

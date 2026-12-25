@@ -272,39 +272,7 @@ fn texts_read_every_id_the_old_gui_uses() {
 
 #[test]
 fn the_screen_source_has_no_literal_user_facing_text() {
-    // every string literal outside the tests is a probe key, a mark without words, a format of values, or a text's
-    // id in a lookup
-    let source = include_str!("lobby_dialogs.rs");
-    let code = &source[..source.find("#[cfg(test)]\n#[path").expect("the tests' module")];
-    for (n, line) in code.lines().enumerate() {
-        let line = line.trim();
-        if line.starts_with("//") {
-            continue;
-        }
-        let mut rest = line;
-        while let Some(start) = rest.find('"') {
-            let after = &rest[start + 1..];
-            let Some(end) = after.find('"') else { break };
-            let literal = &after[..end];
-            rest = &after[end + 1..];
-            let key_like = literal.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-            // a format's placeholders ("{r}.{n}") are values, not words
-            let mut bare = String::new();
-            let mut depth = 0;
-            for c in literal.chars() {
-                match c {
-                    '{' => depth += 1,
-                    '}' => depth -= 1,
-                    _ if depth == 0 => bare.push(c),
-                    _ => {}
-                }
-            }
-            let no_words = !bare.chars().any(|c| c.is_alphabetic());
-            let lookup_id = (line.contains("get(") || line.contains("lookup("))
-                && literal.chars().all(|c| c.is_ascii_alphanumeric() || c == '{' || c == '}');
-            assert!(key_like || no_words || lookup_id, "line {}: a literal text: {literal:?}", n + 1);
-        }
-    }
+    super::super::mod_tests::assert_no_literal_text(&["lobby_dialogs"]);
 }
 
 // =====================================================================================================================
@@ -456,6 +424,9 @@ fn simulator_status_confirm_and_error_and_probes() {
     ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmAccept, Message::ConfirmCancel]);
+    let mut ui = sim(&okc);
+    ui.tap_key(iced_core::keyboard::key::Named::Escape);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConfirmCancel], "Escape is no");
 
     // Confirm (Yes/No)
     let yn = screen(LobbyDialog::Confirm(ConfirmDialog::yes_no("Overwrite Save", "Replace existing saved game?")));

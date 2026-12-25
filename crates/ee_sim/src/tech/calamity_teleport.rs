@@ -2,7 +2,7 @@
 //! Its current complex unit is the object that leaves and reenters the map.
 
 use super::{calamity_class::ClassSnapshot, calamity_placement};
-use crate::ids::UnitHandle;
+use crate::ids::{CalamityId, UnitHandle};
 use crate::units::{
     rec,
     step::{StepUnit, UnitStep},
@@ -17,7 +17,7 @@ use ee_base::math::um::lrintf;
 use ee_data::known::calamity::TELEPORT;
 
 pub(super) fn alive(world: &crate::World, caster: Option<UnitHandle>) -> bool {
-    rec::unit_in(world, caster).is_some_and(|unit| unit.unit.mHitPoints > 0)
+    rec::unit_in(world, caster).is_some_and(|unit| unit.unit.hit_points > 0)
 }
 
 /// Both departure and hold disable the current complex generation. Neither
@@ -28,12 +28,12 @@ struct Departure {
 }
 
 impl Departure {
-    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: i32) -> Option<Self> {
+    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: Option<CalamityId>) -> Option<Self> {
         let part = rec::unit_in(world, caster)?;
-        if part.unit.mHitPoints <= 0 {
+        if part.unit.hit_points <= 0 {
             return None;
         }
-        let key = part.unit.mComplexUnit?;
+        let key = part.unit.complex_unit?;
         let step = UnitStep::retained(world, key);
         step.key?;
         let airport = step.disable(reason).filter(|&(_, traffic)| traffic != 0);
@@ -41,7 +41,12 @@ impl Departure {
     }
 }
 
-fn notify_airport(owner: &dyn GameWorld, change: (Option<UnitHandle>, i64), reason: i32, sim_world: &mut crate::World) {
+fn notify_airport(
+    owner: &dyn GameWorld,
+    change: (Option<UnitHandle>, i64),
+    reason: Option<CalamityId>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     crate::units::cu_misc::finish_disabled(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
@@ -67,7 +72,7 @@ pub(super) enum Launch {
 
 impl Launch {
     pub(super) fn prepare(world: &mut crate::World, caster: Option<UnitHandle>, class: &ClassSnapshot) -> Option<Self> {
-        let departure = Departure::begin(world, caster, TELEPORT)?;
+        let departure = Departure::begin(world, caster, Some(TELEPORT))?;
         let graphic = class.effects[0];
         if let Some(change) = departure.airport {
             return Some(Self::Airport { change, caster, graphic });
@@ -78,13 +83,13 @@ impl Launch {
 
     pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Self::Airport { change, caster, graphic } = self {
-            notify_airport(owner, change, TELEPORT, sim_world);
+            notify_airport(owner, change, Some(TELEPORT), sim_world);
             MediaRequest::effect(visual(caster, graphic)).submit(owner, sim_world);
         }
     }
 }
 
-/// Hold repeats SetDisabled with reason zero. Keep the existing reason
+/// Hold repeats SetDisabled without a spell. Keep the existing reason
 /// when already disabled and read the fallback after any airport callback.
 pub(super) enum Hold {
     Missing,
@@ -101,7 +106,7 @@ impl Hold {
         let key = match resume {
             Some(key) => key,
             None => {
-                let Some(departure) = Departure::begin(world, caster, 0) else { return Self::Missing };
+                let Some(departure) = Departure::begin(world, caster, None) else { return Self::Missing };
                 if let Some(change) = departure.airport {
                     return Self::Airport(departure.key, change);
                 }
@@ -110,8 +115,8 @@ impl Hold {
         };
         let Some(unit) = world.units_mut().get_mut(key) else { return Self::Missing };
         let location = &unit.physical_model.location;
-        unit.complex.mU0DC.x = location.x();
-        unit.complex.mU0DC.y = location.y();
+        unit.complex.u0dc.x = location.x();
+        unit.complex.u0dc.y = location.y();
         unit.key().map_or(Self::Missing, Self::OffMap)
     }
 
@@ -120,7 +125,7 @@ impl Hold {
             Self::Missing => {}
             Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4, sim_world),
             Self::Airport(key, change) => {
-                notify_airport(owner, change, 0, sim_world);
+                notify_airport(owner, change, None, sim_world);
                 return Some(key);
             }
         }
@@ -159,7 +164,7 @@ impl Arrival {
             }
             Landing::Health => {
                 let unit = step.world.units().get(self.key)?;
-                let points = arrival_health(unit.unit.mHitPoints, self.share);
+                let points = arrival_health(unit.unit.hit_points, self.share);
                 if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
                     self.phase = Landing::Enable;
                     return Some(ui);
@@ -168,7 +173,7 @@ impl Arrival {
             Landing::Enable => {}
             Landing::Done => unreachable!("arrival completed"),
         }
-        step.enable(0);
+        step.enable();
         None
     }
 
@@ -203,8 +208,8 @@ pub(super) fn jump(
     class: &ClassSnapshot,
     sim_world: &mut crate::World,
 ) -> Option<Arrival> {
-    let caster = links.mCasterUnit;
-    let at = links.mTargetLocation;
+    let caster = links.caster_unit;
+    let at = links.target_location;
     let mut point = [at.x, at.y];
     let mut original = None;
     for _ in 0..2 {
@@ -213,7 +218,7 @@ pub(super) fn jump(
             owner,
             rec::UnitKey::ComplexOf(caster),
             |world, key, unit| {
-                let fallback = &unit.complex.mU0DC;
+                let fallback = &unit.complex.u0dc;
                 (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))
             },
             sim_world,
@@ -242,7 +247,7 @@ pub(super) fn jump(
 }
 
 pub(super) fn stop(world: &mut crate::World, caster: Option<UnitHandle>) {
-    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable(0);
+    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable();
 }
 
 #[cfg(test)]
@@ -260,15 +265,15 @@ mod tests {
             unit.physical_model.location.m[1][3] = 8.75;
             let (head, _) = world.units_mut().insert(unit, false);
             let mut part = Box::new(Unit::new(false));
-            part.unit.mComplexUnit = Some(head);
-            part.unit.mHitPoints = 0;
+            part.unit.complex_unit = Some(head);
+            part.unit.hit_points = 0;
             let (part, caster) = world.units_mut().insert(part, false);
             (head, part, caster)
         });
         let class = ClassSnapshot { effects: [89, 90, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         assert!(!owner.inspect(|world| alive(world, Some(caster))));
         assert!(owner.update(|world| Launch::prepare(world, Some(caster), &class)).is_none());
-        owner.update(|w| w.units_mut().get_mut(part).unwrap().unit.mHitPoints = 2);
+        owner.update(|w| w.units_mut().get_mut(part).unwrap().unit.hit_points = 2);
         assert!(owner.inspect(|world| alive(world, Some(caster))));
         owner.update(|world| Launch::prepare(world, Some(caster), &class)).unwrap().finish(owner, sim_world);
         assert_eq!(
@@ -279,12 +284,12 @@ mod tests {
         assert!(hold.deliver(owner, sim_world).is_none());
         owner.inspect(|w| {
             let cx = &w.units().get(head).unwrap().complex;
-            assert!(cx.mIsDisabled);
-            assert_eq!(cx.mDisabledReason, 0x10);
-            assert_eq!([cx.mU0DC.x, cx.mU0DC.y], [7.25, 8.75]);
+            assert!(cx.is_disabled);
+            assert_eq!(cx.disabled_reason, Some(TELEPORT));
+            assert_eq!([cx.u0dc.x, cx.u0dc.y], [7.25, 8.75]);
         });
         owner.update(|world| stop(world, Some(caster)));
-        assert!(!owner.inspect(|w| w.units().get(head).unwrap().complex.mIsDisabled));
+        assert!(!owner.inspect(|w| w.units().get(head).unwrap().complex.is_disabled));
     }
 
     #[test]
@@ -292,18 +297,18 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut airport = crate::world::UnitClass::new();
-        airport.fields.mAirTrafficType = 1;
+        airport.fields.air_traffic_type = 1;
         world.unit_classes_mut().insert(id, airport);
         let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mComplexUnit = Some(key);
-        unit.unit.mUnitClass = Some(id);
-        unit.unit.mHitPoints = 40;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.complex_unit = Some(key);
+        unit.unit.unit_class = Some(id);
+        unit.unit.hit_points = 40;
         let class = ClassSnapshot { effects: [65, 0, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         let launch = Launch::prepare(&mut world, Some(caster), &class).unwrap();
         assert!(matches!(launch, Launch::Airport { change: (_, 1), .. }));
-        assert!(world.units().get(key).unwrap().complex.mIsDisabled);
+        assert!(world.units().get(key).unwrap().complex.is_disabled);
         assert!(world.take_outputs().is_none());
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         owner.update(|sim_world| launch.finish(owner, sim_world));
@@ -314,9 +319,9 @@ mod tests {
         // The hold sees a preexisting disabled flag and cannot apply the
         // airport callback a second time.
         owner.update(|world| {
-            let departure = Departure::begin(world, Some(caster), 0).unwrap();
+            let departure = Departure::begin(world, Some(caster), None).unwrap();
             assert!(departure.airport.is_none());
-            assert_eq!(world.units().get(key).unwrap().complex.mDisabledReason, 0x10);
+            assert_eq!(world.units().get(key).unwrap().complex.disabled_reason, Some(TELEPORT));
         });
     }
 
@@ -326,16 +331,16 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(4);
         let mut airport = crate::world::UnitClass::new();
-        airport.fields.mAirTrafficType = 1;
+        airport.fields.air_traffic_type = 1;
         world.unit_classes_mut().insert(class, airport);
         let (key, original) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mComplexUnit = Some(key);
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.unit_class = Some(class);
+        unit.unit.complex_unit = Some(key);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mHitPoints = 1;
-        part.unit.mComplexUnit = Some(key);
+        part.unit.hit_points = 1;
+        part.unit.complex_unit = Some(key);
         let (part, caster) = world.units_mut().insert(part, false);
         let hold = Hold::prepare(&mut world, Some(caster), None);
         assert!(matches!(hold, Hold::Airport(_, (_, 1))));
@@ -344,10 +349,10 @@ mod tests {
         assert_eq!(resume, Some(key));
         owner.update(|world| {
             let (other, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(other);
+            world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(other);
             world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 42.;
             assert!(matches!(Hold::prepare(world,Some(caster),resume),Hold::OffMap(handle) if handle==original));
-            assert_eq!(world.units().get(key).unwrap().complex.mU0DC.x, 42.);
+            assert_eq!(world.units().get(key).unwrap().complex.u0dc.x, 42.);
             world.units_mut().remove(key);
             assert!(matches!(Hold::prepare(world, Some(caster), resume), Hold::Missing));
         });
@@ -377,13 +382,13 @@ mod tests {
                     let world = &mut *sim_world;
                     {
                         let item = world.units_mut().get_mut(self.key).unwrap();
-                        assert_eq!(item.unit.mHitPoints, 40);
-                        assert!(item.complex.mIsDisabled);
-                        item.unit.mHitPoints = 14;
+                        assert_eq!(item.unit.hit_points, 40);
+                        assert!(item.complex.is_disabled);
+                        item.unit.hit_points = 14;
                         if self.recycle {
                             world.units_mut().remove(self.key);
                             let mut replacement = Box::new(Unit::new(true));
-                            replacement.unit.mHitPoints = 90;
+                            replacement.unit.hit_points = 90;
                             world.units_mut().insert(replacement, true);
                         }
                     }
@@ -393,8 +398,8 @@ mod tests {
         for recycle in [false, true] {
             let mut world = crate::World::new();
             let mut unit = Box::new(Unit::new(true));
-            unit.unit.mHitPoints = 40;
-            unit.complex.mIsDisabled = true;
+            unit.unit.hit_points = 40;
+            unit.complex.is_disabled = true;
             let (key, handle) = world.units_mut().insert(unit, true);
             let session = Session { store: WorldStore::new(world), key, recycle };
             let mut arrival = Arrival {
@@ -411,8 +416,8 @@ mod tests {
                     assert!(world.units().get(key).is_none());
                 } else {
                     let arrived = world.units().get(key).unwrap();
-                    assert_eq!(arrived.unit.mHitPoints, 7);
-                    assert!(!arrived.complex.mIsDisabled);
+                    assert_eq!(arrived.unit.hit_points, 7);
+                    assert!(!arrived.complex.is_disabled);
                 }
             });
         }

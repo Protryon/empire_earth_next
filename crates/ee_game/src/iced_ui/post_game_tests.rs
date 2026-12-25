@@ -161,33 +161,37 @@ fn sample_texts(victory: bool) -> Texts {
             "Misc".into(),
         ],
         tab_helps: (0..7).map(|i| format!("Tab help {i}")).collect::<Vec<_>>().try_into().unwrap(),
-        summary_cols: ["Military".into(), "Economy".into(), "Epoch".into(), "Society".into()],
-        military_cols: [
-            "Units Killed".into(),
-            "Units Lost".into(),
-            "Bldgs Razed".into(),
-            "Bldgs Lost".into(),
-            "Conversions".into(),
-            "Largest Army".into(),
+        column_titles: [
+            vec!["Military".into(), "Economy".into(), "Epoch".into(), "Society".into()],
+            vec![],
+            vec![
+                "Units Killed".into(),
+                "Units Lost".into(),
+                "Bldgs Razed".into(),
+                "Bldgs Lost".into(),
+                "Conversions".into(),
+                "Largest Army".into(),
+            ],
+            vec![
+                "Food".into(),
+                "Wood".into(),
+                "Gold".into(),
+                "Stone".into(),
+                "Iron".into(),
+                "Collected".into(),
+                "Spent".into(),
+            ],
+            vec![],
+            vec![
+                "Wonders".into(),
+                "Heroes".into(),
+                "Villagers".into(),
+                "Tribute Sent".into(),
+                "Tribute Recv".into(),
+                "Research".into(),
+            ],
+            vec!["Map Explored".into(), "Hot Keys".into(), "Clicks".into(), "Speed".into()],
         ],
-        economy_cols: [
-            "Food".into(),
-            "Wood".into(),
-            "Gold".into(),
-            "Stone".into(),
-            "Iron".into(),
-            "Collected".into(),
-            "Spent".into(),
-        ],
-        society_cols: [
-            "Wonders".into(),
-            "Heroes".into(),
-            "Villagers".into(),
-            "Tribute Sent".into(),
-            "Tribute Recv".into(),
-            "Research".into(),
-        ],
-        misc_cols: ["Map Explored".into(), "Hot Keys".into(), "Clicks".into(), "Speed".into()],
         epoch_labels: vec!["I".into(), "II".into()],
         timeline_graphs: vec![
             TimelineGraph {
@@ -328,7 +332,7 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
     assert_eq!(t.players[0].epoch_times, [Some(0), Some(30), None, Some(50)]);
     assert_eq!(t.players[1].epoch_times, [None; 4]);
     let graphs = &t.timeline_graphs;
-    assert_eq!(graphs[0].title, format!("S31223 S{IDS_OVER_TIME}"));
+    assert_eq!(graphs[0].title, "S31223 S31233");
     assert_eq!(graphs[0].series, [vec![(0, 4), (10, 7), (20, 12), (30, 9)], vec![(5, 8)]]);
     assert_eq!(graphs[1].series, [vec![(10, 3), (30, 7)], vec![(5, 8)]]);
     assert_eq!(graphs[2].series, [vec![(0, 4), (20, 9), (30, 2)], vec![]]);
@@ -351,12 +355,12 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
     let mut stack = nav::Nav::default();
     stack.push(ScreenId::Campaign, &[]);
     stack.push(ScreenId::PostGame, &[]);
-    assert_eq!(stack.merged(&[]), [8, 25]);
+    assert_eq!(stack.merged(&[]), [ScreenId::Campaign, ScreenId::PostGame]);
     assert_eq!(stack.pop(&[]), Some(ScreenId::PostGame));
     let Some(Open(destination)) = host.actions.pop() else { unreachable!() };
     stack.push(destination, &[]);
     assert_eq!(stack.top(&[]), Some(ScreenId::CampaignScenario));
-    assert_eq!(stack.merged(&[]), [8, 33]);
+    assert_eq!(stack.merged(&[]), [ScreenId::Campaign, ScreenId::CampaignScenario]);
 
     host.campaign_loads = false;
     host.actions.clear();
@@ -675,19 +679,19 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     let mut arena = ee_sim::World::new();
     arena.restore_gameplay_seed(11);
     arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 10_000,
+        game_time: 10_000,
         ..arena.saved_physics()
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(ee_sim::world::Player::new());
-        player.rts.mPlayerID = id;
-        player.rts.mSlot = id as u8;
-        player.rts.mObserverMode = false;
-        player.saved.mGameResult = 0;
-        player.kind.mKind = if id == 1 { Human } else { Computer };
+        player.rts.player_id = id;
+        player.rts.slot = id as u8;
+        player.rts.observer_mode = false;
+        player.saved.game_result = 0;
+        player.kind.kind = if id == 1 { Human } else { Computer };
         if id == 2 {
             // One building lost, no kills or army -> military_score = -15.
-            player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
+            player.names.name = ee_sim::wide_text::WideText::from_bytes(b"Computer");
             player.stats_store.set(1, 1, 100, ee_sim::units::player_stats::Recording::On);
         }
         Some(arena.register_unplaced_player(player))

@@ -27,24 +27,24 @@ fn with_player_tree<R>(
 /// The computer player's flags in the order of the editor's AI page.
 fn ai_flags_mut(c: &mut EeCpFields) -> [&mut bool; EE_SCREENS_SEPL_AI_COUNT] {
     [
-        &mut c.mActive,
-        &mut c.mIsCheating,
-        &mut c.mCanAttack,
-        &mut c.mCanDefend,
-        &mut c.mCanBuild,
-        &mut c.mCanExplore,
-        &mut c.mIgnoreOthers,
-        &mut c.mCanGather,
+        &mut c.active,
+        &mut c.is_cheating,
+        &mut c.can_attack,
+        &mut c.can_defend,
+        &mut c.can_build,
+        &mut c.can_explore,
+        &mut c.ignore_others,
+        &mut c.can_gather,
     ]
 }
 
 fn ai_flags(c: &EeCpFields) -> [bool; 8] {
-    [c.mActive, c.mIsCheating, c.mCanAttack, c.mCanDefend, c.mCanBuild, c.mCanExplore, c.mIgnoreOthers, c.mCanGather]
+    [c.active, c.is_cheating, c.can_attack, c.can_defend, c.can_build, c.can_explore, c.ignore_others, c.can_gather]
 }
 
 /// A computer can still be allocated while the editor has detached its AI.
 fn linked(player: &Player) -> bool {
-    player.objects.mComputerPlayer == player.key()
+    player.objects.computer_player == player.key()
 }
 
 // Players are read and changed through the published slot, which includes a staged player during a load.
@@ -56,7 +56,7 @@ pub(crate) struct TreeEpochs {
 }
 
 pub(crate) fn epochs(player: PlayerId, sim_world: &ee_sim::World) -> TreeEpochs {
-    let read = |t: &EeTechTreeFields| TreeEpochs { current: t.mCurrentEpoch as u32, end: t.mEndEpoch as u32 };
+    let read = |t: &EeTechTreeFields| TreeEpochs { current: t.current_epoch as u32, end: t.end_epoch as u32 };
     with_player_tree(to::published_player(player.raw().into(), sim_world), read, sim_world)
 }
 
@@ -80,7 +80,7 @@ const FIRST_CAPPED: usize = 2;
 pub(crate) fn resource_cap(player: PlayerId, column: usize, sim_world: &ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
     with_player_in(sim_world, Roster::Slot(player.index()), |p| {
-        p.saved.mResourceCaps.get(FIRST_CAPPED + column).copied().unwrap_or_default()
+        p.saved.resource_caps.get(FIRST_CAPPED + column).copied().unwrap_or_default()
     })
     .unwrap_or_default()
 }
@@ -89,7 +89,7 @@ pub(crate) fn resource_cap(player: PlayerId, column: usize, sim_world: &ee_sim::
 pub(crate) fn set_resource_cap(player: PlayerId, (column, cap): (usize, i32), sim_world: &mut ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
     with_player_mut_in(sim_world, Roster::Slot(player.index()), |p| {
-        if let Some(slot) = p.saved.mResourceCaps.get_mut(FIRST_CAPPED + column) {
+        if let Some(slot) = p.saved.resource_caps.get_mut(FIRST_CAPPED + column) {
             *slot = cap;
         }
     });
@@ -97,7 +97,7 @@ pub(crate) fn set_resource_cap(player: PlayerId, (column, cap): (usize, i32), si
 }
 
 pub(crate) fn shared_los(player: PlayerId, sim_world: &ee_sim::World) -> bool {
-    with_player_in(sim_world, Roster::Slot(player.index()), |p| p.saved.mSharedLOS).unwrap_or_default()
+    with_player_in(sim_world, Roster::Slot(player.index()), |p| p.saved.shared_los).unwrap_or_default()
 }
 
 /// Reads the AI of a player that has one attached.
@@ -109,7 +109,7 @@ fn with_ai<R: Default>(player: PlayerId, read: impl FnOnce(&EeCpFields) -> R, si
 }
 
 pub(crate) fn citizens(player: PlayerId, sim_world: &ee_sim::World) -> f32 {
-    with_ai(player, |ai| ai.mCitizenPercentage, sim_world)
+    with_ai(player, |ai| ai.citizen_percentage, sim_world)
 }
 
 pub(crate) fn ai_flag(player: PlayerId, flag: usize, sim_world: &ee_sim::World) -> bool {
@@ -129,17 +129,16 @@ pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &m
     });
 }
 
-pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<PlayerId> {
     crate::hud::hud_views::unit_owner(
         crate::gamecpp::records::UnitKey::of(unit),
-        |_, _, player| Some(player.id() as i32),
+        |_, _, player| player.player_id(),
         sim_world,
     )
-    .unwrap_or(0)
 }
 
 pub(crate) fn start_epoch(player: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
-    with_player_tree(Some(player), |tree| tree.mStartEpoch, sim_world) as i32
+    with_player_tree(Some(player), |tree| tree.start_epoch, sim_world) as i32
 }
 
 #[cfg(test)]

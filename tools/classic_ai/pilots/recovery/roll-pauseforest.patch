@@ -1,0 +1,15 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -931,5 +931,12 @@
+     end
+     print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
+         unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))
++    -- Two cutters died on this job and no safer drop point was found.
++    -- Work down an existing surplus while the approach is contested.
++    if not best and view.stock.wood > memory.t.personality.surplus then
++        print(string.format("classic_lua cutters.pause worker=%d tree=%d until_ms=%d wood=%d surplus=%d",
++            unit.id, first.id, risk.avoid, view.stock.wood, memory.t.personality.surplus))
++        return nil, true
++    end
+     return best or first
+ end

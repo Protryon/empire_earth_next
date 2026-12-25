@@ -13,7 +13,7 @@ use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent};
 use ee_mods::editor::Editor;
 use ee_mods::{Change, Game, GameKind, Part, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, TechnologyId};
 use ee_sim::mods::PlayerChange;
 use ee_sim::tech::traits::ReplacedUnit;
 use ee_sim::world::Player;
@@ -22,9 +22,6 @@ use parking_lot::ReentrantMutex;
 
 use crate::gamecpp::mrecord;
 use crate::sim_world::WorldCell;
-
-/// The command's message (`EEMModCommand`, ee_sim netmsg).
-const MOD_COMMAND: u8 = 0xb0;
 
 thread_local! {
     static SIMULATING: Cell<bool> = const { Cell::new(false) };
@@ -111,26 +108,25 @@ pub(super) fn unit_limits(range: std::ops::RangeInclusive<u32>, step: u32) -> Op
 /// to come, on every player's machine -> false when the game takes no input now (a game with other players is paused,
 /// or this one sent too many). The error says what is wrong with the command.
 pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, world: &World) -> Result<bool, String> {
-    use ee_net::net::ffi_comms::EeNetCommsField::{IsGamePaused, IsMultiplayerSession};
     if !super::active().scripts.as_ref().is_some_and(|scripts| scripts.has_command(owner, name)) {
         return Err(format!("the mod {owner} has no command \"{name}\""));
     }
     let bytes = ModCommand { owner: owner.to_string(), name: name.to_string(), values }.encode()?;
-    if !world.world_record.mGameScreenActive {
+    if !world.world_record.game_screen_active {
         return Err("no game is in play".to_string());
     }
     let net = crate::gamecpp::net::global();
-    if net.get(IsMultiplayerSession) != 0 && net.get(IsGamePaused) != 0 {
+    if net.is_multiplayer() && net.is_paused() {
         return Ok(false);
     }
-    let mut message = mrecord::new_record(MOD_COMMAND, &[]);
+    let mut message = mrecord::new_record(ee_sim::message_ids::GameMessageKind::ModCommand, &[]);
     mrecord::list_assign_slice(&mut message, &bytes);
-    Ok(net.local_input(message, u8::MAX).is_ok())
+    Ok(net.local_input(message, None).is_ok())
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
-pub(super) fn is_edited(world: &World) -> bool {
-    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
+pub(crate) fn is_edited(world: &World) -> bool {
+    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.game_screen_active
 }
 
 /// The game that has begun, once all of it is there. Not one that the scenario editor opens.
@@ -250,18 +246,17 @@ fn id(player: PlayerNumber) -> Option<PlayerId> {
 
 /// The player whose game this machine shows.
 fn watching(world: &World) -> Option<&ee_sim::world::Player> {
-    let player = ee_sim::world::WorldView::from_world(world)?.current_player_handle()?;
-    world.player_by_handle(ee_sim::ids::PlayerHandle::from_u64(player)?)
+    let player = ee_sim::world::WorldView::from_world(world)?.current_player_key()?;
+    world.player_by_handle(player)
 }
 
 impl Game for Seen<'_> {
     fn kind(&self) -> GameKind {
         self.read(|world| {
-            let session = &world.shared;
-            let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(session));
-            if !crate::gamecpp::records::options(options).mIsScenarioGame {
+            let options = &world.game_options;
+            if !options.fields.is_scenario_game {
                 GameKind::RandomMap
-            } else if crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME) > 0 {
+            } else if !options.campaign_name.bytes().is_empty() {
                 GameKind::Campaign
             } else {
                 GameKind::Scenario
@@ -273,14 +268,14 @@ impl Game for Seen<'_> {
         self.player(player, |world, p| {
             let civilization = &p.civilization;
             let mods = &world.data().civilizations;
-            let premade = mods.premade_of(civilization.mPurchasedUpgrades.as_slice()).map(str::to_string);
-            let own = || String::from_utf8_lossy(&civilization.mName.bytes_vec()).into_owned();
+            let premade = mods.premade_of(civilization.purchased_upgrades.as_slice()).map(str::to_string);
+            let own = || String::from_utf8_lossy(&civilization.name.bytes_vec()).into_owned();
             let tree = ee_sim::tech::nodes::active_tree(world, p.handle());
             PlayerFacts {
                 civilization: premade.clone().unwrap_or_else(own),
                 premade,
                 computer: p.is_computer(),
-                epoch: tree.map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch),
+                epoch: tree.map_or(-1, |tree| world.tech().tree_fields(tree).current_epoch),
             }
         })
     }
@@ -291,16 +286,16 @@ impl Game for Seen<'_> {
 
     fn technology(&self, player: PlayerNumber, technology: i32) -> Option<TechnologyFacts> {
         self.player(player, |world, p| {
-            let (_, node) = world.technology_node(p.handle(), technology)?;
+            let (_, node) = world.technology_node(p.handle(), TechnologyId::new(technology))?;
             let fields = world.tech().fields(node);
-            let (researched, shown) = (fields.mIsResearched, !fields.mScenEditorObsoleted);
+            let (researched, shown) = (fields.is_researched, !fields.scen_editor_obsoleted);
             Some(TechnologyFacts { researched, shown, available: world.tech_available(node) })
         })?
     }
 
     fn resource(&self, player: PlayerNumber, resource: Resource) -> i64 {
         // (the stock's first two places are "none" and "any")
-        let stock = |_: &World, p: &Player| p.saved.mResourceCaps.get(resource as usize + 2).copied();
+        let stock = |_: &World, p: &Player| p.saved.resource_caps.get(resource as usize + 2).copied();
         self.player(player, stock).flatten().unwrap_or(0).into()
     }
 
@@ -318,14 +313,16 @@ impl Game for Seen<'_> {
         let player = id(player).and_then(|id| world.player_key(id)).ok_or("the game has no such player")?;
         let player = PlayerChange { owner: *owner, player };
         match change {
-            Change::ShowTechnology { technology, shown } => player.show_technology(technology, shown, world)?,
-            Change::Research(technology) => player.research(technology, world)?,
+            Change::ShowTechnology { technology, shown } => {
+                player.show_technology(TechnologyId::new(technology), shown, world)?
+            }
+            Change::Research(technology) => player.research(TechnologyId::new(technology), world)?,
             Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
-            Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
+            Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit::from_numbers(from, to)?, world)?,
             Change::TextureLayer { name, choice } => player.choose_layer(name, choice, world),
             Change::AddTag(tag) => player.add_tag(tag, world),
             Change::GiveTrait(name) => player.give_trait(name, world),
-            Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit { old: from, new: to }, world)?,
+            Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit::from_numbers(from, to)?, world)?,
         }
         Ok(true)
     }
@@ -339,7 +336,7 @@ impl Game for Seen<'_> {
         const MEDIA: [i64; 5] = [365, 366, 490, 634, 637];
         let media = self.read(|world| {
             let tree = ee_sim::tech::nodes::active_tree(world, watching(world)?.handle())?;
-            Some(i64::from(world.tech().tree_fields(tree).mMediaID))
+            Some(i64::from(world.tech().tree_fields(tree).media_id))
         })?;
         MEDIA.iter().position(|&m| m == media).map(|at| at as u32 + 1)
     }

@@ -34,43 +34,43 @@ struct Group {
 
 fn animal(a: EeDataAnimalFields) -> [u32; 23] {
     let bits = [
-        a.mHasParentalVengeance,
-        a.mHasGroupAttack,
-        a.mHasGroupFlee,
-        a.mB83,
-        a.mB84,
-        a.mBreeds,
-        a.mIsPredator,
-        a.mHasLeader,
-        a.mB88,
-        a.mB89,
+        a.has_parental_vengeance,
+        a.has_group_attack,
+        a.has_group_flee,
+        a.b83,
+        a.b84,
+        a.breeds,
+        a.is_predator,
+        a.has_leader,
+        a.b88,
+        a.b89,
     ]
     .into_iter()
     .enumerate()
     .fold(0, |bits, (i, b)| bits | (u32::from(b) << i));
     [
-        a.mF28.to_bits(),
-        a.mL2C as u32,
-        a.mNewbornGrowth.to_bits(),
-        a.mGrowthStep.to_bits(),
-        a.mUnitType as u32,
-        a.mAnimalID as u32,
-        a.mMinHerdSize as u32,
-        a.mMaxHerdSize as u32,
-        a.mMinBirthInterval as u32,
-        a.mMaxBirthInterval as u32,
-        a.mMinHuntInterval as u32,
-        a.mMaxHuntInterval as u32,
-        a.mMinTerritoryMargin as u32,
-        a.mMaxTerritoryMargin as u32,
-        a.mMinGrazeTime as u32,
-        a.mMaxGrazeTime as u32,
-        a.mHerdRadius as u32,
-        a.mGrowInterval as u32,
-        a.mMinRestInterval as u32,
-        a.mMaxRestInterval as u32,
-        a.mMinFollowInterval as u32,
-        a.mMaxFollowInterval as u32,
+        a.f28.to_bits(),
+        a.l2c as u32,
+        a.newborn_growth.to_bits(),
+        a.growth_step.to_bits(),
+        a.unit_type as u32,
+        a.animal_id as u32,
+        a.min_herd_size as u32,
+        a.max_herd_size as u32,
+        a.min_birth_interval as u32,
+        a.max_birth_interval as u32,
+        a.min_hunt_interval as u32,
+        a.max_hunt_interval as u32,
+        a.min_territory_margin as u32,
+        a.max_territory_margin as u32,
+        a.min_graze_time as u32,
+        a.max_graze_time as u32,
+        a.herd_radius as u32,
+        a.grow_interval as u32,
+        a.min_rest_interval as u32,
+        a.max_rest_interval as u32,
+        a.min_follow_interval as u32,
+        a.max_follow_interval as u32,
         bits,
     ]
 }
@@ -82,21 +82,21 @@ fn handles(world: &World, owner: PlayerId) -> &[Option<HerdHandle>] {
 impl Group {
     fn targets(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
         let f = &self.fields;
-        f.mLists.units.iter().copied().chain([f.mLeader, f.mTarget]).filter(|&id| id != NO_UNIT).map(SavedUnitId::new)
+        f.lists.units.iter().copied().chain([f.leader, f.target]).filter(|&id| id != NO_UNIT).map(SavedUnitId::new)
     }
 
     fn check(&self, world: &World, archive: &UnitArchive) -> Result<(), &'static str> {
         if world.player(self.owner).is_none() {
             return Err("missing herd player");
         }
-        let h = world.data().animal_handle(self.fields.mAnimalID as i32);
+        let h = world.data().animal_handle(self.fields.animal_id as i32);
         if world.data().animal_fields(h).map(animal) != Some(self.animal) {
             return Err("different herd animal");
         }
-        for &raw in &self.fields.mLists.units {
+        for &raw in &self.fields.lists.units {
             let row = &archive.rows[&SavedUnitId::new(raw)];
             let class = row.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing herd class")?;
-            if class.fields.mAnimalID as u32 != self.fields.mAnimalID {
+            if class.fields.animal_id as u32 != self.fields.animal_id {
                 return Err("different herd class");
             }
         }
@@ -120,7 +120,7 @@ impl Herds {
     pub(super) fn capture(world: &World, player: Option<PlayerId>) -> Result<Self, &'static str> {
         if let Some(seat) = player {
             if !handles(world, seat).is_empty()
-                || world.units().iter().any(|(_, u)| u.rts.mPlayer == Some(seat) && u.complex.mHerd.is_some())
+                || world.units().iter().any(|(_, u)| u.rts.player == Some(seat) && u.complex.herd.is_some())
             {
                 return Err("herds require a full roster");
             }
@@ -135,23 +135,23 @@ impl Herds {
                 let handle = handle.ok_or("missing herd")?;
                 let mut f = world.areas().herd_fields(handle).ok_or("missing herd")?.clone();
                 if !seen.insert(handle)
-                    || f.mPlayer != ImageLink::to(player.key())
-                    || f.mPathRequest.is_some()
-                    || f.mLists.loaded_tiles.is_some()
-                    || f.mAnimal != world.data().animal_handle(f.mAnimalID as i32)
+                    || f.player != ImageLink::to(player.key())
+                    || f.path_request.is_some()
+                    || f.lists.loaded_tiles.is_some()
+                    || f.animal != world.data().animal_handle(f.animal_id as i32)
                 {
                     return Err("invalid or pending herd");
                 }
-                let data = world.data().animal_fields(f.mAnimal).ok_or("missing herd animal")?;
-                for &member in &f.mLists.units {
+                let data = world.data().animal_fields(f.animal).ok_or("missing herd animal")?;
+                for &member in &f.lists.units {
                     if links.insert(member, handle).is_some() {
                         return Err("duplicate herd member");
                     }
                     let u = crate::units::ffi::resolve_unit_in(world, member).ok_or("missing herd member")?;
                     if u.unit
-                        .mUnitClass
+                        .unit_class
                         .and_then(|id| world.class(id))
-                        .is_none_or(|c| c.fields.mAnimalID as u32 != f.mAnimalID)
+                        .is_none_or(|c| c.fields.animal_id as u32 != f.animal_id)
                     {
                         return Err("wrong herd animal");
                     }
@@ -161,14 +161,14 @@ impl Herds {
                 if serial != 0 && terrain.is_none_or(|t| t.tables().area(serial) != Some(AreaRef::Herd(handle))) {
                     return Err("unregistered herd territory");
                 }
-                f.mPlayer = ImageLink::None;
-                f.mAnimal = 0;
-                let graze_bound = terrain.is_some_and(|t| t.tables().area(f.mGrazeAreaID).is_some());
+                f.player = ImageLink::None;
+                f.animal = 0;
+                let graze_bound = terrain.is_some_and(|t| t.tables().area(f.graze_area_id).is_some());
                 groups.push(Group { owner, animal: animal(data), serial, graze_bound, area, fields: f });
             }
         }
         if seen.len() != world.areas().herd_count()
-            || world.units().iter().any(|(_, u)| u.complex.mHerd != links.get(&u.rts.mUnitID).copied())
+            || world.units().iter().any(|(_, u)| u.complex.herd != links.get(&u.rts.unit_id).copied())
         {
             return Err("inconsistent herd links");
         }
@@ -192,13 +192,13 @@ impl Herds {
         for group in &self.groups {
             let f = &group.fields;
             if last.is_some_and(|id| id > group.owner)
-                || !owners.insert((group.owner, f.mID))
+                || !owners.insert((group.owner, f.id))
                 || (group.serial != 0 && !serials.insert(group.serial))
-                || f.mAnimalID != group.animal[5]
-                || !f.mFB8.is_finite()
-                || f.mNumYoung < 0
-                || f.mNumYoung as usize > f.mLists.units.len()
-                || (f.mLeader != NO_UNIT && !f.mLists.units.contains(&f.mLeader))
+                || f.animal_id != group.animal[5]
+                || !f.fb8.is_finite()
+                || f.num_young < 0
+                || f.num_young as usize > f.lists.units.len()
+                || (f.leader != NO_UNIT && !f.lists.units.contains(&f.leader))
             {
                 return Err("inconsistent herd record");
             }
@@ -208,7 +208,7 @@ impl Herds {
                     return Err("invalid herd target");
                 }
             }
-            for &raw in &f.mLists.units {
+            for &raw in &f.lists.units {
                 if SavedUnitId::new(raw).player() != Some(group.owner) || !members.insert(raw) {
                     return Err("invalid herd member");
                 }
@@ -237,7 +237,7 @@ impl Herds {
             group.check(world, archive)?;
             // A missing graze area falls back to the unit's tile, which
             // changes both the next goal and the random draws it consumes.
-            let graze = group.fields.mGrazeAreaID;
+            let graze = group.fields.graze_area_id;
             let bound =
                 serials.contains(&graze) || search_terrain(world).is_some_and(|t| t.tables().area(graze).is_some());
             if bound != group.graze_bound {
@@ -258,14 +258,14 @@ impl Herds {
         for group in &self.groups {
             let owner = group.owner;
             let handle = if fresh {
-                let (_, handle) = world.areas_mut().alloc_herd(9);
+                let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
                 assert!(cm_io::read_area_bytes_in(world, handle, &group.area), "validated herd territory");
                 if group.serial != 0 {
                     search_terrain_mut(world).unwrap().tables_mut().add_area(group.serial, handle);
                 }
                 let mut fields = group.fields.clone();
-                fields.mPlayer = ImageLink::to(world.player_key(owner));
-                fields.mAnimal = world.data().animal_handle(fields.mAnimalID as i32);
+                fields.player = ImageLink::to(world.player_key(owner));
+                fields.animal = world.data().animal_handle(fields.animal_id as i32);
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
                 world.player_mut(owner).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(handle));
                 for id in group.targets() {
@@ -278,9 +278,9 @@ impl Herds {
                 *slot += 1;
                 h
             };
-            for &raw in &group.fields.mLists.units {
+            for &raw in &group.fields.lists.units {
                 let key = ids.resolve(SavedUnitId::new(raw)).unwrap();
-                world.units_mut().get_mut(key).unwrap().complex.mHerd = handle;
+                world.units_mut().get_mut(key).unwrap().complex.herd = handle;
             }
         }
         world.area_ids.herd = self.counter;
@@ -297,44 +297,44 @@ impl Herds {
                 file.write_u32(value)?;
             }
             let f = &group.fields;
-            file.write_u16(f.mID)?;
-            file.write_u16(f.mContinent)?;
-            file.write_u8(u8::from(f.mBreeds) | u8::from(f.mIsActive) << 1 | u8::from(group.graze_bound) << 2)?;
+            file.write_u16(f.id)?;
+            file.write_u16(f.continent)?;
+            file.write_u8(u8::from(f.breeds) | u8::from(f.is_active) << 1 | u8::from(group.graze_bound) << 2)?;
             for v in [
-                f.mBounds2.mBottom,
-                f.mBounds2.mLeft,
-                f.mBounds2.mRight,
-                f.mBounds2.mTop,
-                f.mP94.mX,
-                f.mP94.mY,
-                f.mCenter.mX,
-                f.mCenter.mY,
-                f.mRadiusSquared,
-                f.mNumYoung,
-                f.mMaxUnits,
+                f.bounds2.bottom,
+                f.bounds2.left,
+                f.bounds2.right,
+                f.bounds2.top,
+                f.p94.x,
+                f.p94.y,
+                f.center.x,
+                f.center.y,
+                f.radius_squared,
+                f.num_young,
+                f.max_units,
             ] {
                 file.write_i32(v)?;
             }
             for v in [
-                f.mLeader,
-                f.mTarget,
-                f.mFB8.to_bits(),
-                f.mAnimalID,
-                f.mGrazeAreaID,
-                f.mState,
-                f.mLC8,
-                f.mBirthTimer,
-                f.mFollowTime,
-                f.mNextUpdateTime,
-                f.mLD8,
-                f.mChaseTime,
-                f.mHuntTime,
-                f.mLE4,
+                f.leader,
+                f.target,
+                f.fb8.to_bits(),
+                f.animal_id,
+                f.graze_area_id,
+                f.state,
+                f.lc8,
+                f.birth_timer,
+                f.follow_time,
+                f.next_update_time,
+                f.ld8,
+                f.chase_time,
+                f.hunt_time,
+                f.le4,
             ] {
                 file.write_u32(v)?;
             }
-            file.write_u32(f.mLists.units.len() as u32)?;
-            for &raw in &f.mLists.units {
+            file.write_u32(f.lists.units.len() as u32)?;
+            for &raw in &f.lists.units {
                 file.write_u32(raw)?;
                 file.write_u8(0)?;
             }
@@ -357,43 +357,43 @@ impl Herds {
             for v in &mut animal {
                 *v = file.read_u32()?;
             }
-            let mut f = EeHerdFields { mID: file.read_u16()?, mContinent: file.read_u16()?, ..Default::default() };
+            let mut f = EeHerdFields { id: file.read_u16()?, continent: file.read_u16()?, ..Default::default() };
             let flags = file.read_u8()?;
             if flags > 7 {
                 return Err(Failed);
             }
-            f.mBreeds = flags & 1 != 0;
-            f.mIsActive = flags & 2 != 0;
+            f.breeds = flags & 1 != 0;
+            f.is_active = flags & 2 != 0;
             for v in [
-                &mut f.mBounds2.mBottom,
-                &mut f.mBounds2.mLeft,
-                &mut f.mBounds2.mRight,
-                &mut f.mBounds2.mTop,
-                &mut f.mP94.mX,
-                &mut f.mP94.mY,
-                &mut f.mCenter.mX,
-                &mut f.mCenter.mY,
-                &mut f.mRadiusSquared,
-                &mut f.mNumYoung,
-                &mut f.mMaxUnits,
+                &mut f.bounds2.bottom,
+                &mut f.bounds2.left,
+                &mut f.bounds2.right,
+                &mut f.bounds2.top,
+                &mut f.p94.x,
+                &mut f.p94.y,
+                &mut f.center.x,
+                &mut f.center.y,
+                &mut f.radius_squared,
+                &mut f.num_young,
+                &mut f.max_units,
             ] {
                 *v = file.read_i32()?;
             }
-            f.mLeader = file.read_u32()?;
-            f.mTarget = file.read_u32()?;
-            f.mFB8 = file.read_f32()?;
+            f.leader = file.read_u32()?;
+            f.target = file.read_u32()?;
+            f.fb8 = file.read_f32()?;
             for v in [
-                &mut f.mAnimalID,
-                &mut f.mGrazeAreaID,
-                &mut f.mState,
-                &mut f.mLC8,
-                &mut f.mBirthTimer,
-                &mut f.mFollowTime,
-                &mut f.mNextUpdateTime,
-                &mut f.mLD8,
-                &mut f.mChaseTime,
-                &mut f.mHuntTime,
-                &mut f.mLE4,
+                &mut f.animal_id,
+                &mut f.graze_area_id,
+                &mut f.state,
+                &mut f.lc8,
+                &mut f.birth_timer,
+                &mut f.follow_time,
+                &mut f.next_update_time,
+                &mut f.ld8,
+                &mut f.chase_time,
+                &mut f.hunt_time,
+                &mut f.le4,
             ] {
                 *v = file.read_u32()?;
             }
@@ -401,7 +401,7 @@ impl Herds {
             remaining = remaining.checked_sub(n).ok_or(Failed)?;
             for _ in 0..n {
                 let id = file.read_u32()?;
-                f.mLists.units.push(id);
+                f.lists.units.push(id);
                 // Older checkpoints name the media that the animal held here.
                 if file.read_u8()? > 3 {
                     return Err(Failed);

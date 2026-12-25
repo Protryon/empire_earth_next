@@ -6,17 +6,14 @@
 //! A built model keeps what `GEModelManager::CreateModel` made of its counts (one frame, one material, one level of
 //! detail, `polygons` triangles over `vertices` vertices, a vertex array with colours or without), the operations the
 //! draws make on it (the mesh stored, a vertex moved, the normals and the bounding volumes computed, material 0's
-//! ranges) and its draw state ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
+//! ranges) and the look its draws start from ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
 //! entry, rebuilt when the model changed since), walked as every other model is.
 //!
 //! The geometry is `GEModel`'s (`crate::renderer::model_geom`), in the same `f32` order.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
 
-use crate::gfx::mesh::{
-    EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
-    EE_GFX_MESH_POINT,
-};
+use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::renderer::model_geom;
 use crate::renderer::vertex_color::{unit_to_byte, with_alpha, with_rgb};
 
@@ -41,12 +38,7 @@ enum CountChange {
 ///
 /// The effects' shared plane models are here too: an effect takes its plane and references it in one step.
 #[derive(Debug, Default)]
-pub struct BuiltCounts {
-    shared: parking_lot::Mutex<SharedBuilt>,
-    /// Whether changes wait: set with the lock held, so that the renderer, which looks before each of its uses, locks
-    /// only for a change.
-    waiting: std::sync::atomic::AtomicBool,
-}
+pub struct BuiltCounts(parking_lot::Mutex<SharedBuilt>);
 
 #[derive(Debug, Default)]
 struct SharedBuilt {
@@ -78,50 +70,36 @@ impl SharedBuilt {
 }
 
 impl BuiltCounts {
-    fn add(&self, shared: &mut SharedBuilt, id: BuiltModelId, change: CountChange) {
-        shared.changes.push((id, change));
-        self.waiting.store(true, std::sync::atomic::Ordering::Release);
-    }
-
     pub fn reference(&self, id: BuiltModelId) {
-        self.add(&mut self.shared.lock(), id, CountChange::Reference);
+        self.0.lock().changes.push((id, CountChange::Reference));
     }
 
     pub fn dereference(&self, id: BuiltModelId) {
-        self.add(&mut self.shared.lock(), id, CountChange::Dereference);
+        self.0.lock().changes.push((id, CountChange::Dereference));
     }
 
     /// An effects' plane model (none before it is made).
     pub fn effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        *self.shared.lock().plane(plane)
+        *self.0.lock().plane(plane)
     }
 
     /// The plane model replaced; returns the last one.
     pub fn set_effect_plane(&self, plane: EffectPlane, model: Option<BuiltModelId>) -> Option<BuiltModelId> {
-        std::mem::replace(self.shared.lock().plane(plane), model)
+        std::mem::replace(self.0.lock().plane(plane), model)
     }
 
     /// An effects' plane model with a reference for the caller.
     pub fn reference_effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
-        let mut shared = self.shared.lock();
+        let mut shared = self.0.lock();
         let model = *shared.plane(plane);
-        if let Some(id) = model {
-            self.add(&mut shared, id, CountChange::Reference);
-        }
+        shared.changes.extend(model.map(|id| (id, CountChange::Reference)));
         model
     }
 
     /// Applies the changes to `built`: the store entries of the models that went, to drop.
     #[must_use]
     pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
-        if !self.waiting.load(std::sync::atomic::Ordering::Acquire) {
-            return Vec::new();
-        }
-        let changes = {
-            let mut shared = self.shared.lock();
-            self.waiting.store(false, std::sync::atomic::Ordering::Relaxed);
-            std::mem::take(&mut shared.changes)
-        };
+        let changes = std::mem::take(&mut self.0.lock().changes);
         let mut gone = Vec::new();
         for (id, change) in changes {
             match change {
@@ -140,23 +118,6 @@ pub struct ModelCounts {
     pub vertices: u32,
 }
 
-/// A texture coordinate the scrolls move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TexAxis {
-    U,
-    V,
-}
-
-impl TexAxis {
-    /// The coordinate's place in a vertex's (u, v).
-    pub fn index(self) -> usize {
-        match self {
-            TexAxis::U => 0,
-            TexAxis::V => 1,
-        }
-    }
-}
-
 /// One vertex of a built model: what `GEVertexArray` keeps of it (a vertex array without colours reads white).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BuiltVertex {
@@ -165,15 +126,6 @@ struct BuiltVertex {
     uv: [f32; 2],
     /// the packed ARGB colour (`GXVERTEX_STD_COLOR`'s; 0 as made, as the GE array's)
     color: u32,
-}
-
-impl BuiltVertex {
-    fn bits(&self) -> [u32; 9] {
-        let [x, y, z] = self.point.map(f32::to_bits);
-        let [nx, ny, nz] = self.normal.map(f32::to_bits);
-        let [u, v] = self.uv.map(f32::to_bits);
-        [x, y, z, nx, ny, nz, u, v, self.color]
-    }
 }
 
 /// Material 0's ranges (`GEMaterial`'s, LOD 0): white, opaque, untextured unless a draw sets otherwise.
@@ -202,15 +154,13 @@ pub struct BuiltModel {
     bounds: GeBoundingBox,
     /// the references from outside (it goes at the dereference of its last one, or of none)
     references: u32,
-    /// the draws' state of the model
-    draw: ModelDrawState,
+    /// how a draw that says nothing else shows it: its place, size and material, as its maker gave them
+    look: ModelDrawState,
     /// bumped by every change of the mesh, the bounding volumes or the ranges: the draw rebuilds its [`LoadedModel`]
     /// when it moved since the last
     revision: u64,
     /// its entry in the model store and the revision it was built at
     synced: Option<(ModelId, u64)>,
-    /// what the last kept scroll of each texture axis changed (u, v), put back by its restore
-    kept: [Vec<f32>; 2],
 }
 
 impl BuiltModel {
@@ -226,10 +176,9 @@ impl BuiltModel {
             radius: 0.0,
             bounds: GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0)),
             references: 0,
-            draw: ModelDrawState::default(),
+            look: ModelDrawState::default(),
             revision: 0,
             synced: None,
-            kept: [Vec::new(), Vec::new()],
         }
     }
 
@@ -326,46 +275,38 @@ impl BuiltModels {
 
     /// `EEEffectMesh::Store`: a built mesh's set values into the vertices (colours and opacities only where the
     /// vertices have them, packed as `GEVertexArray` packs them) and the triangles (16-bit, as the polygon array's);
-    /// a value past the arrays is dropped. A store of what the model has already is no change: the units' area rings
-    /// are stored again for every unit, most of them alike.
-    pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    /// a value past the arrays is dropped.
+    pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
         let Some(m) = self.models.get_mut(id) else { return };
         let colored = m.colored;
-        let mut changed = false;
-        for (v, stored) in vertices.iter().zip(m.vertices.iter_mut()) {
-            let mut new = *stored;
-            let out = &mut new;
-            if v.set & EE_GFX_MESH_POINT != 0 {
-                out.point = [v.point.x, v.point.y, v.point.z];
+        for (v, out) in vertices.iter().zip(m.vertices.iter_mut()) {
+            if let Some(p) = v.point {
+                out.point = [p.x, p.y, p.z];
             }
-            if v.set & EE_GFX_MESH_NORMAL != 0 {
-                out.normal = [v.normal.x, v.normal.y, v.normal.z];
+            if let Some(n) = v.normal {
+                out.normal = [n.x, n.y, n.z];
             }
-            if v.set & EE_GFX_MESH_COORD != 0 {
-                out.uv = [v.coord.u, v.coord.v];
+            if let Some(c) = v.coord {
+                out.uv = [c.u, c.v];
             }
-            if colored && v.set & EE_GFX_MESH_COLOR != 0 {
-                out.color = with_rgb(out.color, [v.color.red, v.color.green, v.color.blue].map(unit_to_byte));
+            if !colored {
+                continue;
             }
-            if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
-                out.color = with_alpha(out.color, unit_to_byte(v.opacity));
+            if let Some(c) = v.color {
+                out.color = with_rgb(out.color, [c.red, c.green, c.blue].map(unit_to_byte));
             }
-            // (by its bits: a NaN is not another value each time, and 0 and -0 are two)
-            if new.bits() != stored.bits() {
-                *stored = new;
-                changed = true;
+            if let Some(opacity) = v.opacity {
+                out.color = with_alpha(out.color, unit_to_byte(opacity));
             }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
-            if t.set != 0 {
-                let new = t.v.map(|i| i as u16);
-                changed |= *out != new;
-                *out = new;
+            if let Some(t) = t {
+                for (o, &i) in out.iter_mut().zip(t) {
+                    *o = i as u16;
+                }
             }
         }
-        if changed {
-            self.changed(id);
-        }
+        self.changed(id);
     }
 
     /// Material 0's ranges: polygons from 0, vertices from 0.
@@ -420,41 +361,6 @@ impl BuiltModels {
         self.changed(id);
     }
 
-    /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for
-    /// [`Self::restore`].
-    pub fn scroll(&mut self, id: BuiltModelId, axis: TexAxis, delta: f32, keep: bool) {
-        let which = axis.index();
-        let Some(m) = self.models.get_mut(id) else { return };
-        let old = m
-            .vertices
-            .iter_mut()
-            .map(|v| {
-                let old = v.uv[which];
-                v.uv[which] = old + delta;
-                old
-            })
-            .collect();
-        if keep {
-            m.kept[which] = old;
-        }
-        self.changed(id);
-    }
-
-    /// The texture coordinates `axis` put back to what the last kept [`Self::scroll`] changed.
-    pub fn restore(&mut self, id: BuiltModelId, axis: TexAxis) {
-        let which = axis.index();
-        let Some(m) = self.models.get_mut(id) else { return };
-        for (v, &k) in m.vertices.iter_mut().zip(&m.kept[which]) {
-            v.uv[which] = k;
-        }
-        self.changed(id);
-    }
-
-    /// `f` on the draw state a setter on `id` writes. None for a stale model.
-    pub fn with_draw<R>(&mut self, id: BuiltModelId, f: impl FnOnce(&mut ModelDrawState) -> R) -> Option<R> {
-        Some(f(&mut self.models.get_mut(id)?.draw))
-    }
-
     /// A model's store entry as its last draw left it (None: none yet, or a stale model).
     pub fn entry(&self, id: BuiltModelId) -> Option<ModelId> {
         self.models.get(id)?.synced.map(|(model, _)| model)
@@ -505,16 +411,16 @@ impl BuiltModels {
         }
     }
 
-    /// A model's draw state replaced by `draw` (a draw that gives the whole state: the command arrow's).
-    pub fn set_draw_state(&mut self, id: BuiltModelId, draw: ModelDrawState) {
+    /// The look that a model's draws start from replaced by `look`.
+    pub fn set_look(&mut self, id: BuiltModelId, look: ModelDrawState) {
         if let Some(m) = self.models.get_mut(id) {
-            m.draw = draw;
+            m.look = look;
         }
     }
 
-    /// A model's draw state (None for a stale model).
-    pub fn draw_state(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
-        Some(&self.models.get(id)?.draw)
+    /// The look that a model's draws start from (None for a stale model).
+    pub fn look(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
+        Some(&self.models.get(id)?.look)
     }
 
     /// The tests' view of a model: its name, points, normals, opacities and triangles.

@@ -41,7 +41,7 @@ pub struct EeAStarPathGoal {
     /// `mGoalTile`
     pub goal_x: i32,
     pub goal_y: i32,
-    /// `mUnit`
+    /// `unit`
     pub walker: Option<UnitId>,
     /// `mModifier` (absent for default tests and costs)
     pub modifier: Option<TileModifier>,
@@ -130,9 +130,9 @@ pub fn get_cost<V: PathView + ?Sized>(
     view.modifier_cost(modifier, from_x, from_y, x, y, px, py)
 }
 
-/// 0x191d1 / 0xeb14 (`IsGoalNode`, without the bounded goal's `CheckNode`, which the C++ calls after): no node, the
-/// goal tile, or a neighbour of an unenterable goal (a diagonal one also needs both corner tiles enterable while
-/// corner checks are on).
+/// 0x191d1 / 0xeb14 (`IsGoalNode`, without the bounded goal's `CheckNode`, which the caller calls after): no node, the
+/// goal tile, or a neighbour of an unenterable goal (a diagonal one also needs both corner tiles enterable while corner
+/// checks are on).
 pub fn is_goal_node<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, node: Option<(i32, i32)>) -> bool {
     let Some((x, y)) = node else {
         return true;

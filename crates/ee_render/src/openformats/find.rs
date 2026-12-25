@@ -151,7 +151,7 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         if let Some(catalog) = &mut self.catalog {
             catalog.add_row(index, shared, parts, fields);
         }
-        if fields.mMediaIndex == 0 {
+        if fields.media_index == 0 {
             return GraphicGeometry::default();
         }
         self.for_graphic(shared, parts, fields)

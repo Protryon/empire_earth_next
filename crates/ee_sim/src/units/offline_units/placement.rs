@@ -17,10 +17,17 @@ use crate::{
     World,
 };
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Rows = BTreeMap<SavedUnitId, Row>;
 type Lists = BTreeMap<usize, Vec<SavedUnitId>>;
+/// The placed tile of a unit whose rows were checked to have one on the map.
+fn tile_pos(rts: &crate::world::unit_fields::EeUnitsRtsUnitFields) -> TilePos {
+    let [x, y] = rts.tile_or_far();
+    TilePos::new(x as u16, y as u16)
+}
+
 const NO_COMPLEX: SavedUnitId = SavedUnitId::new(u32::MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,8 +56,8 @@ fn region_width(
     size: usize,
     side: usize,
 ) -> Result<u16, &'static str> {
-    let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.mCategory))) else { return Ok(1) };
-    let width = u16::try_from(class.fields.mTileSize).map_err(|_| "invalid combat region footprint")?;
+    let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.category))) else { return Ok(1) };
+    let width = u16::try_from(class.fields.tile_size).map_err(|_| "invalid combat region footprint")?;
     // Keep the original format whenever membership is just the origin,
     // including large buildings entirely within one combat region.
     let side = side.div_ceil(size);
@@ -127,10 +134,10 @@ impl Placement {
             if !placed.remove(&id) || link.prev != Some(prev) {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
-            let tiled = unit.rts.mTile.is_some();
+            let tiled = unit.rts.tile.is_some();
             let region_width = if tiled && region_size != 0 {
-                let tile = [unit.rts.mTileX, unit.rts.mTileY];
-                region_width(unit.unit.mUnitClass.and_then(|id| world.class(id)), tile, region_size, side)?
+                let tile = unit.rts.tile_or_far();
+                region_width(unit.unit.unit_class.and_then(|id| world.class(id)), tile, region_size, side)?
             } else {
                 1
             };
@@ -231,9 +238,7 @@ impl Placement {
             if size == 0
                 || kinds.is(ClassKinds::MISSILE | ClassKinds::PROJECTILE)
                 || (!building(kinds)
-                    && class.is_some_and(|c| {
-                        [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.kind as i32))
-                    }))
+                    && class.is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.kind)))
             {
                 continue;
             }
@@ -360,8 +365,8 @@ impl Placement {
         for &Node { id, tiled, .. } in &self.chain {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
-            unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
-            unit.rts.mTileNode = Some(key);
+            unit.rts.tile = tiled.then(|| tile_pos(&unit.rts));
+            unit.rts.tile_node = Some(key);
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);
@@ -370,7 +375,7 @@ impl Placement {
         for &id in &self.tile_only {
             let key = ids.resolve(id).expect("validated unit");
             let rts = &mut world.units_mut().get_mut(key).unwrap().rts;
-            rts.mTile = Some(TilePos::new(rts.mTileX as u16, rts.mTileY as u16));
+            rts.tile = Some(tile_pos(rts));
         }
         let handle = |world: &World, id| {
             world.units().key_of(ids.resolve(id).expect("validated unit")).expect("validated handle")

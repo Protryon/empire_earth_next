@@ -1,5 +1,5 @@
-//! The UI thread's sound calls and controls' toolkit members answered in Rust (LLE/UI round 12): `EEUserInterface.cpp`'s one-statement shims over
-//! `gSoundManager` (the Rust sound manager itself: `SESoundManager` is a view of it) and the sound objects' sample
+//! The UI thread's sound calls and controls' toolkit members answered in Rust (LLE/UI round 12):
+//! `EEUserInterface.cpp`'s one-statement shims over `gSoundManager` (the sound manager) and the sound objects' sample
 //! ids (`EESoundObject::Get(id)->GetSampleID()`). The logic over [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
 use ee_sim::game_ids::EESoundID;
@@ -33,5 +33,5 @@ pub(crate) fn ui_set_master_volume(volume: f32) {
 }
 /// `gSoundManager->SetMasterVolume(gMasterVolume)` (the preferences' sound volume).
 pub(crate) fn mf_master_volume() {
-    ui_set_master_volume(crate::gamecpp::records::with_settings(|s| s.mSoundVolume))
+    ui_set_master_volume(crate::gamecpp::records::with_settings(|s| s.sound_volume))
 }

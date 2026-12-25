@@ -1,20 +1,29 @@
-//! The render objects' media (the units', the terrain's and the shadows' textures and built models: were statics of
-//! ro_units.rs, ro_terrain.rs and shadows.rs, the original's 0x5294e0.., 0x5293f4.. and 0x529098): the renderer's,
-//! reached through a draw list's tables ([`crate::gfx::draw_list::DrawList::media`]).
+//! The scene's own media: the textures and the built models of the units' rings, the sky and the shadows. The renderer
+//! has them, and a draw list reaches them through its tables ([`crate::gfx::draw_list::DrawList::media`]).
 
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::BuiltModelId;
 
-/// The media the render objects load and draw with.
+/// The segments of an area-effect ring.
+pub(crate) const AREA_RING_SEGMENTS: usize = 7;
+
+/// The scene's media (nothing before they are loaded and after their release).
 #[derive(Debug, Default)]
-pub struct RoMedia {
-    /// the units' (ro_units.rs `LoadMedia`): the command, line, selection and area textures, then the area ring and
-    /// the three selection rings
-    pub(crate) units_textures: [EeGfxTexture; 6],
-    pub(crate) units_models: [Option<BuiltModelId>; 4],
-    /// the terrain's (ro_terrain.rs `CreateSkyModel`): the cloud, star and two area-effect textures
-    pub(crate) terrain_textures: [EeGfxTexture; 4],
-    /// the shadows' shared quad (shadows.rs `CreateShadowModel`), referenced while it lives
+pub struct SceneMedia {
+    /// the pictures of the command confirmations, by [`CommandPicture`](crate::gfx::effect_confirm::CommandPicture)
+    pub(crate) command_pictures: [EeGfxTexture; 3],
+    /// the texture of the selection rings
+    pub(crate) selection_texture: EeGfxTexture,
+    /// the texture of the area effects' rings
+    pub(crate) area_ring_texture: EeGfxTexture,
+    /// the area-effect rings by strength, from 1: that many segments in the ring's colour, the rest highlighted
+    pub(crate) area_rings: [Option<BuiltModelId>; AREA_RING_SEGMENTS],
+    /// the selection rings, the small one first
+    pub(crate) selection_rings: [Option<BuiltModelId>; 3],
+    /// the sky's (none without clouds until they are turned on)
+    pub(crate) clouds: EeGfxTexture,
+    pub(crate) stars: EeGfxTexture,
+    /// the quad that every ground shadow is drawn with, referenced while it lives
     pub(crate) shadow_model: Option<BuiltModelId>,
 }
 

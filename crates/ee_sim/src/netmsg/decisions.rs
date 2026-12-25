@@ -3,12 +3,14 @@
 //! the decision's kind, the values' count, the values (i64 each: the inputs, then the answer).
 //!
 //! The tables are recorded once per recording; the players' part at every sweep: each resource's market price both ways
-//! (`EEGetTradePrice` over the world table's rates the C++ hands in), the exchange's steps and the take's test from
-//! what the player has, and every unit's disband refund (through the world views).
+//! (`EEGetTradePrice` over the world table's rates, handed in), the exchange's steps and the take's test from what the
+//! player has, and every unit's disband refund (through the world views).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
-use crate::netmsg::execute::{ffi::*, trade_price};
+use crate::game_ids::ResourceType;
+use crate::message_ids::MessageKind;
+use crate::netmsg::execute::{command_runs, ffi::*, trade_price};
 use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
@@ -29,11 +31,6 @@ pub enum DecisionKind {
 
 /// The record's tag, "NMDC"
 const NMDC: u32 = 0x43444d4e;
-
-/// The resources food (2) .. iron (6), gold's index
-const FOOD: usize = 2;
-const IRON: usize = 6;
-const GOLD: usize = 5;
 
 /// A record's payload: the kind, the count, the values.
 pub fn payload(kind: DecisionKind, values: &[i64]) -> Vec<u8> {
@@ -61,14 +58,14 @@ impl Decisions<'_> {
     }
 
     pub fn exchange(&mut self, sell: u8, price: i64, have: i64) {
-        let s = ee_netmsg_exchange_step(sell, price, have);
+        let s = netmsg_exchange_step(sell, price, have);
         self.put(DecisionKind::ExchangeStep, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
     }
 
     pub fn add_remove(&mut self, add: u8, amount: u32, have: i64) {
         self.put(
             DecisionKind::AddRemove,
-            &[add as i64, amount as i64, have, ee_netmsg_add_remove(add, amount, have) as i64],
+            &[add as i64, amount as i64, have, netmsg_add_remove(add, amount, have) as i64],
         );
     }
 
@@ -88,14 +85,14 @@ impl Decisions<'_> {
             for l in 0..2u8 {
                 self.put(
                     DecisionKind::SelectionMarksLocal,
-                    &[s as i64, l as i64, ee_netmsg_selection_marks_local(s, l) as i64],
+                    &[s as i64, l as i64, netmsg_selection_marks_local(s, l) as i64],
                 );
             }
         }
         for l in 0..2u8 {
             for a in IDS {
                 for b in IDS {
-                    let r = ee_netmsg_selection_copies(l, a, b);
+                    let r = netmsg_selection_copies(l, a, b);
                     self.put(DecisionKind::SelectionCopies, &[l as i64, a as i64, b as i64, r as i64]);
                 }
             }
@@ -104,14 +101,16 @@ impl Decisions<'_> {
             for t in 0..256u32 {
                 for a in IDS {
                     for b in LAST_IDS {
-                        let r = ee_netmsg_command_runs(s, t as u8, a, b);
+                        // (the capture asks for the bytes that name no message too: only the ids count for them)
+                        let kind = MessageKind::from_byte(t as u8);
+                        let r = a == b || kind.is_some_and(|kind| command_runs(s != 0, kind, a, b));
                         self.put(DecisionKind::CommandRuns, &[s as i64, t as i64, a as i64, b as i64, r as i64]);
                     }
                 }
             }
         }
         for e in 0..2u8 {
-            self.put(DecisionKind::SelectionPasses, &[e as i64, ee_netmsg_selection_passes(e) as i64]);
+            self.put(DecisionKind::SelectionPasses, &[e as i64, netmsg_selection_passes(e) as i64]);
         }
         const AMOUNTS: [u32; 8] = [0, 1, 2, 99, 100, 0x7fffffff, 0x80000000, 0xffffffff];
         const HAVES: [i64; 9] = [-1, 0, 1, 99, 100, 0x7fffffff, -0x80000000, 0x100000000, 0x1ffffffff];
@@ -154,13 +153,13 @@ impl Decisions<'_> {
                 let n = order.len();
                 let mut v: Vec<i64> = amounts[2..7].iter().map(|&a| a as i64).collect();
                 v.extend([t as i64, n as i64]);
-                v.extend((0..5).map(|i| order.get(i).copied().unwrap_or(0) as i64));
+                v.extend((0..5).map(|i| order.get(i).copied().unwrap_or(ResourceType::NONE).raw() as i64));
                 self.put(DecisionKind::TributeOrder, &v);
             }
         }
         for f in 0..2u8 {
             for t in 0..2u8 {
-                self.put(DecisionKind::TributeViewer, &[f as i64, t as i64, ee_netmsg_tribute_viewer(f, t) as i64]);
+                self.put(DecisionKind::TributeViewer, &[f as i64, t as i64, netmsg_tribute_viewer(f, t) as i64]);
             }
         }
         const HIT_POINTS: [i64; 9] = [-1, 0, 1, 3, 50, 99, 100, 250, 1001];
@@ -184,11 +183,11 @@ impl Decisions<'_> {
         rates: &[f32; 7],
         units: &[(i64, i64, u8)],
     ) {
-        for r in FOOD..=IRON {
+        for r in ResourceType::STOCKED.map(ResourceType::index) {
             for b in 0..2u8 {
                 let price = i64::from(trade_price(rates[r], trade[r - 2], b != 0));
                 self.put(DecisionKind::TradePrice, &[index as i64, r as i64, b as i64, trade[r - 2], price]);
-                let have = caps[if b != 0 { r } else { GOLD }];
+                let have = caps[if b != 0 { r } else { ResourceType::GOLD.index() }];
                 self.exchange(b, price, have);
                 self.exchange(b, price, have / 3);
                 self.exchange(b, price, price - 1);
@@ -226,16 +225,16 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player_in(w, p) else { continue };
         let saved = &player.player().saved;
-        let trade: [i64; 5] = saved.mResourceTrade.map(|v| v as i64);
-        let caps: [i64; 7] = saved.mResourceCaps.map(|v| v as i64);
+        let trade: [i64; 5] = saved.resource_trade.map(|v| v as i64);
+        let caps: [i64; 7] = saved.resource_caps.map(|v| v as i64);
         let mut units = Vec::new();
         for u in player.units_in(w) {
             let Some(c) = u.complex_unit_in(w) else { continue };
-            let stats_h = c.unit_fields().mStats;
+            let stats_h = c.unit_fields().stats;
             let (Some(stats), Some(class)) = (StatsView::from_world_handle(w, stats_h), c.class_in(w)) else {
                 continue;
             };
-            let can = class.unit_class().fields.mCanDisband;
+            let can = class.unit_class().fields.can_disband;
             units.push((c.hit_points(), stats.max_hit_points(), can as u8));
         }
         players.push(PlayerDecisions { index: p as u32, trade, caps, units });
@@ -328,10 +327,7 @@ mod tests {
         d.tables();
         // 4 + 98 + 10752 + 2 + 144 + 308 + 340 + 64 + 4 + 108
         assert_eq!(got.len(), 4 + 98 + 10752 + 2 + 144 + 308 + 340 + 64 + 4 + 108);
-        assert_eq!(
-            got[0],
-            (DecisionKind::SelectionMarksLocal, vec![0, 0, ee_netmsg_selection_marks_local(0, 0) as i64])
-        );
+        assert_eq!(got[0], (DecisionKind::SelectionMarksLocal, vec![0, 0, netmsg_selection_marks_local(0, 0) as i64]));
         let last = got.last().unwrap();
         assert_eq!(last.0, DecisionKind::DisbandRefund);
         assert_eq!(&last.1[..4], &[1001, 7777, 1, 1]);

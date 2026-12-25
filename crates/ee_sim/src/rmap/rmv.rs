@@ -2,11 +2,9 @@
 //! (`#define`, `#if`/`#elif`/`#else`/`#endif`, `#include`), the keyword tables, the value parser (`OneOf`,
 //! `Between`, the `#if` conditions) and `SetRandomMapValues`' defaults and rescaling.
 //!
-//! The reader writes the map's scalar settings in place (`EeRmapScriptScalars`, the twin of `EERandomMap`'s block from
-//! `mMapSize` to `mIsSpaceMap`) and its kind spacing, and returns the lists a script builds (features, walls,
-//! terrains, forests, herds...) for the C++ host (`Default.cpp`) to store in the map. The host reads the script files
-//! (`FSFileSpec` + `PlatFOpen` in text mode, `fread`) and draws the map's random numbers, so the draws are the
-//! C++'s `URandomIntegers`/`URandom` in the original's order.
+//! The reader writes the map's scalar settings in place (`EeRmapScriptScalars`) and its kind spacing, and returns the
+//! lists a script builds (features, walls, terrains, forests, herds...) for the host to store in the map. The host
+//! reads the script files (`FSFileSpec`) and draws the map's random numbers, so the draws are in the original's order.
 //!
 //! Semantics kept from the C++ (simulation input: RUST_PLAN 2.1):
 //! - lines are what `fgets` with a 0x200 buffer returned: at most 511 bytes, up to and including a newline, cut at a
@@ -24,261 +22,272 @@
 // `c_long`/`c_ulong` are the build's: 32 bits on Windows, 64 on LP64, so their casts are needed on one of them
 #![allow(clippy::unnecessary_cast)]
 
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use std::collections::BTreeMap;
 
-// value types of an attribute (InitializeDefines)
-const LONG: i32 = 100;
-const FLOAT: i32 = 101;
 /// A list entry that failed to parse (`0xbaadf00d`, negative as the 32-bit original's).
 const UNSET: i32 = 0xbaad_f00d_u32 as i32;
-const OBJECT_KINDS: usize = 7;
+const OBJECT_KINDS: usize = MapObject::ALL.len();
 
-// expression keywords (InitializeKeywords)
-const KW_UNKNOWN: u32 = 0;
-const KW_BETWEEN: u32 = 100;
-const KW_ONE_OF: u32 = 101;
-const KW_AND: u32 = 200;
-const KW_OR: u32 = 203;
-const KW_XOR: u32 = 204;
-const KW_NOT: u32 = 205;
-const KW_EQ: u32 = 206;
-const KW_NEQ: u32 = 207;
-const KW_LT: u32 = 208;
-const KW_LTEQ: u32 = 209;
-const KW_GT: u32 = 210;
-const KW_GTEQ: u32 = 211;
-const KW_PERCENT: u32 = 212;
-const KW_DEFINED: u32 = 1000;
-const KW_NOT_DEFINED: u32 = 1001;
-
-const KEYWORDS: [(&str, u32); 15] = [
-    ("Between", KW_BETWEEN),
-    ("OneOf", KW_ONE_OF),
-    ("AND", KW_AND),
-    ("OR", KW_OR),
-    ("XOR", KW_XOR),
-    ("NOT", KW_NOT),
-    ("EQ", KW_EQ),
-    ("NEQ", KW_NEQ),
-    ("LT", KW_LT),
-    ("LTEQ", KW_LTEQ),
-    ("GT", KW_GT),
-    ("GTEQ", KW_GTEQ),
-    ("PERCENT", KW_PERCENT),
-    ("DEFINED", KW_DEFINED),
-    ("NOTDEFINED", KW_NOT_DEFINED),
-];
-
-/// The attribute and directive tokens (`ee/EERandomMapIDs.h`, `EERMAttributeToken`).
-mod tok {
-    pub const DEFINE: u32 = 10;
-    pub const IF: u32 = 11;
-    pub const ELIF: u32 = 12;
-    pub const ELSE: u32 = 13;
-    pub const ENDIF: u32 = 14;
-    pub const INCLUDE: u32 = 15;
-    pub const MAX_INT_ELEVATION: u32 = 100;
-    pub const MIN_INT_ELEVATION: u32 = 101;
-    pub const INITIAL_ELEVATION: u32 = 102;
-    pub const FLAT_ELEVATION: u32 = 103;
-    pub const ELEVATION_SCALE: u32 = 104;
-    pub const HEIGHT_MAP_CHAOS: u32 = 105;
-    pub const HEIGHT_MAP_SMOOTHNESS: u32 = 106;
-    pub const PERCENT_LAND: u32 = 200;
-    pub const LAND_ELEVATION_THRESHOLD: u32 = 201;
-    pub const WATER_BORDER: u32 = 202;
-    pub const RIVER_WIDTH: u32 = 203;
-    pub const COASTAL_TO_DEEPER_WATER_PERCENTAGE: u32 = 204;
-    pub const TEAM_GROWTH: u32 = 205;
-    pub const SHALLOWS_WIDTH: u32 = 206;
-    pub const MAX_SHALLOW_CONNECTIONS_PER_PLAYER: u32 = 207;
-    pub const GENERATE_SHALLOWS: u32 = 208;
-    pub const SHALLOWS_ELEVATION: u32 = 209;
-    pub const LANDFILL_PERCENTAGE: u32 = 210;
-    pub const IS_SPACE_MAP: u32 = 211;
-    pub const NUM_MOONS: u32 = 212;
-    pub const MOON_SIZE: u32 = 213;
-    pub const MOON_RESOURCES: u32 = 214;
-    pub const PLAYER_INNER_RADIUS: u32 = 300;
-    pub const PLAYER_OUTER_RADIUS: u32 = 301;
-    pub const PLAYER_PERCENT_FLAT: u32 = 303;
-    pub const PLAYER_TREE_PERCENTAGE: u32 = 304;
-    pub const PLAYER_FLAT_CHAOS: u32 = 305;
-    pub const PLAYER_FLAT_CLUMPS: u32 = 306;
-    pub const PLAYER_LAND_CHAOS: u32 = 307;
-    pub const PLAYER_LAND_CLUMPS: u32 = 308;
-    pub const MAX_ANGLE_BETWEEN_TEAM_MEMBERS: u32 = 309;
-    pub const OUTER_PUSH_FROM_MAP_CENTER: u32 = 310;
-    pub const INNER_PUSH_FROM_MAP_CENTER: u32 = 311;
-    pub const MINIMUM_START_POSITION_TO_MAP_EDGE: u32 = 312;
-    pub const NEUTRAL_INNER_RADIUS: u32 = 400;
-    pub const NEUTRAL_OUTER_RADIUS: u32 = 401;
-    pub const NUM_OUTER_NEUTRALS: u32 = 500;
-    pub const OUTER_NEUTRAL_PERCENT_LAND: u32 = 501;
-    pub const OUTER_NEUTRAL_PERCENT_FLAT: u32 = 502;
-    pub const OUTER_NEUTRAL_TREE_PERCENTAGE: u32 = 503;
-    pub const OUTER_NEUTRAL_LAND_CHAOS: u32 = 504;
-    pub const OUTER_NEUTRAL_LAND_CLUMPS: u32 = 505;
-    pub const OUTER_NEUTRAL_FLAT_CHAOS: u32 = 506;
-    pub const OUTER_NEUTRAL_FLAT_CLUMPS: u32 = 507;
-    pub const NUM_INNER_NEUTRALS: u32 = 600;
-    pub const INNER_NEUTRAL_PERCENT_LAND: u32 = 601;
-    pub const INNER_NEUTRAL_PERCENT_FLAT: u32 = 602;
-    pub const INNER_NEUTRAL_TREE_PERCENTAGE: u32 = 603;
-    pub const INNER_NEUTRAL_LAND_CHAOS: u32 = 604;
-    pub const INNER_NEUTRAL_LAND_CLUMPS: u32 = 605;
-    pub const INNER_NEUTRAL_FLAT_CHAOS: u32 = 606;
-    pub const INNER_NEUTRAL_FLAT_CLUMPS: u32 = 607;
-    pub const FOREST_FREE_RADIUS: u32 = 700;
-    pub const FORESTS_PER_PLAYER: u32 = 701;
-    pub const FOREST_CHAOS_LEVEL: u32 = 702;
-    pub const MAX_CLUMPS_PER_FOREST: u32 = 703;
-    pub const MAX_TREE_LOOP_COUNT: u32 = 704;
-    pub const MAXIMUM_TREES_PER_CLUMP: u32 = 705;
-    pub const DEFINE_FOREST: u32 = 706;
-    pub const AVAILABLE_FORESTS: u32 = 707;
-    pub const RESOURCE_PER_PLAYER: u32 = 800;
-    pub const RESOURCE_PER_NEUTRAL_LAND: u32 = 801;
-    pub const MAX_RESOURCE_ELEVATION: u32 = 802;
-    pub const RESOURCE_TO_EDGE_DISTANCE: u32 = 803;
-    pub const RESOURCE_TO_WATER_DISTANCE: u32 = 804;
-    pub const AVAILABLE_ANIMALS: u32 = 805;
-    pub const RESOURCE_PLACEMENT_LIMIT: u32 = 806;
-    pub const DEFINE_HERD: u32 = 807;
-    pub const DEFINE_RANDOM_HERD_SET: u32 = 808;
-    pub const HERD_PER_PLAYER: u32 = 809;
-    pub const HERD_PER_NEUTRAL: u32 = 810;
-    pub const RANDOM_HERD_PER_PLAYER: u32 = 811;
-    pub const RANDOM_HERD_PER_NEUTRAL: u32 = 812;
-    pub const MAX_TREE_ELEVATION: u32 = 813;
-    pub const RESOURCE_SEPERATION: u32 = 814;
-    pub const RESOURCE_TERRAIN_TEXTURE: u32 = 815;
-    pub const PLACE_RESOURCE_IN_RING: u32 = 816;
-    pub const PLACE_UNIT: u32 = 900;
-    pub const PLACE_WALL: u32 = 901;
-    pub const PLACE_WORLD_UNIT: u32 = 902;
-    pub const PLACE_UNIT_IN_RING: u32 = 903;
-    pub const PLACE_WORLD_UNIT_IN_RING: u32 = 904;
-    pub const TERRAIN_REGION: u32 = 1000;
-    pub const TERRAIN_CHAOS: u32 = 1001;
-    pub const CLIFF_TEXTURE: u32 = 1002;
-    pub const DECLARE_RANDOM_MAP_TERRAIN: u32 = 1003;
-    pub const RANDOM_MAP_TERRAIN_RANGE: u32 = 1004;
-    pub const CONVERGENT_SAMPLE_SIZE: u32 = 1100;
-    pub const CONVERGENT_THRESHOLD: u32 = 1101;
-    pub const MAX_LOOP_COUNT: u32 = 1102;
-    pub const MAX_ITERATIONS_CLUMP_GROWTH: u32 = 1103;
-    pub const USE_MAP_GENERATOR: u32 = 1104;
-    pub const MAP_CHARACTERISTICS: u32 = 1105;
-    pub const STRING_TABLE_ID: u32 = 1106;
-    pub const FILTER_HEIGHT_MAP: u32 = 10000;
-    pub const TESTING_LAND_DISTRIBUTION: u32 = 10001;
+/// A word of an expression (InitializeKeywords).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keyword {
+    Between,
+    OneOf,
+    And,
+    Or,
+    Xor,
+    Not,
+    Eq,
+    Neq,
+    Lt,
+    Lteq,
+    Gt,
+    Gteq,
+    Percent,
+    Defined,
+    NotDefined,
 }
 
-/// The script's attribute and directive names with their tokens and value types (InitializeDefines).
-const DEFINES: [(&str, u32, i32); 102] = [
-    ("#define", tok::DEFINE, 0),
-    ("#if", tok::IF, 0),
-    ("#elif", tok::ELIF, 0),
-    ("#else", tok::ELSE, 0),
-    ("#endif", tok::ENDIF, 0),
-    ("#include", tok::INCLUDE, 0),
-    ("MaxIntElevation", tok::MAX_INT_ELEVATION, LONG),
-    ("MinIntElevation", tok::MIN_INT_ELEVATION, LONG),
-    ("InitialElevation", tok::INITIAL_ELEVATION, LONG),
-    ("FlatElevation", tok::FLAT_ELEVATION, LONG),
-    ("ElevationScale", tok::ELEVATION_SCALE, FLOAT),
-    ("HeightMapChaos", tok::HEIGHT_MAP_CHAOS, FLOAT),
-    ("HeightMapSmoothness", tok::HEIGHT_MAP_SMOOTHNESS, FLOAT),
-    ("PercentLand", tok::PERCENT_LAND, FLOAT),
-    ("LandElevationThreshold", tok::LAND_ELEVATION_THRESHOLD, LONG),
-    ("WaterBorder", tok::WATER_BORDER, LONG),
-    ("RiverWidth", tok::RIVER_WIDTH, LONG),
-    ("CoastalToDeeperWaterPercentage", tok::COASTAL_TO_DEEPER_WATER_PERCENTAGE, FLOAT),
-    ("TeamGrowth", tok::TEAM_GROWTH, LONG),
-    ("LandfillPercentage", tok::LANDFILL_PERCENTAGE, FLOAT),
-    ("PlayerInnerRadius", tok::PLAYER_INNER_RADIUS, FLOAT),
-    ("PlayerOuterRadius", tok::PLAYER_OUTER_RADIUS, FLOAT),
-    ("PlayerPercentFlat", tok::PLAYER_PERCENT_FLAT, FLOAT),
-    ("PlayerTreePercentage", tok::PLAYER_TREE_PERCENTAGE, FLOAT),
-    ("PlayerFlatChaos", tok::PLAYER_FLAT_CHAOS, FLOAT),
-    ("PlayerFlatClumps", tok::PLAYER_FLAT_CLUMPS, LONG),
-    ("PlayerLandChaos", tok::PLAYER_LAND_CHAOS, FLOAT),
-    ("PlayerLandClumps", tok::PLAYER_LAND_CLUMPS, LONG),
-    ("MaxAngleBetweenTeamMembers", tok::MAX_ANGLE_BETWEEN_TEAM_MEMBERS, FLOAT),
-    ("NeutralInnerRadius", tok::NEUTRAL_INNER_RADIUS, FLOAT),
-    ("NeutralOuterRadius", tok::NEUTRAL_OUTER_RADIUS, FLOAT),
-    ("NumOuterNeutrals", tok::NUM_OUTER_NEUTRALS, LONG),
-    ("OuterNeutralPercentLand", tok::OUTER_NEUTRAL_PERCENT_LAND, FLOAT),
-    ("OuterNeutralPercentFlat", tok::OUTER_NEUTRAL_PERCENT_FLAT, FLOAT),
-    ("OuterNeutralTreePercentage", tok::OUTER_NEUTRAL_TREE_PERCENTAGE, FLOAT),
-    ("OuterNeutralLandChaos", tok::OUTER_NEUTRAL_LAND_CHAOS, FLOAT),
-    ("OuterNeutralLandClumps", tok::OUTER_NEUTRAL_LAND_CLUMPS, LONG),
-    ("OuterNeutralFlatChaos", tok::OUTER_NEUTRAL_FLAT_CHAOS, FLOAT),
-    ("OuterNeutralFlatClumps", tok::OUTER_NEUTRAL_FLAT_CLUMPS, LONG),
-    ("NumInnerNeutrals", tok::NUM_INNER_NEUTRALS, LONG),
-    ("InnerNeutralPercentLand", tok::INNER_NEUTRAL_PERCENT_LAND, FLOAT),
-    ("InnerNeutralPercentFlat", tok::INNER_NEUTRAL_PERCENT_FLAT, FLOAT),
-    ("InnerNeutralTreePercentage", tok::INNER_NEUTRAL_TREE_PERCENTAGE, FLOAT),
-    ("InnerNeutralLandChaos", tok::INNER_NEUTRAL_LAND_CHAOS, FLOAT),
-    ("InnerNeutralLandClumps", tok::INNER_NEUTRAL_LAND_CLUMPS, LONG),
-    ("InnerNeutralFlatChaos", tok::INNER_NEUTRAL_FLAT_CHAOS, FLOAT),
-    ("InnerNeutralFlatClumps", tok::INNER_NEUTRAL_FLAT_CLUMPS, LONG),
-    ("NumMoons", tok::NUM_MOONS, LONG),
-    ("MoonSize", tok::MOON_SIZE, LONG),
-    ("MoonResources", tok::MOON_RESOURCES, LONG),
-    ("ForestFreeRadius", tok::FOREST_FREE_RADIUS, FLOAT),
-    ("ForestsPerPlayer", tok::FORESTS_PER_PLAYER, LONG),
-    ("ForestChaosLevel", tok::FOREST_CHAOS_LEVEL, FLOAT),
-    ("MaxClumpsPerForest", tok::MAX_CLUMPS_PER_FOREST, LONG),
-    ("ResourceToEdgeDistance", tok::RESOURCE_TO_EDGE_DISTANCE, LONG),
-    ("ResourceToWaterDistance", tok::RESOURCE_TO_WATER_DISTANCE, LONG),
-    ("MaxTreeLoopCount", tok::MAX_TREE_LOOP_COUNT, LONG),
-    ("MaximumTreesPerClump", tok::MAXIMUM_TREES_PER_CLUMP, LONG),
-    ("DefineForest", tok::DEFINE_FOREST, LONG),
-    ("AvailableForests", tok::AVAILABLE_FORESTS, LONG),
-    ("ResourcePerPlayer", tok::RESOURCE_PER_PLAYER, LONG),
-    ("ResourcePerNeutralLand", tok::RESOURCE_PER_NEUTRAL_LAND, LONG),
-    ("MaxResourceElevation", tok::MAX_RESOURCE_ELEVATION, LONG),
-    ("MaxTreeElevation", tok::MAX_TREE_ELEVATION, LONG),
-    ("ResourcePlacementLimit", tok::RESOURCE_PLACEMENT_LIMIT, LONG),
-    ("ResourceSeperation", tok::RESOURCE_SEPERATION, FLOAT),
-    ("ResourceTerrainTexture", tok::RESOURCE_TERRAIN_TEXTURE, LONG),
-    ("PlaceResourceInRing", tok::PLACE_RESOURCE_IN_RING, LONG),
-    ("DefineHerd", tok::DEFINE_HERD, LONG),
-    ("DefineRandomHerdSet", tok::DEFINE_RANDOM_HERD_SET, LONG),
-    ("HerdPerPlayer", tok::HERD_PER_PLAYER, LONG),
-    ("HerdPerNeutral", tok::HERD_PER_NEUTRAL, LONG),
-    ("RandomHerdPerPlayer", tok::RANDOM_HERD_PER_PLAYER, LONG),
-    ("RandomHerdPerNeutral", tok::RANDOM_HERD_PER_NEUTRAL, LONG),
-    ("ConvergentSampleSize", tok::CONVERGENT_SAMPLE_SIZE, FLOAT),
-    ("ConvergentThreshold", tok::CONVERGENT_THRESHOLD, FLOAT),
-    ("MaxLoopCount", tok::MAX_LOOP_COUNT, LONG),
-    ("MaxIterationsClumpGrowth", tok::MAX_ITERATIONS_CLUMP_GROWTH, LONG),
-    ("FilterHeightMap", tok::FILTER_HEIGHT_MAP, LONG),
-    ("TestingLandDistribution", tok::TESTING_LAND_DISTRIBUTION, LONG),
-    ("TerrainRegion", tok::TERRAIN_REGION, LONG),
-    ("TerrainChaos", tok::TERRAIN_CHAOS, FLOAT),
-    ("CliffTexture", tok::CLIFF_TEXTURE, LONG),
-    ("DeclareRandomMapTerrain", tok::DECLARE_RANDOM_MAP_TERRAIN, LONG),
-    ("RandomMapTerrainRange", tok::RANDOM_MAP_TERRAIN_RANGE, LONG),
-    ("PlaceUnit", tok::PLACE_UNIT, FLOAT),
-    ("PlaceWall", tok::PLACE_WALL, LONG),
-    ("PlaceWorldUnit", tok::PLACE_WORLD_UNIT, FLOAT),
-    ("PlaceUnitInRing", tok::PLACE_UNIT_IN_RING, FLOAT),
-    ("PlaceWorldUnitInRing", tok::PLACE_WORLD_UNIT_IN_RING, FLOAT),
-    ("UseMapGenerator", tok::USE_MAP_GENERATOR, 0),
-    ("StringTableID", tok::STRING_TABLE_ID, 0),
-    ("ShallowsElevation", tok::SHALLOWS_ELEVATION, LONG),
-    ("ShallowsWidth", tok::SHALLOWS_WIDTH, LONG),
-    ("MaxShallowConnectionsPerPlayer", tok::MAX_SHALLOW_CONNECTIONS_PER_PLAYER, LONG),
-    ("GenerateShallows", tok::GENERATE_SHALLOWS, LONG),
-    ("IsSpaceMap", tok::IS_SPACE_MAP, LONG),
-    ("AvailableAnimals", tok::AVAILABLE_ANIMALS, LONG),
-    ("OuterPushFromMapCenter", tok::OUTER_PUSH_FROM_MAP_CENTER, LONG),
-    ("InnerPushFromMapCenter", tok::INNER_PUSH_FROM_MAP_CENTER, LONG),
-    ("MinimumStartPositionToMapEdge", tok::MINIMUM_START_POSITION_TO_MAP_EDGE, LONG),
-    ("MapCharacteristics", tok::MAP_CHARACTERISTICS, LONG),
+const KEYWORDS: [(&str, Keyword); 15] = [
+    ("Between", Keyword::Between),
+    ("OneOf", Keyword::OneOf),
+    ("AND", Keyword::And),
+    ("OR", Keyword::Or),
+    ("XOR", Keyword::Xor),
+    ("NOT", Keyword::Not),
+    ("EQ", Keyword::Eq),
+    ("NEQ", Keyword::Neq),
+    ("LT", Keyword::Lt),
+    ("LTEQ", Keyword::Lteq),
+    ("GT", Keyword::Gt),
+    ("GTEQ", Keyword::Gteq),
+    ("PERCENT", Keyword::Percent),
+    ("DEFINED", Keyword::Defined),
+    ("NOTDEFINED", Keyword::NotDefined),
+];
+
+/// A line that steers the reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Directive {
+    Define,
+    If,
+    Elif,
+    Else,
+    Endif,
+    Include,
+}
+
+/// A setting a script gives a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attribute {
+    MaxIntElevation,
+    MinIntElevation,
+    InitialElevation,
+    FlatElevation,
+    ElevationScale,
+    HeightMapChaos,
+    HeightMapSmoothness,
+    PercentLand,
+    LandElevationThreshold,
+    WaterBorder,
+    RiverWidth,
+    CoastalToDeeperWaterPercentage,
+    TeamGrowth,
+    ShallowsWidth,
+    MaxShallowConnectionsPerPlayer,
+    GenerateShallows,
+    ShallowsElevation,
+    LandfillPercentage,
+    IsSpaceMap,
+    NumMoons,
+    MoonSize,
+    MoonResources,
+    PlayerInnerRadius,
+    PlayerOuterRadius,
+    PlayerPercentFlat,
+    PlayerTreePercentage,
+    PlayerFlatChaos,
+    PlayerFlatClumps,
+    PlayerLandChaos,
+    PlayerLandClumps,
+    MaxAngleBetweenTeamMembers,
+    OuterPushFromMapCenter,
+    InnerPushFromMapCenter,
+    MinimumStartPositionToMapEdge,
+    NeutralInnerRadius,
+    NeutralOuterRadius,
+    NumOuterNeutrals,
+    OuterNeutralPercentLand,
+    OuterNeutralPercentFlat,
+    OuterNeutralTreePercentage,
+    OuterNeutralLandChaos,
+    OuterNeutralLandClumps,
+    OuterNeutralFlatChaos,
+    OuterNeutralFlatClumps,
+    NumInnerNeutrals,
+    InnerNeutralPercentLand,
+    InnerNeutralPercentFlat,
+    InnerNeutralTreePercentage,
+    InnerNeutralLandChaos,
+    InnerNeutralLandClumps,
+    InnerNeutralFlatChaos,
+    InnerNeutralFlatClumps,
+    ForestFreeRadius,
+    ForestsPerPlayer,
+    ForestChaosLevel,
+    MaxClumpsPerForest,
+    MaxTreeLoopCount,
+    MaximumTreesPerClump,
+    DefineForest,
+    AvailableForests,
+    ResourcePerPlayer,
+    ResourcePerNeutralLand,
+    MaxResourceElevation,
+    ResourceToEdgeDistance,
+    ResourceToWaterDistance,
+    AvailableAnimals,
+    ResourcePlacementLimit,
+    DefineHerd,
+    DefineRandomHerdSet,
+    HerdPerPlayer,
+    HerdPerNeutral,
+    RandomHerdPerPlayer,
+    RandomHerdPerNeutral,
+    MaxTreeElevation,
+    ResourceSeperation,
+    ResourceTerrainTexture,
+    PlaceResourceInRing,
+    PlaceUnit,
+    PlaceWall,
+    PlaceWorldUnit,
+    PlaceUnitInRing,
+    PlaceWorldUnitInRing,
+    TerrainRegion,
+    TerrainChaos,
+    CliffTexture,
+    DeclareRandomMapTerrain,
+    RandomMapTerrainRange,
+    ConvergentSampleSize,
+    ConvergentThreshold,
+    MaxLoopCount,
+    MaxIterationsClumpGrowth,
+    MapCharacteristics,
+    FilterHeightMap,
+    TestingLandDistribution,
+}
+
+/// What the first word of a line is: a directive, or a setting with whole numbers or with fractions.
+#[derive(Clone, Copy)]
+enum Word {
+    Directive(Directive),
+    Long(Attribute),
+    Float(Attribute),
+}
+
+/// The script's attribute and directive names (InitializeDefines). Its `UseMapGenerator` and `StringTableID` are read by
+/// [`script_generator`] alone.
+const DEFINES: [(&str, Word); 100] = [
+    ("#define", Word::Directive(Directive::Define)),
+    ("#if", Word::Directive(Directive::If)),
+    ("#elif", Word::Directive(Directive::Elif)),
+    ("#else", Word::Directive(Directive::Else)),
+    ("#endif", Word::Directive(Directive::Endif)),
+    ("#include", Word::Directive(Directive::Include)),
+    ("MaxIntElevation", Word::Long(Attribute::MaxIntElevation)),
+    ("MinIntElevation", Word::Long(Attribute::MinIntElevation)),
+    ("InitialElevation", Word::Long(Attribute::InitialElevation)),
+    ("FlatElevation", Word::Long(Attribute::FlatElevation)),
+    ("ElevationScale", Word::Float(Attribute::ElevationScale)),
+    ("HeightMapChaos", Word::Float(Attribute::HeightMapChaos)),
+    ("HeightMapSmoothness", Word::Float(Attribute::HeightMapSmoothness)),
+    ("PercentLand", Word::Float(Attribute::PercentLand)),
+    ("LandElevationThreshold", Word::Long(Attribute::LandElevationThreshold)),
+    ("WaterBorder", Word::Long(Attribute::WaterBorder)),
+    ("RiverWidth", Word::Long(Attribute::RiverWidth)),
+    ("CoastalToDeeperWaterPercentage", Word::Float(Attribute::CoastalToDeeperWaterPercentage)),
+    ("TeamGrowth", Word::Long(Attribute::TeamGrowth)),
+    ("LandfillPercentage", Word::Float(Attribute::LandfillPercentage)),
+    ("PlayerInnerRadius", Word::Float(Attribute::PlayerInnerRadius)),
+    ("PlayerOuterRadius", Word::Float(Attribute::PlayerOuterRadius)),
+    ("PlayerPercentFlat", Word::Float(Attribute::PlayerPercentFlat)),
+    ("PlayerTreePercentage", Word::Float(Attribute::PlayerTreePercentage)),
+    ("PlayerFlatChaos", Word::Float(Attribute::PlayerFlatChaos)),
+    ("PlayerFlatClumps", Word::Long(Attribute::PlayerFlatClumps)),
+    ("PlayerLandChaos", Word::Float(Attribute::PlayerLandChaos)),
+    ("PlayerLandClumps", Word::Long(Attribute::PlayerLandClumps)),
+    ("MaxAngleBetweenTeamMembers", Word::Float(Attribute::MaxAngleBetweenTeamMembers)),
+    ("NeutralInnerRadius", Word::Float(Attribute::NeutralInnerRadius)),
+    ("NeutralOuterRadius", Word::Float(Attribute::NeutralOuterRadius)),
+    ("NumOuterNeutrals", Word::Long(Attribute::NumOuterNeutrals)),
+    ("OuterNeutralPercentLand", Word::Float(Attribute::OuterNeutralPercentLand)),
+    ("OuterNeutralPercentFlat", Word::Float(Attribute::OuterNeutralPercentFlat)),
+    ("OuterNeutralTreePercentage", Word::Float(Attribute::OuterNeutralTreePercentage)),
+    ("OuterNeutralLandChaos", Word::Float(Attribute::OuterNeutralLandChaos)),
+    ("OuterNeutralLandClumps", Word::Long(Attribute::OuterNeutralLandClumps)),
+    ("OuterNeutralFlatChaos", Word::Float(Attribute::OuterNeutralFlatChaos)),
+    ("OuterNeutralFlatClumps", Word::Long(Attribute::OuterNeutralFlatClumps)),
+    ("NumInnerNeutrals", Word::Long(Attribute::NumInnerNeutrals)),
+    ("InnerNeutralPercentLand", Word::Float(Attribute::InnerNeutralPercentLand)),
+    ("InnerNeutralPercentFlat", Word::Float(Attribute::InnerNeutralPercentFlat)),
+    ("InnerNeutralTreePercentage", Word::Float(Attribute::InnerNeutralTreePercentage)),
+    ("InnerNeutralLandChaos", Word::Float(Attribute::InnerNeutralLandChaos)),
+    ("InnerNeutralLandClumps", Word::Long(Attribute::InnerNeutralLandClumps)),
+    ("InnerNeutralFlatChaos", Word::Float(Attribute::InnerNeutralFlatChaos)),
+    ("InnerNeutralFlatClumps", Word::Long(Attribute::InnerNeutralFlatClumps)),
+    ("NumMoons", Word::Long(Attribute::NumMoons)),
+    ("MoonSize", Word::Long(Attribute::MoonSize)),
+    ("MoonResources", Word::Long(Attribute::MoonResources)),
+    ("ForestFreeRadius", Word::Float(Attribute::ForestFreeRadius)),
+    ("ForestsPerPlayer", Word::Long(Attribute::ForestsPerPlayer)),
+    ("ForestChaosLevel", Word::Float(Attribute::ForestChaosLevel)),
+    ("MaxClumpsPerForest", Word::Long(Attribute::MaxClumpsPerForest)),
+    ("ResourceToEdgeDistance", Word::Long(Attribute::ResourceToEdgeDistance)),
+    ("ResourceToWaterDistance", Word::Long(Attribute::ResourceToWaterDistance)),
+    ("MaxTreeLoopCount", Word::Long(Attribute::MaxTreeLoopCount)),
+    ("MaximumTreesPerClump", Word::Long(Attribute::MaximumTreesPerClump)),
+    ("DefineForest", Word::Long(Attribute::DefineForest)),
+    ("AvailableForests", Word::Long(Attribute::AvailableForests)),
+    ("ResourcePerPlayer", Word::Long(Attribute::ResourcePerPlayer)),
+    ("ResourcePerNeutralLand", Word::Long(Attribute::ResourcePerNeutralLand)),
+    ("MaxResourceElevation", Word::Long(Attribute::MaxResourceElevation)),
+    ("MaxTreeElevation", Word::Long(Attribute::MaxTreeElevation)),
+    ("ResourcePlacementLimit", Word::Long(Attribute::ResourcePlacementLimit)),
+    ("ResourceSeperation", Word::Float(Attribute::ResourceSeperation)),
+    ("ResourceTerrainTexture", Word::Long(Attribute::ResourceTerrainTexture)),
+    ("PlaceResourceInRing", Word::Long(Attribute::PlaceResourceInRing)),
+    ("DefineHerd", Word::Long(Attribute::DefineHerd)),
+    ("DefineRandomHerdSet", Word::Long(Attribute::DefineRandomHerdSet)),
+    ("HerdPerPlayer", Word::Long(Attribute::HerdPerPlayer)),
+    ("HerdPerNeutral", Word::Long(Attribute::HerdPerNeutral)),
+    ("RandomHerdPerPlayer", Word::Long(Attribute::RandomHerdPerPlayer)),
+    ("RandomHerdPerNeutral", Word::Long(Attribute::RandomHerdPerNeutral)),
+    ("ConvergentSampleSize", Word::Float(Attribute::ConvergentSampleSize)),
+    ("ConvergentThreshold", Word::Float(Attribute::ConvergentThreshold)),
+    ("MaxLoopCount", Word::Long(Attribute::MaxLoopCount)),
+    ("MaxIterationsClumpGrowth", Word::Long(Attribute::MaxIterationsClumpGrowth)),
+    ("FilterHeightMap", Word::Long(Attribute::FilterHeightMap)),
+    ("TestingLandDistribution", Word::Long(Attribute::TestingLandDistribution)),
+    ("TerrainRegion", Word::Long(Attribute::TerrainRegion)),
+    ("TerrainChaos", Word::Float(Attribute::TerrainChaos)),
+    ("CliffTexture", Word::Long(Attribute::CliffTexture)),
+    ("DeclareRandomMapTerrain", Word::Long(Attribute::DeclareRandomMapTerrain)),
+    ("RandomMapTerrainRange", Word::Long(Attribute::RandomMapTerrainRange)),
+    ("PlaceUnit", Word::Float(Attribute::PlaceUnit)),
+    ("PlaceWall", Word::Long(Attribute::PlaceWall)),
+    ("PlaceWorldUnit", Word::Float(Attribute::PlaceWorldUnit)),
+    ("PlaceUnitInRing", Word::Float(Attribute::PlaceUnitInRing)),
+    ("PlaceWorldUnitInRing", Word::Float(Attribute::PlaceWorldUnitInRing)),
+    ("ShallowsElevation", Word::Long(Attribute::ShallowsElevation)),
+    ("ShallowsWidth", Word::Long(Attribute::ShallowsWidth)),
+    ("MaxShallowConnectionsPerPlayer", Word::Long(Attribute::MaxShallowConnectionsPerPlayer)),
+    ("GenerateShallows", Word::Long(Attribute::GenerateShallows)),
+    ("IsSpaceMap", Word::Long(Attribute::IsSpaceMap)),
+    ("AvailableAnimals", Word::Long(Attribute::AvailableAnimals)),
+    ("OuterPushFromMapCenter", Word::Long(Attribute::OuterPushFromMapCenter)),
+    ("InnerPushFromMapCenter", Word::Long(Attribute::InnerPushFromMapCenter)),
+    ("MinimumStartPositionToMapEdge", Word::Long(Attribute::MinimumStartPositionToMapEdge)),
+    ("MapCharacteristics", Word::Long(Attribute::MapCharacteristics)),
 ];
 
 /// The script constants that are not names from the tables (InitializeMapTypes' first part, in its order).
@@ -324,7 +333,7 @@ const PI: f32 = 3.1415927;
 
 // ---------------------------------------------------------------------------------------------- the records
 
-/// `EERandomMap`'s scalar block from `mMapSize` (+0x260) to `mIsSpaceMap` (+0x3f8), field for field (`long` is the
+/// `EERandomMap`'s scalar block from `map_size` (+0x260) to `mIsSpaceMap` (+0x3f8), field for field (`long` is the
 /// build's: `c_long`). `Default.cpp` checks the layout against the C++ struct.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeRmapScriptScalars {
@@ -404,7 +413,7 @@ pub struct EeRmapScriptScalars {
     pub tile_count: u32,
     pub resource_to_edge_distance: u32,
     pub resource_to_water_distance: u32,
-    pub map_characteristics: u32,
+    pub map_characteristics: MapCharacteristics,
     pub cliff_texture: i32,
     pub num_moons: u32,
     pub moon_size: u32,
@@ -475,9 +484,9 @@ pub struct EeRmapScriptSlot {
 }
 
 /// `EERMSpacingRule`'s twin.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeRmapScriptRule {
-    pub kind: i32,
+    pub kind: MapObject,
     pub minimum: i32,
     pub maximum: i32,
 }
@@ -510,7 +519,7 @@ pub struct ScriptLists {
     pub flat_area: [f32; 4],
 }
 
-/// The map's tables the script names (InitializeMapTypes): units by index (with their `mSize`), terrains and
+/// The map's tables the script names (InitializeMapTypes): units by index (with their `size`), terrains and
 /// cliffs by value.
 #[derive(Clone, Debug, Default)]
 pub struct ScriptTables {
@@ -689,21 +698,37 @@ fn tokens(text: &[u8], separators: &[u8]) -> Vec<Vec<u8>> {
     ee_base::ustring::tokenize(text, separators).into_iter().map(<[u8]>::to_vec).collect()
 }
 
+/// The object a script's list names first.
+fn object(number: i32) -> Option<MapObject> {
+    MapObject::from_id(number as u32)
+}
+
 fn nested_tokens(text: &[u8], separators: &[u8]) -> Vec<Vec<u8>> {
     ee_base::ustring::nested_tokenize(text, separators, b'(', b')').into_iter().map(<[u8]>::to_vec).collect()
 }
 
 // ---------------------------------------------------------------------------------------------- the reader
 
+/// Where the reading of an `#if` stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Branch {
+    /// No condition held yet: the next branch may.
+    Waiting,
+    /// The lines of this branch count.
+    Taken,
+    /// A branch was taken, or the whole `#if` lies in one that does not count.
+    Done,
+}
+
 struct Reader<'a, H: ScriptHost> {
     host: &'a mut H,
     s: &'a mut EeRmapScriptScalars,
     kind_spacing: &'a mut [[u32; 2]; OBJECT_KINDS],
     lists: ScriptLists,
-    if_stack: Vec<i32>,
-    defines: BTreeMap<&'static [u8], (u32, i32)>,
+    if_stack: Vec<Branch>,
+    defines: BTreeMap<&'static [u8], Word>,
     map_types: BTreeMap<Vec<u8>, Vec<u8>>,
-    keywords: BTreeMap<&'static [u8], u32>,
+    keywords: BTreeMap<&'static [u8], Keyword>,
 }
 
 impl<H: ScriptHost> Reader<'_, H> {
@@ -726,8 +751,8 @@ impl<H: ScriptHost> Reader<'_, H> {
             .collect()
     }
 
-    fn keyword(&self, name: &[u8]) -> u32 {
-        self.keywords.get(name).copied().unwrap_or(KW_UNKNOWN)
+    fn keyword(&self, name: &[u8]) -> Option<Keyword> {
+        self.keywords.get(name).copied()
     }
 
     /// EvaluateExpression for an integer: `OneOf` draws one of its values, `Between` a value in its range.
@@ -735,7 +760,7 @@ impl<H: ScriptHost> Reader<'_, H> {
         let expanded = self.expand(&tokens(text, b" \t(),"));
         let Some(first) = expanded.first() else { return };
         match self.keyword(first) {
-            KW_ONE_OF if expanded.len() >= 2 => {
+            Some(Keyword::OneOf) if expanded.len() >= 2 => {
                 let mut number = 0;
                 let mut values = Vec::with_capacity(expanded.len() - 1);
                 for t in &expanded[1..] {
@@ -747,7 +772,7 @@ impl<H: ScriptHost> Reader<'_, H> {
                 let k = self.host.draw_long(0, (values.len() - 1) as i32);
                 *value = values.get(k as usize).copied().unwrap_or(0);
             }
-            KW_BETWEEN if expanded.len() == 3 => {
+            Some(Keyword::Between) if expanded.len() == 3 => {
                 let (low, high) = (scan_long(&expanded[1]).unwrap_or(0), scan_long(&expanded[2]).unwrap_or(0));
                 *value = self.host.draw_long(low, high);
             }
@@ -760,7 +785,7 @@ impl<H: ScriptHost> Reader<'_, H> {
         let expanded = self.expand(&tokens(text, b" \t(),"));
         let Some(first) = expanded.first() else { return };
         match self.keyword(first) {
-            KW_ONE_OF if expanded.len() >= 2 => {
+            Some(Keyword::OneOf) if expanded.len() >= 2 => {
                 let mut number = 0.0;
                 let mut values = Vec::with_capacity(expanded.len() - 1);
                 for t in &expanded[1..] {
@@ -772,7 +797,7 @@ impl<H: ScriptHost> Reader<'_, H> {
                 let k = self.host.draw_long(0, (values.len() - 1) as i32);
                 *value = values.get(k as usize).copied().unwrap_or(0.0);
             }
-            KW_BETWEEN if expanded.len() == 3 => {
+            Some(Keyword::Between) if expanded.len() == 3 => {
                 let (low, high) = (scan_float(&expanded[1]).unwrap_or(0.0), scan_float(&expanded[2]).unwrap_or(0.0));
                 *value = self.host.draw_float(low, high);
             }
@@ -822,40 +847,39 @@ impl<H: ScriptHost> Reader<'_, H> {
         let tokens = tokens(text, b" \t(),");
         let expanded = self.expand(&tokens);
         let Some(first) = expanded.first() else { return 0 };
-        let token = self.keyword(first);
         if expanded.len() == 1 {
             return scan_long(first).unwrap_or(0);
         }
-        if (KW_AND..=KW_PERCENT).contains(&token) {
-            let a = self.condition(&expanded[1]);
-            let b = if expanded.len() == 3 { self.condition(&expanded[2]) } else { 0 };
-            return match token {
-                KW_AND => (a != 0 && b != 0) as i32,
-                KW_OR => (a != 0 || b != 0) as i32,
-                KW_XOR => ((a != 0 || b != 0) && a != b) as i32,
-                KW_NOT => (a == 0) as i32,
-                KW_EQ => (a == b) as i32,
-                KW_NEQ => (a != b) as i32,
-                KW_LT => (a < b) as i32,
-                KW_LTEQ => (a <= b) as i32,
-                KW_GT => (a > b) as i32,
-                KW_GTEQ => (a >= b) as i32,
-                KW_PERCENT => match a {
-                    0 => 0,
-                    100 => 1,
-                    _ => (self.host.draw_long(0, 99) <= a.wrapping_sub(1)) as i32,
-                },
-                _ => 0,
-            };
-        }
-        if !(KW_DEFINED..=KW_NOT_DEFINED).contains(&token) {
-            return 0;
-        }
-        let defined = tokens.get(1).is_some_and(|t| self.map_types.contains_key(t));
-        if token == KW_DEFINED {
-            defined as i32
-        } else {
-            (!defined) as i32
+        let Some(token) = self.keyword(first) else { return 0 };
+        let (a, b) = match token {
+            // not tried: a `PERCENT` in them would draw
+            Keyword::Between | Keyword::OneOf | Keyword::Defined | Keyword::NotDefined => (0, 0),
+            _ => {
+                let a = self.condition(&expanded[1]);
+                (a, if expanded.len() == 3 { self.condition(&expanded[2]) } else { 0 })
+            }
+        };
+        let defined = || tokens.get(1).is_some_and(|t| self.map_types.contains_key(t));
+        match token {
+            Keyword::And => (a != 0 && b != 0) as i32,
+            Keyword::Or => (a != 0 || b != 0) as i32,
+            Keyword::Xor => ((a != 0 || b != 0) && a != b) as i32,
+            Keyword::Not => (a == 0) as i32,
+            Keyword::Eq => (a == b) as i32,
+            Keyword::Neq => (a != b) as i32,
+            Keyword::Lt => (a < b) as i32,
+            Keyword::Lteq => (a <= b) as i32,
+            Keyword::Gt => (a > b) as i32,
+            Keyword::Gteq => (a >= b) as i32,
+            Keyword::Percent => match a {
+                0 => 0,
+                100 => 1,
+                _ => (self.host.draw_long(0, 99) <= a.wrapping_sub(1)) as i32,
+            },
+            Keyword::Defined => defined() as i32,
+            Keyword::NotDefined => !defined() as i32,
+            // they give values, not answers
+            Keyword::Between | Keyword::OneOf => 0,
         }
     }
 
@@ -879,7 +903,7 @@ impl<H: ScriptHost> Reader<'_, H> {
     }
 
     fn active(&self) -> bool {
-        self.if_stack.last().is_none_or(|&v| v == 1)
+        self.if_stack.last().is_none_or(|&branch| branch == Branch::Taken)
     }
 
     /// ParseLine: an attribute (inside an active `#if` branch) or a directive; comment lines are skipped.
@@ -890,24 +914,22 @@ impl<H: ScriptHost> Reader<'_, H> {
             return;
         }
         let expanded = self.expand(&line_tokens);
-        let (token, kind) = self.defines.get(expanded[0].as_slice()).copied().unwrap_or((0, 0));
+        let Some(&word) = self.defines.get(expanded[0].as_slice()) else { return };
         let value: &[u8] = expanded.get(1).map_or(&[], Vec::as_slice);
-        if token >= tok::MAX_INT_ELEVATION
-            && token != tok::USE_MAP_GENERATOR
-            && token != tok::STRING_TABLE_ID
-            && self.active()
-        {
-            let (mut longs, mut floats) = (Vec::new(), Vec::new());
-            if kind == LONG {
-                longs = self.long_list(value);
-            } else {
-                floats = self.float_list(value);
+        let directive = match word {
+            Word::Directive(directive) => directive,
+            Word::Long(attribute) if self.active() => {
+                let longs = self.long_list(value);
+                return self.attribute(attribute, &longs, &[]);
             }
-            self.attribute(token, &longs, &floats);
-            return;
-        }
-        match token {
-            tok::DEFINE => {
+            Word::Float(attribute) if self.active() => {
+                let floats = self.float_list(value);
+                return self.attribute(attribute, &[], &floats);
+            }
+            Word::Long(_) | Word::Float(_) => return,
+        };
+        match directive {
+            Directive::Define => {
                 if self.active() {
                     let tokens = nested_tokens(value, b" \t\n,");
                     let Some(name) = tokens.first() else { return };
@@ -916,49 +938,48 @@ impl<H: ScriptHost> Reader<'_, H> {
                     self.add_map_type(&name.clone(), &value);
                 }
             }
-            tok::IF => {
+            Directive::If => {
                 let top = self.if_stack.last().copied();
-                let state = if top == Some(2) || top == Some(0) {
-                    2
+                let state = if matches!(top, Some(Branch::Done | Branch::Waiting)) {
+                    Branch::Done
                 } else if !value.is_empty() && self.condition(value) != 0 {
-                    1
+                    Branch::Taken
                 } else {
-                    0
+                    Branch::Waiting
                 };
                 self.if_stack.push(state);
             }
-            tok::ELIF => {
+            Directive::Elif => {
                 if let Some(&top) = self.if_stack.last() {
-                    if top == 0 {
+                    if top == Branch::Waiting {
                         if !value.is_empty() && self.condition(value) != 0 {
-                            *self.if_stack.last_mut().unwrap() = 1;
+                            *self.if_stack.last_mut().unwrap() = Branch::Taken;
                         }
-                    } else if top != 2 {
-                        *self.if_stack.last_mut().unwrap() = 2;
+                    } else {
+                        *self.if_stack.last_mut().unwrap() = Branch::Done;
                     }
                 }
             }
-            tok::ELSE => {
+            Directive::Else => {
                 if let Some(top) = self.if_stack.last_mut() {
-                    if *top != 2 {
-                        *top = if *top == 0 { 1 } else { 2 };
-                    }
+                    *top = if *top == Branch::Waiting { Branch::Taken } else { Branch::Done };
                 }
             }
-            tok::ENDIF => {
+            Directive::Endif => {
                 self.if_stack.pop();
             }
-            tok::INCLUDE if self.active() => {
-                if let Some(name) = tokens(line, b"\"").get(1) {
-                    self.read_script(name);
+            Directive::Include => {
+                if self.active() {
+                    if let Some(name) = tokens(line, b"\"").get(1) {
+                        self.read_script(name);
+                    }
                 }
             }
-            _ => {}
         }
     }
 
     /// One attribute's values applied to the settings.
-    fn attribute(&mut self, token: u32, longs: &[i32], floats: &[f32]) {
+    fn attribute(&mut self, token: Attribute, longs: &[i32], floats: &[f32]) {
         let long = longs.first().copied().unwrap_or(0);
         let second = longs.get(1).copied().unwrap_or(0);
         let float = floats.first().copied().unwrap_or(0.0);
@@ -966,64 +987,64 @@ impl<H: ScriptHost> Reader<'_, H> {
         let s = &mut *self.s;
         let l = &mut self.lists;
         match token {
-            tok::MAX_INT_ELEVATION => s.max_int_elevation = long as i32,
-            tok::MIN_INT_ELEVATION => s.min_int_elevation = long as i32,
-            tok::INITIAL_ELEVATION => s.initial_elevation = long as f32,
-            tok::FLAT_ELEVATION => s.flat_elevation = long as f32,
-            tok::ELEVATION_SCALE => s.elevation_scale = float,
-            tok::HEIGHT_MAP_CHAOS => s.height_map_chaos = float,
-            tok::HEIGHT_MAP_SMOOTHNESS => s.height_map_smoothness = float,
-            tok::PERCENT_LAND => s.percent_land = float,
-            tok::LAND_ELEVATION_THRESHOLD => s.land_elevation_threshold = long as f32,
-            tok::WATER_BORDER => s.water_border = long as i32,
-            tok::RIVER_WIDTH => s.river_width = unsigned,
-            tok::COASTAL_TO_DEEPER_WATER_PERCENTAGE => s.coastal_to_deeper_water_percentage = float,
-            tok::TEAM_GROWTH => s.team_growth = long > 0,
-            tok::SHALLOWS_WIDTH => s.shallows_width = long as i32,
-            tok::MAX_SHALLOW_CONNECTIONS_PER_PLAYER => s.max_shallow_connections_per_player = long as i32,
-            tok::GENERATE_SHALLOWS => s.generate_shallows = long == 1,
-            tok::LANDFILL_PERCENTAGE => s.landfill_percentage = float,
-            tok::IS_SPACE_MAP => s.is_space_map = long == 1,
-            tok::NUM_MOONS => s.num_moons = unsigned,
-            tok::MOON_SIZE => s.moon_size = unsigned,
-            tok::MOON_RESOURCES => s.moon_resources = unsigned,
-            tok::PLAYER_INNER_RADIUS => s.player_inner_radius = float,
-            tok::PLAYER_OUTER_RADIUS => s.player_outer_radius = float,
-            tok::PLAYER_PERCENT_FLAT => s.player_percent_flat = float,
-            tok::PLAYER_TREE_PERCENTAGE => s.player_tree_percentage = float,
-            tok::PLAYER_FLAT_CHAOS => s.player_flat_chaos = float,
-            tok::PLAYER_FLAT_CLUMPS => s.player_flat_clumps = unsigned,
-            tok::PLAYER_LAND_CHAOS => s.player_land_chaos = float,
-            tok::PLAYER_LAND_CLUMPS => s.player_land_clumps = unsigned,
-            tok::MAX_ANGLE_BETWEEN_TEAM_MEMBERS => s.max_angle_between_team_members = float * DEGREES,
-            tok::OUTER_PUSH_FROM_MAP_CENTER => s.outer_push_from_map_center = long as i32,
-            tok::INNER_PUSH_FROM_MAP_CENTER => s.inner_push_from_map_center = long as i32,
-            tok::MINIMUM_START_POSITION_TO_MAP_EDGE => s.minimum_start_position_to_map_edge = long as i32,
-            tok::NEUTRAL_INNER_RADIUS => s.neutral_inner_radius = float,
-            tok::NEUTRAL_OUTER_RADIUS => s.neutral_outer_radius = float,
-            tok::NUM_OUTER_NEUTRALS => s.num_outer_neutrals = unsigned,
-            tok::OUTER_NEUTRAL_PERCENT_LAND => s.outer_neutral_percent_land = float,
-            tok::OUTER_NEUTRAL_PERCENT_FLAT => s.outer_neutral_percent_flat = float,
-            tok::OUTER_NEUTRAL_TREE_PERCENTAGE => s.outer_neutral_tree_percentage = float,
-            tok::OUTER_NEUTRAL_LAND_CHAOS => s.outer_neutral_land_chaos = float,
-            tok::OUTER_NEUTRAL_LAND_CLUMPS => s.outer_neutral_land_clumps = unsigned,
-            tok::OUTER_NEUTRAL_FLAT_CHAOS => s.outer_neutral_flat_chaos = float,
-            tok::OUTER_NEUTRAL_FLAT_CLUMPS => s.outer_neutral_flat_clumps = unsigned,
-            tok::NUM_INNER_NEUTRALS => s.num_inner_neutrals = unsigned,
-            tok::INNER_NEUTRAL_PERCENT_LAND => s.inner_neutral_percent_land = float,
-            tok::INNER_NEUTRAL_PERCENT_FLAT => s.inner_neutral_percent_flat = float,
-            tok::INNER_NEUTRAL_TREE_PERCENTAGE => s.inner_neutral_tree_percentage = float,
-            tok::INNER_NEUTRAL_LAND_CHAOS => s.inner_neutral_land_chaos = float,
-            tok::INNER_NEUTRAL_LAND_CLUMPS => s.inner_neutral_land_clumps = unsigned,
-            tok::INNER_NEUTRAL_FLAT_CHAOS => s.inner_neutral_flat_chaos = float,
-            tok::INNER_NEUTRAL_FLAT_CLUMPS => s.inner_neutral_flat_clumps = unsigned,
-            tok::FOREST_FREE_RADIUS => s.forest_free_radius = float,
-            tok::FORESTS_PER_PLAYER => s.forests_per_player = unsigned,
-            tok::FOREST_CHAOS_LEVEL => s.forest_chaos_level = float,
-            tok::MAX_CLUMPS_PER_FOREST => s.max_clumps_per_forest = unsigned,
-            tok::MAX_TREE_LOOP_COUNT => s.max_tree_loop_count = unsigned,
-            tok::MAXIMUM_TREES_PER_CLUMP => s.maximum_trees_per_clump = long as i32,
-            tok::DEFINE_FOREST => {
+            Attribute::MaxIntElevation => s.max_int_elevation = long as i32,
+            Attribute::MinIntElevation => s.min_int_elevation = long as i32,
+            Attribute::InitialElevation => s.initial_elevation = long as f32,
+            Attribute::FlatElevation => s.flat_elevation = long as f32,
+            Attribute::ElevationScale => s.elevation_scale = float,
+            Attribute::HeightMapChaos => s.height_map_chaos = float,
+            Attribute::HeightMapSmoothness => s.height_map_smoothness = float,
+            Attribute::PercentLand => s.percent_land = float,
+            Attribute::LandElevationThreshold => s.land_elevation_threshold = long as f32,
+            Attribute::WaterBorder => s.water_border = long as i32,
+            Attribute::RiverWidth => s.river_width = unsigned,
+            Attribute::CoastalToDeeperWaterPercentage => s.coastal_to_deeper_water_percentage = float,
+            Attribute::TeamGrowth => s.team_growth = long > 0,
+            Attribute::ShallowsWidth => s.shallows_width = long as i32,
+            Attribute::MaxShallowConnectionsPerPlayer => s.max_shallow_connections_per_player = long as i32,
+            Attribute::GenerateShallows => s.generate_shallows = long == 1,
+            Attribute::LandfillPercentage => s.landfill_percentage = float,
+            Attribute::IsSpaceMap => s.is_space_map = long == 1,
+            Attribute::NumMoons => s.num_moons = unsigned,
+            Attribute::MoonSize => s.moon_size = unsigned,
+            Attribute::MoonResources => s.moon_resources = unsigned,
+            Attribute::PlayerInnerRadius => s.player_inner_radius = float,
+            Attribute::PlayerOuterRadius => s.player_outer_radius = float,
+            Attribute::PlayerPercentFlat => s.player_percent_flat = float,
+            Attribute::PlayerTreePercentage => s.player_tree_percentage = float,
+            Attribute::PlayerFlatChaos => s.player_flat_chaos = float,
+            Attribute::PlayerFlatClumps => s.player_flat_clumps = unsigned,
+            Attribute::PlayerLandChaos => s.player_land_chaos = float,
+            Attribute::PlayerLandClumps => s.player_land_clumps = unsigned,
+            Attribute::MaxAngleBetweenTeamMembers => s.max_angle_between_team_members = float * DEGREES,
+            Attribute::OuterPushFromMapCenter => s.outer_push_from_map_center = long as i32,
+            Attribute::InnerPushFromMapCenter => s.inner_push_from_map_center = long as i32,
+            Attribute::MinimumStartPositionToMapEdge => s.minimum_start_position_to_map_edge = long as i32,
+            Attribute::NeutralInnerRadius => s.neutral_inner_radius = float,
+            Attribute::NeutralOuterRadius => s.neutral_outer_radius = float,
+            Attribute::NumOuterNeutrals => s.num_outer_neutrals = unsigned,
+            Attribute::OuterNeutralPercentLand => s.outer_neutral_percent_land = float,
+            Attribute::OuterNeutralPercentFlat => s.outer_neutral_percent_flat = float,
+            Attribute::OuterNeutralTreePercentage => s.outer_neutral_tree_percentage = float,
+            Attribute::OuterNeutralLandChaos => s.outer_neutral_land_chaos = float,
+            Attribute::OuterNeutralLandClumps => s.outer_neutral_land_clumps = unsigned,
+            Attribute::OuterNeutralFlatChaos => s.outer_neutral_flat_chaos = float,
+            Attribute::OuterNeutralFlatClumps => s.outer_neutral_flat_clumps = unsigned,
+            Attribute::NumInnerNeutrals => s.num_inner_neutrals = unsigned,
+            Attribute::InnerNeutralPercentLand => s.inner_neutral_percent_land = float,
+            Attribute::InnerNeutralPercentFlat => s.inner_neutral_percent_flat = float,
+            Attribute::InnerNeutralTreePercentage => s.inner_neutral_tree_percentage = float,
+            Attribute::InnerNeutralLandChaos => s.inner_neutral_land_chaos = float,
+            Attribute::InnerNeutralLandClumps => s.inner_neutral_land_clumps = unsigned,
+            Attribute::InnerNeutralFlatChaos => s.inner_neutral_flat_chaos = float,
+            Attribute::InnerNeutralFlatClumps => s.inner_neutral_flat_clumps = unsigned,
+            Attribute::ForestFreeRadius => s.forest_free_radius = float,
+            Attribute::ForestsPerPlayer => s.forests_per_player = unsigned,
+            Attribute::ForestChaosLevel => s.forest_chaos_level = float,
+            Attribute::MaxClumpsPerForest => s.max_clumps_per_forest = unsigned,
+            Attribute::MaxTreeLoopCount => s.max_tree_loop_count = unsigned,
+            Attribute::MaximumTreesPerClump => s.maximum_trees_per_clump = long as i32,
+            Attribute::DefineForest => {
                 if longs.len() > 2 {
                     l.forests.push(EeRmapScriptForest {
                         id: longs[0] as i32,
@@ -1034,29 +1055,27 @@ impl<H: ScriptHost> Reader<'_, H> {
                     l.forest_trees.extend(longs[2..].iter().map(|&v| v as u32 as u32));
                 }
             }
-            tok::AVAILABLE_FORESTS => l.tree_types = longs.iter().map(|&v| v as i32).collect(),
-            tok::RESOURCE_PER_PLAYER => {
-                if (0..OBJECT_KINDS as i32).contains(&long) && second >= 0 {
-                    s.resource_per_player[long as usize] = second as i32;
+            Attribute::AvailableForests => l.tree_types = longs.iter().map(|&v| v as i32).collect(),
+            Attribute::ResourcePerPlayer => {
+                if let (Some(object), 0..) = (object(long), second) {
+                    s.resource_per_player[object as usize] = second as i32;
                 }
             }
-            tok::RESOURCE_PER_NEUTRAL_LAND => {
-                if (0..OBJECT_KINDS as i32).contains(&long) && second >= 0 {
-                    s.resource_per_neutral_land[long as usize] = second as u32 as u32;
+            Attribute::ResourcePerNeutralLand => {
+                if let (Some(object), 0..) = (object(long), second) {
+                    s.resource_per_neutral_land[object as usize] = second as u32;
                 }
             }
-            tok::MAX_RESOURCE_ELEVATION => s.max_resource_elevation = long as f32,
-            tok::RESOURCE_TO_EDGE_DISTANCE => s.resource_to_edge_distance = unsigned,
-            tok::RESOURCE_TO_WATER_DISTANCE => s.resource_to_water_distance = unsigned,
-            tok::AVAILABLE_ANIMALS => l.animals = longs.iter().map(|&v| v as u32 as u32).collect(),
-            tok::RESOURCE_PLACEMENT_LIMIT => {
-                if longs.len() == 3 && (0..OBJECT_KINDS as i32).contains(&longs[0]) {
-                    let k = longs[0] as usize;
-                    self.kind_spacing[k][0] = longs[1].wrapping_mul(longs[1]) as u32 as u32;
-                    self.kind_spacing[k][1] = longs[2].wrapping_mul(longs[2]) as u32 as u32;
+            Attribute::MaxResourceElevation => s.max_resource_elevation = long as f32,
+            Attribute::ResourceToEdgeDistance => s.resource_to_edge_distance = unsigned,
+            Attribute::ResourceToWaterDistance => s.resource_to_water_distance = unsigned,
+            Attribute::AvailableAnimals => l.animals = longs.iter().map(|&v| v as u32 as u32).collect(),
+            Attribute::ResourcePlacementLimit => {
+                if let (Some(object), &[_, near, far]) = (object(long), longs) {
+                    self.kind_spacing[object as usize] = [near.wrapping_mul(near) as u32, far.wrapping_mul(far) as u32];
                 }
             }
-            tok::DEFINE_HERD => {
+            Attribute::DefineHerd => {
                 if longs.len() == 5 {
                     l.kinds.push(EeRmapScriptKind {
                         id: longs[0] as i32,
@@ -1067,55 +1086,57 @@ impl<H: ScriptHost> Reader<'_, H> {
                     });
                 }
             }
-            tok::DEFINE_RANDOM_HERD_SET => l.kind_ids = longs.iter().map(|&v| v as i32).collect(),
-            tok::HERD_PER_PLAYER | tok::HERD_PER_NEUTRAL => {
+            Attribute::DefineRandomHerdSet => l.kind_ids = longs.iter().map(|&v| v as i32).collect(),
+            Attribute::HerdPerPlayer | Attribute::HerdPerNeutral => {
                 if longs.len() == 2 && longs[1] > 0 {
                     let slot = EeRmapScriptSlot {
                         id: longs[0] as i32,
-                        per_player: token == tok::HERD_PER_PLAYER,
+                        per_player: token == Attribute::HerdPerPlayer,
                         random_kind: false,
                     };
                     l.slots.extend(std::iter::repeat_n(slot, longs[1] as usize));
                 }
             }
-            tok::RANDOM_HERD_PER_PLAYER | tok::RANDOM_HERD_PER_NEUTRAL => {
+            Attribute::RandomHerdPerPlayer | Attribute::RandomHerdPerNeutral => {
                 if longs.len() == 1 && longs[0] > 0 {
-                    let slot =
-                        EeRmapScriptSlot { id: 0, per_player: token == tok::RANDOM_HERD_PER_PLAYER, random_kind: true };
+                    let slot = EeRmapScriptSlot {
+                        id: 0,
+                        per_player: token == Attribute::RandomHerdPerPlayer,
+                        random_kind: true,
+                    };
                     l.slots.extend(std::iter::repeat_n(slot, longs[0] as usize));
                 }
             }
-            tok::MAX_TREE_ELEVATION => s.max_tree_elevation = long as f32,
-            tok::RESOURCE_SEPERATION => s.resource_seperation = float,
-            tok::RESOURCE_TERRAIN_TEXTURE => {
-                if longs.len() == 2 && (0..OBJECT_KINDS as i32).contains(&longs[0]) {
-                    s.resource_terrain_texture[longs[0] as usize] = longs[1] as i32;
+            Attribute::MaxTreeElevation => s.max_tree_elevation = long as f32,
+            Attribute::ResourceSeperation => s.resource_seperation = float,
+            Attribute::ResourceTerrainTexture => {
+                if let (Some(object), &[_, texture]) = (object(long), longs) {
+                    s.resource_terrain_texture[object as usize] = texture;
                 }
             }
-            tok::PLACE_RESOURCE_IN_RING => {
-                if longs.len() == 3 && (longs[0] as u32 as usize) < OBJECT_KINDS {
-                    l.rules.push(EeRmapScriptRule {
-                        kind: longs[0] as i32,
-                        minimum: longs[1] as i32,
-                        maximum: longs[2] as i32,
-                    });
+            Attribute::PlaceResourceInRing => {
+                if let (Some(kind), &[_, minimum, maximum]) = (object(long), longs) {
+                    l.rules.push(EeRmapScriptRule { kind, minimum, maximum });
                 }
             }
-            tok::PLACE_UNIT | tok::PLACE_WORLD_UNIT | tok::PLACE_UNIT_IN_RING | tok::PLACE_WORLD_UNIT_IN_RING => {
+            Attribute::PlaceUnit
+            | Attribute::PlaceWorldUnit
+            | Attribute::PlaceUnitInRing
+            | Attribute::PlaceWorldUnitInRing => {
                 if floats.len() >= 3 {
                     l.features.push(EeRmapScriptFeature {
                         unit_type: float_to_long(floats[0]) as i32,
                         x: floats[1],
                         y: floats[2],
-                        is_world_unit: token == tok::PLACE_WORLD_UNIT || token == tok::PLACE_WORLD_UNIT_IN_RING,
-                        in_ring: token == tok::PLACE_UNIT_IN_RING || token == tok::PLACE_WORLD_UNIT_IN_RING,
+                        is_world_unit: token == Attribute::PlaceWorldUnit || token == Attribute::PlaceWorldUnitInRing,
+                        in_ring: token == Attribute::PlaceUnitInRing || token == Attribute::PlaceWorldUnitInRing,
                         is_herd: false,
                         angle: if floats.len() == 4 { floats[3] * DEGREES } else { PI },
                         index: 0,
                     });
                 }
             }
-            tok::PLACE_WALL => {
+            Attribute::PlaceWall => {
                 if longs.len() == 5 {
                     l.walls.push(EeRmapScriptWall {
                         unit_type: longs[0] as i32,
@@ -1126,8 +1147,8 @@ impl<H: ScriptHost> Reader<'_, H> {
                     });
                 }
             }
-            tok::SHALLOWS_ELEVATION => s.shallows_elevation = long as f32,
-            tok::TERRAIN_REGION => {
+            Attribute::ShallowsElevation => s.shallows_elevation = long as f32,
+            Attribute::TerrainRegion => {
                 if longs.len() >= 3 {
                     let (from, to) = if longs.len() == 3 { (longs[0], longs[1]) } else { (0, 0) };
                     if let Some(i) = l.terrains.iter().position(|t| t.id as i32 == longs[2]) {
@@ -1135,14 +1156,14 @@ impl<H: ScriptHost> Reader<'_, H> {
                     }
                 }
             }
-            tok::TERRAIN_CHAOS => s.terrain_chaos = float,
-            tok::CLIFF_TEXTURE => s.cliff_texture = long as i32,
-            tok::DECLARE_RANDOM_MAP_TERRAIN => {
+            Attribute::TerrainChaos => s.terrain_chaos = float,
+            Attribute::CliffTexture => s.cliff_texture = long as i32,
+            Attribute::DeclareRandomMapTerrain => {
                 if longs.len() == 2 && !l.terrains.iter().any(|t| t.id as i32 == long) {
                     l.terrains.push(EeRmapScriptTerrain { id: long as i32, textures: [second as i32; 31] });
                 }
             }
-            tok::RANDOM_MAP_TERRAIN_RANGE => {
+            Attribute::RandomMapTerrainRange => {
                 if longs.len() == 4 {
                     if let Some(t) = l.terrains.iter_mut().find(|t| t.id as i32 == longs[0]) {
                         let (low, high) = (longs[1].wrapping_add(10) as u32, longs[2].wrapping_add(10) as u32);
@@ -1154,16 +1175,15 @@ impl<H: ScriptHost> Reader<'_, H> {
                     }
                 }
             }
-            tok::CONVERGENT_SAMPLE_SIZE => s.convergent_sample_size = float,
-            tok::CONVERGENT_THRESHOLD => s.convergent_threshold = float,
-            tok::MAX_LOOP_COUNT => s.max_loop_count = unsigned,
-            tok::MAX_ITERATIONS_CLUMP_GROWTH => s.max_iterations_clump_growth = long as i32,
-            tok::MAP_CHARACTERISTICS => {
-                s.map_characteristics = longs.iter().fold(0u32, |acc, &v| acc | v as u32) as u32;
+            Attribute::ConvergentSampleSize => s.convergent_sample_size = float,
+            Attribute::ConvergentThreshold => s.convergent_threshold = float,
+            Attribute::MaxLoopCount => s.max_loop_count = unsigned,
+            Attribute::MaxIterationsClumpGrowth => s.max_iterations_clump_growth = long as i32,
+            Attribute::MapCharacteristics => {
+                s.map_characteristics = MapCharacteristics::from_bits(longs.iter().fold(0, |bits, &v| bits | v as u32));
             }
-            tok::FILTER_HEIGHT_MAP => s.filter_height_map = long > 0,
-            tok::TESTING_LAND_DISTRIBUTION => s.testing_land_distribution = long > 0,
-            _ => {}
+            Attribute::FilterHeightMap => s.filter_height_map = long > 0,
+            Attribute::TestingLandDistribution => s.testing_land_distribution = long > 0,
         }
     }
 }
@@ -1176,7 +1196,7 @@ fn set_defaults(s: &mut EeRmapScriptScalars, kind_spacing: &mut [[u32; 2]; OBJEC
     s.resource_terrain_texture = [-1; OBJECT_KINDS];
     s.cliff_texture = -1;
     s.resource_seperation = 3.0;
-    s.map_characteristics = 0;
+    s.map_characteristics = MapCharacteristics::NONE;
     s.land_elevation_threshold = 0.0;
     s.initial_elevation = 0.0;
     s.height_map_chaos = 1.0;
@@ -1264,7 +1284,7 @@ pub fn read_script<H: ScriptHost>(
         kind_spacing,
         lists: ScriptLists::default(),
         if_stack: Vec::new(),
-        defines: DEFINES.iter().map(|&(n, t, k)| (n.as_bytes(), (t, k))).collect(),
+        defines: DEFINES.iter().map(|&(n, word)| (n.as_bytes(), word)).collect(),
         map_types: BTreeMap::new(),
         keywords: KEYWORDS.iter().map(|&(n, t)| (n.as_bytes(), t)).collect(),
     };
@@ -1602,7 +1622,7 @@ mod tests {
         assert_eq!(s.max_int_elevation, 40);
         assert_eq!(s.num_moons, 1);
         assert_eq!(s.max_angle_between_team_members, 90.0 * DEGREES);
-        assert_eq!(s.map_characteristics, 10);
+        assert_eq!(s.map_characteristics.bits(), 10);
         assert_eq!(s.cliff_texture, 3);
         assert_eq!(s.resource_per_player[6], 2);
         assert_eq!(spacing[1], [9, 16]);
@@ -1620,7 +1640,7 @@ mod tests {
         assert_eq!(l.kinds, [EeRmapScriptKind { id: 1, unit_type: 0, area: 9, minimum: 2, maximum: 3 }]);
         assert_eq!(l.slots.len(), 3);
         assert!(l.slots[0].per_player && !l.slots[2].per_player && l.slots[2].random_kind);
-        assert_eq!(l.rules, [EeRmapScriptRule { kind: 5, minimum: 1, maximum: 2 }]);
+        assert_eq!(l.rules, [EeRmapScriptRule { kind: MapObject::Fish, minimum: 1, maximum: 2 }]);
         assert_eq!(l.animals, [1, 2]);
         // the town centre (size 4) at (3, -2) and the wall from (-4, 1) to (5, 6)
         assert_eq!(l.flat_area, [6.0, -4.0, -2.0, 7.0]);

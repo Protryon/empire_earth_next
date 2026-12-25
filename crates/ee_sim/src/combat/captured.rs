@@ -1,6 +1,5 @@
-//! The captured calls of the combat formulas (`include/ee/EECombatFormulas.h`): the formula, then, with
-//! `EE_SIM_CAPTURE` set, one record of the tag, the input record's bytes and the output's (every field 4 bytes, no
-//! padding). These were the header's inline wrappers; the C++ callers now make one call.
+//! The captured calls of the combat formulas: the formula, then, with `EE_SIM_CAPTURE` set, one record of the tag, the
+//! input record's bytes and the output's (every field 4 bytes, no padding).
 
 use crate::app::capture;
 use crate::combat::geometry::EeCombatWeaponIn;
@@ -52,244 +51,244 @@ impl CaptureBytes for crate::cp::fields::EeCpFields {
             };
         }
         put!(
-            mLBD4,
-            mDifficulty,
-            mFavoriteLandType,
-            mFavoriteSeaType,
-            mFavoriteAirType,
-            mFavoriteSpaceType,
-            mUnitCostMedium,
-            mComputerAggression,
-            mCarrierChance,
-            mCarrierPopPercentage,
-            mAttackFrequencyPerEpoch,
-            mSpecializedUnitPercentage,
-            mRPSSelectionNonIslands,
-            mRPSSelectionIslands,
-            mSpecializedUnitChance,
-            mTownGuardPercentage,
-            mCitizenPercentage,
-            mDMEarlyAttackScale,
-            mEpochCatchUpEasy,
-            mEpochCatchUpHard,
-            mEpochCatchUpDeathmatch,
-            mGuardContinentPercentage,
-            mGuardChokepointAirPercentage,
-            mGuardChokepointPercentage,
-            mGuardHighGroundPercentage,
-            mFC38,
-            mFC3C,
-            mFC40,
-            mFC44,
-            mFC48,
-            mFC4C,
-            mFC50,
-            mFC54,
-            mFC58,
-            mGuardTownPercentage,
-            mGuardTownLandPercentage,
-            mGuardWaterwayPercentage,
-            mHeroChance,
-            mHeroPopPercentage,
-            mDefensiveUnitCap,
-            mSiegeWeaponPercentage,
-            mMaxAttackResponseRange,
-            mMilitaryPopPercentage,
-            mAidThreatThreshold,
-            mPriestPopPercentage,
-            mPriestChance,
-            mProphetPopPercentage,
-            mProphetChance,
-            mEnableInterval,
-            mWorkerCountWeight,
-            mMilitaryCountWeight,
-            mNavalUnitWeight,
-            mAirUnitWeight,
-            mTowerSpacing,
-            mDMAttackFrequencyModifierEasy,
-            mDMAttackFrequencyModifierMedium,
-            mDMAttackFrequencyModifierHard,
-            mDMInitialAttackModifierEasy,
-            mDMInitialAttackModifierMedium,
-            mDMInitialAttackModifierHard,
-            mLCC4,
-            mLCC8,
-            mLCCC,
-            mLCD0,
-            mLCD4,
-            mSeed,
-            mShipsToMaintainDMEasy,
-            mShipsToMaintainDMMedium,
-            mShipsToMaintainDMHard,
-            mShipsToMaintainEasy,
-            mShipsToMaintainMedium,
-            mShipsToMaintainHard,
-            mShipMaintenanceTimer,
-            mAssistAlliesDelayEasy,
-            mAssistAlliesDelayMedium,
-            mAssistAlliesDelayHard,
-            mPopulationCap,
-            mCarrierMaxPerGroup,
-            mNumAirExplorers,
-            mAttackEnemyChance,
-            mAttackToClaimResourceChance,
-            mAttackForRevengeChance,
-            mAttackGroupSizeMax,
-            mAttackGroupSizeMin,
-            mAttackFrequencyModifierEasy,
-            mAttackFrequencyModifierHard,
-            mAttackFrequencyCeiling,
-            mAttackFrequencyFloor,
-            mAttackFrequencyMax,
-            mAttackFrequencyMin,
-            mInitialAttackDelayPerEpoch,
-            mAttackDelayModifierEasy,
-            mAttackDelayModifierHard,
-            mLD48,
-            mLD4C,
-            mLD50,
-            mLD54,
-            mAttackDelayCeiling,
-            mAttackDelayFloor,
-            mInitialAttackDelayMax,
-            mInitialAttackDelayMin,
-            mAttackGroupModifierEasy,
-            mAttackGroupModifierMedium,
-            mAttackGroupModifierHard,
-            mBonzaiAttackLevel,
-            mLD78,
-            mLD7C,
-            mUnitCostReductionEasy,
-            mUnitCostReductionHard,
-            mDefenseGroupSizeMax,
-            mDefenseGroupSizeMin,
-            mEpochFrequencyMax,
-            mEpochFrequencyMin,
-            mEpochFrequencyModifierEasy,
-            mEpochFrequencyModifierHard,
-            mEpochCatchUpMin,
-            mEpochCatchUpMax,
-            mExpansionTimerEasy,
-            mExpansionTimerMedium,
-            mExpansionTimerHard,
-            mHeroMaxPerGroup,
-            mNumImprovedAttributes,
-            mNumImprovedUnitTypes,
-            mReplenishDelayMax,
-            mReplenishDelayMin,
-            mNumLandExplorers,
-            mNumChokePointsToGuard,
-            mAntiAirMax,
-            mAirportMax,
-            mArcheryRangeMax,
-            mBarracksMax,
-            mDockMax,
-            mGranaryMax,
-            mHospitalMax,
-            mCyberFactoryMax,
-            mCyberLabMax,
-            mNavalYardMax,
-            mSiegeFactoryMax,
-            mSpaceDockMax,
-            mStableMax,
-            mTankFactoryMax,
-            mTempleMax,
-            mTowerMax,
-            mUniversityMax,
-            mMinMilitaryBuildingsEasy,
-            mMinMilitaryBuildingsEasyDM,
-            mMinMilitaryBuildingsMedium,
-            mMinMilitaryBuildingsMediumDM,
-            mMinMilitaryBuildingsHard,
-            mMinMilitaryBuildingsHardDM,
-            mPopLimitAdjustmentEasy,
-            mPopLimitAdjustmentMedium,
-            mPopLimitAdjustmentHard,
-            mPriestMaxPerGroup,
-            mProphetMaxPerGroup,
-            mResearchFrequency,
-            mResearchFrequencyModifierEasy,
-            mResearchFrequencyModifierHard,
-            mDropOffDistance,
-            mExtraResources,
-            mNumSeaExplorers,
-            mTownCenterUpgradeTimer,
-            mMaxEnabledManagers,
-            mManagerAttackWait,
-            mManagerEpochAdvanceWait,
-            mEnableStockProduction,
-            mEnableStockResource,
-            mEnableStockCivilization,
-            mEnableStockExploration,
-            mEnableStockDefense,
-            mEnableStockBuild,
-            mLE80,
-            mEnableStockResearch,
-            mEnableStockCombat,
-            mUnitsPerAntiAirBuilding,
-            mUnitsPerAirport,
-            mUnitsPerArcheryRange,
-            mUnitsPerBarracks,
-            mUnitsPerDock,
-            mUnitsPerGranary,
-            mUnitsPerHospital,
-            mUnitsPerCyberFactory,
-            mUnitsPerCyberLab,
-            mUnitsPerNavalYard,
-            mUnitsPerSiegeFactory,
-            mUnitsPerSpaceDock,
-            mUnitsPerStable,
-            mUnitsPerTankFactory,
-            mUnitsPerTemple,
-            mUnitsPerTower,
-            mUnitsPerUniversity,
-            mCapitolUpgradeTimer,
-            mMaxFlameThrowers,
-            mTownGuardUpdateEasy,
-            mTownGuardUpdateMedium,
-            mTownGuardUpdateHard,
-            mDMTownGuardUpdateEasy,
-            mDMTownGuardUpdateMedium,
-            mDMTownGuardUpdateHard,
-            mDefensiveUnitUpdateEasy,
-            mDefensiveUnitUpdateMedium,
-            mDefensiveUnitUpdateHard,
-            mDMDefensiveUnitUpdateEasy,
-            mDMDefensiveUnitUpdateMedium,
-            mDMDefensiveUnitUpdateHard,
-            mIslandExpansionTimerEasy,
-            mIslandExpansionTimerMedium,
-            mIslandExpansionTimerHard,
-            mLF14,
-            mLF18,
-            mLF1C,
-            mLF20,
-            mLF24,
-            mNextAttackTime,
-            mNextEnableTime,
-            mLastDamagedTime,
-            mNextPopulationTime,
-            mNextExpansionTime,
-            mDMEarlyAttackTime,
-            mNextIslandExpansionTime,
-            mCanAttack,
-            mIsStarted,
-            mIsEnableTimeSet,
-            mCitizenDamaged,
-            mBuildingDamaged,
-            mActive,
-            mUsesFishing,
-            mIsCheating,
-            mCanBuild,
-            mCanExplore,
-            mBF4E,
-            mCanGather,
-            mCanDefend,
-            mIsCitizenPercentageSet,
-            mIgnoreOthers,
-            mReplaceOnLoad,
-            mRegroupPending,
-            mAttackStarted,
+            lbd4,
+            difficulty,
+            favorite_land_type,
+            favorite_sea_type,
+            favorite_air_type,
+            favorite_space_type,
+            unit_cost_medium,
+            computer_aggression,
+            carrier_chance,
+            carrier_pop_percentage,
+            attack_frequency_per_epoch,
+            specialized_unit_percentage,
+            rps_selection_non_islands,
+            rps_selection_islands,
+            specialized_unit_chance,
+            town_guard_percentage,
+            citizen_percentage,
+            dm_early_attack_scale,
+            epoch_catch_up_easy,
+            epoch_catch_up_hard,
+            epoch_catch_up_deathmatch,
+            guard_continent_percentage,
+            guard_chokepoint_air_percentage,
+            guard_chokepoint_percentage,
+            guard_high_ground_percentage,
+            fc38,
+            fc3c,
+            fc40,
+            fc44,
+            fc48,
+            fc4c,
+            fc50,
+            fc54,
+            fc58,
+            guard_town_percentage,
+            guard_town_land_percentage,
+            guard_waterway_percentage,
+            hero_chance,
+            hero_pop_percentage,
+            defensive_unit_cap,
+            siege_weapon_percentage,
+            max_attack_response_range,
+            military_pop_percentage,
+            aid_threat_threshold,
+            priest_pop_percentage,
+            priest_chance,
+            prophet_pop_percentage,
+            prophet_chance,
+            enable_interval,
+            worker_count_weight,
+            military_count_weight,
+            naval_unit_weight,
+            air_unit_weight,
+            tower_spacing,
+            dm_attack_frequency_modifier_easy,
+            dm_attack_frequency_modifier_medium,
+            dm_attack_frequency_modifier_hard,
+            dm_initial_attack_modifier_easy,
+            dm_initial_attack_modifier_medium,
+            dm_initial_attack_modifier_hard,
+            lcc4,
+            lcc8,
+            lccc,
+            lcd0,
+            lcd4,
+            seed,
+            ships_to_maintain_dm_easy,
+            ships_to_maintain_dm_medium,
+            ships_to_maintain_dm_hard,
+            ships_to_maintain_easy,
+            ships_to_maintain_medium,
+            ships_to_maintain_hard,
+            ship_maintenance_timer,
+            assist_allies_delay_easy,
+            assist_allies_delay_medium,
+            assist_allies_delay_hard,
+            population_cap,
+            carrier_max_per_group,
+            num_air_explorers,
+            attack_enemy_chance,
+            attack_to_claim_resource_chance,
+            attack_for_revenge_chance,
+            attack_group_size_max,
+            attack_group_size_min,
+            attack_frequency_modifier_easy,
+            attack_frequency_modifier_hard,
+            attack_frequency_ceiling,
+            attack_frequency_floor,
+            attack_frequency_max,
+            attack_frequency_min,
+            initial_attack_delay_per_epoch,
+            attack_delay_modifier_easy,
+            attack_delay_modifier_hard,
+            ld48,
+            ld4c,
+            ld50,
+            ld54,
+            attack_delay_ceiling,
+            attack_delay_floor,
+            initial_attack_delay_max,
+            initial_attack_delay_min,
+            attack_group_modifier_easy,
+            attack_group_modifier_medium,
+            attack_group_modifier_hard,
+            bonzai_attack_level,
+            ld78,
+            ld7c,
+            unit_cost_reduction_easy,
+            unit_cost_reduction_hard,
+            defense_group_size_max,
+            defense_group_size_min,
+            epoch_frequency_max,
+            epoch_frequency_min,
+            epoch_frequency_modifier_easy,
+            epoch_frequency_modifier_hard,
+            epoch_catch_up_min,
+            epoch_catch_up_max,
+            expansion_timer_easy,
+            expansion_timer_medium,
+            expansion_timer_hard,
+            hero_max_per_group,
+            num_improved_attributes,
+            num_improved_unit_types,
+            replenish_delay_max,
+            replenish_delay_min,
+            num_land_explorers,
+            num_choke_points_to_guard,
+            anti_air_max,
+            airport_max,
+            archery_range_max,
+            barracks_max,
+            dock_max,
+            granary_max,
+            hospital_max,
+            cyber_factory_max,
+            cyber_lab_max,
+            naval_yard_max,
+            siege_factory_max,
+            space_dock_max,
+            stable_max,
+            tank_factory_max,
+            temple_max,
+            tower_max,
+            university_max,
+            min_military_buildings_easy,
+            min_military_buildings_easy_dm,
+            min_military_buildings_medium,
+            min_military_buildings_medium_dm,
+            min_military_buildings_hard,
+            min_military_buildings_hard_dm,
+            pop_limit_adjustment_easy,
+            pop_limit_adjustment_medium,
+            pop_limit_adjustment_hard,
+            priest_max_per_group,
+            prophet_max_per_group,
+            research_frequency,
+            research_frequency_modifier_easy,
+            research_frequency_modifier_hard,
+            drop_off_distance,
+            extra_resources,
+            num_sea_explorers,
+            town_center_upgrade_timer,
+            max_enabled_managers,
+            manager_attack_wait,
+            manager_epoch_advance_wait,
+            enable_stock_production,
+            enable_stock_resource,
+            enable_stock_civilization,
+            enable_stock_exploration,
+            enable_stock_defense,
+            enable_stock_build,
+            le80,
+            enable_stock_research,
+            enable_stock_combat,
+            units_per_anti_air_building,
+            units_per_airport,
+            units_per_archery_range,
+            units_per_barracks,
+            units_per_dock,
+            units_per_granary,
+            units_per_hospital,
+            units_per_cyber_factory,
+            units_per_cyber_lab,
+            units_per_naval_yard,
+            units_per_siege_factory,
+            units_per_space_dock,
+            units_per_stable,
+            units_per_tank_factory,
+            units_per_temple,
+            units_per_tower,
+            units_per_university,
+            capitol_upgrade_timer,
+            max_flame_throwers,
+            town_guard_update_easy,
+            town_guard_update_medium,
+            town_guard_update_hard,
+            dm_town_guard_update_easy,
+            dm_town_guard_update_medium,
+            dm_town_guard_update_hard,
+            defensive_unit_update_easy,
+            defensive_unit_update_medium,
+            defensive_unit_update_hard,
+            dm_defensive_unit_update_easy,
+            dm_defensive_unit_update_medium,
+            dm_defensive_unit_update_hard,
+            island_expansion_timer_easy,
+            island_expansion_timer_medium,
+            island_expansion_timer_hard,
+            lf14,
+            lf18,
+            lf1c,
+            lf20,
+            lf24,
+            next_attack_time,
+            next_enable_time,
+            last_damaged_time,
+            next_population_time,
+            next_expansion_time,
+            dm_early_attack_time,
+            next_island_expansion_time,
+            can_attack,
+            is_started,
+            is_enable_time_set,
+            citizen_damaged,
+            building_damaged,
+            active,
+            uses_fishing,
+            is_cheating,
+            can_build,
+            can_explore,
+            bf4e,
+            can_gather,
+            can_defend,
+            is_citizen_percentage_set,
+            ignore_others,
+            replace_on_load,
+            regroup_pending,
+            attack_started,
         );
     }
 }
@@ -399,7 +398,7 @@ pub fn effect_weapon_point(
 ) {
     let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
     let chain_slice = &chain[..n];
-    crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
+    crate::combat::geometry::combat_weapon_point(input, chain_slice, out);
     if !owner.active() {
         return;
     }
@@ -482,14 +481,14 @@ fn attack_pair<'w>(
 ) -> Option<(i32, &'w crate::world::UnitClass, [u32; 2])> {
     use crate::world::view::UnitView;
     let source = world.units().get_by_handle(source);
-    let class = world.class(target.unit.mUnitClass?)?;
+    let class = world.class(target.unit.unit_class?)?;
     let kind =
-        ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mAmmoType));
+        ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| c.fields.ammo_type));
     let owner = |unit: &crate::world::Unit| {
         if ammo.is_some() {
             UnitView::from_world_handle(world, unit.key()).and_then(|u| u.player_in(world)).map_or(0, |p| p.id())
         } else {
-            let player = unit.rts.mPlayer.and_then(|id| world.player_key(id));
+            let player = unit.rts.player.and_then(|id| world.player_key(id));
             world.player_by_handle(player).map_or(0, |p| p.raw_id())
         }
     };
@@ -504,7 +503,7 @@ pub(super) fn attack_factor_in(
     ammo: Option<i32>,
 ) -> Option<(EeCombatAttackFactorIn, i32)> {
     let (kind, class, players) = attack_pair(w, source, target, ammo)?;
-    let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
+    let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.is_flare), ..Default::default() };
     if input.attackable != 0 {
         // Never fill a missing published seat with a staged player. An
         // installed match has its own roster and optional difficulty rules.
@@ -522,11 +521,11 @@ pub(super) fn attack_factor_in(
             let human = |handle: PlayerHandle, id| {
                 id != 0
                     && w.player_by_handle(handle)
-                        .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+                        .is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
             };
             let game = match view {
-                Some(view) => Some(view.game_options().get().mDifficulty),
-                None => w.standalone_options.as_ref().map(|options| options.mDifficulty),
+                Some(view) => Some(view.game_options().get().difficulty),
+                None => w.standalone_options.as_ref().map(|options| options.difficulty),
             };
             // port: a hit between a human and a computer scales by the computer's own difficulty
             let own = |handle: PlayerHandle| w.player_by_handle(handle).and_then(crate::cp::difficulty::own);
@@ -545,10 +544,10 @@ pub(super) fn attack_factor_in(
             input.players_present = 1;
             input.attacker_human = i32::from(human(p, players[0]));
             input.target_human = i32::from(human(q, players[1]));
-            input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
+            input.factor = w.unit_classes().damage_factor(class.fields.family, kind);
         }
     }
-    Some((input, class.fields.mWeapon))
+    Some((input, class.fields.weapon))
 }
 
 /// Search records the factor immediately. Damage reads the factor alongside
@@ -581,6 +580,7 @@ pub(crate) fn attack_factor_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
 
     #[test]
     fn formulas_keep_the_source_session_across_a_nested_capture() {
@@ -619,17 +619,17 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
-        row.fields.mFamily = 0;
+        row.fields.family = FamilyId::new(0);
         world.unit_classes_mut().insert(class, row);
         DamageTables::build(&[[75; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(&mut world);
         let [source, target] = [1, 2].map(|seat| {
             let id = PlayerId::new(seat).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(seat);
+            player.rts.player_id = u32::from(seat);
             world.set_player(id, player);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mPlayer = Some(id);
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.player = Some(id);
+            unit.unit.unit_class = Some(class);
             world.units_mut().insert(unit, false).1
         });
         let factor = |w: &crate::World, ammo| {
@@ -651,20 +651,20 @@ mod tests {
         let mut world = crate::World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = 5;
+        p.rts.player_id = 5;
         world.set_player(slot, p);
         let id = ClassId::new(6);
         let mut class = UnitClass::new();
-        class.fields.mAmmoType = 7;
-        class.fields.mFamily = 9;
+        class.fields.ammo_type = 7;
+        class.fields.family = FamilyId::new(9);
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mPlayer = Some(slot);
+        unit.unit.unit_class = Some(id);
+        unit.rts.player = Some(slot);
         let (_, handle) = world.units_mut().insert(unit, true);
         let row = world.units().get_by_handle(handle).unwrap();
         let (kind, class, players) = attack_pair(&world, Some(handle), row, None).unwrap();
-        assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
+        assert_eq!((kind, class.fields.family, players), (7, FamilyId::new(9), [5, 5]));
         let (kind, _, players) = attack_pair(&world, None, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
         assert_eq!(attack_pair(&world, None, row, None).unwrap().0, 0);
@@ -715,9 +715,9 @@ mod tests {
     #[test]
     fn cpev_encodes_220_words_then_18_flags_without_the_lists() {
         let cp = crate::cp::fields::EeCpFields {
-            mLBD4: 0x0403_0201,
-            mAttackStarted: true,
-            mLists: Some(Box::default()),
+            lbd4: 0x0403_0201,
+            attack_started: true,
+            lists: Some(Box::default()),
             ..Default::default()
         };
         let mut expected = vec![0; 220 * 4 + 18];

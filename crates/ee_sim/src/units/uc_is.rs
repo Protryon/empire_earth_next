@@ -1,21 +1,24 @@
 //! Resource, movement and role predicates on a unit's class record.
 
+use crate::game_ids::ResourceType;
+#[cfg(test)]
+use crate::ids::ClassId;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitCategory::*;
-use crate::unit_ids::EEUnitTypeID::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 
 impl EeUnitsUnitClassFields {
     pub fn is_drop_site(&self) -> bool {
-        let t = self.mUnitType;
-        t == kUnitTypeMechZeusPrototype as u32
-            || crate::units::cls_dispatch::is_land_building(self.mCategory)
-                && t != kUnitTypeFarm as u32
-                && t != kUnitTypeDock as u32
-                && t != kUnitTypeNavyYard as u32
-                && (1..7).contains(&self.mResourceType)
+        let t = self.unit_type;
+        t == known::unit::X_MECH_ZEUS_PROTOTYPE
+            || crate::units::cls_dispatch::is_land_building(self.category)
+                && t != known::unit::B_FARM
+                && t != known::unit::B_DOCK
+                && t != known::unit::B_NAVY_YARD
+                && (ResourceType::ANY..=ResourceType::IRON).contains(&self.resource_type)
     }
 
     pub fn is_crusader(&self) -> bool {
@@ -30,12 +33,12 @@ impl EeUnitsUnitClassFields {
             kUnitCategorySpaceTransport,
             kUnitCategoryFortress,
         ]
-        .contains(&self.mCategory)
+        .contains(&self.category)
     }
 
     pub fn is_air_base(&self) -> bool {
-        self.mAirTrafficType != 0
-            && [kUnitCategoryBuilding, kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding].contains(&self.mCategory)
+        self.air_traffic_type != 0
+            && [kUnitCategoryBuilding, kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding].contains(&self.category)
     }
 
     pub fn is_priest(&self) -> bool {
@@ -72,38 +75,38 @@ pub fn is_priest(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &
 mod tests {
     use super::*;
 
-    fn class(unit_type: u32, category: EEUnitCategory) -> EeUnitsUnitClassFields {
-        EeUnitsUnitClassFields { mUnitType: unit_type as _, mCategory: category, ..Default::default() }
+    fn class(unit_type: ClassId, category: EEUnitCategory) -> EeUnitsUnitClassFields {
+        EeUnitsUnitClassFields { unit_type: unit_type as _, category, ..Default::default() }
     }
 
     #[test]
     fn drop_sites_require_a_land_building_and_a_resource_except_for_zeus() {
-        assert!(class(kUnitTypeMechZeusPrototype as u32, kUnitCategoryAmbient).is_drop_site());
-        let mut c = class(5, kUnitCategoryBuilding);
+        assert!(class(known::unit::X_MECH_ZEUS_PROTOTYPE, kUnitCategoryAmbient).is_drop_site());
+        let mut c = class(ClassId::new(5), kUnitCategoryBuilding);
         for resource in 0..=7 {
-            c.mResourceType = resource;
+            c.resource_type = ResourceType::new(resource);
             assert_eq!(c.is_drop_site(), (1..=6).contains(&resource));
         }
-        c.mResourceType = 2;
-        c.mCategory = kUnitCategoryNavalTransport;
+        c.resource_type = ResourceType::FOOD;
+        c.category = kUnitCategoryNavalTransport;
         assert!(!c.is_drop_site());
-        c.mCategory = kUnitCategoryBuilding;
-        for excluded in [kUnitTypeFarm, kUnitTypeDock, kUnitTypeNavyYard] {
-            c.mUnitType = excluded as u32;
+        c.category = kUnitCategoryBuilding;
+        for excluded in [known::unit::B_FARM, known::unit::B_DOCK, known::unit::B_NAVY_YARD] {
+            c.unit_type = excluded;
             assert!(!c.is_drop_site());
         }
     }
 
     #[test]
     fn the_kind_tests() {
-        assert!(class(kUnitTypeCav06KnightCrusader as u32, kUnitCategoryAmbient).is_crusader());
-        assert!(!class(0x2ea, kUnitCategoryAmbient).is_crusader());
-        assert!(class(0, kUnitCategoryFortress).is_transport());
-        assert!(!class(0, kUnitCategoryBuilding).is_transport());
-        assert!(class(0, kUnitCategoryBuildingPriest).is_priest());
-        let mut base = class(0, kUnitCategoryNavalBuilding);
+        assert!(class(known::unit::CAV06_KNIGHT_CRUSADER, kUnitCategoryAmbient).is_crusader());
+        assert!(!class(ClassId::new(0x2ea), kUnitCategoryAmbient).is_crusader());
+        assert!(class(ClassId::new(0), kUnitCategoryFortress).is_transport());
+        assert!(!class(ClassId::new(0), kUnitCategoryBuilding).is_transport());
+        assert!(class(ClassId::new(0), kUnitCategoryBuildingPriest).is_priest());
+        let mut base = class(ClassId::new(0), kUnitCategoryNavalBuilding);
         assert!(!base.is_air_base());
-        base.mAirTrafficType = 2;
+        base.air_traffic_type = 2;
         assert!(base.is_air_base());
     }
 }

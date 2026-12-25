@@ -7,14 +7,14 @@ fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, Scena
     let mut world = crate::World::new();
     for slot in [1, 5] {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = u32::from(slot);
-        player.kind.mKind = EeUnitsPlayerKindTag::Human;
-        player.saved.mResourceCaps.fill(0);
+        player.rts.player_id = u32::from(slot);
+        player.kind.kind = EeUnitsPlayerKindTag::Human;
+        player.saved.resource_caps.fill(0);
         world.set_player(PlayerId::new(slot).unwrap(), player);
     }
     let manager = world.scenario_mut().new_manager();
     let effect = world.scenario_mut().new_element(Effects);
-    world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields = fields;
+    world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().fields = fields;
     world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Effects).push(effect);
     let victory = OfflineVictory {
         manager,
@@ -30,11 +30,11 @@ fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, Scena
 #[test]
 fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() {
     let (owner, mut rules, id) = fixture(EeScenarioEffectFields {
-        mType: 2,
-        mPlayer: 1,
-        mPlayerAction: 4,
-        mPlayerAttribute: 8,
-        mPlayerAttributeAmount: 33,
+        kind: 2,
+        player: 1,
+        player_action: 4,
+        player_attribute: 8,
+        player_attribute_amount: 33,
         ..Default::default()
     });
     let mut day = 0.;
@@ -46,7 +46,7 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
         Err(EffectError::UnsupportedAttribute(8))
     );
     assert_eq!(seed(), 73);
-    owner.update(|w| w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mPlayerAttribute = 0);
+    owner.update(|w| w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().fields.player_attribute = 0);
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut day, sim_world))
         .unwrap();
@@ -60,7 +60,7 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
             if slot.raw() == selected {
                 expected[resource] = 33;
             }
-            assert_eq!(p.saved.mResourceCaps, expected);
+            assert_eq!(p.saved.resource_caps, expected);
         }
     });
 }
@@ -68,22 +68,22 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
 #[test]
 fn all_resources_use_each_recipients_installed_seat_and_wrapping_arithmetic() {
     let (owner, mut rules, id) = fixture(EeScenarioEffectFields {
-        mType: 2,
-        mPlayer: 3,
-        mPlayerAction: 4,
-        mPlayerAttribute: 1,
-        mPlayerAttributeMode: 2,
-        mPlayerAttributeAmount: 1,
+        kind: 2,
+        player: 3,
+        player_action: 4,
+        player_attribute: 1,
+        player_attribute_mode: 2,
+        player_attribute_amount: 1,
         ..Default::default()
     });
-    owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().saved.mResourceCaps[4] = i32::MIN);
+    owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().saved.resource_caps[4] = i32::MIN);
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
     owner.inspect(|world| {
         for (slot, p) in world.players() {
             let stone = if slot.raw() == 5 { i32::MAX } else { -1 };
-            assert_eq!(p.saved.mResourceCaps, [0, 0, -1, -1, stone, -1, -1]);
+            assert_eq!(p.saved.resource_caps, [0, 0, -1, -1, stone, -1, -1]);
         }
     });
 }
@@ -91,14 +91,14 @@ fn all_resources_use_each_recipients_installed_seat_and_wrapping_arithmetic() {
 #[test]
 fn resetting_a_trigger_uses_only_the_manager_that_owns_the_effect() {
     let (owner, mut rules, id) =
-        fixture(EeScenarioEffectFields { mType: 3, mTrigger: 0, mTriggerState: 0, ..Default::default() });
+        fixture(EeScenarioEffectFields { kind: 3, trigger: 0, trigger_state: 0, ..Default::default() });
     let trigger = owner.update(|w| {
         let store = w.scenario_mut();
         let trigger = store.new_element(Triggers);
         store.manager_mut(rules.manager).unwrap().lists.list_mut(Triggers).push(trigger);
-        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
-        fields.mIsOn = false;
-        fields.mConditionStartTime = 27;
+        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
+        fields.is_on = false;
+        fields.condition_start_time = 27;
         trigger
     });
     let mut other = rules;
@@ -112,21 +112,21 @@ fn resetting_a_trigger_uses_only_the_manager_that_owns_the_effect() {
         .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
     owner.inspect(|world| {
-        let fields = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields;
-        assert!(fields.mIsOn);
-        assert_eq!(fields.mConditionStartTime, 0);
+        let fields = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().fields;
+        assert!(fields.is_on);
+        assert_eq!(fields.condition_start_time, 0);
     });
 }
 
 #[test]
 fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
     let (owner, mut rules, id) = fixture(EeScenarioEffectFields {
-        mType: 2,
-        mPlayer: 7,
-        mPlayerAction: 4,
-        mPlayerAttribute: 0,
-        mPlayerAttributeMode: 1,
-        mPlayerAttributeAmount: 3,
+        kind: 2,
+        player: 7,
+        player_action: 4,
+        player_attribute: 0,
+        player_attribute_mode: 1,
+        player_attribute_amount: 3,
         ..Default::default()
     });
 
@@ -134,8 +134,8 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
     owner.update(|world| {
         world.observe_draws(move |_, world| {
             let mut replacement = Box::new(Player::new());
-            replacement.rts.mPlayerID = 1;
-            replacement.saved.mResourceCaps.fill(80);
+            replacement.rts.player_id = 1;
+            replacement.saved.resource_caps.fill(80);
             world.set_player(slot, replacement);
         });
     });
@@ -143,7 +143,7 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
         .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
     owner.inspect(|w| {
-        let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
+        let resources = &w.player(slot).unwrap().saved.resource_caps[2..];
         assert_eq!(resources.iter().sum::<i32>(), 403);
     });
 }
@@ -152,19 +152,19 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
 fn population_updates_copy_the_source_for_each_seat_and_use_the_installed_limit() {
     use crate::scenario::lists::ScenarioElementKind::Pending;
     let (owner, mut victory, id) = fixture(EeScenarioEffectFields {
-        mType: 2,
-        mPlayer: 3,
-        mPlayerAction: 4,
-        mPlayerAttribute: 8,
-        mPlayerAttributeMode: 1,
-        mPlayerAttributeAmount: 12,
+        kind: 2,
+        player: 3,
+        player_action: 4,
+        player_attribute: 8,
+        player_attribute_mode: 1,
+        player_attribute_amount: 12,
         ..Default::default()
     });
     owner.update(|world| {
         world.population_rules =
             Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 0 });
-        world.player_mut(PlayerId::new(5).unwrap()).unwrap().fields.mShareBonus = 7;
-        world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mObjects.push(42);
+        world.player_mut(PlayerId::new(5).unwrap()).unwrap().fields.share_bonus = 7;
+        world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().objects.push(42);
     });
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut 0., sim_world))
@@ -177,34 +177,34 @@ fn population_updates_copy_the_source_for_each_seat_and_use_the_installed_limit(
         for &queued in pending {
             assert_ne!(queued, id);
             let effect = store.element(queued).unwrap().as_effect().unwrap();
-            assert_eq!(effect.mObjects.as_slice(), [42]);
-            let fields = effect.mFields;
-            assert_eq!(fields.mPlayerAttributeMode, 0);
-            edits.push((fields.mPlayer, fields.mPlayerAttributeAmount));
+            assert_eq!(effect.objects.as_slice(), [42]);
+            let fields = effect.fields;
+            assert_eq!(fields.player_attribute_mode, 0);
+            edits.push((fields.player, fields.player_attribute_amount));
         }
         edits.sort_unstable();
         assert_eq!(edits, [(7, 112), (11, 119)]);
-        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().fields.mShareBonus, 12);
-        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().fields.mShareBonus, 19);
+        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().fields.share_bonus, 12);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().fields.share_bonus, 19);
     });
 }
 
 #[test]
 fn tribute_and_statistics_share_the_session_timeline() {
     let (owner, mut victory, id) =
-        fixture(EeScenarioEffectFields { mType: 2, mPlayer: 7, mPlayerAction: 4, ..Default::default() });
+        fixture(EeScenarioEffectFields { kind: 2, player: 7, player_action: 4, ..Default::default() });
     owner.update(|world| world.set_standalone_rate(16, 1.));
     for (attribute, mode, amount, time) in
         [(21, 0, 50, 200), (22, 1, 12, 300), (21, 2, 7, 400), (60, 0, 28, 500), (60, 1, 7, 600)]
     {
         owner.update(|world| {
             let mut saved = world.physics_snapshot(None);
-            saved.mGameTime = time;
+            saved.game_time = time;
             world.install_legacy_physics(saved);
-            let e = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
-            e.mPlayerAttribute = attribute;
-            e.mPlayerAttributeMode = mode;
-            e.mPlayerAttributeAmount = amount;
+            let e = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().fields;
+            e.player_attribute = attribute;
+            e.player_attribute_mode = mode;
+            e.player_attribute_amount = amount;
         });
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut 0., sim_world))
@@ -212,7 +212,7 @@ fn tribute_and_statistics_share_the_session_timeline() {
     }
     owner.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!((p.saved.mTributes[0], p.saved.mTributes[5]), (43, 12));
+        assert_eq!((p.saved.tributes[0], p.saved.tributes[5]), (43, 12));
         for (series, value, time) in [(17, 43, 400), (18, 12, 300), (30, 35, 600)] {
             let point = p.stats_store.series[series].points.last().unwrap();
             assert_eq!((point.value, point.time), (value, time));
@@ -223,30 +223,30 @@ fn tribute_and_statistics_share_the_session_timeline() {
 
 #[test]
 fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
-    let (owner, mut victory, id) = fixture(EeScenarioEffectFields { mType: 5, mGameAction: 1, ..Default::default() });
+    let (owner, mut victory, id) = fixture(EeScenarioEffectFields { kind: 5, game_action: 1, ..Default::default() });
     let mut phase = 0.25;
     owner.update(|world| {
         let mut saved = world.physics_snapshot(None);
-        saved.mTimeOfDayStep = 0.125;
+        saved.time_of_day_step = 0.125;
         world.install_legacy_physics(saved);
     });
     for cycle in [3, 0, 1] {
         owner.update(|world| {
-            world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mCycleTime = cycle
+            world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().fields.cycle_time = cycle
         });
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut phase, sim_world))
             .unwrap();
         let clock = owner.inspect(|world| world.saved_physics());
-        assert_eq!(clock.mTimeOfDayRuns, cycle > 0);
-        assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
+        assert_eq!(clock.time_of_day_runs, cycle > 0);
+        assert_eq!((phase, clock.time_of_day_step), (0.25, 0.125));
     }
 }
 
 #[test]
 fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_by_seat() {
     let (owner, mut victory, id) =
-        fixture(EeScenarioEffectFields { mType: 2, mPlayer: 3, mPlayerAction: 9, ..Default::default() });
+        fixture(EeScenarioEffectFields { kind: 2, player: 3, player_action: 9, ..Default::default() });
     let mut day = 0.;
     let inputs = Default::default();
     let shared = owner.shared();
@@ -255,11 +255,11 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
     let mut call = owner.update(|world| {
         let effect = TimedEffect::new(id, false);
         assert!(effect.advance(world, &mut victory, &mut day, inputs, None).unwrap().is_none());
-        assert!(world.players().all(|(_, player)| player.rts.mSeesAll));
-        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
-        fields.mPlayerAction = 4;
-        fields.mPlayerAttribute = 0;
-        fields.mPlayerAttributeAmount = 21;
+        assert!(world.players().all(|(_, player)| player.rts.sees_all));
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().fields;
+        fields.player_action = 4;
+        fields.player_attribute = 0;
+        fields.player_attribute_amount = 21;
         TimedEffect::new(id, false).advance(world, &mut victory, &mut day, inputs, None).unwrap().unwrap()
     });
     assert_eq!(seed(), 41);
@@ -272,7 +272,7 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
             let next = effect.advance(world, &mut victory, &mut day, inputs, None).unwrap();
             let mut expected = [0; 7];
             expected[resource] = 21;
-            assert_eq!(world.player(PlayerId::new(slot).unwrap()).unwrap().saved.mResourceCaps, expected);
+            assert_eq!(world.player(PlayerId::new(slot).unwrap()).unwrap().saved.resource_caps, expected);
             next
         });
         if slot == 5 {

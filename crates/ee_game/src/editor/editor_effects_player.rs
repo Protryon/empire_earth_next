@@ -9,7 +9,7 @@
 use crate::editor::editor_effects::*;
 use ee_sim::scenario::kinds::PlayerAction;
 
-/// The player family: its action and the technology type's list (`mTechnologies`, built on its first Show).
+/// The player family: its action and the technology type's list (`technologies`, built on its first Show).
 #[derive(Debug, Default)]
 pub struct PlayerTypes {
     pub action: Shown<PlayerAction>,
@@ -31,11 +31,11 @@ impl PlayerTypes {
             }
             DetailEvent::Store => {
                 if let Some(action) = c.choice(0).selected.and_then(PlayerAction::from_code) {
-                    c.fields.mPlayerAction = action.code();
+                    c.fields.player_action = action.code();
                     self.action.set(Some(action));
                 }
                 let p = c.player(0);
-                c.fields.mPlayer = p as u32;
+                c.fields.player = p as u32;
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
@@ -48,11 +48,11 @@ impl PlayerTypes {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
             DetailEvent::Load => {
-                let action = c.fields.mPlayerAction;
+                let action = c.fields.player_action;
                 self.action.set(PlayerAction::from_code(action));
                 c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
-                let p = c.fields.mPlayer;
+                let p = c.fields.player;
                 c.set_player(0, p as u32);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
@@ -127,7 +127,7 @@ impl PlayerTypes {
             Some(MiniMapFlare) => flare(c, slot, sim_world),
             Some(Victory | Defeat | FadeIn | FadeOut | VisibilityOn | VisibilityOff) => match slot {
                 DetailEvent::Load => {
-                    let p = c.fields.mPlayer;
+                    let p = c.fields.player;
                     c.set_player(0, p as u32);
                 }
                 DetailEvent::Show => c.player_flags(0, 0xde),
@@ -144,11 +144,11 @@ impl PlayerTypes {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
                 if let Some(s) = c.choice(5).selected {
                     if let Some(t) = self.technologies.get(s as usize) {
-                        c.fields.mTechnology = t as i32;
+                        c.fields.technology = t as i32;
                     }
                 }
                 let add = c.radio_checked(2);
-                c.fields.mIsAddTechnology = add;
+                c.fields.is_add_technology = add;
             }
             DetailEvent::Hide => {
                 c.hide_radio(2);
@@ -157,12 +157,12 @@ impl PlayerTypes {
                 c.hide_choice(5);
             }
             DetailEvent::Load => {
-                let p = c.fields.mPlayer;
+                let p = c.fields.player;
                 c.set_player(0, p as u32);
-                let t = c.fields.mTechnology;
+                let t = c.fields.technology;
                 let found = self.technologies.position(t as i32);
                 c.select_choice(5, found.map_or(0, |p| p as u32));
-                let add = c.fields.mIsAddTechnology;
+                let add = c.fields.is_add_technology;
                 c.check(if add { 2 } else { 3 });
             }
             DetailEvent::Show => {
@@ -185,14 +185,14 @@ fn civ_points<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
     match slot {
         DetailEvent::Store => {
             let n = c.amount().value();
-            c.fields.mCivPoints = n as u32;
+            c.fields.civ_points = n as u32;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.hide_amount();
         }
         DetailEvent::Load => {
-            let (p, n) = (c.fields.mPlayer, c.fields.mCivPoints);
+            let (p, n) = (c.fields.player, c.fields.civ_points);
             c.set_player(0, p as u32);
             c.set_amount(n as i32);
         }
@@ -207,14 +207,14 @@ fn civ_points<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
     }
 }
 
-/// `EESETSETPlayerDiplomacy`: the other player (`mPlayers[1]`) and the stance (`mEffectComboBoxes[1]`).
+/// `EESETSETPlayerDiplomacy`: the other player (`players[1]`) and the stance (`mEffectComboBoxes[1]`).
 fn diplomacy<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
             let other = c.player(1);
-            c.fields.mDiplomacyPlayer = other as u32;
+            c.fields.diplomacy_player = other as u32;
             if let Some(s) = c.choice(5).selected {
-                c.fields.mDiplomacy = s as u32;
+                c.fields.diplomacy = s as u32;
             }
         }
         DetailEvent::Hide => {
@@ -225,7 +225,7 @@ fn diplomacy<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
             c.hide_choice(5);
         }
         DetailEvent::Load => {
-            let (p, other, stance) = (c.fields.mPlayer, c.fields.mDiplomacyPlayer, c.fields.mDiplomacy);
+            let (p, other, stance) = (c.fields.player, c.fields.diplomacy_player, c.fields.diplomacy);
             c.set_player(0, p as u32);
             c.set_player(1, other as u32);
             c.select_choice(5, stance as u32);
@@ -259,13 +259,13 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     match slot {
         DetailEvent::Store => {
             if let Some(s) = c.choice(5).selected {
-                c.fields.mPlayerAttribute = s as u32;
+                c.fields.player_attribute = s as u32;
             }
             if let Some(s) = c.choice(2).selected {
-                c.fields.mPlayerAttributeMode = s as u32;
+                c.fields.player_attribute_mode = s as u32;
             }
             let n = c.amount().value();
-            c.fields.mPlayerAttributeAmount = n as u32;
+            c.fields.player_attribute_amount = n as u32;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
@@ -275,17 +275,17 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
             c.hide_amount();
         }
         DetailEvent::Load => {
-            let p = c.fields.mPlayer;
+            let p = c.fields.player;
             c.set_player(0, p as u32);
-            let a = c.fields.mPlayerAttribute;
+            let a = c.fields.player_attribute;
             if c.choice(5).selected != Some(a as u32) {
                 c.select_choice(5, a as u32);
             }
-            let mode = c.fields.mPlayerAttributeMode;
+            let mode = c.fields.player_attribute_mode;
             if c.choice(2).selected != Some(mode as u32) {
                 c.select_choice(2, mode as u32);
             }
-            let n = c.fields.mPlayerAttributeAmount;
+            let n = c.fields.player_attribute_amount;
             c.set_amount(n as i32);
         }
         DetailEvent::Show => {
@@ -373,31 +373,31 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
     match slot {
         DetailEvent::Store => {
             let area = c.radio_checked(0);
-            c.fields.mUsesLocationArea = area;
+            c.fields.uses_location_area = area;
             if let Some(s) = c.target(1).selected {
                 if area {
-                    c.fields.mLocationArea = s as u32;
+                    c.fields.location_area = s as u32;
                 } else {
-                    c.fields.mLocationObject = s as u32;
+                    c.fields.location_object = s as u32;
                 }
             }
             let area = c.radio_checked(2);
-            c.fields.mUsesTargetArea = area;
+            c.fields.uses_target_area = area;
             if let Some(s) = c.target(2).selected {
                 if area {
-                    c.fields.mTargetArea = s as u32;
+                    c.fields.target_area = s as u32;
                 } else {
-                    c.fields.mTargetObject = s as u32;
+                    c.fields.target_object = s as u32;
                 }
             }
             let follow = c.effect_check(1);
-            c.fields.mIsAttack = follow;
+            c.fields.is_attack = follow;
             let track = c.effect_check(0);
-            c.fields.mUsesFavorites = track;
+            c.fields.uses_favorites = track;
             let v = c.slider(0);
-            c.fields.mIntValue1 = v as i32;
+            c.fields.int_value1 = v as i32;
             let v = c.slider(1);
-            c.fields.mIntValue2 = v as i32;
+            c.fields.int_value2 = v as i32;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
@@ -423,7 +423,7 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.locate_player(0, 220.0, 666.0);
         }
         DetailEvent::Load => {
-            let p = c.fields.mPlayer;
+            let p = c.fields.player;
             c.set_player(0, p as u32);
             let e = c.fields;
             load_area_object(
@@ -431,16 +431,16 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
                 0,
                 3,
                 1,
-                e.mUsesLocationArea,
-                (e.mLocationArea as u32, e.mLocationObject as u32),
+                e.uses_location_area,
+                (e.location_area as u32, e.location_object as u32),
                 sim_world,
             );
-            load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32), sim_world);
-            c.set_checked(1, e.mIsAttack);
-            c.set_checked(0, e.mUsesFavorites);
-            c.set_slider(0, e.mIntValue1 as i32, sim_world);
+            load_area_object(c, 2, 4, 2, e.uses_target_area, (e.target_area as u32, e.target_object as u32), sim_world);
+            c.set_checked(1, e.is_attack);
+            c.set_checked(0, e.uses_favorites);
+            c.set_slider(0, e.int_value1 as i32, sim_world);
             c.fire_range(0, sim_world);
-            c.set_slider(1, e.mIntValue2 as i32, sim_world);
+            c.set_slider(1, e.int_value2 as i32, sim_world);
             c.fire_range(1, sim_world);
             c.bind_pair(0, RadioAction::Camera);
             c.bind_pair(2, RadioAction::Camera);
@@ -502,12 +502,12 @@ fn flare<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
     match slot {
         DetailEvent::Store => {
             let area = c.radio_checked(0);
-            c.fields.mUsesLocationArea = area;
+            c.fields.uses_location_area = area;
             if let Some(s) = c.target(1).selected {
                 if area {
-                    c.fields.mLocationArea = s as u32;
+                    c.fields.location_area = s as u32;
                 } else {
-                    c.fields.mLocationObject = s as u32;
+                    c.fields.location_object = s as u32;
                 }
             }
         }
@@ -518,7 +518,7 @@ fn flare<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
             c.hide_radio(0);
         }
         DetailEvent::Load => {
-            let p = c.fields.mPlayer;
+            let p = c.fields.player;
             c.set_player(0, p as u32);
             let e = c.fields;
             load_area_object(
@@ -526,8 +526,8 @@ fn flare<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
                 0,
                 3,
                 1,
-                e.mUsesLocationArea,
-                (e.mLocationArea as u32, e.mLocationObject as u32),
+                e.uses_location_area,
+                (e.location_area as u32, e.location_object as u32),
                 sim_world,
             );
             c.bind_pair(0, RadioAction::Camera);

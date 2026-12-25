@@ -1,6 +1,5 @@
 //! Historical controls and the numeric trace format are test-only.
 use super::*;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 
 /// The original's "no improvement".
 const NO_IMPROVEMENT: i64 = 0x10;
@@ -72,13 +71,13 @@ pub const EE_SCREENS_PT_OP_ALIVE: u32 = 28;
 pub const EE_SCREENS_PT_OP_COMPLEX_FIELD: u32 = 29;
 /// Plays the button sound.
 pub const EE_SCREENS_PT_OP_SOUND: u32 = 32;
-/// -> the portrait shows a unit (`mUnit != NULL`).
+/// -> the portrait shows a unit (`unit != NULL`).
 pub const EE_SCREENS_PT_OP_HAS_UNIT: u32 = 33;
 /// The shown button's `Release()`, the shown unit's `Dereference()`.
 pub const EE_SCREENS_PT_OP_RELEASE: u32 = 34;
-/// `mUnit` = the unit a (0: none).
+/// `unit` = the unit a (0: none).
 pub const EE_SCREENS_PT_OP_SET_UNIT: u32 = 35;
-/// The unit's `Reference()`; `mButton` = its stats' button, `Acquire()`d.
+/// The unit's `Reference()`; `button` = its stats' button, `Acquire()`d.
 pub const EE_SCREENS_PT_OP_ACQUIRE: u32 = 36;
 /// The portrait bitmap's texture = the button's; the button's face on it (`SetFaceBitmap`, the portrait's rectangle).
 pub const EE_SCREENS_PT_OP_FACE: u32 = 37;
@@ -113,13 +112,13 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     fn production(&mut self, unit: UnitHandle) -> i32 {
         self.op(EE_SCREENS_PT_OP_PRODUCTION, unit.raw() as i64, 0, &mut []) as i32
     }
-    fn research(&mut self, unit: UnitHandle) -> Option<i32> {
-        let technology = self.op(EE_SCREENS_PT_OP_RESEARCH, unit.raw() as i64, 0, &mut []) as i32;
-        (technology != EETechTreeTechID::kTechNone as i32).then_some(technology)
+    fn research(&mut self, unit: UnitHandle) -> Option<TechnologyId> {
+        TechnologyId::from_record(self.op(EE_SCREENS_PT_OP_RESEARCH, unit.raw() as i64, 0, &mut []) as i32)
     }
-    fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {
+    fn improvement(&mut self, unit: UnitHandle) -> Option<EEImprovementKind> {
         let improvement = self.op(EE_SCREENS_PT_OP_RESEARCHED, unit.raw() as i64, 0, &mut []);
-        (improvement != NO_IMPROVEMENT).then_some(improvement as u32)
+        (improvement != NO_IMPROVEMENT)
+            .then(|| EEImprovementKind::from_id(improvement as u32).expect("a recorded improvement"))
     }
     fn cost(&mut self, unit: UnitHandle) -> u32 {
         self.op(EE_SCREENS_PT_OP_TOTAL_COST, unit.raw() as i64, 0, &mut []) as u32
@@ -127,8 +126,8 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     fn max_points(&mut self) -> u32 {
         self.op(EE_SCREENS_PT_OP_POINTS_MAX, 0, 0, &mut []) as u32
     }
-    fn node(&mut self, technology: i32) -> Option<TechNodeId> {
-        let node = self.op(EE_SCREENS_PT_OP_NODE, technology.into(), 0, &mut []);
+    fn node(&mut self, technology: TechnologyId) -> Option<TechNodeId> {
+        let node = self.op(EE_SCREENS_PT_OP_NODE, technology.raw().into(), 0, &mut []);
         (node != 0).then_some(TechNodeId::from_parts(node as u32, 1))
     }
     fn build_scale(&mut self, node: TechNodeId) -> Option<f32> {
@@ -138,8 +137,8 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     fn build_time(&mut self, node: TechNodeId) -> i32 {
         self.op(EE_SCREENS_PT_OP_BUILD_TIME, node.index().into(), 0, &mut []) as i32
     }
-    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32 {
-        let improvement = improvement.into();
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: EEImprovementKind) -> i32 {
+        let improvement = improvement as i64;
         let level = self.op(EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL, unit.raw() as i64, improvement, &mut []);
         self.op(EE_SCREENS_PT_OP_IMPROVEMENT_TIME, if level as i32 == 1 { 1 } else { 2 }, improvement, &mut []) as i32
     }
@@ -179,8 +178,8 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     }
     fn cancel(&mut self, unit: UnitHandle, action: Cancellation) {
         let (key, value) = match action {
-            Cancellation::Research(id) => (EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, id.into()),
-            Cancellation::Improvement(id) => (EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, id.into()),
+            Cancellation::Research(id) => (EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, id.raw().into()),
+            Cancellation::Improvement(id) => (EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, id as i64),
         };
         self.op(key, unit.raw() as i64, value, &mut []);
         self.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut []);

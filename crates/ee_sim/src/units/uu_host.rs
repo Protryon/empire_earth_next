@@ -5,7 +5,8 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -15,7 +16,6 @@ use crate::units::rec;
 use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::TileView;
 
 /// Searches and world updates borrow the caller's game session. In particular,
 /// utility callbacks must finish one arena visit before beginning the next.
@@ -90,20 +90,23 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
-    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
-        let group = self.0.player_by_handle(player)?.objects.mActiveGroup?;
+    fn selected_region(
+        &mut self,
+        player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)> {
+        let group = self.0.player_by_handle(player)?.objects.active_group?;
         if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
         let id = super::group_obj::continent_in(self.0, self.0, group);
         let region = self.build_region(id)?;
-        Some((region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
+        Some((region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).flatten()))
     }
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32 {
         player.map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))
     }
-    fn surface(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
+    fn surface(&mut self, tile: TileHandle) -> TerrainType {
+        rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(TerrainType::LAND, |t| t.terrain_type())
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Active(None).select(self.0).is_some_and(|m| m.tile_flat(x as u32, y as u32))
@@ -125,7 +128,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> Option<AreaHandle> {
         let (u, class) = rec::unit_and_class_in(self.0, container)?;
         let cls = class.map(crate::world::UnitClass::as_handle);
-        let cx = self.0.units().key_of_opt(u.unit.mComplexUnit);
+        let cx = self.0.units().key_of_opt(u.unit.complex_unit);
         crate::units::uc_rest::container_continent(self, cls, cx, unit)
     }
     fn linked(&mut self, a: Option<AreaHandle>, b: Option<AreaHandle>) -> bool {
@@ -151,14 +154,16 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     }
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         crate::world::UnitView::from_world_handle(self.0, obj)
-            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().mTileX, u.rts_fields().mTileY]))
+            .map_or_else(Default::default, |u| (u.has_tile_node(), u.rts_fields().tile_or_far()))
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
     }
     fn crosses_trees(&mut self, actor: UnitQueries) -> bool {
         let t = actor.resolve(self.0);
-        t.dispatch().is_some_and(|d| crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), 0xe))
+        t.dispatch().is_some_and(|d| {
+            crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), TerrainType::FOREST)
+        })
     }
 }
 
@@ -323,7 +328,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     }
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");
-        let base = self.0.upgrade(u.unit_fields().mStats).map_or(0.0, |s| s.fields.mLineOfSight);
+        let base = self.0.upgrade(u.unit_fields().stats).map_or(0.0, |s| s.fields.line_of_sight);
         base + u.sight()
     }
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {
@@ -339,7 +344,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         super::unit_geom::position_of_in(self.0, unit)
     }
-    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool {
+    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: ClassId) -> bool {
         uu_world_ops::editor_transport_takes(self, player, unit_type)
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
@@ -398,7 +403,7 @@ impl UuWorld for Session<'_> {
                 (from[0], from[1]),
                 (to[0], to[1]),
                 window,
-                0xb,
+                crate::astar::kinds::MachineType::ATTACK,
                 limit as i32,
                 modifier,
                 sim_world,

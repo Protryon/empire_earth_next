@@ -4,6 +4,7 @@
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 #[cfg(test)]
 use crate::ids::UnitId;
 use crate::ids::{SavedUnitId, UnitHandle};
@@ -21,7 +22,7 @@ use std::collections::BTreeMap;
 /// so its current saved unit ID is independent of the cached target ID.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedCalamity {
-    pub class_index: u32,
+    pub calamity: CalamityId,
     pub kind: Option<Calamity>,
     pub fields: EeCalamityFields,
     pub target: Option<SavedUnitId>,
@@ -93,7 +94,7 @@ impl CalamityCheckpoint {
                 .iter()
                 .position(|row| {
                     row.is_some_and(|row| {
-                        row.handle.is_some() && row.handle == links.mClass && row.kind == Some(record.kind)
+                        row.handle.is_some() && row.handle == links.class && row.kind == Some(record.kind)
                     })
                 })
                 .ok_or(Error::MissingClass)?;
@@ -102,18 +103,18 @@ impl CalamityCheckpoint {
             // should carry one viewer's projection into another simulation.
             let mut fields = head.fields;
             if record.kind == Calamity::kCalamityEarthquake {
-                fields.mEpicenterFactor = 1.0;
+                fields.epicenter_factor = 1.0;
             }
             checkpoint.orders.push(SavedCalamity {
-                class_index: index as u32,
+                calamity: CalamityId::new(index as u16),
                 kind: Some(record.kind),
                 fields,
-                target: link(links.mTargetUnit)?,
-                caster: link(links.mCasterUnit)?,
-                location: links.mTargetLocation,
-                rectangle: links.mRectangle,
-                tile: head.tail.mTilePlaceHolder1,
-                generations: head.tail.mEffectGeneration.clone(),
+                target: link(links.target_unit)?,
+                caster: link(links.caster_unit)?,
+                location: links.target_location,
+                rectangle: links.rectangle,
+                tile: head.tail.tile_place_holder1,
+                generations: head.tail.effect_generation.clone(),
             });
         }
         for helper in world.contagions.helpers() {
@@ -121,7 +122,7 @@ impl CalamityCheckpoint {
                 return Err(Error::PendingRepair);
             }
             let cast = helper.calamity.and_then(|cast| slots.get(&cast));
-            let order = *cast.ok_or(Error::InvalidHelper(helper.fields.mHelperID))?;
+            let order = *cast.ok_or(Error::InvalidHelper(helper.fields.helper_id))?;
             let units = helper.units.iter().map(|&unit| ids.saved(world, unit)).collect::<Result<_, _>>()?;
             checkpoint.helpers.push(SavedContagion { order, fields: helper.fields, units });
         }
@@ -133,11 +134,11 @@ impl CalamityCheckpoint {
         use crate::tech::calamity_class::{target_kind, TargetKind};
         let mut expected = BTreeMap::new();
         for (slot, order) in self.orders.iter().enumerate() {
-            if order.fields.mHasTargetUnit != order.target.is_some()
+            if order.fields.has_target_unit != order.target.is_some()
                 || (order.kind.map(target_kind) == Some(TargetKind::Unit) && order.target.is_none())
                 || (order.kind.map(target_kind) == Some(TargetKind::Global) && order.caster.is_none())
-                || (order.target.is_none() && order.fields.mTargetUnitID != u32::MAX)
-                || (order.caster.is_none() && order.fields.mOriginatingUnitID != u32::MAX)
+                || (order.target.is_none() && order.fields.target_unit_id != u32::MAX)
+                || (order.caster.is_none() && order.fields.originating_unit_id != u32::MAX)
             {
                 return Err(Error::InvalidOrder);
             }
@@ -150,7 +151,7 @@ impl CalamityCheckpoint {
             }
         }
         for helper in &self.helpers {
-            let id = helper.fields.mHelperID;
+            let id = helper.fields.helper_id;
             if id > self.next_helper_id || expected.remove(&id) != Some(helper.order) {
                 return Err(Error::InvalidHelper(id));
             }
@@ -188,7 +189,7 @@ impl CalamityCheckpoint {
         let mut heads = Vec::with_capacity(self.orders.len());
         for order in &self.orders {
             let class = rows
-                .get(order.class_index as usize)
+                .get(usize::from(order.calamity.raw()))
                 .and_then(Option::as_ref)
                 .filter(|row| row.handle.is_some() && row.kind == order.kind && row.is_simulation_order())
                 .ok_or(Error::MissingClass)?;
@@ -197,13 +198,13 @@ impl CalamityCheckpoint {
             }
             let mut head = Box::new(CalamityHead::empty());
             head.fields = order.fields;
-            head.links.mClass = class.handle;
-            head.links.mTargetUnit = order.target.map(&mut link).transpose()?;
-            head.links.mCasterUnit = order.caster.map(&mut link).transpose()?;
-            head.links.mRectangle = order.rectangle;
-            head.links.mTargetLocation = order.location;
-            head.tail.mTilePlaceHolder1 = order.tile;
-            head.tail.mEffectGeneration.clone_from(&order.generations);
+            head.links.class = class.handle;
+            head.links.target_unit = order.target.map(&mut link).transpose()?;
+            head.links.caster_unit = order.caster.map(&mut link).transpose()?;
+            head.links.rectangle = order.rectangle;
+            head.links.target_location = order.location;
+            head.tail.tile_place_holder1 = order.tile;
+            head.tail.effect_generation.clone_from(&order.generations);
             heads.push((head, class));
         }
         let mut helper_units = Vec::with_capacity(self.helpers.len());
@@ -219,7 +220,7 @@ impl CalamityCheckpoint {
         let mut marks = Vec::new();
         for (helper, units) in self.helpers.iter().zip(helper_units) {
             let slot = helper.order as usize;
-            let class = rows[self.orders[slot].class_index as usize].as_ref().expect("validated class");
+            let class = rows[usize::from(self.orders[slot].calamity.raw())].as_ref().expect("validated class");
             marks.extend(units.iter().map(|&unit| (unit, class.class_flags)));
             manager.stage_helper(helper.fields, class, pending[slot].handle, units);
         }

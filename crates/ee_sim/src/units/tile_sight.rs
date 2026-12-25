@@ -17,7 +17,7 @@ use crate::World;
 pub(crate) struct VisibleTile(pub Option<TileHandle>);
 
 fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshold: u32) -> bool {
-    tile.visibility(player.raw_id() as usize) > threshold || player.rts.mSeesAll
+    tile.visibility(player.raw_id() as usize) > threshold || player.rts.sees_all
 }
 
 impl crate::units::player::PlayerQuery for VisibleTile {
@@ -34,7 +34,7 @@ impl crate::units::player::PlayerQuery for VisibleTile {
 impl VisibleTile {
     pub(super) fn for_owner(self, world: &crate::World, unit: impl crate::ids::UnitHandleKey) -> bool {
         use crate::units::{player::PlayerQuery, rec};
-        let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+        let owner = rec::unit_in(world, unit).and_then(|u| u.rts.player);
         self.read(world, owner.and_then(|id| world.player_key(id)))
     }
 }
@@ -54,7 +54,7 @@ pub(crate) fn sees_tile_in(
     if explored {
         player.is_some_and(|p| above(tile, p, 1))
     } else {
-        tile.visibility(player.map_or(0, |p| p.rts.mPlayerID as usize)) > 1
+        tile.visibility(player.map_or(0, |p| p.rts.player_id as usize)) > 1
     }
 }
 
@@ -293,7 +293,7 @@ impl Change {
                 };
                 let (i, ally) = (0..n).rev().find_map(|i| {
                     let ally = *source.allies().get(i)?;
-                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally))
+                    w.player_by_handle(ally).is_some_and(|p| p.saved.shared_los).then_some((i, ally))
                 })?;
                 self.next = if i == 0 { Recipient::Done } else { Recipient::Allies { remaining: Some(i) } };
                 (Some(ally), false)

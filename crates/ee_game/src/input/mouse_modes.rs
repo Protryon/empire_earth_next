@@ -13,6 +13,7 @@
 //! host).
 
 use crate::rts::mouse::PointerShape;
+use ee_sim::ids::FamilyId;
 
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
@@ -20,8 +21,10 @@ use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
 use ee_base::string_ids;
+use ee_sim::ids::PlayerId;
 use ee_sim::World;
-use std::sync::{Arc, Mutex};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A mouse button this frame. A complete tap between two frames sets both edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,28 +128,28 @@ pub(crate) trait MouseHost: FormHost {
 
     /// `gUnitPicker.PickUnit(at, 0)`, held: whether a unit was picked.
     fn pick(&mut self, at: [f32; 2], world: &mut World) -> bool;
-    /// `mUnitID`.
+    /// `unit_id`.
     fn picked_id(&mut self, world: &mut World) -> i32;
     /// Another player's unit, the current player's enemy, seen (`EEIsSeenBy(unit, player, true)`).
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool;
-    /// Its class's `mFamily`.
-    fn picked_family(&mut self, world: &mut World) -> i64;
+    /// Its class's `family`.
+    fn picked_family(&mut self, world: &mut World) -> FamilyId;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
     fn picked_position(&mut self, world: &mut World) -> [i64; 2];
     fn picked_has_complex(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's `mIsBuilt`.
+    /// Its complex unit's `is_built`.
     fn picked_built(&mut self, world: &mut World) -> bool;
     /// Its complex unit has a garrison capacity.
     fn picked_garrisons(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's capacity is not its `mGarrisonCount`.
+    /// Its complex unit's capacity is not its `garrison_count`.
     fn picked_has_room(&mut self, world: &mut World) -> bool;
     /// The first unit's wonder set holds its complex unit's type.
     fn picked_in_wonder_set(&mut self, world: &mut World) -> bool;
     /// The first unit's complex unit has the same player.
     fn picked_same_player(&mut self, world: &mut World) -> bool;
     /// `EEDamageFactor(family, column)`.
-    fn damage_factor(&mut self, family: i64, column: i64, world: &mut World) -> f32;
+    fn damage_factor(&mut self, family: FamilyId, column: i64, world: &mut World) -> f32;
 
     // ---- the first selected unit
 
@@ -154,12 +157,12 @@ pub(crate) trait MouseHost: FormHost {
     fn hold_first(&mut self, world: &mut World) -> FirstSelected;
     /// The selected group's `GetFirstUnit()`, held: it exists.
     fn hold_first_of_group(&mut self, world: &mut World) -> bool;
-    /// `mHitPoints > 0`.
+    /// `hit_points > 0`.
     fn first_alive(&mut self, world: &mut World) -> bool;
     fn first_has_complex(&mut self, world: &mut World) -> bool;
-    /// The point is not nearer than its class's `mMinRange`.
+    /// The point is not nearer than its class's `min_range`.
     fn first_in_range(&mut self, point: [f32; 3], world: &mut World) -> bool;
-    /// Its class's `mCanSetRallyPoint`.
+    /// Its class's `can_set_rally_point`.
     fn first_can_rally(&mut self, world: &mut World) -> bool;
     /// `mUnitID == mCalamity->mCasterID`.
     fn first_is_caster(&mut self, world: &mut World) -> bool;
@@ -254,7 +257,7 @@ pub(crate) trait MouseHost: FormHost {
     fn take_screenshot(&mut self);
 }
 
-/// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
+/// What the main game form is waiting for (`ui_state`): it decides what the mouse does on the map and whose keys
 /// count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseMode {
@@ -288,22 +291,20 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[mState, mStart, mEnd, mTechnology, mPlayer, mEditor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
     /// None until one is started.
-    pub technology: Option<i32>,
-    pub player: i32,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, mEditor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
     /// None until the gate to build is chosen.
@@ -311,25 +312,25 @@ pub struct EeScreensBuildGateFields {
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
-    pub technology: Option<i32>,
-    pub wall_type: i32,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
+    pub wall_type: Option<ee_sim::ids::ClassId>,
     pub direction: i32,
-    pub player: i32,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
 /// A tool may remain in use while a nested UI callback closes its tab.
-/// Read a snapshot before calling a host. Only local edits take the lock.
+/// Read a snapshot before calling a host. Only the UI thread has one.
 #[derive(Clone, Debug)]
-pub struct Placement<T>(Arc<Mutex<T>>);
+pub struct Placement<T: Copy>(Rc<Cell<T>>);
 
 impl<T: Copy> Placement<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self(Arc::new(Mutex::new(value)))
+        Self(Rc::new(Cell::new(value)))
     }
 
     pub(crate) fn snapshot(&self) -> T {
-        *self.0.lock().unwrap()
+        self.0.get()
     }
 
     pub(crate) fn get<R>(&self, read: impl FnOnce(&T) -> R) -> R {
@@ -337,12 +338,14 @@ impl<T: Copy> Placement<T> {
     }
 
     pub(crate) fn set(&self, edit: impl FnOnce(&mut T)) {
-        edit(&mut self.0.lock().unwrap());
+        let mut value = self.0.get();
+        edit(&mut value);
+        self.0.set(value);
     }
 
     /// Whether both are the same tool.
     pub(crate) fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -367,7 +370,7 @@ impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
         let none = EeScreensPoint { x: -99.0, y: -99.0 };
-        Self { state: 0, start: none, end: none, technology: None, player: 0, editor }
+        Self { state: 0, start: none, end: none, technology: None, player: None, editor }
     }
 }
 
@@ -379,9 +382,9 @@ impl EeScreensBuildGateFields {
             tile_x: -99,
             tile_y: -99,
             technology: None,
-            wall_type: 0,
+            wall_type: None,
             direction: 2,
-            player: 0,
+            player: None,
             editor,
         }
     }

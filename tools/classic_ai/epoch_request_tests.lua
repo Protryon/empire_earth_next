@@ -1,0 +1,111 @@
+-- Run from the repository root. Exercise the real town and research passes
+-- through loss of every producer, rebuilding, payment, and producer loss after payment.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local T = require("classic_lua.tune")
+local U = require("classic_lua.units")
+local R = require("classic_lua.resource")
+local B = require("classic_lua.build")
+local RS = require("classic_lua.research")
+local Civ = require("classic_lua.civ")
+local C = T.C
+local town, affordable, bills, paid, notices, timers
+local view, memory, civ, rs
+local function pass() end
+local function producer(class)
+    return town == class and {40} or {}
+end
+
+ai = {
+    players=function() return {} end,
+    epoch=function(id)
+        assert(id == 3)
+        return {id=3, cost={gold=1320}, required_sol=0, current_sol=0, available=true}
+    end,
+    research=function(id, advance)
+        assert(id == 40 and advance == 3 and town and affordable)
+        paid = paid + 1
+        return "ok"
+    end,
+}
+local output = print
+function print(message)
+    if message:find("classic_lua epoch.advance ", 1, true) then notices = notices + 1 end
+end
+function T.cheat() return false end
+function T.tower_class() return nil end
+function T.random(lo) timers = timers + 1 return lo end
+function T.epoch_frequency_modifier_k() return 1000 end
+function R.add_costs(_, cost, count)
+    assert(cost.gold == 1320 and count == 1)
+    bills = bills + 1
+end
+R.of_type, R.touch = producer, pass
+function R.unit(id)
+    assert(id == 40 and town)
+    return {id=40, type=town, built=true, action="idle", queue=0}
+end
+function U.tree() return {byId={}} end
+function U.count(class) return #producer(class) end
+function U.can_afford() return affordable end
+function B.has_later_requests() return true end
+U.update, U.drop_obsolete, B.update, B.drop_obsolete = pass, pass, pass, pass
+require("classic_lua.econ").update = pass
+require("classic_lua.walls").update = pass
+
+local function reset()
+    town, affordable, bills, paid, notices, timers = nil, false, 0, 0, 0, 0
+    view = {epoch=2, era=ERA.copper, time=100000}
+    memory = {t={epoch_end=4, epoch_count=5, personality={epoch_pressure_start_k=1000},
+                 behavior={epoch_frequency_min=1, epoch_frequency_max=2}}}
+    civ, rs = Civ.state(memory), RS.state(memory)
+    civ.first_done, civ.schedule_advance = true, false
+    civ.next_repair, civ.next_fortress, civ.next_garrison = math.huge, math.huge, math.huge
+    rs.started, rs.next_time, rs.epoch = true, math.huge, 2
+end
+local function step()
+    view.time = view.time + 1026
+    civ.last_count_check = view.time
+    Civ.update(view, memory)
+end
+
+reset()
+-- An order with no producer cannot reserve resources or announce a start.
+for _ = 1, 4 do step() end
+assert(not civ.advancing and not rs.pending and notices == 0 and timers == 0 and bills == 0)
+town = C.town_center
+step()
+assert(civ.advancing and rs.pending == 3 and notices == 1 and bills == 1)
+-- Losing all producers while still saving must keep exactly one request.
+town = nil
+for _ = 1, 80 do step() end
+assert(notices == 1 and timers == 0 and #rs.ids[3] == 1 and bills == 1)
+-- A save made with the old flags can still contain the unpaid request.
+civ.advancing = false
+town = C.capitol
+step()
+assert(civ.advancing and #rs.ids[3] == 1 and bills == 1 and notices == 1)
+affordable = true
+step()
+step()
+assert(not rs.pending and #rs.ids[3] == 0 and paid == 1 and civ.advancing)
+Civ.epoch_reached(view, memory)
+assert(not civ.advancing and civ.schedule_advance)
+
+-- Once a producer has accepted the order, the Lua queue no longer owns it.
+-- Losing the producer before completion must still allow another attempt.
+reset()
+town, affordable = C.capitol, true
+step()
+step()
+assert(paid == 1 and not rs.pending)
+town = nil
+step()
+assert(civ.schedule_advance and not civ.advancing)
+for _ = 1, 75 do step() end
+assert(not civ.advancing and timers == 1 and notices == 1)
+town = C.town_center
+step()
+step()
+assert(civ.advancing and notices == 2 and bills == 2 and paid == 2)
+output("Classic epoch requests survived producer loss and rebuilding")

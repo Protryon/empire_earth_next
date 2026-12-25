@@ -220,7 +220,7 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     w.area_ids.town = 90;
     w.area_ids.herd = 17;
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 4;
+    player.rts.player_id = 4;
     let p = w.register_unplaced_player(player);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: 12, ..Default::default() }));
     assert!(prepare(&mut w, crate::ids::PlayerHandle::fixture(999), true).is_none());
@@ -257,18 +257,18 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     let manager = EeAStarCmRecord::new();
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.mPlayerID = 1;
+    owner.rts.player_id = 1;
     owner.lists = Some(Box::default());
     let player = world.register_unplaced_player(owner);
     let (_, town) = world.towns_mut().alloc_town(player);
     let record = world.towns_mut().get_mut(town).unwrap();
-    record.area.area.area_type = 5;
-    record.town.mTownID = 42;
-    record.town.mContinent = 7;
-    record.town.mNumWonders = 3;
+    record.area.area.area_type = Some(crate::astar::kinds::AreaType::Town);
+    record.town.town_id = 42;
+    record.town.continent = 7;
+    record.town.num_wonders = 3;
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(town)]);
-    header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = Some(player);
+    header.rts.num_players = 2;
+    header.rts.players[1] = Some(player);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.area_ids.town = 95;
 
@@ -307,9 +307,9 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     let restored = list[0];
     let record = world.towns().get(restored).unwrap();
     assert_eq!(manager.tables().area(record.area.area.serial), restored.map(crate::ids::AreaRef::Town));
-    assert_eq!((record.town.mTownID, record.town.mContinent, record.town.mNumWonders), (42, 7, 3));
-    world.towns_mut().get_mut(restored).unwrap().town.mTownID = 11;
+    assert_eq!((record.town.town_id, record.town.continent, record.town.num_wonders), (42, 7, 3));
+    world.towns_mut().get_mut(restored).unwrap().town.town_id = 11;
     assert_eq!(repair_in(&mut world, player, true), (true, None));
-    assert_eq!(world.towns().get(restored).unwrap().town.mTownID, 42);
+    assert_eq!(world.towns().get(restored).unwrap().town.town_id, 42);
     assert_eq!(world.area_ids.town, 95);
 }

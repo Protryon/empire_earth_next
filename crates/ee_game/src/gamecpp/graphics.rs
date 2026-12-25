@@ -1,7 +1,6 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start under the World's read lock and its
-//! end, the game's graphics messages and the screenshot's file. The object's
-//! members are the graphics thread's own value (rts graphics.rs `GraphicsWorker`); the engine's
-//! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
+//! end, the game's graphics messages and the screenshot's file. The object's members are the graphics thread's own
+//! value (rts graphics.rs `GraphicsWorker`); the engine's bodies are called directly.
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
@@ -20,7 +19,7 @@ fn engine_pass(system: &mut System, g: &mut GraphicsWorker, which: RenderPass) {
     let _ = (system, g, which);
 }
 
-/// The World's read lock for a frame's start, which gives it back ([`ee_gamecpp_gfx_frame_starting`]). False: another
+/// The World's read lock for a frame's start, which gives it back ([`gfx_frame_starting`]). False: another
 /// thread has the World. It may wait for the graphics thread, so never wait here: return to the message pump.
 #[cfg(not(test))]
 pub fn try_lock_frame() -> bool {
@@ -28,11 +27,7 @@ pub fn try_lock_frame() -> bool {
 }
 
 /// EEGraphics::FrameStarting: the frame's data copied under the World's read lock, which ends here.
-pub fn ee_gamecpp_gfx_frame_starting(
-    owner: &'static crate::sim_world::WorldCell,
-    system: &mut System,
-    g: &mut GraphicsWorker,
-) {
+pub fn gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: &mut GraphicsWorker) {
     for change in g.scene_changes.drain(..) {
         system.renderer().game_scene_mut().change(change);
     }
@@ -42,16 +37,18 @@ pub fn ee_gamecpp_gfx_frame_starting(
     owner.inspect(std::panic::Location::caller(), |sim_world| {
         super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world);
         // (a frame with a world in it is told of as its clocks go on)
-        if !g.mRenderObjects.contains(&RenderObject::GroundShadows) {
+        if !g.render_objects.contains(&RenderObject::GroundShadows) {
             crate::mods::presentation::menu_frame(sim_world);
         }
     });
     engine_pass(system, g, RenderPass::FrameStarting);
-    super::world_read_lock(false);
+    if crate::sim_world::is_lock_ready() {
+        crate::sim_world::read_unlock();
+    }
 }
 
 /// EEGraphics::FrameDone: the frame finished.
-pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
+pub fn gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
     engine_pass(system, g, RenderPass::FrameDone);
 }
 
@@ -105,7 +102,7 @@ fn screenshot(
     let frame = |interface| super::render_to::render_frame(g, interface);
     let picture = super::render_to::render_to(owner, capture, session, frame)?;
     let mut file = ee_base::fs::spec::TempSpec::startup();
-    let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots);
+    let jpg = super::global_objects::with_settings(|p| p.take_jpg_screenshots);
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
     loop {
@@ -126,8 +123,8 @@ fn screenshot(
 
 /// The screen drawn once more and saved by the graphics thread, waited for. Call it with no World held.
 #[cfg(not(test))]
-pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool) {
-    crate::rts::graphics::capture_and_wait(super::render_to::ScreenCapture { width, interface });
+pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool, owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.capture_and_wait(super::render_to::ScreenCapture { width, interface });
 }
 
 #[cfg(test)]

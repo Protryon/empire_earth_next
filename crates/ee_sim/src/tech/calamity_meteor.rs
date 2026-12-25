@@ -25,7 +25,7 @@ pub(super) fn set_speed(step: UnitStep<'_>, scale: f32) -> Option<&mut crate::wo
     let key = step.key?;
     let unit = step.world.units().get(key)?;
     let max = pm_flight::rates_in(step.world, unit).linear.max;
-    let floor = unit.unit.mStats.and_then(|id| step.world.upgrade(id)).map_or(0., |s| s.fields.mBC);
+    let floor = unit.unit.stats.and_then(|id| step.world.upgrade(id)).map_or(0., |s| s.fields.bc);
     let unit = step.world.units_mut().get_mut(key)?;
     cu_inline::set_velocity(&mut unit.complex, floor, scale * max);
     Some(unit)
@@ -36,10 +36,10 @@ pub(super) fn orient(step: UnitStep<'_>, height: f32) -> Option<GeTransformation
     let mut pose = unit.physical_model.location;
     let direction = pose.apply_vector(GeVector::new(0., 1., 0.));
     let yaw = um_arctan2(-direction.x, direction.y);
-    unit.complex.mHeight = height;
-    unit.complex.mFlightTime = 0;
-    unit.complex.mOrientation = GeOrientation { yaw, pitch: PITCH, roll: 0. };
-    unit.complex.mProjectileStart = pm::position(&pose);
+    unit.complex.height = height;
+    unit.complex.flight_time = 0;
+    unit.complex.orientation = GeOrientation { yaw, pitch: PITCH, roll: 0. };
+    unit.complex.projectile_start = pm::position(&pose);
     pm::ypr(&mut pose, yaw, PITCH, 0.);
     Some(pose)
 }
@@ -52,15 +52,15 @@ pub(super) fn launch(
     sim_world: &mut crate::World,
 ) {
     // Both draws precede class lookup, creation and all effect callbacks.
-    let (start, goal) = trajectory(links.mTargetLocation, class.radius, sim_world);
+    let (start, goal) = trajectory(links.target_location, class.radius, sim_world);
     #[cfg(not(test))]
-    spawn(owner, class.unit_class, links.mCasterUnit, start, goal, sim_world);
+    spawn(owner, class.unit_class, links.caster_unit, start, goal, sim_world);
 }
 
 #[cfg(not(test))]
 fn spawn(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    index: i32,
+    class: Option<crate::ids::ClassId>,
     caster: Option<crate::ids::UnitHandle>,
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
@@ -70,7 +70,8 @@ fn spawn(
     use ee_base::math::um::floor;
 
     let tile = [floor(start.x), floor(start.y)];
-    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, tile, sim_world) else {
+    let Some(class) = class else { return };
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, class, caster, tile, sim_world) else {
         return;
     };
     let Some(part) = created.unit else { return };
@@ -124,8 +125,8 @@ mod tests {
                 {
                     let world = &mut *sim_world;
                     {
-                        assert!(world.units().get(self.parent).unwrap().complex.mLauncherClass.is_none());
-                        world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
+                        assert!(world.units().get(self.parent).unwrap().complex.launcher_class.is_none());
+                        world.units_mut().get_mut(self.part).unwrap().unit.complex_unit = Some(self.replacement);
                     }
                 };
             }
@@ -135,13 +136,13 @@ mod tests {
             let id = ClassId::new(1);
             let mut template = UnitClass::new();
             if visual {
-                template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), None));
+                template.links.creation_effect = Some(world.shared.graphic_effects.fixture(Default::default(), None));
             }
             let class = world.unit_classes_mut().insert(id, template);
             let (parent, meteor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let mut unit = Box::new(Unit::new(false));
-            unit.unit.mComplexUnit = Some(parent);
+            unit.unit.complex_unit = Some(parent);
             let (part, handle) = world.units_mut().insert(unit, false);
             let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
             use super::super::calamity_drop::{Launch, ProjectileOrder};
@@ -153,10 +154,10 @@ mod tests {
             assert!(matches!(result, Some(ProjectileOrder::Meteor { key, actor, .. }) if (key,actor)==(parent,meteor)));
             assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));
             probe.store.inspect(|world| {
-                assert_eq!(world.units().get(parent).unwrap().complex.mLauncherClass, Some(id));
-                assert!(world.units().get(replacement).unwrap().complex.mLauncherClass.is_none());
+                assert_eq!(world.units().get(parent).unwrap().complex.launcher_class, Some(id));
+                assert!(world.units().get(replacement).unwrap().complex.launcher_class.is_none());
                 assert_eq!(
-                    world.units().get(part).unwrap().unit.mComplexUnit,
+                    world.units().get(part).unwrap().unit.complex_unit,
                     Some(if visual { replacement } else { parent })
                 );
             });
@@ -187,10 +188,10 @@ mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mMaxVelocity = 17.;
+        stats.fields.max_velocity = 17.;
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, actor) = world.units_mut().insert(unit, false);
@@ -206,8 +207,8 @@ mod tests {
         assert_eq!(probe.edits.load(Ordering::SeqCst), 1);
         probe.store.inspect(|world| {
             let shot = &world.units().get(key).unwrap().complex;
-            assert_eq!((shot.mProjectileStart, shot.mVelocity), (start, 17.));
-            let goal = shot.mGoalState.unwrap();
+            assert_eq!((shot.projectile_start, shot.velocity), (start, 17.));
+            let goal = shot.goal_state.unwrap();
             assert!(!goal_b1c_in(world, goal));
             let Some(GoalKind::AttackGround(state)) = world.goals().kind_state(goal) else { panic!("expected ground") };
             assert_eq!(state.target, [point.x, point.y, point.z].map(f32::to_bits));
@@ -218,29 +219,29 @@ mod tests {
     fn orientation_uses_the_post_move_pose_group_speed_and_velocity_floor() {
         let mut world = crate::World::new();
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mBC = 6.;
-        stats.fields.mMaxVelocity = 12.;
+        stats.fields.bc = 6.;
+        stats.fields.max_velocity = 12.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.complex.mFlightTime = 11;
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.complex.flight_time = 11;
         let (key, _) = world.units_mut().insert(unit, false);
         let unit = set_speed(UnitStep::retained(&mut world, key), 1.).unwrap();
-        assert_eq!(unit.complex.mVelocity, 12.);
+        assert_eq!(unit.complex.velocity, 12.);
         let mut group = crate::world::Group::default();
-        group.fields.mMovesTogether = true;
-        group.fields.mSpeed = 7.;
+        group.fields.moves_together = true;
+        group.fields.speed = 7.;
         let id = world.groups_mut().alloc(group);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.complex.mActiveGroup = Some(id);
+        unit.complex.active_group = Some(id);
         let at = Ge3DPoint::new(7., 12., 9.5);
         let mut pose = GeTransformation::IDENTITY;
         pm::set_position(&mut pose, at);
         unit.physical_model.location = pose;
         let oriented = orient(UnitStep::retained(&mut world, key), 10.).unwrap();
         let shot = &world.units().get(key).unwrap().complex;
-        assert_eq!((shot.mHeight, shot.mFlightTime, shot.mProjectileStart), (10., 0, at));
-        assert_eq!((shot.mVelocity, shot.mF21C), (um_cos(PITCH) * 7., 6.));
-        assert_eq!(shot.mOrientation.pitch, PITCH);
+        assert_eq!((shot.height, shot.flight_time, shot.projectile_start), (10., 0, at));
+        assert_eq!((shot.velocity, shot.f21c), (um_cos(PITCH) * 7., 6.));
+        assert_eq!(shot.orientation.pitch, PITCH);
         assert_eq!(pm::position(&oriented), at);
         assert_ne!(oriented, pose);
     }

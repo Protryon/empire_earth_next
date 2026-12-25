@@ -21,20 +21,26 @@ use crate::astar::request;
 
 /// "PMRQ"
 const TAG: u32 = 0x5152_4d50;
-/// The entry points' kinds.
-const KIND_PATH: u32 = 1;
-const KIND_UNIT_PATH: u32 = 2;
-const KIND_COMPLETE_PATH: u32 = 5;
-const KIND_COMPLETE_AUTO_PATH: u32 = 6;
-const KIND_CANCEL_PATHS: u32 = 7;
-const KIND_CANCEL_REQUEST: u32 = 8;
-const KIND_UPDATE: u32 = 9;
-const KIND_PENDING: u32 = 10;
-const KIND_REGION_UPDATES: u32 = 11;
-const KIND_IS_PATH_DONE: u32 = 12;
-const KIND_HAS_AUTO_PATH: u32 = 13;
-const KIND_GET_PATH_GOAL: u32 = 14;
-const KIND_RESET: u32 = 15;
+
+/// The entry point a record is about, its first word.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum EntryPoint {
+    Path = 1,
+    UnitPath = 2,
+    FindPath = 3,
+    FindBoundedPath = 4,
+    CompletePath = 5,
+    CompleteAutoPath = 6,
+    CancelPaths = 7,
+    CancelRequest = 8,
+    Update = 9,
+    PendingPaths = 10,
+    RegionUpdates = 11,
+    IsPathDone = 12,
+    HasAutoPath = 13,
+    PathGoal = 14,
+    Reset = 15,
+}
 
 /// A queued search as the record writes it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,7 +65,7 @@ pub(crate) struct Scope<'a> {
     owner: &'a dyn GameWorld,
     active: Option<Arc<()>>,
     emit: bool,
-    kind: u32,
+    entry: EntryPoint,
     rec: Record,
     before: Vec<Entry>,
     pins: Arc<()>,
@@ -126,7 +132,7 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
             Some(SearchId::Tile(id)) => {
                 let i = crate::astar::path_search::tile_info_in(world, id, false);
                 w[6..12].copy_from_slice(&[
-                    i.machine_type,
+                    i.machine_type.raw(),
                     i.revs,
                     i.steps,
                     i32::from(i.found),
@@ -137,7 +143,7 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
             Some(SearchId::Graph(id)) => {
                 let i = crate::astar::graph_search::graph_info_in(world, id);
                 w[6..12].copy_from_slice(&[
-                    i.machine_type,
+                    i.machine_type.raw(),
                     i.revs,
                     i.steps,
                     i32::from(i.found),
@@ -202,14 +208,14 @@ fn open<'a>(
     world: &mut crate::World,
     owner: &'a dyn GameWorld,
     m: &PathManager,
-    kind: u32,
+    entry: EntryPoint,
     inputs: impl FnOnce(&crate::World, &mut Record),
 ) -> Option<Scope<'a>> {
     let installed = world.path_manager.as_mut()?;
     let (active, recording) = installed.begin_capture()?;
     let installation = installed.generation();
     let mut rec = Record::for_recording(TAG, recording);
-    rec.u32(kind);
+    rec.u32(entry as u32);
     // Capture inputs and retain the same queue generation until the closing
     // snapshot. No capture output or host callback runs during this borrow.
     let before = entries(world, m);
@@ -219,7 +225,7 @@ fn open<'a>(
         request::reference_in(world, request);
     }
     let pins = world.path_manager.as_mut()?.captured.pin(requests);
-    Some(Scope { installation, pins, owner, active: Some(active), emit: false, kind, rec, before })
+    Some(Scope { installation, pins, owner, active: Some(active), emit: false, entry, rec, before })
 }
 
 pub(super) fn open_update<'a>(
@@ -227,7 +233,7 @@ pub(super) fn open_update<'a>(
     m: &PathManager,
     owner: &'a dyn GameWorld,
 ) -> Option<Scope<'a>> {
-    open(world, owner, m, KIND_UPDATE, |_, _| {})
+    open(world, owner, m, EntryPoint::Update, |_, _| {})
 }
 
 impl Scope<'_> {
@@ -264,7 +270,7 @@ fn close_in(world: &crate::World, s: &mut Scope<'_>, m: &PathManager, result: Op
     }
     let after = entries(world, m);
     let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
-    if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
+    if s.entry != EntryPoint::Update || !s.before.is_empty() || !after.is_empty() {
         s.rec.u32(0x2d2d_2d2d);
         s.rec.u32(after.len() as u32);
         for e in &after {
@@ -296,22 +302,22 @@ pub(crate) fn open_call<'a>(
     c: &PathCall,
 ) -> Option<Scope<'a>> {
     use PathCall as C;
-    let kind = match c {
-        C::Reset => KIND_RESET,
-        C::RequestPendingPaths => KIND_PENDING,
-        C::SetRegionUpdates { .. } => KIND_REGION_UPDATES,
-        C::CancelPaths { .. } => KIND_CANCEL_PATHS,
-        C::CancelAutoPathRequest { .. } => KIND_CANCEL_REQUEST,
-        C::CompletePath { .. } => KIND_COMPLETE_PATH,
-        C::CompleteAutoPath { .. } => KIND_COMPLETE_AUTO_PATH,
-        C::HasAutoPath { .. } => KIND_HAS_AUTO_PATH,
-        C::IsPathDone { .. } => KIND_IS_PATH_DONE,
-        C::PathGoal { .. } => KIND_GET_PATH_GOAL,
-        C::RequestPath { .. } => KIND_PATH,
-        C::RequestUnitPath { .. } => KIND_UNIT_PATH,
+    let entry = match c {
+        C::Reset => EntryPoint::Reset,
+        C::RequestPendingPaths => EntryPoint::PendingPaths,
+        C::SetRegionUpdates { .. } => EntryPoint::RegionUpdates,
+        C::CancelPaths { .. } => EntryPoint::CancelPaths,
+        C::CancelAutoPathRequest { .. } => EntryPoint::CancelRequest,
+        C::CompletePath { .. } => EntryPoint::CompletePath,
+        C::CompleteAutoPath { .. } => EntryPoint::CompleteAutoPath,
+        C::HasAutoPath { .. } => EntryPoint::HasAutoPath,
+        C::IsPathDone { .. } => EntryPoint::IsPathDone,
+        C::PathGoal { .. } => EntryPoint::PathGoal,
+        C::RequestPath { .. } => EntryPoint::Path,
+        C::RequestUnitPath { .. } => EntryPoint::UnitPath,
         _ => return None,
     };
-    open(world, owner, m, kind, |world, rec| {
+    open(world, owner, m, entry, |world, rec| {
         let tile = |r: &mut Record, t: (i32, i32)| {
             r.i32(t.0);
             r.i32(t.1);
@@ -352,7 +358,7 @@ pub(crate) fn open_call<'a>(
                 for b in flags.flags {
                     rec.u32(u32::from(b));
                 }
-                rec.i32(kind as i32);
+                rec.i32(kind.raw());
                 rec.i32(revs as i32);
                 rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(unlimited));
@@ -378,7 +384,7 @@ pub(crate) fn open_call<'a>(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bounded<I, R>(
     owner: &dyn GameWorld,
-    kind: u32,
+    entry: EntryPoint,
     unit: Option<UnitHandle>,
     tiles: [(i32, i32); 2],
     select_map: impl FnOnce(&crate::World) -> (Option<MapHandle>, I),
@@ -393,7 +399,7 @@ pub(super) fn bounded<I, R>(
             let route = world.path_manager.as_ref().map(|_| super::pm_bounded::BoundedRoute::read(world, map, tiles));
             (route, input)
         },
-        |world, m, _, _| open(world, owner, m, kind, |world, rec| inputs(unit_id_in(world, unit), rec)),
+        |world, m, _, _| open(world, owner, m, entry, |world, rec| inputs(unit_id_in(world, unit), rec)),
         sim_world,
     );
     let (Some(route), Some(Prepared { mut host, queues })) = (route, prepared) else {
@@ -449,9 +455,9 @@ mod tests {
         let unit = owner.update(|world| {
             install(world);
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mUnitID = 7;
-            u.complex.mNumPathRequests = 3;
-            u.complex.mIsPathDone = true;
+            u.rts.unit_id = 7;
+            u.complex.num_path_requests = 3;
+            u.complex.is_path_done = true;
             let mut path = Box::<EeUnitsWaypoints>::default();
             path.push_back(EeUnitsWaypoint { location: [1.25, -2., 0.], distance: 1., start_distance: 0. });
             u.waypoints = Some(path);
@@ -468,7 +474,7 @@ mod tests {
             close(scope, &m, Some((&call, &PathReply::Done)));
         });
         let words = [
-            KIND_COMPLETE_PATH,
+            EntryPoint::CompletePath as u32,
             7,
             7,
             1,
@@ -525,7 +531,8 @@ mod tests {
             drop(fresh);
             assert!(reset().is_some());
         });
-        let payload = [KIND_RESET, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        let payload =
+            [EntryPoint::Reset as u32, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         assert_eq!(bytes, record_bytes(TAG, &payload));
         assert_eq!(inner, bytes);
     }

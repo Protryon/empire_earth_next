@@ -1,6 +1,7 @@
 //! The HUD model's tests: the status box's side channel and the reads the HUD's host makes.
 
 use super::*;
+use ee_sim::ids::ClassId;
 
 fn detail() -> StatusBarDetail {
     StatusBarDetail {
@@ -56,12 +57,10 @@ fn form_slots_keep_independent_lines_and_explicit_clears() {
 
 #[test]
 fn status_box_name_slots_translate_only_for_the_main_form() {
-    assert_eq!(box_label_index(11, BoxControl::Name), Some(43));
-    assert_eq!(box_label_index(11, BoxControl::Civilization), Some(100));
-    assert_eq!(box_label_index(11, BoxControl::ArmorTitle), Some(41));
-    assert_eq!(box_label_index(22, BoxControl::ArmorTitle), None);
-    assert_eq!(box_label_index(11, BoxControl::Portrait), None);
-    assert_eq!(box_label_index(22, BoxControl::Name), None);
+    assert_eq!(box_label_index(BoxControl::Name), Some(43));
+    assert_eq!(box_label_index(BoxControl::Civilization), Some(100));
+    assert_eq!(box_label_index(BoxControl::ArmorTitle), Some(41));
+    assert_eq!(box_label_index(BoxControl::Portrait), None);
 }
 
 #[test]
@@ -104,13 +103,12 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
 }
 
 #[test]
-fn only_the_action_and_research_ranges_of_form_11_own_command_slots() {
+fn only_the_action_and_research_ranges_own_command_slots() {
     for slot in [78, 86, 110, 205] {
-        assert_eq!(command_slot(11, slot), Some(slot));
-        assert_eq!(command_slot(24, slot), None);
+        assert_eq!(command_slot(slot), Some(slot));
     }
     for slot in [42, 77, 87, 109, 206] {
-        assert_eq!(command_slot(11, slot), None);
+        assert_eq!(command_slot(slot), None);
     }
 }
 
@@ -154,7 +152,7 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
 #[test]
 fn bar_writes_preserve_lines_and_independent_upgrade_state() {
     let mut hud = HudModel::default();
-    for (id, (slot, control)) in [
+    for (improvement, (slot, control)) in [
         (BoxControl::Bar(BoxBar::HitPoints), 30),
         (BoxControl::Bar(BoxBar::Middle), 31),
         (BoxControl::Bar(BoxBar::Third), 51),
@@ -162,49 +160,54 @@ fn bar_writes_preserve_lines_and_independent_upgrade_state() {
     ]
     .into_iter()
     .enumerate()
+    .filter_map(|(id, bar)| Some((EEImprovementKind::from_id(8 + id as u32)?, bar)))
     {
         assert!(owns_control(control));
-        hud.write_box(11, slot, BoxWrite::Improvement(18 + id as i32));
-        hud.write_box(11, slot, BoxWrite::Bar(BarWrite::Line { top: false, text: "3/7".into() }));
+        hud.write_box(slot, BoxWrite::Improvement(improvement));
+        hud.write_box(slot, BoxWrite::Bar(BarWrite::Line { top: false, text: "3/7".into() }));
         assert!(!hud.bar_line_changed(control, false, b"3/7"));
         assert!(hud.bar_line_changed(control, true, b"3/7"));
         assert!(hud.bar_line_changed(control, false, b"4/7"));
         hud.record_refusal(control, control);
     }
-    hud.write_box(11, BoxControl::Bar(BoxBar::Middle), BoxWrite::Bar(BarWrite::Enabled(false)));
+    hud.write_box(BoxControl::Bar(BoxBar::Middle), BoxWrite::Bar(BarWrite::Enabled(false)));
     assert_eq!(hud.improvement(31), None);
     for control in [30, 50, 51] {
         assert_eq!(hud.improvement(control).unwrap().last_message, control);
     }
-    hud.write_box(11, BoxControl::Icon(0), BoxWrite::Reset);
+    hud.write_box(BoxControl::Icon(0), BoxWrite::Reset);
     assert!(hud.bar_line_changed(30, false, b"3/7"));
     assert_eq!(hud.improvement(30), None);
 }
 
 #[test]
 fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
+    use EEImprovementKind::{kImprovementArrowArmor, kImprovementAttack, kImprovementLaserArmor};
     let mut hud = HudModel::default();
-    *hud.improvement_slot_mut(11, BoxControl::Icon(0)).unwrap() = Some(4);
-    *hud.improvement_slot_mut(11, BoxControl::Icon(8)).unwrap() = Some(2);
-    assert!(hud.improvement_slot_mut(12, BoxControl::Icon(0)).is_none());
-    assert!(hud.improvement_slot_mut(11, BoxControl::Icon(9)).is_none());
+    *hud.improvement_slot_mut(BoxControl::Icon(0)).unwrap() = Some(kImprovementLaserArmor);
+    *hud.improvement_slot_mut(BoxControl::Icon(8)).unwrap() = Some(kImprovementArrowArmor);
+    assert!(hud.improvement_slot_mut(BoxControl::Icon(9)).is_none());
     hud.record_refusal(69, 500);
-    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 4, last_message: 500 }));
-    assert_eq!(hud.improvement(77), Some(Improvement { attribute: 2, last_message: 0 }));
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: kImprovementLaserArmor, last_message: 500 }));
+    assert_eq!(hud.improvement(77), Some(Improvement { attribute: kImprovementArrowArmor, last_message: 0 }));
     for control in [68, 70, 78, u32::MAX] {
         assert_eq!(hud.improvement(control), None);
     }
     hud.box_visuals = BoxVisuals::default();
     assert_eq!(hud.improvement(69), None);
-    *hud.improvement_slot_mut(11, BoxControl::Icon(0)).unwrap() = Some(1);
-    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 1, last_message: 500 }));
+    *hud.improvement_slot_mut(BoxControl::Icon(0)).unwrap() = Some(kImprovementAttack);
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: kImprovementAttack, last_message: 500 }));
 }
 
 #[test]
 fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
     use crate::hud::status_button::Research;
     let mut model = HudModel::default();
-    let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
+    let citizen = CommandTarget::Research(Research {
+        technology: TechnologyId::new(12),
+        unit_type: ClassId::new(41),
+        unit_id: 7,
+    });
     model.bind_command(111, citizen);
     model.bind_command(78, CommandTarget::Command(Command::from_button(3)));
     model.bind_command(77, citizen);
@@ -234,8 +237,8 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
     let mut model = HudModel::default();
-    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_PORTRAIT));
-    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_MESSAGE));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_DIALOG_PORTRAIT));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_DIALOG_MESSAGE));
     assert!(!model.visible(ctl(CTL_DIALOG_MESSAGE)));
     assert!(!ctl(CTL_DIALOG_MESSAGE).blocks_world_clicks);
     assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
@@ -298,44 +301,34 @@ fn status_box_visibility_uses_the_form_slots() {
 }
 
 #[test]
-fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
+fn box_changes_reach_the_boxs_own_controls_and_a_reset_clears_them() {
     let mut model = HudModel::default();
-    let writes = || {
-        [
-            (BoxControl::Icon(0), BoxWrite::Improvement(5)),
-            (BoxControl::Icon(0), BoxWrite::Icon { pressed: false, cell: 10 }),
-            (BoxControl::Icon(0), BoxWrite::Icon { pressed: true, cell: 11 }),
-            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Range(50))),
-            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Value(44))),
-            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarIcon(24)),
-            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarColor(2)),
-            (BoxControl::Bar(BoxBar::Middle), BoxWrite::Help(700)),
-            (BoxControl::Portrait, BoxWrite::Visible(true)),
-        ]
-    };
-    for (slot, write) in writes() {
-        model.write_box(24, slot, write);
-    }
-    assert_eq!(model, HudModel::default());
-    for (slot, write) in writes() {
-        model.write_box(11, slot, write);
+    let writes = [
+        (BoxControl::Icon(0), BoxWrite::Improvement(EEImprovementKind::kImprovementMissileArmor)),
+        (BoxControl::Icon(0), BoxWrite::Icon { pressed: false, cell: 10 }),
+        (BoxControl::Icon(0), BoxWrite::Icon { pressed: true, cell: 11 }),
+        (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Range(50))),
+        (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Value(44))),
+        (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarIcon(24)),
+        (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarColor(2)),
+        (BoxControl::Bar(BoxBar::Middle), BoxWrite::Help(700)),
+        (BoxControl::Portrait, BoxWrite::Visible(true)),
+    ];
+    for (slot, write) in writes {
+        model.write_box(slot, write);
     }
     assert_eq!(model.attr_icons(69), (Some(10), Some(11)));
-    assert_eq!(model.improvement(69).unwrap().attribute, 5);
+    assert_eq!(model.improvement(69).unwrap().attribute, EEImprovementKind::kImprovementMissileArmor);
     let bar = model.bar(30).unwrap();
     assert_eq!((bar.cur, bar.max, bar.icon_index, bar.color_code), (44, 50, Some(24), 2));
     assert_eq!(model.help_ids.get(&31), Some(&700));
     assert_eq!(model.shown.get(&42), Some(&true));
-    let before = model.clone();
-    model.write_box(24, BoxControl::Icon(0), BoxWrite::Reset);
-    assert_eq!(model, before);
-    model.write_box(11, BoxControl::Icon(0), BoxWrite::Reset);
+    model.write_box(BoxControl::Icon(0), BoxWrite::Reset);
     assert_eq!(model.box_visuals, BoxVisuals::default());
 }
 
 #[test]
 fn skip_model_owned_hud_labels_on_the_world_input_form() {
-    use crate::iced_ui::creates_toolkit_control;
     use crate::iced_ui::hud::*;
     for slot in (CTL_FOOD..=11).chain(CTL_STAT_FIRST..=CTL_ARMOR_TITLE).chain([
         CTL_POPULATION,
@@ -344,20 +337,18 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
         CTL_CIV_NAME,
     ]) {
         assert!(fixed_label(slot));
-        assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
-        assert!(!creates_toolkit_control(9999, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
     }
     for slot in (CTL_HELP_INFO..=23).chain([CTL_GAME_CLOCK]) {
         assert!(fits_text(slot));
-        assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
     }
     for slot in [95, 96, 97, 98, 99, CTL_UNIT_ICON_BAR, 224, 254] {
-        assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
     }
-    assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_MINIMAP));
-    assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_SELECT_UNITS));
-    assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_COMMAND_UNITS));
-    assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_MINIMAP));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_SELECT_UNITS));
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_COMMAND_UNITS));
 }
 
 #[test]
@@ -365,18 +356,17 @@ fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
     use crate::iced_ui::hud::*;
     let mut model = HudModel::default();
     for i in 0..CTL_STAT_COUNT as u32 {
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Cost(i.to_string()));
+        model.write_box(BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
+        model.write_box(BoxControl::Icon(i), BoxWrite::Cost(i.to_string()));
     }
     for i in 0..CTL_STAT_COUNT as u32 {
-        model.write_box(22, BoxControl::Icon(i), BoxWrite::Cost("editor".into()));
         assert_eq!(model.label(CTL_STAT_FIRST + i), Some(i.to_string().as_str()));
     }
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::CostLabel(None));
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Cost("detached".into()));
+    model.write_box(BoxControl::Icon(0), BoxWrite::CostLabel(None));
+    model.write_box(BoxControl::Icon(0), BoxWrite::Cost("detached".into()));
     assert_eq!(model.label(CTL_STAT_FIRST), Some("0"));
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Reset);
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(1), BoxWrite::Cost("stale".into()));
+    model.write_box(BoxControl::Icon(0), BoxWrite::Reset);
+    model.write_box(BoxControl::Icon(1), BoxWrite::Cost("stale".into()));
     assert_eq!(model.label(CTL_STAT_FIRST + 1), Some("1"));
 }
 
@@ -445,8 +435,8 @@ fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
 
 #[test]
 fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
-    use crate::iced_ui::hud::{CTL_ERROR_LOG, FORM_MAIN_GAME};
-    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_ERROR_LOG));
+    use crate::iced_ui::hud::CTL_ERROR_LOG;
+    assert!(crate::iced_ui::hud_model::owns_control(CTL_ERROR_LOG));
     let mut model = HudModel::default();
     model.set_label(CTL_ERROR_LOG, "failed".into());
     model.set_label(CTL_ERROR_LOG, "checksum mismatch".into());
@@ -458,14 +448,15 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
 fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    let unit =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     for slot in (78..=86).chain(110..=205) {
-        assert!(!crate::iced_ui::creates_toolkit_control(11, slot));
+        assert!(crate::iced_ui::hud_model::owns_control(slot));
     }
     panel.bind_command(78, CommandTarget::Command(Command::from_button(3)));
     panel.bind_command(110, unit);
     assert_eq!(panel.research_technology(78), None);
-    assert_eq!(panel.research_technology(110), Some(42));
+    assert_eq!(panel.research_technology(110), Some(TechnologyId::new(42)));
     for amount in [1, 2] {
         panel.add_queued(110, amount);
     }
@@ -530,14 +521,14 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
     let mut model = HudModel::default();
     // `Fill`: every icon and label hidden, then attack (icon 0) and range (icon 1) shown and bound to labels 0, 1.
     for i in 0..CTL_STAT_COUNT as u32 {
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Visible(false));
-        model.write_box(FORM_MAIN_GAME, BoxControl::Label(i), BoxWrite::Visible(false));
+        model.write_box(BoxControl::Icon(i), BoxWrite::Visible(false));
+        model.write_box(BoxControl::Label(i), BoxWrite::Visible(false));
     }
     for (i, text) in [(0, "12+0"), (1, "6+0")] {
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Visible(true));
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
+        model.write_box(BoxControl::Icon(i), BoxWrite::Visible(true));
+        model.write_box(BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
         // `Refresh`: "%ld+%ld" as the icon's cost.
-        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Cost(text.into()));
+        model.write_box(BoxControl::Icon(i), BoxWrite::Cost(text.into()));
     }
     let size = (1024.0, 768.0);
     for (index, text) in [(CTL_STAT_FIRST, "12+0"), (CTL_STAT_FIRST + 1, "6+0")] {
@@ -548,9 +539,9 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
     }
     // An unbound label stays hidden; one whose button is hidden again, or a new selection, hides it.
     assert!(!model.visible(ctl(CTL_STAT_FIRST + 2)));
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(1), BoxWrite::Visible(false));
+    model.write_box(BoxControl::Icon(1), BoxWrite::Visible(false));
     assert!(!model.visible(ctl(CTL_STAT_FIRST + 1)));
-    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Reset);
+    model.write_box(BoxControl::Icon(0), BoxWrite::Reset);
     assert!(!model.visible(ctl(CTL_STAT_FIRST)));
 }
 
@@ -562,7 +553,8 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
 fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    let target =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     panel.bind_command(110, target);
     let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
     let recount = |panel: &mut HudModel, queued: i32| {
@@ -605,7 +597,8 @@ fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
 fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_ready() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    let target =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     panel.bind_command(110, target);
     panel.shown.insert(110, true);
     panel.copy_command_sprites(78, 228);

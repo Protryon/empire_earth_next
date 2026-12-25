@@ -18,7 +18,10 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::astar::kinds::ContinentCategory;
+use crate::game_ids::TerrainType;
+use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -26,26 +29,12 @@ use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{floor, floor_unsigned};
+use ee_data::known;
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
-/// cbindgen:ignore
 pub mod k {
-    pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
-    pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
-    pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
-    pub const TR_TERRAIN_DEEP_WATER: i32 = 1;
-    pub const TR_TERRAIN_CLIFF: i32 = 9;
-    pub const TR_TERRAIN_SHALLOW_WATER: i32 = 10;
-    pub const TR_TERRAIN_SPACE: i32 = 12;
-    pub const TR_CONTINENT_LAND: u8 = 1;
-    pub const TR_CONTINENT_WATER: u8 = 2;
-    pub const TR_CONTINENT_CLIFF: u8 = 3;
-    pub const TR_CONTINENT_SPACE: u8 = 4;
-    pub const TR_GOAL_LOCATION: i32 = 1;
     /// `EEGetPathLengthTo`'s "no path"
     pub const TR_NO_PATH: f32 = 10000.0;
-    /// the off-map tile
-    pub const TR_NONE: i32 = -10000;
 }
 use k::*;
 
@@ -53,7 +42,8 @@ use k::*;
 #[derive(Clone, Default)]
 pub struct TrUnit {
     pub uu: EeUnitsUuUnit,
-    pub tile: Tile,
+    /// The tile, `None` off the map.
+    pub tile: Option<Tile>,
     pub class: EeUnitsUnitClassFields,
     pub cx: crate::units::unit_fields::EeUnitsComplexUnitFields,
 }
@@ -64,9 +54,9 @@ pub trait TransportMap {
     fn surrounding_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<Tile>;
     /// a unit's snapshot (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: Option<UnitHandle>) -> TrUnit;
-    /// `gWorld.mMap->GetTile(x, y)` (none: off the map), its `mTerrainType`, `IsEdgeTile`, `IsVisibleTo(player)`
+    /// `gWorld.mMap->GetTile(x, y)` (none: off the map), its `terrain_type`, `IsEdgeTile`, `IsVisibleTo(player)`
     fn map_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32;
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType;
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
     fn tile_visible_to(&mut self, tile: TileHandle, player: Option<PlayerHandle>) -> bool;
     /// `gWorld.mMap->GetTileLocation(x, y, out)`
@@ -77,7 +67,7 @@ pub trait TransportMap {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn continent_at(&mut self, x: i32, y: i32) -> Option<AreaHandle>;
     fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16;
-    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8;
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> Option<ContinentCategory>;
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle>;
     fn continent_of(&mut self, tile: Tile, kind: PathRegion) -> u16;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
@@ -90,7 +80,7 @@ pub trait TransportMap {
     fn blocked(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         tile: TileHandle,
         sim_world: &crate::World,
     ) -> bool;
@@ -101,14 +91,14 @@ pub trait TransportMap {
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile>;
     /// the unit's load transport goal's `GetLoadUnitTile()` (None: no such goal)
     fn load_goal_tile(&mut self, unit: Option<UnitHandle>) -> Option<Tile>;
-    /// `mCargo[index]`, `mContainer`, `mWaypoints.size()`, `GetNextWaypointPoint(out)`, `GetQueueGoals(index).size()`,
-    /// the goal's `mKind` (-1: none)
+    /// `cargo[index]`, `container`, `mWaypoints.size()`, `GetNextWaypointPoint(out)`, `GetQueueGoals(index).size()`,
+    /// the goal's `kind` (-1: none)
     fn cargo(&mut self, unit: Option<UnitHandle>, index: i32) -> Option<UnitHandle>;
     fn container(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     fn waypoints(&mut self, unit: Option<UnitHandle>) -> i32;
     fn next_waypoint(&mut self, unit: Option<UnitHandle>) -> Ge3DPoint;
     fn queue_goals(&mut self, unit: Option<UnitHandle>, index: i32) -> i32;
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32;
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<EEUnitGoalKind>;
 }
 
 /// Commands that may enter other simulation systems must release the map first.
@@ -136,10 +126,10 @@ impl Cls {
         &self.0
     }
     pub fn category(&self) -> EEUnitCategory {
-        self.f().mCategory
+        self.f().category
     }
-    pub fn unit_type(&self) -> u32 {
-        self.f().mUnitType as u32
+    pub fn unit_type(&self) -> ClassId {
+        self.f().unit_type
     }
     pub fn kinds(&self) -> ClassKinds {
         class_kinds_of(self.category())
@@ -152,7 +142,7 @@ impl Cls {
     }
     /// the siege towers path as walls (`EEGetPathLengthTo`'s last argument)
     fn is_tower(&self) -> bool {
-        self.unit_type() == TR_TYPE_SIEGE_TOWER || self.unit_type() == TR_TYPE_HEAVY_SIEGE_TOWER
+        self.unit_type() == known::unit::SIEGE04_TOWER || self.unit_type() == known::unit::SIEGE06_HEAVY_TOWER
     }
 }
 
@@ -164,8 +154,9 @@ impl Un {
     pub fn obj(&self) -> Option<UnitHandle> {
         self.0.uu.obj
     }
+    /// The tile for what measures from it, far from everything off the map.
     pub fn tile(&self) -> Tile {
-        self.0.tile
+        self.0.tile.unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2])
     }
     pub fn class(&self) -> Cls {
         Cls(self.0.class)
@@ -222,7 +213,7 @@ fn tile_distance_long(center: Tile, t: Tile) -> i32 {
 
 /// The continent kind a transport's shore searches use: 1 (water) or 3 (space).
 fn shore_kind(t: &Un) -> PathRegion {
-    if t.class().f().mDomains.has(Domains::SPACE) {
+    if t.class().f().domains.has(Domains::SPACE) {
         PathRegion::Space
     } else {
         PathRegion::WaterBody
@@ -315,11 +306,11 @@ fn transport_can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, cargo: Opt
     let c = Un(h.unit(cargo)).class();
     let f = c.f();
     match cls.category() {
-        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.mCanEnterLandTransports),
-        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.mCanEnterAirTransports),
-        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.mCanEnterSeaTransports),
-        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.mCanEnterSpaceTransports),
-        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.mCanEnterFortresses),
+        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.can_enter_land_transports),
+        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.can_enter_air_transports),
+        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.can_enter_sea_transports),
+        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.can_enter_space_transports),
+        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.can_enter_fortresses),
         _ => false,
     }
 }
@@ -334,17 +325,11 @@ pub fn can_carry<H: TransportMap + ?Sized>(
 ) -> bool {
     let kinds = cls.kinds();
     if kinds.is(ClassKinds::LAND_TRANSPORT) {
-        let (a, b) = (Un(h.unit(unit1)).tile(), Un(h.unit(unit2)).tile());
-        if a[0] == TR_NONE || b[0] == TR_NONE {
-            return false;
-        }
+        let (Some(a), Some(b)) = (h.unit(unit1).tile, h.unit(unit2).tile) else { return false };
         return h.continent_id(a[0], a[1]) == h.continent_id(b[0], b[1]) && transport_can_carry(h, cls, unit2);
     }
     if kinds.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::SPACE_TRANSPORT) {
-        let (a, b) = (Un(h.unit(unit1)).tile(), Un(h.unit(unit2)).tile());
-        if a[0] == TR_NONE || b[0] == TR_NONE {
-            return false;
-        }
+        let (Some(a), Some(b)) = (h.unit(unit1).tile, h.unit(unit2).tile) else { return false };
         let first = h.continent_id(a[0], a[1]);
         let second = h.continent_id(b[0], b[1]);
         return transport_can_carry(h, cls, unit2) && continents_connect(h, first, second);
@@ -359,7 +344,7 @@ pub fn can_carry<H: TransportMap + ?Sized>(
 fn transport_can_unload_at<H: TransportMap + ?Sized>(h: &mut H, x: i32, y: i32, sim_world: &crate::World) -> bool {
     let Some(tile) = h.map_tile(x, y, sim_world) else { return false };
     let terrain = h.tile_terrain(tile);
-    terrain != TR_TERRAIN_CLIFF && terrain != TR_TERRAIN_SPACE && !h.is_edge_tile(x, y)
+    terrain != TerrainType::CLIFF && terrain != TerrainType::SPACE && !h.is_edge_tile(x, y)
 }
 
 /// `LandTransportCanUnloadAt`: on the transport's own continent.
@@ -381,12 +366,12 @@ fn region_can_unload_at<H: TransportMap + ?Sized>(
     transport: Option<UnitHandle>,
     x: i32,
     y: i32,
-    region: u8,
+    region: ContinentCategory,
     sim_world: &crate::World,
 ) -> bool {
     let Some(tile) = h.map_tile(x, y, sim_world) else { return false };
     let terrain = h.tile_terrain(tile);
-    if terrain == TR_TERRAIN_DEEP_WATER || terrain == TR_TERRAIN_CLIFF || terrain == TR_TERRAIN_SPACE {
+    if terrain == TerrainType::DEEP_WATER || terrain == TerrainType::CLIFF || terrain == TerrainType::SPACE {
         return false;
     }
     let t = Un(h.unit(transport)).tile();
@@ -399,11 +384,11 @@ fn region_can_unload_at<H: TransportMap + ?Sized>(
     let mut result = transport_can_unload_at(h, x, y, sim_world);
     if result {
         let category = h.continent_category(from);
-        if category == TR_CONTINENT_LAND {
+        if category == Some(ContinentCategory::Land) {
             let to_id = h.continent_number(to);
             let from_id = h.continent_number(from);
             result = continents_connect(h, from_id, to_id);
-        } else if category == region {
+        } else if category == Some(region) {
             let from_id = h.continent_number(from);
             let to_id = h.continent_number(to);
             result = h.continent_link(from_id, to_id);
@@ -427,7 +412,7 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
         if !cls.unloads_anywhere() {
             let t = Un(h.unit(transport));
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let range = t.class().f().mUnloadRange;
+            let range = t.class().f().unload_range;
             return t.distance_squared_2d(cx, cy) <= range * range && land_can_unload_at(h, transport, x, y, sim_world);
         }
         let tile = h.map_tile(x, y, sim_world);
@@ -437,18 +422,18 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
     if kinds.is(ClassKinds::HELICOPTER_TRANSPORT) {
         let Some(tile) = h.map_tile(x, y, sim_world) else { return false };
         let terrain = h.tile_terrain(tile);
-        return terrain != TR_TERRAIN_DEEP_WATER
-            && terrain != TR_TERRAIN_CLIFF
+        return terrain != TerrainType::DEEP_WATER
+            && terrain != TerrainType::CLIFF
             && transport_can_unload_at(h, x, y, sim_world);
     }
     if kinds.is(ClassKinds::LAND_TRANSPORT) {
         return land_can_unload_at(h, transport, x, y, sim_world);
     }
     if kinds.is(ClassKinds::NAVAL_TRANSPORT) {
-        return region_can_unload_at(h, transport, x, y, TR_CONTINENT_WATER, sim_world);
+        return region_can_unload_at(h, transport, x, y, ContinentCategory::Water, sim_world);
     }
     if kinds.is(ClassKinds::SPACE_TRANSPORT) {
-        return region_can_unload_at(h, transport, x, y, TR_CONTINENT_SPACE, sim_world);
+        return region_can_unload_at(h, transport, x, y, ContinentCategory::Space, sim_world);
     }
     if kinds.is(ClassKinds::TRANSPORT) {
         return transport_can_unload_at(h, x, y, sim_world);
@@ -468,7 +453,8 @@ pub fn continents_connect<H: TransportMap + ?Sized>(h: &mut H, from: u16, to: u1
             }
             let continent = h.continent_by_id(id);
             result = continent.is_some()
-                && (id == to || (h.continent_category(continent) != TR_CONTINENT_CLIFF && h.continent_link(to, id)));
+                && (id == to
+                    || (h.continent_category(continent) != Some(ContinentCategory::Cliff) && h.continent_link(to, id)));
         }
     }
     result
@@ -496,7 +482,7 @@ impl Boarding {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> Self {
-        let range = cls.f().mLoadRange * cls.f().mLoadRange;
+        let range = cls.f().load_range * cls.f().load_range;
         let plan = |route| Self { transport, unit, range, route };
         let goal_tile = map.load_goal_tile(transport);
         let t = Un(map.unit(transport));
@@ -505,12 +491,8 @@ impl Boarding {
         if map.continent_id(tt[0], tt[1]) == map.continent_id(ut[0], ut[1]) {
             return plan(BoardingRoute::SameContinent(tt));
         }
-        let tile = goal_tile.unwrap_or_else(|| {
-            let mut tile = [0, 0];
-            best_shore_tile(map, transport, tt, ut, tt, false, &mut tile, sim_world);
-            tile
-        });
-        if tile[0] != TR_NONE {
+        let tile = goal_tile.or_else(|| best_shore_tile(map, transport, tt, ut, tt, false, sim_world));
+        if let Some(tile) = tile {
             let d = u.distance_squared_to_tile(tile);
             if d < range && t.distance_squared_to_tile(tile) + d < range {
                 return plan(BoardingRoute::Shore(tile));
@@ -570,7 +552,7 @@ impl Trial {
         first: Tile,
         destination: Tile,
     ) -> Option<Self> {
-        let range = cls.f().mUnloadRange * cls.f().mUnloadRange;
+        let range = cls.f().unload_range * cls.f().unload_range;
         let (position, approach) = {
             let from = map.continent_id(unload[0], unload[1]);
             let to = map.continent_id(destination[0], destination[1]);
@@ -622,7 +604,7 @@ fn landing_tile(
 ) -> Option<Tile> {
     let tile = map.map_tile(unload[0], unload[1], sim_world)?;
     match map.tile_terrain(tile) {
-        TR_TERRAIN_DEEP_WATER | TR_TERRAIN_SPACE => {
+        TerrainType::DEEP_WATER | TerrainType::SPACE => {
             let continent = map.continent_at(unload[0], unload[1]);
             let player = Un(map.unit(transport)).player();
             let mut best = 0.0;
@@ -631,7 +613,7 @@ fn landing_tile(
                 let tile = map.map_tile(it[0], it[1], sim_world);
                 let id = map.continent_number(continent);
                 let Some(tile) = tile else { continue };
-                if matches!(map.tile_terrain(tile), TR_TERRAIN_DEEP_WATER | TR_TERRAIN_CLIFF | TR_TERRAIN_SPACE)
+                if matches!(map.tile_terrain(tile), TerrainType::DEEP_WATER | TerrainType::CLIFF | TerrainType::SPACE)
                     || !map.next_to_area(it[0], it[1], id)
                     || map.blocked(player, cls.unit_type(), tile, sim_world)
                     || map.line_blocked(unload, it, sim_world)
@@ -646,7 +628,7 @@ fn landing_tile(
             }
             Some(out)
         }
-        TR_TERRAIN_CLIFF => Some(Un(map.unit(transport)).tile()),
+        TerrainType::CLIFF => Some(Un(map.unit(transport)).tile()),
         _ => Some(unload),
     }
 }
@@ -665,8 +647,8 @@ fn unload_tile_open<H: TransportMap + ?Sized>(
     if restrict {
         let terrain = h.tile_terrain(tile);
         if (category != EEUnitCategory::kUnitCategoryNavalTransport
-            || (terrain != TR_TERRAIN_DEEP_WATER && terrain != TR_TERRAIN_SHALLOW_WATER))
-            && (category != EEUnitCategory::kUnitCategorySpaceTransport || terrain != TR_TERRAIN_SPACE)
+            || (terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SHALLOW_WATER))
+            && (category != EEUnitCategory::kUnitCategorySpaceTransport || terrain != TerrainType::SPACE)
         {
             return false;
         }
@@ -674,19 +656,16 @@ fn unload_tile_open<H: TransportMap + ?Sized>(
     !h.blocked(t.player(), t.class().unit_type(), tile, sim_world)
 }
 
-/// `EETestUnloadTile`: the tile when it passes and lies within 5 tiles of the target.
+/// `EETestUnloadTile`: whether the tile passes and lies within 5 tiles of the target.
 fn test_unload_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     t: &Un,
     tile: Tile,
     target: Tile,
     restrict: bool,
-    out: &mut Tile,
     sim_world: &crate::World,
-) {
-    if unload_tile_open(h, t, tile, restrict, sim_world) && tile_distance_squared(tile, target) < 25.0 {
-        *out = tile;
-    }
+) -> bool {
+    unload_tile_open(h, t, tile, restrict, sim_world) && tile_distance_squared(tile, target) < 25.0
 }
 
 /// `EEUpdateBestUnloadTile`: the tile when it passes and is no further from the target than the best (0: none).
@@ -698,7 +677,7 @@ fn update_best_unload_tile<H: TransportMap + ?Sized>(
     target: Tile,
     restrict: bool,
     best: &mut f32,
-    out: &mut Tile,
+    out: &mut Option<Tile>,
     sim_world: &crate::World,
 ) {
     if !unload_tile_open(h, t, tile, restrict, sim_world) {
@@ -706,7 +685,7 @@ fn update_best_unload_tile<H: TransportMap + ?Sized>(
     }
     let d = tile_distance_squared(tile, target);
     if d <= *best || *best == 0.0 {
-        *out = tile;
+        *out = Some(tile);
         *best = d;
     }
 }
@@ -722,23 +701,24 @@ fn scan_shore<H: TransportMap + ?Sized>(
     from: Tile,
     target: Tile,
     restrict: bool,
-    out: &mut Tile,
     sim_world: &crate::World,
-) {
+) -> Option<Tile> {
+    let mut found = None;
     let mut contains_from = false;
     let mut best = 0.0f32;
     for &tile in tiles.iter().rev() {
         if !h.next_to_area(tile[0], tile[1], id) {
             continue;
         }
-        update_best_unload_tile(h, t, tile, target, restrict, &mut best, out, sim_world);
+        update_best_unload_tile(h, t, tile, target, restrict, &mut best, &mut found, sim_world);
         if tile == from {
             contains_from = true;
         }
     }
-    if contains_from {
-        test_unload_tile(h, t, from, target, restrict, out, sim_world);
+    if contains_from && test_unload_tile(h, t, from, target, restrict, sim_world) {
+        found = Some(from);
     }
+    found
 }
 
 /// `FindShoreTile`: a shore tile of the transport's region next to the destination's continent, nearest the
@@ -765,7 +745,7 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
             let tiles = h.shore_in_region(from_c, from_id, kind);
             if !tiles.is_empty() {
                 let id = h.continent_number(to);
-                scan_shore(h, &t, &tiles, id, from, target, restrict, out, sim_world);
+                *out = scan_shore(h, &t, &tiles, id, from, target, restrict, sim_world).unwrap_or_default();
             }
         } else {
             let id = h.continent_number(to);
@@ -776,13 +756,15 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
     } else if from_id != 0 {
         let tiles = h.shore_in_region(to, from_id, kind);
         if !tiles.is_empty() {
-            best_shore_tile(h, transport, from, destination, target, restrict, out, sim_world);
+            // (a search without a result is off the map here, not (0, 0))
+            *out = best_shore_tile(h, transport, from, destination, target, restrict, sim_world)
+                .unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2]);
         } else {
             let (to_id, from_number) = (h.continent_number(to), h.continent_number(from_c));
             let id = if h.continent_link(from_number, to_id) { to_id } else { from_number };
             let tiles = h.shore_in_region(from_c, from_id, kind);
             if !tiles.is_empty() {
-                scan_shore(h, &t, &tiles, id, from, target, restrict, out, sim_world);
+                *out = scan_shore(h, &t, &tiles, id, from, target, restrict, sim_world).unwrap_or_default();
             }
         }
     } else {
@@ -791,7 +773,7 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
 }
 
 /// `FindBestShoreTile`: the shore tile between the start's and destination's continents nearest the target (else
-/// the first shore tile); its distance from the start, or 0 with the out tile -10000 when there is none.
+/// the first shore tile).
 #[allow(clippy::too_many_arguments)] // the C++'s inputs
 pub fn best_shore_tile<H: TransportMap + ?Sized>(
     h: &mut H,
@@ -800,9 +782,8 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
     destination: Tile,
     target: Tile,
     restrict: bool,
-    out: &mut Tile,
     sim_world: &crate::World,
-) -> f32 {
+) -> Option<Tile> {
     let t = Un(h.unit(transport));
     let from_c = h.continent_at(from[0], from[1]);
     let to_c = h.continent_at(destination[0], destination[1]);
@@ -811,9 +792,9 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
     let to_id = h.continent_of(destination, kind);
     let mut id = 0u16;
     let mut tiles: Vec<Tile> = Vec::new();
-    *out = [TR_NONE, TR_NONE];
+    let mut found = None;
     if from_c.is_some() {
-        if from_id != 0 && h.continent_category(to_c) == TR_CONTINENT_LAND {
+        if from_id != 0 && h.continent_category(to_c) == Some(ContinentCategory::Land) {
             tiles = h.shore_in_region(to_c, from_id, kind);
             id = h.continent_number(to_c);
             let from_number = h.continent_number(from_c);
@@ -821,15 +802,15 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
                 tiles = h.shore_in_region(from_c, from_id, kind);
                 if !tiles.is_empty() {
                     let to_area = h.continent_number(to_c);
-                    scan_shore(h, &t, &tiles, to_area, from, target, restrict, out, sim_world);
+                    found = scan_shore(h, &t, &tiles, to_area, from, target, restrict, sim_world);
                 }
             }
-        } else if to_id != 0 && h.continent_category(from_c) == TR_CONTINENT_LAND {
+        } else if to_id != 0 && h.continent_category(from_c) == Some(ContinentCategory::Land) {
             tiles = h.shore_in_region(to_c, to_id, kind);
             id = h.continent_number(to_c);
         } else {
             let mut source = None;
-            if to_id == 0 && h.continent_category(from_c) == TR_CONTINENT_LAND {
+            if to_id == 0 && h.continent_category(from_c) == Some(ContinentCategory::Land) {
                 source = from_c;
                 id = if to_c.is_none() { 0 } else { h.continent_number(to_c) };
             } else if to_c.is_some() {
@@ -841,18 +822,10 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
             }
         }
         if !tiles.is_empty() {
-            scan_shore(h, &t, &tiles, id, from, target, restrict, out, sim_world);
-            if out[0] == TR_NONE {
-                *out = tiles[0];
-            }
+            found = scan_shore(h, &t, &tiles, id, from, target, restrict, sim_world).or(found).or(Some(tiles[0]));
         }
     }
-    if out[0] != TR_NONE && out[1] != TR_NONE {
-        // `U2DPoint<long>::DistanceToF`: the float sqrt of the float sum
-        ee_base::math::um::sqrt(tile_distance_squared(*out, from))
-    } else {
-        0.0
-    }
+    found
 }
 
 /// `FilterLoadable` (the transport kinds): moves the units that cannot board (not commandable, calamity flags 0x10
@@ -876,13 +849,13 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
         let tile = h.map_tile(t[0], t[1], sim_world);
         let cx = u.cx();
         // SAFETY: a field of the record
-        let commandable = cls.flag(&cx.mIsCommandable);
-        let flags = cx.mCalamityFlags as u32;
+        let commandable = cls.flag(&cx.is_commandable);
+        let flags = cx.calamity_flags as u32;
         let keep = commandable
             && flags & 0x10 == 0
             && flags & 1 == 0
             && h.container(unit).is_none()
-            && tile.is_some_and(|tile| h.tile_terrain(tile) != TR_TERRAIN_DEEP_WATER)
+            && tile.is_some_and(|tile| h.tile_terrain(tile) != TerrainType::DEEP_WATER)
             && can_carry(h, cls, transport, unit);
         if keep {
             i += 1;
@@ -916,8 +889,8 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
         let index = find_gathering_tile(h, cls, units, from, &mut nearest);
         let unit = units[index as usize];
         let line = h.line_tiles(from, nearest);
-        let share = Un(h.unit(transport)).class().f().mMaxVelocity;
-        let other = Un(h.unit(Some(unit))).class().f().mMaxVelocity;
+        let share = Un(h.unit(transport)).class().f().max_velocity;
+        let other = Un(h.unit(Some(unit))).class().f().max_velocity;
         *out_transport = line[floor_unsigned(line.len() as f32 * share / (share + other)) as usize];
         let mut tile = *out_transport;
         meeting_tiles(h, cls, transport, Some(unit), &mut tile, out_transport, sim_world);
@@ -1037,7 +1010,7 @@ impl Unload {
 
 impl Route {
     fn range(&self) -> f32 {
-        self.cls.f().mUnloadRange * self.cls.f().mUnloadRange
+        self.cls.f().unload_range * self.cls.f().unload_range
     }
 
     /// Read occupancy and the live cargo together with the continent
@@ -1072,7 +1045,7 @@ pub fn naval_has_arrived<H: TransportMap + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     let u = Un(h.unit(unit));
-    if u.cx().mCollisionState == 8 {
+    if u.cx().collision_state == 8 {
         return true;
     }
     let count = h.waypoints(unit);
@@ -1080,9 +1053,10 @@ pub fn naval_has_arrived<H: TransportMap + ?Sized>(
     let t = Un(h.unit(unit)).tile();
     if t[0] == floor(point.x)
         && t[1] == floor(point.y)
-        && (count > 1 || (h.queue_goals(unit, 0) > 1 && h.goal_kind(unit, sim_world) == TR_GOAL_LOCATION))
+        && (count > 1
+            || (h.queue_goals(unit, 0) > 1 && h.goal_kind(unit, sim_world) == Some(EEUnitGoalKind::kGoalLocation)))
     {
-        let radius = Un(h.unit(unit)).cx().mCollisionRadius;
+        let radius = Un(h.unit(unit)).cx().collision_radius;
         !(radius < value)
     } else {
         value <= 0.05

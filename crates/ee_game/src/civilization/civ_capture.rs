@@ -38,27 +38,17 @@ impl Record {
     }
 }
 
-/// The NUL-terminated name read last and its character count.
-#[cfg(not(test))]
-fn loaded_name<C: Cpp + ?Sized>(c: &mut C) -> (Vec<u8>, u32) {
-    let mut name = Vec::new();
-    c.civc_name(EeScreensShimOut::of(&mut name));
-    name.push(0);
-    (name, c.civc_name_length())
-}
-
 /// CVMG. File loads may produce their own records before this one.
 #[cfg(not(test))]
 pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     let Some((head, civs)) = capture.manager() else { return };
     let mut r = Record(head);
     for civ in &civs {
-        let file = ee_sim::tech::civ::c_bytes(&civ.mFileName);
-        c.civc_name_clear();
-        let mut list = Vec::new();
-        let out_name = c.civc_name_at();
-        r.i32(crate::civilization::civ_load::load_civilization(c, capture, &file, false, out_name, &mut list) as i64);
-        let (name, characters) = loaded_name(c);
+        let file = ee_sim::tech::civ::c_bytes(&civ.file_name);
+        let (mut name, mut list) = (Vec::new(), Vec::new());
+        r.i32(crate::civilization::civ_load::load_civilization(c, capture, &file, false, &mut name, &mut list) as i64);
+        let characters = ee_base::plat_core::utf8::char_len(&name) as u32;
+        name.push(0);
         let (m, id) = capture.tables().match_file(&file, &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
@@ -105,12 +95,12 @@ pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: Option<Play
         r.0.extend(fields);
         r.i32(result.into());
         let civ = &p.civilization;
-        r.upgrades(civ.mPurchasedUpgrades.as_slice());
-        r.upgrades(civ.mDeferredUpgrades.as_slice());
-        r.text(&civ.mName.bytes_vec());
-        r.u32(civ.mAvailablePoints);
-        r.u32(civ.mMaxPoints);
-        r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
+        r.upgrades(civ.purchased_upgrades.as_slice());
+        r.upgrades(civ.deferred_upgrades.as_slice());
+        r.text(&civ.name.bytes_vec());
+        r.u32(civ.available_points);
+        r.u32(civ.max_points);
+        r.u32(civ.no_points_added as u32 | (civ.unchanged as u32) << 1);
         r.u32(u32::from(upgrades_purchased));
     } else {
         r.i32(-1);

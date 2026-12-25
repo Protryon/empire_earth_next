@@ -1,3 +1,4 @@
+use ee_data::known;
 use std::collections::VecDeque;
 
 use super::*;
@@ -33,6 +34,8 @@ enum Tok {
     F(u32),
     B(bool),
     Obj(&'static str, i64),
+    /// a part whose loader refuses what it read
+    Refused,
 }
 
 /// A player's C++ side over a token file: saves append, loads consume (a read past the end fails with 5 and keeps
@@ -70,6 +73,7 @@ impl Mock {
                 assert_eq!((n, i), (name, index), "the part's record");
                 0
             }
+            Some(Tok::Refused) => 1,
             Some(t) => panic!("{name} {index}: read {t:?}"),
             None => 5,
         }
@@ -374,42 +378,42 @@ impl PlayerRecords for Mock {
 /// A record with every field distinct.
 fn sample() -> EeUnitsPlayerSaved {
     let mut s = EeUnitsPlayerSaved::default();
-    for (i, v) in s.mScenarioVariables.iter_mut().enumerate() {
+    for (i, v) in s.scenario_variables.iter_mut().enumerate() {
         *v = 100 + i as u32;
     }
-    for (i, v) in s.mEnemies.iter_mut().enumerate() {
+    for (i, v) in s.enemies.iter_mut().enumerate() {
         *v = (i % 2) as u32;
     }
-    for (i, v) in s.mTributes.iter_mut().enumerate() {
+    for (i, v) in s.tributes.iter_mut().enumerate() {
         *v = 200 + i as u32;
     }
-    for (i, v) in s.mResourceCaps.iter_mut().enumerate() {
+    for (i, v) in s.resource_caps.iter_mut().enumerate() {
         *v = -300 - i as i32;
     }
-    for (i, v) in s.mResourceTrade.iter_mut().enumerate() {
+    for (i, v) in s.resource_trade.iter_mut().enumerate() {
         *v = 400 + i as i32;
     }
-    for (i, v) in s.mInsuranceRefunds.iter_mut().enumerate() {
+    for (i, v) in s.insurance_refunds.iter_mut().enumerate() {
         *v = 500 + i as i32;
     }
-    for (i, v) in s.mSendChatMessage.iter_mut().enumerate() {
+    for (i, v) in s.send_chat_message.iter_mut().enumerate() {
         *v = i % 3 == 0;
     }
-    s.mChatType = 2;
-    s.mCombatState = 1;
-    s.mGameResult = 3;
-    s.mFreeUnitCounter = 7;
-    s.mFreeUnitInterval = 8;
-    s.mPopLimit = 200;
-    s.mPopulationCount = 61;
-    s.mEndOfGameCount = 59;
-    s.mNumCapitols = 1;
-    s.mNumVitalBuildings = 4;
-    s.mHighGroundBonus = 0.25;
-    s.mHealTimer = 1.5;
-    s.mSharedLOS = true;
-    s.mCivilizationChosen = true;
-    s.mCivUpgradesPurchased = true;
+    s.chat_type = 2;
+    s.combat_state = 1;
+    s.game_result = 3;
+    s.free_unit_counter = 7;
+    s.free_unit_interval = 8;
+    s.pop_limit = 200;
+    s.population_count = 61;
+    s.end_of_game_count = 59;
+    s.num_capitols = 1;
+    s.num_vital_buildings = 4;
+    s.high_ground_bonus = 0.25;
+    s.heal_timer = 1.5;
+    s.shared_los = true;
+    s.civilization_chosen = true;
+    s.civ_upgrades_purchased = true;
     s
 }
 
@@ -516,8 +520,8 @@ fn load_reads_back_what_save_wrote() {
     let (r, got, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
     assert!(h.input.is_empty(), "every value read: {:?}", h.input);
-    // mNumCapitols is read and dropped
-    assert_eq!(got, EeUnitsPlayerSaved { mNumCapitols: 0, ..record });
+    // num_capitols is read and dropped
+    assert_eq!(got, EeUnitsPlayerSaved { num_capitols: 0, ..record });
     assert_eq!(h.queued_loaded, [(5, 0.5), (9, 2.0)]);
     let pushes = |op: Trace| -> Vec<i64> { h.log.iter().filter(|e| e.0 == op).map(|e| e.2).collect() };
     assert_eq!(pushes(Trace::UpgradeLoad), [0, 2, 3]);
@@ -546,7 +550,7 @@ fn each_era_stops_where_its_body_ended() {
         [(0xd6, 4282, false), (0xe0, 4610, false), (0xe1, 4960, true), (0xe7, 4960, false), (0xe8, 5331, false)]
     {
         let (_, got, h) =
-            loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() }, sim_world);
+            loaded(0, minor, &file, EeUnitsPlayerSaved { free_unit_counter: 99, ..Default::default() }, sim_world);
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
@@ -559,7 +563,7 @@ fn each_era_stops_where_its_body_ended() {
             );
         }
         assert_eq!(h.log.iter().filter(|e| e.0 == Trace::QueuePublished).count(), 1);
-        assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
+        assert_eq!(got.free_unit_counter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
     }
     // era 1 leaves the off-map units, the wonders and era 4's words; era 2 the wonders and era 4's; 0xe8 sets the
@@ -580,14 +584,14 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     let record = sample();
     let (file, _) = saved(0, 280, &record, sim_world);
     // only three scenario variables
-    let start = EeUnitsPlayerSaved { mScenarioVariables: [7; 10], mPopLimit: 11, ..Default::default() };
+    let start = EeUnitsPlayerSaved { scenario_variables: [7; 10], pop_limit: 11, ..Default::default() };
     let (r, got, h) = loaded(0, 280, &file[..3], start, sim_world);
     assert_eq!(r, 5);
-    assert_eq!(got.mScenarioVariables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
-    assert_eq!(got.mPopLimit, 11);
-    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population, the
-    // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
-    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+    assert_eq!(got.scenario_variables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
+    assert_eq!(got.pop_limit, 11);
+    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population and the
+    // end-of-game count: the reads the original makes whatever came before
+    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
     assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
 }
 
@@ -627,14 +631,21 @@ fn off_map_records_are_made_as_they_are_read() {
 }
 
 #[test]
-fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
+fn the_first_failed_queue_entry_ends_the_load() {
     let sim_world = &mut crate::World::new();
     let (file, _) = saved(0, 280, &sample(), sim_world);
     let q = file.iter().position(|x| *x == Tok::Obj("civ file", 0)).unwrap();
-    // the count says 2: the file ends after it; both entries try their id (then era 4's free-unit counter)
+    // the count says 2: the file ends after it
     let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 5);
-    assert_eq!(h.reads_tried - (q + 2), 3);
+    assert_eq!(h.reads_tried - (q + 2), 1);
+    // the first entry's list is refused; the second entry after it is good
+    let list = file.iter().position(|x| matches!(x, Tok::Obj("queued list", _))).unwrap();
+    let mut refused = file.clone();
+    refused[list] = Tok::Refused;
+    let (r, _, h) = loaded(0, 280, &refused, EeUnitsPlayerSaved::default(), sim_world);
+    assert_eq!(r, 1);
+    assert_eq!(h.input.len(), file.len() - (list + 1), "nothing is read after it");
 }
 
 #[test]
@@ -654,10 +665,22 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     long.extend_from_slice(&rest[t + 13..]);
     let (r, got, h) = loaded(0, 0xe8, &long, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
-    assert_eq!(got.mResourceCaps, [1, 2, 3, 4, 5, 6, 7]);
-    assert_eq!(got.mTributes, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
+    assert_eq!(got.resource_caps, [1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(got.tributes, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
     // the free-unit counter's word on (0xe8 reads none)
     assert_eq!(h.input.len(), 13);
+}
+
+#[test]
+fn more_air_traffic_than_a_player_has_is_an_error() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    let count = file.iter().position(|x| *x == Tok::Obj("air", 0)).unwrap() - 1;
+    assert_eq!(file[count], Tok::U(4));
+    file[count] = Tok::U(5);
+    let (r, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    assert_ne!(r, 0);
+    assert_eq!(h.input.front(), Some(&Tok::Obj("air", 0)));
 }
 
 /// File words and calls made during a unit transfer.
@@ -713,33 +736,37 @@ impl UnitArchive for UnitIo {
 #[test]
 fn stand_in_required_for_missing_class_or_incompatible_record() {
     assert!(!class_fits(None, false));
-    assert!(class_fits(Some((5, 0)), false));
-    assert!(!class_fits(Some((5, 0)), true));
-    assert!(class_fits(Some((5, 1)), true));
-    assert!(!class_fits(Some((TYPE_PATH_POINT, 0)), false));
-    assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
+    assert!(class_fits(Some((ClassId::new(5), 0)), false));
+    assert!(!class_fits(Some((ClassId::new(5), 0)), true));
+    assert!(class_fits(Some((ClassId::new(5), 1)), true));
+    assert!(!class_fits(Some((known::unit::PATHPOINT, 0)), false));
+    assert!(class_fits(Some((known::unit::PATHPOINT, 0)), true));
 }
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
-    let unit =
-        SavedUnit { snapshot: snapshot(), handle: crate::ids::UnitHandle::fixture(1), unit_type: 5, complex: true };
+    let unit = SavedUnit {
+        snapshot: snapshot(),
+        handle: crate::ids::UnitHandle::fixture(1),
+        unit_type: ClassId::new(5),
+        complex: true,
+    };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
     let path = SavedUnit {
         snapshot: snapshot(),
         handle: crate::ids::UnitHandle::fixture(2),
-        unit_type: TYPE_PATH_POINT,
+        unit_type: known::unit::PATHPOINT,
         complex: false,
     };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
-    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
+    assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
     save_unit(&mut h, &path, 0, 0x110);
-    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
+    assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 1, 0]);
 }
 
 #[test]
@@ -789,21 +816,21 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let old = world.tech_mut().new_tree();
     let new = world.tech_mut().new_tree();
-    world.player_by_handle_mut(player).unwrap().objects.mTechnologies = Some(old);
+    world.player_by_handle_mut(player).unwrap().objects.technologies = Some(old);
     for goal_counter in [Some(0x8fff_ffff), None] {
         assert_eq!(ArchiveTree::BeforeDelete { player, goal_counter }.resolve(&mut world), Some(old));
         assert_eq!(world.goal_counter(), 0x8fff_ffff);
     }
     let saved = SavedTree.read(&world, Some(player));
     let p = world.player_by_handle_mut(player).unwrap();
-    p.objects.mTechnologies = Some(new);
-    p.rts.mPlayerID = 12;
+    p.objects.technologies = Some(new);
+    p.rts.player_id = 12;
     assert_eq!(ArchiveTree::AfterCopy { player }.resolve(&mut world), Some(new));
     assert_eq!(saved, (0x8fff_ffff, Some(old)));
     assert_eq!(SavedTree.read(&world, Some(player)), (0x8fff_ffff, Some(new)));
     assert_eq!(SavedTree.read(&world, None), (0x8fff_ffff, None));
-    assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
-    assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
+    assert_eq!(world.tech().tree_fields(new).player_index, 12);
+    assert_ne!(world.tech().tree_fields(old).player_index, 12);
 }
 
 #[test]
@@ -828,28 +855,28 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
 fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(7).0 = 1.0;
+    world.player_by_handle_mut(player).unwrap().fields.queued.entry(crate::ids::ClassId::new(7)).0 = 1.0;
     let mut queued = None;
     let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
-        saved.mPopulationCount = 23;
-        assert_eq!(queue.entry(7).0, 1.0);
-        queue.entry(7).0 = 2.0;
+        saved.population_count = 23;
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 1.0);
+        queue.entry(crate::ids::ClassId::new(7)).0 = 2.0;
         5
     });
     assert_eq!(status, 5);
     let pl = world.player_by_handle_mut(player).unwrap();
-    assert_eq!(pl.saved.mPopulationCount, 23);
-    assert_eq!(pl.fields.mQueued.entry(7).0, 1.0);
-    pl.saved.mPopulationCount = 51;
-    pl.fields.mQueued.entry(7).0 = 3.0;
+    assert_eq!(pl.saved.population_count, 23);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 1.0);
+    pl.saved.population_count = 51;
+    pl.fields.queued.entry(crate::ids::ClassId::new(7)).0 = 3.0;
     record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
-        assert_eq!(saved.mPopulationCount, 51);
-        assert_eq!(queue.entry(7).0, 2.0);
-        saved.mPopulationCount = 63;
+        assert_eq!(saved.population_count, 51);
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 2.0);
+        saved.population_count = 63;
     });
     let pl = world.player_by_handle_mut(player).unwrap();
-    assert_eq!(pl.saved.mPopulationCount, 63);
-    assert_eq!(pl.fields.mQueued.entry(7).0, 2.0);
+    assert_eq!(pl.saved.population_count, 63);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 2.0);
 }
 
 #[test]

@@ -8,14 +8,16 @@ use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn};
-use crate::game_ids::{EEDamageForm, EEResourceType};
+use crate::game_ids::{EEDamageForm, ResourceType};
+#[cfg(not(test))]
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::um::lrintf;
 #[cfg(not(test))]
+use ee_data::known;
+#[cfg(not(test))]
 use ee_data::mod_events::{ScriptValue, SimEvent};
-
-const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -105,21 +107,21 @@ impl DamageSample {
             // Stored queries treat a linked part as its own complex target.
             let complex = target.filter(|_| victim.complex == StoredComplex::Itself);
             let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
-            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
+            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).float_value);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
             if call.form == EEDamageForm::kDamageDirect {
                 let owner = world
                     .units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.complex.mOwner)
+                    .and_then(|u| u.complex.owner)
                     .and_then(|id| world.units().key_of(id));
                 let fanatic = unit_of_in(world, owner).unwrap_or(source);
                 input.fanatic = i32::from(fanatic.cloak_timer != 0);
             }
         }
         let player =
-            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.mPlayer?)).map_or(0, |p| p.rts.mPlayerID);
+            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.rts.player_id);
         Self { factor, elevation, ..Self::evaluate(input, victim.hit_points, player) }
     }
 
@@ -336,7 +338,7 @@ impl HitPlan {
                 show_immunity(world, complex, effect);
                 return HitStep::Direct;
             }
-            self.start(complex, hit_class(world, class, unit), [source.tile_x, source.tile_y]);
+            self.start(complex, hit_class(world, class, unit), source.tile_or_far());
         }
         if let Some(scan) = &mut self.scan {
             if let Some(victim) = scan.next(&AreaMap { world, unit }) {
@@ -421,20 +423,20 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         source.as_ref().and_then(|u| u.launcher_class_id()).and_then(|id| w.unit_classes().handle_at(id.index()));
     let special = source.as_ref().is_some_and(|u| {
         u.class_in(w).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategorySpaceship)
-            && u.complex_fields().mIsSpecialAttack
+            && u.complex_fields().is_special_attack
     });
     let (hit, splash) = hit_sources(
         class,
         launcher,
-        special.then(|| w.unit_classes().handle_at(ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as _)),
+        special.then(|| w.unit_classes().handle_at(known::unit::CAPITAL_SHIP_SPECIAL_WEAPON.index())),
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
-        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.mShotEffect.is_some()),
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.shot_effect.is_some()),
         ..Default::default()
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
-        result.friendly_factor = s.unit_class().fields.mFriendlyDamageFactor;
+        result.friendly_factor = s.unit_class().fields.friendly_damage_factor;
         result.splash_category = Some(s.category());
     }
     if let Some(k) = ClassView::from_world_handle(w, hit) {
@@ -442,13 +444,13 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| *p.player().objects.upgrades.get(fields.mUnitType as usize)?);
+            .and_then(|p| *p.player().objects.upgrades.get(fields.unit_type.index())?);
         (result.attack, result.radius) = match upgrade {
-            None => (fields.mAttack as f32, fields.mAreaEffect),
-            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect)),
+            None => (fields.attack as f32, fields.area_effect),
+            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.attack, s.fields.area_effect)),
         };
-        result.ammo = fields.mAmmoType;
-        result.weapon = fields.mWeapon;
+        result.ammo = fields.ammo_type;
+        result.weapon = fields.weapon;
         result.category = Some(k.category());
     }
     result
@@ -516,10 +518,10 @@ impl HitPlan {
 #[cfg(not(test))]
 fn immunity(
     world: &crate::World,
-    kind: Option<u32>,
+    kind: Option<ClassId>,
     victim: Option<UnitHandle>,
 ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
-    if kind != Some(TYPE_VOLCANO_PROJECTILE) {
+    if kind != Some(known::unit::VOLCANO_PROJECTILE) {
         return None;
     }
     let unit = crate::units::rec::unit_in(world, victim)?;
@@ -550,7 +552,7 @@ impl Hunt {
         before: i32,
         hp: i32,
         category: Option<EEUnitCategory>,
-        resource: u32,
+        resource: ResourceType,
         amount: i32,
     ) -> Option<i32> {
         if self.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
@@ -558,7 +560,7 @@ impl Hunt {
             || before == 0
             || hp != 0
             || category != Some(EEUnitCategory::kUnitCategoryLand)
-            || resource != EEResourceType::kResourceFood as u32
+            || resource != ResourceType::FOOD
         {
             return None;
         }
@@ -599,18 +601,18 @@ impl Hit {
         use super::store::unit_of_in;
         if unit_of_in(world, self.target).is_none_or(|u| u.hit_points <= 0) {
             if let Some(u) = source.and_then(|key| world.units_mut().get_mut(key)) {
-                u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
+                u.complex.experience = u.complex.experience.wrapping_add(1);
             }
         }
         let Some(hunt) = hunt else { return };
         let Some(victim) = unit_of_in(world, hunt.victim) else { return };
-        let resource = super::query_views::class_value(world, hunt.victim, false, |u, _| u.resource_type() as u32)
-            .unwrap_or_default();
+        let resource =
+            super::query_views::class_value(world, hunt.victim, false, |u, _| u.resource_type()).unwrap_or_default();
         if let Some(food) =
             hunt.remaining(self.before, victim.hit_points, victim.category, resource, victim.resource_amount)
         {
             if let Some(u) = world.units_mut().get_by_handle_mut(hunt.victim) {
-                u.unit.mResourceAmount = food;
+                u.unit.resource_amount = food;
             }
         }
     }
@@ -690,8 +692,8 @@ pub(crate) fn trample_in(
     let call = EeCombatDamageCall {
         form: EEDamageForm::kDamageTrample,
         attack,
-        ammo: class.map_or(0, |c| c.fields.mAmmoType),
-        weapon: class.map_or(0, |c| c.fields.mWeapon),
+        ammo: class.map_or(0, |c| c.fields.ammo_type),
+        weapon: class.map_or(0, |c| c.fields.weapon),
         ..Default::default()
     };
     let sample = DamageSample::read(world, class.map(crate::world::UnitClass::as_handle), [unit, target], &call);

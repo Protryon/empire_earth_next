@@ -1,0 +1,110 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -394,63 +394,56 @@
+     end
+     if not h and not hits then return end
+
+-    local gun, hit, tower
+-    for _, u in ipairs(recs) do
+-        if not G.committed[u.id] then
+-            if weapon[u.type] then
+-                if not gun or u.range > gun.range then gun = u end
+-            elseif hits and hits[u.id] and (u.attack or 0) > 0 then
+-                local t = ai.unit(hits[u.id])
+-                if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
+-                        and (g.target == 0 or g.target == t.player) then
+-                    hit, tower = u, t
++    local gun
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] and weapon[u.type] and (not gun or u.range > gun.range) then gun = u end
++    end
++    if not gun then g.shelter = nil; return end
++    if h and (h.gun ~= gun.id or not h.cover) then g.shelter, h = nil, nil end
++
++    local moving = {}
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] and not weapon[u.type] and (u.attack or 0) > 0 then
++            local tower = hits and hits[u.id] and ai.unit(hits[u.id])
++            if tower and tower.armed and tower.type:find("^b_guard_tower_") and tower.player ~= ai.me()
++                    and (g.target == 0 or g.target == tower.player) and tower.range + 50 < gun.range
++                    and near(gun.x, gun.y, tower.x, tower.y, 15) and ai.can_hurt(gun.type, tower.type) then
++                local x, y = rally_point(gun.x, gun.y, tower)
++                if x >= 0 and y >= 0 and ai.reach(gun.x,gun.y,x,y) then
++                    if not h then
++                        h = {gx=g.x, gy=g.y, task=g.task, gun=gun.id, cover={}}
++                        g.shelter = h
++                    end
++                    h.id, h.until_ms = tower.id, now+8000
++                    h.cover[u.id] = {x=x, y=y, until_ms=h.until_ms}
+                 end
+             end
+-        end
+-    end
+-    if not gun then g.shelter = nil; return end
+-    if h and h.gun ~= gun.id then g.shelter, h = nil, nil end
+-
+-    if hit and tower.range + 50 < gun.range and near(gun.x, gun.y, tower.x, tower.y, 15)
+-            and ai.can_hurt(gun.type, tower.type) then
+-        local x, y = rally_point(gun.x, gun.y, tower)
+-        if x >= 0 and y >= 0 and ai.reach(gun.x, gun.y, x, y) then
+-            if not h or h.id ~= tower.id then
+-                h = {gx=g.x, gy=g.y, task=g.task, gun=gun.id, id=tower.id, waiting={}}
+-                g.shelter = h
+-            end
+-            h.x, h.y, h.until_ms = x, y, now + 8000
+-            for _, u in ipairs(recs) do
+-                if hits[u.id] == tower.id and not G.committed[u.id]
+-                        and not weapon[u.type] and (u.attack or 0) > 0 then
+-                    h.waiting[u.id] = true
++            local p = h and h.cover[u.id]
++            if p and p.until_ms > now and near(p.x, p.y, gun.x, gun.y, 8) then
++                local walking = u.action == "move"
++                if (walking and u.tx and near(u.tx, u.ty, p.x, p.y, 2))
++                        or (not walking and u.action ~= "attack" and near(u.x, u.y, p.x, p.y, 3)) then
++                    G.committed[u.id] = true
++                else
++                    local key = p.x*65536+p.y
++                    local order = moving[key] or {x=p.x,y=p.y,ids={}}
++                    moving[key] = order
++                    order.ids[#order.ids+1] = u.id
++                    if p.until_ms == now+8000 then order.hit, order.tower = u, tower end
+                 end
+             end
+         end
+     end
+-    if not h or not near(h.x, h.y, gun.x, gun.y, 8) then return end
+-
+-    -- Keep the group movement and target picker from immediately
+-    -- sending a wounded escort back. A rejected move commits nobody.
+-    local pull = {}
+-    for _, u in ipairs(recs) do
+-        if h.waiting[u.id] and not G.committed[u.id] then
+-            local moving = u.action == "move"
+-            if (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
+-                    or (not moving and u.action ~= "attack" and near(u.x, u.y, h.x, h.y, 3)) then
+-                G.committed[u.id] = true
+-            else
+-                pull[#pull+1] = u.id
+-            end
+-        end
+-    end
+-    if #pull > 0 and ai.move(pull, h.x, h.y, {forced=true}) == "ok" then
+-        for _, id in ipairs(pull) do G.committed[id], g.aims[id] = true, nil end
+-        if hit and h.waiting[hit.id] and h.id == tower.id then
+-            print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d"
+-                .. " from=%d,%d origin=%d,%d tower=%d,%d",
+-                g.id, gun.id, hit.id, h.id, #pull, h.x, h.y,
+-                hit.x, hit.y, gun.x, gun.y, tower.x, tower.y))
++    for _, k in ipairs(ai.keys(moving)) do
++        local q = moving[k]
++        if ai.move(q.ids, q.x, q.y, {forced=true}) == "ok" then
++            for _, id in ipairs(q.ids) do G.committed[id], g.aims[id] = true, nil end
++            if q.hit and q.tower then
++                print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d"
++                    .. " from=%d,%d origin=%d,%d tower=%d,%d",
++                    g.id, gun.id, q.hit.id, q.tower.id, #q.ids, q.x, q.y,
++                    q.hit.x, q.hit.y, gun.x, gun.y, q.tower.x, q.tower.y))
++            end
+         end
+     end
+ end

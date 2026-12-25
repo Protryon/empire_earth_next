@@ -9,6 +9,7 @@ pub use changes::PlayerChange;
 #[cfg(test)]
 mod tests;
 
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerId, TechNodeId, TechTreeId, UnitHandle, UnitHandleKey};
 use crate::tech::traits::ReplacedUnit;
 use crate::units::save_prim::SaveIo;
@@ -188,7 +189,7 @@ impl ModState {
             for text in given.tags.iter().chain(&given.traits) {
                 hash = add(add(hash, text.as_bytes()), &[0xff]);
             }
-            let units = given.replacements.iter().flat_map(|r| [r.old, r.new]);
+            let units = given.replacements.iter().flat_map(|r| [r.old, r.new].map(|unit| i32::from(unit.raw())));
             let hash = units.fold(hash, |h, unit| add(h, &unit.to_le_bytes()));
             given.layers.iter().fold(hash, |h, layer| {
                 let words = layer_words(layer).into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
@@ -351,7 +352,7 @@ impl World {
 
     /// A unit as the scripts have it: its saved id, nil for none and for one that has no id yet.
     pub fn script_unit(&self, unit: impl UnitHandleKey) -> ScriptValue {
-        let id = self.units().get_by_handle(unit).map(|u| u.rts.mUnitID).filter(|&id| id != u32::MAX);
+        let id = self.units().get_by_handle(unit).map(|u| u.rts.unit_id).filter(|&id| id != u32::MAX);
         id.map_or(ScriptValue::Nil, whole)
     }
 
@@ -382,7 +383,7 @@ impl World {
         let chosen = given.map_or(&[][..], |g| &g.layers);
         let tree = crate::tech::nodes::active_tree(self, player.handle());
         let Some(tree) = tree else { return Vec::new() };
-        layers_of(self.tech().tree_fields(tree).mCurrentEpoch, chosen, &traits, everyone)
+        layers_of(self.tech().tree_fields(tree).current_epoch, chosen, &traits, everyone)
     }
 
     /// Whether any player may have a texture layer of its own.
@@ -392,10 +393,14 @@ impl World {
     }
 
     /// The node of a player's technology; none for an epoch.
-    pub fn technology_node(&self, player: impl crate::ids::PlayerKey, id: i32) -> Option<(TechTreeId, TechNodeId)> {
+    pub fn technology_node(
+        &self,
+        player: impl crate::ids::PlayerKey,
+        id: TechnologyId,
+    ) -> Option<(TechTreeId, TechNodeId)> {
         let tree = crate::tech::nodes::active_tree(self, player)?;
         let node = self.tech().tree_get(tree, id).filter(|_| !self.tech().is_epoch_id(id))?;
-        (self.tech().node_data(node)?.fields.mID == id).then_some((tree, node))
+        (self.tech().node_data(node)?.fields.id == id).then_some((tree, node))
     }
 
     /// The unit is about to leave its player's counts: the mods hear of it and what they keep of it goes. Not while
@@ -510,8 +515,8 @@ impl SavedMods {
             }
             write_count(file, given.replacements.len())?;
             for r in &given.replacements {
-                done(file.write_long(r.old))?;
-                done(file.write_long(r.new))?;
+                done(file.write_long(r.old.raw().into()))?;
+                done(file.write_long(r.new.raw().into()))?;
             }
             write_count(file, given.layers.len())?;
             for layer in &given.layers {
@@ -546,7 +551,7 @@ impl SavedMods {
             }
             for _ in 0..read_word(file)? {
                 let (old, new) = (read_word(file)? as i32, read_word(file)? as i32);
-                given.replacements.push(ReplacedUnit { old, new });
+                given.replacements.extend(ReplacedUnit::from_numbers(old, new));
             }
             for _ in 0..if has_layers { read_word(file)? } else { 0 } {
                 given.layers.push(read_layer(file)?);

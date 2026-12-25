@@ -16,7 +16,8 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
-use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle, UnitHandle};
+use crate::units::player::ImprovementOrder;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -49,16 +50,16 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 /// Timer requests. Advancement can finish under the current borrow unless
 /// earlier outputs must be delivered.
 enum TimerAction {
-    Apply { key: u32, improvement: u32 },
-    Advance(u32),
+    Apply(ImprovementOrder),
+    Advance(ClassId),
     Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
 enum Resume {
     Start,
-    Applied(u32),
-    Flushed(u32),
-    Advanced { key: u32, remove: bool },
+    Applied(ClassId),
+    Flushed(ClassId),
+    Advanced { key: ClassId, remove: bool },
     Refreshed { unit: crate::ids::UnitId, heal: i32 },
 }
 
@@ -70,14 +71,12 @@ impl TimerAction {
         sim_world: &mut crate::World,
     ) -> Resume {
         match self {
-            Self::Apply { key, improvement } => {
+            Self::Apply(order) => {
                 #[cfg(not(test))]
                 if let Some(refs) = super::player::refs_of(owner, Some(player)) {
-                    refs.apply_improvement(key as i32, improvement as i32, false, sim_world);
+                    refs.apply_improvement(order, false, sim_world);
                 }
-                #[cfg(test)]
-                let _ = improvement;
-                Resume::Applied(key)
+                Resume::Applied(order.unit_type)
             }
             Self::Advance(key) => Resume::Flushed(key),
             Self::Refresh { notice, unit, heal } => {
@@ -99,7 +98,7 @@ impl PlayerTick {
                 let entry = w
                     .player_id_of_addr(player)
                     .and_then(|id| w.player_mut(id))
-                    .and_then(|p| p.fields.mQueued.map.get_mut(&key));
+                    .and_then(|p| p.fields.queued.map.get_mut(&key));
                 if let Some((timer, list)) = entry {
                     if !list.is_empty() {
                         list.remove(0);
@@ -115,11 +114,11 @@ impl PlayerTick {
         let slot = w.player_id_of_addr(player)?;
         let p = w.player_mut(slot)?;
         if let Some((key, true)) = after {
-            p.fields.mQueued.map.remove(&key);
+            p.fields.queued.map.remove(&key);
         }
         let after = after.map(|(key, _)| key);
-        let instant = p.fields.mInstantBuild;
-        for (&key, (timer, list)) in p.fields.mQueued.map.range_mut((after.map_or(Unbounded, Excluded), Unbounded)) {
+        let instant = p.fields.instant_build;
+        for (&key, (timer, list)) in p.fields.queued.map.range_mut((after.map_or(Unbounded, Excluded), Unbounded)) {
             if *timer == 0.0 {
                 return Some(TimerAction::Advance(key));
             }
@@ -130,30 +129,30 @@ impl PlayerTick {
             if *timer > 0.0 {
                 continue;
             }
-            if let Some(&improvement) = list.first() {
-                return Some(TimerAction::Apply { key, improvement });
+            if let Some(&kind) = list.first() {
+                return Some(TimerAction::Apply(ImprovementOrder { unit_type: key, kind }));
             }
             *timer = 0.0;
             return Some(TimerAction::Advance(key));
         }
-        if !p.fields.mHealsUnits {
+        if !p.fields.heals_units {
             return None;
         }
-        let time = p.saved.mHealTimer - self.tick_ms.max(0) as f32;
+        let time = p.saved.heal_timer - self.tick_ms.max(0) as f32;
         if time <= 0.0 {
             // The caller supplies the epoch even if a different player
             // occupies its slot. Sample amount once for the entire sweep.
             use ee_data::world_constants::EEWorldConstant as W;
             let epoch = w
                 .player_by_handle(player)
-                .and_then(|owner| owner.objects.mTechnologies)
-                .map_or(0, |tree| w.tech().tree_fields(tree).mCurrentEpoch);
-            let amount = w.data.entry(W::kWorldWonderHealAmount as u32).mLongValue;
-            let step = w.data.entry(W::kWorldWonderHealEpochStep as u32).mLongValue;
-            let factor = w.data.entry(W::kWorldWonderHealEpochFactor as u32).mFloatValue;
+                .and_then(|owner| owner.objects.technologies)
+                .map_or(0, |tree| w.tech().tree_fields(tree).current_epoch);
+            let amount = w.data.entry(W::kWorldWonderHealAmount as u32).long_value;
+            let step = w.data.entry(W::kWorldWonderHealEpochStep as u32).long_value;
+            let factor = w.data.entry(W::kWorldWonderHealEpochFactor as u32).float_value;
             heal_units(w, player, None, heal_amount(amount, epoch, step, factor))
         } else {
-            p.saved.mHealTimer = time;
+            p.saved.heal_timer = time;
             None
         }
     }
@@ -168,23 +167,23 @@ fn heal_units(
     heal: i32,
 ) -> Option<TimerAction> {
     if let Some(p) = w.player_by_handle(player) {
-        let set = p.objects.mHealedUnitSet;
+        let set = p.objects.healed_unit_set;
         let mut link = match previous {
-            Some(id) => w.units().get(id).and_then(|u| u.rts.mNext),
-            None => w.units().id_of_handle(p.objects.mFirstUnit),
+            Some(id) => w.units().get(id).and_then(|u| u.rts.next),
+            None => w.units().id_of_handle(p.objects.first_unit),
         };
         while let Some(id) = link {
             let Some(u) = w.units().get(id) else { break };
-            link = u.rts.mNext;
-            let points = u.unit.mHitPoints;
+            link = u.rts.next;
+            let points = u.unit.hit_points;
             if points <= 0 {
                 continue;
             }
-            let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { continue };
-            if !crate::app::unit_sets::contains_handle_in(w, set, c.fields.mUnitType) {
+            let Some(c) = u.unit.unit_class.and_then(|id| w.class(id)) else { continue };
+            if !crate::app::unit_sets::contains_handle_in(w, set, c.fields.unit_type) {
                 continue;
             }
-            let max = w.upgrade(u.unit.mStats).map_or(0, |s| s.fields.mMaxHitPoints);
+            let max = w.upgrade(u.unit.stats).map_or(0, |s| s.fields.max_hit_points);
             let value = points.wrapping_add(heal).min(max);
             let handle = u.key();
             if let Some(notice) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
@@ -193,43 +192,43 @@ fn heal_units(
         }
     }
     let slot = w.player_id_of_addr(player)?;
-    w.player_mut(slot)?.saved.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL;
+    w.player_mut(slot)?.saved.heal_timer = EE_UNITS_PLAYER_HEAL_INTERVAL;
     None
 }
 
 /// The counters reset after clearing player events.
 pub fn reset_trade_and_buildings(r: &mut EeUnitsPlayerSaved) {
-    r.mResourceTrade = [0; 5];
-    r.mInsuranceRefunds = [0; 5];
-    r.mNumVitalBuildings = 0;
+    r.resource_trade = [0; 5];
+    r.insurance_refunds = [0; 5];
+    r.num_vital_buildings = 0;
 }
 /// Initial reset before clearing player events. Every other player starts as an enemy.
 pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32) {
     // port (the player lane, round 2; a deliberate change): all seven words, where the original set 2..6 and left 0
     // and 1 (never written) holding the memory the player was made in, which `EEPlayer::GetChecksum` sums
-    r.mResourceCaps = [0; 7];
-    for (player, enemy) in r.mEnemies.iter_mut().enumerate() {
+    r.resource_caps = [0; 7];
+    for (player, enemy) in r.enemies.iter_mut().enumerate() {
         *enemy = u32::from(player_id != player as u32);
     }
-    r.mHighGroundBonus = 0.0;
-    r.mPopulationCount = 0;
-    r.mEndOfGameCount = 0;
-    r.mPopLimit = 0;
-    r.mNumCapitols = 0;
-    r.mSharedLOS = true;
-    r.mChatType = 1;
-    r.mGameResult = 0;
-    r.mHealTimer = 0.0;
-    r.mDisconnected = false;
-    r.mCivilizationLocked = false;
-    r.mCivilizationChosen = false;
-    r.mCivUpgradesPurchased = false;
-    r.mFreeUnitCounter = 0;
-    r.mFreeUnitInterval = 1;
-    r.mTributes = [0; 10];
-    r.mSendChatMessage = [true; 17];
-    r.mCombatState = 0;
-    r.mScenarioVariables = [0; 10];
+    r.high_ground_bonus = 0.0;
+    r.population_count = 0;
+    r.end_of_game_count = 0;
+    r.pop_limit = 0;
+    r.num_capitols = 0;
+    r.shared_los = true;
+    r.chat_type = 1;
+    r.game_result = 0;
+    r.heal_timer = 0.0;
+    r.disconnected = false;
+    r.civilization_locked = false;
+    r.civilization_chosen = false;
+    r.civ_upgrades_purchased = false;
+    r.free_unit_counter = 0;
+    r.free_unit_interval = 1;
+    r.tributes = [0; 10];
+    r.send_chat_message = [true; 17];
+    r.combat_state = 0;
+    r.scenario_variables = [0; 10];
 }
 
 /// Clock values fixed for one physics tick. No physics borrow spans a player callback.
@@ -257,7 +256,7 @@ impl super::player::PlayerQuery for ViewedUnits {
         let alone = |unit: Option<crate::ids::UnitHandle>| {
             crate::units::rec::unit_id_in(world, unit).and_then(|id| world.units().holders(id)) == Some(1)
         };
-        (alone(p.objects.mViewedUnit), alone(p.objects.mSelectedViewedUnit))
+        (alone(p.objects.viewed_unit), alone(p.objects.selected_viewed_unit))
     }
 }
 
@@ -669,14 +668,14 @@ mod sweep {
             if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update, sim_world)) {
                 sequence.run(owner, sim_world);
             }
-            notes::ee_units_note_update_commit(id, sim_world);
+            notes::note_update_commit(id, sim_world);
             !self.units.finished()
         }
 
         /// Sample the admitted tick after the final unit callback. A staged
         /// session may have saved ticks even before publishing its clock.
         pub fn finish(self, ticks: u32, sim_world: &crate::World) -> Result<(), crate::app::capture::Divergence> {
-            notes::ee_units_note_step_commit(ticks, sim_world);
+            notes::note_step_commit(ticks, sim_world);
             Ok(())
         }
     }

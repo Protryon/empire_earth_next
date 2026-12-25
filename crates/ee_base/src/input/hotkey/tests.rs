@@ -2,7 +2,8 @@
 //! and `UIForm.cpp` (fake keys, an `ISKey` subclass whose every read is a trace line; fake events; a one-control form
 //! whose Tab and Shift+Tab move nothing) printed 60 `GetHotKeyName`s, 300 `FireEvents` on random hot keys and key
 //! states, and 75 forms of random `AddHotKey`s (the groups' and the list's order after them) with 4
-//! `UpdateKeyboard`s each. The replay below is the same world over this module; the same driver over the forwarders
+//! `UpdateKeyboard`s each. Of those the record keeps what the hot keys did ([`fire_hot_keys`]) and whether one took
+//! the keyboard; the original's Tab handling and its control with the keyboard are gone. The replay below is the same world over this module; the same driver over the forwarders
 //! prints the same file.
 
 use super::*;
@@ -138,9 +139,6 @@ impl FireHost for Firing<'_> {
 struct Form<'a> {
     w: &'a mut World,
     groups: Vec<Vec<Hot>>,
-    tabbing: bool,
-    captured: bool,
-    ime: bool,
 }
 
 impl HotKeyGroups for Form<'_> {
@@ -160,36 +158,6 @@ impl HotKeyGroups for Form<'_> {
     fn fire(&mut self, (g, j): (usize, usize)) -> bool {
         let hot = self.groups[g][j];
         fire_events(&mut Firing { w: self.w, k: hot })
-    }
-}
-
-impl KeyboardHost for Form<'_> {
-    fn captured(&self) -> bool {
-        self.captured
-    }
-    fn captured_ime_enabled(&mut self) -> bool {
-        self.w.log.push("  ime 0".into());
-        self.ime
-    }
-    fn tabbing(&self) -> bool {
-        self.tabbing
-    }
-    fn tab_just_pressed(&mut self) -> bool {
-        self.w.log.push("  pressed 5".into());
-        self.w.keys[5].pressed
-    }
-    fn shift_value(&mut self) -> i32 {
-        self.w.log.push("  value 3".into());
-        self.w.keys[3].value
-    }
-    fn shift_tab(&mut self) {}
-    fn tab(&mut self) {}
-    fn captured_update(&mut self) -> i32 {
-        self.w.log.push("  keyboard 0".into());
-        3
-    }
-    fn tab_stop_update(&mut self) -> i32 {
-        self.captured_update()
     }
 }
 
@@ -216,7 +184,7 @@ fn parse_hot(t: &[&str]) -> Hot {
 fn replays_the_cpp_hot_keys() {
     let mut out: Vec<String> = Vec::new();
     let mut w = World { keys: [Key::default(); 8], keyboard_state: 0, log: Vec::new() };
-    let mut form: Option<(Vec<Vec<Hot>>, bool, bool, bool)> = None;
+    let mut form: Vec<Vec<Hot>> = Vec::new();
     let mut list: Vec<Hot> = Vec::new();
     let mut lines = GOLDEN.lines().peekable();
     while let Some(line) = lines.next() {
@@ -268,15 +236,14 @@ fn replays_the_cpp_hot_keys() {
                 w.log.push(format!("  = {}", fired as u8));
             }
             "form" => {
-                form = Some((Vec::new(), t[3] == "1", t[5] == "1", t[7] == "1"));
+                form.clear();
                 list.clear();
             }
             "add" => {
                 let g: usize = t[1].parse().unwrap();
                 let k = parse_hot(&t[2..]);
-                let f = form.as_mut().unwrap();
-                if f.0.len() <= g {
-                    f.0.resize(g + 1, Vec::new());
+                if form.len() <= g {
+                    form.resize(g + 1, Vec::new());
                 }
                 let order = |a: &Hot, b: &Hot| {
                     if before(a.always, a.count, b.always, b.count) {
@@ -287,22 +254,20 @@ fn replays_the_cpp_hot_keys() {
                         core::cmp::Ordering::Equal
                     }
                 };
-                f.0[g].push(k);
-                f.0[g].sort_by(order); // MSVC's std::sort: an insertion sort (stable) up to 32 elements
+                form[g].push(k);
+                form[g].sort_by(order); // MSVC's std::sort: an insertion sort (stable) up to 32 elements
                 list.push(k);
                 list.sort_by(order);
                 if !matches!(lines.peek(), Some(l) if l.starts_with("add")) {
-                    for (g, keys) in f.0.iter().enumerate() {
+                    for (g, keys) in form.iter().enumerate() {
                         w.log.push(format!("  group {g}{}", keys.iter().map(Hot::text).collect::<String>()));
                     }
                     w.log.push(format!("  list{}", list.iter().map(Hot::text).collect::<String>()));
                 }
             }
             "update" => {
-                let f = form.as_ref().unwrap();
-                let mut host = Form { w: &mut w, groups: f.0.clone(), tabbing: f.1, captured: f.2, ime: f.3 };
-                let r = update_keyboard(&mut host);
-                w.log.push(format!("  = {r} stop 0"));
+                let fired = fire_hot_keys(&mut Form { w: &mut w, groups: form.clone() });
+                w.log.push(format!("  = {}", fired as u8));
             }
             other => panic!("unknown line {other}"),
         }

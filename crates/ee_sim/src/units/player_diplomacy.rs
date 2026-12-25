@@ -6,12 +6,12 @@
 //!   table, the world's share bonus and the mini-map;
 //! - `AddSightSharer`, `RemoveSightSharer` (the land buildings' sight around the change), `SetSharedLOS`.
 //!
-//! Players are host arguments by address, 0 for this player. The stances are the records' (`mEnemies`), read
+//! Players are host arguments by address, 0 for this player. The stances are the records' (`enemies`), read
 //! fresh at each test (a stance toward itself aliases as the original's reference did).
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
@@ -31,7 +31,7 @@ pub fn restore_shared_sight(w: &mut crate::World, players: &[PlayerHandle]) {
             let shares = w
                 .player_by_handle(player)
                 .zip(w.player_by_handle(other))
-                .is_some_and(|(a, b)| a.saved.mSharedLOS && a.is_allied_with(b));
+                .is_some_and(|(a, b)| a.saved.shared_los && a.is_allied_with(b));
             if shares {
                 let lists = w
                     .player_by_handle_mut(player)
@@ -77,7 +77,7 @@ impl PlayerMutation for Reconcile {
     fn apply_in(self, world: &mut crate::World) -> bool {
         let stance = world
             .player_by_handle(self.other)
-            .and_then(|other| other.saved.mEnemies.get(self.change.toward()))
+            .and_then(|other| other.saved.enemies.get(self.change.toward()))
             .copied()
             .unwrap_or(0);
         if stance != 0 {
@@ -102,47 +102,47 @@ pub enum Departure {
 impl Departure {
     /// An accepted removal addresses the seat by its world index.
     /// Use the published roster while a loaded player is still staged.
-    pub fn disconnect_in(world: &mut crate::World, slot: u32) -> bool {
+    pub fn disconnect_in(world: &mut crate::World, id: PlayerId) -> bool {
         use crate::world::{PlayerView, WorldView};
-        if slot == 0 {
+        if id == PlayerId::GAIA {
             return false;
         }
         let player = if let Some(view) = WorldView::from_world(world) {
-            view.player(slot as usize)
+            view.player(id.index())
         } else {
-            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| PlayerView::from_slot_in(world, id))
+            PlayerView::from_slot_in(world, id)
         };
         let Some(handle) = player.map(|p| p.key()) else { return false };
-        Self::Disconnected.record(world, handle, slot)
+        Self::Disconnected.record(world, handle, id)
     }
 
     /// Finish marks the player as observing before team changes. Disconnect
     /// checks the old observer state and releases the slot after team changes.
-    pub fn record(self, world: &mut crate::World, handle: PlayerHandle, slot: u32) -> bool {
+    pub fn record(self, world: &mut crate::World, handle: PlayerHandle, id: PlayerId) -> bool {
         if matches!(self, Self::Finished { won: false, local: true, .. }) && world.defeat_guard.prevent_local_defeat() {
             return false;
         }
         let Some(player) = world.player_by_handle_mut(handle) else { return false };
         match self {
             Self::Disconnected => {
-                if !player.rts.mObserverMode {
-                    player.saved.mDisconnected = true;
+                if !player.rts.observer_mode {
+                    player.saved.disconnected = true;
                 }
             }
-            Self::Finished { .. } => player.rts.mObserverMode = true,
+            Self::Finished { .. } => player.rts.observer_mode = true,
         }
-        crate::app::teams_ffi::remove_player_in(world, slot);
+        crate::app::teams_ffi::remove_player_in(world, id);
         let player = world.player_by_handle_mut(handle).expect("departing player");
         match self {
             Self::Disconnected => {
-                player.rts.mObserverMode = true;
-                player.rts.mSlot = u8::MAX;
+                player.rts.observer_mode = true;
+                player.rts.slot = u8::MAX;
             }
             Self::Finished { won, scenario, time, .. } => {
                 if !scenario || won {
-                    player.rts.mSeesAll = true;
+                    player.rts.sees_all = true;
                 }
-                player.statistics.mEndTime = time;
+                player.statistics.end_time = time;
             }
         }
         true
@@ -260,14 +260,14 @@ impl Relations for PlayerEdit<'_> {
         let Some(p) = self.world.player_by_handle(self.resolve(player)) else { return View::default() };
         View {
             id: p.raw_id() as usize,
-            save_vis: p.rts.mSaveVisMap,
-            stance: p.saved.mEnemies.get(toward).copied().unwrap_or(0),
+            save_vis: p.rts.save_vis_map,
+            stance: p.saved.enemies.get(toward).copied().unwrap_or(0),
         }
     }
     fn enemy_sight_powers(&self) -> usize {
         self.world
             .player_by_handle(self.player)
-            .map_or(0, |pl| pl.fields.mWonderState.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count())
+            .map_or(0, |pl| pl.fields.wonder_state.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count())
     }
     fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool {
         Reconcile { other, change }.apply_in(self.world)
@@ -276,7 +276,7 @@ impl Relations for PlayerEdit<'_> {
         self.list(player, |lists| &mut lists.allies, other, add)
     }
     fn share_sight(&mut self, enabled: bool) {
-        self.world.player_by_handle_mut(self.player).expect("sight owner").saved.mSharedLOS = enabled;
+        self.world.player_by_handle_mut(self.player).expect("sight owner").saved.shared_los = enabled;
     }
     fn set_sharer(&mut self, other: PlayerHandle, add: bool) {
         self.list(None, |lists| &mut lists.sight_sharers, Some(other), add)
@@ -289,8 +289,8 @@ impl Relations for PlayerEdit<'_> {
     }
     fn viewing(&self, other: PlayerHandle) -> bool {
         let Some(pl) = self.world.player_by_handle(self.player) else { return false };
-        super::rec::unit_in(self.world, pl.objects.mViewedUnit)
-            .and_then(|u| u.rts.mPlayer)
+        super::rec::unit_in(self.world, pl.objects.viewed_unit)
+            .and_then(|u| u.rts.player)
             .is_some_and(|id| self.world.player_key(id) == Some(other))
     }
 }
@@ -431,7 +431,7 @@ impl SightChange {
                     if let Self::Sharing(flag) = self {
                         if !on
                             && previous == Some(None)
-                            && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
+                            && r.world.player_by_handle(player).expect("sight owner").saved.shared_los == flag
                         {
                             return None;
                         }
@@ -607,7 +607,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         #[cfg(test)]
         if let super::player::PlayerBacking::Test { saved, .. } = &self.backing {
             let session = &super::player::UnusedWorld;
-            if saved.borrow().mSharedLOS != flag {
+            if saved.borrow().shared_los != flag {
                 self.h.sight(session, None, false, SightScope::UnitsAndEvents, sim_world);
                 self.h.relations(|r| r.share_sight(flag), sim_world);
                 self.h.sight(session, None, true, SightScope::UnitsAndEvents, sim_world);

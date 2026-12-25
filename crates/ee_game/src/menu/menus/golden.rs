@@ -77,19 +77,17 @@ impl Driver {
     /// media dump's two hot keys, now the main menu's screen model's (`iced_ui::main_menu`: no form 12), as the
     /// driver's lines; the rest of the open is [`execute`]'s.
     fn main_menu_model(&mut self, sim_world: &mut ee_sim::World) {
-        use crate::iced_ui::main_menu::{BUILD_LABEL, COPYRIGHT_LABEL, HOT_KEYS};
-        self.line(format!("mode {COPYRIGHT_LABEL} 1"));
+        use crate::iced_ui::main_menu::hot_key_event;
+        use iced_core::keyboard::{Key, Modifiers};
+        self.line("mode 8 1".into());
         let version = self.text(MenuText::Version, sim_world);
-        self.out.push(cat(&[format!("  label {BUILD_LABEL} '").as_bytes(), &version, b"' 1"]));
+        self.out.push(cat(&[b"  label 5 '", &version, b"' 1"]));
         let form = self.form;
-        for k in &HOT_KEYS {
-            self.line(format!(
-                "hotkey {form} {} {} {} null null {} null 0 0",
-                k.key,
-                k.m1,
-                k.m2,
-                event_name(k.event.number())
-            ));
+        // D with Control and no second modifier (the toolkit's 32767) or Shift
+        for (keys, modifiers) in [("32 224 32767", Modifiers::CTRL), ("32 224 225", Modifiers::CTRL | Modifiers::SHIFT)]
+        {
+            let event = hot_key_event(&Key::Character("d".into()), modifiers).unwrap();
+            self.line(format!("hotkey {form} {keys} null null {} null 0 0", event_name(event.number())));
         }
     }
 }
@@ -183,17 +181,12 @@ impl MenuHost for Driver {
                 self.line(format!("civbuilder points {} max {} upgrades 0 0", p * 3, p * 5));
             }
             MenuEffect::ForgetMainForm => self.saved = false,
-            MenuEffect::BeginOptions => {
-                self.line("writelock".into());
-                self.line("lastoptions".into());
-            }
-            MenuEffect::ReleaseOptions => self.line("writeunlock".into()),
+            MenuEffect::LastOptions => self.line("lastoptions".into()),
         }
     }
-    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &mut ee_sim::World) {
         assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
-        self.line("writeunlock".into());
     }
     fn start_local_server(&mut self, human: &[u8], _sim_world: &mut ee_sim::World) {
         let adapter = String::from_utf8(self.adapter.clone()).unwrap();

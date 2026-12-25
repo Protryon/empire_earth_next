@@ -1,12 +1,12 @@
 //! The volcano's mesh (`EEE3DVolcano::BuildModel`, `src/Empire Earth/Graphics Thread/EEE3DVolcano.cpp`): each tile of
 //! its area split 3 x 3 on the terrain's heights, coloured by the terrain's colours and light and blended into the
 //! volcano image's colours near the centre, faded out towards the edges; the cone's heights from the image's alpha,
-//! blended into the terrain away from the middle. The C++ keeps the image's surface (its creation, load and lock),
+//! blended into the terrain away from the middle. The caller keeps the image's surface (its creation, load and lock),
 //! the model (its creation, material, normals, bounds and texture), the placement and the bounding radius; it hands
-//! Rust the locked pixels and the terrain's questions, and stores the mesh.
+//! over the locked pixels and the terrain's questions, and stores the mesh.
 //!
-//! This is the renderer's except for the centre's z: the original leaves `mCenter` at the last vertex's height, and
-//! `mCenter` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
+//! This is the renderer's except for the centre's z: the original leaves `center` at the last vertex's height, and
+//! `center` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
 //! order.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
@@ -59,7 +59,7 @@ impl Corner {
     }
 }
 
-/// A volcano: its area (`mArea`) and centre (`mCenter`).
+/// A volcano: its area (`area`) and centre (`center`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxVolcanoArea {
     pub left: f32,
@@ -86,7 +86,7 @@ pub struct EeGfxVolcanoBuilt {
     pub dropped: u32,
 }
 
-/// The sizes of a volcano `width` tiles wide (`mArea.GetWidth()`).
+/// The sizes of a volcano `width` tiles wide (`area.GetWidth()`).
 pub fn sizes(width: f32) -> EeGfxVolcanoSizes {
     let tiles = um::floor(width);
     let side = tiles.wrapping_mul(3).wrapping_add(1);
@@ -123,7 +123,7 @@ fn blended(b: f32, image: EeGfxColor, cell: EeGfxColor) -> EeGfxColor {
 }
 
 /// `BuildModel`'s image: the locked `textures\Volcano.png` (`row` pixels a row, 19 rows of 19) into the colours
-/// (white where the image does not reach, `GEColor`'s default) and the cone's heights (`mHeights`, the effect's
+/// (white where the image does not reach, `GEColor`'s default) and the cone's heights (`heights`, the effect's
 /// size times the alpha) of a mesh `side` vertices a side; returns the writes dropped past the arrays.
 pub fn image(
     height_scale: f32,
@@ -157,7 +157,7 @@ pub fn image(
 }
 
 /// `BuildModel`'s mesh over the image's `colors` and `heights` (`image`); `points` and `heights` are the effect's
-/// `mPoints` and `mHeights` (one per vertex).
+/// `mPoints` and `heights` (one per vertex).
 pub fn build(
     a: &EeGfxVolcanoArea,
     colors: &[EeGfxColor],
@@ -354,7 +354,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_POINT};
+    use crate::gfx::mesh::MeshVertex;
 
     struct Slope;
     impl VolcanoTerrain for Slope {
@@ -386,21 +386,19 @@ mod tests {
         let pixels: Vec<u32> = (0..19 * 20).map(|i| (i as u32).wrapping_mul(0x01030507)).collect();
         let mut points = vec![Ge3DPoint::default(); 361];
         let mut heights = vec![0.0; 361];
-        let mut v = vec![EeGfxMeshVertex::default(); 361];
-        let mut t = vec![EeGfxMeshTriangle::default(); 648];
+        let mut v = vec![MeshVertex::default(); 361];
+        let mut t = vec![None; 648];
         let mut m = Mesh::new(&mut v, &mut t);
         let mut colors = vec![EeGfxColor::default(); 361];
         assert_eq!(image(4.0, s.side, &pixels, 20, &mut colors, &mut heights), 0);
         assert_eq!(colors[0].red, 0.0);
         let r = build(&a, &colors, &mut Slope, &mut points, &mut heights, &mut m);
         assert_eq!(r.dropped, 0);
-        assert!(v
-            .iter()
-            .all(|x| x.set & (EE_GFX_MESH_POINT | EE_GFX_MESH_COLOR) == EE_GFX_MESH_POINT | EE_GFX_MESH_COLOR));
-        assert!(t.iter().all(|x| x.set != 0));
+        assert!(v.iter().all(|x| x.point.is_some() && x.color.is_some()));
+        assert!(t.iter().all(Option::is_some));
         // the highest corner: x 43, y 54
         assert_eq!(r.maximum, 43.0 * 0.25 + 54.0 * 0.125);
-        assert_eq!(r.center_z, points[t[647].v[2] as usize].z);
+        assert_eq!(r.center_z, points[t[647].expect("the last triangle")[2] as usize].z);
         // the corners of the grid are the terrain's (the blend is held at 1 there)
         assert_eq!(heights[0], points[0].z);
     }

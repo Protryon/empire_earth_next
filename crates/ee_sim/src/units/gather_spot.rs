@@ -1,22 +1,11 @@
 //! The gather goal's spot search, tile ordering and accessibility test
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
-use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use crate::astar::kinds::{mask_index, TileKind};
+use crate::game_ids::TerrainType;
+use crate::ids::{AreaHandle, ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::msvc_sort::sort_by;
-
-/// `kAITile*` (ee/EEAIKindIDs.h)
-const TILE_LAND: usize = 1;
-const TILE_WATER: usize = 2;
-const TILE_CLIFF: usize = 3;
-pub const TILE_FOREST: usize = 4;
-const TILE_SHALLOWS: usize = 7;
-const TILE_SHALLOWS_SHORE: usize = 8;
-const TILE_SHALLOWS_NEAR_SHORE: usize = 9;
-const TILE_SHORE: usize = 10;
-const TILE_NEAR_SHORE: usize = 11;
-const TILE_GATE: usize = 0xe;
-const TILE_SPACE: usize = 0xf;
 
 /// The class's numbers `GetTerrainFlags` reads.
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,46 +13,46 @@ pub struct TerrainClass {
     pub domains: Domains,
     pub water_kind: i64,
     pub can_cross_forest: bool,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
 }
 
 /// `EEUnitClass::GetTerrainFlags(unit, flags)`'s 17 flags (without `unit`, the class's; `terrain_mask` the unit's stats'
-/// `mTerrainMask`). `can` is the class's virtual `CanMoveOnTerrain(unit, terrain)`, asked in the original's order;
+/// `terrain_mask`). `can` is the class's virtual `CanMoveOnTerrain(unit, terrain)`, asked in the original's order;
 /// `gates` whether the gates' unit set holds the class's type.
 pub fn terrain_flags(
     c: TerrainClass,
     unit: Option<UnitHandle>,
     terrain_mask: u64,
-    can: &mut dyn FnMut(i32) -> bool,
-    gates: &mut dyn FnMut(u32) -> bool,
+    can: &mut dyn FnMut(TerrainType) -> bool,
+    gates: &mut dyn FnMut(ClassId) -> bool,
 ) -> [bool; 17] {
     let mut f = [false; 17];
     if !c.domains.has(Domains::AIR) {
-        let water = can(0xa);
-        f[TILE_LAND] = can(0);
-        f[TILE_SHALLOWS_SHORE] = water;
-        f[TILE_SHALLOWS_NEAR_SHORE] = water;
-        f[TILE_SHALLOWS] = water;
-        f[TILE_CLIFF] = can(9);
-        f[TILE_WATER] = can(1);
-        if can(1) {
-            f[TILE_SHORE] = c.water_kind != 1 && c.water_kind != 2;
-            f[TILE_SHALLOWS_SHORE] = water && c.water_kind != 1 && c.water_kind != 2;
-            f[TILE_NEAR_SHORE] = c.water_kind != 2;
-            f[TILE_SHALLOWS_NEAR_SHORE] = water && c.water_kind != 2;
+        let water = can(TerrainType::SHALLOW_WATER);
+        f[TileKind::Land as usize] = can(TerrainType::LAND);
+        f[TileKind::ShallowsShore as usize] = water;
+        f[TileKind::ShallowsNearShore as usize] = water;
+        f[TileKind::Shallows as usize] = water;
+        f[TileKind::Cliff as usize] = can(TerrainType::CLIFF);
+        f[TileKind::Water as usize] = can(TerrainType::DEEP_WATER);
+        if can(TerrainType::DEEP_WATER) {
+            f[TileKind::Shore as usize] = c.water_kind != 1 && c.water_kind != 2;
+            f[TileKind::ShallowsShore as usize] = water && c.water_kind != 1 && c.water_kind != 2;
+            f[TileKind::NearShore as usize] = c.water_kind != 2;
+            f[TileKind::ShallowsNearShore as usize] = water && c.water_kind != 2;
         }
         if unit.is_some() {
-            f[TILE_FOREST] = (terrain_mask >> 14) & 1 != 0;
+            f[TileKind::Forest as usize] = (terrain_mask >> 14) & 1 != 0;
         } else if c.can_cross_forest {
-            f[TILE_FOREST] = true;
+            f[TileKind::Forest as usize] = true;
         }
         if gates(c.unit_type) {
-            f[TILE_GATE] = true;
+            f[TileKind::Gate as usize] = true;
         }
     } else {
         f = [true; 17];
     }
-    f[TILE_SPACE] = can(0xc);
+    f[TileKind::Space as usize] = can(TerrainType::SPACE);
     f
 }
 
@@ -84,7 +73,7 @@ pub trait SpotMap {
     /// `start->IsNeighbor(other)` (false without a start)
     fn is_neighbor(&mut self, start: Option<AreaHandle>, other: Option<AreaHandle>) -> bool;
     /// the sub sector's `GetKind()`
-    fn kind(&mut self, sub: Option<AreaHandle>) -> i64;
+    fn kind(&mut self, sub: Option<AreaHandle>) -> Option<TileKind>;
     /// the gatherer's class's `GetTerrainFlags(unit)`
     fn terrain_flags(&mut self, unit: UnitHandle) -> [bool; 17];
     fn placement(&mut self, unit: UnitHandle, tile: [i32; 2]) -> Option<Placement>;
@@ -124,7 +113,7 @@ pub fn find_spot(w: &mut impl SpotWorld, unit: UnitHandle, resource: Option<Unit
                 || tile == unit_tile
                 || (map.is_neighbor(start, sub) && {
                     let f = flags.get_or_insert_with(|| map.terrain_flags(unit));
-                    usize::try_from(map.kind(sub)).ok().and_then(|k| f.get(k)).copied().unwrap_or(false)
+                    f[mask_index(map.kind(sub))]
                 });
             if !reachable {
                 others.push_back(tile);
@@ -146,13 +135,11 @@ pub fn find_spot(w: &mut impl SpotWorld, unit: UnitHandle, resource: Option<Unit
     None
 }
 
-const TERRAIN_DEEP_WATER: i64 = 1;
-
-fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option<i64>) -> bool {
+fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option<TerrainType>) -> bool {
     let Some(terrain) = resource_terrain else { return false };
     match category {
-        Some(EEUnitCategory::kUnitCategoryLandCitizen) => terrain != TERRAIN_DEEP_WATER,
-        Some(EEUnitCategory::kUnitCategoryNavalCitizen) => terrain == TERRAIN_DEEP_WATER,
+        Some(EEUnitCategory::kUnitCategoryLandCitizen) => terrain != TerrainType::DEEP_WATER,
+        Some(EEUnitCategory::kUnitCategoryNavalCitizen) => terrain == TerrainType::DEEP_WATER,
         _ => false,
     }
 }
@@ -161,7 +148,7 @@ fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option
 /// continent with a gather point (`same_continent` and `gather_point` asked in that order, only when needed).
 pub fn accessible(
     category: Option<EEUnitCategory>,
-    resource_terrain: Option<i64>,
+    resource_terrain: Option<TerrainType>,
     same_continent: &mut dyn FnMut() -> bool,
     gather_point: &mut dyn FnMut() -> bool,
 ) -> bool {
@@ -185,7 +172,7 @@ mod game {
         fn unit_place(&mut self, unit: UnitHandle) -> ([f32; 2], [i32; 2]) {
             let u = crate::world::UnitView::from_world_handle(self.0, unit).expect("a live gatherer");
             let l = u.location_in(self.0);
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             ([l[0], l[1]], [x as i32, y as i32])
         }
         fn resource_sub_sector(&mut self, resource: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -202,9 +189,9 @@ mod game {
                 })
                 .unwrap_or(false)
         }
-        fn kind(&mut self, sub: Option<AreaHandle>) -> i64 {
-            let kind = |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind as i64);
-            sub.and_then(kind).unwrap_or(0)
+        fn kind(&mut self, sub: Option<AreaHandle>) -> Option<TileKind> {
+            let kind = |sub: AreaHandle| crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind);
+            sub.and_then(kind).flatten()
         }
         fn terrain_flags(&mut self, unit: UnitHandle) -> [bool; 17] {
             unit_terrain_flags_in(self.0, unit)
@@ -251,13 +238,13 @@ mod game {
     ) -> [bool; 17] {
         let f = &class.fields;
         let tc = TerrainClass {
-            domains: f.mDomains,
-            water_kind: f.mWaterKind as i64,
-            can_cross_forest: f.mCanCrossForest,
-            unit_type: f.mUnitType,
+            domains: f.domains,
+            water_kind: f.water_kind as i64,
+            can_cross_forest: f.can_cross_forest,
+            unit_type: f.unit_type,
         };
         let stats = stats.map(|s| &s.fields);
-        let mask = stats.map_or(0, |s| s.mTerrainMask as u64);
+        let mask = stats.map_or(0, |s| s.terrain_mask as u64);
         terrain_flags(
             tc,
             unit,
@@ -270,7 +257,7 @@ mod game {
     /// Resolve the class and terrain mask from the same unit as the group projection.
     pub(crate) fn unit_terrain_flags_in(world: &crate::World, unit: UnitHandle) -> [bool; 17] {
         let (record, class) = crate::units::rec::unit_and_class_in(world, unit).expect("a live unit");
-        let stats = world.upgrade(record.unit.mStats);
+        let stats = world.upgrade(record.unit.stats);
         movement_flags(world, Some(unit), class.expect("a unit's class"), stats)
     }
 
@@ -282,7 +269,7 @@ mod game {
     ) -> [bool; 17] {
         let site =
             (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
-        let stats = site.unit.and_then(|u| world.upgrade(u.unit.mStats));
+        let stats = site.unit.and_then(|u| world.upgrade(u.unit.stats));
         movement_flags(world, unit, site.class, stats)
     }
 
@@ -314,7 +301,7 @@ mod game {
                 let category = class.as_ref().map(|c| c.category());
                 let terrain = resource
                     .and_then(|resource| crate::world::UnitView::from_world_handle(world, resource))
-                    .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
+                    .map(|r| r.tile_in(world).map_or(TerrainType::LAND, |tile| tile.terrain_type()));
                 if !compatible_terrain(category, terrain)
                     || !crate::astar::cm_queries::in_same_continent(
                         world,

@@ -1,9 +1,8 @@
 //! The landing aircraft's flight plans of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClassAir.cpp until
 //! this round): the take-off from the ground (`LandableReturnToAirport`), the carrier's take-off point
 //! (`RouteDockWaypoint`), the carrier approach and take-off (`ApproachCarrier`, `TakeOffFromCarrier`), whether the
-//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the
-//! holding pattern). The C++ members keep their UCBD notes around one call of the entry points in
-//! cls_carrier_host.rs.
+//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the holding
+//! pattern).
 //!
 //! The world is the [`CarrierHost`] (the movement bodies' [`MoveHost`] and the carrier's tag points, the plane's
 //! orientation, scale and goal, the members with notes of their own). `AddWaypointAt` and `PathToward` are
@@ -16,18 +15,16 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
+use ee_data::known;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
-/// cbindgen:ignore
 mod k {
-    pub const ACTION_TAKEOFF: i32 = 1000;
-    pub const ACTION_BRAKE: i32 = 1014;
-    pub const TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
     #[allow(clippy::approx_constant)] // the original's constant (0x447040)
     pub const LANDABLE_ANGLE: f32 = 0.523_598_8;
     pub const HALF_PI: f32 = 1.570_796_4;
@@ -37,14 +34,14 @@ use k::*;
 /// The current plane type and action together with the dispatch class altitude.
 pub struct FlightCommand {
     pub(super) cruise: f32,
-    pub(super) command: i32,
-    pub(super) unit_type: u64,
+    pub(super) command: EEUnitActionID,
+    pub(super) unit_type: ClassId,
 }
 
 pub trait CarrierHost: MoveHost {
-    /// the unit's `mStats` record
+    /// the unit's `stats` record
     fn stats(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields;
-    /// `mHomeBase`
+    /// `home_base`
     #[cfg(test)]
     fn home_base(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
@@ -137,8 +134,9 @@ impl crate::units::step::UnitStep<'_> {
         }
         self.drop_path();
         let Some(base) = self.world.units().get_by_handle(home) else { return false };
-        let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-        let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
+        let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
+        let [x, y] = base.rts.tile_or_far().map(|v| v as f32 + 1.5);
+        let to = Ge3DPoint::new(x, y, cruise);
         RouteEdit::Flight { from: Some(from), to, snap: true }.install(self);
         true
     }
@@ -149,7 +147,7 @@ impl crate::units::step::UnitStep<'_> {
             side.apply(&mut plane.complex);
         }
         if !matches!(mode, RouteHeight::Flight) {
-            plane.complex.mIsCommandable = false;
+            plane.complex.is_commandable = false;
         }
         plane.waypoints.as_deref()?.front().map(|wp| wp.location)
     }
@@ -174,19 +172,19 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn return_to_airport(mut self, class: Option<UnitClassHandle>) -> Option<Ge3DPoint> {
         let (plane, kind) = super::rec::unit_and_class_in(self.world, self.handle)?;
         super::cls_air::air_control_in(self.world, plane, kind)?;
-        let ground = plane.rts.mTile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
+        let ground = plane.rts.tile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
         let t = plane.physical_model.location;
         self.drop_path();
         let mut roll = t.apply_point(at(0., 3., 0.));
         roll.z = ground;
         RouteEdit::Flight { from: None, to: roll, snap: true }.install(&mut self);
         let mut climb = t.apply_point(at(0., 7., 0.));
-        climb.z = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude) * 0.75;
+        climb.z = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude) * 0.75;
         if ground > climb.z {
             climb.z += ground;
         }
         RouteEdit::Flight { from: None, to: climb, snap: true }.install(&mut self);
-        self.world.units_mut().get_mut(self.key?)?.complex.mOrientation = t.orientation();
+        self.world.units_mut().get_mut(self.key?)?.complex.orientation = t.orientation();
         Some(climb)
     }
 }
@@ -228,7 +226,7 @@ pub fn approach_carrier<H: CarrierHost + ?Sized>(
             DeckApproach::Brake(h.tag(carrier, unit, 2).expect("tags"))
         } else {
             let s = stats(h, unit, sim_world);
-            DeckApproach::Glide(s.mMaxVelocity / s.mMaxAngularVelocity)
+            DeckApproach::Glide(s.max_velocity / s.max_angular_velocity)
         }
     });
     h.land(unit, landing, sim_world);
@@ -248,7 +246,7 @@ impl FlightCommand {
         steep: bool,
         approach: impl FnOnce(bool) -> DeckApproach,
     ) -> Landing {
-        match approach(self.command == ACTION_BRAKE) {
+        match approach(self.command == EEUnitActionID::kActionBrake) {
             DeckApproach::Brake(stop) => Landing { center, deck: stop, descent: None },
             DeckApproach::Glide(length) => {
                 Landing { center, deck, descent: Some(Descent { position, cruise: self.cruise, steep, length }) }
@@ -314,7 +312,7 @@ impl Landing {
         let orientation = self.route(|edit| edit.install(&mut step));
         if let Some(o) = orientation {
             if let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                plane.complex.mOrientation = o;
+                plane.complex.orientation = o;
             }
         }
         (!step.move_deck_goal(deck)).then_some(deck)
@@ -358,9 +356,9 @@ impl DeckLaunch {
         sim_world: &mut crate::World,
     ) {
         let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
-        if command == ACTION_TAKEOFF {
+        if command == EEUnitActionID::kActionTakeoff {
             h.set_position(unit, start, sim_world);
-            let scale = stats(h, unit, sim_world).mScale;
+            let scale = stats(h, unit, sim_world).scale;
             if start.z >= cruise {
                 h.set_scale(unit, scale, sim_world);
             } else {
@@ -371,7 +369,7 @@ impl DeckLaunch {
         } else {
             let mut t = center;
             set_position(&mut t, end);
-            let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
+            let ahead = if unit_type == known::unit::SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
             let target = t.apply_point(at(0.0, ahead, 0.0));
             add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true, sim_world);
             h.fly_to_goal(cls, target, unit, sim_world);
@@ -434,8 +432,8 @@ impl CircleSide {
     }
 
     pub(super) fn apply(self, cx: &mut crate::units::unit_fields::EeUnitsComplexUnitFields) {
-        if cx.mCurrentPhysicsOrder != self as u32 {
-            cx.mCurrentPhysicsOrder = self as u32;
+        if cx.current_physics_order != self as u32 {
+            cx.current_physics_order = self as u32;
         }
     }
 }
@@ -460,7 +458,7 @@ impl crate::units::step::UnitStep<'_> {
     /// Update only the live movement goal. An absent or recycled link
     /// requires a new flight goal once the caller releases this borrow.
     pub(super) fn move_deck_goal(self, deck: Ge3DPoint) -> bool {
-        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mGoalState);
+        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.goal_state);
         let goal = super::goal_obj::GoalLink::read(self.world, id);
         if goal.movement().is_none() {
             return false;

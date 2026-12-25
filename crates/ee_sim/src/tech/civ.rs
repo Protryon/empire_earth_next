@@ -12,8 +12,7 @@
 //!
 //! Civilization attributes and powers come from the rules of the world applying the upgrade.
 
-#![allow(non_snake_case)]
-
+use crate::ids::ClassId;
 use ee_base::fs;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::generated::rules_gen::{
@@ -35,8 +34,8 @@ pub(crate) const POWER_FIRST: i32 = crate::tech_consts::EECivPowerID::kCivPowerF
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCivLevel {
-    pub mValue: f32,
-    pub mBonus: f32,
+    pub value: f32,
+    pub bonus: f32,
 }
 
 /// A category row of dbcivilization (`EECivilizationCategoryEntry`, 600 bytes).
@@ -44,31 +43,31 @@ pub struct EeTechCivLevel {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeTechCivCategory {
     /// +00, loader preserves/increments
-    pub mDatabaseID: i32,
+    pub database_id: i32,
     /// +04, loader preserves/increments
-    pub mIndex: i32,
+    pub index: i32,
     /// the category name (the game never reads it)
-    pub mLabel: [c_char; 100],
+    pub label: [c_char; 100],
     /// +6c, actual name reader281c92
-    pub mNameID: i32,
+    pub name_id: i32,
     /// the extra cost per pick of the category
-    pub mCost: i32,
+    pub cost: i32,
     /// +74, actual loader writes102
-    pub mUnitSet: i32,
+    pub unit_set: i32,
     /// +78, actual1..<61 float-pair enumeration
-    pub mLevels: [EeTechCivLevel; 60],
+    pub levels: [EeTechCivLevel; 60],
 }
 
 impl Default for EeTechCivCategory {
     fn default() -> Self {
         EeTechCivCategory {
-            mDatabaseID: 0,
-            mIndex: 0,
-            mLabel: [0; 100],
-            mNameID: 0,
-            mCost: 0,
-            mUnitSet: 0,
-            mLevels: [EeTechCivLevel::default(); 60],
+            database_id: 0,
+            index: 0,
+            label: [0; 100],
+            name_id: 0,
+            cost: 0,
+            unit_set: 0,
+            levels: [EeTechCivLevel::default(); 60],
         }
     }
 }
@@ -78,22 +77,22 @@ impl Default for EeTechCivCategory {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeTechCivEntry {
     /// +0x00
-    pub mUnusedDatabaseID: i32,
+    pub unused_database_id: i32,
     /// +0x04
-    pub mIndex: i32,
+    pub index: i32,
     /// the civilization's file (NUL-terminated)
-    pub mFileName: [c_char; 100],
+    pub file_name: [c_char; 100],
     /// the file's checksum: its name's characters, its legacy upgrade ids and their count
-    pub mChecksum: i32,
+    pub checksum: i32,
     /// +0x70 string id of the name (gResource->GetString)
-    pub mNameID: i32,
+    pub name_id: i32,
     /// +0x74
-    pub mEraNameID: i32,
+    pub era_name_id: i32,
 }
 
 impl Default for EeTechCivEntry {
     fn default() -> Self {
-        EeTechCivEntry { mUnusedDatabaseID: 0, mIndex: 0, mFileName: [0; 100], mChecksum: 0, mNameID: 0, mEraNameID: 0 }
+        EeTechCivEntry { unused_database_id: 0, index: 0, file_name: [0; 100], checksum: 0, name_id: 0, era_name_id: 0 }
     }
 }
 
@@ -102,52 +101,53 @@ impl Default for EeTechCivEntry {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeTechCivPower {
     /// +0x00 the power's name, NUL-terminated (dbcivpowers.dat: "Flaming Arrows" .. "Just In Time Manufacturing"; only copied whole)
-    pub mLabel: [c_char; 100],
+    pub label: [c_char; 100],
     /// +0x64
-    pub mUnusedDatabaseID: i32,
+    pub unused_database_id: i32,
     /// +0x68
-    pub mID: i32,
+    pub id: i32,
     /// the powers' category's level bonus
-    pub mBonus: f32,
+    pub bonus: f32,
     /// +0x70
-    pub mUnitSet: i32,
+    pub unit_set: i32,
     /// +0x74 (EEMResearchTechnology compares it with the node's +0x5c)
-    pub mTechnology: i32,
+    pub technology: i32,
     /// +0x78
-    pub mMiningLimit: i32,
+    pub mining_limit: i32,
     /// +0x7c
-    pub mChance: i32,
+    pub chance: i32,
     /// +0x80
-    pub mUnused1: i32,
+    pub unused1: i32,
     /// +0x84
-    pub mAmount: f32,
+    pub amount: f32,
     /// +0x88
-    pub mUnused2: i32,
+    pub unused2: i32,
     /// +0x8c
-    pub mUnused3: i32,
+    pub unused3: i32,
     /// +0x90
-    pub mUnused4: i32,
+    pub unused4: i32,
     /// +0x94
-    pub mUnitType: i32,
+    /// The class's number; 0 without one.
+    pub unit_type: i32,
 }
 
 impl Default for EeTechCivPower {
     fn default() -> Self {
         EeTechCivPower {
-            mLabel: [0; 100],
-            mUnusedDatabaseID: 0,
-            mID: 0,
-            mBonus: 0.0,
-            mUnitSet: 0,
-            mTechnology: 0,
-            mMiningLimit: 0,
-            mChance: 0,
-            mUnused1: 0,
-            mAmount: 0.0,
-            mUnused2: 0,
-            mUnused3: 0,
-            mUnused4: 0,
-            mUnitType: 0,
+            label: [0; 100],
+            unused_database_id: 0,
+            id: 0,
+            bonus: 0.0,
+            unit_set: 0,
+            technology: 0,
+            mining_limit: 0,
+            chance: 0,
+            unused1: 0,
+            amount: 0.0,
+            unused2: 0,
+            unused3: 0,
+            unused4: 0,
+            unit_type: 0,
         }
     }
 }
@@ -251,28 +251,28 @@ impl CivRecord for EeTechCivCategory {
     const BYTE_SIZE: usize = 600;
     fn from_le_bytes(b: &[u8]) -> Self {
         Self {
-            mDatabaseID: read_i32_le(b, 0),
-            mIndex: read_i32_le(b, 4),
-            mLabel: std::array::from_fn(|i| b[8 + i] as _),
-            mNameID: read_i32_le(b, 108),
-            mCost: read_i32_le(b, 112),
-            mUnitSet: read_i32_le(b, 116),
-            mLevels: std::array::from_fn(|i| EeTechCivLevel {
-                mValue: read_f32_le(b, 120 + i * 8),
-                mBonus: read_f32_le(b, 124 + i * 8),
+            database_id: read_i32_le(b, 0),
+            index: read_i32_le(b, 4),
+            label: std::array::from_fn(|i| b[8 + i] as _),
+            name_id: read_i32_le(b, 108),
+            cost: read_i32_le(b, 112),
+            unit_set: read_i32_le(b, 116),
+            levels: std::array::from_fn(|i| EeTechCivLevel {
+                value: read_f32_le(b, 120 + i * 8),
+                bonus: read_f32_le(b, 124 + i * 8),
             }),
         }
     }
     fn write_le_bytes(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.mDatabaseID.to_le_bytes());
-        out.extend_from_slice(&self.mIndex.to_le_bytes());
-        out.extend(self.mLabel.iter().map(|&c| c as u8));
-        out.extend_from_slice(&self.mNameID.to_le_bytes());
-        out.extend_from_slice(&self.mCost.to_le_bytes());
-        out.extend_from_slice(&self.mUnitSet.to_le_bytes());
-        for lvl in &self.mLevels {
-            out.extend_from_slice(&lvl.mValue.to_le_bytes());
-            out.extend_from_slice(&lvl.mBonus.to_le_bytes());
+        out.extend_from_slice(&self.database_id.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend(self.label.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.name_id.to_le_bytes());
+        out.extend_from_slice(&self.cost.to_le_bytes());
+        out.extend_from_slice(&self.unit_set.to_le_bytes());
+        for lvl in &self.levels {
+            out.extend_from_slice(&lvl.value.to_le_bytes());
+            out.extend_from_slice(&lvl.bonus.to_le_bytes());
         }
     }
 }
@@ -281,21 +281,21 @@ impl CivRecord for EeTechCivEntry {
     const BYTE_SIZE: usize = 120;
     fn from_le_bytes(b: &[u8]) -> Self {
         Self {
-            mUnusedDatabaseID: read_i32_le(b, 0),
-            mIndex: read_i32_le(b, 4),
-            mFileName: std::array::from_fn(|i| b[8 + i] as _),
-            mChecksum: read_i32_le(b, 108),
-            mNameID: read_i32_le(b, 112),
-            mEraNameID: read_i32_le(b, 116),
+            unused_database_id: read_i32_le(b, 0),
+            index: read_i32_le(b, 4),
+            file_name: std::array::from_fn(|i| b[8 + i] as _),
+            checksum: read_i32_le(b, 108),
+            name_id: read_i32_le(b, 112),
+            era_name_id: read_i32_le(b, 116),
         }
     }
     fn write_le_bytes(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.mUnusedDatabaseID.to_le_bytes());
-        out.extend_from_slice(&self.mIndex.to_le_bytes());
-        out.extend(self.mFileName.iter().map(|&c| c as u8));
-        out.extend_from_slice(&self.mChecksum.to_le_bytes());
-        out.extend_from_slice(&self.mNameID.to_le_bytes());
-        out.extend_from_slice(&self.mEraNameID.to_le_bytes());
+        out.extend_from_slice(&self.unused_database_id.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend(self.file_name.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.checksum.to_le_bytes());
+        out.extend_from_slice(&self.name_id.to_le_bytes());
+        out.extend_from_slice(&self.era_name_id.to_le_bytes());
     }
 }
 
@@ -303,37 +303,37 @@ impl CivRecord for EeTechCivPower {
     const BYTE_SIZE: usize = 152;
     fn from_le_bytes(b: &[u8]) -> Self {
         Self {
-            mLabel: std::array::from_fn(|i| b[i] as _),
-            mUnusedDatabaseID: read_i32_le(b, 100),
-            mID: read_i32_le(b, 104),
-            mBonus: read_f32_le(b, 108),
-            mUnitSet: read_i32_le(b, 112),
-            mTechnology: read_i32_le(b, 116),
-            mMiningLimit: read_i32_le(b, 120),
-            mChance: read_i32_le(b, 124),
-            mUnused1: read_i32_le(b, 128),
-            mAmount: read_f32_le(b, 132),
-            mUnused2: read_i32_le(b, 136),
-            mUnused3: read_i32_le(b, 140),
-            mUnused4: read_i32_le(b, 144),
-            mUnitType: read_i32_le(b, 148),
+            label: std::array::from_fn(|i| b[i] as _),
+            unused_database_id: read_i32_le(b, 100),
+            id: read_i32_le(b, 104),
+            bonus: read_f32_le(b, 108),
+            unit_set: read_i32_le(b, 112),
+            technology: read_i32_le(b, 116),
+            mining_limit: read_i32_le(b, 120),
+            chance: read_i32_le(b, 124),
+            unused1: read_i32_le(b, 128),
+            amount: read_f32_le(b, 132),
+            unused2: read_i32_le(b, 136),
+            unused3: read_i32_le(b, 140),
+            unused4: read_i32_le(b, 144),
+            unit_type: read_i32_le(b, 148),
         }
     }
     fn write_le_bytes(&self, out: &mut Vec<u8>) {
-        out.extend(self.mLabel.iter().map(|&c| c as u8));
-        out.extend_from_slice(&self.mUnusedDatabaseID.to_le_bytes());
-        out.extend_from_slice(&self.mID.to_le_bytes());
-        out.extend_from_slice(&self.mBonus.to_le_bytes());
-        out.extend_from_slice(&self.mUnitSet.to_le_bytes());
-        out.extend_from_slice(&self.mTechnology.to_le_bytes());
-        out.extend_from_slice(&self.mMiningLimit.to_le_bytes());
-        out.extend_from_slice(&self.mChance.to_le_bytes());
-        out.extend_from_slice(&self.mUnused1.to_le_bytes());
-        out.extend_from_slice(&self.mAmount.to_le_bytes());
-        out.extend_from_slice(&self.mUnused2.to_le_bytes());
-        out.extend_from_slice(&self.mUnused3.to_le_bytes());
-        out.extend_from_slice(&self.mUnused4.to_le_bytes());
-        out.extend_from_slice(&self.mUnitType.to_le_bytes());
+        out.extend(self.label.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.unused_database_id.to_le_bytes());
+        out.extend_from_slice(&self.id.to_le_bytes());
+        out.extend_from_slice(&self.bonus.to_le_bytes());
+        out.extend_from_slice(&self.unit_set.to_le_bytes());
+        out.extend_from_slice(&self.technology.to_le_bytes());
+        out.extend_from_slice(&self.mining_limit.to_le_bytes());
+        out.extend_from_slice(&self.chance.to_le_bytes());
+        out.extend_from_slice(&self.unused1.to_le_bytes());
+        out.extend_from_slice(&self.amount.to_le_bytes());
+        out.extend_from_slice(&self.unused2.to_le_bytes());
+        out.extend_from_slice(&self.unused3.to_le_bytes());
+        out.extend_from_slice(&self.unused4.to_le_bytes());
+        out.extend_from_slice(&self.unit_type.to_le_bytes());
     }
 }
 
@@ -341,7 +341,7 @@ impl CivTables {
     /// `AddCategory`: a category record, its 60 levels and an empty id.
     pub fn add_category(&mut self, entry: &EeTechCivCategory) {
         self.categories.push(*entry);
-        self.levels.push(entry.mLevels.to_vec());
+        self.levels.push(entry.levels.to_vec());
         self.ids.push(Vec::new());
     }
 
@@ -362,7 +362,7 @@ impl CivTables {
         for i in 0..count {
             let mut entry = EeTechCivCategory::default();
             result = r.record(&mut entry);
-            if entry.mIndex <= 0 {
+            if entry.index <= 0 {
                 continue;
             }
             self.add_category(&entry);
@@ -374,19 +374,19 @@ impl CivTables {
                     levels.resize(text.values.len(), EeTechCivLevel::default());
                 }
                 for (k, value) in text.values.iter().enumerate() {
-                    levels[k] = EeTechCivLevel { mValue: *value, mBonus: text.bonuses.get(k).copied().unwrap_or(0.0) };
+                    levels[k] = EeTechCivLevel { value: *value, bonus: text.bonuses.get(k).copied().unwrap_or(0.0) };
                 }
             }
-            last_database_id = entry.mDatabaseID;
-            last_index = entry.mIndex;
+            last_database_id = entry.database_id;
+            last_index = entry.index;
         }
         // the civilization powers' category: one level per attribute that applies a power
         let mut powers = EeTechCivCategory {
-            mDatabaseID: last_database_id.wrapping_add(1),
-            mIndex: last_index.wrapping_add(1),
-            mNameID: b.powers_name_id,
-            mUnitSet: b.powers_unit_set,
-            mCost: powers_cost,
+            database_id: last_database_id.wrapping_add(1),
+            index: last_index.wrapping_add(1),
+            name_id: b.powers_name_id,
+            unit_set: b.powers_unit_set,
+            cost: powers_cost,
             ..EeTechCivCategory::default()
         };
         for a in &b.attributes {
@@ -398,9 +398,9 @@ impl CivTables {
                 {
                     continue;
                 }
-                let level = &mut powers.mLevels[(a.level - 1) as usize];
-                level.mBonus = self.powers[apply.power as usize].mBonus;
-                level.mValue = b.powers_level_value;
+                let level = &mut powers.levels[(a.level - 1) as usize];
+                level.bonus = self.powers[apply.power as usize].bonus;
+                level.value = b.powers_level_value;
                 break;
             }
         }
@@ -414,14 +414,14 @@ impl CivTables {
             .filter(|(a, p)| {
                 p.stat == K_CIV_STAT_POWER && a.level > 60 && (p.power as u32 as usize) < self.powers.len()
             })
-            .map(|(a, p)| (a.level, self.powers[p.power as usize].mBonus))
+            .map(|(a, p)| (a.level, self.powers[p.power as usize].bonus))
             .collect();
         let levels = self.levels.last_mut().unwrap();
         for (level, bonus) in bonuses {
             if (levels.len() as i64) < level as i64 {
                 levels.resize(level as usize, EeTechCivLevel::default());
             }
-            levels[(level - 1) as usize] = EeTechCivLevel { mValue: b.powers_level_value, mBonus: bonus };
+            levels[(level - 1) as usize] = EeTechCivLevel { value: b.powers_level_value, bonus };
         }
         if !b.categories.is_empty() {
             *self.ids.last_mut().unwrap() = b.powers_id.clone();
@@ -452,11 +452,11 @@ impl CivTables {
             return result;
         }
         // std::sort by index (the premade indices are distinct: a stable sort gives its order)
-        civs.sort_by_key(|c| c.mIndex);
+        civs.sort_by_key(|c| c.index);
         // (a row without a file is one that a mod took out)
-        for c in civs.into_iter().filter(|c| c.mFileName[0] != 0) {
-            if !self.eras.contains(&c.mEraNameID) {
-                self.eras.push(c.mEraNameID);
+        for c in civs.into_iter().filter(|c| c.file_name[0] != 0) {
+            if !self.eras.contains(&c.era_name_id) {
+                self.eras.push(c.era_name_id);
             }
             self.civilizations.push(c);
         }
@@ -490,7 +490,7 @@ impl CivTables {
     /// `GetExtraCost`: the category's cost per pick (0 for an unknown category, where the original read past its
     /// table).
     pub fn extra_cost(&self, upgrade: EeTechCivUpgrade) -> i32 {
-        self.category(upgrade >> LEVEL_BITS).map_or(0, |c| c.mCost)
+        self.category(upgrade >> LEVEL_BITS).map_or(0, |c| c.cost)
     }
 
     /// `GetLevelCount`
@@ -532,7 +532,7 @@ impl CivTables {
 
     /// `GetCivilizationsOfType`
     pub fn civilizations_of_type(&self, era: i32) -> Vec<EeTechCivEntry> {
-        self.civilizations.iter().filter(|c| c.mEraNameID == era).copied().collect()
+        self.civilizations.iter().filter(|c| c.era_name_id == era).copied().collect()
     }
 
     /// `UpgradeKey`: `<category id>.<attribute id>`; None without ids.
@@ -576,10 +576,10 @@ impl CivTables {
             checksum = checksum.wrapping_add(to_legacy(u).1 as i32);
         }
         for c in &self.civilizations {
-            if c_bytes(&c.mFileName) != file {
+            if c_bytes(&c.file_name) != file {
                 continue;
             }
-            return (c.mChecksum == checksum, c.mNameID);
+            return (c.checksum == checksum, c.name_id);
         }
         (false, 0)
     }
@@ -589,7 +589,7 @@ impl CivTables {
     /// `GetPower`: the record of a power id (powers start at 0x26); None when its slot is empty or holds another id.
     pub fn power(&self, id: i32) -> Option<&EeTechCivPower> {
         let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
-        self.powers.get(index).filter(|p| p.mID > 0 && p.mID == id)
+        self.powers.get(index).filter(|p| p.id > 0 && p.id == id)
     }
 }
 
@@ -690,24 +690,18 @@ impl CivDatabase {
     }
 }
 
-/// `mCategoryCount`
-#[cfg(test)]
-pub fn ee_tech_civ_category_count() -> u32 {
-    catalog().category_count()
-}
-
 impl CivTables {
     /// The mods' categories, after the game's own: each of their upgrades raises nothing and gives a trait
     /// (`super::traits`).
     fn add_categories(&mut self, added: &[AddedCategory], value: f32) {
         for category in added {
-            let (id, index) = self.categories.last().map_or((0, 0), |last| (last.mDatabaseID, last.mIndex));
+            let (id, index) = self.categories.last().map_or((0, 0), |last| (last.database_id, last.index));
             self.add_category(&EeTechCivCategory {
-                mDatabaseID: id.wrapping_add(1),
-                mIndex: index.wrapping_add(1),
-                mNameID: category.name,
+                database_id: id.wrapping_add(1),
+                index: index.wrapping_add(1),
+                name_id: category.name,
                 // (no set: there is nothing to raise)
-                mUnitSet: -1,
+                unit_set: -1,
                 ..EeTechCivCategory::default()
             });
             *self.ids.last_mut().expect("just added") = category.id.clone().into_bytes();
@@ -716,14 +710,14 @@ impl CivTables {
             for power in &category.powers {
                 let level = power.level as usize;
                 levels.resize(levels.len().max(level), EeTechCivLevel::default());
-                levels[level - 1] = EeTechCivLevel { mValue: value, mBonus: power.bonus() };
+                levels[level - 1] = EeTechCivLevel { value, bonus: power.bonus() };
             }
         }
     }
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
-pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
+pub fn civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
     list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
 }
 
@@ -739,7 +733,7 @@ pub(crate) struct UpgradeInfo {
 impl CivTables {
     pub(crate) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
         let row = self.category(category)?;
-        Some(UpgradeInfo { name_id: row.mNameID, step: row.mCost, level: self.category_level(category, index)? })
+        Some(UpgradeInfo { name_id: row.name_id, step: row.cost, level: self.category_level(category, index)? })
     }
 
     pub fn premade_civilizations(&self) -> &[EeTechCivEntry] {
@@ -756,7 +750,7 @@ pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
 /// A known category with no set still applies successfully to zero classes.
 pub struct UpgradeTargets {
     pub value: f32,
-    pub unit_types: Vec<u32>,
+    pub unit_types: Vec<ClassId>,
     pub(super) effect: LevelEffect,
 }
 
@@ -778,11 +772,11 @@ pub(super) enum LevelEffect {
 impl LevelEffect {
     pub(super) fn power(tables: &CivTables, rules: &Rules, id: i32) -> Self {
         Self::Power(tables.power(id).map(|power| {
-            let rule = find_power_rule(rules, power.mID.wrapping_sub(POWER_FIRST));
+            let rule = find_power_rule(rules, power.id.wrapping_sub(POWER_FIRST));
             PowerGrant {
-                technology: power.mTechnology,
-                amount: power.mAmount,
-                mining_limit: power.mMiningLimit,
+                technology: power.technology,
+                amount: power.amount,
+                mining_limit: power.mining_limit,
                 rule: rule.cloned(),
             }
         }))
@@ -813,9 +807,9 @@ impl UpgradePlan {
         let tables = &world.tech().civ;
         let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
             let level = tables.lookup_level(upgrade)?;
-            let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
+            let unit_types = crate::app::unit_sets::unit_types_in(world, category.unit_set as u32 as usize);
             Some(UpgradeTargets {
-                value: level.mValue,
+                value: level.value,
                 unit_types,
                 effect: LevelEffect::resolve(tables, &world.data.rules, changes),
             })
@@ -834,19 +828,19 @@ impl UpgradePlan {
         super::store::with(|_, world| Self::in_world(world, upgrade))
     }
 
-    pub fn unit_types(&self) -> &[u32] {
+    pub fn unit_types(&self) -> &[ClassId] {
         self.targets.as_ref().map_or(&[], |targets| &targets.unit_types)
     }
 }
 
 /// `GetCategoryLevel`: false for an unknown category.
 #[cfg(test)]
-pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
+pub fn civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
     let Some(UpgradeInfo { level, .. }) = upgrade_info(category, index) else {
         return false;
     };
-    *value = level.mValue;
-    *bonus = level.mBonus;
+    *value = level.value;
+    *bonus = level.bonus;
     true
 }
 
@@ -871,6 +865,6 @@ pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
 
 /// The number of eras (`mEraNameIDs`).
 #[cfg(test)]
-pub fn ee_tech_civ_era_count() -> u32 {
+pub fn civ_era_count() -> u32 {
     catalog().eras.len() as u32
 }

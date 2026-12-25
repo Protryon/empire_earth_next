@@ -2,7 +2,7 @@
 
 use ee_base::math::types::GeRectangle;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
 use ee_sim::World;
@@ -34,16 +34,16 @@ impl Host<'_> {
 
 /// The map a session edits.
 fn map(world: &World) -> ee_sim::ids::MapHandle {
-    world.rts_record.mMap.expect("installed map")
+    world.rts_record.map.expect("installed map")
 }
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
 fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     let unit = world.units().key_of(id);
-    let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
-    let category = class.expect("live editor class").fields.mCategory;
+    let class = world.units().get(id).and_then(|unit| world.class(unit.unit.unit_class?));
+    let category = class.expect("live editor class").fields.category;
     if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource {
-        world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
+        world.units_mut().get_mut(id).expect("live editor unit").unit.resource_amount = 0;
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::owner_of(unit, world);
@@ -58,7 +58,7 @@ fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
 
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &World) -> bool {
-        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world).is_some()
+        crate::gamecpp::map::map_tile(world.rts_record.map, x as i64, y as i64, world).is_some()
     }
     fn point_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
         let (x, y) = (x as u32, y as u32);
@@ -109,7 +109,7 @@ impl SeaHost for Host<'_> {
             return;
         }
         let player = player_in(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class, tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
@@ -124,13 +124,13 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::map_more::remove_flat_cliffs(self.owner(), map(world), area, world);
     }
     fn redraw(&mut self, r: SeaRect, world: &mut World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
+        crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
-        crate::editor::editor_groups_ffi::store_mouse_tile(world);
+        crate::editor::editor_groups_ffi::store_mouse_tile(self.owner(), world);
     }
     fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
-        if let Some(fx) = crate::gamecpp::fx_world::current(world) {
+        if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {
             crate::sim_world::WorldScope::outputs(world).apply(|scope| {
                 fx.elevation_changed(scope.token(), r.left.into(), r.top.into(), r.right.into(), r.bottom.into(), world)
             });
@@ -227,19 +227,19 @@ impl SelectionHost for Selection<'_> {
         remove(self.0, unit, world);
     }
     fn leave_air_traffic(&mut self, id: UnitId, world: &mut World) {
-        let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
+        let class = world.units().get(id).and_then(|unit| world.class(unit.unit.unit_class?));
         let class = class.expect("live editor class");
-        let air_traffic = class.fields.mAirTrafficType as usize;
+        let air_traffic = class.fields.air_traffic_type as usize;
         if !ee_sim::units::cls_dispatch::class_is_land_building(Some(class.as_handle()), world) {
             return;
         }
         let control = crate::hud::hud_views::unit_owner(
             crate::gamecpp::records::UnitKey::Id(id),
-            |_, _, player| player.objects().get().mAirTraffic.get(air_traffic.checked_sub(1)?).copied().flatten(),
+            |_, _, player| player.objects().get().air_traffic.get(air_traffic.checked_sub(1)?).copied().flatten(),
             world,
         );
         if let Some(control) = control {
-            ee_sim::units::atc::ee_units_atc_remove_airport(self.0, control, id, world);
+            ee_sim::units::atc::airport_removed(self.0, control, id, world);
         }
     }
     fn kill_cargo(&mut self, unit: UnitId, world: &mut World) {
@@ -261,20 +261,20 @@ impl SelectionHost for Selection<'_> {
     }
 }
 
-fn is(message: &NetMessage, id: EEMessageID) -> bool {
-    nemsg::message_type(message) == id as u8
+fn is(message: &NetMessage, kind: GameMessageKind) -> bool {
+    nemsg::message_type(message) == kind.into()
 }
 
 /// The click a selection message stands for; none for any other message.
 fn click(message: &NetMessage) -> Option<Click> {
     let unit = || SavedUnitId::new(mrecord::word(message, 1));
-    if is(message, EEMessageID::kMessageSelectUnit) {
+    if is(message, GameMessageKind::SelectUnit) {
         Some(Click::Select(unit()))
-    } else if is(message, EEMessageID::kMessageAddUnitToSelectedGroup) {
+    } else if is(message, GameMessageKind::AddUnitToSelectedGroup) {
         Some(Click::Toggle(unit()))
-    } else if is(message, EEMessageID::kMessageAlwaysAddUnitToSelectedGroup) {
+    } else if is(message, GameMessageKind::AlwaysAddUnitToSelectedGroup) {
         Some(Click::Add(unit()))
-    } else if is(message, EEMessageID::kMessageUnselectAllUnits) {
+    } else if is(message, GameMessageKind::UnselectAllUnits) {
         Some(Click::Clear)
     } else {
         None
@@ -282,11 +282,11 @@ fn click(message: &NetMessage) -> Option<Click> {
 }
 
 fn lasso(message: &NetMessage) -> Option<Lasso> {
-    let mode = if is(message, EEMessageID::kMessageSelectUnits) {
+    let mode = if is(message, GameMessageKind::SelectUnits) {
         LassoMode::Replace
-    } else if is(message, EEMessageID::kMessageAddUnitsToSelectedGroup) {
+    } else if is(message, GameMessageKind::AddUnitsToSelectedGroup) {
         LassoMode::Add
-    } else if is(message, EEMessageID::kMessageAddAndRemoveUnitsFromSelectedGroup) {
+    } else if is(message, GameMessageKind::AddAndRemoveUnitsFromSelectedGroup) {
         LassoMode::Toggle
     } else {
         return None;
@@ -310,10 +310,10 @@ impl Selection<'_> {
     pub(crate) fn click_message(&mut self, rotating: bool, world: &mut World) -> Option<NetMessage> {
         match click_execute(self, rotating, world) {
             Some(Click::Toggle(unit)) => Some(mrecord::new_record(
-                EEMessageID::kMessageAddUnitToSelectedGroup as u8,
+                GameMessageKind::AddUnitToSelectedGroup,
                 &[EeGamecppMrValue::integer(unit.raw().into())],
             )),
-            Some(Click::Clear) => Some(mrecord::new_record(EEMessageID::kMessageUnselectAllUnits as u8, &[])),
+            Some(Click::Clear) => Some(mrecord::new_record(GameMessageKind::UnselectAllUnits, &[])),
             Some(Click::Select(_) | Click::Add(_)) | None => None,
         }
     }

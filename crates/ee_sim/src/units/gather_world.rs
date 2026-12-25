@@ -1,26 +1,22 @@
 //! The gather and build/repair goals' farm and resource searches (the units behaviour lane, round 1): the helpers
-//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e,
-//! the unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom`
-//! 0x623757), now Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings,
-//! resource spots, the place on a tile) are the same entry points the C++ forwarders called, so every UUTL note is
-//! as before; the class's resource search (its UCBD note) and the goal calls stay host operations.
+//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e, the
+//! unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom` 0x623757), now
+//! Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings, resource spots, the
+//! place on a tile) are the same entry points as the other callers', so every UUTL note is as before; the class's
+//! resource search (its UCBD note) and the goal calls stay host operations.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::world::WorldHost;
+use ee_data::known;
 
-/// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
-const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-/// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 /// the animal id of a class that is no animal (a mine's)
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
-/// `FindResourceOfKind`'s rings and kind for the search near a drop site (a mine: kind 1)
+/// `FindResourceOfKind`'s rings for the search near a drop site (a mine), which takes any resource
 pub(super) const NEAR_BUILDING_RANGE: i32 = 6;
-pub(super) const NEAR_BUILDING_KIND: i32 = 1;
 
 /// Side tiles contribute two spaces and corners one. Blocked tiles and units
 /// subtract one apiece using the simulation's wrapping unsigned arithmetic.
@@ -42,7 +38,7 @@ impl GatherSpace {
 /// The world calls of the searches beyond the build goals' (the FFI adapter; the tests' mock).
 pub trait GatherWorldHost: WorldHost {
     /// the unit's `StartAction(action)` alone (the class told after)
-    fn start_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
+    fn start_only(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     /// Select a farm before issuing any goal or class calls.
     fn choose_farm(&mut self, search: FarmChoice, sim_world: &mut crate::World) -> Option<UnitHandle>;
     /// Return a candidate, or the first rejected mine in shuffle order on exhaustion.
@@ -90,11 +86,11 @@ pub fn work_farm(
     let f = h.build_unit(farm, sim_world);
     if f.built && f.hit_points == f.max_hit_points {
         h.assign_gather(unit, farm, None, sim_world);
-        h.start_only(unit, ACTION_MOVE_TO_RESOURCE, sim_world);
+        h.start_only(unit, EEUnitActionID::kActionMoveToResource, sim_world);
     } else {
         let goal = h.new_build_goal(f.player, farm, sim_world);
         h.set_goal(unit, goal, 0, 0, sim_world);
-        h.start_only(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
+        h.start_only(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
     }
     h.action_changed(unit, sim_world);
 }
@@ -153,7 +149,7 @@ impl Farms for FarmWalk<'_> {
         super::rec::complex_of(self.world, unit)
     }
     fn tile(&mut self, unit: UnitHandle) -> (i32, i32) {
-        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| u.rts.tile_or_far().into())
     }
     fn drop_sites(&mut self, farm: Option<UnitHandle>) -> Vec<UnitHandle> {
         self.notes.drop_sites(self.world, farm)
@@ -250,42 +246,42 @@ impl super::step::UnitStep<'_> {
         let Some(class) = self
             .key
             .and_then(|id| self.world.units().get(id))
-            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|u| u.unit.unit_class)
             .and_then(|id| self.world.class(id))
         else {
             return false;
         };
-        if class.fields.mIsTree || class.fields.is_animal() {
+        if class.fields.is_tree || class.fields.is_animal() {
             return false;
         }
         let users = self.world.units_mut().resource_users(self.handle);
-        let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mMiningLimit as u32);
+        let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mining_limit as u32);
         users >= limit
     }
 
     fn open_spot(self, worker: UnitHandle, space: GatherSpace) -> bool {
         let mining = crate::units::rec::unit_in(self.world, worker)
-            .and_then(|u| u.rts.mPlayer)
+            .and_then(|u| u.rts.player)
             .and_then(|id| self.world.player(id))
-            .map_or(0, |p| p.fields.mMiningLimit as u32);
+            .map_or(0, |p| p.fields.mining_limit as u32);
         space.available(self.world.units_mut().resource_users(self.handle), mining)
     }
 
-    pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
+    pub(super) fn workers_and_type(self) -> (i32, Option<ClassId>) {
         let users = self.world.units_mut().resource_users(self.handle) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))
-            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|u| u.unit.unit_class)
             .and_then(|id| self.world.class(id))
-            .map(|class| u64::from(class.fields.mUnitType));
+            .map(|class| class.fields.unit_type);
         (users, kind)
     }
 }
 
 /// Read both inputs before starting the AI's living-unit scan.
 #[cfg(not(test))]
-pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<u64>) {
+pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<ClassId>) {
     super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 
@@ -338,13 +334,13 @@ pub fn gather_near_building(
             break;
         }
     }
-    h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA, sim_world);
+    h.start_action(unit, EEUnitActionID::kActionMoveToWaitingArea, sim_world);
 }
 
 impl ResourceSite for &crate::World {
     fn worker_tile(&mut self, unit: UnitHandle) -> (Option<UnitClassHandle>, (i32, i32)) {
         let worker = crate::world::UnitView::from_world_handle(self, unit).expect("a live gatherer");
-        let (x, y) = worker.tile_xy();
+        let (x, y) = worker.tile_or_far();
         (worker.class_in(self).map(|c| c.handle()), (x as i32, y as i32))
     }
     fn squared_distance_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
@@ -391,7 +387,7 @@ impl GatherSpace {
         let Some(units) = occupants else { return self.block() };
         for other in units.into_iter().flatten() {
             let (unit, class) = super::rec::unit_and_class_in(world, other).expect("live occupant");
-            let category = class.map(|c| c.fields.mCategory);
+            let category = class.map(|c| c.fields.category);
             if !matches!(
                 category,
                 Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
@@ -409,7 +405,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn has_gather_room(self, worker: UnitHandle) -> bool {
         use super::goal_obj::GoalMutation;
         let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
-        if r.unit_type == UNIT_TYPE_FARM {
+        if r.unit_type == known::unit::B_FARM {
             return users < 1;
         }
         let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
@@ -453,8 +449,8 @@ mod tests {
     }
 
     impl GatherWorldHost for World {
-        fn start_only(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start only {u:x} {a}"));
+        fn start_only(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start only {u:x} {a:?}"));
         }
         fn choose_farm(&mut self, search: FarmChoice, _sim_world: &mut crate::World) -> Option<UnitHandle> {
             search.select(self)
@@ -465,7 +461,7 @@ mod tests {
             taken: &[UnitHandle],
             _sim_world: &mut crate::World,
         ) -> (Option<UnitHandle>, Option<UnitHandle>) {
-            self.log.push(format!("search {NEAR_BUILDING_RANGE} {NEAR_BUILDING_KIND} {}", taken.len()));
+            self.log.push(format!("search {NEAR_BUILDING_RANGE} 1 {}", taken.len()));
             match self.footprint_units.iter().copied().find(|r| !taken.contains(r)) {
                 Some(found) => (Some(found), None),
                 None => (None, taken.last().copied()),
@@ -525,8 +521,9 @@ mod tests {
     fn a_ready_farm_is_gathered_and_another_repaired() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
-        *w.unit(0xf1_u64) = EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
-        *w.unit(0xf2_u64) = EeUnitsBuildUnit {
+        *w.unit(UnitHandle::fixture(0xf1)) =
+            EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xf2)) = EeUnitsBuildUnit {
             built: true,
             hit_points: 4,
             max_hit_points: 5,
@@ -540,11 +537,11 @@ mod tests {
             [
                 "new gather f1 0 false",
                 "set goal a 7777 0 0",
-                "start only a 8008",
+                "start only a kActionMoveToResource",
                 "changed a",
                 "build 50 f2",
                 "set goal a 80f2 0 0",
-                "start only a 8017",
+                "start only a kActionMoveToRepairSite",
                 "changed a"
             ]
         );
@@ -555,17 +552,13 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         w.radius_units = UnitHandle::known([0x10]).to_vec();
-        *w.unit(0x10_u64) = EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
+        *w.unit(UnitHandle::fixture(0x10)) =
+            EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
         w.blocking.insert((0x10, 0), UnitHandle::known([0x21, 0x22, 0x23]).to_vec());
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
-        for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)] {
-            *w.unit(f) = EeUnitsBuildUnit {
-                complex: UnitHandle::from_u64(f),
-                tile_x: x,
-                tile_y: 10,
-                built: true,
-                ..Default::default()
-            };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
+        for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)].map(|(f, x)| (UnitHandle::fixture(f), x)) {
+            *w.unit(f) =
+                EeUnitsBuildUnit { complex: Some(f), tile_x: x, tile_y: 10, built: true, ..Default::default() };
         }
         tend_next_farm(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0xf0)), sim_world);
         assert!(w.log.contains(&"new gather 22 0 false".to_string()), "{:?}", w.log);
@@ -574,10 +567,10 @@ mod tests {
     #[test]
     fn farm_search_continues_the_ring_across_sites_and_stops_at_first_match() {
         let mut w = World::default();
-        w.unit(0x40_u64).complex = Some(UnitHandle::fixture(0x41));
+        w.unit(UnitHandle::fixture(0x40)).complex = Some(UnitHandle::fixture(0x41));
         w.radius_units = UnitHandle::known([0x10, 0x11, 0x12]).to_vec();
-        w.unit(0x10_u64).complex = Some(UnitHandle::fixture(0x20));
-        w.unit(0x11_u64).complex = Some(UnitHandle::fixture(0x21));
+        w.unit(UnitHandle::fixture(0x10)).complex = Some(UnitHandle::fixture(0x20));
+        w.unit(UnitHandle::fixture(0x11)).complex = Some(UnitHandle::fixture(0x21));
         w.blocking.insert((0x21, 0), UnitHandle::known([0x33, 0x34]).to_vec());
         assert_eq!(
             FarmChoice::First { resource: Some(UnitHandle::fixture(0x40)) }.select(&mut w),
@@ -593,14 +586,14 @@ mod tests {
         let mut w = World::default();
         w.footprint_units = UnitHandle::known([0x31, 0x32]).to_vec();
         w.users = 3;
-        for m in [0x31_u64, 0x32] {
+        for m in UnitHandle::known([0x31, 0x32]) {
             *w.unit(m) = EeUnitsBuildUnit { unit_class: Some(UnitClassHandle::fixture(0x900)), ..Default::default() };
         }
         gather_near_building(&mut w, UnitHandle::fixture(0xa), UnitHandle::fixture(0xb), sim_world);
         // two first searches (the original's repeat only when the first finds none: here one), each rejection a search
         assert_eq!(w.log.iter().filter(|l| l.starts_with("search")).count(), 3, "{:?}", w.log);
         assert!(w.log.contains(&"new gather 32 b false".to_string()), "{:?}", w.log);
-        assert!(w.log.contains(&"start a 4023".to_string()));
+        assert!(w.log.contains(&"start a kActionMoveToWaitingArea".to_string()));
     }
 
     #[test]
@@ -609,12 +602,12 @@ mod tests {
         let mut add = |index, category| {
             let id = crate::ids::ClassId::new(index);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mCategory = category;
-            class.fields.mBlocksTile = true;
+            class.fields.category = category;
+            class.fields.blocks_tile = true;
             world.unit_classes_mut().insert(id, class);
             let mut unit = Box::new(crate::world::Unit::new(false));
-            unit.unit.mUnitClass = Some(id);
-            unit.unit.mHitPoints = 10;
+            unit.unit.unit_class = Some(id);
+            unit.unit.hit_points = 10;
             world.units_mut().insert(unit, false).1
         };
         let land = add(1, EEUnitCategory::kUnitCategoryLandCitizen);
@@ -635,10 +628,10 @@ mod tests {
     fn a_spot_needs_the_unit_on_one_of_the_resources_tiles() {
         let mut w = World::default();
         w.surrounding = vec![(3, 4)];
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
         assert!(at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), None));
-        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
+        *w.unit(UnitHandle::fixture(0xa)) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
     }
     #[test]
@@ -659,22 +652,22 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 17;
-        class.fields.mAnimalID = crate::world::unit_class_fields::NO_ANIMAL;
+        class.fields.unit_type = ClassId::new(17);
+        class.fields.animal_id = crate::world::unit_class_fields::NO_ANIMAL;
         world.unit_classes_mut().insert(id, class);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.fields.mMiningLimit = 1;
+        player.fields.mining_limit = 1;
         world.set_player(pid, player);
         let p = world.player_key(pid);
         let mut resource = Box::new(crate::world::Unit::new(false));
-        resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        resource.unit.mUnitClass = Some(id);
+        resource.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        resource.unit.unit_class = Some(id);
         let (key, r) = world.units_mut().insert(resource, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.rts.mPlayer = Some(pid);
-        worker.complex.mGatheredResource = Some(key);
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        worker.rts.player = Some(pid);
+        worker.complex.gathered_resource = Some(key);
         worker.push_owned_goal_queue(Default::default());
         let (_, h) = world.units_mut().insert(worker, true);
         let worker = h;
@@ -682,7 +675,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(0)));
         assert!(UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(1)));
         world.units_mut().set_gathering(h, true);
-        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
+        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(ClassId::new(17))));
         assert!(UnitStep::new(&mut world, r, false).mine_full(p));
         let (_, storage) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut search = MineSearch { worker, storage, owner: None };
@@ -691,21 +684,21 @@ mod tests {
         assert!(world.goals().is_empty());
         // A path search can move the worker to another player. Recheck
         // capacity for the originally sampled player, then allocate.
-        world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = None;
-        world.player_mut(pid).unwrap().fields.mMiningLimit = 2;
+        world.units_mut().get_by_handle_mut(h).unwrap().rts.player = None;
+        world.player_mut(pid).unwrap().fields.mining_limit = 2;
         world.goals_mut().enable_fixture_orders();
         let (gatherer, _, _) =
             WorkerOrder::Mine { search: &mut search, resource: Some(r) }.prepare_in(&mut world).unwrap();
         assert_eq!(gatherer, worker);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
-        assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
-        world.player_mut(pid).unwrap().fields.mMiningLimit = 1;
-        world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = Some(pid);
+        assert_eq!(world.goals().get(goal).unwrap().kind, crate::unit_ids::EEUnitGoalKind::kGoalGather);
+        world.player_mut(pid).unwrap().fields.mining_limit = 1;
+        world.units_mut().get_by_handle_mut(h).unwrap().rts.player = Some(pid);
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));
-        world.class_mut(id).unwrap().fields.mIsTree = true;
+        world.class_mut(id).unwrap().fields.is_tree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
-        world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_FARM as _;
+        world.class_mut(id).unwrap().fields.unit_type = known::unit::B_FARM;
         assert!(!UnitStep::new(&mut world, r, false).has_gather_room(worker));
         world.units_mut().set_gathering(h, false);
         assert!(UnitStep::new(&mut world, r, false).has_gather_room(worker));

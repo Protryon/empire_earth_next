@@ -37,7 +37,7 @@ fn mark_unit(owner: &WorldCell, unit: UnitHandle, change: SelectionChange, sim_w
     crate::gamecpp::records::with_unit_mut_in(
         unit,
         |u| {
-            u.rts.mIsEditorSelected = change == SelectionChange::Select;
+            u.rts.is_editor_selected = change == SelectionChange::Select;
         },
         sim_world,
     );
@@ -75,8 +75,8 @@ impl TabHost for Host {
     fn set_full_view(&mut self, full: bool) {
         if full {
             Stage.base_render_list();
-        } else {
-            crate::gamecpp::render_object::post_render_objects(true);
+        } else if let Some(owner) = owner_or_ui() {
+            crate::gamecpp::render_object::post_render_objects(&owner.graphics_thread, true);
         }
     }
     fn set_game_view(&mut self, [left, top, right, bottom]: [f32; 4]) {
@@ -99,18 +99,18 @@ impl EditorFormHost for Host {
         if editor_owner(None).is_none() {
             return u32::MAX;
         }
-        sim_world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID)
+        sim_world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.unit_id)
     }
     fn carries_cargo(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
         if editor_owner(None).is_none() {
             return false;
         }
         let units = sim_world.units();
-        let Some(unit) = units.get_by_handle(unit).filter(|u| u.rts.mTileNode.is_some()) else {
+        let Some(unit) = units.get_by_handle(unit).filter(|u| u.rts.tile_node.is_some()) else {
             return false;
         };
-        let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) else { return false };
-        complex.complex.mCargoRoom as i64 > 0 || !complex.complex.mCargo.is_empty()
+        let Some(complex) = unit.unit.complex_unit.and_then(|id| units.get(id)) else { return false };
+        complex.complex.cargo_room as i64 > 0 || !complex.complex.cargo.is_empty()
     }
     fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World) {
         send_unit_event(Some(tab), UnitEvent::ShowCargo(shown), sim_world);
@@ -140,11 +140,8 @@ impl EditorFormHost for Host {
         if let Some(owner) = owner_or_ui() {
             crate::gamecpp::world::sight_all(owner, false, sim_world);
         }
-        {
-            let _guard = crate::gamecpp::WorldReadGuard::acquire();
-            if let Some(owner) = owner_or_ui() {
-                ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
-            }
+        if let Some(owner) = owner_or_ui() {
+            ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
         }
         if let Some(owner) = editor_owner(None) {
             let mut turn = GeTransformation::IDENTITY;
@@ -155,9 +152,9 @@ impl EditorFormHost for Host {
     }
     fn open_form(&mut self, shell: FormKey, sim_world: &mut ee_sim::World) {
         if let Some(manager) = current_manager(sim_world).and_then(|id| sim_world.scenario_mut().manager_mut(id)) {
-            manager.fields.mIsMovingCamera = false;
+            manager.fields.is_moving_camera = false;
         }
-        crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
+        crate::gamecpp::minimap::minimap_redraw(sim_world);
         if let Some(form) = world_form::get(shell) {
             form.open();
         }
@@ -179,10 +176,12 @@ impl EditorFormHost for Host {
         }
     }
     fn step_grid(&mut self, back: bool) {
-        render_objects::step_grid_mode(back);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::step_grid_mode(&owner.graphics_thread, back);
+        }
     }
     fn mouse(&mut self) -> [f32; 2] {
-        let at = crate::gamecpp::msg_direct::mouse_position();
+        let at = ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.position());
         [at.x, at.y]
     }
 
@@ -203,7 +202,7 @@ impl EditorFormHost for Host {
     }
 
     fn preview_placement(&mut self, owner: &'static WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
+        crate::gamecpp::ghost_preview::preview_at(owner, session, owner.mouse.position(), sim_world);
     }
     fn open_world(
         &mut self,
@@ -300,7 +299,9 @@ pub(super) struct Stage;
 
 impl EditorStage for Stage {
     fn fade_in(&mut self) {
-        render_objects::post_fade_in(0);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::post_fade_in(&owner.graphics_thread, 0);
+        }
     }
     fn refresh_players(&mut self, players: TabKey, sim_world: &mut ee_sim::World) {
         crate::editor::editor_calls::with_players(Some(players), |tab, h| tab.refresh(h, sim_world));
@@ -308,9 +309,9 @@ impl EditorStage for Stage {
     fn pause_sounds(&mut self) {
         if let Some(owner) = owner_or_ui() {
             owner.music.pause();
+            crate::gamecpp::ambient_io::stop_sounds(owner);
+            crate::gamecpp::ambient_io::pause(owner);
         }
-        crate::gamecpp::ambient_io::stop_sounds();
-        crate::gamecpp::ambient_io::pause();
     }
     fn scroll_at_window_edges(&mut self, scroll: &mut GameAction) {
         let right = crate::ui_host::obj_direct::gb_window_width() - 1.0;
@@ -321,7 +322,7 @@ impl EditorStage for Stage {
         camera.set_counts_own_frames(on);
     }
     fn view(&mut self) -> [f32; 4] {
-        let view = crate::gamecpp::rast::game_viewport().view_rectangle;
+        let view = crate::ui_host::obj_direct::view_rect();
         [view.left, view.top, view.right, view.bottom]
     }
     fn set_game_view(&mut self, rectangle: [f32; 4]) {
@@ -334,23 +335,27 @@ impl EditorStage for Stage {
     }
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(owner) = owner_or_ui() {
-            crate::hud::mini_map_calls::ffi::ee_screens_mm_update(&owner.minimap, sim_world);
+            crate::hud::mini_map_calls::ffi::minimap_update(&owner.minimap, sim_world);
         }
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {
-        let mode = crate::gamecpp::records::with_settings(|s| s.mZoomStyle);
+        let mode = crate::gamecpp::records::with_settings(|s| s.zoom_style);
         if let Some(owner) = editor_owner(None) {
             crate::gamecpp::camera_io::set_mode(mode, sim_world, owner);
             crate::gamecpp::camera_io::set_changed(owner);
         }
     }
     fn base_render_list(&mut self) {
-        render_objects::post_clear();
-        render_objects::post_push(render_objects::RenderObject::UserInterface);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::post_clear(&owner.graphics_thread);
+            render_objects::post_push(&owner.graphics_thread, render_objects::RenderObject::UserInterface);
+        }
     }
     fn free_mouse(&mut self) {
         let (right, bottom) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-        crate::rts::mouse::with(|m| m.set_bounds(GeRectangle { left: 0.0, top: 0.0, right, bottom }, true));
+        if let Some(owner) = owner_or_ui() {
+            owner.mouse.set_bounds([0.0, 0.0, right, bottom]);
+        }
     }
 }
 

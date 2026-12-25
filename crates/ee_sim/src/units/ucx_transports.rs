@@ -1,4 +1,4 @@
-//! The transports' unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClassTransports.cpp):
+//! The transports' unit bodies over their host (the units' lane, round 7; were EEUnitClassTransports.cpp):
 //! `TransportFindBoardingLocation` (the searches the unit utilities' Rust, as the C++ called them),
 //! `TransportUnitCreated`, `TransportUnloadAt`, `LandTransportBadlyHurt`, `HelicopterTransportUnitCreated`,
 //! `EEHelicopterTransportPathToGoal`, `SpaceTransportUnitCreated`, `SpaceTransportAddToTile`/`RemoveFromTile`,
@@ -14,13 +14,11 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
+use ee_data::known;
 
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
-const UNIT_TYPE_SIEGE04_TOWER: i64 = ee_data::known::unit::SIEGE04_TOWER as i64;
-const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as i64;
-const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 pub(super) enum Boarding {
     Adjacent,
@@ -30,13 +28,13 @@ pub(super) enum Boarding {
 impl Boarding {
     pub(super) fn read(world: &crate::World, transport: Option<UnitHandle>, cargo: Option<UnitHandle>) -> Self {
         let Some((unit, class)) = super::rec::unit_and_class_in(world, cargo) else { return Self::Adjacent };
-        let stats = unit.unit.mStats;
-        if world.upgrade(stats).is_none_or(|s| s.fields.mMaxVelocity <= 0.) {
+        let stats = unit.unit.stats;
+        if world.upgrade(stats).is_none_or(|s| s.fields.max_velocity <= 0.) {
             return Self::Adjacent;
         }
         Self::Moving {
-            domains: class.map_or(Domains::NONE, |c| c.fields.mDomains),
-            size: class.map_or(0, |c| c.fields.mTileSize),
+            domains: class.map_or(Domains::NONE, |c| c.fields.domains),
+            size: class.map_or(0, |c| c.fields.tile_size),
             position: super::unit_geom::position_of_in(world, transport),
         }
     }
@@ -57,20 +55,20 @@ impl UnloadPlan {
         use super::kinds::{class_kinds_of, ClassKinds};
         let Some(class) = class else { return Self::Unsupported };
         let fields = &class.unit_class().fields;
-        let kinds = class_kinds_of(fields.mCategory);
-        let kind = i64::from(fields.mUnitType);
-        if kinds.is(ClassKinds::FORTRESS) && kind == UNIT_TYPE_TELEPORTER {
+        let kinds = class_kinds_of(fields.category);
+        let kind = fields.unit_type;
+        if kinds.is(ClassKinds::FORTRESS) && kind == known::unit::B_TELEPORTER {
             let motion = unit.complex_fields();
-            return if motion.mPower < i32::from(FORTRESS_UNLOAD_COST) {
+            return if motion.power < i32::from(FORTRESS_UNLOAD_COST) {
                 Self::InsufficientPower
             } else {
-                Self::Teleport { occupied: (fields.mTransportCapacity as u32).wrapping_sub(motion.mCargoRoom as u32) }
+                Self::Teleport { occupied: (fields.transport_capacity as u32).wrapping_sub(motion.cargo_room as u32) }
             };
         }
         if !kinds.is(ClassKinds::TRANSPORT | ClassKinds::FORTRESS) {
             return Self::Unsupported;
         }
-        Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
+        Self::Transport { tower: matches!(kind, known::unit::SIEGE04_TOWER | known::unit::SIEGE06_HEAVY_TOWER) }
     }
 
     pub(super) fn run(
@@ -101,11 +99,11 @@ pub(super) struct UnloadCharge {
 impl UnloadCharge {
     pub(super) fn apply_in(self, world: &mut crate::World) {
         let Some((unit, class)) = super::rec::unit_and_class_in(world, self.unit) else { return };
-        let capacity = class.map_or(0, |c| c.fields.mTransportCapacity);
-        let after = (capacity as u32).wrapping_sub(unit.complex.mCargoRoom as u32);
+        let capacity = class.map_or(0, |c| c.fields.transport_capacity);
+        let after = (capacity as u32).wrapping_sub(unit.complex.cargo_room as u32);
         if self.occupied != after {
             let fraction = self.occupied.wrapping_sub(after) as f32 / capacity as f32;
-            let power = unit.complex.mPower.wrapping_sub(lrintf(fraction * f32::from(FORTRESS_UNLOAD_COST)) as i32);
+            let power = unit.complex.power.wrapping_sub(lrintf(fraction * f32::from(FORTRESS_UNLOAD_COST)) as i32);
             UnitEdit::Power(power).apply_in(world, self.unit);
         }
     }
@@ -187,11 +185,11 @@ impl UnloadPassengers {
         class: Option<&crate::world::UnitClass>,
     ) -> Option<Self> {
         use super::kinds::{class_kinds_of, ClassKinds};
-        if !class_kinds_of(class?.fields.mCategory).is(ClassKinds::LAND_TRANSPORT) {
+        if !class_kinds_of(class?.fields.category).is(ClassKinds::LAND_TRANSPORT) {
             return None;
         }
-        let transport = world.units().get(unit.unit.mComplexUnit?)?;
-        let passengers = transport.complex.mCargo.iter().filter_map(|&id| world.units().key_of(id?)).collect();
+        let transport = world.units().get(unit.unit.complex_unit?)?;
+        let passengers = transport.complex.cargo.iter().filter_map(|&id| world.units().key_of(id?)).collect();
         Some(Self { transport: transport.key(), passengers })
     }
 

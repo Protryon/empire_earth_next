@@ -241,8 +241,7 @@ pub fn active_theme() -> &'static ThemeConfig {
 // UI Click Sound Playback (mButtonDownSound, sounds\button3.wav)
 // =====================================================================================================================
 
-/// Caches loaded UI sound sample IDs by relative sound path (owned by the iced runtime, invalidated cleanly
-/// on sound-manager lifecycle rather than keyed by raw pointer addresses).
+/// The sample IDs of the UI sounds loaded so far, by relative sound path. An empty screen stack clears it.
 #[derive(Default)]
 pub struct SoundCache {
     samples: HashMap<String, SampleId>,
@@ -253,60 +252,69 @@ impl SoundCache {
     pub fn clear(&mut self) {
         self.samples.clear();
     }
+}
 
-    /// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`; both answer `None` when the
-    /// manager has no sample or instance. A failed load is not cached.
-    /// When `manager_ready` is `false`, clears any stale cached sample IDs and returns `false`.
-    pub fn play_with(
-        &mut self,
-        manager_ready: bool,
-        sound_path: &str,
-        mut load_fn: impl FnMut(&[u8]) -> Option<SampleId>,
-        mut play_fn: impl FnMut(SampleId) -> Option<InstanceId>,
-    ) -> bool {
-        if !manager_ready {
-            self.samples.clear();
+/// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`; both answer `None` when the manager has no
+/// sample or instance. A failed load is not cached. When `manager_ready` is `false`, clears any stale cached sample IDs
+/// and returns `false`.
+///
+/// `lend` gives the cache for one look or one store. Loading reads a file and playing waits for the sound manager, so
+/// neither runs while the cache is lent: it lies in the screens' mailbox, which the graphics thread needs every frame.
+fn play_with(
+    lend: impl Fn(&mut dyn FnMut(&mut SoundCache)),
+    manager_ready: bool,
+    sound_path: &str,
+    load_fn: impl FnOnce(&[u8]) -> Option<SampleId>,
+    play_fn: impl FnOnce(SampleId) -> Option<InstanceId>,
+) -> bool {
+    if !manager_ready {
+        lend(&mut SoundCache::clear);
+        return false;
+    }
+    if sound_path.is_empty() {
+        return false;
+    }
+    let mut cached = None;
+    lend(&mut |cache| cached = cache.samples.get(sound_path).copied());
+    let sample_id = if let Some(cached) = cached {
+        cached
+    } else {
+        let Some(loaded) = load_fn(sound_path.as_bytes()) else {
             return false;
-        }
-        if sound_path.is_empty() {
-            return false;
-        }
-        let sample_id = if let Some(&cached) = self.samples.get(sound_path) {
-            cached
-        } else {
-            let Some(loaded) = load_fn(sound_path.as_bytes()) else {
-                return false;
-            };
-            self.samples.insert(sound_path.to_owned(), loaded);
-            loaded
         };
-        play_fn(sample_id).is_some()
-    }
+        lend(&mut |cache| {
+            cache.samples.insert(sound_path.to_owned(), loaded);
+        });
+        loaded
+    };
+    play_fn(sample_id).is_some()
+}
 
-    /// Plays a UI sound effect by relative path (e.g. `sounds\button3.wav`) on the UI thread via `ee_audio`.
-    /// Safe no-op if `gSoundManager` is not initialized or under unit tests.
-    pub fn play_ui_sound(&mut self, sound_path: &str) -> bool {
-        #[cfg(test)]
-        {
-            let _ = sound_path;
-            false
-        }
-        #[cfg(not(test))]
-        {
-            let manager = ee_audio::sound::managerobj::current();
-            self.play_with(
-                manager.is_some(),
-                sound_path,
-                |name| manager.and_then(|m| m.load(name, ee_audio::sound::managerobj::CategoryId(0), 1)),
-                |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)),
-            )
-        }
+/// Plays a UI sound effect by relative path (e.g. `sounds\button3.wav`) on the UI thread via `ee_audio`. Call it
+/// without the screens' mailbox. Safe no-op if `gSoundManager` is not initialized or under unit tests.
+pub fn play_ui_sound(sound_path: &str) -> bool {
+    #[cfg(test)]
+    {
+        let _ = sound_path;
+        false
     }
+    #[cfg(not(test))]
+    {
+        let manager = ee_audio::sound::managerobj::current();
+        play_with(
+            |step| super::mailbox::mailbox(|m| step(&mut m.sound_cache)),
+            manager.is_some(),
+            sound_path,
+            |name| manager.and_then(|m| m.load(name, ee_audio::sound::managerobj::CategoryId(0), 1)),
+            |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)),
+        )
+    }
+}
 
-    /// Plays the configured button click sound (`mButtonDownSound`, defaulting to `sounds\button3.wav`).
-    pub fn play_button_click_sound(&mut self) -> bool {
-        self.play_ui_sound(&active_theme().button_down_sound)
-    }
+/// Plays the configured button click sound (`mButtonDownSound`, defaulting to `sounds\button3.wav`).
+#[cfg(not(test))]
+pub fn play_button_click_sound() -> bool {
+    play_ui_sound(&active_theme().button_down_sound)
 }
 
 // =====================================================================================================================
@@ -557,7 +565,7 @@ impl TextureSource {
     /// The game's own choice: an active mod's file, else the settings' texture pack or the original.
     fn active(name: &str) -> Self {
         #[cfg(not(test))]
-        let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
+        let resolution = crate::gamecpp::records::with_settings(|s| s.texture_resolution);
         #[cfg(test)]
         let resolution = 0;
         match crate::mods::active().picture_file(name) {
@@ -594,7 +602,7 @@ fn texture_from_file(path: &Path) -> Result<Rgba, String> {
 }
 
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
-/// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
+/// `texture_resolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
     TextureSource::active(name).read()
 }
@@ -1242,18 +1250,20 @@ mod tests {
 
     #[test]
     fn sound_cache_loads_once_and_clears_on_lifecycle() {
-        let mut cache = SoundCache::default();
+        let kept = std::sync::Mutex::new(SoundCache::default());
+        let lend = |step: &mut dyn FnMut(&mut SoundCache)| step(&mut kept.lock().unwrap());
         let (sample, instance) = (SampleId::from_raw, InstanceId::from_raw);
         let mut loads = 0usize;
         let mut plays = Vec::new();
 
         // Unavailable manager or empty path is a safe no-op
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
-        assert!(!cache.play_with(true, "", |_| sample(42), |_| instance(1)));
+        assert!(!play_with(lend, false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
+        assert!(!play_with(lend, true, "", |_| sample(42), |_| instance(1)));
 
         // First call loads and plays; second call hits cache
         for _ in 0..2 {
-            assert!(cache.play_with(
+            assert!(play_with(
+                lend,
                 true,
                 BUTTON_DOWN_SOUND,
                 |name| {
@@ -1273,7 +1283,8 @@ mod tests {
         // A failed load does not cache or play, and a later load of the same path is tried again
         let mut missing_loads = 0;
         for _ in 0..2 {
-            assert!(!cache.play_with(
+            assert!(!play_with(
+                lend,
                 true,
                 r"sounds\missing.wav",
                 |_| {
@@ -1286,11 +1297,12 @@ mod tests {
         assert_eq!(missing_loads, 2);
 
         // A cached sample whose play finds no instance answers false and stays cached
-        assert!(!cache.play_with(true, BUTTON_DOWN_SOUND, |_| panic!("cached"), |_| None));
+        assert!(!play_with(lend, true, BUTTON_DOWN_SOUND, |_| panic!("cached"), |_| None));
 
         // Manager teardown (manager_ready == false) clears cached sample IDs; next session reloads cleanly
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
-        assert!(cache.play_with(
+        assert!(!play_with(lend, false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
+        assert!(play_with(
+            lend,
             true,
             BUTTON_DOWN_SOUND,
             |_| {
@@ -1304,6 +1316,28 @@ mod tests {
         ));
         assert_eq!(loads, 2);
         assert_eq!(plays.last(), Some(&8));
+    }
+
+    /// The graphics thread takes the screens' mailbox for every frame. With the cache still lent, the locks below would
+    /// wait for this same thread for good.
+    #[test]
+    fn a_sound_loads_and_plays_with_the_mailbox_free() {
+        let kept = std::sync::Mutex::new(SoundCache::default());
+        let free = || drop(kept.try_lock().expect("the cache is lent while the sound manager works"));
+        let played = play_with(
+            |step| step(&mut kept.lock().unwrap()),
+            true,
+            BUTTON_DOWN_SOUND,
+            |_| {
+                free();
+                SampleId::from_raw(7)
+            },
+            |_| {
+                free();
+                InstanceId::from_raw(1)
+            },
+        );
+        assert!(played);
     }
 
     #[test]

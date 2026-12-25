@@ -16,8 +16,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::beam::{stretch, stretch_y, EeGfxBeamVertex};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::golden_farm::dump_mesh;
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
+use crate::view::golden_mouse::{check, Log, Rng};
 use ee_sim::world::effect_store::tracer::aim;
 
 const GOLDEN: &str = include_str!("golden_beam.txt");
@@ -164,18 +164,13 @@ fn the_beam_matches_the_cpp_golden() {
         let _screen = g.r();
         let _fog = g.r();
         stretch(&mut vertices, length, width, scroll);
-        let mesh: Vec<EeGfxMeshVertex> = vertices
+        let mesh: Vec<MeshVertex> = vertices
             .iter()
-            .map(|v| EeGfxMeshVertex {
-                set: EE_GFX_MESH_POINT | EE_GFX_MESH_COORD,
-                point: v.point,
-                coord: v.coord,
-                ..Default::default()
-            })
+            .map(|v| MeshVertex { point: Some(v.point), coord: Some(v.coord), ..Default::default() })
             .collect();
         log.t("model");
         log.i(0);
-        dump_mesh(&mut log, &mesh, &[EeGfxMeshTriangle::default(); 4], Ge3DPoint::default());
+        dump_mesh(&mut log, &mesh, &[None; 4], Ge3DPoint::default());
         let cut = log.0.rfind(" place").unwrap();
         log.0.truncate(cut);
         log.t("mat");

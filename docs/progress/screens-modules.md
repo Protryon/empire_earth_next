@@ -209,7 +209,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `sci_calls` | [`menu::sci_calls`](../../crates/ee_game/src/menu/sci_calls.rs) |
 | `scr_direct` | [`ui_host::scr_direct`](../../crates/ee_game/src/ui_host/scr_direct.rs) |
 | `scr_rec` | [`ui_host::scr_rec`](../../crates/ee_game/src/ui_host/scr_rec.rs) |
-| `scratch` | [`ui_host::scratch`](../../crates/ee_game/src/ui_host/scratch.rs) |
+| `scratch` | gone: what it kept are arguments and results |
 | `screens_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `screens_more_calls` | [`ui_host::screens_more_calls`](../../crates/ee_game/src/ui_host/screens_more_calls.rs) |
 | `select_units` | [`input::select_units`](../../crates/ee_game/src/input/select_units.rs) |

@@ -16,8 +16,8 @@ use super::{
 };
 
 pub(super) fn start_meteor(step: &mut DisasterStep<'_>) -> bool {
-    step.fields.mFloatPlaceHolder1 = 100.;
-    step.fields.mFloatPlaceHolder2 = 0.;
+    step.fields.float_place_holder1 = 100.;
+    step.fields.float_place_holder2 = 0.;
     true
 }
 
@@ -29,8 +29,8 @@ enum MeteorTick {
 }
 
 fn meteor_tick(fields: &EeCalamityFields, lifetime: f32) -> MeteorTick {
-    if fields.mTimeAlive < lifetime {
-        if fields.mTimeAlive > fields.mFloatPlaceHolder1 {
+    if fields.time_alive < lifetime {
+        if fields.time_alive > fields.float_place_holder1 {
             MeteorTick::Launch
         } else {
             MeteorTick::Waiting
@@ -43,7 +43,7 @@ fn meteor_tick(fields: &EeCalamityFields, lifetime: f32) -> MeteorTick {
 /// Advance by one interval even if several launches are overdue.
 fn schedule_launch(fields: &mut EeCalamityFields, class: &ClassSnapshot, random: f32) {
     let min = class.meteor_minimum_interval;
-    fields.mFloatPlaceHolder1 += min + (class.meteor_maximum_interval - min) * random;
+    fields.float_place_holder1 += min + (class.meteor_maximum_interval - min) * random;
 }
 
 fn sound_delay(random: f32) -> f32 {
@@ -67,15 +67,15 @@ fn meteor_storm(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> i3
         OrderObservation::RandomGenerate(draw).emit(owner, sim_world);
     }
     schedule_launch(&mut step.fields, step.class, draw);
-    let time = step.fields.mTimeAlive;
-    if step.fields.mFloatPlaceHolder2 < time {
+    let time = step.fields.time_alive;
+    if step.fields.float_place_holder2 < time {
         step.commit(sim_world);
         OrderMedia::PlayAtTarget { handle: step.handle }.emit(owner, sim_world);
         let delay = sound_delay(sim_world.draw());
         if step.capture {
             OrderObservation::RandomRange(delay).emit(owner, sim_world);
         }
-        step.fields.mFloatPlaceHolder2 = delay + time;
+        step.fields.float_place_holder2 = delay + time;
     }
     0
 }
@@ -90,11 +90,11 @@ fn volcano_result(class: &ClassSnapshot, time: f32, effect: i32) -> i32 {
 
 #[cfg(not(test))]
 pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
-    let time = step.fields.mTimeAlive + elapsed;
+    let time = step.fields.time_alive + elapsed;
     if step.class.kind == Some(Calamity::kCalamityVolcano) {
         OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner, sim_world);
     }
-    step.fields.mTimeAlive = time;
+    step.fields.time_alive = time;
     match step.class.kind {
         Some(Calamity::kCalamityMeteorStorm) => {
             step.commit(sim_world);
@@ -120,18 +120,18 @@ mod tests {
             meteor_maximum_interval: 300.,
             ..Default::default()
         };
-        let mut fields = EeCalamityFields { mTimeAlive: 50., ..Default::default() };
+        let mut fields = EeCalamityFields { time_alive: 50., ..Default::default() };
         assert_eq!(meteor_tick(&fields, class.lifetime), MeteorTick::Launch);
         schedule_launch(&mut fields, &class, 0.5);
-        assert_eq!(fields.mFloatPlaceHolder1, 200.);
-        assert_eq!(sound_delay(0.2) + fields.mTimeAlive, 850.);
-        fields.mTimeAlive = 200.;
+        assert_eq!(fields.float_place_holder1, 200.);
+        assert_eq!(sound_delay(0.2) + fields.time_alive, 850.);
+        fields.time_alive = 200.;
         assert_eq!(meteor_tick(&fields, class.lifetime), MeteorTick::Waiting);
-        fields.mTimeAlive = 2999.;
+        fields.time_alive = 2999.;
         assert_eq!(meteor_tick(&fields, class.lifetime), MeteorTick::Launch);
         schedule_launch(&mut fields, &class, 0.5);
-        assert_eq!(fields.mFloatPlaceHolder1, 400.);
-        fields.mTimeAlive = 3000.;
+        assert_eq!(fields.float_place_holder1, 400.);
+        fields.time_alive = 3000.;
         assert_eq!(meteor_tick(&fields, class.lifetime), MeteorTick::Finished);
     }
 

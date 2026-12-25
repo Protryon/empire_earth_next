@@ -1,11 +1,12 @@
-//! TEST ONLY: the unit classes' bodies' record (UCBD; ee/EEUnitClassKinds.h `EEUCNote`; the units' lane, round 9:
-//! its state and fold in Rust, the notes' words still gathered by the C++ wrappers). The outermost note
-//! folds its words into the physics tick's FNV-1a 64; the record (the tick, the calls, the digest) is written when a
-//! later tick's first note ends. Every 20,000 ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is
-//! noted unless the capture runs.
+//! TEST ONLY: the unit classes' bodies' record (UCBD). The outermost note folds its words into the physics tick's
+//! FNV-1a 64; the record (the tick, the calls, the digest) is written when a later tick's first note ends. Every 20,000
+//! ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is noted unless the capture runs.
 
 use super::notes::{Call, CallNotes, Output};
+use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 
 /// "UCBD"
 pub const UCBD: u32 = 0x4442_4355;
@@ -20,27 +21,27 @@ pub trait NoteWorld {
     /// `((const RTSUnit*)unit)->mUnitID` of a live unit
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32;
     /// `class->mUnitType` of a live class
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32;
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId;
     /// the complex unit's waypoints: location x, y, z, distance, start distance
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]>;
     /// `mPhysicalModel.GetLocation()`'s x, y, z
     fn location(&self, unit: Option<UnitHandle>) -> [f32; 3];
-    /// `mGoalState`: its kind and, a location (or heal) goal's, its point
-    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)>;
-    /// the unit's `mHomeBase` (0: none)
+    /// `goal_state`: its kind and, a location (or heal) goal's, its point
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)>;
+    /// the unit's `home_base` (0: none)
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
-    /// the unit's `mResourceAmount` and `mResourceType`
-    fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32);
+    /// the unit's `resource_amount` and `resource_type`
+    fn resource(&self, unit: Option<UnitHandle>) -> (i32, ResourceType);
 }
 
 /// Resolve all words for one phase from a single arena borrow. The caller
 /// discards this view before executing the body and borrows again afterwards.
 impl NoteWorld for crate::World {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
-        self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
+        self.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id)
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
-        self.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType)
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
+        self.unit_classes().by_handle(class).map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
         let Some(list) = self.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
@@ -54,20 +55,20 @@ impl NoteWorld for crate::World {
     fn location(&self, unit: Option<UnitHandle>) -> [f32; 3] {
         crate::world::UnitView::from_world_handle(self, unit).map_or([0.0; 3], |u| u.location())
     }
-    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)> {
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(Option<EEUnitGoalKind>, Option<[f32; 3]>)> {
         let view = crate::world::UnitView::from_world_handle(self, unit)?;
         let goal = view.goal_id()?;
-        let kind = view.goal_in(self).map_or(0, |g| g.0);
-        let point = matches!(kind, crate::units::location::GOAL_LOCATION | crate::combat::goal_heal::GOAL_HEAL_UNIT)
+        let kind = view.goal_in(self).and_then(|g| g.0);
+        let point = matches!(kind, Some(EEUnitGoalKind::kGoalLocation | EEUnitGoalKind::kGoalHealUnit))
             .then(|| crate::units::location::movement_in(self, goal).location);
         Some((kind, point))
     }
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.mHomeBase)
+        self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.home_base)
     }
-    fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32) {
+    fn resource(&self, unit: Option<UnitHandle>) -> (i32, ResourceType) {
         crate::world::UnitView::from_world_handle(self, unit)
-            .map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
+            .map_or((0, ResourceType::NONE), |u| (u.resource_amount() as i32, u.resource_type()))
     }
 }
 
@@ -123,7 +124,7 @@ impl Note {
         if self.call.is_none() {
             return self;
         }
-        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class)) };
+        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class).raw()) };
         self.i(v)
     }
     /// `Ts`: a tile vector's length and tiles
@@ -165,7 +166,7 @@ impl Note {
                 self.i(-1);
             }
             Some((kind, point)) => {
-                self.i(i64::from(kind));
+                self.i(kind.map_or(0, |kind| kind as i64));
                 if let Some(p) = point {
                     self.p(p);
                 }
@@ -181,13 +182,13 @@ impl Note {
         let base = n.home_base(unit);
         self.u(n, base)
     }
-    /// `I(mResourceAmount).I((long)mResourceType)`
+    /// `I(resource_amount).I((long)resource_type)`
     pub fn resource<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: Option<UnitHandle>) -> &mut Self {
         if self.call.is_none() {
             return self;
         }
         let (amount, kind) = n.resource(unit);
-        self.i(i64::from(amount)).i(i64::from(kind))
+        self.i(i64::from(amount)).i(i64::from(kind.saved()))
     }
     /// Fold only after the body and its nested callbacks return.
     fn end(self, notes: &CallNotes<64>, tick: u32) -> Option<Output<64>> {

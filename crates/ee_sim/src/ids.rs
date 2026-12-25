@@ -1,8 +1,12 @@
 //! Typed identifiers for simulation objects (Phase 3 object model).
 //!
 //! Every simulation family has its own strongly typed id newtype:
-//! - [`ClassId`]: fixed unit-class table index (`u16`), no generation.
+//! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
+//! - [`TechnologyId`]: a technology by its `id` in the data.
+//! - [`FamilyId`]: a family of unit types by its row in the data.
+//! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
+//! - [`LobbySeat`]: a line of the lobby (`0..16`); [`NetSlot`]: a machine of a network game.
 //! - [`TilePos`]: map tile coordinates (`x: u16, y: u16`).
 //! - [`UnitId`], [`GoalId`], [`GroupId`], [`AreaId`], [`EffectId`]: generational `{ index: u32, gen: u32 }` arena keys
 //!   implementing [`ArenaKey`].
@@ -11,6 +15,8 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
+pub use ee_base::net_slot::NetSlot;
+pub use ee_data::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
@@ -24,27 +30,6 @@ pub trait ArenaKey: Copy + Clone + Eq + PartialEq + Ord + PartialOrd + Hash + fm
     fn index(self) -> u32;
     /// Generation counter for stale-key detection.
     fn gen(self) -> u32;
-}
-
-/// Unit class table index (`gUnitClassTable`), fixed after load.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct ClassId(u16);
-
-impl ClassId {
-    /// Creates a `ClassId` from a table index.
-    pub const fn new(index: u16) -> Self {
-        Self(index)
-    }
-
-    /// Returns the index as `usize` for slice indexing.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    /// Returns the raw `u16` index.
-    pub const fn raw(self) -> u16 {
-        self.0
-    }
 }
 
 /// Unit behavior table index (`EEUnitBehavior::sTable` / `dbunitbehavior.dat`), fixed after load.
@@ -84,6 +69,8 @@ pub struct PlayerId(u8);
 impl PlayerId {
     /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
     pub const MAX_SLOTS: usize = 17;
+    /// Nature, player 0.
+    pub const GAIA: Self = Self(0);
 
     /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
     pub const fn new(slot: u8) -> Option<Self> {
@@ -111,6 +98,56 @@ impl PlayerId {
     /// Returns the raw `u8` slot index.
     pub const fn raw(self) -> u8 {
         self.0
+    }
+}
+
+/// A line of the lobby, `0..16`: a place to play from before the players exist. The host sits in the first. It is
+/// neither a [`PlayerId`] (Gaia is player 0) nor a [`NetSlot`] (a computer's seat has no machine).
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct LobbySeat(u8);
+
+impl LobbySeat {
+    pub const COUNT: usize = 16;
+    /// The host's seat.
+    pub const HOST: Self = Self(0);
+
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index < Self::COUNT {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+
+    /// The seat of a player of the game: player 1 has the first. Gaia has none.
+    pub const fn of_player(player: PlayerId) -> Option<Self> {
+        match player.raw() {
+            0 => None,
+            number => Some(Self(number - 1)),
+        }
+    }
+
+    /// The player who sits here in a game whose players are the seats' in their order.
+    pub const fn player(self) -> PlayerId {
+        PlayerId(self.0 + 1)
+    }
+
+    /// Every seat, the host's first.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..Self::COUNT as u8).map(Self)
+    }
+
+    /// A list with a value for each seat.
+    pub fn by_seat<T>(mut of: impl FnMut(Self) -> T) -> [T; Self::COUNT] {
+        core::array::from_fn(|index| of(Self(index as u8)))
     }
 }
 
@@ -148,6 +185,16 @@ impl SavedUnitId {
     /// Builds a `SavedUnitId` from its owning player slot and 24-bit per-player sequence number.
     pub const fn from_parts(player: PlayerId, sequence: u32) -> Self {
         Self(((player.raw() as u32) << 24) | (sequence & 0x00FF_FFFF))
+    }
+
+    /// Reads a record's number, where all ones (-1) names no unit. A unit with any other number need not exist: it may
+    /// have died before the record is read.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == -1 {
+            None
+        } else {
+            Some(Self(number as u32))
+        }
     }
 
     /// Returns the raw `u32` value.
@@ -434,8 +481,6 @@ define_opaque_handle! {
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// A template's sound media.
-    AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
     /// A row of the calamity classes: the world's class record, or the row's number plus one in a session without them.
@@ -444,8 +489,8 @@ define_opaque_handle! {
     CalamityHelperHandle = CalamityHelper;
     /// A game's weather: the world's, or the one of a game being made or loaded.
     EnvironmentHandle = Environment;
-    /// The contagion functor of a calamity class.
-    ContagionFunctorHandle;
+    /// The manager of the effects drawn for a game: the world's, or the one of a game being made or loaded.
+    EffectManagerHandle = EffectManager;
     /// A unit set: its index in the table plus one.
     UnitSetHandle;
     /// A computer player's resource centre.
@@ -461,7 +506,7 @@ define_opaque_handle! {
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
     /// A row of the sound table.
-    SoundObjectHandle;
+    SoundObjectHandle = Sound;
     /// A row of the graphic table. The key of an earlier table names no new row.
     GraphicObjectHandle = Graphic;
     /// A row of the button table.
@@ -477,8 +522,7 @@ impl UnitHandle {
     }
 }
 
-/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code of the game crate not
-/// yet converted passes on. `ee_sim` itself passes handles only.
+/// What a player lookup takes: a handle, or a handle that may be missing.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }
@@ -497,22 +541,8 @@ impl PlayerKey for Option<PlayerHandle> {
     }
 }
 
-impl PlayerKey for u64 {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(self)
-    }
-}
-
-impl PlayerKey for usize {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self)
-    }
-}
-
-/// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// What a unit lookup takes: a handle, or a handle that may be missing. A handle outlives its unit and then finds
+/// nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -531,16 +561,8 @@ impl UnitHandleKey for Option<UnitHandle> {
     }
 }
 
-/// Tests alone still name a unit by the integer that `Units::insert` returns. This goes with that integer.
-impl UnitHandleKey for u64 {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self)
-    }
-}
-
-/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
-/// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, or a handle
+/// that may be missing.
 pub trait HandleKey<H>: Copy {
     fn key(self) -> Option<H>;
 }
@@ -562,12 +584,6 @@ macro_rules! handle_keys {
                 }
             }
 
-            impl HandleKey<$name> for u64 {
-                #[inline]
-                fn key(self) -> Option<$name> {
-                    $name::from_u64(self)
-                }
-            }
         )*
     };
 }
@@ -644,14 +660,6 @@ mod tests {
                 assert_eq!(UnitHandle::opt_u64(x), a);
             }
         }
-    }
-
-    #[test]
-    fn class_id_round_trips() {
-        let c = ClassId::new(42);
-        assert_eq!(c.raw(), 42);
-        assert_eq!(c.index(), 42);
-        assert!(ClassId::new(1) < ClassId::new(2));
     }
 
     #[test]

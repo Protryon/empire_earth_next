@@ -52,10 +52,10 @@ pub(crate) fn select(world: &ee_sim::World) {
     record_label(WONDERS_TO_WIN, &count_line(&string(30409), wonders, None));
     let epoch = ee_sim::world::WorldView::from_world(world)
         .and_then(|view| view.current_player_in(world))
-        .and_then(|player| player.player().objects.mTechnologies)
+        .and_then(|player| player.player().objects.technologies)
         .map(|id| {
             let tree = world.tech().tree_fields(id);
-            world.tech().epoch_title_id(shown_epoch(tree.mStartEpoch, tree.mEndEpoch))
+            world.tech().epoch_title_id(shown_epoch(tree.start_epoch, tree.end_epoch))
         })
         .expect("a live tech tree");
     record_label(WONDERS_AVAILABLE, &epoch_line(&string(30408), &string(epoch as u32)));

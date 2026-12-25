@@ -14,7 +14,6 @@ use ee_sim::ai::manifest::{self, Entry};
 use ee_sim::ai::seat;
 
 /// `EEComputerPlayer::mEngine`: the engine a computer player plays with.
-/// cbindgen:enum-class=false
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
 pub enum EECPEngineKind {
@@ -24,7 +23,6 @@ pub enum EECPEngineKind {
 
 /// Stored choices (`EEGameOptionsPlayer::mEngine`): 0 classic, 1 random, 2 + k the manifest's entry k.
 /// Menu positions can differ when an entry is hidden or backs Classic.
-/// cbindgen:enum-class=false
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
 pub enum EECPEngineChoice {
@@ -357,7 +355,7 @@ pub fn choice_by_name(name: &[u8]) -> i64 {
 }
 
 /// `EECPEngineChoiceCount`: 2 + the manifest's entries.
-pub fn ee_cp_engine_choice_count() -> u64 {
+pub fn engine_choice_count() -> u64 {
     CHOICE_FIRST_AI + ais().len() as u64
 }
 
@@ -451,11 +449,6 @@ pub fn folder_hash() -> u32 {
     })
 }
 
-/// `EECPAIFolderHash`
-pub fn ee_cp_engine_folder_hash() -> u32 {
-    folder_hash()
-}
-
 // ---- the resolve
 
 /// EE_AI_ENGINE (TEST ONLY): the choices in turn by player id from player 1 (empty: unset); an unknown name is logged
@@ -478,7 +471,7 @@ fn overrides(output: &ee_sim::world::game_log::GameLog) -> &'static [i64] {
 }
 
 /// `EECPEngineResolve`: the choice a computer player of lobby slot `slot` plays with (seat.rs).
-pub fn ee_cp_engine_resolve(
+pub fn cp_engine_resolve(
     output: &ee_sim::world::game_log::GameLog,
     choice: u64,
     seed: u64,

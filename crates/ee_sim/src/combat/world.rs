@@ -2,17 +2,19 @@
 //! World borrows finish before callbacks that may change the current target or class.
 
 use super::damage::{HitKind, HitResult};
-use crate::app::minimap::OFF_MAP;
+#[cfg(not(test))]
+use crate::astar::kinds::MachineType;
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
-use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,15 +63,10 @@ pub enum Obstruction {
     Terrain([i32; 2]),
 }
 
-// the original's constants
-const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
-const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
-/// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
+/// The world of the bodies here: the reads plus the operations (a mock in the tests).
 pub trait WorldHost: QueryHost {
     fn other_continent(
         &mut self,
@@ -305,11 +302,11 @@ struct IgnoreTarget {
 
 impl IgnoreTarget {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
-        let tile = |handle| world.units().get_by_handle(handle).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        let tile = |handle| world.units().get_by_handle(handle).map_or((0, 0), |u| u.rts.tile_or_far().into());
         Self {
             here: tile(unit),
             from: tile(target),
-            id: world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
+            id: world.units().get_by_handle(target).map_or(0, |u| u.rts.unit_id),
             now: world.game_time_ms(),
         }
     }
@@ -317,13 +314,13 @@ impl IgnoreTarget {
     /// Only the first matching entry matters. Expiry drops every older entry,
     /// but moving away from the original tiles drops just this one.
     fn check(&self, entries: &mut Vec<Ignored>, check_location: bool) -> bool {
-        let Some(index) = entries.iter().position(|e| e.mUnitID == self.id) else { return false };
+        let Some(index) = entries.iter().position(|e| e.unit_id == self.id) else { return false };
         let entry = entries[index];
-        if entry.mTime <= self.now {
+        if entry.time <= self.now {
             entries.truncate(index);
             return false;
         }
-        if check_location && (self.here != (entry.mTileX, entry.mTileY) || self.from != (entry.mFromX, entry.mFromY)) {
+        if check_location && (self.here != (entry.tile_x, entry.tile_y) || self.from != (entry.from_x, entry.from_y)) {
             entries.remove(index);
             return false;
         }
@@ -332,18 +329,18 @@ impl IgnoreTarget {
 
     fn remember(&self, entries: &mut Vec<Ignored>) {
         let time = self.now.wrapping_add(W_IGNORE_TIME);
-        if let Some(entry) = entries.iter_mut().find(|e| e.mUnitID == self.id) {
-            entry.mTime = time;
+        if let Some(entry) = entries.iter_mut().find(|e| e.unit_id == self.id) {
+            entry.time = time;
         } else {
             entries.insert(
                 0,
                 Ignored {
-                    mTileX: self.here.0,
-                    mTileY: self.here.1,
-                    mFromX: self.from.0,
-                    mFromY: self.from.1,
-                    mUnitID: self.id,
-                    mTime: time,
+                    tile_x: self.here.0,
+                    tile_y: self.here.1,
+                    from_x: self.from.0,
+                    from_y: self.from.1,
+                    unit_id: self.id,
+                    time,
                 },
             );
         }
@@ -360,7 +357,7 @@ pub(crate) fn is_target_ignored(
     let ignored = world
         .units_mut()
         .get_by_handle_mut(unit)
-        .is_some_and(|u| pair.check(&mut u.complex.mIgnoredTargets, check_location));
+        .is_some_and(|u| pair.check(&mut u.complex.ignored_targets, check_location));
     capture_ignored(world, [unit, target], IgnoreChange::Check { ignored, check_location });
     ignored
 }
@@ -368,7 +365,7 @@ pub(crate) fn is_target_ignored(
 pub(crate) fn ignore_target(world: &mut crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) {
     let pair = IgnoreTarget::read(world, unit, target);
     if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-        pair.remember(&mut u.complex.mIgnoredTargets);
+        pair.remember(&mut u.complex.ignored_targets);
     }
     capture_ignored(world, [unit, target], IgnoreChange::Remember);
 }
@@ -389,7 +386,7 @@ fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: Opti
     use crate::astar::continent_grid::TilePoint;
     let Some(r) = crate::units::rec::order_terrain(world) else { return false };
     let continent = |unit: &crate::world::Unit| {
-        let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
+        let (x, y) = unit.rts.tile_or_far().into();
         if x as u32 >= r.width || y as u32 >= r.height {
             return None;
         }
@@ -428,8 +425,8 @@ impl AttackTiles {
         target: &super::store::EeCombatStoredUnit,
     ) -> Self {
         Self {
-            from: (source.tile_x, source.tile_y),
-            to: (target.tile_x, target.tile_y),
+            from: source.tile_or_far().into(),
+            to: target.tile_or_far().into(),
             size: super::query_views::class_value(world, target.object, false, |_, c| c.tile_size() as i32)
                 .unwrap_or_default(),
             range: super::store::stats_of_in(world, source.stats).map_or(0., |s| f32::from_bits(s.range)),
@@ -523,7 +520,7 @@ enum Destination {
 impl Destination {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         use crate::units::cu_world::Continent;
-        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == OFF_MAP) {
+        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile.is_none()) {
             return Self::Unavailable;
         }
         match Continent::target(world, unit, target) {
@@ -542,7 +539,7 @@ impl Approach {
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::read(world, &source, &other);
         if source.has_role(ee_data::unit_roles::Role::ActsAtHealRange) {
             if let Some(heal) = class_value(world, unit, true, |u, c| {
-                u.complex_fields().mIsSpecialAttack.then_some(c.unit_class().fields.mHealRange)
+                u.complex_fields().is_special_attack.then_some(c.unit_class().fields.heal_range)
             })
             .flatten()
             {
@@ -554,7 +551,7 @@ impl Approach {
             let (_, x, y) = crate::units::eu_body::nearest_footprint_tile(from, to, size);
             to = (x as i32, y as i32);
         }
-        if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
+        if class_value(world, unit, false, |_, c| c.unit_class().fields.max_velocity).unwrap_or_default() == 0.
             || !source.domains.has(Domains::LAND | Domains::SEA)
             || distance_squared_in(world, unit, target) <= range
         {
@@ -576,7 +573,7 @@ impl Approach {
         sim_world: &mut crate::World,
     ) -> Self {
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target, sim_world);
-        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
+        if h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit) {
             range = h.heal_range(sim_world, unit);
         }
         let range = Self::squared_range(range);
@@ -664,7 +661,7 @@ pub(super) fn can_reach_unit_in(
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
 ) -> bool {
-    let tile = world.units().get_by_handle(target).map(|u| (u.rts.mTileX, u.rts.mTileY));
+    let tile = world.units().get_by_handle(target).map(|u| u.rts.tile_or_far().into());
     tile.is_some_and(|at| crate::astar::cm_unit::can_get_to_in(world, unit, at))
         || world.units().get_by_handle(unit).is_some_and(|source| linked_reach_in(world, source, target))
 }
@@ -696,7 +693,7 @@ impl AttackSearch {
                 path.from,
                 path.to,
                 path.window,
-                0xb,
+                MachineType::ATTACK,
                 path.limit,
                 Some(plan),
                 false,
@@ -760,7 +757,9 @@ pub fn attack_reachable(
     target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == OFF_MAP || h.other_continent(unit, target, sim_world) {
+    if h.tile_x(target) == crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP
+        || h.other_continent(unit, target, sim_world)
+    {
         return (false, None);
     }
     let approach = Approach::recorded(h, unit, target, sim_world);
@@ -796,8 +795,8 @@ pub(crate) use super::retaliation::attacked;
 
 // ---- the shot
 
-fn capital(unit_type: u32) -> bool {
-    unit_type == W_TYPE_SP15_CAPITAL_SHIP || unit_type == W_TYPE_CAPITAL_SHIP_YAMATO
+fn capital(unit_type: ClassId) -> bool {
+    unit_type == known::unit::SP15_CAPITAL_SHIP || unit_type == known::unit::X_CAPITAL_SHIP_YAMATO
 }
 
 /// Facts resolved after the drop-location callback. The firing class can
@@ -806,7 +805,7 @@ pub(crate) struct ShotPlan {
     class: ShotClass,
     check_line: bool,
     turret: bool,
-    unit_type: u32,
+    unit_type: ClassId,
     special: bool,
 }
 
@@ -855,41 +854,41 @@ impl ShotEnd {
 
     fn commit(self, world: &mut crate::World, unit: crate::ids::UnitId) {
         let Some(row) = world.units().get(unit) else { return };
-        let class = row.unit.mUnitClass.and_then(|id| world.class(id));
+        let class = row.unit.unit_class.and_then(|id| world.class(id));
         let (capital, special, ammunition, tag) = class
-            .filter(|_| row.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .filter(|_| row.rts.object_kind.is_complex())
             .map(|c| {
                 (
-                    capital(c.fields.mUnitType),
-                    row.complex.mIsSpecialAttack,
-                    row.complex.mAmmunition,
-                    row.complex.mWeaponTagPoint,
+                    capital(c.fields.unit_type),
+                    row.complex.is_special_attack,
+                    row.complex.ammunition,
+                    row.complex.weapon_tag_point,
                 )
             })
             .unwrap_or_default();
         let change = self.changes(capital, special, ammunition, tag);
         let Some(row) = world.units_mut().get_mut(unit) else { return };
         if let Some(left) = change.ammunition {
-            row.complex.mAmmunition = left;
+            row.complex.ammunition = left;
             if left == 0 {
-                row.complex.mFlightTime = 0;
+                row.complex.flight_time = 0;
             }
         }
         if change.end_special {
-            row.complex.mIsSpecialAttack = false;
+            row.complex.is_special_attack = false;
         }
         if let Some(next) = change.tag {
-            row.complex.mWeaponTagPoint = next;
+            row.complex.weapon_tag_point = next;
         }
     }
 }
 
 pub(super) fn weapon_tags(world: &crate::World, unit: Option<UnitHandle>) -> (u32, u32) {
     let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
-    let class = record.unit.mUnitClass.and_then(|id| world.class(id));
+    let class = record.unit.unit_class.and_then(|id| world.class(id));
     let graphic = crate::units::uu_body::linked_graphic(world, record, class);
-    let count = world.graphics().weapon_count(graphic, record.complex.mAnimation as usize);
-    let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
+    let count = world.graphics().weapon_count(graphic, record.complex.animation as usize);
+    let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().weapon_tag_point)
         .unwrap_or_default();
     (count.unwrap_or_default(), tag)
 }
@@ -898,7 +897,7 @@ pub(crate) fn high_shot(world: &crate::World, unit: Option<UnitHandle>) -> bool 
     super::store::unit_of_in(world, unit)
         .and_then(|r| super::store::stats_of_in(world, r.stats))
         .is_some_and(|stats| stats.can_fire_over_walls != 0)
-        && super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mIsFiringHigh)
+        && super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().is_firing_high)
             .unwrap_or_default()
 }
 
@@ -943,7 +942,7 @@ impl ShotTrigger {
         };
         let (tags, _) = weapon_tags(step.world, step.handle);
         if super::store::unit_of_in(step.world, step.handle)
-            .is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE))
+            .is_some_and(|r| r.unit_type == Some(known::unit::CP_MISSILE_BASE))
         {
             return (frame, ShotStart::Stored { class });
         }
@@ -1079,7 +1078,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
-            EEUnitActionID::kActionIdle as i64,
+            EEUnitActionID::kActionIdle,
             sim_world,
         );
     }
@@ -1101,13 +1100,14 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                     && super::store::stats_of_in(w, record.stats)
                         .is_some_and(|stats| f32::from_bits(stats.range) > 1. && stats.can_fire_over_walls == 0);
                 let special = class.projectile
-                    && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack)
+                    && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack)
                         .unwrap_or_default();
-                let unit_type = record.unit_type.unwrap_or(u32::MAX);
-                let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
-                    let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
-                    model.graphics.turret_count(model.handle) != 0
-                };
+                let unit_type = record.unit_type.unwrap_or_default();
+                let turret =
+                    class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                        let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
+                        model.graphics.turret_count(model.handle) != 0
+                    };
                 ShotPlan { class, check_line, unit_type, special, turret }
             },
             sim_world,
@@ -1159,7 +1159,7 @@ impl ShotEvent {
                     let last = count.wrapping_sub(1);
                     if tag != last {
                         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                            u.complex.mWeaponTagPoint = last;
+                            u.complex.weapon_tag_point = last;
                         }
                     }
                     world_views::special_effect(step.world, class, unit, target);
@@ -1214,7 +1214,7 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
                 h.apply_hit(unit, target, HitKind::Direct, sim_world);
             }
         }
-    } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
+    } else if unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret, sim_world);
     } else if special {
         if capital(unit_type) {

@@ -112,15 +112,15 @@ pub(super) struct ArcParameters {
 impl ArcParameters {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, stats: Option<crate::ids::StatsHandle>) -> Self {
         let u = unit_in(w, unit);
-        let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
+        let class = u.and_then(|u| w.class(u.unit.unit_class?));
         let upgrade = w.upgrade(stats);
-        let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.mProjectileClass?));
-        let high = class.is_some_and(|c| c.fields.mShootsHigh);
-        let over = upgrade.is_some_and(|s| s.fields.mCanFireOverWalls);
+        let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.projectile_class?));
+        let high = class.is_some_and(|c| c.fields.shoots_high);
+        let over = upgrade.is_some_and(|s| s.fields.can_fire_over_walls);
         Self {
-            speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
-            acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
-            high: high || (over && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8)),
+            speed: upgrade.map_or(0., |s| s.fields.launch_speed),
+            acceleration: projectile.map_or(0., |c| c.fields.acceleration),
+            high: high || (over && u.is_some_and(|u| u.complex.is_firing_high && u.complex.animation == 8)),
             clears_walls: high || over,
         }
     }
@@ -179,22 +179,22 @@ pub(crate) fn can_heal_in(
 ) -> (bool, Option<Record>) {
     let healer = unit_in(w, unit);
     let other = unit_in(w, target);
-    let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
-    let hit_points = other.map_or(0, |u| u.unit.mHitPoints);
-    let maximum = stats(w, other).map_or(0, |s| s.fields.mMaxHitPoints);
+    let set = stats(w, healer).map_or(0, |s| s.fields.wonder_unit_set as usize);
+    let hit_points = other.map_or(0, |u| u.unit.hit_points);
+    let maximum = stats(w, other).map_or(0, |s| s.fields.max_hit_points);
     let in_set = set != 0 && set < crate::app::unit_sets::count_in(w) && {
-        let ty = other.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType);
+        let ty = other.and_then(|u| w.class(u.unit.unit_class?)).map(|c| c.fields.unit_type).unwrap_or_default();
         crate::app::unit_sets::contains_in(w, set, ty)
     };
     let input = EeCombatCanHealIn {
         has_set: i32::from(set != 0),
-        repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.mIsBuilt)),
+        repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.is_built)),
         hit_points,
         maximum,
-        threshold: healer.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0., |c| c.fields.mHealThreshold),
+        threshold: healer.and_then(|u| w.class(u.unit.unit_class?)).map_or(0., |c| c.fields.heal_threshold),
         same_unit: i32::from(target == unit),
         same_player: i32::from(
-            player_key_in(w, healer.and_then(|u| u.rts.mPlayer)) == player_key_in(w, other.and_then(|u| u.rts.mPlayer)),
+            player_key_in(w, healer.and_then(|u| u.rts.player)) == player_key_in(w, other.and_then(|u| u.rts.player)),
         ),
         allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
         in_set: i32::from(in_set),
@@ -234,11 +234,11 @@ impl<M> AttachPose<M> {
         let u = unit_in(w, unit);
         Self {
             model: h.model(w, u),
-            slot: u.map_or(0, |u| u.complex.mAnimation as usize),
+            slot: u.map_or(0, |u| u.complex.animation as usize),
             input: EeCombatLaunchIn {
                 kind: LaunchKind::AttachPoint,
-                weapon_index: u.map_or(0, |u| u.complex.mWeaponTagPoint as i32),
-                scale: stats(w, u).map_or(0., |s| s.fields.mScale),
+                weapon_index: u.map_or(0, |u| u.complex.weapon_tag_point as i32),
+                scale: stats(w, u).map_or(0., |s| s.fields.scale),
                 location: location(u),
                 ..Default::default()
             },
@@ -276,7 +276,7 @@ pub mod game {
     use crate::units::uu_line::game::Game;
 
     /// `EECanHeal`
-    pub fn ee_units_lf_can_heal(
+    pub fn unit_can_heal(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: impl UnitAddress,
         target: impl UnitAddress,

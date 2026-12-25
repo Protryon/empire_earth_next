@@ -1,8 +1,7 @@
-//! The unit decisions over plain records (R5b.2, second round): whether a priest can convert a target
-//! (`EECanConvert`, `EEUCBasicPriest.cpp`), whether a unit can heal one (`EECanHeal`,
-//! `EEFOFindNewTargetNearOldTarget.cpp`) and where a shot or a dropped unit lands on a target
-//! (`EEFindDropLocation`'s drop point). The C++ gathers every input (pure reads of the world) and acts on the
-//! result; the field order is the CBCN/CBCH/CBDP capture's layout.
+//! The unit decisions over plain records (R5b.2, second round): whether a priest can convert a target (`EECanConvert`,
+//! `EEUCBasicPriest.cpp`), whether a unit can heal one (`EECanHeal`, `EEFOFindNewTargetNearOldTarget.cpp`) and where a
+//! shot or a dropped unit lands on a target (`EEFindDropLocation`'s drop point). The caller gathers every input (pure
+//! reads of the world) and acts on the result; the field order is the CBCN/CBCH/CBDP capture's layout.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -18,12 +17,12 @@ pub struct EeCombatCanConvertIn {
     pub same_player: i32,
     /// the priest's player is the target's enemy
     pub enemy: i32,
-    /// the priest's `mConversionRate`
+    /// the priest's `conversion_rate`
     pub conversion_rate: f32,
     pub target_disabled: i32,
     /// the target `IsProtected`
     pub target_protected: i32,
-    /// the target's `mConversionResistance`
+    /// the target's `conversion_resistance`
     pub resistance: f32,
     pub target_town_center: i32,
     pub target_settlement: i32,
@@ -53,7 +52,7 @@ pub struct EeCombatCanConvertIn {
     pub target_x: f32,
     pub target_y: f32,
     pub target_z: f32,
-    /// the priest's `mRange`
+    /// the priest's `range`
     pub range: f32,
     pub priest_cyber: i32,
     pub target_cyber: i32,
@@ -73,7 +72,7 @@ pub struct EeCombatCanConvertOut {
 /// `EECanHeal`'s inputs (`inUnit` heals `inTarget`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatCanHealIn {
-    /// the healer's `mWonderUnitSet` is not 0
+    /// the healer's `wonder_unit_set` is not 0
     pub has_set: i32,
     /// the target `IsRepairable`
     pub repairable: i32,

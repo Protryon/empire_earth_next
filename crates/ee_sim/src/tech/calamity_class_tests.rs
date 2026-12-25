@@ -3,7 +3,7 @@ use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode};
 use crate::world::graphic_effects::GraphicEffectId;
 
 fn data(class_enum: Calamity) -> EeCalamityData {
-    EeCalamityData { mClassEnum: class_enum as i32, ..EeCalamityData::default() }
+    EeCalamityData { class_enum: class_enum as i32, ..EeCalamityData::default() }
 }
 
 /// Bit `i` of `present`: effect `i + 1` is set.
@@ -15,36 +15,36 @@ fn media(present: u32, duration: [u32; 4]) -> EeCalamityClassMedia {
 #[test]
 fn the_db_record_is_236_bytes_with_the_cpp_offsets() {
     assert_eq!(std::mem::size_of::<EeCalamityData>(), 236);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mFloatParam1), 0x64);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mClassEnum), 0x84);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 0x94);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mUnitClassIndex), 0xb0);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mIntParam6), 0xc8);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mBoolParam1), 0xcd);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mIsCastByAllSelected), 0xd0);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mSoundID), 0xd4);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mNameID), 0xe4);
-    assert_eq!(std::mem::offset_of!(EeCalamityData, mUnusedClassFlag), 0xe8);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, float_param1), 0x64);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, class_enum), 0x84);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, graphic_effect_id1), 0x94);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, unit_class_index), 0xb0);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, int_param6), 0xc8);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, bool_param1), 0xcd);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, is_cast_by_all_selected), 0xd0);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, sound_id), 0xd4);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, name_id), 0xe4);
+    assert_eq!(std::mem::offset_of!(EeCalamityData, unused_class_flag), 0xe8);
 }
 
 #[test]
 fn the_base_fields_and_the_class_flag() {
     let mut d = data(Calamity::kCalamityFire);
-    d.mLifeTime = 30000;
-    d.mUnitSet = 7;
-    d.mCost = 250;
-    d.mRange = 2.5; // lrintf: half to even
-    d.mIsBlockedByImmunity = true;
-    d.mNameID = 9;
-    d.mID = 140;
-    d.mUnusedClassFlag = true;
+    d.life_time = 30000;
+    d.unit_set = 7;
+    d.cost = 250;
+    d.range = 2.5; // lrintf: half to even
+    d.is_blocked_by_immunity = true;
+    d.name_id = 9;
+    d.id = 140;
+    d.unused_class_flag = true;
     let mut f = EeCalamityClassFields::default();
     initialize_base(&mut f, &d);
-    assert_eq!((d.mClassEnum, f.mClassEnum), (10, Some(Calamity::kCalamityFire)));
-    assert_eq!(f.mLifeTime, 30000.0);
-    assert_eq!((f.mUnitSet, f.mCost, f.mRange), (7, 250, 2));
-    assert!(f.mIsBlockedByImmunity && !f.mIsCastByAllSelected && f.mB24);
-    assert_eq!((f.mNameID, f.mID, f.mClassFlags), (9, 140, 4));
+    assert_eq!((d.class_enum, f.class_enum), (10, Some(Calamity::kCalamityFire)));
+    assert_eq!(f.life_time, 30000.0);
+    assert_eq!((f.unit_set, f.cost, f.range), (7, 250, 2));
+    assert!(f.is_blocked_by_immunity && !f.is_cast_by_all_selected && f.b24);
+    assert_eq!((f.name_id, f.id, f.class_flags), (9, 140, 4));
     assert_eq!(class_flags(Calamity::kCalamityPlague), 1);
     assert_eq!(class_flags(Calamity::kCalamityLeprosy), 2);
     assert_eq!(class_flags(Calamity::kCalamityAEExtraDamage), 0x40);
@@ -70,20 +70,20 @@ fn the_get_modes_and_their_tests() {
 #[test]
 fn line_of_sight_snapshot_keeps_the_fractional_bonus() {
     let mut row = data(Calamity::kCalamityLineOfSight);
-    row.mFloatParam1 = 3.75;
+    row.float_param1 = 3.75;
     let media = EeCalamityClassMedia::default();
     let mut fields = EeCalamityClassFields::default();
     initialize_base(&mut fields, &row);
     fill(&mut fields, &row, &media);
     let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(123)), &fields);
-    assert_eq!(snapshot.sight_bonus, row.mFloatParam1);
+    assert_eq!(snapshot.sight_bonus, row.float_param1);
 }
 
 #[test]
 fn morale_snapshot_preserves_polarity_and_the_signed_effect_delay() {
     for (positive, present, duration, delay) in [(true, 1, 1750, 1750), (false, 1, u32::MAX, -1), (false, 0, 1750, 0)] {
         let mut row = data(Calamity::kCalamityMorale);
-        row.mBoolParam1 = positive;
+        row.bool_param1 = positive;
         let media = media(present, [duration, 0, 0, 0]);
         let mut fields = EeCalamityClassFields::default();
         initialize_base(&mut fields, &row);
@@ -128,18 +128,18 @@ fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_
     ] {
         for blocked in [false, true] {
             let row = EeCalamityData {
-                mIntParam1: 13,
-                mIntParam2: 25,
-                mIntParam3: 5,
-                mIntParam4: 300,
-                mFloatParam1: 1.5,
-                mFloatParam2: 0.25,
-                mBoolParam1: true,
-                mUnitSet: 7,
-                mIsBlockedByImmunity: blocked,
+                int_param1: 13,
+                int_param2: 25,
+                int_param3: 5,
+                int_param4: 300,
+                float_param1: 1.5,
+                float_param2: 0.25,
+                bool_param1: true,
+                unit_set: 7,
+                is_blocked_by_immunity: blocked,
                 ..data(class)
             };
-            let mut fields = EeCalamityClassFields { mGraphicEffect2: e2, mGraphicEffect3: e3, ..Default::default() };
+            let mut fields = EeCalamityClassFields { graphic_effect2: e2, graphic_effect3: e3, ..Default::default() };
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media(7, [400, 900, 0, 0]));
             let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields);
@@ -149,19 +149,19 @@ fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_
             let functor = snapshot.functor.unwrap();
             assert_eq!(functor.fields, EeContagionFunctorFields::new(&fields, functor_kind(class).unwrap()));
             assert_eq!(functor.effects, graphics);
-            assert_eq!(functor.fields.mMode, if blocked { 2 } else { 3 });
-            assert_eq!(functor.fields.mUnitSet, 7);
-            fields.mFunctor = 0x40;
+            assert_eq!(functor.fields.mode, if blocked { 2 } else { 3 });
+            assert_eq!(functor.fields.unit_set, 7);
+            fields.functor = Some(CalamityClassHandle::fixture(0x40));
             assert_eq!(
                 ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields).functor_handle,
-                ContagionFunctorHandle::from_u64(fields.mFunctor as u64)
+                fields.functor
             );
         }
     }
     // Special attack shares the fire flag without creating a helper.
     let fields = EeCalamityClassFields {
-        mClassEnum: Some(Calamity::kCalamitySpecialAttack),
-        mClassFlags: 4,
+        class_enum: Some(Calamity::kCalamitySpecialAttack),
+        class_flags: 4,
         ..Default::default()
     };
     assert!(ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields).functor.is_none());
@@ -175,7 +175,7 @@ fn area_snapshot_uses_resolved_media_times_including_missing_and_wrapping_effect
         Calamity::kCalamityAEMindControl,
         Calamity::kCalamityLeprosy,
     ] {
-        let row = EeCalamityData { mIntParam1: 9, ..data(class) };
+        let row = EeCalamityData { int_param1: 9, ..data(class) };
         for (present, durations) in
             [(0, [0; 4]), (1, [400, 0, 0, 0]), (2, [0, 900, 0, 0]), (3, [400, 900, 0, 0]), (3, [u32::MAX, 2, 0, 0])]
         {
@@ -208,7 +208,7 @@ fn movement_snapshots_keep_placement_range_and_resolved_media_times() {
     {
         let media = media(present, [730, 1900, 0, 0]);
         for kind in [Calamity::kCalamityTeleport, Calamity::kCalamityTimeWarp] {
-            let row = EeCalamityData { mRange: 31.0, mIntParam1: 7, mFloatParam1: 0.375, ..data(kind) };
+            let row = EeCalamityData { range: 31.0, int_param1: 7, float_param1: 0.375, ..data(kind) };
             let mut fields = EeCalamityClassFields::default();
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media);
@@ -228,48 +228,48 @@ fn movement_snapshots_keep_placement_range_and_resolved_media_times() {
 #[test]
 fn the_earthquake_fill() {
     let mut d = data(Calamity::kCalamityEarthquake);
-    d.mFloatParam1 = 0.25;
-    d.mFloatParam2 = 0.5;
-    d.mQuakeMinimumStrength = 0.75;
-    d.mQuakeStrength = 1.0;
-    d.mIntParam1 = 3;
-    d.mIntParam2 = 11;
-    d.mIntParam3 = 12;
-    d.mIntParam4 = 7;
-    d.mIntParam5 = 500;
-    d.mIntParam6 = 6;
+    d.float_param1 = 0.25;
+    d.float_param2 = 0.5;
+    d.quake_minimum_strength = 0.75;
+    d.quake_strength = 1.0;
+    d.int_param1 = 3;
+    d.int_param2 = 11;
+    d.int_param3 = 12;
+    d.int_param4 = 7;
+    d.int_param5 = 500;
+    d.int_param6 = 6;
     let mut m = media(3, [3000, 250, 0, 0]);
     m.size[0] = 9.0;
     let mut f = EeCalamityClassFields::default();
     initialize_base(&mut f, &d);
     fill(&mut f, &d, &m);
-    assert_eq!(f.mRadius, 9.0);
-    assert_eq!(f.mSourceSpeed, 250.0f32 * 0.01f32);
-    assert_eq!(f.mFalloff, 1.0f32 / 3.0f32);
-    assert_eq!(f.mShakeInterval, 1.0f32 / 7.0f32);
-    assert_eq!(f.mDuration, 3000.0f32 * 0.001f32);
-    assert_eq!(f.mSpeed, 9.0f32 / (3000.0f32 * 0.001f32));
-    assert_eq!((f.mDamage, f.mShake, f.mTickTime, f.mCrackCount), (11, 12, 500, 6));
-    assert_eq!((f.mMinimumFactor, f.mVolume, f.mQuakeMinimumFactor, f.mQuakeVolume), (0.25, 0.5, 0.75, 1.0));
+    assert_eq!(f.radius, 9.0);
+    assert_eq!(f.source_speed, 250.0f32 * 0.01f32);
+    assert_eq!(f.falloff, 1.0f32 / 3.0f32);
+    assert_eq!(f.shake_interval, 1.0f32 / 7.0f32);
+    assert_eq!(f.duration, 3000.0f32 * 0.001f32);
+    assert_eq!(f.speed, 9.0f32 / (3000.0f32 * 0.001f32));
+    assert_eq!((f.damage, f.shake, f.tick_time, f.crack_count), (11, 12, 500, 6));
+    assert_eq!((f.minimum_factor, f.volume, f.quake_minimum_factor, f.quake_volume), (0.25, 0.5, 0.75, 1.0));
     let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(17)), &f);
     assert_eq!(class.crack_count, 6);
-    assert_eq!(class.quake_source_speed, f.mSourceSpeed);
+    assert_eq!(class.quake_source_speed, f.source_speed);
     assert_eq!((class.damage, class.quake_tick_time, class.quake_shake), (11, 500, 12));
-    assert_eq!((class.quake_duration, class.radius, class.quake_shake_interval), (f.mDuration, 9.0, f.mShakeInterval));
+    assert_eq!((class.quake_duration, class.radius, class.quake_shake_interval), (f.duration, 9.0, f.shake_interval));
     assert_eq!((class.quake_volume, class.quake_quake_volume), (0.5, 1.0));
     assert_eq!((class.quake_minimum_factor, class.quake_quake_minimum_factor), (0.25, 0.75));
-    assert_eq!((class.quake_speed, class.quake_falloff), (f.mSpeed, f.mFalloff));
+    assert_eq!((class.quake_speed, class.quake_falloff), (f.speed, f.falloff));
 }
 
 #[test]
 fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
     for kind in [Calamity::kCalamityHurricane, Calamity::kCalamityMeteorStorm, Calamity::kCalamityVolcano] {
         let data = EeCalamityData {
-            mUnitClassIndex: 71,
-            mIntParam1: 13,
-            mIntParam2: 750,
-            mIntParam3: 1300,
-            mFloatParam1: 4.25,
+            unit_class_index: Some(ClassId::new(71)),
+            int_param1: 13,
+            int_param2: 750,
+            int_param3: 1300,
+            float_param1: 4.25,
             ..data(kind)
         };
         for present in [0, 1, 2, 3] {
@@ -280,7 +280,7 @@ fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
             initialize_base(&mut fields, &data);
             fill(&mut fields, &data, &media);
             let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(93)), &fields);
-            assert_eq!(class.unit_class, 71);
+            assert_eq!(class.unit_class, Some(ClassId::new(71)));
             match kind {
                 Calamity::kCalamityHurricane => {
                     assert_eq!(class.start_size, 7.25);
@@ -306,46 +306,46 @@ fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
 fn the_durations_and_their_defaults() {
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityAreaEffect), &media(0, [0; 4]));
-    assert_eq!(f.mEffect1Duration, 600);
+    assert_eq!(f.effect1_duration, 600);
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityAEExtraDamage), &media(3, [400, 300, 0, 0]));
-    assert_eq!((f.mEffect1Duration, f.mEffect2Time), (400, 700));
+    assert_eq!((f.effect1_duration, f.effect2_time), (400, 700));
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityAEMindControl), &media(3, [400, 300, 0, 0]));
-    assert_eq!((f.mEffect1Duration, f.mEffect2Time), (400, 400));
+    assert_eq!((f.effect1_duration, f.effect2_time), (400, 400));
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityLogicBomb), &media(2, [0, 300, 0, 0]));
-    assert_eq!((f.mEffectTime2, f.mEffectTime3), (600, 900));
+    assert_eq!((f.effect_time2, f.effect_time3), (600, 900));
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityTeleport), &media(0, [0; 4]));
-    assert_eq!(f.mHoldTime, 2000);
+    assert_eq!(f.hold_time, 2000);
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &data(Calamity::kCalamityTimeWarp), &media(1, [800, 0, 0, 0]));
-    assert_eq!((f.mDepartTime, f.mAwayTime), (800, 3000));
-    let mut f = EeCalamityClassFields { mLifeTime: 5.0, ..Default::default() };
+    assert_eq!((f.depart_time, f.away_time), (800, 3000));
+    let mut f = EeCalamityClassFields { life_time: 5.0, ..Default::default() };
     fill(&mut f, &data(Calamity::kCalamityCloaking), &media(1, [1234, 0, 0, 0]));
-    assert_eq!(f.mLifeTime, 1234.0);
-    let mut f = EeCalamityClassFields { mLifeTime: 5.0, ..Default::default() };
+    assert_eq!(f.life_time, 1234.0);
+    let mut f = EeCalamityClassFields { life_time: 5.0, ..Default::default() };
     fill(&mut f, &data(Calamity::kCalamityCloaking), &media(0, [1234, 0, 0, 0]));
-    assert_eq!(f.mLifeTime, 5.0);
+    assert_eq!(f.life_time, 5.0);
 }
 
 #[test]
 fn the_volcano_life_time_sums_as_unsigned_long() {
     let mut d = data(Calamity::kCalamityVolcano);
-    d.mIntParam4 = 3;
-    d.mIntParam5 = 8;
+    d.int_param4 = 3;
+    d.int_param5 = 8;
     let mut m = media(7, [16_777_217, 0, 0, 0]);
     m.time1[0] = 2;
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &d, &m);
-    assert_eq!(f.mLifeTime, 16_777_219u32 as f32);
-    assert_eq!((f.mMinimumRadius, f.mMaximumRadius), (3.0, 8.0));
+    assert_eq!(f.life_time, 16_777_219u32 as f32);
+    assert_eq!((f.minimum_radius, f.maximum_radius), (3.0, 8.0));
     let mut m = media(7, [u32::MAX, 0, 0, 0]);
     m.time1[0] = 2;
     fill(&mut f, &d, &m);
     #[cfg(windows)]
-    assert_eq!(f.mLifeTime, 1.0);
+    assert_eq!(f.life_time, 1.0);
 }
 
 #[test]
@@ -358,13 +358,13 @@ fn the_functors() {
     assert_eq!(functor_kind(Calamity::kCalamityPlague), Some(FunctorKind::Plague));
     assert_eq!(functor_kind(Calamity::kCalamityVolcano), None);
     let mut d = data(Calamity::kCalamityPlague);
-    d.mIntParam1 = 4;
-    d.mIntParam2 = 1000;
-    d.mFloatParam1 = 3.5;
-    d.mFloatParam2 = 0.1;
+    d.int_param1 = 4;
+    d.int_param2 = 1000;
+    d.float_param1 = 3.5;
+    d.float_param2 = 0.1;
     let mut f = EeCalamityClassFields::default();
     fill(&mut f, &d, &media(0, [0; 4]));
-    assert_eq!((f.mDamage, f.mSpreadTime, f.mRadius, f.mChance), (4, 1000, 3.5, 0.1));
+    assert_eq!((f.damage, f.spread_time, f.radius, f.chance), (4, 1000, 3.5, 0.1));
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn the_media_steps_keep_each_class_order() {
         kind: Some(kind),
         effects,
         sounds: [Some(s1), Some(s2)],
-        unit_class: 7,
+        unit_class: Some(ClassId::new(7)),
         ..Default::default()
     };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
@@ -385,9 +385,15 @@ fn the_media_steps_keep_each_class_order() {
     assert_eq!(assets(Calamity::kCalamityEarthquake), [e2, e1, Sound(s1)]);
     assert_eq!(assets(Calamity::kCalamityMorale), [e1, Sound(s1), Sound(s2)]);
     assert_eq!(assets(Calamity::kCalamityTeleport), [e2, e1, Sound(s1), Sound(s2)]);
-    assert_eq!(assets(Calamity::kCalamityHurricane), [e2, e3, Sound(s1), Unit(7), Buttons(7)]);
-    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(s1), Unit(7)]);
-    assert_eq!(assets(Calamity::kCalamityVolcano), [e1, e2, e3, e4, Sound(s1), Unit(7), Buttons(7)]);
+    assert_eq!(
+        assets(Calamity::kCalamityHurricane),
+        [e2, e3, Sound(s1), Unit(Some(ClassId::new(7))), Buttons(Some(ClassId::new(7)))]
+    );
+    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(s1), Unit(Some(ClassId::new(7)))]);
+    assert_eq!(
+        assets(Calamity::kCalamityVolcano),
+        [e1, e2, e3, e4, Sound(s1), Unit(Some(ClassId::new(7))), Buttons(Some(ClassId::new(7)))]
+    );
     assert!(assets(Calamity::kCalamityLineOfSight).is_empty());
     assert_eq!(release(Calamity::kCalamityMeteorStorm), None);
     assert_eq!(release(Calamity::kCalamityHurricane), None);
@@ -416,8 +422,7 @@ fn the_resets() {
     assert_eq!(r.int1, 0);
     let mut r = EeCalamityReset {
         has_target: true,
-        target_tile_x: 4,
-        target_tile_y: 6,
+        target_tile: Some([4, 6]),
         target_hit_points: 10,
         bool1: true,
         float1: 3.0,
@@ -425,8 +430,7 @@ fn the_resets() {
     };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.tile_x, r.tile_y, r.bool1, r.bool2, r.float1), (4, 6, false, false, 0.0));
-    let mut r =
-        EeCalamityReset { has_target: true, target_tile_x: -10000, target_hit_points: 10, ..Default::default() };
+    let mut r = EeCalamityReset { has_target: true, target_tile: None, target_hit_points: 10, ..Default::default() };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.int2, r.bool1, r.bool2), (-1, true, true));
     let mut r = EeCalamityReset { float1: 2.0, ..Default::default() };
@@ -449,28 +453,28 @@ fn the_cast_questions() {
         cost: 0,
         radius: 0,
         area: 0,
-        space_terrain: 0,
+        space_terrain: TerrainType::LAND,
         check: false,
         has_caster: false,
         blocked_by_immunity: false,
         over_water: false,
     };
     let f = EeCalamityClassFields {
-        mClassEnum: Some(Calamity::kCalamityHurricane),
-        mOverWater: true,
-        mArea: 3,
-        mUnitClassIndex: 77,
+        class_enum: Some(Calamity::kCalamityHurricane),
+        over_water: true,
+        area: 3,
+        unit_class_index: Some(ClassId::new(77)),
         ..Default::default()
     };
-    assert_eq!(cast_fields(&f, &mut cast, 9), 77);
-    assert!(cast.over_water && cast.area == 3 && cast.space_terrain == 0);
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), Some(ClassId::new(77)));
+    assert!(cast.over_water && cast.area == 3 && cast.space_terrain == TerrainType::LAND);
     let f =
-        EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityLeprosy), mRadiusTiles: 5, ..Default::default() };
-    assert_eq!(cast_fields(&f, &mut cast, 9), 0);
+        EeCalamityClassFields { class_enum: Some(Calamity::kCalamityLeprosy), radius_tiles: 5, ..Default::default() };
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), None);
     assert_eq!(cast.radius, 5);
-    let f = EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityMeteorStorm), ..Default::default() };
-    cast_fields(&f, &mut cast, 9);
-    assert_eq!(cast.space_terrain, 9);
+    let f = EeCalamityClassFields { class_enum: Some(Calamity::kCalamityMeteorStorm), ..Default::default() };
+    cast_fields(&f, &mut cast, TerrainType::CLIFF);
+    assert_eq!(cast.space_terrain, TerrainType::CLIFF);
 }
 
 #[test]

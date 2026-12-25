@@ -1,13 +1,13 @@
 //! The lobby's game options, start check and option events against the real C++ (`golden_lobby2.txt`): a scratch
 //! driver (`build/sc2/lobby2_driver.cpp`) ran the unmodified `EEUIELobbyEvents.cpp` over fake controls (every
 //! `SetCurrentSelection`, `SetText`, `SetChecked`, `SetDisplayMode` a trace line, omitting bitmap drawing), the real
-//! `UWideString`, fake rules lists, variants, starting resources and map generators, and fake messages and lock:
+//! `UWideString`, fake rules lists, variants, starting resources and map generators, and fake messages:
 //! 3,000 cases of random options, slots, rules (the unit limit's minimum and step), variants' flags and controls,
 //! each one `LobbyShowGameOptions` (the lobby's own options or another set, the host ready or not, the lobby the
 //! current form or not), `LobbyCheckStart` (random slots; a loaded game's file missing, unreadable, mismatched or
 //! fine) or one of sixteen option events. The replay below rebuilds every line from the case's printed inputs over
-//! this module with the C++ forwarders' call sequences; the check boxes' text labels (the toolkit's lookups) and
-//! the end epoch box's lines (`LobbyUpdateEpochEnd`, C++) are taken from the golden in place.
+//! this module with the C++ forwarders' call sequences; the end epoch box's lines (`LobbyUpdateEpochEnd`, C++) are
+//! taken from the golden in place, and the display modes and texts are left out ([`crate::lobby::recorded`]).
 //!
 //! The golden is the Windows build's 32-bit `long`: on a 64-bit `long` the cases holding a value past 2^31 are
 //! skipped.
@@ -83,7 +83,6 @@ impl Options {
 
 #[derive(Default)]
 struct Form {
-    modes: BTreeMap<u32, u64>,
     sel: BTreeMap<u32, i64>,
     on: BTreeMap<u32, bool>,
     order: Vec<(char, u32)>,
@@ -106,9 +105,6 @@ impl Form {
             let v = &v[1..];
             f.order.push((kind, i));
             match kind {
-                'm' => {
-                    f.modes.insert(i, v.parse().unwrap());
-                }
                 's' => {
                     f.sel.insert(i, v.parse().unwrap());
                 }
@@ -124,7 +120,6 @@ impl Form {
         let mut s = String::from("  form");
         for &(kind, i) in &self.order {
             let v = match kind {
-                'm' => self.modes[&i].to_string(),
                 's' => self.sel[&i].to_string(),
                 'c' => (self.on[&i] as u8).to_string(),
                 _ => unreachable!(),
@@ -133,21 +128,10 @@ impl Form {
         }
         s + &format!(" levels {} {}", self.levels.0, self.levels.1)
     }
-    fn mode(&mut self, i: u32, m: u64) {
-        self.modes.insert(i, m);
-        self.out.push(format!("  mode {i} {m}"));
-    }
-    fn modes2(&mut self, edit: bool, boxed: u32, label: u32) {
-        self.mode(boxed, edit as u64);
-        self.mode(label, !edit as u64);
-    }
     fn select(&mut self, i: u32, v: i64) {
         let v = long32(v); // the driver prints the selection as a 32-bit long
         self.sel.insert(i, v);
         self.out.push(format!("  sel {i} {v}"));
-    }
-    fn text(&mut self, i: u32, t: &str) {
-        self.out.push(format!("  text {i} {t} 1"));
     }
 }
 
@@ -161,117 +145,40 @@ fn limits((minimum, step): (u64, i64)) -> Vec<u32> {
     (minimum as u32..).step_by(step as usize).take(1000).collect()
 }
 
-fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, rules: (u64, i64), selectable: &[bool]) {
-    let checks = [214u32, 216, 215, 217, 218, 219];
-    let view = EeScreensLobbyOptionsView {
+fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, rules: (u64, i64), selectable: &[bool]) {
+    let selection = |f: &Form, control: u32| u32::try_from(f.sel[&control]).ok();
+    let p = show_options(&EeScreensLobbyOptionsView {
         load_type: o.load as u32,
         lobby_load_type: lobby.load as u32,
         server,
-        host_ready: ready,
-        lobby_multiplayer: lobby.mp,
-        options_multiplayer: o.mp,
-        type_selected: f.sel[&175] != -1,
-        type_selection: f.sel[&175] as u32,
-        map_found: o.map.starts_with('M'),
-        map_line: if o.map.starts_with('M') { o.map[1..].parse().unwrap() } else { 77 },
-        epoch_selected: f.sel[&183] != -1,
-        unit_line: unit_limit_line(o.limit as u32, &limits(rules)),
-        wonders: o.wonders as u32,
-        flags: o.flags,
-        checked: checks.map(|i| f.on[&i]),
-    };
-    let p = show_options(&view);
-    if p.set_type_line {
-        f.select(175, p.type_line as i64);
+        type_line: selection(f, 175),
+        map_line: o.map.strip_prefix('M').map(|line| line.parse().unwrap()),
+        epoch_selected: selection(f, 183).is_some(),
+    });
+    if let Some(line) = p.type_line {
+        f.select(175, line as i64);
     }
-    let t = match p.type_label {
-        Some(GameSource::RandomMap) => "S31258",
-        Some(GameSource::SavedGame) => "S31260",
-        Some(GameSource::Scenario) => "S31259",
-        None => "",
-    };
-    f.text(194, t);
-    f.modes2(p.type_editable, 175, 194);
     f.select(177, o.size as i64);
-    f.text(195, &format!("S{}", 700 + if o.size < 5 { o.size } else { 0 }));
-    let rows = |f: &mut Form, label0: u32, boxed: u32, label2: u32| match p.map_rows {
-        OptionRow::Hidden => {
-            f.mode(label0, 0);
-            f.mode(boxed, 0);
-            f.mode(label2, 0);
-        }
-        r => {
-            f.mode(label0, 1);
-            f.modes2(r == OptionRow::Edit, boxed, label2);
-        }
-    };
-    rows(f, 176, 177, 195);
-    if p.set_map_line {
-        f.select(179, p.map_line as i64);
+    if let Some(line) = p.map_line {
+        f.select(179, line.into());
     }
-    f.text(196, &format!("D{}", o.map));
-    rows(f, 178, 179, 196);
-    if p.scenario_info {
-        f.text(29, &lobby.map);
-        f.mode(29, 1);
-        f.mode(28, 1);
-    } else {
-        f.mode(29, 0);
-        f.mode(28, 0);
-    }
-    let e = p.editable;
     f.select(181, o.res as i64);
-    f.text(197, &format!("S{}", 500 + o.res));
-    f.modes2(e, 181, 197);
-    f.text(198, &format!("S{}", long32(600 + o.start)));
     if p.set_epoch_start {
         f.select(183, o.start);
     }
-    f.modes2(e, 183, 198);
-    f.text(199, &format!("S{}", long32(600 + o.end)));
-    f.modes2(e, 185, 199);
-    f.select(187, p.unit_line as i64);
-    f.text(200, &long32(o.limit as i64).to_string());
-    f.modes2(e, 187, 200);
+    f.select(187, unit_limit_line(o.limit as u32, &limits(rules)).into());
     f.select(189, long32(o.wonders as i64));
-    let w = if p.wonders_number { long32(o.wonders as i64).to_string() } else { "S30280".to_string() };
-    f.text(201, &w);
-    f.modes2(e, 189, 201);
-    f.select(205, variant_line(selectable, o.variant as u32) as i64);
-    f.text(221, &format!("S{}", 400 + o.variant));
-    f.modes2(e, 205, 221);
+    f.select(205, variant_line(selectable, o.variant as u32).into());
     f.select(207, o.difficulty as i64);
-    f.text(222, &format!("S{}", 800 + if o.difficulty < 4 { o.difficulty } else { 0 }));
-    f.modes2(e, 207, 222);
     f.select(209, o.speed as i64);
-    f.text(223, &format!("S{}", 900 + if o.speed < 4 { o.speed } else { 0 }));
-    f.modes2(e, 209, 223);
-    // the check boxes: (box, bitmap, label), the flag
-    let rows3 =
-        [(214u32, 226u32, 249u32), (216, 228, 251), (215, 227, 250), (217, 229, 252), (218, 230, 253), (219, 231, 254)];
-    for (k, &(boxed, bitmap, label)) in rows3.iter().enumerate() {
-        if p.set_checked[k] {
-            f.on.insert(boxed, o.flags[k]);
-            f.out.push(format!("  set {boxed} {}", o.flags[k] as u8));
-        }
-        f.out.push(format!("  text {label} @"));
-        if k == 0 {
-            // record games: hidden whatever the row
-            f.mode(boxed, 0);
-            f.mode(bitmap, 0);
-            f.mode(label, 0);
-        } else if !(k == 5 && p.cheats_row == OptionRow::Keep) {
-            let edit = if k == 5 { p.cheats_row == OptionRow::Edit } else { e };
-            f.mode(boxed, edit as u64);
-            f.mode(bitmap, !edit as u64);
-            f.mode(label, !edit as u64);
+    for (control, flag) in [214, 216, 215, 217, 218, 219].into_iter().zip(o.flags) {
+        if f.on[&control] != flag {
+            f.on.insert(control, flag);
+            f.out.push(format!("  set {control} {}", flag as u8));
         }
     }
     f.on.insert(220, true);
     f.out.push("  set 220 1".to_string());
-    f.mode(220, 0);
-    f.mode(232, 0);
-    f.mode(255, 0);
 }
 
 fn display(f: &mut Form, id: u32) {
@@ -309,7 +216,6 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
     if op < 4 {
         let t: Vec<&str> = lines[3].split(' ').collect();
         let other = t[3] == "1";
-        let ready = t[5] == "1";
         let current = t[7] == "1";
         let shown = if other {
             f.out.push(lines[4].to_string());
@@ -323,7 +229,7 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             return None;
         }
         if current {
-            show(&mut f, &shown, &o, server, ready, (minimum, step), &selectable);
+            show(&mut f, &shown, &o, server, (minimum, step), &selectable);
         }
     } else if op < 6 {
         let t: Vec<&str> = lines[3].split(' ').collect();
@@ -429,16 +335,13 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             // no selection: nothing
         } else if k == 15 {
             // the map type (C++: the generator's name)
-            f.out.push("  writelock".to_string());
             let name = format!("M{}", (selection as u64) % 4);
             if name != o.map {
                 f.out.push(format!("  message 2 {selection} {name}"));
                 f.out.push("  send 255".to_string());
                 o.map = name;
             }
-            f.out.push("  writeunlock".to_string());
         } else {
-            f.out.push("  writelock".to_string());
             let option = OPTIONS[k as usize];
             let c = option_change(option, selection as u32, &state, &selectable);
             for (m, msg) in c.messages.iter().enumerate() {
@@ -470,20 +373,15 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
                     other => unreachable!("{other:?}"),
                 }
             }
-            f.out.push("  writeunlock".to_string());
         }
     }
     f.out.push(o.line("options"));
     f.out.push(f.line());
-    // the lines taken from the golden in place: the check boxes' labels, the end epoch box's
+    // the lines taken from the golden in place: the end epoch box's
     let mut out = Vec::new();
     let mut g = 0;
     for line in f.out {
-        if line.starts_with("  text ") && line.ends_with(" @") {
-            assert!(lines[g].starts_with(&line[..line.len() - 1]), "{} vs {}", lines[g], line);
-            out.push(lines[g].to_string());
-            g += 1;
-        } else if line == "@epochend" {
+        if line == "@epochend" {
             while lines[g].starts_with("  deleteline ") || lines[g].starts_with("  insertline ") {
                 out.push(lines[g].to_string());
                 g += 1;
@@ -501,7 +399,8 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
 
 #[test]
 fn replays_the_cpp_golden() {
-    let lines: Vec<&str> = GOLDEN.lines().collect();
+    let recording = crate::lobby::recorded::held_values(GOLDEN);
+    let lines: Vec<&str> = recording.iter().map(String::as_str).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     // the session's 3,000 cases less the 52 a file transfer still running refused
     assert_eq!(starts.len(), 2948);

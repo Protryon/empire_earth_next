@@ -1,8 +1,11 @@
 //! The reference scenes' holds (TEST ONLY; docs/progress/renderer-simplification-plan.md R1): what makes a frame
 //! reproducible from run to run, so that two renderers (or two runs of one) can be compared pixel for pixel.
 //!
-//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`mNumTicksDone`); 0 lets it run again.
+//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`num_ticks_done`); 0 lets it run again.
 //!   The graphics thread keeps drawing the halted world.
+//! - `halt <form> 1 <pt>`: as above, and on the way there every tick is drawn once: the next tick waits for the
+//!   frame, the next frame for the tick. What an effect moves on in each drawn frame (the particles, the nuclear
+//!   cloud's texture) is then the same in every run.
 //! - `freeze <form> <on> <ms>`: the graphics thread's clock (`TMGetTime`) pinned to `ms` from its next frame (the
 //!   water's, the sky's and the effects' animation phases); `on` 0 lets it run again.
 //! - `camera <form> <x> <y>`: the camera's focus moved at once to world point (x / 100, y / 100), on the terrain, and
@@ -12,7 +15,7 @@
 //!   (tools/frame_bench.py: what a frame costs while the player scrolls.)
 //!
 //! - `loadhold <form> 0 <on>` (test profile): the game's load (preload.rs `load_game`) stops once it has loaded and
-//!   reported 100 percent, before it tells the server so (`kMessageStartLoadingResponse`): in a multiplayer game
+//!   reported 100 percent, before it tells the server so (`GameMessageKind::StartLoadingResponse`): in a multiplayer game
 //!   every end stands on the loading screen, its bars full and "Waiting for players", until `on` 0 lets it go on.
 //!   The ui-state line `loadhold <set> <reached>`.
 //! - `loadhold <form> 1 <on>` (test profile): the load stops before it begins, before its first progress or status
@@ -60,15 +63,37 @@ pub fn panic_if_asked(thread: PanicOn) {
     assert!(PANIC_ON.load(Ordering::SeqCst) != thread as u8, "a crash asked for");
 }
 
-/// `halt`: the simulation stops before tick `pt` is exceeded (0: runs again).
-pub fn halt(pt: u64) {
+/// Whether each tick is drawn once until the halt.
+static PACED: AtomicBool = AtomicBool::new(false);
+/// The tick the last drawn frame showed (`u64::MAX`: none yet).
+static DRAWN: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// `halt`: the simulation stops before tick `pt` is exceeded (0: runs again); `paced`: a frame for each tick until then.
+pub fn halt(pt: u64, paced: bool) {
+    PACED.store(paced, Ordering::SeqCst);
     HALT_AT.store(if pt == 0 { u64::MAX } else { pt }, Ordering::SeqCst);
 }
 
-/// Whether the physics thread is to run no tick now: a halt is set and `ticks_done` reached it.
+/// Whether the physics thread is to run no tick now: a halt is set and `ticks_done` reached it, or a paced run has not
+/// drawn that tick yet.
 pub fn holds(ticks_done: u64) -> bool {
     panic_if_asked(PanicOn::Simulation);
-    ticks_done >= HALT_AT.load(Ordering::SeqCst)
+    ticks_done >= HALT_AT.load(Ordering::SeqCst) || paced() && DRAWN.load(Ordering::SeqCst) != ticks_done
+}
+
+/// Whether each tick is to be drawn once: the graphics thread then asks [`frame_waits`] and tells [`frame_drawn`].
+pub fn paced() -> bool {
+    PACED.load(Ordering::SeqCst)
+}
+
+/// Whether the graphics thread is to draw no frame now: a paced run has drawn tick `ticks_done` and the next is due.
+pub fn frame_waits(ticks_done: u64) -> bool {
+    paced() && ticks_done < HALT_AT.load(Ordering::SeqCst) && DRAWN.load(Ordering::SeqCst) == ticks_done
+}
+
+/// The graphics thread has drawn a frame of the world as tick `ticks_done` left it.
+pub fn frame_drawn(ticks_done: u64) {
+    DRAWN.store(ticks_done, Ordering::SeqCst);
 }
 
 /// `commhold`: the server's physics tick the communications ticks stop at (`u64::MAX`: none).
@@ -241,12 +266,23 @@ mod tests {
 
     #[test]
     fn a_halt_holds_from_its_tick_and_zero_releases_it() {
-        halt(100);
+        halt(100, false);
         assert!(!holds(99));
         assert!(holds(100));
         assert!(holds(101));
-        halt(0);
+        halt(0, false);
         assert!(!holds(u64::MAX - 1));
+        // paced: a tick, its frame, the next tick; at the halt the frames run on
+        frame_drawn(4);
+        halt(6, true);
+        assert!(!holds(4) && frame_waits(4));
+        assert!(holds(5) && !frame_waits(5));
+        frame_drawn(5);
+        assert!(!holds(5) && frame_waits(5));
+        assert!(holds(6) && !frame_waits(6));
+        frame_drawn(6);
+        assert!(holds(6) && !frame_waits(6));
+        halt(0, false);
     }
 
     #[test]

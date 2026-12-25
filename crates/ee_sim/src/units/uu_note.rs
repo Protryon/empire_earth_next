@@ -375,7 +375,7 @@ pub(super) fn event(world: &crate::World, words: [i32; 3]) {
 /// A missing handle uses the low word of -2, including null list nodes.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id_in(w: &crate::World, unit: Option<UnitHandle>) -> i64 {
-    super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
+    super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.unit_id))
 }
 
 pub(super) fn unit_ids_in(world: &crate::World, units: &[UnitHandle]) -> Vec<u32> {
@@ -411,7 +411,7 @@ mod tests {
         let recording = world.shared.recording.clone();
         let clock = std::sync::Arc::downgrade(&world.shared.clock);
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: 41,
+            num_ticks_done: 41,
             ..world.saved_physics()
         });
         assert_eq!(recording.unit_step.sample(), 0);
@@ -434,7 +434,7 @@ mod tests {
         let mut source = crate::World::new();
         source.set_standalone_rate(2, 1.);
         source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: u32::MAX,
+            num_ticks_done: u32::MAX,
             ..source.saved_physics()
         });
         let bytes = source.checkpoint_clock().unwrap();
@@ -484,7 +484,7 @@ mod tests {
 
     fn set_tick(world: &mut crate::World, tick: u32) {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: tick,
+            num_ticks_done: tick,
             ..world.saved_physics()
         });
         world.publish_clock();
@@ -555,7 +555,7 @@ mod tests {
         let mut world = noted_world(7);
         {
             let n = Note::begin(&world, 8);
-            n.i(3).i(-4).u(UnitHandle::from_raw(9));
+            n.i(3).i(-4).u(Some(UnitHandle::fixture(9)));
             {
                 let inner = Note::begin(&world, 19);
                 assert!(!inner.on(), "a nested note never records");

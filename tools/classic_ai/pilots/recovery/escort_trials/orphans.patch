@@ -1,0 +1,42 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -375,10 +375,39 @@
+     end
+ end
+
++-- An escort cannot answer a call once the whole group consists
++-- of siege weapons. Leave on a confirmed soldier hit.
++local function unsupported(g, recs, mem, view)
++    if not view.guard_hits then return end
++    local gun, foe
++    for _, u in ipairs(recs) do
++        if not weapon[u.type] then return end
++        local by = view.guard_hits[u.id]
++        if by and not G.committed[u.id] then
++            local t = ai.unit(by)
++            if t and t.armed and t.category == "soldier" and t.player ~= ai.me()
++                    and near(u.x, u.y, t.x, t.y, 9) then
++                gun, foe = u, t
++            end
++        end
++    end
++    if not gun then return end
++    local x, y = view.town_x, view.town_y
++    if not x or not y or x < 0 or y < 0 or near(gun.x, gun.y, x, y, 10)
++            or not ai.reach(gun.x, gun.y, x, y) then return end
++    G.retreat(view, mem, g, x, y)
++    g.was_fighting, g.line, g.rescue = false, nil, nil
++    print(string.format("classic_lua fort.fallback group=%d gun=%d foe=%d guns=%d at=%d,%d to=%d,%d",
++        g.id,gun.id,foe.id,#recs,gun.x,gun.y,x,y))
++    return x,y
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
++    local a, b = unsupported(g, recs, mem, view)
++    if a then return "advance", a,b end
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

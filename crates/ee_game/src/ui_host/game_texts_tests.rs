@@ -96,18 +96,18 @@ fn the_loads() {
     assert!(load_saved_game(&mut f, b"g.sav", b"Saved Games\\", sim_world, crate::sim_world::cell()));
     assert_eq!(
         f.calls(),
-        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\")\ndata_file_open(DataFile(\"9\"))\nshim_message_reset()\n\
-         validate_save_game(DataFile(\"9\"))\nlobby_options_write_lock()\nlobby_options_set_defaults()\n\
-         lobby_options_set_load_type(2)\nlobby_options_set_map_type(\"9\")\nlobby_options_write_unlock()\n\
+        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\")\ndata_file_open(DataFile(\"9\"))\n\
+         validate_save_game(DataFile(\"9\"), out)\nlobby_options_set_defaults()\n\
+         lobby_options_set_load_type(2)\nlobby_options_set_map_type(\"9\")\n\
          load_saved_game_name_from_file(\"9\")\ngame_state_single()\ndelete_communications()\n\
          new_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\nset_game_state_load_type(2)\n\
          server_stop_ping()\nserver_set_load_state(true)\nsend_scenario_start_loading()"
     );
     // an invalid one: its reason shown
     let mut f = Fake::default();
-    f.answer("open_save_game_file", &[9]);
+    f.answer("open_save_game_file", &[9]).text("validate_save_game", b"too old");
     assert!(!load_saved_game(&mut f, b"g.sav", b"d", sim_world, crate::sim_world::cell()));
-    assert_eq!(f.log[3..], ["validate_save_game(DataFile(\"9\"))", "display_shim_message()"]);
+    assert_eq!(f.log[2..], ["validate_save_game(DataFile(\"9\"), out)", "display_message(\"too old\", true)"]);
     // not opened
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[9]).answer("data_file_open", &[1]);
@@ -147,9 +147,6 @@ fn the_rest() {
     f.text("campaign_extension", b".eec").answer("campaign_load", &[1]);
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
-    let mut f = Fake::default();
-    f.text("le_map_display", b"Large Islands");
-    assert_eq!(map_display(&mut f, LobbySource::Lobby, sim_world), b"Large Islands");
     let mut f = Fake::default();
     start_local_server(&mut f, b"Me", crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");

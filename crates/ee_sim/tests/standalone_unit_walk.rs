@@ -1,17 +1,14 @@
 //! Selected unit orders are part of the same server stream as selection changes.
 use ee_sim::ids::{ClassId, PlayerId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::batch::TickHeader;
-use ee_sim::netmsg::bodies::{
-    replay::{Cursor, Message, Rules},
-    Record,
-};
+use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
-fn message(kind: EEMessageID) -> Message<'static> {
-    Message { kind: kind as u8, slot: 7, target: 0xff, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
+fn message(kind: GameMessageKind) -> Message<'static> {
+    Message { kind: kind.into(), slot: 7, target: 0xff, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] }
 }
 
 const RULES: Rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -22,23 +19,23 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
     let (first, second, flying, landed) = store.update(|world| {
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 7;
-        player.rts.mPlayerID = 1;
+        player.rts.slot = 7;
+        player.rts.player_id = 1;
         let id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
+        class.fields.category = EEUnitCategory::kUnitCategoryAirplane;
         world.unit_classes_mut().insert(id, class);
         let mut add = |n: u32, time: i32| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.mPlayer = Some(owner);
-            u.rts.mUnitID = 0x0100_0000 + n;
-            u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mIsValid = true;
-            u.unit.mUnitClass = Some(id);
-            u.unit.mHitPoints = 50;
-            u.complex.mFlightTime = time;
+            u.rts.player = Some(owner);
+            u.rts.unit_id = 0x0100_0000 + n;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
+            u.rts.is_valid = true;
+            u.unit.unit_class = Some(id);
+            u.unit.hit_points = 50;
+            u.complex.flight_time = time;
             let (key, handle) = world.units_mut().insert(u, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let bucket = &mut player.buckets[n as usize];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -60,32 +57,32 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             references: 1,
             ..Default::default()
         });
-        player.objects.mSelectedGroup = Some(selected);
+        player.objects.selected_group = Some(selected);
         let group = world.groups_mut().alloc(Group {
             player: Some(player.handle()),
             kind: GroupKind::Selected,
             references: 1,
-            units: [a, b].map(|unit| unit).to_vec(),
+            units: [a, b].to_vec(),
             ..Default::default()
         });
-        player.objects.mActiveGroup = Some(group);
+        player.objects.active_group = Some(group);
         world.set_player(owner, player);
         (first, second, flying, landed)
     });
     let mut cursor = Cursor::default();
     let mut send = |base, keep: bool, fast| {
-        let mut order = message(EEMessageID::kMessageReturnToBase);
+        let mut order = message(GameMessageKind::ReturnToBase);
         order.fast = fast;
-        Record::new(order.kind, &mut order.fields).set_u32(1, base);
-        order.fields[record_member(order.kind, 2).offset as usize] = u8::from(keep);
+        order.record().unwrap().set_u32(1, base);
+        order.fields[record_member(order.kind.game().unwrap(), 2).unwrap().offset] = u8::from(keep);
         let header = TickHeader { inputs: 1, ticks: 1, speed_divisor: 1 };
         cursor.play(&store, RULES, header, &mut [order]).unwrap();
     };
     let check = |home, time| {
         store.inspect(|world| {
             let aircraft = &world.units().get(flying).unwrap().complex;
-            assert_eq!((aircraft.mHomeBase, aircraft.mFlightTime), (home, time));
-            assert!(world.units().get(landed).unwrap().complex.mHomeBase.is_none());
+            assert_eq!((aircraft.home_base, aircraft.flight_time), (home, time));
+            assert!(world.units().get(landed).unwrap().complex.home_base.is_none());
         })
     };
     check(None, 25);
@@ -108,25 +105,25 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
 
 #[test]
 fn empty_unit_orders_are_recognized_before_the_next_input() {
-    use EEMessageID::*;
+    use GameMessageKind::*;
     let store = WorldStore::default();
     store.update(|w| {
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 7;
-        player.rts.mPlayerID = 1;
+        player.rts.slot = 7;
+        player.rts.player_id = 1;
         w.set_player(PlayerId::new(1).unwrap(), player);
     });
     let mut orders = [
-        kMessageDisband,
-        kMessageGoFanatic,
-        kMessageHaltSelectedGroup,
-        kMessageReturnToBase,
-        kMessageScrambleAircraft,
-        kMessageSelfDestruct,
-        kMessageKillUnit,
-        kMessagePackUnpack,
-        kMessageResearchTechnology,
-        kMessageRemoveTechnology,
+        Disband,
+        GoFanatic,
+        HaltSelectedGroup,
+        ReturnToBase,
+        ScrambleAircraft,
+        SelfDestruct,
+        KillUnit,
+        PackUnpack,
+        ResearchTechnology,
+        RemoveTechnology,
     ]
     .map(message);
     let mut cursor = Cursor::default();

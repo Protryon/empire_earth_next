@@ -6,24 +6,142 @@
 //! players' inputs). The C++ capture builds each payload with the messages' factory and records what it built; the
 //! payloads and their order are the ones the capture's C++ made (one xorshift stream through all of them).
 
-use crate::netmsg::records::{ee_netmsg_engine_sweep_shape, ee_netmsg_sweep_shape};
+use crate::message_ids::{EngineMessageKind, GameMessageKind as Kind};
+use crate::netmsg::engine;
+use crate::netmsg::records::{sweep_shape, SweepShape};
 
-/// A game message's payload: the capture builds it (`EEMessage::BuildEEMessage`, an NMIM record)
-pub const EE_NETMSG_SWEEP_ITEM_GAME: u8 = 1;
-/// An engine message's payload: the capture builds it and records it (NMNE)
-pub const EE_NETMSG_SWEEP_ITEM_ENGINE: u8 = 2;
-/// A box selection's NMCU record, whole: the capture commits its bytes
-pub const EE_NETMSG_SWEEP_ITEM_COMPRESS: u8 = 3;
+/// What the capture does with a payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SweepItem {
+    /// Builds a game message from it (`EEMessage::BuildEEMessage`, an NMIM record).
+    Game,
+    /// Builds an engine message from it and records that (NMNE).
+    Engine,
+    /// A box selection's NMCU record, whole: commits its bytes.
+    Compress,
+}
+
+/// A step of the sweep over the game's types.
+enum Swept {
+    Type(Kind),
+    /// An edict vote, gone from the game, whose messages had so many bytes. The capture draws their random bytes all
+    /// the same, so that the types after it keep the payloads the C++ made.
+    Gone(u32),
+}
 
 /// The sweep's game types, in the capture's order (the original classes')
-const SWEEP_TYPES: [u8; 107] = [
-    0x50, 0x72, 0x9b, 0x4f, 0x49, 0x76, 0x9f, 0x70, 0x4c, 0x86, 0x56, 0x59, 0x6e, 0x75, 0x8d, 0x78, 0x5a, 0x85, 0xa7,
-    0x7f, 0x7e, 0x87, 0xa4, 0x61, 0x41, 0x42, 0x46, 0x47, 0x88, 0x89, 0x79, 0xa9, 0x60, 0x91, 0x5f, 0x51, 0xac, 0x6b,
-    0x58, 0x92, 0x95, 0x6c, 0x8e, 0x7d, 0xad, 0x5c, 0xa8, 0x97, 0x98, 0x64, 0x9a, 0x94, 0x71, 0x7b, 0x67, 0x8c, 0xab,
-    0x68, 0x55, 0x7c, 0x43, 0x4d, 0x73, 0x44, 0x5b, 0xaa, 0x6a, 0x6d, 0x4a, 0x57, 0x81, 0x53, 0x8b, 0x52, 0xa6, 0xa3,
-    0x90, 0x82, 0x93, 0x83, 0x84, 0xa0, 0xa2, 0x74, 0xa1, 0x96, 0x48, 0x4e, 0xa5, 0x9c, 0x80, 0x99, 0x66, 0x54, 0x8f,
-    0x5d, 0x5e, 0x8a, 0x63, 0x65, 0x62, 0x4b, 0x7a, 0x77, 0x6f, 0x9e, 0xae,
-];
+const SWEEP_TYPES: [Swept; 107] = {
+    use Swept::{Gone, Type};
+    [
+        Type(Kind::AddAndRemoveUnitsFromSelectedGroup),
+        Type(Kind::AddPatrolPoint),
+        Type(Kind::AddRemoveResources),
+        Type(Kind::AddUnitsToSelectedGroup),
+        Type(Kind::AddUnitToSelectedGroup),
+        Type(Kind::AlwaysAddUnitToSelectedGroup),
+        Type(Kind::AttackGround),
+        Type(Kind::AttackPlayers),
+        Type(Kind::AttackUnit),
+        Type(Kind::BuildGate),
+        Type(Kind::BuildUnit),
+        Type(Kind::BuildWall),
+        Type(Kind::CameraLocationInfo),
+        Type(Kind::CastCalamity),
+        Type(Kind::ChangeSelectedUnitCollisionSphere),
+        Type(Kind::ChangeFormation),
+        Type(Kind::Chat),
+        Type(Kind::CheatCode),
+        Type(Kind::CivTimerExpired),
+        Type(Kind::CivUpgradesPurchased),
+        Type(Kind::CivUpgradesRequested),
+        Type(Kind::ClearAirportCommands),
+        Type(Kind::Disband),
+        Type(Kind::DropoffResource),
+        Gone(7),
+        Gone(9),
+        Gone(7),
+        Gone(9),
+        Type(Kind::EnterShiftMode),
+        Type(Kind::ExitShiftMode),
+        Type(Kind::Explore),
+        Type(Kind::FullGameOptions),
+        Type(Kind::GameOptions),
+        Type(Kind::GameRestarting),
+        Type(Kind::GameSpeed),
+        Type(Kind::GatherResource),
+        Type(Kind::GoFanatic),
+        Type(Kind::HackANewUnit),
+        Type(Kind::HaltSelectedGroup),
+        Type(Kind::HealUnit),
+        Type(Kind::ImmediateCargoUnload),
+        Type(Kind::IncrementEpic),
+        Type(Kind::IncrementRallyTimer),
+        Type(Kind::InGameChat),
+        Type(Kind::JitManufacturing),
+        Type(Kind::KillUnit),
+        Type(Kind::LagStatus),
+        Type(Kind::LoadMainScreen),
+        Type(Kind::LoadMainScreenResponse),
+        Type(Kind::LoadOrSaveGame),
+        Type(Kind::LoadOrSaveGameResponse),
+        Type(Kind::LoadPercent),
+        Type(Kind::LoadUnitData),
+        Type(Kind::LoadGarrison),
+        Type(Kind::LoadTransport),
+        Type(Kind::LockUnlock),
+        Type(Kind::PackUnpack),
+        Type(Kind::UnloadTransport),
+        Type(Kind::MakeWorldVisible),
+        Type(Kind::MigrationSlotInfo),
+        Gone(12),
+        Type(Kind::PathTo),
+        Type(Kind::Patrol),
+        Type(Kind::PayTribute),
+        Type(Kind::FullPlayerInformation),
+        Type(Kind::PlayerInformation),
+        Type(Kind::PlayerSlotInfo),
+        Type(Kind::RecordFrames),
+        Type(Kind::RemoveUnitFromSelectedGroup),
+        Type(Kind::RepairUnit),
+        Type(Kind::ReplantFarms),
+        Type(Kind::RemoveTechnology),
+        Type(Kind::RemoveImprovement),
+        Type(Kind::ResearchTechnology),
+        Type(Kind::ReportStatistics),
+        Type(Kind::Resign),
+        Type(Kind::ReturnToBase),
+        Type(Kind::SavedGroupAddSelection),
+        Type(Kind::SavedGroupClear),
+        Type(Kind::SavedGroupCreate),
+        Type(Kind::SavedGroupSelect),
+        Type(Kind::ScrambleAircraft),
+        Type(Kind::SelectCustomPlayerForChat),
+        Type(Kind::SelectPatrolGroup),
+        Type(Kind::SelectPlayerChatType),
+        Type(Kind::SelectTheseUnits),
+        Type(Kind::SelectUnit),
+        Type(Kind::SelectUnits),
+        Type(Kind::SelfDestruct),
+        Type(Kind::SendFlare),
+        Type(Kind::SetAirportCommand),
+        Type(Kind::SetDiplomaticStance),
+        Type(Kind::SetRallyGoal),
+        Type(Kind::SetWaterLevel),
+        Type(Kind::SmartFarmers),
+        Type(Kind::StartLoading),
+        Type(Kind::StartLoadingResponse),
+        Type(Kind::StopActiveGroup),
+        Type(Kind::SnapToDaylight),
+        Type(Kind::ToggleCollisionDetection),
+        Type(Kind::ToggleDayNight),
+        Type(Kind::UnselectAllUnits),
+        Type(Kind::UpdatePingStat),
+        Type(Kind::ImproveUnit),
+        Type(Kind::ZoomInfo),
+        Type(Kind::SetUnitBehavior),
+        Type(Kind::ExchangeResources),
+    ]
+};
 const STRING_LENGTHS: [u32; 8] = [0, 1, 2, 7, 31, 64, 255, 300];
 const IDS: [u32; 15] = [
     0, 1, 0xff, 0x100, 0x1ff, 0xffff, 0x10000, 0xffff00, 0xffffff, 0x1000000, 0x7fffffff, 0x80000000, 0xffffffff,
@@ -31,23 +149,14 @@ const IDS: [u32; 15] = [
 ];
 /// ASCII and UTF-8
 const TEXT: &[u8] = b"Empire Earth \xc3\xa9\xc3\xa8 \xe2\x82\xac chat";
-const SELECT_UNITS: u8 = 0x4e;
-const ATTACK_UNIT: u8 = 0x4c;
-const CHAT: u8 = 0x5a;
-const BUILD_WALL: u8 = 0x59;
-const GAME_SPEED: u8 = 0x5f;
-const EXPLORE: u8 = 0x79;
-const NE_PAUSE_GAME: u8 = 0x33;
-const NE_COMMUNICATIONS_TICK: u8 = 0x26;
-const NE_SERVER_IS_ALIVE: u8 = 0x3a;
 
 /// One field appended to each of two lobby messages after the C++ capture.
 /// Supply its default to the live factory without drawing extra random bytes.
 /// The rest of the C++ sweep shares the same generator, including NMCU and NMNE.
-pub fn lobby_extension(message_type: u8) -> &'static [u8] {
-    match message_type {
-        0xa9 => &[0],       // Full game options, difficulty unlocked
-        0x5b => &[0xff; 4], // Full player information, inherit the game difficulty
+pub fn lobby_extension(kind: Kind) -> &'static [u8] {
+    match kind {
+        Kind::FullGameOptions => &[0],             // difficulty unlocked
+        Kind::FullPlayerInformation => &[0xff; 4], // inherit the game difficulty
         _ => &[],
     }
 }
@@ -55,7 +164,7 @@ pub fn lobby_extension(message_type: u8) -> &'static [u8] {
 /// The payloads in order, each with its kind
 pub struct Sweep {
     random: u32,
-    pub items: Vec<(u8, Vec<u8>)>,
+    pub items: Vec<(SweepItem, Vec<u8>)>,
 }
 
 impl Default for Sweep {
@@ -106,7 +215,7 @@ impl Sweep {
     }
 
     fn game(&mut self, data: Vec<u8>) {
-        self.items.push((EE_NETMSG_SWEEP_ITEM_GAME, data));
+        self.items.push((SweepItem::Game, data));
     }
 
     /// `CompressUnits` and `DecompressUnits` over a list: the buffer and the ids decoded
@@ -137,8 +246,8 @@ impl Sweep {
         for id in &ids {
             record.extend_from_slice(&id.to_le_bytes());
         }
-        self.items.push((EE_NETMSG_SWEEP_ITEM_COMPRESS, record));
-        let mut data = self.header(SELECT_UNITS, 4);
+        self.items.push((SweepItem::Compress, record));
+        let mut data = self.header(Kind::SelectUnits.byte(), 4);
         data.push(0x5a);
         data.push(buffer.len() as u8);
         data.extend_from_slice(&buffer);
@@ -175,9 +284,9 @@ impl Sweep {
     }
 
     /// a fixed game message of the sweep's rows with pattern p appended
-    fn put_game_message(&mut self, data: &mut Vec<u8>, message_type: u8, p: u32) {
-        let mut message = self.header(message_type, p);
-        let prefix = ee_netmsg_sweep_shape(message_type).prefix;
+    fn put_game_message(&mut self, data: &mut Vec<u8>, kind: Kind, p: u32) {
+        let mut message = self.header(kind.byte(), p);
+        let (_, prefix) = sweep_shape(kind);
         self.pattern(&mut message, prefix - 4, p);
         data.extend_from_slice(&message);
     }
@@ -194,44 +303,44 @@ impl Sweep {
             1 => {
                 // one game message
                 data.push(1);
-                self.put_game_message(data, ATTACK_UNIT, p);
+                self.put_game_message(data, Kind::AttackUnit, p);
             }
             2 => {
                 // a chat, an engine message, a wall
                 data.push(3);
-                self.put_header(data, CHAT, p);
+                self.put_header(data, Kind::Chat.byte(), p);
                 self.pattern(data, 2, p);
                 self.string(data, STRING_LENGTHS[(p % 8) as usize], p & 1);
-                self.put_header(data, NE_PAUSE_GAME, p);
+                self.put_header(data, EngineMessageKind::PauseGame.byte(), p);
                 self.pattern(data, 8, p);
-                self.put_game_message(data, BUILD_WALL, p);
+                self.put_game_message(data, Kind::BuildWall, p);
             }
             3 => {
                 // an unknown type first: the import does not advance, so every input is skipped
                 data.push(2);
                 self.put_header(data, 0x05, p);
-                self.put_game_message(data, ATTACK_UNIT, p);
+                self.put_game_message(data, Kind::AttackUnit, p);
             }
             4 => {
                 // a known input, then an unknown type, then one the import never reaches
                 data.push(3);
-                self.put_game_message(data, GAME_SPEED, p);
+                self.put_game_message(data, Kind::GameSpeed, p);
                 self.put_header(data, 0xfe, p);
-                self.put_game_message(data, ATTACK_UNIT, p);
+                self.put_game_message(data, Kind::AttackUnit, p);
             }
             5 => {
                 // a communications tick in the inputs, with its own input
                 data.push(2);
-                self.put_header(data, NE_COMMUNICATIONS_TICK, p);
+                self.put_header(data, EngineMessageKind::CommunicationsTick.byte(), p);
                 self.pattern(data, 8, p);
                 self.put_inputs(data, 1, (p + 1) % 9);
-                self.put_game_message(data, EXPLORE, p);
+                self.put_game_message(data, Kind::Explore, p);
             }
             _ => {
                 // 255 inputs, the most the list holds
                 data.push(255);
                 for i in 0..255 {
-                    self.put_header(data, NE_SERVER_IS_ALIVE, (p + i) % 5);
+                    self.put_header(data, EngineMessageKind::ServerIsAlive.byte(), (p + i) % 5);
                 }
             }
         }
@@ -240,13 +349,10 @@ impl Sweep {
     /// every engine type (0x20..0x3a) by its shape: the fixed bytes before its strings or its players' inputs (a
     /// 4-byte member follows two strings)
     fn engine_sweep(&mut self) {
-        for message_type in 0x20u8..=0x3a {
-            if crate::netmsg::ffi::ee_netmsg_class_of_type(message_type) == 0xffffffff {
-                continue;
-            }
-            let row = ee_netmsg_engine_sweep_shape(message_type);
+        for kind in EngineMessageKind::ALL {
+            let row = engine::sweep_shape(kind);
             for p in 0..9u32 {
-                let variants = if row.inputs != 0 {
+                let variants = if row.inputs {
                     7
                 } else if row.strings > 0 {
                     8
@@ -254,9 +360,9 @@ impl Sweep {
                     1
                 };
                 for v in 0..variants {
-                    let mut data = self.header(message_type, p);
+                    let mut data = self.header(kind.byte(), p);
                     self.pattern(&mut data, row.fixed, p);
-                    if row.inputs != 0 {
+                    if row.inputs {
                         self.put_inputs(&mut data, v, p);
                     } else if row.strings > 0 {
                         self.string(&mut data, STRING_LENGTHS[v as usize], p & 1);
@@ -265,7 +371,7 @@ impl Sweep {
                             self.pattern(&mut data, 4, p);
                         }
                     }
-                    self.items.push((EE_NETMSG_SWEEP_ITEM_ENGINE, data));
+                    self.items.push((SweepItem::Engine, data));
                 }
             }
         }
@@ -273,33 +379,38 @@ impl Sweep {
 
     /// The whole sweep, in the capture's order
     pub fn run(&mut self) {
-        use crate::netmsg::records::{
-            EE_NETMSG_SWEEP_CIV_UPGRADES, EE_NETMSG_SWEEP_FIXED, EE_NETMSG_SWEEP_STRING, EE_NETMSG_SWEEP_THESE_UNITS,
-        };
-        for &message_type in &SWEEP_TYPES {
-            let row = ee_netmsg_sweep_shape(message_type);
+        for swept in &SWEEP_TYPES {
+            let kind = match *swept {
+                Swept::Type(kind) => kind,
+                Swept::Gone(length) => {
+                    // (the last four of the nine patterns are random)
+                    self.pattern(&mut Vec::new(), 4 * length, 5);
+                    continue;
+                }
+            };
+            let (shape, prefix) = sweep_shape(kind);
             for p in 0..9u32 {
-                match row.kind {
-                    EE_NETMSG_SWEEP_FIXED => {
-                        let mut data = self.header(message_type, p);
-                        self.pattern(&mut data, row.prefix - 4, p);
+                match shape {
+                    SweepShape::Fixed => {
+                        let mut data = self.header(kind.byte(), p);
+                        self.pattern(&mut data, prefix - 4, p);
                         self.game(data);
                     }
-                    EE_NETMSG_SWEEP_STRING => {
+                    SweepShape::Text { suffix } => {
                         for &length in &STRING_LENGTHS {
-                            let mut data = self.header(message_type, p);
-                            self.pattern(&mut data, row.prefix - 4, p);
+                            let mut data = self.header(kind.byte(), p);
+                            self.pattern(&mut data, prefix - 4, p);
                             self.string(&mut data, length, p & 1);
-                            let extension = lobby_extension(message_type);
-                            self.pattern(&mut data, row.suffix - extension.len() as u32, p);
+                            let extension = lobby_extension(kind);
+                            self.pattern(&mut data, suffix - extension.len() as u32, p);
                             data.extend_from_slice(extension);
                             self.game(data);
                         }
                     }
-                    EE_NETMSG_SWEEP_THESE_UNITS => {
+                    SweepShape::TheseUnits => {
                         let mut n = 0u32;
                         while n <= 63 {
-                            let mut data = self.header(message_type, p);
+                            let mut data = self.header(kind.byte(), p);
                             self.pattern(&mut data, 1, p);
                             data.extend_from_slice(&n.to_le_bytes());
                             self.pattern(&mut data, 4 * n, p);
@@ -307,11 +418,11 @@ impl Sweep {
                             n += if n < 4 { 1 } else { 19 };
                         }
                     }
-                    EE_NETMSG_SWEEP_CIV_UPGRADES => {
+                    SweepShape::CivUpgrades => {
                         let mut n = 0u32;
                         while n <= 40 {
-                            let mut data = self.header(message_type, p);
-                            self.pattern(&mut data, row.prefix - 4, p);
+                            let mut data = self.header(kind.byte(), p);
+                            self.pattern(&mut data, prefix - 4, p);
                             data.push(n as u8);
                             self.pattern(&mut data, 4 * n, p);
                             self.string(&mut data, STRING_LENGTHS[((n + p) % 8) as usize], p & 1);
@@ -319,15 +430,15 @@ impl Sweep {
                             n += if n < 3 { 1 } else { 37 };
                         }
                     }
-                    _ => {} // the box selection: in unit_lists (only CompressUnits' buffers decode)
+                    SweepShape::SelectUnits => {} // the box selection: in unit_lists (only CompressUnits' buffers decode)
                 }
             }
         }
         self.unit_lists();
         // the box selection's other two types over one buffer each
         let (buffer, _) = Self::compress(&IDS[..5], 3);
-        for message_type in [0x4fu8, 0x50] {
-            let mut data = self.header(message_type, 5);
+        for kind in [Kind::AddUnitsToSelectedGroup, Kind::AddAndRemoveUnitsFromSelectedGroup] {
+            let mut data = self.header(kind.byte(), 5);
             data.push(0x11);
             data.push(buffer.len() as u8);
             data.extend_from_slice(&buffer);
@@ -337,12 +448,12 @@ impl Sweep {
     }
 }
 
-/// The NMCU record's tag (the capture commits an `EE_NETMSG_SWEEP_ITEM_COMPRESS` item's bytes under it)
+/// The NMCU record's tag (the capture commits an `SweepItem::Compress` item's bytes under it)
 pub const EE_NETMSG_SWEEP_NMCU: u32 = 0x55434d4e;
 
 /// The sweep for the capture: each payload handed to `sink` in order (kind, bytes); no Rust state is borrowed
 /// across the calls (the payloads are made first).
-pub fn ee_netmsg_capture_sweep(mut sink: impl FnMut(u8, &[u8])) {
+pub fn capture_sweep(mut sink: impl FnMut(SweepItem, &[u8])) {
     let mut sweep = Sweep::default();
     sweep.run();
     for (kind, data) in std::mem::take(&mut sweep.items) {
@@ -379,12 +490,12 @@ mod tests {
     fn lobby_extensions_leave_the_original_string_suffix_lengths_intact() {
         let mut sweep = Sweep::default();
         sweep.run();
-        for (ty, original_suffix) in [(0xa9, 0), (0x5b, 23)] {
-            let prefix = ee_netmsg_sweep_shape(ty).prefix as usize;
+        for (ty, original_suffix) in [(Kind::FullGameOptions, 0), (Kind::FullPlayerInformation, 23)] {
+            let prefix = sweep_shape(ty).1 as usize;
             let extension = lobby_extension(ty);
             let mut count = 0;
             for (kind, bytes) in &sweep.items {
-                if *kind != EE_NETMSG_SWEEP_ITEM_GAME || bytes[1] != ty {
+                if *kind != SweepItem::Game || bytes[1] != ty.byte() {
                     continue;
                 }
                 let string = u32::from_le_bytes(bytes[prefix..prefix + 4].try_into().unwrap()) as usize;
@@ -401,20 +512,20 @@ mod tests {
         s.run();
         let count = |k| s.items.iter().filter(|i| i.0 == k).count();
         // five owners of 15 single ids, the empty list, all 15, 7 random lists, two over the limit
-        assert_eq!(count(EE_NETMSG_SWEEP_ITEM_COMPRESS), 5 * (1 + 15 + 1 + 7 + 2));
-        assert!(count(EE_NETMSG_SWEEP_ITEM_GAME) > 1000);
-        assert!(count(EE_NETMSG_SWEEP_ITEM_ENGINE) > 200);
+        assert_eq!(count(SweepItem::Compress), 5 * (1 + 15 + 1 + 7 + 2));
+        assert!(count(SweepItem::Game) > 1000);
+        assert!(count(SweepItem::Engine) > 200);
         // every NMCU record is followed by the selection message built from its buffer
         for (i, item) in s.items.iter().enumerate() {
-            if item.0 == EE_NETMSG_SWEEP_ITEM_COMPRESS {
+            if item.0 == SweepItem::Compress {
                 let next = &s.items[i + 1];
-                assert_eq!(next.0, EE_NETMSG_SWEEP_ITEM_GAME);
-                assert_eq!(next.1[1], SELECT_UNITS);
+                assert_eq!(next.0, SweepItem::Game);
+                assert_eq!(next.1[1], Kind::SelectUnits.byte());
             }
         }
         // the engine payloads come last, the first of type 0x20
-        let first = s.items.iter().position(|i| i.0 == EE_NETMSG_SWEEP_ITEM_ENGINE).unwrap();
-        assert!(s.items[first..].iter().all(|i| i.0 == EE_NETMSG_SWEEP_ITEM_ENGINE));
+        let first = s.items.iter().position(|i| i.0 == SweepItem::Engine).unwrap();
+        assert!(s.items[first..].iter().all(|i| i.0 == SweepItem::Engine));
         assert_eq!(s.items[first].1[1], 0x20);
         // the same payloads every time
         let mut again = Sweep::default();

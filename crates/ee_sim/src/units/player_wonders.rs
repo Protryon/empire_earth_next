@@ -3,6 +3,7 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
@@ -25,20 +26,20 @@ impl Power {
 
     fn apply(self, fields: &mut EeUnitsPlayerFields, saved: &mut EeUnitsPlayerSaved) {
         match self.kind {
-            1 => fields.mAreaConversion = self.add,
+            1 => fields.area_conversion = self.add,
             2..=5 => {}
             6 => {
-                fields.mHealsUnits = self.add;
+                fields.heals_units = self.add;
                 if self.add {
-                    saved.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL;
+                    saved.heal_timer = EE_UNITS_PLAYER_HEAL_INTERVAL;
                 }
             }
             _ => return,
         }
         if self.add {
-            fields.mWonderState.powers.push(self.kind);
+            fields.wonder_state.powers.push(self.kind);
         } else {
-            fields.mWonderState.remove_power(self.kind);
+            fields.wonder_state.remove_power(self.kind);
         }
     }
 
@@ -52,7 +53,7 @@ impl Power {
         let pl = world.player_by_handle_mut(player).expect("wonder owner");
         self.apply(&mut pl.fields, &mut pl.saved);
         if self.kind == 6 {
-            pl.objects.mHealedUnitSet = healed;
+            pl.objects.healed_unit_set = healed;
         }
         if self.kind == 4 {
             share_bonus_in(world, false);
@@ -63,7 +64,7 @@ impl Power {
 /// The first entry grants a power. Removing an uncounted type leaves -1,
 /// and the final zero stays visible until all power callbacks return.
 fn transition(state: &mut EeUnitsPlayerWonders, unit: &EeUnitsPlayerUnit, add: bool) -> bool {
-    let kind = unit.unit_type as i32;
+    let kind = unit.unit_type;
     if add {
         match state.counts.get_mut(&kind) {
             Some(n) => {
@@ -90,7 +91,7 @@ struct Change {
 }
 
 impl Change {
-    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, i32)> {
+    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, ClassId)> {
         if !self.loading {
             let time = if self.add {
                 crate::world::WorldView::from_world(world)
@@ -100,7 +101,7 @@ impl Change {
                 Some(0)
             };
             if let (Some(t), Some(u)) = (time, crate::units::rec::unit_mut_in(world, self.unit)) {
-                u.complex.mCloaked = t;
+                u.complex.cloaked = t;
             }
             let wonders = crate::units::player_stats::series(player, 0x10);
             if self.add {
@@ -110,8 +111,8 @@ impl Change {
             }
         }
         let u = crate::units::player_views::unit_info(world, self.unit);
-        let kind = u.unit_type as i32;
-        let state = &mut world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState;
+        let kind = u.unit_type;
+        let state = &mut world.player_by_handle_mut(player).expect("wonder owner").fields.wonder_state;
         if !transition(state, &u, self.add) {
             return None;
         }
@@ -121,7 +122,7 @@ impl Change {
             return Some((power, kind));
         }
         if !self.add {
-            world.player_by_handle_mut(player).unwrap().fields.mWonderState.counts.remove(&kind);
+            world.player_by_handle_mut(player).unwrap().fields.wonder_state.counts.remove(&kind);
         }
         None
     }
@@ -143,7 +144,12 @@ enum Callback {
 impl Walk {
     /// Keep the zero count visible throughout callbacks. Recheck enemies
     /// after sharing and finish health changes before removing the count.
-    fn next(&mut self, world: &mut crate::World, player: PlayerHandle, cleanup: &mut Option<i32>) -> Option<Callback> {
+    fn next(
+        &mut self,
+        world: &mut crate::World,
+        player: PlayerHandle,
+        cleanup: &mut Option<ClassId>,
+    ) -> Option<Callback> {
         if let Self::Start(change) = *self {
             *self = Self::Power(change);
             if !change.loading {
@@ -168,7 +174,7 @@ impl Walk {
             }
         }
         if let Some(kind) = cleanup.take() {
-            world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState.counts.remove(&kind);
+            world.player_by_handle_mut(player).expect("wonder owner").fields.wonder_state.counts.remove(&kind);
         }
         None
     }
@@ -188,7 +194,7 @@ impl PlayerQuery for &mut Enemies {
         let count = Players.read(world, player);
         while self.last + 1 < count {
             self.last += 1;
-            if self.last != me && pl.saved.mEnemies.get(self.last as usize) == Some(&1) {
+            if self.last != me && pl.saved.enemies.get(self.last as usize) == Some(&1) {
                 let other = PlayerAt(self.last).read(world, player);
                 if other.is_some() {
                     return other;
@@ -206,7 +212,7 @@ pub(crate) struct Pending {
     player: PlayerHandle,
     add: bool,
     walk: Walk,
-    cleanup: Option<i32>,
+    cleanup: Option<ClassId>,
 }
 
 pub(crate) struct Pause {
@@ -227,14 +233,14 @@ impl Pending {
     /// then register the current complex link.
     pub(crate) fn restored(world: &crate::World, target: UnitHandle) -> Option<Self> {
         let part = crate::units::rec::unit_in(world, target)?;
-        let class = world.class(part.unit.mUnitClass?)?;
-        let tree = world.player(part.rts.mPlayer?)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, class.fields.mTechnology)?;
+        let class = world.class(part.unit.unit_class?)?;
+        let tree = world.player(part.rts.player?)?.objects.technologies?;
+        let node = world.tech().tree_get(tree, class.fields.technology?)?;
         if world.tech().node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
             return None;
         }
         let player = Roster::OwnerOf(Some(target)).resolve_key(world)?;
-        let unit = world.units().key_of(part.unit.mComplexUnit?)?;
+        let unit = world.units().key_of(part.unit.complex_unit?)?;
         Some(Self::added(player, unit, false))
     }
 
@@ -299,7 +305,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
             self.h.changes().wonder(owner, unit, add);
         }
         let u = self.unit(unit);
-        let kind = u.unit_type as i32;
+        let kind = u.unit_type;
         if self.wonders(|w| transition(w, &u, add)) {
             self.fixture_power(owner, Power::of(&u, add), sim_world);
             if !add {
@@ -332,7 +338,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let mut i = 0;
                 while let Some(kind) = self.h.upgrade_type(i) {
                     if let Some(ty) = kind.filter(|t| self.h.set_contains(power.set, *t)) {
-                        let (factor, bonus) = self.h.wonder_factors(ty.into());
+                        let (factor, bonus) = self.h.wonder_factors(ty);
                         let value = (factor + 1.) * bonus;
                         self.h.upgrade_hit_points(i, if power.add { value } else { -value });
                     }
@@ -344,7 +350,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let me = self.h.player_id();
                 let mut p = 1;
                 while p < self.h.player_count() {
-                    if p != me && self.saved_ref(|s| s.mEnemies.get(p as usize).copied()) == Some(1) {
+                    if p != me && self.saved_ref(|s| s.enemies.get(p as usize).copied()) == Some(1) {
                         if let Some(other) = self.h.player_at(p) {
                             self.h.request_sharing(owner, other, power.add, sim_world);
                         }
@@ -371,23 +377,23 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as usize;
         data.world_entries.resize_with(row + 1, Default::default);
-        data.world_entries[row].mFloatValue = 0.25;
-        data.world_entries[row].mFloatValue2 = 0.5;
+        data.world_entries[row].float_value = 0.25;
+        data.world_entries[row].float_value2 = 0.5;
         world.install_data(data.into());
         world.population_rules =
             Some(PopulationRules { player_limit: 80, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
         let slots = [1, 4, 7].map(|id| PlayerId::new(id).unwrap());
         for slot in slots {
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(slot.raw());
-            player.fields.mShareBonus = 3;
-            player.saved.mEnemies[4] = u32::from(slot.index() == 7);
+            player.rts.player_id = u32::from(slot.raw());
+            player.fields.share_bonus = 3;
+            player.saved.enemies[4] = u32::from(slot.index() == 7);
             world.set_player(slot, player);
         }
-        let holder = world.player_handle(slots[1]);
+        let holder = world.player_key(slots[1]).unwrap();
         for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
-            Power { kind: 4, set: 0, add }.apply_in(&mut world, PlayerHandle::from_u64(holder).unwrap());
-            assert_eq!(slots.map(|id| world.player(id).unwrap().fields.mShareBonus), expected);
+            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
+            assert_eq!(slots.map(|id| world.player(id).unwrap().fields.share_bonus), expected);
         }
         world.clear();
         assert!(world.population_rules.is_none());
@@ -399,25 +405,25 @@ mod tests {
         use crate::world::game_hooks::WorldStore;
 
         let mut world = crate::World::new();
-        ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+        ReplaceSets(&[DbUnitSet::default(), DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
         let store = WorldStore::new(world);
         store.update(|world| Power { kind: 6, set: 1, add: true }.apply_in(world, player));
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
-            assert!(p.fields.mHealsUnits);
-            assert_eq!(p.objects.mHealedUnitSet, crate::ids::UnitSetHandle::from_raw(2));
-            assert_eq!(p.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
-            assert_eq!(p.fields.mWonderState.powers, [6]);
-            p.saved.mHealTimer = 3.0;
+            assert!(p.fields.heals_units);
+            assert_eq!(p.objects.healed_unit_set, Some(crate::ids::UnitSetHandle::fixture(2)));
+            assert_eq!(p.saved.heal_timer, EE_UNITS_PLAYER_HEAL_INTERVAL);
+            assert_eq!(p.fields.wonder_state.powers, [6]);
+            p.saved.heal_timer = 3.0;
         });
         store.update(|world| Power { kind: 6, set: 1, add: false }.apply_in(world, player));
         store.inspect(|world| {
             let p = world.player_by_handle(player).unwrap();
-            assert!(!p.fields.mHealsUnits);
-            assert!(p.objects.mHealedUnitSet.is_none());
-            assert_eq!(p.saved.mHealTimer, 3.0);
-            assert!(p.fields.mWonderState.powers.is_empty());
+            assert!(!p.fields.heals_units);
+            assert!(p.objects.healed_unit_set.is_none());
+            assert_eq!(p.saved.heal_timer, 3.0);
+            assert!(p.fields.wonder_state.powers.is_empty());
         });
     }
 
@@ -429,18 +435,13 @@ mod tests {
         let [owner, first, last] = [1, 4, 16].map(|i| PlayerId::new(i).unwrap());
         for id in [owner, first, last] {
             let mut seat = Box::new(Player::new());
-            seat.rts.mPlayerID = u32::from(id.raw());
+            seat.rts.player_id = u32::from(id.raw());
             seat.lists = None;
             world.set_player(id, seat);
         }
-        let player = world.player_handle(owner);
-        world.player_mut(owner).unwrap().saved.mEnemies.fill(1);
-        let walk = |add| Pending {
-            player: PlayerHandle::from_u64(player).unwrap(),
-            add,
-            walk: Walk::Sight(Enemies::default()),
-            cleanup: None,
-        };
+        let player = world.player_key(owner).unwrap();
+        world.player_mut(owner).unwrap().saved.enemies.fill(1);
+        let walk = |add| Pending { player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
         assert!(walk(true).advance(&mut world).is_none());
         world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);
@@ -448,14 +449,11 @@ mod tests {
         let next = (&store as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
-            assert_eq!(
-                w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers,
-                [PlayerHandle::from_u64(player).unwrap()]
-            );
-            w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
+            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers, [player]);
+            w.player_mut(owner).unwrap().saved.enemies[last.index()] = 0;
             assert!(next.advance(w).is_none());
             assert!(w.player(last).unwrap().lists.is_none());
-            w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 1;
+            w.player_mut(owner).unwrap().saved.enemies[last.index()] = 1;
         });
         let mut remove = walk(false);
         while let Some(pause) = store.update(|w| remove.advance(w)) {
@@ -472,16 +470,16 @@ mod tests {
     fn sight_walk_removes_only_the_finished_wonders_count() {
         let mut world = crate::World::new();
         let mut p = Box::new(Player::new());
-        p.fields.mWonderState.counts.insert(77, 0);
-        p.fields.mWonderState.counts.insert(78, 2);
+        p.fields.wonder_state.counts.insert(ClassId::new(77), 0);
+        p.fields.wonder_state.counts.insert(ClassId::new(78), 2);
         let player = world.register_unplaced_player(p);
         let mut walk = Walk::Sight(Enemies::default());
-        let mut cleanup = Some(77);
+        let mut cleanup = Some(ClassId::new(77));
         assert!(walk.next(&mut world, player, &mut cleanup).is_none());
         assert_eq!(cleanup, None);
-        let counts = &world.player_by_handle(player).unwrap().fields.mWonderState.counts;
-        assert!(!counts.contains_key(&77));
-        assert_eq!(counts[&78], 2);
+        let counts = &world.player_by_handle(player).unwrap().fields.wonder_state.counts;
+        assert!(!counts.contains_key(&ClassId::new(77)));
+        assert_eq!(counts[&ClassId::new(78)], 2);
     }
 
     #[test]
@@ -491,7 +489,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
         p.lists.as_mut().unwrap().wonders.push(unit);
-        p.fields.mWonderState.counts.insert(42, 1);
+        p.fields.wonder_state.counts.insert(ClassId::new(42), 1);
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
         let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
@@ -499,23 +497,23 @@ mod tests {
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
         assert!(owner.lists.as_ref().unwrap().wonders.is_empty());
-        assert_eq!(owner.fields.mWonderState.counts[&42], 1);
+        assert_eq!(owner.fields.wonder_state.counts[&ClassId::new(42)], 1);
     }
 
     #[test]
     fn loaded_wonder_preserves_timer_and_counted_statistics_until_removal() {
         let mut world = crate::World::new();
-        let id = crate::ids::ClassId::new(3);
+        let id = ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.mUnitType = 77;
-        class.fields.mWonderBonus = 1;
+        class.fields.unit_type = ClassId::new(77);
+        class.fields.wonder_bonus = 1;
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
-        unit.complex.mCloaked = 123;
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(id);
+        unit.complex.cloaked = 123;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.unit_class = Some(id);
         let (id, unit) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();
         p.stats_store.set(0x10, 1, 1, crate::units::player_stats::Recording::On);
@@ -525,19 +523,19 @@ mod tests {
         assert_eq!(world.units().holders(id), Some(1), "loaded list already owns its reference");
         let pl = world.player_by_handle(player).unwrap();
         assert_eq!(pl.stats_store.last(0x10), 1);
-        assert_eq!(pl.fields.mWonderState.counts[&77], 1);
-        assert!(pl.fields.mAreaConversion);
-        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, 123);
+        assert_eq!(pl.fields.wonder_state.counts[&ClassId::new(77)], 1);
+        assert!(pl.fields.area_conversion);
+        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 123);
 
         let remove = Change { unit, add: false, loading: false };
         assert!(remove.apply(&mut world, player).is_none());
         let pl = world.player_by_handle(player).unwrap();
         assert_eq!(pl.stats_store.last(0x10), 0);
-        assert!(pl.fields.mWonderState.counts.is_empty());
-        assert!(!pl.fields.mAreaConversion);
-        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, 0);
+        assert!(pl.fields.wonder_state.counts.is_empty());
+        assert!(!pl.fields.area_conversion);
+        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 0);
 
         remove.apply(&mut world, player);
-        assert_eq!(world.player_by_handle(player).unwrap().fields.mWonderState.counts[&77], -1);
+        assert_eq!(world.player_by_handle(player).unwrap().fields.wonder_state.counts[&ClassId::new(77)], -1);
     }
 }

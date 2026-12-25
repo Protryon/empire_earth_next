@@ -11,13 +11,10 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
-
-const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
-const TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
-const TYPE_TELEPORTER: i32 = ee_data::known::unit::B_TELEPORTER;
 
 /// The selection's first unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +69,7 @@ pub trait CursorHost {
 
     /// The target class's kind flags (the "command").
     fn target_kind(&mut self, world: &World) -> UnitKinds;
-    /// The target is on the map, disabled and not protected (`mTileNode`, `mIsDisabled`, `!IsProtected()`).
+    /// The target is on the map, disabled and not protected (`tile_node`, `is_disabled`, `!IsProtected()`).
     fn target_disabled(&mut self, world: &World) -> bool;
     /// `EEUUGetIsUnitClassTargetable(NULL, target class)`.
     fn target_targetable(&mut self, world: &World) -> bool;
@@ -81,10 +78,10 @@ pub trait CursorHost {
     fn target_max_hit_points(&mut self, world: &World) -> i32;
     /// The target's stats' attack > 0.
     fn target_attacks(&mut self, world: &World) -> bool;
-    fn target_type(&mut self, world: &World) -> i32;
+    fn target_type(&mut self, world: &World) -> ClassId;
     fn target_is_tower(&mut self, world: &World) -> bool;
     fn target_category(&mut self, world: &World) -> Option<EEUnitCategory>;
-    /// The target is on the map and built (`mTileNode`, `mComplexUnit->mIsBuilt`).
+    /// The target is on the map and built (`tile_node`, `mComplexUnit->mIsBuilt`).
     fn target_enterable(&mut self, world: &World) -> bool;
     fn target_is_complex(&mut self, world: &World) -> bool;
     /// The target's aim point (`EEGetAttackRangeKind`'s).
@@ -97,7 +94,7 @@ pub trait CursorHost {
     fn unit_built(&mut self, unit: u32, world: &World) -> bool;
     fn unit_on_map(&mut self, unit: u32, world: &World) -> bool;
     fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32;
-    fn unit_type(&mut self, unit: u32, world: &World) -> i32;
+    fn unit_type(&mut self, unit: u32, world: &World) -> ClassId;
     /// Its cargo is missiles, with which it attacks.
     fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool;
@@ -235,10 +232,10 @@ fn command_on_unit(
         } else if owner == TargetOwner::LocalPlayer {
             let t = h.target_type(world);
             let repairable = command.has_any(UnitKinds::BUILDING)
-                || t == TYPE_MISSILE_BASE
-                || t == TYPE_CP_MISSILE_BASE
-                || t == TYPE_AIRPORT
-                || t == TYPE_TELEPORTER
+                || t == known::unit::X_MISSILE_BASE
+                || t == known::unit::CP_MISSILE_BASE
+                || t == known::unit::B_AIRPORT
+                || t == known::unit::B_TELEPORTER
                 || h.target_is_tower(world);
             let hp = h.target_hit_points(world);
             if repairable && (allow_dead || hp > 0 && hp < h.target_max_hit_points(world)) {

@@ -1,26 +1,25 @@
 //! The continent manager's tile values (`EEAIContinentManager::UpdateTileValues`, 0x4231d7), line by line: with
 //! `water`, every water and space tile gets 10 per shore or ice-shore neighbour (negated, minus 10, on a shore tile);
-//! else every land tile gets the wood weights of its 3x3 block (`GetResourceWeight`: 10 per wood unit on a tile,
-//! which the C++ reads into a grid). The C++ stores a non-zero value into its grid and, clamped to +-120, into the
-//! map tile's AI value.
+//! else every land tile gets the wood weights of its 3x3 block (`GetResourceWeight`: 10 per wood unit on a tile, which
+//! the caller reads into a grid). The caller stores a non-zero value into its grid and, clamped to +-120, into the map
+//! tile's AI value.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): integer arithmetic only, the C++'s sums in order.
 
-use crate::astar::continent_grid::{contains_point, TilePoint, NO_TILE};
-use crate::astar::goals::{TERRAIN_DEEP_WATER, TERRAIN_SPACE};
-use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
+use crate::astar::continent_grid::{contains_point, TilePoint};
+use crate::game_ids::TerrainType;
 
 /// The map tile's AI value of a tile value: clamped to +-120, as a byte.
 pub fn ai_value(value: i32) -> i8 {
     value.clamp(-0x78, 0x78) as i8
 }
 
-/// What the pass reads: the map's size, every tile's terrain (`NO_TILE` where the map has none) and, for the land
+/// What the pass reads: the map's size, every tile's terrain (none where the map has none) and, for the land
 /// pass, every tile's wood weight (both by `x * size + y`), which pass, and the manager's shore lists (sorted by
 /// `U2DPoint<long>::operator<`).
 pub struct TileWorld<'a> {
     pub size: i32,
-    pub terrain: &'a [i32],
+    pub terrain: &'a [Option<TerrainType>],
     pub water: bool,
     pub shore: &'a [TilePoint],
     pub ice_shore: &'a [TilePoint],
@@ -30,11 +29,8 @@ pub struct TileWorld<'a> {
 /// A tile's new value, 0 for none.
 fn tile_value(w: &TileWorld, x: i32, y: i32) -> i32 {
     let TileWorld { size, terrain, water, shore, ice_shore, weights } = *w;
-    let kind = terrain[(x * size + y) as usize];
-    if kind == NO_TILE {
-        return 0;
-    }
-    let is_water = kind == TERRAIN_DEEP_WATER || kind == TERRAIN_SHALLOW_WATER || kind == TERRAIN_SPACE;
+    let Some(kind) = terrain[(x * size + y) as usize] else { return 0 };
+    let is_water = kind.is_water() || kind == TerrainType::SPACE;
     if water {
         if !is_water {
             return 0;
@@ -116,7 +112,7 @@ mod tests {
 
     fn run(
         size: i32,
-        terrain: &[i32],
+        terrain: &[Option<TerrainType>],
         water: bool,
         shore: &[TilePoint],
         ice_shore: &[TilePoint],
@@ -133,7 +129,7 @@ mod tests {
     fn water_tiles_count_their_shore_neighbours_and_a_shore_tile_is_negative() {
         // a 3 x 3 water map; the shore tiles are (1, 1) and (0, 0)
         let size = 3;
-        let terrain = vec![TERRAIN_DEEP_WATER; 9];
+        let terrain = vec![Some(TerrainType::DEEP_WATER); 9];
         let mut shore = vec![p(1, 1), p(0, 0)];
         sort_unique(&mut shore);
         let (values, bytes) = run(size, &terrain, true, &shore, &[], &[]);
@@ -153,7 +149,7 @@ mod tests {
         assert_eq!(values[2 * 3 + 1], 20);
         // a land tile gets nothing in the water pass
         let mut terrain = terrain;
-        terrain[2 * 3 + 2] = 0;
+        terrain[2 * 3 + 2] = Some(TerrainType::LAND);
         let (values, bytes) = run(size, &terrain, true, &shore, &ice, &[]);
         assert_eq!(values[2 * 3 + 2], 0);
         assert_eq!(bytes[2 * 3 + 2], 0);
@@ -162,8 +158,8 @@ mod tests {
     #[test]
     fn land_tiles_sum_the_wood_weights_around_them_clamped_in_the_byte() {
         let size = 3;
-        let mut terrain = vec![0; 9];
-        terrain[4] = TERRAIN_SHALLOW_WATER;
+        let mut terrain = vec![Some(TerrainType::LAND); 9];
+        terrain[4] = Some(TerrainType::SHALLOW_WATER);
         let mut weights = vec![0; 9];
         weights[0] = 10;
         weights[4] = 30;
@@ -182,7 +178,7 @@ mod tests {
         // off the map counts nothing: (0, 2) sees (1, 1) only
         assert_eq!(values[2], 30);
         // a missing tile gets no value, in either pass, but its weight (0, as `GetResourceWeight` gives) is read
-        terrain[2] = NO_TILE;
+        terrain[2] = None;
         let (values, _) = run(size, &terrain, false, &[], &[], &weights);
         assert_eq!(values[2], 0);
         let (values, _) = run(size, &terrain, true, &[], &[], &[]);

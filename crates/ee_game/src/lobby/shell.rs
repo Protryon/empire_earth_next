@@ -484,7 +484,7 @@ mod game {
 
     use super::{prefs, with, Dialog, End, Run, Shell, OPEN, SHOWN};
     use crate::commands::queue::LobbyTransition;
-    use crate::rts::mouse::{set_pointer, PointerShape};
+    use crate::rts::mouse::{GameMouse, PointerShape};
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -495,7 +495,7 @@ mod game {
     }
 
     fn menu_volume() -> f32 {
-        crate::gamecpp::global_objects::with_settings(|settings| settings.mMusicVolume)
+        crate::gamecpp::global_objects::with_settings(|settings| settings.music_volume)
     }
 
     /// The lobby's music: the menu music at the player's volume, or silent.
@@ -507,12 +507,17 @@ mod game {
         crate::ui_host::obj_direct::game_window()
     }
 
+    fn game_mouse() -> Option<&'static GameMouse> {
+        crate::ui_runtime::ui_objects::mouse().filter(|mouse| mouse.present())
+    }
+
     fn client_size() -> [i32; 2] {
         GameWindow::current().map_or((0, 0), GameWindow::client_size).into()
     }
 
     fn back_buffer_size() -> Option<[i32; 2]> {
-        let (width, height) = crate::rts::graphics::current_graphics()?.settings().with_screen(|s| s.frame)??;
+        let (width, height) =
+            crate::ui_runtime::ui_objects::ui()?.owner.graphics().settings().with_screen(|s| s.frame)??;
         Some([width as i32, height as i32])
     }
 
@@ -522,12 +527,12 @@ mod game {
             return;
         }
         let window = game_window();
-        let mouse = crate::rts::mouse::present();
+        let mouse = game_mouse();
         let mut cursor = [0.0f32; 2];
-        if mouse {
-            let at = crate::rts::mouse::position();
+        if let Some(mouse) = mouse {
+            let at = mouse.position();
             cursor = [at.x, at.y];
-            set_pointer(PointerShape::Hidden);
+            mouse.set_pointer(PointerShape::Hidden);
         }
         let shown_over = back_buffer_size();
         let [w, h] = with(|s| {
@@ -539,7 +544,7 @@ mod game {
         input::mouse().inspect(|m| m.suspend());
         plat::start_text_input();
         plat::show_cursor(true);
-        if let Some(window) = window.filter(|_| mouse && w > 0 && h > 0) {
+        if let Some(window) = window.filter(|_| mouse.is_some() && w > 0 && h > 0) {
             // the game's pointer is in back buffer pixels, the window's in client pixels
             let [cw, ch] = client_size();
             let x = (cursor[0] * cw as f32 / w as f32) as i32;
@@ -551,17 +556,16 @@ mod game {
     /// port: the system pointer at `x`, `y` (client pixels) over the shown lobby: the game's pointer there, in back
     /// buffer pixels (the scaling of [`hide`]).
     pub(super) fn pointer_moved(x: i32, y: i32) {
-        if !SHOWN.load(Ordering::Acquire) || !crate::rts::mouse::present() {
-            return;
+        if let Some(mouse) = game_mouse().filter(|_| SHOWN.load(Ordering::Acquire)) {
+            update_pointer(mouse, [x, y], client_size());
         }
-        update_pointer([x, y], client_size());
     }
 
-    fn update_pointer(pointer: [i32; 2], client: [i32; 2]) {
+    fn update_pointer(mouse: &GameMouse, pointer: [i32; 2], client: [i32; 2]) {
         // A lobby page can change the back-buffer size after the lobby opens.
         let size = back_buffer_size().unwrap_or_else(|| with(|s| s.back_buffer));
         if let Some(at) = super::lobby_pointer(pointer, client, size) {
-            crate::rts::mouse::with(|m| m.set_position(at));
+            mouse.set_position(at);
         }
     }
 
@@ -577,9 +581,9 @@ mod game {
         input::mouse().inspect(|m| m.resume());
         plat::reset_cursor();
         plat::show_cursor(false);
-        if crate::rts::mouse::present() {
-            update_pointer(pointer, size);
-            set_pointer(PointerShape::Normal);
+        if let Some(mouse) = game_mouse() {
+            update_pointer(mouse, pointer, size);
+            mouse.set_pointer(PointerShape::Normal);
         }
         // a joining player's start of loading that came before the launch's end
         if with(|shell| shell.join_load.finish()) {

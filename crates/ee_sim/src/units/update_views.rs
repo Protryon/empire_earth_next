@@ -12,14 +12,14 @@ const NO_HEADING: f32 = -10000.0;
 fn halt_unit(unit: &mut crate::world::unit::Unit, bc: f32, action: Option<u32>) {
     let cx = &mut unit.complex;
     if let Some(a) = action {
-        cx.mCurrentPhysicsAction = a;
+        cx.current_physics_action = a;
     }
     // (the setter's "when it differs" test keeps a -0.0)
-    if cx.mVelocity != 0.0 {
-        cx.mVelocity = 0.0;
+    if cx.velocity != 0.0 {
+        cx.velocity = 0.0;
     }
-    cx.mF21C = if 0.0 > bc { 0.0 } else { bc };
-    cx.mAngularVelocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
+    cx.f21c = if 0.0 > bc { 0.0 } else { bc };
+    cx.angular_velocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -28,7 +28,7 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn halt_goal(self, action: u32) {
         let id = self.key.expect("a unit handle");
         let view = UnitView::from_world_id(self.world, id).expect("a unit handle");
-        let bc = view.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
+        let bc = view.stats().map_or(0.0, |s| s.upgrade().fields.bc);
         let unit = self.world.units_mut().get_mut(id).expect("validated unit");
         halt_unit(unit, bc, Some(action));
     }
@@ -79,7 +79,7 @@ impl UnitStore {
     pub(super) fn apply_in(self, world: &mut crate::World, unit: impl Into<UnitRef>) -> bool {
         let Some(id) = unit.into().id_in(world.units()) else { return false };
         let Some(entry) = world.units_mut().get_mut(id) else { return false };
-        if entry.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !entry.rts.object_kind.is_complex() {
             return false;
         }
         let c = &mut entry.complex;
@@ -89,13 +89,13 @@ impl UnitStore {
                 use super::update::GatePart;
                 let units = world.units_mut();
                 let mut tail = id;
-                while let Some(next) = units.get(tail).and_then(|u| u.complex.mNextPart) {
+                while let Some(next) = units.get(tail).and_then(|u| u.complex.next_part) {
                     if units.get(next).is_none() {
                         break;
                     }
                     tail = next;
                 }
-                let carrier = units.get(tail).and_then(|u| u.complex.mPreviousPart);
+                let carrier = units.get(tail).and_then(|u| u.complex.previous_part);
                 super::update::open_gate(fraction, |part, value| {
                     let target = match part {
                         GatePart::Gate => Some(id),
@@ -103,48 +103,48 @@ impl UnitStore {
                         GatePart::Linked => Some(tail),
                     };
                     if let Some(unit) = target.and_then(|id| units.get_mut(id)) {
-                        if unit.complex.mOpenFraction != value {
-                            unit.complex.mOpenFraction = value;
+                        if unit.complex.open_fraction != value {
+                            unit.complex.open_fraction = value;
                         }
                     }
                 });
             }
             Self::PartsRotting(time) => {
-                let mut next = c.mNextPart;
+                let mut next = c.next_part;
                 while let Some(part) = next.and_then(|id| world.units_mut().get_mut(id)) {
-                    part.complex.mRottingAwayTime = time;
-                    next = part.complex.mNextPart;
+                    part.complex.rotting_away_time = time;
+                    next = part.complex.next_part;
                 }
             }
             Self::HealDelay(delay) => {
-                if c.mHealSearchTimer != delay {
-                    c.mHealSearchTimer = delay;
+                if c.heal_search_timer != delay {
+                    c.heal_search_timer = delay;
                 }
             }
-            Self::Ammunition(v) => c.mAmmunition = v,
-            Self::LastHitPoints => c.mLastHitPoints = entry.unit.mHitPoints,
-            Self::ConversionStart(v) => c.mConversionStartTime = v,
-            Self::FlightTime(v) => c.mFlightTime = v,
-            Self::PhysicsOrder(v) => c.mCurrentPhysicsOrder = v,
-            Self::GrazeTime(v) => c.mGrazeTime = v,
-            Self::WorkTimer(v) => c.mWorkTimer = v,
-            Self::PhysicsAction(v) => c.mCurrentPhysicsAction = v,
-            Self::SearchTimer(v) => c.mTargetSearchTimer = v,
-            Self::NextTrigger(v) => c.mNextTriggerTime = v,
-            Self::Pause => c.mIsAnimationPaused = true,
-            Self::ClearHeading => c.mInitialContactHeading = NO_HEADING,
-            Self::Rotting(v) => c.mRottingAwayTime = v,
-            Self::ClearArrived => c.mHasArrived = false,
-            Self::ResourceAmount(v) => entry.unit.mResourceAmount = v,
-            Self::ProductionTime(v) => c.mProductionTime = v,
-            Self::ClearShiftQueued => c.mHasShiftQueuedBuild = false,
-            Self::ExitingUnit(v) => c.mExitingUnitID = v,
+            Self::Ammunition(v) => c.ammunition = v,
+            Self::LastHitPoints => c.last_hit_points = entry.unit.hit_points,
+            Self::ConversionStart(v) => c.conversion_start_time = v,
+            Self::FlightTime(v) => c.flight_time = v,
+            Self::PhysicsOrder(v) => c.current_physics_order = v,
+            Self::GrazeTime(v) => c.graze_time = v,
+            Self::WorkTimer(v) => c.work_timer = v,
+            Self::PhysicsAction(v) => c.current_physics_action = v,
+            Self::SearchTimer(v) => c.target_search_timer = v,
+            Self::NextTrigger(v) => c.next_trigger_time = v,
+            Self::Pause => c.is_animation_paused = true,
+            Self::ClearHeading => c.initial_contact_heading = NO_HEADING,
+            Self::Rotting(v) => c.rotting_away_time = v,
+            Self::ClearArrived => c.has_arrived = false,
+            Self::ResourceAmount(v) => entry.unit.resource_amount = v,
+            Self::ProductionTime(v) => c.production_time = v,
+            Self::ClearShiftQueued => c.has_shift_queued_build = false,
+            Self::ExitingUnit(v) => c.exiting_unit_id = v,
             Self::ClearF220 => {
-                if c.mF220 != 0.0 {
-                    c.mF220 = 0.0;
+                if c.f220 != 0.0 {
+                    c.f220 = 0.0;
                 }
             }
-            Self::Commandable(v) => c.mIsCommandable = v,
+            Self::Commandable(v) => c.is_commandable = v,
         }
         true
     }
@@ -218,11 +218,11 @@ impl PendingStore {
         };
         Some(match self {
             Self::Ready(edit) => edit,
-            Self::HealDelay => UnitStore::HealDelay(host()?.unit_class().fields.mHealDelay),
-            Self::Ammunition => UnitStore::Ammunition(host()?.unit_class().fields.mAmmunition as u32),
-            Self::FlightTime => UnitStore::FlightTime(stats()?.upgrade().fields.mFlightTime),
+            Self::HealDelay => UnitStore::HealDelay(host()?.unit_class().fields.heal_delay),
+            Self::Ammunition => UnitStore::Ammunition(host()?.unit_class().fields.ammunition as u32),
+            Self::FlightTime => UnitStore::FlightTime(stats()?.upgrade().fields.flight_time),
             Self::ConversionStart => UnitStore::ConversionStart(world.game_time_ms()),
-            Self::Halt => UnitStore::Halt(stats().map_or(0.0, |s| s.upgrade().fields.mBC)),
+            Self::Halt => UnitStore::Halt(stats().map_or(0.0, |s| s.upgrade().fields.bc)),
         })
     }
 }
@@ -235,17 +235,17 @@ mod tests {
     fn goal_halt_sets_action_and_preserves_negative_zero_without_stats() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.complex.mVelocity = -0.0;
-        unit.complex.mAngularVelocity.yaw = 1.0;
-        unit.complex.mF21C = 2.0;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.complex.velocity = -0.0;
+        unit.complex.angular_velocity.yaw = 1.0;
+        unit.complex.f21c = 2.0;
         let (id, handle) = world.units_mut().insert(unit, true);
         crate::units::step::UnitStep::new(&mut world, handle, false).halt_goal(u32::MAX);
         let cx = &world.units().get(id).unwrap().complex;
-        assert_eq!(cx.mCurrentPhysicsAction, u32::MAX);
-        assert_eq!(cx.mVelocity.to_bits(), (-0.0_f32).to_bits());
-        assert_eq!(cx.mAngularVelocity.yaw, 0.0);
-        assert_eq!(cx.mF21C, 0.0);
+        assert_eq!(cx.current_physics_action, u32::MAX);
+        assert_eq!(cx.velocity.to_bits(), (-0.0_f32).to_bits());
+        assert_eq!(cx.angular_velocity.yaw, 0.0);
+        assert_eq!(cx.f21c, 0.0);
     }
 
     #[test]
@@ -253,9 +253,9 @@ mod tests {
         use crate::world::unit::Unit;
         let mut world = crate::World::new();
         let mut target = Box::new(Unit::new(true));
-        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        target.unit.mHitPoints = 37;
-        target.complex.mF220 = -0.0;
+        target.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        target.unit.hit_points = 37;
+        target.complex.f220 = -0.0;
         let (id, handle) = world.units_mut().insert(target, true);
         let (_, plain) = world.units_mut().insert(Box::new(Unit::new(false)), false);
 
@@ -277,9 +277,9 @@ mod tests {
         expected.update(59, 77, 8);
         expected.action(ActionNote::ClearF220 as i32, 5, -1);
         let target = &world.units().get(id).unwrap().complex;
-        assert_eq!(target.mLastHitPoints, 37);
-        assert_eq!(target.mWorkTimer, 77);
-        assert!(target.mF220.is_sign_negative());
+        assert_eq!(target.last_hit_points, 37);
+        assert_eq!(target.work_timer, 77);
+        assert!(target.f220.is_sign_negative());
         world.units_mut().remove(id);
         assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle));
         PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle.into(), None, Some((20, 0, 1)));
@@ -303,18 +303,18 @@ mod tests {
     fn linked_stores_use_the_host_class_and_only_visit_following_parts() {
         let mut world = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.mAmmunition = -1;
-        class.fields.mHealDelay = 0.0;
+        class.fields.ammunition = -1;
+        class.fields.heal_delay = 0.0;
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.complex.mHealSearchTimer = -0.0;
-        unit.complex.mRottingAwayTime = 11;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.complex.heal_search_timer = -0.0;
+        unit.complex.rotting_away_time = 11;
         let (root, handle) = world.units_mut().insert(unit, true);
         let (first, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (last, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(root).unwrap().complex.mNextPart = Some(first);
-        world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(last);
+        world.units_mut().get_mut(root).unwrap().complex.next_part = Some(first);
+        world.units_mut().get_mut(first).unwrap().complex.next_part = Some(last);
         assert!(PendingStore::Ammunition.resolve(&world, handle.into(), None).is_none());
         assert!(PendingStore::FlightTime.resolve(&world, handle.into(), Some(class)).is_none());
         let parts = UnitStore::PartsRotting(-42);
@@ -323,11 +323,11 @@ mod tests {
             assert!(edit.apply_in(&mut world, handle));
         }
         let cx = &world.units().get(root).unwrap().complex;
-        assert_eq!(cx.mAmmunition, u32::MAX);
-        assert!(cx.mHealSearchTimer.is_sign_negative());
-        assert_eq!(cx.mRottingAwayTime, 11);
+        assert_eq!(cx.ammunition, u32::MAX);
+        assert!(cx.heal_search_timer.is_sign_negative());
+        assert_eq!(cx.rotting_away_time, 11);
         for part in [first, last] {
-            assert_eq!(world.units().get(part).unwrap().complex.mRottingAwayTime, -42);
+            assert_eq!(world.units().get(part).unwrap().complex.rotting_away_time, -42);
         }
     }
 
@@ -335,25 +335,25 @@ mod tests {
     fn gate_updates_revalidate_generations_and_preserve_signed_zero() {
         let mut world = crate::World::new();
         let mut root = Box::new(crate::world::Unit::new(true));
-        root.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        root.complex.mOpenFraction = -0.0;
+        root.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        root.complex.open_fraction = -0.0;
         let (root, handle) = world.units_mut().insert(root, true);
         let mut part = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
         let (skipped, carrier, last, stale) = (part(), part(), part(), part());
         for (prev, next) in [(root, skipped), (skipped, carrier), (carrier, last), (last, stale)] {
-            world.units_mut().get_mut(prev).unwrap().complex.mNextPart = Some(next);
-            world.units_mut().get_mut(next).unwrap().complex.mPreviousPart = Some(prev);
+            world.units_mut().get_mut(prev).unwrap().complex.next_part = Some(next);
+            world.units_mut().get_mut(next).unwrap().complex.previous_part = Some(prev);
         }
         world.units_mut().remove(stale);
         let replacement = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
         assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle));
-        assert!(world.units().get(root).unwrap().complex.mOpenFraction.is_sign_negative());
+        assert!(world.units().get(root).unwrap().complex.open_fraction.is_sign_negative());
         assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle));
         for id in [root, carrier, last] {
-            assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.5);
+            assert_eq!(world.units().get(id).unwrap().complex.open_fraction, 0.5);
         }
         for id in [skipped, replacement] {
-            assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.0);
+            assert_eq!(world.units().get(id).unwrap().complex.open_fraction, 0.0);
         }
     }
 
@@ -370,8 +370,8 @@ mod tests {
         }
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mHitPoints = 17;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        unit.unit.hit_points = 17;
         let (id, handle) = world.units_mut().insert(unit, true);
         let owner = Owner(std::sync::Mutex::new(world));
         UnitStore::LastHitPoints.commit_update(
@@ -382,8 +382,8 @@ mod tests {
         {
             let mut w = owner.0.try_lock().unwrap();
             let unit = w.units_mut().get_mut(id).unwrap();
-            assert_eq!(unit.complex.mLastHitPoints, 17);
-            unit.unit.mHitPoints = 29;
+            assert_eq!(unit.complex.last_hit_points, 17);
+            unit.unit.hit_points = 29;
         }
         UnitStore::LastHitPoints.commit_update(
             &mut owner.0.try_lock().unwrap(),
@@ -396,19 +396,19 @@ mod tests {
             None,
             (ActionNote::SetPhysicsOrder as i32, 17, 0),
         );
-        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mCurrentPhysicsOrder, 17);
-        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mLastHitPoints, 29);
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.current_physics_order, 17);
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.last_hit_points, 29);
     }
 
     #[test]
     fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
         let mut world = crate::World::new();
-        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0));
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, None::<crate::ids::UnitHandle>));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, handle) = world.units_mut().insert(unit, true);
         assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle));
-        assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
+        assert_eq!(world.units().get(id).unwrap().complex.graze_time, u32::MAX);
     }
 
     #[test]
@@ -440,15 +440,15 @@ mod tests {
             world.skip_handles(ammunition as u32);
             let class_slot = ClassId::new(7);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mAmmunition = ammunition;
-            class.fields.mHealDelay = heal_delay;
+            class.fields.ammunition = ammunition;
+            class.fields.heal_delay = heal_delay;
             let class_handle = world.unit_classes_mut().insert(class_slot, class);
 
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = 77;
-            unit.unit.mUnitClass = Some(class_slot);
-            unit.unit.mHitPoints = hp;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.rts.unit_id = 77;
+            unit.unit.unit_class = Some(class_slot);
+            unit.unit.hit_points = hp;
             let (id, handle) = world.units_mut().insert(unit, true);
             world.units_mut().register_saved_id(SavedUnitId::new(77), id);
             world.unit_ids.register(77, Some(handle));
@@ -467,7 +467,7 @@ mod tests {
 
         // Interleave commits across both owners, including cross-world commits while borrowing `first`.
         owner_a.inspect(|w_a| {
-            assert_eq!(w_a.units().get(id_a).unwrap().unit.mHitPoints, 40);
+            assert_eq!(w_a.units().get(id_a).unwrap().unit.hit_points, 40);
             PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition as i32, 0, 0));
             owner_b.update(|world| {
                 UnitStore::LastHitPoints.commit_update(world, handle_b, UpdateTrace { code: 20, value: 0 })
@@ -518,11 +518,11 @@ mod tests {
         owner_a.inspect(|w_a| assert!(w_a.units().get(id_a).is_none()));
         owner_b.inspect(|w_b| {
             let cx = &w_b.units().get(id_b).unwrap().complex;
-            assert_eq!(cx.mAmmunition, 99);
-            assert_eq!(cx.mLastHitPoints, 85);
-            assert_eq!(cx.mHealSearchTimer, 0.0);
-            assert_eq!(cx.mWorkTimer, 0);
-            assert_eq!(cx.mCurrentPhysicsOrder, 0);
+            assert_eq!(cx.ammunition, 99);
+            assert_eq!(cx.last_hit_points, 85);
+            assert_eq!(cx.heal_search_timer, 0.0);
+            assert_eq!(cx.work_timer, 0);
+            assert_eq!(cx.current_physics_order, 0);
         });
 
         let mut expected_a = crate::units::notes::Notes::default();
@@ -578,22 +578,22 @@ mod tests {
             let mut world = crate::World::new();
             let class_slot = ClassId::new(3);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mAmmunition = ammo;
+            class.fields.ammunition = ammo;
             let class_handle = world.unit_classes_mut().insert(class_slot, class);
 
             let mut stats = crate::world::UnitClassUpgrade::new(Some(class_slot));
-            stats.fields.mFlightTime = flight_time;
-            stats.fields.mBC = halt_bc;
+            stats.fields.flight_time = flight_time;
+            stats.fields.bc = halt_bc;
             let stats_handle = Some(world.register_upgrade(stats));
 
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = 101;
-            unit.unit.mUnitClass = Some(class_slot);
-            unit.unit.mStats = stats_handle;
-            unit.complex.mVelocity = velocity;
-            unit.complex.mAngularVelocity.yaw = 2.5;
-            unit.complex.mIsCommandable = true;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.rts.unit_id = 101;
+            unit.unit.unit_class = Some(class_slot);
+            unit.unit.stats = stats_handle;
+            unit.complex.velocity = velocity;
+            unit.complex.angular_velocity.yaw = 2.5;
+            unit.complex.is_commandable = true;
             let (id, handle) = world.units_mut().insert(unit, true);
             world.shared.recording.attach(std::io::sink(), &[]).unwrap();
             (StandaloneOwner(std::sync::Mutex::new(world)), id, handle, class_handle)
@@ -624,19 +624,19 @@ mod tests {
 
         owner_a.inspect(|w_a| {
             let cx = &w_a.units().get(id_a).unwrap().complex;
-            assert_eq!(cx.mFlightTime, 120);
-            assert_eq!(cx.mVelocity, 0.0);
-            assert_eq!(cx.mAngularVelocity.yaw, 0.0);
-            assert_eq!(cx.mF21C, 4.5);
-            assert!(!cx.mIsCommandable);
+            assert_eq!(cx.flight_time, 120);
+            assert_eq!(cx.velocity, 0.0);
+            assert_eq!(cx.angular_velocity.yaw, 0.0);
+            assert_eq!(cx.f21c, 4.5);
+            assert!(!cx.is_commandable);
         });
         owner_b.inspect(|w_b| {
             let cx = &w_b.units().get(id_b).unwrap().complex;
-            assert_eq!(cx.mFlightTime, 0);
-            assert_eq!(cx.mVelocity, 13.0);
-            assert_eq!(cx.mAngularVelocity.yaw, 2.5);
-            assert_eq!(cx.mF21C, 0.0);
-            assert!(cx.mIsCommandable);
+            assert_eq!(cx.flight_time, 0);
+            assert_eq!(cx.velocity, 13.0);
+            assert_eq!(cx.angular_velocity.yaw, 2.5);
+            assert_eq!(cx.f21c, 0.0);
+            assert!(cx.is_commandable);
         });
 
         // Now commit distinct stores to owner_b and verify owner_a stays untouched.
@@ -650,14 +650,14 @@ mod tests {
 
         owner_a.inspect(|w_a| {
             let cx = &w_a.units().get(id_a).unwrap().complex;
-            assert_eq!(cx.mFlightTime, 120);
-            assert_eq!(cx.mAmmunition, 0);
+            assert_eq!(cx.flight_time, 120);
+            assert_eq!(cx.ammunition, 0);
         });
         owner_b.inspect(|w_b| {
             let cx = &w_b.units().get(id_b).unwrap().complex;
-            assert_eq!(cx.mFlightTime, 340);
-            assert_eq!(cx.mAmmunition, 42);
-            assert_eq!(cx.mVelocity, 13.0);
+            assert_eq!(cx.flight_time, 340);
+            assert_eq!(cx.ammunition, 42);
+            assert_eq!(cx.velocity, 13.0);
         });
 
         let mut expected_a = crate::units::notes::Notes::default();

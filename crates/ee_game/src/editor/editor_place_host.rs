@@ -1,8 +1,8 @@
 //! Carry out the editor's unit placements and moves on the live world.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitClassHandle, UnitHandle, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCameraObject;
 use ee_sim::units::cls_dispatch::class_is_land_building;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::units::cu_body::game::Game;
@@ -36,7 +36,7 @@ fn load(owner: &WorldCell, unit: Option<UnitHandle>, transport: Option<UnitHandl
     let unit = complex_unit(unit, world);
     let game = &mut Game::for_owner(owner);
     ee_sim::units::cu_cargo::load_cargo(game, transport, unit, false, false, world);
-    let selected = try_with_unit_in(transport, |unit| unit.rts.mIsEditorSelected, world);
+    let selected = try_with_unit_in(transport, |unit| unit.rts.is_editor_selected, world);
     if let Some(transport) = transport.filter(|_| selected != Some(true)) {
         crate::editor::editor_calls::run_form_command(FormCommand::Select(transport), world);
     }
@@ -52,12 +52,12 @@ fn create_camera(
     t: &GeTransformation,
     world: &mut World,
 ) -> UnitHandle {
-    let at = world.rts_record.mTransformation.m;
+    let at = world.rts_record.transformation.m;
     let unit = create_at(owner, class, player, at, world).expect("a new camera");
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let map = world.rts_record.mMap;
+    let map = world.rts_record.map;
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
     unit
 }
@@ -95,13 +95,13 @@ impl PlacementHost for Host<'_> {
         let Some(preview) = &self.placement else { return };
         let source = (|w: &World| {
             let unit = resolve_unit_in(w, unit.raw())?;
-            let player = unit.rts.mPlayer.and_then(|id| w.player_key(id));
-            Some((player, w.class(unit.unit.mUnitClass?)?.fields.mUnitType))
+            let player = unit.rts.player.and_then(|id| w.player_key(id));
+            Some((player, w.class(unit.unit.unit_class?)?.fields.unit_type))
         })(world);
         if let Some((player, kind)) = source {
             ee_sim::units::ghost_make::create(
                 &mut crate::gamecpp::ghost_preview::footprint(preview.world, &preview.preview),
-                i64::from(kind),
+                kind,
                 player,
                 yaw,
                 true,
@@ -116,7 +116,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn class_pitches(&self, class: ClassId, world: &World) -> bool {
-        world.class(class).expect("live editor class").fields.mPitchesWithTerrain
+        world.class(class).expect("live editor class").fields.pitches_with_terrain
     }
 
     fn terrain_pitch(&self, t: &GeTransformation, world: &World) -> f32 {
@@ -127,7 +127,7 @@ impl PlacementHost for Host<'_> {
         let under = world.editor.unit_under_mouse?;
         let player = match boarding {
             Boarding::Player(player) => Some(player),
-            Boarding::OwnerOf(unit) => resolve_unit_in(world, unit.raw()).and_then(|unit| unit.rts.mPlayer),
+            Boarding::OwnerOf(unit) => resolve_unit_in(world, unit.raw()).and_then(|unit| unit.rts.player),
         };
         let transport = transport(world, resolve_unit_in(world, under.raw())?, player, class)?;
         Some(self.hold(transport, world))
@@ -136,10 +136,10 @@ impl PlacementHost for Host<'_> {
     fn create(&mut self, placed: SepPlaced, world: &mut World) {
         let Some(owner) = self.world() else { return };
         let SepPlaced { container, mut t, player, class: id, animation } = placed;
-        let class = with_class_at_in(world, id.index(), |class| class.handle());
+        let class = with_class_at_in(world, id, |class| class.handle());
         // none once the transport is gone
         let container = container.and_then(|id| handle(id, world));
-        let unit = if id.raw() == kUnitTypeCameraObject as u16 {
+        let unit = if id == known::unit::X_CAMERA_OBJECT {
             Some(create_camera(owner, class, player, &t, world))
         } else {
             if container.is_some() {
@@ -148,7 +148,7 @@ impl PlacementHost for Host<'_> {
             }
             create_at(owner, class, player, t.m, world)
         };
-        let on_tile = |world: &World| with_unit_in(unit, |unit| unit.rts.mTileNode.is_some(), world);
+        let on_tile = |world: &World| with_unit_in(unit, |unit| unit.rts.tile_node.is_some(), world);
         if on_tile(world) && class_is_land_building(class, world) {
             let complex = complex_unit(unit, world);
             ee_sim::units::cu_body::game::set_built(owner, complex, true, false, world);
@@ -156,7 +156,7 @@ impl PlacementHost for Host<'_> {
             ee_sim::units::cu_body::set_animation(game, complex, animation.into(), -1, false, world);
         }
         if on_tile(world) {
-            edit_unit_in(unit, unit_power, |target, power| target.complex.mPower = power, world);
+            edit_unit_in(unit, unit_power, |target, power| target.complex.power = power, world);
         }
         if container.is_some() {
             // Port: the new unit is inserted first (its id given, as the physics' flush gives it): the transport's
@@ -185,7 +185,7 @@ impl PlacementHost for Host<'_> {
     fn lift(&mut self, unit: SavedUnitId, world: &mut World) {
         let Some(owner) = self.world() else { return };
         let Some(unit) = handle(unit, world) else { return };
-        ee_sim::units::eu_body::game::move_to_in(owner, unit, (-10000, -10000), true, world);
+        ee_sim::units::eu_body::game::move_to_in(owner, unit, None, true, world);
     }
 
     fn moved_unit(&self, unit: SavedUnitId, world: &World) -> Option<MovedUnit> {
@@ -200,7 +200,8 @@ impl PlacementHost for Host<'_> {
     fn move_to(&mut self, unit: SavedUnitId, [x, y]: [i32; 2], world: &mut World) {
         let Some(owner) = self.world() else { return };
         let Some(target) = complex_handle(unit, world).or_else(|| handle(unit, world)) else { return };
-        ee_sim::units::eu_body::game::move_to_in(owner, target, (x.into(), y.into()), true, world);
+        let to = ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y);
+        ee_sim::units::eu_body::game::move_to_in(owner, target, to.map(|xy| xy.map(i64::from).into()), true, world);
     }
 
     fn set_location(&mut self, unit: SavedUnitId, t: &GeTransformation, world: &mut World) {
@@ -215,7 +216,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {
-        let mesh = world.rts_record.mMap;
+        let mesh = world.rts_record.map;
         LevelSite::Preview { id: unit.raw(), tile: tile.map(|v| v as u64) }.level(world, mesh, &mut z);
         z
     }
@@ -231,7 +232,7 @@ impl Host<'_> {
     fn hold(&self, unit: UnitId, world: &mut World) -> SavedUnitId {
         let unit = world.units().key_of(unit);
         crate::gamecpp::unit_reference(self.live_world(), unit, world);
-        SavedUnitId::new(with_unit_in(unit, |unit| unit.rts.mUnitID, world))
+        SavedUnitId::new(with_unit_in(unit, |unit| unit.rts.unit_id, world))
     }
 
     pub(super) fn live_world(&self) -> &WorldCell {

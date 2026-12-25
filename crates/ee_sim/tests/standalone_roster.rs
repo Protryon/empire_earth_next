@@ -2,7 +2,7 @@
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
-    message_ids::EEMessageID,
+    message_ids::GameMessageKind,
     netmsg::{
         bodies::{AcceptedCommand, Record},
         records::{record_member, EE_NETMSG_RECORD_BYTES},
@@ -20,35 +20,35 @@ fn scenario() -> Roster {
     let mut human = Seat::human(id(1));
     human.slot = 7;
     human.heals_units = true;
-    human.saved.mResourceCaps[2] = 24;
-    human.saved.mEndOfGameCount = 1;
-    human.saved.mHealTimer = 10000.;
-    human.saved.mHighGroundBonus = 1.25;
-    human.saved.mEnemies[2] = 1;
-    human.saved.mSendChatMessage[2] = true;
+    human.saved.resource_caps[2] = 24;
+    human.saved.end_of_game_count = 1;
+    human.saved.heal_timer = 10000.;
+    human.saved.high_ground_bonus = 1.25;
+    human.saved.enemies[2] = 1;
+    human.saved.send_chat_message[2] = true;
     let mut opponent = Seat::computer(
         id(2),
         ComputerSeat { difficulty: 2, active: true, started: true, population_cap: 31, next_population_time: i32::MAX },
     );
     opponent.slot = 5;
-    opponent.saved.mEndOfGameCount = 1;
-    opponent.saved.mEnemies[1] = 1;
-    opponent.saved.mResourceCaps[5] = 1_000_000;
-    opponent.saved.mResourceTrade[0] = -3;
-    opponent.saved.mScenarioVariables[9] = u32::MAX;
+    opponent.saved.end_of_game_count = 1;
+    opponent.saved.enemies[1] = 1;
+    opponent.saved.resource_caps[5] = 1_000_000;
+    opponent.saved.resource_trade[0] = -3;
+    opponent.saved.scenario_variables[9] = u32::MAX;
     Roster { seats: vec![human, opponent], teams: vec![vec![id(2)], vec![id(1)]] }
 }
 
 fn credit(world: &mut World) {
-    let kind = EEMessageID::kMessageAddRemoveResources as u8;
+    let kind = GameMessageKind::AddRemoveResources;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_u32(1, 17);
     record.set_i32(2, 1);
     record.set_i32(3, 3);
-    fields[record_member(kind, 4).offset as usize] = 1;
+    fields[record_member(kind, 4).unwrap().offset] = 1;
     // The credit gives back what a tribute form took.
-    world.player_mut(id(1)).unwrap().fields.mTributeHeld[1] = 17;
+    world.player_mut(id(1)).unwrap().fields.tribute_held[1] = 17;
     AcceptedCommand::decode(7, kind, &mut fields).unwrap().apply_in(world);
 }
 
@@ -66,27 +66,27 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
     restored.skip_handles(9);
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
     assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
-    assert_ne!(live.player_handle(id(2)), restored.player_handle(id(2)));
+    assert_ne!(live.player_key(id(2)), restored.player_key(id(2)));
     for world in [&live, &restored] {
         assert_eq!(teams_ffi::players_in(world, 0), [2]);
         assert_eq!(teams_ffi::players_in(world, 1), [1]);
         let human = world.player(id(1)).unwrap();
-        assert_eq!(human.objects.mHumanPlayer, human.key());
-        assert_eq!(human.rts.mSlot, 7);
-        assert_eq!(human.saved.mResourceCaps[3], 17);
+        assert_eq!(human.objects.human_player, human.key());
+        assert_eq!(human.rts.slot, 7);
+        assert_eq!(human.saved.resource_caps[3], 17);
         let ai = world.player(id(2)).unwrap();
-        assert_eq!(ai.objects.mComputerPlayer, ai.key());
+        assert_eq!(ai.objects.computer_player, ai.key());
         let cp = ai.computer().unwrap();
         assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.handle());
-        assert!(cp.fields.mLists.is_some());
+        assert!(cp.fields.lists.is_some());
         for player in [human, ai] {
             assert!(player.lists.is_some() && player.group_lists.is_some());
-            assert!(player.objects.mActiveGroup.is_some());
-            assert!(player.objects.mSelectedGroup.is_some());
+            assert!(player.objects.active_group.is_some());
+            assert!(player.objects.selected_group.is_some());
         }
     }
     credit(&mut restored);
-    assert_eq!(live.player(id(1)).unwrap().saved.mResourceCaps[3], 17);
+    assert_eq!(live.player(id(1)).unwrap().saved.resource_caps[3], 17);
     credit(&mut live);
     assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
 }
@@ -95,13 +95,13 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
 fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 1;
+    player.rts.player_id = 1;
     let tree = world.tech_mut().new_tree();
-    player.objects.mTechnologies = Some(tree);
+    player.objects.technologies = Some(tree);
     let handle = world.name_player(&mut player);
     world.set_player(id(1), player);
     world.initialize_player_groups(id(1));
-    let group = world.player(id(1)).unwrap().objects.mActiveGroup;
+    let group = world.player(id(1)).unwrap().objects.active_group;
     let roster = scenario();
     assert!(roster.install(&mut world).is_err());
     assert!(roster.install_with_human(&mut world, id(2)).is_err());
@@ -109,8 +109,8 @@ fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     roster.install_with_human(&mut world, id(1)).unwrap();
     let player = world.player(id(1)).unwrap();
     assert_eq!(player.handle(), handle);
-    assert_eq!(player.objects.mActiveGroup, group);
-    assert_eq!(player.objects.mTechnologies, Some(tree));
+    assert_eq!(player.objects.active_group, group);
+    assert_eq!(player.objects.technologies, Some(tree));
     assert_eq!(Roster::capture(&world).unwrap(), roster);
 }
 
@@ -124,7 +124,7 @@ fn invalid_inputs_leave_the_destination_empty() {
             2 => invalid.seats[1].id = id(1),
             3 => invalid.teams[1].push(id(3)),
             4 => invalid.teams[0].push(id(2)),
-            _ => invalid.seats[1].saved.mHealTimer = f32::NAN,
+            _ => invalid.seats[1].saved.heal_timer = f32::NAN,
         }
         let mut world = World::new();
         assert!(invalid.install(&mut world).is_err());
@@ -164,14 +164,14 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         let mut world = World::new();
         let tree = world.tech_mut().new_tree();
         let fields = world.tech_mut().tree_fields_mut(tree);
-        fields.mIsLoaded = loaded;
-        fields.mStartEpoch = 1;
-        fields.mCurrentEpoch = 5;
-        fields.mEndEpoch = 8;
+        fields.is_loaded = loaded;
+        fields.start_epoch = 1;
+        fields.current_epoch = 5;
+        fields.end_epoch = 8;
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         player.lists = Some(Box::default());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         let handle = world.register_unplaced_player(player);
         let (_, installed) =
             InstallPlayer { slot: Some(id(1)), handle: Some(handle), binding: TreeBinding::Bind }.install(&mut world);
@@ -179,7 +179,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         let mut startup = PlayerStartup::new(handle, bound, epochs);
         assert_eq!(startup.resume_in(&mut world, None, true), None);
         let fields = world.tech().tree_fields(tree);
-        assert_eq!((fields.mStartEpoch, fields.mCurrentEpoch, fields.mEndEpoch), expected);
+        assert_eq!((fields.start_epoch, fields.current_epoch, fields.end_epoch), expected);
         assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
     }
 }
@@ -194,16 +194,16 @@ fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
     let mut source = World::new();
     Roster::decode(&v2).unwrap().install(&mut source).unwrap();
     let f = &mut source.player_mut(id(1)).unwrap().fields;
-    f.mConversionFactor = 1.25;
-    f.mTributeFee = 0.125;
-    f.mPopulationLimitBonus = -3;
-    f.mShareBonus = 7;
-    f.mHeroLimit = 4;
-    f.mMiningLimit = 12;
-    f.mAreaConversion = true;
-    f.mBB44 = true;
-    f.mInstantBuild = true;
-    f.mJITManufacturing = true;
+    f.conversion_factor = 1.25;
+    f.tribute_fee = 0.125;
+    f.population_limit_bonus = -3;
+    f.share_bonus = 7;
+    f.hero_limit = 4;
+    f.mining_limit = 12;
+    f.area_conversion = true;
+    f.bb44 = true;
+    f.instant_build = true;
+    f.jit_manufacturing = true;
     let bytes = Roster::capture(&source).unwrap().encode().unwrap();
     assert!(bytes.starts_with(b"EERS\x03"));
     for end in 0..bytes.len() {
@@ -212,12 +212,12 @@ fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
     let mut restored = World::new();
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
     let f = &restored.player(id(1)).unwrap().fields;
-    assert_eq!((f.mConversionFactor, f.mTributeFee), (1.25, 0.125));
-    assert_eq!((f.mPopulationLimitBonus, f.mShareBonus, f.mHeroLimit, f.mMiningLimit), (-3, 7, 4, 12));
-    assert!(f.mAreaConversion && f.mBB44 && f.mInstantBuild && f.mJITManufacturing);
+    assert_eq!((f.conversion_factor, f.tribute_fee), (1.25, 0.125));
+    assert_eq!((f.population_limit_bonus, f.share_bonus, f.hero_limit, f.mining_limit), (-3, 7, 4, 12));
+    assert!(f.area_conversion && f.bb44 && f.instant_build && f.jit_manufacturing);
     let ai = restored.player(id(2)).unwrap();
-    assert_eq!(ai.rts.mNextUniqueID, 37);
-    assert!(!ai.fields.mInstantBuild);
+    assert_eq!(ai.rts.next_unique_id, 37);
+    assert!(!ai.fields.instant_build);
     assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
     roster.seats[0].modifiers.tribute_fee = -0.0;
     let copy = Roster::decode(&roster.encode().unwrap()).unwrap();
@@ -230,29 +230,29 @@ fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
 fn admitted_shift_order_and_production_history_survive_until_the_next_command() {
     let mut live = World::new();
     scenario().install(&mut live).unwrap();
-    let order = |world: &mut World, kind: EEMessageID| {
-        AcceptedCommand::decode(7, kind as u8, &mut [0; EE_NETMSG_RECORD_BYTES]).unwrap().apply_in(world);
+    let order = |world: &mut World, kind: GameMessageKind| {
+        AcceptedCommand::decode(7, kind, &mut [0; EE_NETMSG_RECORD_BYTES]).unwrap().apply_in(world);
     };
-    order(&mut live, EEMessageID::kMessageEnterShiftMode);
+    order(&mut live, GameMessageKind::EnterShiftMode);
     let ai = &mut live.player_mut(id(2)).unwrap().fields;
-    ai.mNumHeroes = 2;
-    ai.mNumHeroesInProduction = 1;
-    ai.mNumTeleporters = 3;
-    ai.mDamageFrom[1] = 123;
-    ai.mDamageFrom[16] = i32::MAX;
+    ai.num_heroes = 2;
+    ai.num_heroes_in_production = 1;
+    ai.num_teleporters = 3;
+    ai.damage_from[1] = 123;
+    ai.damage_from[16] = i32::MAX;
     let bytes = Roster::capture(&live).unwrap().encode().unwrap();
     assert!(bytes.starts_with(b"EERS\x04"));
     let mut restored = World::new();
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
-    assert!(restored.player(id(1)).unwrap().fields.mShiftMode);
+    assert!(restored.player(id(1)).unwrap().fields.shift_mode);
     let ai = &restored.player(id(2)).unwrap().fields;
-    assert!(!ai.mShiftMode);
-    assert_eq!((ai.mNumHeroes, ai.mNumHeroesInProduction, ai.mNumTeleporters), (2, 1, 3));
-    assert_eq!((ai.mDamageFrom[1], ai.mDamageFrom[16]), (123, i32::MAX));
-    order(&mut restored, EEMessageID::kMessageExitShiftMode);
-    assert!(live.player(id(1)).unwrap().fields.mShiftMode);
-    assert!(!restored.player(id(1)).unwrap().fields.mShiftMode);
-    order(&mut live, EEMessageID::kMessageExitShiftMode);
+    assert!(!ai.shift_mode);
+    assert_eq!((ai.num_heroes, ai.num_heroes_in_production, ai.num_teleporters), (2, 1, 3));
+    assert_eq!((ai.damage_from[1], ai.damage_from[16]), (123, i32::MAX));
+    order(&mut restored, GameMessageKind::ExitShiftMode);
+    assert!(live.player(id(1)).unwrap().fields.shift_mode);
+    assert!(!restored.player(id(1)).unwrap().fields.shift_mode);
+    order(&mut live, GameMessageKind::ExitShiftMode);
     assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
 }
 
@@ -265,7 +265,7 @@ fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
     let gaia = &mut roster.seats[0];
     gaia.slot = u8::MAX;
     gaia.next_unit = 123;
-    gaia.saved.mEnemies[1] = 1;
+    gaia.saved.enemies[1] = 1;
     roster.seats[1].slot = 0xfe;
     let decoded = Roster::decode(&roster.encode().unwrap()).unwrap();
     let mut world = World::new();
@@ -287,9 +287,12 @@ fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
 
 #[test]
 fn improvements_reject_bad_order_ids_and_malformed_lengths() {
+    use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
+    use ee_sim::ids::ClassId;
     let mut seat = Seat::human(id(1));
-    seat.improvements.map.insert(1, (0., vec![]));
-    seat.improvements.map.insert(3, (9.25, vec![9, 2, 9]));
+    seat.improvements.map.insert(ClassId::new(1), (0., vec![]));
+    let orders = vec![kImprovementHitPoints, kImprovementArrowArmor, kImprovementHitPoints];
+    seat.improvements.map.insert(ClassId::new(3), (9.25, orders));
     let roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     assert!(bytes.starts_with(b"EERS\x06"));
@@ -321,20 +324,20 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     let mut world = World::new();
     scenario().install(&mut world).unwrap();
     let human = world.player_mut(id(1)).unwrap();
-    human.rts.mSaveVisMap = true;
-    human.objects.mColor = GeColor { red: 0.75, green: 0.5, blue: -0.0 };
-    human.objects.mShadeColor = GeColor { red: 0.4, green: 0.125, blue: 0.25 };
-    human.names.mName = WideText::from_bytes("Åsa".as_bytes());
-    human.names.mHumanName = WideText::new();
-    human.names.mCivilizationFile = CivilizationFile::allocated();
-    human.names.mCivilizationFile.assign_bytes(b"my.civ");
-    human.statistics.mName = WideText::from_bytes(b"First seat");
-    human.statistics.mEndTime = 901;
+    human.rts.save_vis_map = true;
+    human.objects.color = GeColor { red: 0.75, green: 0.5, blue: -0.0 };
+    human.objects.shade_color = GeColor { red: 0.4, green: 0.125, blue: 0.25 };
+    human.names.name = WideText::from_bytes("Åsa".as_bytes());
+    human.names.human_name = WideText::new();
+    human.names.civilization_file = CivilizationFile::allocated();
+    human.names.civilization_file.assign_bytes(b"my.civ");
+    human.statistics.name = WideText::from_bytes(b"First seat");
+    human.statistics.end_time = 901;
     human.stats_store.series[3].keep = true;
     human.stats_store.set(3, 12, 250, ee_sim::units::player_stats::Recording::On);
     human.stats_store.set(3, 9, 800, ee_sim::units::player_stats::Recording::On);
     human.stats_store.series[30].points.clear();
-    world.player_mut(id(2)).unwrap().names.mCivilizationFile = CivilizationFile::allocated();
+    world.player_mut(id(2)).unwrap().names.civilization_file = CivilizationFile::allocated();
 
     let archive = Roster::capture(&world).unwrap();
     let bytes = archive.encode().unwrap();
@@ -343,25 +346,25 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     Roster::decode(&bytes).unwrap().install(&mut dest).unwrap();
     assert_eq!(Roster::capture(&dest).unwrap().encode().unwrap(), bytes);
     let restored = dest.player_mut(id(1)).unwrap();
-    assert!(restored.rts.mSaveVisMap);
-    assert_eq!(restored.objects.mShadeColor.green, 0.125);
-    assert!(restored.objects.mColor.blue.is_sign_negative());
-    assert_eq!(restored.names.mName.bytes(), "Åsa".as_bytes());
-    assert_eq!(restored.names.mCivilizationFile.bytes_vec(), b"my.civ");
-    assert_eq!(restored.statistics.mName.bytes(), b"First seat");
-    assert_eq!(restored.statistics.mEndTime, 901);
+    assert!(restored.rts.save_vis_map);
+    assert_eq!(restored.objects.shade_color.green, 0.125);
+    assert!(restored.objects.color.blue.is_sign_negative());
+    assert_eq!(restored.names.name.bytes(), "Åsa".as_bytes());
+    assert_eq!(restored.names.civilization_file.bytes_vec(), b"my.civ");
+    assert_eq!(restored.statistics.name.bytes(), b"First seat");
+    assert_eq!(restored.statistics.end_time, 901);
     assert!(restored.stats_store.series[30].points.is_empty());
     restored.stats_store.set(3, 8, 902, ee_sim::units::player_stats::Recording::On);
     assert_eq!(restored.stats_store.max(3), 12);
     assert_eq!(restored.stats_store.series[3].points.len(), 4);
     assert_eq!(restored.stats_store.series[3].points[2].time, 800);
-    restored.names.mHumanName.assign_bytes(b"new");
-    assert_eq!(restored.names.mHumanName.bytes(), b"new");
+    restored.names.human_name.assign_bytes(b"new");
+    assert_eq!(restored.names.human_name.bytes(), b"new");
     let computer = dest.player_mut(id(2)).unwrap();
-    computer.names.mHumanName.assign_bytes(b"ignored");
-    assert!(computer.names.mHumanName.is_null());
-    computer.names.mCivilizationFile.assign_bytes(b"next.civ");
-    assert_eq!(computer.names.mCivilizationFile.bytes_vec(), b"next.civ");
+    computer.names.human_name.assign_bytes(b"ignored");
+    assert!(computer.names.human_name.is_null());
+    computer.names.civilization_file.assign_bytes(b"next.civ");
+    assert_eq!(computer.names.civilization_file.bytes_vec(), b"next.civ");
     assert_eq!(world.player(id(1)).unwrap().stats_store.last(3), 9);
 }
 

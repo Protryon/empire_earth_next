@@ -1,0 +1,171 @@
+//! The numbers of the rows that everything else names: a unit type, a technology, a calamity and a unit family.
+//!
+//! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
+//! and the saves write them as they are. None converts by itself from or to a plain number.
+
+/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table. The default, 0, is
+/// what a record holds before its class is read into it.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct ClassId(u16);
+
+impl ClassId {
+    /// Creates a `ClassId` from a table index.
+    pub const fn new(index: u16) -> Self {
+        Self(index)
+    }
+
+    /// Reads a record's or a message's number. One that no table can have, -1 among them, names no unit type.
+    pub fn from_record(number: i32) -> Option<Self> {
+        u16::try_from(number).ok().map(Self)
+    }
+
+    /// The number a record holds, the inverse of [`Self::from_record`]: -1 for no unit type.
+    pub fn to_record(class: Option<Self>) -> i32 {
+        class.map_or(-1, |class| class.0.into())
+    }
+
+    /// Returns the index as `usize` for slice indexing.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Returns the raw `u16` index.
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+}
+
+/// A technology: its `id` in dbtechtree, which stays when a mod adds rows. Not every number has a row: a mod or an old
+/// save may name one that the data no longer has, and the tech tree then finds nothing. An epoch's `id` is its place, so the
+/// default, 0, is the first epoch.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct TechnologyId(i32);
+
+impl TechnologyId {
+    /// What records, messages and saves write for no technology (`kTechNone`).
+    const NONE: i32 = 100_000;
+
+    /// The technology with this `id`.
+    pub const fn new(id: i32) -> Self {
+        Self(id)
+    }
+
+    /// The technology that is the epoch in this place: the two have the same number.
+    pub const fn of_epoch(epoch: i32) -> Self {
+        Self(epoch)
+    }
+
+    /// Its `id` as the data writes it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// Whether the number lies where `id`s do: 0 up to the one for no technology.
+    pub const fn in_range(self) -> bool {
+        0 <= self.0 && self.0 < Self::NONE
+    }
+
+    /// Reads a record's number, where 100000 names no technology. Any other number is kept, 0 and those below it too:
+    /// a place that takes them for "none" has to say so itself.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == Self::NONE {
+            None
+        } else {
+            Some(Self(number))
+        }
+    }
+
+    /// The number a record holds, the inverse of [`Self::from_record`].
+    pub const fn to_record(technology: Option<Self>) -> i32 {
+        match technology {
+            Some(technology) => technology.0,
+            None => Self::NONE,
+        }
+    }
+}
+
+/// A family of unit types: its row in dbfamily, which says how much each kind of attack hurts it. The default, 0, is the
+/// row "No Family". A mod may add rows.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct FamilyId(i32);
+
+impl FamilyId {
+    /// The family of this row.
+    pub const fn new(row: i32) -> Self {
+        Self(row)
+    }
+
+    /// Its row as the data writes it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+}
+
+/// A calamity or spell: its row in dbcalamity, and the place of its class among the loaded calamity classes.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct CalamityId(u16);
+
+impl CalamityId {
+    /// The calamity of this row.
+    pub const fn new(row: u16) -> Self {
+        Self(row)
+    }
+
+    /// Its row as the data writes it.
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
+    /// Reads a number of a record, where 0 and those below it name no calamity. No table has a row past `u16`.
+    pub fn from_record(number: i32) -> Option<Self> {
+        u16::try_from(number).ok().filter(|&row| row > 0).map(Self)
+    }
+
+    /// The number as a record holds it: 0 for none.
+    pub fn to_record(calamity: Option<Self>) -> u16 {
+        calamity.map_or(0, Self::raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_id_round_trips() {
+        let c = ClassId::new(42);
+        assert_eq!(c.raw(), 42);
+        assert_eq!(c.index(), 42);
+        assert!(ClassId::new(1) < ClassId::new(2));
+    }
+
+    #[test]
+    fn a_number_past_every_table_names_no_unit_type() {
+        for number in [i32::MIN, -1, 65_536, i32::MAX] {
+            assert_eq!(ClassId::from_record(number), None, "{number}");
+        }
+        for number in [0, 1, 65_535] {
+            assert_eq!(ClassId::from_record(number).map(|class| i32::from(class.raw())), Some(number));
+        }
+    }
+
+    #[test]
+    fn a_technology_without_a_calamity_names_none() {
+        for number in [i32::MIN, -1, 0, 65_536, i32::MAX] {
+            assert_eq!(CalamityId::from_record(number), None, "{number}");
+        }
+        assert_eq!(CalamityId::from_record(28).map(CalamityId::raw), Some(28));
+    }
+
+    #[test]
+    fn a_records_technology_is_written_as_it_was_read() {
+        for number in [i32::MIN, -1, 0, 1, 1004, 15_038, 99_999, 100_000, 100_001, i32::MAX] {
+            let technology = TechnologyId::from_record(number);
+            assert_eq!(technology.is_none(), number == 100_000, "{number}");
+            assert_eq!(TechnologyId::to_record(technology), number);
+        }
+        assert_eq!(TechnologyId::from_record(7), Some(TechnologyId::new(7)));
+        assert_eq!(TechnologyId::new(-1).raw(), -1);
+        assert!(TechnologyId::new(-1) < TechnologyId::new(0));
+    }
+}

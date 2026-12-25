@@ -5,6 +5,8 @@ use crate::input::camera::CameraEvent;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Fake;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::ids::FamilyId;
+use ee_sim::ids::{CalamityId, TechnologyId};
 
 const AT: [f32; 2] = [1.0, 2.0];
 
@@ -102,7 +104,7 @@ fn the_mouse_modes_reads() {
     assert_eq!(check, ConversionCheck { converts: false, in_range: false });
     let mut f = Fake::default();
     f.answer("md_damage", &[2]);
-    assert_eq!(run(&mut f, |h, world| h.damage_factor(1, 2, world)), 2.0);
+    assert_eq!(run(&mut f, |h, world| h.damage_factor(FamilyId::new(1), 2, world)), 2.0);
     assert_eq!(f.calls(), "md_damage(form, 1, 2)");
 }
 
@@ -206,9 +208,12 @@ fn the_held_units_nodes_and_media() {
     assert_eq!(f.calls(), "selected_count()\nmf_caster_first(form)\nmf_has_caster(form)");
     let mut f = Fake::default();
     f.answer("mf_has_node", &[1, 1]).answer("mf_node_class_exists", &[1]);
-    assert!(run(&mut f, |h, world| h.hold_node(5, world)));
+    assert!(run(&mut f, |h, world| h.hold_node(TechnologyId::new(5), world)));
     assert!(run(&mut f, |h, world| h.node_has_class(world)));
-    assert_eq!(f.calls(), "mf_node_load(form, 5)\nmf_has_node(form)\nmf_has_node(form)\nmf_node_class_exists(form)");
+    assert_eq!(
+        f.calls(),
+        "mf_node_load(form, TechnologyId(5))\nmf_has_node(form)\nmf_has_node(form)\nmf_node_class_exists(form)"
+    );
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
     run(&mut f, |h, world| h.refresh_saved_group(3, world));
@@ -270,7 +275,10 @@ fn the_rest_of_the_form() {
             calls(|h, world| h.color_label(HudControl::WonderCountdown(0), player(2), world)),
         ),
         ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
-        ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),
+        (
+            "mf_calamity_load(form, CalamityId(1))\nmf_has_calamity(form)",
+            calls(|h, world| h.hold_calamity(CalamityId::new(1), world)),
+        ),
         ("sc_mg_show_dialog()", calls(|h, _| h.post_show_dialog())),
         ("hud_icon_bar_update()", calls(|h, world| h.update_icon_bar(world))),
     ] {

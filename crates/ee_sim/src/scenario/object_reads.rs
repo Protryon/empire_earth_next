@@ -4,7 +4,7 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
+use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;
 
@@ -22,17 +22,17 @@ pub(super) fn selected_by(
         .units()
         .id_of_handle(unit)
         .and_then(|id| world.units().get(id))
-        .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
+        .and_then(|u| world.units().key_of(u.unit.complex_unit?));
     world
         .groups()
-        .get(p.objects.mActiveGroup)
+        .get(p.objects.active_group)
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
-        || p.objects.mViewedUnit == unit
+        || p.objects.viewed_unit == unit
 }
 
-pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
-    terrain.is_some_and(|t| t != kTerrainDeepWater as i32 && t != kTerrainShallowWater as i32)
+pub(super) fn dry_tile(terrain: Option<TerrainType>) -> bool {
+    terrain.is_some_and(|t| !t.is_water())
 }
 
 pub(super) fn area_result(result: Option<bool>) -> i64 {
@@ -90,15 +90,9 @@ pub fn tiles_hash(tiles: impl IntoIterator<Item = (i32, i32)>) -> u64 {
     h
 }
 
-/// [`tiles_hash`] of `tiles`.
-pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
-    tiles_hash(tiles.iter().copied())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
     use crate::ids::UnitHandle;
 
     #[test]
@@ -116,7 +110,7 @@ mod tests {
     fn the_tiles_hash_is_fnv_over_the_ints() {
         assert_eq!(tiles_hash(std::iter::empty()), 0xcbf2_9ce4_8422_2325);
         let xy = [(1, -2), (300, 4)];
-        let h = ee_scenario_tiles_hash(&xy);
+        let h = tiles_hash(xy);
         let mut want: u64 = 0xcbf2_9ce4_8422_2325;
         for v in [1i32, -2, 300, 4] {
             for byte in v.to_le_bytes() {
@@ -131,18 +125,16 @@ mod tests {
         let sim_world = &mut crate::World::new();
         use crate::world::group::Group;
         let f = crate::world::view_tests::fixture(sim_world);
-        let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
-        let unit = f.soldier_addr as u64;
+        let player = Some(f.player_key);
+        let unit = f.soldier_addr;
         super::super::world_views::write_world(|world| {
-            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
-            assert!(selected_by(world, player, UnitHandle::from_u64(0x55)));
-            let id = world
-                .groups_mut()
-                .alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
-            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
-            assert!(selected_by(world, player, UnitHandle::from_u64(unit)));
+            assert!(!selected_by(world, player, Some(unit)));
+            assert!(selected_by(world, player, Some(UnitHandle::fixture(0x55))));
+            let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+            world.player_by_handle_mut(player).unwrap().objects.active_group = Some(id);
+            assert!(selected_by(world, player, Some(unit)));
             world.groups_mut().remove(id);
-            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
+            assert!(!selected_by(world, player, Some(unit)));
         });
     }
 
@@ -151,9 +143,9 @@ mod tests {
         assert_eq!(area_result(None), -1);
         assert_eq!(area_result(Some(true)), 1);
         assert_eq!(area_result(Some(false)), 0);
-        assert!(dry_tile(Some(4)));
-        assert!(!dry_tile(Some(kTerrainDeepWater as i32)));
-        assert!(!dry_tile(Some(kTerrainShallowWater as i32)));
+        assert!(dry_tile(Some(TerrainType::MUD)));
+        assert!(!dry_tile(Some(TerrainType::DEEP_WATER)));
+        assert!(!dry_tile(Some(TerrainType::SHALLOW_WATER)));
         assert!(!dry_tile(None));
     }
 

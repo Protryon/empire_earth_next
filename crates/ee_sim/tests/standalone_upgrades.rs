@@ -3,7 +3,7 @@
 use ee_sim::{
     ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
         upgrade_media::MediaLink,
     },
@@ -31,8 +31,8 @@ fn bind(world: &mut World) -> [StatsHandle; 2] {
     let handles = [5, 9].map(|kind| {
         let id = ClassId::new(kind);
         let mut class = UnitClass::new();
-        class.fields.mUnitType = u32::from(kind);
-        class.fields.mIsComplex = 1;
+        class.fields.unit_type = ClassId::new(kind);
+        class.fields.is_complex = 1;
         world.unit_classes_mut().insert(id, class);
         world.register_upgrade(UnitClassUpgrade::new(Some(id)))
     });
@@ -75,22 +75,22 @@ fn save(world: World) -> Result<Vec<u8>, &'static str> {
 #[test]
 fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     let (mut source, [stats, _]) = fixture();
-    source.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 150;
+    source.upgrade_mut(stats).unwrap().fields.max_hit_points = 150;
     let id = SavedUnitId::from_parts(player(1), 1);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mPlayer = Some(player(1));
-    unit.rts.mUnitID = id.raw();
-    unit.unit.mHitPoints = 75;
-    unit.unit.mStats = Some(stats);
-    unit.unit.mUnitClass = Some(ClassId::new(5));
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
+    unit.rts.player = Some(player(1));
+    unit.rts.unit_id = id.raw();
+    unit.unit.hit_points = 75;
+    unit.unit.stats = Some(stats);
+    unit.unit.unit_class = Some(ClassId::new(5));
     let (key, handle) = source.units_mut().insert(unit, false);
-    source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.units_mut().register_saved_id(id, key);
     let seat = source.player_mut(player(1)).unwrap();
-    seat.rts.mUnitCount = 1;
-    seat.objects.mFirstUnit = Some(handle);
-    seat.objects.mLastUnit = seat.objects.mFirstUnit;
+    seat.rts.unit_count = 1;
+    seat.objects.first_unit = Some(handle);
+    seat.objects.last_unit = seat.objects.first_unit;
     seat.buckets[1].first = Some(handle);
     seat.buckets[1].count = 1;
     let bytes = save(source).unwrap();
@@ -103,10 +103,10 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     assert!(world.units().is_empty());
     archive.install_progress(&mut world).unwrap();
     units.install(&mut world).unwrap();
-    assert_eq!(world.upgrade(target).unwrap().fields.mMaxHitPoints, 150);
+    assert_eq!(world.upgrade(target).unwrap().fields.max_hit_points, 150);
     let restored = world.units().get(world.units().id_by_saved(id).unwrap()).unwrap();
-    assert_eq!(restored.unit.mStats, Some(target));
-    assert_eq!(restored.unit.mHitPoints, 75);
+    assert_eq!(restored.unit.stats, Some(target));
+    assert_eq!(restored.unit.hit_points, 75);
     let destination = WorldStore::new(world);
     let server = archive.restore_turn(&destination, None).unwrap();
     assert_eq!(MatchArchive::save_with_progress(&destination, &server, sections()).unwrap(), bytes);
@@ -120,16 +120,16 @@ fn upgrade_records_rebind_shared_slots() {
     upgrade.total_cost = 6;
     upgrade.name_mut().assign_bytes(b"Siege \xff");
     upgrade.fields = Fields {
-        mAttack: f32::from_bits(0x7fc01234),
-        mRange: -0.,
-        mInverseMaxVelocity: f32::INFINITY,
-        mArmor: [0., 1., 2., 3., 4., 5.],
-        mTerrainMask: 0xffff_4000,
-        mMaxHitPoints: 115,
-        mGatherTimes: [7, 6, 5, 4, 3, 2, 1],
-        mAreaEffectTemplates: [-1, 5, 3, -1],
-        mIsInitialized: true,
-        mCanFireOverWalls: true,
+        attack: f32::from_bits(0x7fc01234),
+        range: -0.,
+        inverse_max_velocity: f32::INFINITY,
+        armor: [0., 1., 2., 3., 4., 5.],
+        terrain_mask: 0xffff_4000,
+        max_hit_points: 115,
+        gather_times: [7, 6, 5, 4, 3, 2, 1],
+        area_effect_templates: [-1, 5, 3, -1],
+        is_initialized: true,
+        can_fire_over_walls: true,
         ..Fields::default()
     };
     *source.upgrade_mut(last).unwrap().name_mut() = WideText::null();
@@ -142,16 +142,16 @@ fn upgrade_records_rebind_shared_slots() {
     upgrade.links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     archive.install_progress(&mut dest).unwrap();
     let upgrade = dest.upgrade(a).unwrap();
-    assert_eq!(upgrade.links.mModel, None);
-    assert_eq!(upgrade.fields.mAttack.to_bits(), 0x7fc01234);
-    assert_eq!(upgrade.fields.mRange.to_bits(), (-0f32).to_bits());
-    assert_eq!(upgrade.fields.mInverseMaxVelocity, f32::INFINITY);
-    assert_eq!(upgrade.fields.mMaxHitPoints, 115);
-    assert_eq!(upgrade.fields.mArmor, [0., 1., 2., 3., 4., 5.]);
-    assert_eq!(upgrade.fields.mGatherTimes, [7, 6, 5, 4, 3, 2, 1]);
-    assert_eq!(upgrade.fields.mAreaEffectTemplates, [-1, 5, 3, -1]);
-    assert_eq!(upgrade.fields.mTerrainMask, 0xffff_4000);
-    assert!(upgrade.fields.mIsInitialized && upgrade.fields.mCanFireOverWalls);
+    assert_eq!(upgrade.links.model, None);
+    assert_eq!(upgrade.fields.attack.to_bits(), 0x7fc01234);
+    assert_eq!(upgrade.fields.range.to_bits(), (-0f32).to_bits());
+    assert_eq!(upgrade.fields.inverse_max_velocity, f32::INFINITY);
+    assert_eq!(upgrade.fields.max_hit_points, 115);
+    assert_eq!(upgrade.fields.armor, [0., 1., 2., 3., 4., 5.]);
+    assert_eq!(upgrade.fields.gather_times, [7, 6, 5, 4, 3, 2, 1]);
+    assert_eq!(upgrade.fields.area_effect_templates, [-1, 5, 3, -1]);
+    assert_eq!(upgrade.fields.terrain_mask, 0xffff_4000);
+    assert!(upgrade.fields.is_initialized && upgrade.fields.can_fire_over_walls);
     assert_eq!(upgrade.name().bytes(), b"Siege \xff");
     assert_eq!((upgrade.levels[15], upgrade.total_cost), (3, 6));
     assert!(dest.upgrade(b).unwrap().name().is_null());
@@ -165,7 +165,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let (mut dest, [a, b]) = fixture();
-    dest.class_mut(ClassId::new(9)).unwrap().fields.mUnitType += 1;
+    dest.class_mut(ClassId::new(9)).unwrap().fields.unit_type = ClassId::new(4321);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade definition differs"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
     dest.player_mut(player(3)).unwrap().objects.upgrades[5] = Some(b);
@@ -210,8 +210,8 @@ fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [GraphicObjectH
     }
     let handles = [(media[0], 40), (media[1], 120)].map(|(id, frame_time)| {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = id;
-        row.fields.mFrameTimes[0] = frame_time;
+        row.fields.media_index = id;
+        row.fields.frame_times[0] = frame_time;
         table.push(row).unwrap()
     });
     let mut data = (**world.data()).clone();
@@ -241,12 +241,12 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
         let mut unit = Unit::new(true);
         let handle = dest.player(seat).unwrap().objects.upgrades[5];
         assert_eq!(handle, Some(shared));
-        unit.unit.mStats = handle;
+        unit.unit.stats = handle;
         let model = UnitGraphic::read(&dest, &unit).model();
         assert_eq!(model, Some(second));
-        assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);
+        assert_eq!(dest.graphics().fields(model).unwrap().frame_times[0], 120);
     }
-    assert_eq!(dest.upgrade(private).unwrap().links.mModel, Some(first));
+    assert_eq!(dest.upgrade(private).unwrap().links.model, Some(first));
     assert_eq!(save(dest).unwrap(), bytes);
 }
 
@@ -267,7 +267,7 @@ fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
     dest.install_data(data.into());
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
-    assert_eq!(dest.upgrade(a).unwrap().links.mModel, None);
+    assert_eq!(dest.upgrade(a).unwrap().links.model, None);
     dest.upgrade_mut(a).unwrap().links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     assert_eq!(save(dest), Err("unlisted upgrade model"));
 }
@@ -288,5 +288,5 @@ fn version_one_upgrade_records_keep_the_prepared_animation() {
     let [first, _] = graphics(&mut dest, 3, [37, 38]);
     dest.upgrade_mut(a).unwrap().links.set_media(model(first));
     archive.install_progress(&mut dest).unwrap();
-    assert_eq!(dest.upgrade(a).unwrap().links.mModel, Some(first));
+    assert_eq!(dest.upgrade(a).unwrap().links.model, Some(first));
 }

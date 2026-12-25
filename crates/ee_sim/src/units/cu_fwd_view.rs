@@ -13,7 +13,6 @@ use crate::units::cu_small::game::release_checked;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
-use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec;
 use crate::units::step::UnitStep;
 
@@ -127,10 +126,10 @@ pub(crate) fn class_for(
 use super::sight_host::{complex_sight as sight, PreparedSight};
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: Option<UnitHandle>) -> bool {
-    rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
+    rec::unit_in(w, unit).is_some_and(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation)
 }
 
-/// `mPlayer` (an `EEPlayer*`)
+/// `player` (an `EEPlayer*`)
 pub(crate) fn owner_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
@@ -248,7 +247,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         rec::with_unit_and_class_in(
             self.world_owner(),
             unit,
-            |_, _, class| class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory)),
+            |_, _, class| class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category)),
             sim_world,
         )
         .unwrap_or_default()
@@ -279,22 +278,22 @@ impl Relocation for OwnedLiveUnit<'_> {
     }
     fn refresh_visibility(
         &mut self,
-        MoveVisibility { draw, sight_origin }: MoveVisibility,
-        (x, y): (i64, i64),
+        MoveVisibility { draw, complex, from }: MoveVisibility,
+        to: Option<(i64, i64)>,
         sim_world: &mut crate::World,
     ) {
         use crate::app::minimap::live::{move_unit, Movement};
         let unit = self.unit;
         if draw {
             if let Some(unit) = unit {
-                move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]), sim_world);
+                move_unit(self.owner, unit, Movement::MoveTo(to.map(|(x, y)| [x as i32, y as i32])), sim_world);
             }
         }
-        if let Some(from) = sight_origin {
-            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit, sim_world);
+        if complex {
+            super::cu_world::SightChange::Move { from, to }.run(self.owner, unit, sim_world);
         }
     }
-    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool {
+    fn leave(&mut self, origin: &MoveOrigin, to: Option<(i64, i64)>, sim_world: &mut crate::World) -> bool {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
         let Some((same_region, class)) = rec::with_unit_and_class_in(
@@ -302,9 +301,9 @@ impl Relocation for OwnedLiveUnit<'_> {
             unit,
             |w, u, c| {
                 let map = w.map()?;
-                map.tile_at_pos(u.rts.mTile?)?;
+                map.tile_at_pos(u.rts.tile?)?;
                 let class = c.map(|c| c.as_handle());
-                if c.is_some_and(|c| c.fields.mTileSize > 1) {
+                if c.is_some_and(|c| c.fields.tile_size > 1) {
                     return Some((false, class));
                 }
                 let size = map
@@ -312,9 +311,11 @@ impl Relocation for OwnedLiveUnit<'_> {
                     .filter(|_| map.unit_regions_id() == origin.regions)
                     .map_or(0, |r| r.size() as i32);
                 Some((
-                    within_region(origin.coords, to, size)
-                        && crate::units::eu_body::movement_map_ready(w)
-                        && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
+                    origin.coords.zip(to).is_some_and(|(from, to)| {
+                        within_region(from, to, size)
+                            && crate::units::eu_body::movement_map_ready(w)
+                            && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some()
+                    }),
                     class,
                 ))
             },
@@ -329,12 +330,12 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::remove_from_tiles(self.owner, unit, sim_world);
         same_region
     }
-    fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World) {
+    fn enter_region(&mut self, class: Option<UnitClassHandle>, at: (i64, i64), sim_world: &mut crate::World) {
         crate::units::uck_dispatch::game::region_membership(
             self.owner,
             class,
             self.unit,
-            crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+            crate::cp::influence::InfluenceChange::Enter(at.0 as i32, at.1 as i32),
             sim_world,
         );
     }
@@ -367,13 +368,13 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let reveal = |world: &crate::World, tile: Option<TileHandle>| {
             let (tile, image) = (tile?, unit?);
             let u = rec::unit_in(world, unit)?;
-            if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
+            if !u.rts.object_kind.is_complex() || !u.complex.is_foundation {
                 return None;
             }
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
             dm_body::get_doppelganger(world, tile, image, id)?;
-            let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            let origin = u.rts.tile_or_far().map(i64::from).into();
             dm_body::ShownTile::prepare(world, tile, owner.map(|p| p.key()), origin)
         };
 

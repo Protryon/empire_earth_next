@@ -17,10 +17,10 @@ impl CpHandle {
     /// epoch_start while the published game clock ages the danger zones.
     pub(super) fn begin_strategy(self, world: &mut World, time: u32, now: u32) -> usize {
         let player = world.player_by_handle(self.0).expect("registered player");
-        let epoch = player.objects.mTechnologies.map_or(0, |id| world.tech().tree_fields(id).mCurrentEpoch);
+        let epoch = player.objects.technologies.map_or(0, |id| world.tech().tree_fields(id).current_epoch);
         super::next_state::LiveNext::for_player(world, self).1.apply(|state| state.note_epoch(epoch, time));
         let player = world.player_by_handle(self.0).expect("registered player");
-        if !player.computer().expect("computer player").fields.mCanGather {
+        if !player.computer().expect("computer player").fields.can_gather {
             return 0;
         }
         self.expire_zones(world, now, 30_000)
@@ -94,7 +94,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new_computer());
         let mut lists = EeCpLists::default();
         lists.centers.push(CpCenter { main: 7, active: true, units: vec![9, 8, 7] });
-        player.computer_mut().unwrap().fields.mLists = Some(Box::new(lists));
+        player.computer_mut().unwrap().fields.lists = Some(Box::new(lists));
         let me = CpHandle(world.register_unplaced_player(player));
         world.unit_ids.register(7, UnitHandle::from_raw(unit));
         world.unit_ids.register(9, UnitHandle::from_raw(unit + 1));
@@ -109,7 +109,7 @@ mod tests {
         assert!(center.active);
         assert_eq!(center.main, Some(UnitHandle::fixture(100)));
         assert_eq!(center.units, [101, 100].map(UnitHandle::fixture));
-        first.unit_ids.unregister(9, UnitHandle::from_raw(101));
+        first.unit_ids.unregister(9, Some(UnitHandle::fixture(101)));
         assert_eq!(a.centers(&first).next().unwrap().units, [100].map(UnitHandle::fixture));
         assert_eq!(b.centers(&second).next().unwrap().units, [201, 200].map(UnitHandle::fixture));
     }
@@ -130,17 +130,17 @@ mod tests {
     fn strategy_uses_the_tick_for_epochs_and_the_game_clock_for_gatherers() {
         let (mut world, me) = setup(100);
         let tree = world.tech_mut().new_tree();
-        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 3;
+        world.tech_mut().tree_fields_mut(tree).current_epoch = 3;
         let p = world.player_by_handle_mut(me.0).unwrap();
-        p.objects.mTechnologies = Some(tree);
-        p.computer_mut().unwrap().fields.mCanGather = false;
+        p.objects.technologies = Some(tree);
+        p.computer_mut().unwrap().fields.can_gather = false;
         let state = crate::ai::next_state::LiveNext::for_player;
         state(&mut world, me).1.apply(|s| s.note_epoch(2, 1));
         me.report_danger(&mut world, [2, 4], 10, 1);
         assert_eq!(me.begin_strategy(&mut world, 7, 30_011), 0);
         assert_eq!(state(&mut world, me).1.apply(|s| (s.epoch, s.epoch_start)), (3, 7));
         assert!(me.in_danger_range(&world, [2, 4], 0));
-        world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap().fields.mCanGather = true;
+        world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap().fields.can_gather = true;
         assert_eq!(me.begin_strategy(&mut world, 8, 30_010), 1);
         assert_eq!(me.begin_strategy(&mut world, 9, 30_011), 0);
         assert!(!me.in_danger_range(&world, [2, 4], 0));

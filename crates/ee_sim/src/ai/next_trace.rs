@@ -4,109 +4,12 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
+use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
+use crate::game_ids::ResourceType;
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
-
-const MAX_TRACED: usize = 64;
-const RESOURCE_ANY: i32 = 1;
-const RESOURCE_IRON: usize = 6;
-const GOAL_ATTACK_GROUND: u8 = 3;
-const GOAL_PATROL: u8 = 9;
-const GOAL_EXPLORE: u8 = 10;
-const GOAL_LOAD_GARRISON: u8 = 12;
-const ACTION_BUILD_BUILDING: u32 = 4000;
-const ACTION_REPAIR_BUILDING: u32 = 4002;
-const ACTION_GATHER_RESOURCE: u32 = 4004;
-const ACTION_DROPOFF_RESOURCE: u32 = 4011;
-const ACTION_MOVE_TO_WAITING_AREA: u32 = 4023;
-const ACTION_IDLE: u32 = 5000;
-const ACTION_MOVE_TO_RESOURCE: u32 = 8008;
-const ACTION_MOVE_TO_STORAGE: u32 = 8009;
-const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
-
-/// Measurements accumulated between successive trace lines for a single player.
-#[derive(Clone, Copy, Debug, Default)]
-struct Counters {
-    next_stats: u32,
-    next_profile: u32,
-    profile_sum: i64,
-    profile_max: i64,
-    profile_count: u32,
-    /// since the last stats line: citizens, buildings, other units
-    lost: [i32; 3],
-    /// citizens lost by distance from the town centre: <15, 15-30, more tiles
-    lost_near: [i32; 3],
-    /// citizens lost by their last attacker: a player's unit, a wild one (player 0), none
-    lost_by: [i32; 3],
-    income: [i32; RESOURCE_IRON + 1],
-    spend: [[i32; 5]; 8],
-}
-
-#[derive(Debug)]
-pub(crate) struct Stats {
-    players: Box<[Counters]>,
-    losses: Vec<Losses>,
-    next_hash: u32,
-}
-
-impl Default for Stats {
-    fn default() -> Self {
-        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), losses: Vec::new(), next_hash: 0 }
-    }
-}
-
-impl Stats {
-    fn reset(&mut self) {
-        self.players.fill(Counters::default());
-        self.losses.clear();
-        self.next_hash = 0;
-    }
-
-    fn hash_due(&mut self, time: u32) -> bool {
-        if self.next_hash > time.wrapping_add(10000) {
-            self.next_hash = 0;
-        }
-        if time < self.next_hash {
-            return false;
-        }
-        self.next_hash = time.wrapping_add(10000);
-        true
-    }
-}
-
-/// Borrow the current game's counters for local arithmetic only. A nested call
-/// would find them borrowed.
-fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> R) -> R {
-    f(&mut world.ai_traces.stats.borrow_mut())
-}
-
-/// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
-/// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
-/// alone: the trace's counters and next sim hash time and the loss incidents (`EECPNextArmyNewGame`)
-pub fn ee_ai_new_game(world: &mut crate::World) {
-    with_stats(world, Stats::reset);
-}
-
-pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
-    with_stats(world, |stats| {
-        let all = &mut stats.losses;
-        if all.len() < 64 {
-            all.resize_with(64, Losses::default);
-        }
-        let l = &mut all[id];
-        if now < l.time {
-            // a new game in the same process
-            l.hits.clear();
-            l.incidents.clear();
-            l.next_id = 0;
-        }
-        l.time = now;
-        f(l)
-    })
-}
-
-fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
-    with_stats(world, |stats| f(&mut stats.players[id as usize]))
-}
+use ee_data::known;
 
 /// `EECPIsBuildingCategory`
 fn building_category(c: EEUnitCategory) -> bool {
@@ -122,35 +25,17 @@ fn building_category(c: EEUnitCategory) -> bool {
     )
 }
 
-/// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn ee_ai_trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
-    if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
-        counters(world, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
-    }
-}
-
-/// `EECPTraceSpend`'s count (TEST ONLY, EE_AI_EXP spending; the caller tests the trace and the experiment).
-pub(crate) fn trace_spend(world: &crate::World, player: u32, spend_kind: i32, cost: &[i32; 5]) {
-    if (player as usize) < MAX_TRACED && (0..8).contains(&spend_kind) {
-        counters(world, player, |c| {
-            for (s, &v) in c.spend[spend_kind as usize].iter_mut().zip(cost) {
-                *s = s.wrapping_add(v);
-            }
-        });
-    }
-}
-
 fn unit_goal_name(world: &crate::World, c: &UnitView<'_>) -> &'static str {
     match c.active_goal_in(world) {
         None => "none",
         Some((k, _)) => match k {
-            GOAL_LOCATION => "move",
-            GOAL_ATTACK_UNIT => "attack",
-            GOAL_ATTACK_GROUND => "attack_ground",
-            GOAL_PATROL => "patrol",
-            GOAL_EXPLORE => "explore",
-            GOAL_GATHER => "gather",
-            GOAL_LOAD_GARRISON => "garrison",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalAttackGround) => "attack_ground",
+            Some(EEUnitGoalKind::kGoalPatrol) => "patrol",
+            Some(EEUnitGoalKind::kGoalExplore) => "explore",
+            Some(EEUnitGoalKind::kGoalGather) => "gather",
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => "garrison",
             _ => "other",
         },
     }
@@ -187,8 +72,8 @@ impl DeathTrace {
     }
 }
 
-fn distance_from_town(town: Option<(i32, i32)>, x: i32, y: i32) -> i32 {
-    town.filter(|_| x != NO_TILE).map_or(-1, |(tx, ty)| tiles(x, y, tx, ty))
+fn distance_from_town(town: Option<(i32, i32)>, u: &UnitView<'_>) -> i32 {
+    town.zip(u.rts_fields().tile_xy).map_or(-1, |((tx, ty), [x, y])| tiles(x, y, tx, ty))
 }
 
 fn soldier_lost(
@@ -200,15 +85,14 @@ fn soldier_lost(
     killer: Option<UnitView<'_>>,
 ) -> String {
     let (x, y) = xy(u);
-    let from_town = distance_from_town(town, x, y);
+    let from_town = distance_from_town(town, u);
     let goal = unit_goal_name(world, c);
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE && x != NO_TILE {
+        kc = kclass.unit_type().raw() as i32;
+        if let (Some([kx, ky]), Some([x, y])) = (k.rts_fields().tile_xy, u.rts_fields().tile_xy) {
             kd = tiles(kx, ky, x, y);
         }
         kind = if kp == 0 {
@@ -229,11 +113,11 @@ fn soldier_lost(
     }
     if let Some((k, (gk, _))) = killer.as_ref().and_then(|k| Some((k, k.active_goal_in(world)?))) {
         kgoal = match gk {
-            GOAL_ATTACK_UNIT => "attack",
-            GOAL_LOCATION => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
             _ => "other",
         };
-        if gk == GOAL_ATTACK_UNIT {
+        if gk == Some(EEUnitGoalKind::kGoalAttackUnit) {
             if let Some(tc) = crate::ai::next_scan::citizen_target(world, k).and_then(|t| t.class_in(world)) {
                 ktarget = if is_building(&tc) {
                     'b'
@@ -247,7 +131,7 @@ fn soldier_lost(
             }
         }
     }
-    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type() as i32));
+    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type().raw() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
     // A crowded tile can contain several identical soldiers dying on the
     // same tick. Match the combat hit by both IDs before crediting a raid.
@@ -276,10 +160,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     let c = u.complex_unit_in(world)?;
     let category = k.category();
     let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
-    let town = objects.placement.as_ref().and_then(|place| {
-        let [x, y] = place.town_tile();
-        (x != NO_TILE).then_some((x, y))
-    });
+    let town = objects.placement.as_ref().and_then(|place| place.town.map(Into::<(i32, i32)>::into));
     if category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen {
         let by = match killer {
             None => 2,
@@ -327,15 +208,15 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         // A departure can also be a capture or a removal. Keep the last
         // attacker separate from evidence of damage in the combat log.
         let (x, y) = xy(&u);
-        let cls = k.unit_type();
-        let name = class_name(session, cls as i32);
+        let cls = k.unit_type().raw();
+        let name = class_name(session, cls.into());
         let last = killer.as_ref().map_or(0, |a| a.id());
         let last_owner = killer.as_ref().and_then(|a| a.player_in(world)).map_or(-1, |p| p.id() as i32);
         let text = format!(
             "unit={} id={} cls={cls} x={x} y={y} d={} built={} hp={} amount={} last={last} last_owner={last_owner}",
             String::from_utf8_lossy(&name),
             u.id(),
-            distance_from_town(town, x, y),
+            distance_from_town(town, &u),
             i32::from(c.is_built()),
             u.hit_points(),
             u.resource_amount()
@@ -357,14 +238,14 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     })
 }
 
-fn act_slot(act: u32) -> usize {
+fn act_slot(act: EEUnitActionID) -> usize {
     match act {
-        ACTION_GATHER_RESOURCE => 0,
-        ACTION_DROPOFF_RESOURCE => 1,
-        ACTION_MOVE_TO_RESOURCE => 2,
-        ACTION_MOVE_TO_STORAGE => 3,
-        ACTION_MOVE_TO_WAITING_AREA => 4,
-        ACTION_IDLE | 0 => 5,
+        EEUnitActionID::kActionGatherResource => 0,
+        EEUnitActionID::kActionDropoffResource => 1,
+        EEUnitActionID::kActionMoveToResource => 2,
+        EEUnitActionID::kActionMoveToStorage => 3,
+        EEUnitActionID::kActionMoveToWaitingArea => 4,
+        EEUnitActionID::kActionIdle | EEUnitActionID::kActionInvalid => 5,
         _ => 6,
     }
 }
@@ -372,13 +253,13 @@ fn act_slot(act: u32) -> usize {
 fn food_slot(k: &ClassView<'_>) -> usize {
     let t = k.unit_type();
     let f = k.family();
-    if t == TYPE_FORAGE_BUSH {
+    if t == known::unit::RES_FORAGE_BUSH {
         0
-    } else if f == FAMILY_ANIMAL {
+    } else if f == known::family::ANIMAL {
         1
-    } else if f == FAMILY_FISH || t == TYPE_FISH {
+    } else if f == known::family::FISH || t == known::unit::RES_FISH {
         2
-    } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
+    } else if t == known::unit::B_FARM || t == known::unit::B_ROBOTIC_FARM {
         3
     } else {
         4
@@ -400,19 +281,19 @@ pub(super) struct Activity {
     citizens: i32,
     idle: i32,
     free: usize,
-    gatherers: [i32; RESOURCE_IRON + 1],
+    gatherers: [i32; ResourceType::IRON.index() + 1],
     buildings: i32,
     unfinished: i32,
     other: i32,
-    sites: [u32; RESOURCE_IRON + 1],
+    sites: [u32; ResourceType::IRON.index() + 1],
     mining: i32,
     centres: usize,
-    mean: [i32; RESOURCE_IRON + 1],
-    trips: [i32; RESOURCE_IRON + 1],
-    far: [i32; RESOURCE_IRON + 1],
+    mean: [i32; ResourceType::IRON.index() + 1],
+    trips: [i32; ResourceType::IRON.index() + 1],
+    far: [i32; ResourceType::IRON.index() + 1],
     dropoff: i32,
     drop_sites: [i32; 3],
-    no_drop: [i32; RESOURCE_IRON + 1],
+    no_drop: [i32; ResourceType::IRON.index() + 1],
     acts: [i32; 7],
     top_other: i32,
     food: [i32; 5],
@@ -426,7 +307,7 @@ pub(super) struct Activity {
 impl Activity {
     fn read(world: &crate::World, player: PlayerView<'_>, me: CpHandle) -> Self {
         let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0 as i32, 0, 0, 0, 0);
-        let mut gatherers = [0 as i32; RESOURCE_IRON + 1];
+        let mut gatherers = [0 as i32; ResourceType::IRON.index() + 1];
         let mut food = [0 as i32; 5];
         let mut goals = [0 as i32; 16];
         let mut builders = [0 as i32; 6];
@@ -446,34 +327,37 @@ impl Activity {
                 citizens += 1;
                 let goal = c.active_goal_in(world);
                 if category == EEUnitCategory::kUnitCategoryLandCitizen
-                    && xy(&c).0 != NO_TILE
-                    && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                    && c.tile_xy().is_some()
+                    && goal.is_none_or(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalGather))
                 {
                     free += 1;
                 }
                 goals[match goal {
                     None => 0,
-                    Some((gk, _)) if (gk as usize) < 16 => gk as usize,
-                    Some(_) => 15,
+                    Some((gk, _)) => gk.map_or(0, |gk| gk as usize),
                 }] += 1;
-                if goal.is_some_and(|(gk, _)| gk == GOAL_BUILD_REPAIR) {
+                if goal.is_some_and(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalBuildRepair)) {
                     let target = crate::units::build::active_target_in(world, &c);
                     let built = target.as_ref().and_then(|t| t.complex_unit_in(world)).is_some_and(|tc| tc.is_built());
                     builders[built as usize] += 1;
                     if !built && build_class < 0 {
                         if let Some(tk) = target.as_ref().and_then(|t| t.class_in(world)) {
-                            build_class = tk.unit_type() as i32;
+                            build_class = tk.unit_type().raw() as i32;
                         }
                     }
                     let action = c.command_type();
                     builders[match action {
-                        ACTION_BUILD_BUILDING => 2,
-                        ACTION_REPAIR_BUILDING => 3,
-                        ACTION_MOVE_TO_REPAIR_SITE => 4,
+                        EEUnitActionID::kActionBuildBuilding => 2,
+                        EEUnitActionID::kActionRepairBuilding => 3,
+                        EEUnitActionID::kActionMoveToRepairSite => 4,
                         _ => 5,
                     }] += 1;
-                    if !matches!(action, ACTION_BUILD_BUILDING | ACTION_REPAIR_BUILDING | ACTION_MOVE_TO_REPAIR_SITE)
-                        && other_action < 0
+                    if !matches!(
+                        action,
+                        EEUnitActionID::kActionBuildBuilding
+                            | EEUnitActionID::kActionRepairBuilding
+                            | EEUnitActionID::kActionMoveToRepairSite
+                    ) && other_action < 0
                     {
                         if let Some(t) = &target {
                             other_action = action as i32;
@@ -483,11 +367,11 @@ impl Activity {
                 }
                 match goal {
                     None => idle += 1,
-                    Some((GOAL_GATHER, _)) => {
+                    Some((Some(EEUnitGoalKind::kGoalGather), _)) => {
                         let resource = crate::ai::next_scan::citizen_target(world, &c);
-                        let rtype = resource.as_ref().map_or(0, |r| r.resource_type() as usize);
-                        let in_range = (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&rtype);
-                        gatherers[if in_range { rtype } else { 0 }] += 1;
+                        let rtype = resource.as_ref().map_or(ResourceType::NONE, |r| r.resource_type());
+                        let in_range = (ResourceType::FOOD..=ResourceType::IRON).contains(&rtype);
+                        gatherers[if in_range { rtype.index() } else { 0 }] += 1;
                         if let Some(r) = resource.filter(|_| in_range) {
                             gathered.push(r);
                         }
@@ -496,13 +380,13 @@ impl Activity {
                         if act_slot(act) == 6 {
                             *other_acts.entry(act as i32).or_default() += 1;
                         }
-                        if rtype == RESOURCE_FOOD as usize {
+                        if rtype == ResourceType::FOOD {
                             if let Some(rk) = resource.and_then(|r| r.class_in(world)) {
                                 food[food_slot(&rk)] += 1;
                             }
                         }
                     }
-                    Some((GOAL_ATTACK_UNIT, _)) => food[1] += 1, // a citizen attacking: hunting
+                    Some((Some(EEUnitGoalKind::kGoalAttackUnit), _)) => food[1] += 1, // a citizen attacking: hunting
                     Some(_) => {}
                 }
             } else if building_category(category) {
@@ -512,11 +396,11 @@ impl Activity {
                     stores.push(c);
                 }
                 if c.is_built() {
-                    if ut == TYPE_SETTLEMENT {
+                    if ut == known::unit::B_SETTLEMENT {
                         drop_sites[0] += 1;
-                    } else if ut == TYPE_TOWN_CENTER || ut == TYPE_CAPITOL {
+                    } else if ut == known::unit::B_TOWN_CENTER || ut == known::unit::B_CAPITOL {
                         drop_sites[1] += 1;
-                    } else if ut == TYPE_GRANARY {
+                    } else if ut == known::unit::B_GRANARY {
                         drop_sites[2] += 1;
                     }
                 }
@@ -530,51 +414,51 @@ impl Activity {
         let epoch = player.tech_tree_in(world).map_or(-1, |t| t.current_epoch() as i32);
         // the resource units the player's resource centres hold, by resource
         let (ready_drops, centres, sites) = {
-            let mut sites = [0u32; RESOURCE_IRON + 1];
+            let mut sites = [0u32; ResourceType::IRON.index() + 1];
             let (drops, centers) = resources_in(world, player, me);
             let count = centers.len();
             for center in centers {
                 for u in center.units.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
-                    let r = u.resource_type() as usize;
-                    if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
-                        sites[r] += 1;
+                    let r = u.resource_type();
+                    if (ResourceType::FOOD..=ResourceType::IRON).contains(&r) && hp(&u) > 0 {
+                        sites[r.index()] += 1;
                     }
                 }
             }
             (drops, count, sites)
         };
-        let mining: i32 = player.player().fields.mMiningLimit;
+        let mining: i32 = player.player().fields.mining_limit;
         // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
-        let mut trip = [0.0f64; RESOURCE_IRON + 1];
-        let mut trips = [0 as i32; RESOURCE_IRON + 1];
-        let mut far = [0 as i32; RESOURCE_IRON + 1];
-        let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = player.computer_fields().get().mDropOffDistance;
+        let mut trip = [0.0f64; ResourceType::IRON.index() + 1];
+        let mut trips = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut far = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut no_drop = [0 as i32; ResourceType::IRON.index() + 1];
+        let dropoff = player.computer_fields().get().drop_off_distance;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores
             .into_iter()
             .map(|store| {
-                let takes = store.class_in(world).map_or(0, |class| class_resource(&class));
+                let takes = store.class_in(world).map_or(ResourceType::NONE, |class| class_resource(&class));
                 let [x, y, _] = store.location();
                 (takes, [x, y])
             })
             .collect();
         for r in &gathered {
-            let rtype = r.resource_type() as usize;
+            let rtype = r.resource_type();
             let to = match r.complex_unit_in(world) {
                 Some(complex) => {
                     let [x, y, _] = complex.location();
                     [x, y]
                 }
                 None => {
-                    let (x, y) = r.tile_xy();
+                    let (x, y) = r.tile_or_far();
                     [x as i32 as f32, y as i32 as f32]
                 }
             };
             let mut best = -1.0f32;
             for &(takes, from) in &stores {
-                if takes != RESOURCE_ANY && takes != rtype as i32 {
+                if takes != ResourceType::ANY && takes != rtype {
                     continue;
                 }
                 let d = crate::units::unit_geom::distance_squared_y_first(from, to);
@@ -586,29 +470,33 @@ impl Activity {
                 continue;
             }
             let k = r.class_in(world);
-            let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
-            let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-            if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != TYPE_FISH && t != TYPE_FARM && t != TYPE_ROBOTIC_FARM {
+            let t = k.as_ref().map(|k| k.unit_type());
+            let f = k.as_ref().map(|k| k.family());
+            if f != Some(known::family::ANIMAL)
+                && f != Some(known::family::FISH)
+                && !matches!(t, Some(known::unit::RES_FISH | known::unit::B_FARM | known::unit::B_ROBOTIC_FARM))
+            {
                 let (x, y) = xy(r);
-                let ready = if rtype == RESOURCE_WOOD as usize {
+                let ready = if rtype == ResourceType::WOOD {
                     drop_in(&ready_drops.regular, x, y, WOOD_SLACK)
                 } else {
-                    let sites = if rtype == RESOURCE_FOOD as usize { &ready_drops.food } else { &ready_drops.regular };
+                    let sites = if rtype == ResourceType::FOOD { &ready_drops.food } else { &ready_drops.regular };
                     r.tile_in(world).is_some() && drop_in(sites, x, y, DROP_SLACK)
                 };
                 if !ready {
-                    no_drop[rtype] += 1;
+                    no_drop[rtype.index()] += 1;
                 }
             }
             let length = (best as f64).sqrt();
+            let rtype = rtype.index();
             trip[rtype] += length;
             trips[rtype] += 1;
             if length > dropoff as f64 {
                 far[rtype] += 1;
             }
         }
-        let mut mean = [0 as i32; RESOURCE_IRON + 1];
-        for r in 0..=RESOURCE_IRON {
+        let mut mean = [0 as i32; ResourceType::IRON.index() + 1];
+        for r in 0..mean.len() {
             mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
         }
         let (mut top_other, mut top_count) = (-1 as i32, 0 as i32);
@@ -625,7 +513,7 @@ impl Activity {
                 .ai_session()
                 .switches_for(world.data().clone())
                 .experiment(u64::from(player.id()), "spending"),
-            cap: player.computer_fields().get().mPopulationCap,
+            cap: player.computer_fields().get().population_cap,
             limit: crate::units::player_econ::base_population_limit(world, player.player()),
             epoch,
             citizens,
@@ -805,7 +693,7 @@ impl Activity {
             truncate(&mut line, 1023);
             trace_line(sample(host, me), None, "spend", line.as_bytes());
         }
-        host.edit(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
+        host.edit(|world| counters(world, id, |n| n.income = [0; ResourceType::IRON.index() + 1]));
         trace_line(
             sample(host, me),
             None,
@@ -831,7 +719,7 @@ impl Activity {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub(crate) fn ee_ai_trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
+pub(crate) fn trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
     if !trace_on(&world.ai_session) || player as usize >= MAX_TRACED {
         return;
     }
@@ -873,9 +761,9 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let published = WorldView::from_world(world);
     let installed = published.is_none() && world.ai_schedule.installed;
     let current = if installed {
-        world.saved_physics().mCurrentTick
+        world.saved_physics().current_tick
     } else {
-        published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32)
+        published.and_then(|view| view.physics()).map_or(0, |r| r.current_tick as u32)
     };
     let hash = crate::ai::next_sync::TraceHash {
         time,
@@ -897,38 +785,4 @@ pub fn out_of_synch_dump(world: &crate::World) -> Vec<u8> {
         crate::ai::next_sync::sync_installed(world, Some(&mut text));
     }
     text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_game_clears_the_per_game_statics() {
-        let mut world = crate::World::new();
-        trace_spend(&world, 5, 6, &[0, 0, 175, 0, 0]);
-        counters(&world, 5, |c| {
-            assert_eq!(c.spend[6], [0, 0, 175, 0, 0]);
-            c.lost[0] = 3;
-            c.income[2] = 7;
-            c.next_stats = 30000;
-            c.profile_sum = 99;
-        });
-        with_stats(&world, |s| s.next_hash = 20000);
-        with_losses(&world, 5, 1000, |l| {
-            l.next_id = 4;
-            l.incidents.push(Incident::default());
-            l.hits.insert(1, LossHit::default());
-        });
-        ee_ai_new_game(&mut world);
-        counters(&world, 5, |c| {
-            assert_eq!(c.spend, [[0; 5]; 8]);
-            assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
-        });
-        assert_eq!(with_stats(&world, |s| s.next_hash), 0);
-        // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(&world, 5, 2000, |l| {
-            assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
-        });
-    }
 }
