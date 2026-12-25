@@ -2,6 +2,7 @@
 //! Only the UI queue encodes scalar notifications as message words.
 
 use crate::civilization::CivSource;
+use crate::commands::game_actions_host::PointedTile;
 use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_runtime::ui_game::BuilderRequest;
@@ -791,10 +792,10 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
     ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
 }
 
-pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
+pub(crate) fn player_add_event(tile: [i32; 2], message: u32, sim_world: &mut ee_sim::World) {
     let Some(player) = r::current_player_in(sim_world) else { return };
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
-    let batch = ee_sim::units::player_events::EventBatch::message(player, (x as i32, y as i32), kind);
+    let batch = ee_sim::units::player_events::EventBatch::message(player, tile.into(), message as i32);
     crate::gamecpp::player_hosts::deliver_events(ui.owner, batch, sim_world);
 }
 
@@ -1059,18 +1060,15 @@ pub(crate) fn md_point(
     (pick.hit, pick.position)
 }
 
-pub(crate) fn md_point_xy(
-    call: &mut FormCallHead,
-    x: f32,
-    y: f32,
-    tile_x: EeScreensShimLongOut,
-    tile_y: EeScreensShimLongOut,
-    sim_world: &ee_sim::World,
-) -> bool {
-    let pick = crate::gamecpp::utilities::point_tile_xy(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
-    [*tile_x.0, *tile_y.0] = pick.position;
-    call.o.tile = pick.tile.and_then(|t| t.key());
-    pick.hit
+pub(crate) fn md_point_xy(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> PointedTile {
+    let pick = PointedTile::from(crate::gamecpp::utilities::point_tile_xy(
+        &game_camera(),
+        Ge2DPoint { x, y },
+        true,
+        sim_world,
+    ));
+    call.o.tile = pick.tile;
+    pick
 }
 
 pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {

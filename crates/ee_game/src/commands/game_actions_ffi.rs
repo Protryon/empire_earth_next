@@ -404,8 +404,7 @@ impl OrderHost for CommandContext<'_> {
         }
         let pick =
             crate::gamecpp::utilities::point_tile_xy(&self.action_owner().camera, Ge2DPoint { x, y }, water, world);
-        let tile = pick.tile.and_then(|tile| tile.key());
-        PointedTile { hit: pick.hit, tile, at: pick.position }
+        pick.into()
     }
     fn tile_visible(&mut self, tile: TileHandle, world: &World) -> bool {
         let Some(player) = current_player(world) else { return false };

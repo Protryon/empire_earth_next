@@ -223,10 +223,14 @@ pub(crate) fn md_send_load_garrison(rec: &FormCallHead, sim_world: &ee_sim::Worl
         &[id_of(picked, sim_world), id_of(r::complex_unit(first, sim_world), sim_world), V::integer(0)],
     );
 }
-pub(crate) fn md_send_unload(rec: &FormCallHead, x: i64, y: i64, sim_world: &ee_sim::World) {
+pub(crate) fn md_send_unload(rec: &FormCallHead, [x, y]: [i32; 2], sim_world: &ee_sim::World) {
     send(
         M::UnloadTransport,
-        &[id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world), long(x), long(y)],
+        &[
+            id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world),
+            V::integer(x.into()),
+            V::integer(y.into()),
+        ],
     );
 }
 pub(crate) fn md_send_heal(rec: &FormCallHead, sim_world: &ee_sim::World) {

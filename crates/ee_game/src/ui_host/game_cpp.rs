@@ -1,6 +1,7 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::commands::game_actions_host::PointedTile;
 use crate::editor::editor_paint::{PointPick, TilePick};
 use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
@@ -781,6 +782,18 @@ impl ShimRet for Ge3DLine {
         Self { start, direction: ee_base::math::types::GeVector::new(to.x, to.y, to.z) }
     }
 }
+#[cfg(test)]
+impl ShimRet for PointedTile {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a tile pick has several answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let hit = bool::take(fake, name);
+        let at = [i32::take(fake, name), i32::take(fake, name)];
+        Self { hit, tile: None, at }
+    }
+}
+
 /// The fake answers the parts in their order.
 #[cfg(test)]
 impl<A: ShimRet, B: ShimRet> ShimRet for (A, B) {
@@ -1244,7 +1257,7 @@ shims! {
     fn mf_has_first(rec: &FormCallHead) -> bool = uit_direct::mf_has_first;
     @sim_world: &ee_sim::World; fn first_distance_squared(rec: &FormCallHead, x: f32, y: f32, z: f32) -> f32 = screen_actions::first_distance_squared;
     @sim_world: &ee_sim::World; fn first_min_range(rec: &FormCallHead) -> f32 = hud_controls::first_min_range;
-    @sim_world: &mut ee_sim::World; fn player_add_event(x: i64, y: i64, kind: i32) = screen_actions::player_add_event;
+    @sim_world: &mut ee_sim::World; fn player_add_event(tile: [i32; 2], message: u32) = screen_actions::player_add_event;
     @sim_world: &ee_sim::World; fn ghost_count(rec: &FormCallHead) -> u32 = uit_globals::ghost_count;
     @sim_world: &ee_sim::World; fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_can_place;
     @sim_world: &ee_sim::World; fn ghost_is_farm(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_is_farm;
@@ -1722,7 +1735,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_text_epoch_title(rec: &mut FormCallHead) = hud_controls::mf_text_epoch_title;
     fn hud_send(message: &HudMessage) -> i64 = crate::hud::hud_sends::send;
     @sim_world: &ee_sim::World; fn md_point(rec: &mut FormCallHead, x: f32, y: f32) -> (bool, Ge3DPoint) = screen_actions::md_point;
-    @sim_world: &ee_sim::World; fn md_point_xy(rec: &mut FormCallHead, x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = screen_actions::md_point_xy;
+    @sim_world: &ee_sim::World; fn md_point_xy(rec: &mut FormCallHead, x: f32, y: f32) -> PointedTile = screen_actions::md_point_xy;
     @sim_world: &ee_sim::World; fn md_tile_seen(rec: &FormCallHead) -> bool = screen_actions::md_tile_seen;
     @sim_world: &mut ee_sim::World; fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool = tk_direct::md_pick;
     @sim_world: &ee_sim::World; fn md_can_be_attacked(rec: &FormCallHead) -> bool = hud_controls::md_can_be_attacked;
@@ -1732,7 +1745,7 @@ shims! {
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = screen_actions::md_can_convert;
     @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = hud_controls::md_send_load_garrison;
-    @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, x: i64, y: i64) = hud_controls::md_send_unload;
+    @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, tile: [i32; 2]) = hud_controls::md_send_unload;
     @sim_world: &ee_sim::World; fn md_send_heal(rec: &FormCallHead) = hud_controls::md_send_heal;
     @sim_world: &ee_sim::World; fn md_send_convert(rec: &FormCallHead, shielded: bool) = hud_controls::md_send_convert;
     @sim_world: &ee_sim::World; fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64) = hud_controls::md_send_rally;

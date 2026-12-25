@@ -2,6 +2,7 @@
 //! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
 //! each method answered from its recorded call.
 
+use crate::commands::game_actions_host::PointedTile;
 use crate::hud::main_form::{
     ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, Picked, Retired,
     StatusHost,
@@ -963,9 +964,10 @@ impl<T: Trace> MouseHost for T {
         let found = self.op(Op::MdPoint, 0, 0, &mut io) != 0;
         (found, [io.f[0], io.f[1], io.f[2]])
     }
-    fn point_tile(&mut self, at: [f32; 2], _: &mut World) -> (bool, [i64; 2]) {
+    fn point_tile(&mut self, at: [f32; 2], _: &mut World) -> PointedTile {
         let mut io = Io::at(at);
-        (self.op(Op::MdPoint, 1, 0, &mut io) != 0, io.n)
+        let hit = self.op(Op::MdPoint, 1, 0, &mut io) != 0;
+        PointedTile { hit, tile: None, at: io.n.map(|v| v as i32) }
     }
     fn tile_seen(&mut self, _: &mut World) -> bool {
         self.t(Op::MdTileSeen)
@@ -1049,8 +1051,8 @@ impl<T: Trace> MouseHost for T {
     fn send_load_garrison(&mut self, _: &mut World) {
         self.a(Op::MdSend, 2);
     }
-    fn send_unload(&mut self, tile: [i64; 2], _: &mut World) {
-        self.io(Op::MdSend, 3, 0, Io::n(tile));
+    fn send_unload(&mut self, tile: [i32; 2], _: &mut World) {
+        self.io(Op::MdSend, 3, 0, Io::n(tile.map(i64::from)));
     }
     fn send_heal(&mut self, _: &mut World) {
         self.a(Op::MdSend, 4);
@@ -1062,14 +1064,14 @@ impl<T: Trace> MouseHost for T {
         let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
         self.io(Op::MdSend, 6, 0, io);
     }
-    fn send_flare(&mut self, tile: [i64; 2]) {
-        self.io(Op::MdSend, 7, 0, Io::n(tile));
+    fn send_flare(&mut self, tile: [i32; 2]) {
+        self.io(Op::MdSend, 7, 0, Io::n(tile.map(i64::from)));
     }
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, _: &mut World) {
         self.io(Op::MdOrderAt, target as i64, 0, Io::at(at));
     }
-    fn add_event(&mut self, tile: [i64; 2], message: u32, _: &mut World) {
-        self.io(Op::MdEvent, message.into(), 0, Io::n(tile));
+    fn add_event(&mut self, tile: [i32; 2], message: u32, _: &mut World) {
+        self.io(Op::MdEvent, message.into(), 0, Io::n(tile.map(i64::from)));
     }
     fn preview_ghosts(&mut self, _: &mut World) {
         self.a(Op::MdPreview, 0);
