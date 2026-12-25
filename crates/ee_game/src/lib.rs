@@ -165,7 +165,7 @@ pub fn run_sim(args: &[String]) -> i32 {
     let _driver = owner.graphics_run.driver();
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(owner, args)
+        sim_driver::ffi::sim_main(owner, args).err().unwrap_or(0)
     }
     #[cfg(not(windows))]
     {

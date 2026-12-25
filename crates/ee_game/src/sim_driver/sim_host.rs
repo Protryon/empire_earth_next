@@ -14,7 +14,6 @@ use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
 use crate::lobby::lobby_form::Control as LobbyControl;
-use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
@@ -54,25 +53,25 @@ pub fn message() -> Option<String> {
     None
 }
 
-/// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
-pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> i32 {
+/// UI thread. The control's trigger fired.
+pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> Press {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
     if screen == ScreenId::RandomMap && crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) {
-        let Some(control) = LobbyControl::from_number(index) else { return 1 };
+        let Some(control) = LobbyControl::from_number(index) else { return Press::NotOnTop };
         crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Click, sim_world);
-        return 0;
+        return Press::Done;
     }
     match crate::iced_ui::nav_click(screen, index, sim_world) {
-        Some(true) => 0,
-        Some(false) => 2,
-        None => 1,
+        Some(true) => Press::Done,
+        Some(false) => Press::NoTrigger,
+        None => Press::NotOnTop,
     }
 }
 
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
-pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
+pub fn combo_lines(index: i32) -> Option<(Vec<String>, Option<usize>)> {
     if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return None;
     }
@@ -80,7 +79,7 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        Some((lines, c.current().map_or(-1, |line| line as i32)))
+        Some((lines, c.current().map(|line| line as usize)))
     })
 }
 
@@ -122,35 +121,28 @@ pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> boo
     true
 }
 
-/// A screen's list's lines and selection (the campaign's list: the selection only when the list has one; the file
-/// lists: as it is written); None when it is not on top.
-pub fn list_lines(which: i32) -> Option<(Vec<String>, u32)> {
+/// A list's lines and the selected one; None when its screen is not on top.
+pub fn list_lines(list: ScreenList) -> Option<(Vec<String>, Option<usize>)> {
     // (the screens are model-backed: their lists are their models', iced_ui::nav)
-    let (screen, control) = screen_list(which)?;
+    let (screen, control) = screen_list(list);
     let (lines, selection) = crate::iced_ui::nav_list(screen, control)?;
     let lines = lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-    Some((lines, selection.unwrap_or(0xffff_ffff)))
+    Some((lines, selection.map(|line| line as usize)))
 }
 
-/// The screen and the list of `which` (`EE_SIM_DRIVER_LIST_*`): the single player load screen's file list, the lobby's
-/// play scenario screen's (the load screen, form 4), the campaign scenario select screen's scenarios.
-fn screen_list(which: i32) -> Option<(ScreenId, u32)> {
-    Some(match which {
-        EE_SIM_DRIVER_LIST_LOAD => (ScreenId::LoadSave, EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as u32),
-        EE_SIM_DRIVER_LIST_SCENARIO => (ScreenId::InGameLoad, EELoadGameControl::kLoadGameLoadFileListBox as u32),
-        EE_SIM_DRIVER_LIST_CAMPAIGN => (ScreenId::CampaignScenario, CAMPAIGN_SCENARIO_LIST),
-        _ => return None,
-    })
+/// The screen of a list and the list's control.
+fn screen_list(list: ScreenList) -> (ScreenId, u32) {
+    match list {
+        ScreenList::Saves => (ScreenId::LoadSave, EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as u32),
+        ScreenList::Scenarios => (ScreenId::InGameLoad, EELoadGameControl::kLoadGameLoadFileListBox as u32),
+        ScreenList::Campaign => (ScreenId::CampaignScenario, CAMPAIGN_SCENARIO_LIST),
+    }
 }
 
 /// A screen's list's selection changed (as its keys do); false when it is not on top.
-pub fn list_select(which: i32, line: u32) -> bool {
-    screen_list(which).is_some_and(|(screen, control)| crate::iced_ui::nav_list_select(screen, control, line))
-}
-
-/// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::iced_ui::nav_event_control(screen, event, sim_world).map_or(-1, |control| control as i32)
+pub fn list_select(list: ScreenList, line: usize) -> bool {
+    let (screen, control) = screen_list(list);
+    crate::iced_ui::nav_list_select(screen, control, line as u32)
 }
 
 pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
@@ -483,16 +475,6 @@ pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (Option<ee_sim::ids::Map
     }
     #[cfg(test)]
     (None, false)
-}
-
-/// The saved game's (0) or the scenario's (1) file extension (`SAVED_GAME_EXTENSION`, `SCENARIO_EXTENSION`: constants
-/// Empire Earth.cpp constructs).
-pub fn extension(which: i32) -> &'static str {
-    if which == 0 {
-        ".ees"
-    } else {
-        ".scn"
-    }
 }
 
 /// `gUserInterface->PostCancelGame()` (0x412).

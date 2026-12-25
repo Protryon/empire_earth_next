@@ -335,9 +335,9 @@ impl Driver {
             if top == Some(summary) && !exited {
                 let exit = session_cell
                     .command(|sim_world| self.game.control_with_event(summary, PostGameEvent::Exit.into(), sim_world));
-                if exit >= 0 {
+                if let Some(exit) = exit {
                     exited = true;
-                    self.click(summary, exit as u32, session_cell);
+                    self.click(summary, exit, session_cell);
                 }
             }
             // (one Back for each screen: a second, still queued, would press into the next one)
@@ -345,9 +345,9 @@ impl Driver {
             let back = top.and_then(|screen| Some((screen, way_back(screen)?)));
             if let Some((screen, back)) = back.filter(|_| exited && top != backed && settled()) {
                 let button = session_cell.command(|sim_world| self.game.control_with_event(screen, back, sim_world));
-                if button >= 0 {
+                if let Some(button) = button {
                     backed = top;
-                    self.click(screen, button as u32, session_cell);
+                    self.click(screen, button, session_cell);
                 }
             }
             matches!(top, Some(ScreenId::SinglePlayer | ScreenId::MainMenu)) && exited

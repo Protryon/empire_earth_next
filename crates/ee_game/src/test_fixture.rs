@@ -422,7 +422,7 @@ pub fn sed_direct_text(
             let bytes = ee_base::ustring::until_nul(text);
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
-        O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
+        O::EditorSaveName => gc::persist_text::quick_save_name(gc::global_objects::SCENARIO_EXTENSION),
         O::PlayerName => crate::civilization::profile::Text::Name.read(PlayerHandle::from_raw(p), sim_world),
         O::PlayerCivilizationFile => {
             crate::civilization::profile::Text::File.read(PlayerHandle::from_raw(p), sim_world)
