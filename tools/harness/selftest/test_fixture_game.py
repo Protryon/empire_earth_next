@@ -33,6 +33,42 @@ def game(*states, verdict='iced-clicked'):
     return g
 
 
+class BuildControls(unittest.TestCase):
+    def setUp(self):
+        self.g = Mock()
+        self.g.raw.return_value = 'view 0 24 1024 740\nselection 2 11,12\nselinfo 12 type 1 building 0 queue 0'
+        self.orders = []
+        self.g.command.side_effect = self.orders.append
+        self.select = self.enterContext(patch.object(fixture_driver, 'box_step', return_value=dict(selection=[12, 11])))
+        self.key = self.enterContext(patch.object(fixture_driver, 'press_key'))
+        self.enterContext(patch.object(fixture_driver.time, 'sleep'))
+
+    def build(self, *amounts):
+        # The window, then each price before and after placing the building.
+        self.g.state.side_effect = [dict(window=(1024, 768))] + [
+            dict(telemetry=dict(local=1, players=[dict(index=1, stock=[0, amount, 0])])) for amount in amounts]
+        return fixture_driver.build_check(self.g, 7)
+
+    def test_same_citizens_place_both_buildings(self):
+        done = self.build(200, 150, 150, 50)
+        self.select.assert_called_once()
+        self.key.assert_called_once_with(self.g, 'e')
+        self.assertEqual(self.orders, ['lclick 7 712 482', 'lclick 7 493 673', 'lclick 7 712 482'])
+        self.assertEqual(done['house']['way'], 'hot key')
+        self.assertEqual(done['barracks']['way'], 'click')
+
+    def test_lost_builders_fail_before_the_button_click(self):
+        self.g.raw.side_effect = [self.g.raw.return_value, self.g.raw.return_value,
+                                  'view 0 24 1024 740\nselection 1 10\nselinfo 10 type 2 building 1 queue 0']
+        with self.assertRaisesRegex(RuntimeError, 'lost the builders before the barracks'):
+            self.build(200, 150)
+        self.assertEqual(len(self.orders), 1)
+
+    def test_still_needs_the_price_of_both_buildings(self):
+        with self.assertRaisesRegex(RuntimeError, 'no barracks placed'):
+            self.build(200, 150, 150, *([111] * len(fixture_driver.BUILD_SITES)))
+
+
 class GameExit(unittest.TestCase):
     """A run whose game aborts fails, also when every step before it passed."""
 
