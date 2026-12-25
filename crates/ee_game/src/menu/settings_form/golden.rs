@@ -225,7 +225,6 @@ struct Driver {
     devices: u32,
     server: bool,
     korean: bool,
-    save: u32,
     rand: u32,
     display: (bool, i32, i32),
     sounds: [bool; 4],
@@ -536,7 +535,6 @@ fn replays_the_cpp_golden() {
         d.devices = e["devices"].parse().unwrap();
         d.server = e["server"] == "1";
         d.korean = e["korean"] == "1";
-        d.save = e["save"].parse().unwrap();
         d.rand = e["rand"].parse().unwrap();
         let v: Vec<i32> = e["display"].split('/').map(|x| x.parse().unwrap()).collect();
         d.display = (v[0] != 0, v[1], v[2]);
@@ -551,18 +549,13 @@ fn replays_the_cpp_golden() {
         d.displays = parse_displays(lines[a + 8]);
         d.out = lines[a..a + 9].iter().map(|x| x.to_string()).collect();
         d.sliders_set.clear();
-        let result = dispatch(&mut d, &state, KINDS[kind], sim_world);
-        // the original's volume events passed on the sound engine's answer, which nobody read
+        dispatch(&mut d, &state, KINDS[kind], sim_world);
+        // the original's events passed on what the save or the sound engine answered, which nobody read
         let result = match KINDS[kind] {
-            SettingsEvent::MusicVolume => {
-                assert_eq!(result, 0);
-                e["cres"].parse().unwrap()
-            }
-            SettingsEvent::SoundVolume => {
-                assert_eq!(result, 0);
-                e["mres"].parse().unwrap()
-            }
-            _ => result,
+            SettingsEvent::AcceptInGame | SettingsEvent::AcceptInMenu => e["save"],
+            SettingsEvent::MusicVolume => e["cres"],
+            SettingsEvent::SoundVolume => e["mres"],
+            _ => "0",
         };
         let music = d.music.clone();
         let sens = d.sensitivity;
@@ -652,8 +645,8 @@ impl SettingsActions for Driver {
     fn pause(&mut self) {
         self.replay(EE_SCREENS_GAME_PAUSE, 0, 0);
     }
-    fn save_preferences(&mut self) -> i32 {
-        self.replay(EE_SCREENS_GAME_SAVE, 0, 0) as i32
+    fn save_preferences(&mut self) {
+        self.replay(EE_SCREENS_GAME_SAVE, 0, 0);
     }
     fn srand_time(&mut self) {
         self.replay(EE_SCREENS_OP_SRAND_TIME, 0, 0);
@@ -757,7 +750,6 @@ impl Driver {
             EE_SCREENS_GAME_SAVE => {
                 let d = print_dump("save", &self.settings);
                 self.out.push(d);
-                return self.save;
             }
             EE_SCREENS_GAME_NOT_KOREAN => return self.korean as u32,
             EE_SCREENS_GAME_TEST_SOUND => {

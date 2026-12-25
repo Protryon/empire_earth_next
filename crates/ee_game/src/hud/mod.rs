@@ -6,7 +6,6 @@ mod command_panel_ffi;
 pub(crate) mod hud_bodies;
 #[cfg(not(test))]
 pub(crate) mod hud_bodies_ffi;
-pub mod hud_ctl;
 pub(crate) mod hud_direct;
 pub mod hud_fields;
 pub(crate) mod hud_more;

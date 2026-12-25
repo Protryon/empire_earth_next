@@ -2,8 +2,6 @@
 
 pub mod cpp_events;
 pub mod factories;
-#[cfg(test)]
-mod frame;
 pub(crate) mod game_event;
 pub(crate) mod startup_files;
 pub mod ui_game;

@@ -8,6 +8,7 @@
 //! [`EeAppOptionsLimits`] record filled from gameoptions.yaml and the tables.
 
 use crate::app::save_io::{LoadHost, SaveHost, Text};
+use ee_sim::ai::seat::ComputerEngine;
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -47,9 +48,6 @@ pub struct EeAppOptionsLimits {
 }
 
 const OK: i32 = 0;
-const CHOICE_CLASSIC: u32 = 0;
-const CHOICE_RANDOM: u32 = 1;
-const CHOICE_FIRST_AI: u32 = 2;
 
 /// The options' constructor (`EEGameOptions()`): random epochs, the rules' map size, wonders and speed, unit limit 50.
 pub fn options_default(l: &EeAppOptionsLimits) -> EeAppOptionsFields {
@@ -179,19 +177,20 @@ pub fn load_player<H: LoadHost + ?Sized>(
     }
     // Lobby choices are transient. A saved computer carries its own difficulty in the player archive.
     p.computer_difficulty = None;
-    p.engine = CHOICE_CLASSIC;
+    p.engine = ComputerEngine::Classic;
     if r == OK && (major > 0 || minor >= 251) {
-        r = h.read_ulong(&mut p.engine);
+        let mut number = ComputerEngine::Classic.number();
+        r = h.read_ulong(&mut number);
         if major == 0 && minor < 253 {
-            p.engine = match p.engine {
-                1 => CHOICE_FIRST_AI,
-                2 => CHOICE_RANDOM,
-                _ => CHOICE_CLASSIC,
+            // the first AI came before Random then
+            let renumbered = match number {
+                1 => ComputerEngine::Listed(0),
+                2 => ComputerEngine::Random,
+                _ => ComputerEngine::Classic,
             };
+            number = renumbered.number();
         }
-        if p.engine >= l.engine_choices {
-            p.engine = CHOICE_CLASSIC;
-        }
+        p.engine = ComputerEngine::among(number, l.engine_choices);
     }
     p.loaded_type = p.kind as i32;
     r
@@ -212,7 +211,7 @@ pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields
         &|h| h.write_bool(p.is_local),
         &|h| h.write_bool(p.is_ready),
         &|h| h.write_bool(p.b36),
-        &|h| h.write_ulong(p.engine),
+        &|h| h.write_ulong(p.engine.number()),
     ];
     for step in steps {
         if r == OK {

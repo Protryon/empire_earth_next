@@ -53,7 +53,7 @@ fn replays_the_golden() {
     for (header, expected) in &blocks {
         let code: u32 = header.split(' ').nth(2).unwrap().parse().unwrap();
         let mut h = Captured::new(Replay { calls: expected.iter(), case: header });
-        assert_eq!(dispatch_captured(&mut h, code, sim_world), Some(0), "{header}");
+        assert!(dispatch_captured(&mut h, code, sim_world), "{header}");
         assert!(h.log.calls.next().is_none(), "{header}: calls left");
         seen[(code - ControlEvent::ShowTab.number()) as usize] += 1;
     }
@@ -134,8 +134,8 @@ fn a_combo_box_without_a_selection_leaves_rectangle_mode() {
 fn another_forms_code_is_not_the_editors() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Captured::new(Record::default());
-    assert_eq!(dispatch_captured(&mut h, 0x2418, sim_world), None);
-    assert_eq!(dispatch_captured(&mut h, 0x242f, sim_world), None);
-    assert_eq!(dispatch_captured(&mut h, 0x2400, sim_world), None);
+    assert!(!dispatch_captured(&mut h, 0x2418, sim_world));
+    assert!(!dispatch_captured(&mut h, 0x242f, sim_world));
+    assert!(!dispatch_captured(&mut h, 0x2400, sim_world));
     assert!(h.log.calls.is_empty());
 }

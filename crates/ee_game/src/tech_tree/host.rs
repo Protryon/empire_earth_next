@@ -8,9 +8,6 @@ use super::load;
 use super::objects as ob;
 use ee_sim::tech::cost_text::cost_string;
 
-/// `kErrorOK`.
-const TK_OK: i64 = 0;
-
 pub(crate) fn show_epoch_name() {
     use crate::ui_runtime::ui_objects::UiSignal;
     UiSignal::ShowEpochName.post();
@@ -30,12 +27,12 @@ pub(crate) fn load_database(
     cell: &crate::sim_world::WorldCell,
     file: &mut ee_base::fs::GameFile,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let tree = {
         let w = &mut *sim_world;
         w.tech_mut().global_tree()
     };
-    let mut result = TK_OK;
+    let mut result = Ok(());
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     let length = file.as_file().length().unwrap_or(0);
     let mut count = 0;
@@ -43,7 +40,7 @@ pub(crate) fn load_database(
         let w = &mut *sim_world;
         w.tech_mut().begin_database()
     });
-    while result == TK_OK && file.position().is_ok_and(|position| (position as u32) < length) {
+    while result.is_ok() && file.position().is_ok_and(|position| (position as u32) < length) {
         result = load::load_epoch(cell, tree, count, file, sim_world);
         count += 1;
     }
@@ -60,7 +57,7 @@ pub(crate) fn load_database(
         crate::lobby::strings::set_epochs((0..titles.count).map(name).collect());
     }
     let _ = file.as_file_mut().close();
-    result as i32
+    result
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).

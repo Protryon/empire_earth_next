@@ -6,6 +6,7 @@
 //! Each session keeps private copies of its lobby players. A new connection
 //! brings its own name and version and cannot overwrite a nested call's slots.
 
+use crate::ai::seat::ComputerEngine;
 use crate::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 use crate::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
 use crate::message_ids::{
@@ -623,8 +624,7 @@ pub fn boot<H: SessHost + ?Sized>(
                 s.player.fields.b36 = false;
                 let citizens = s.h.citizens_default();
                 s.player.fields.starting_citizens = citizens;
-                s.player.fields.engine = 0;
-                // port: kEECPChoiceClassic
+                s.player.fields.engine = ComputerEngine::Classic;
                 s.player.fields.computer_difficulty = None;
             }
             s.h.send_player(&s.player, None, true);
@@ -1079,8 +1079,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                     s.player.fields.slot = r.i32(1) as u32;
                     let Some(seat) = seat_of(&s.player) else { return };
                     s.other = s.h.load_slot(seat, sim_world);
-                    let engine = i64::from(s.other.fields.engine); // port: the host's choice
-                    s.player.fields.engine = engine as u32;
+                    s.player.fields.engine = s.other.fields.engine; // port: the host's choice
                     s.player.fields.computer_difficulty = s.other.fields.computer_difficulty; // port: the host's
                     s.player.fields.ping = f32::from_bits(ping);
                     let local = seat == LobbySeat::HOST || s.send_to(seat) == Some(NetSlot::Host);
@@ -1094,10 +1093,8 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                 s.player.fields.ping = f32::from_bits(r.f32_bits(5));
                 s.player.fields.loaded_type = r.i32(3);
                 s.player.fields.starting_citizens = r.i32(8) as u32;
-                let engine = r.i32(12);
-                let choices = s.h.engine_choices();
-                let engine = if (engine as u64) < (choices as u64) { engine } else { 0 }; // port: kEECPChoiceClassic
-                s.player.fields.engine = engine as u32;
+                // (a negative number is past every count)
+                s.player.fields.engine = ComputerEngine::among(r.i32(12) as u32, s.h.engine_choices());
                 s.player.fields.computer_difficulty = u8::try_from(r.i32(13)).ok(); // port: -1 the game's
                 s.player.fields.b36 = r.bool(11);
                 s.player.fields.is_ready = r.bool(9);

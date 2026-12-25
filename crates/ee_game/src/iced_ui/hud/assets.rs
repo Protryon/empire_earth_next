@@ -54,7 +54,7 @@ pub(super) struct ButtonIconCache {
     textures: HashMap<String, Option<Rgba>>,
     pub(super) handles: HashMap<i32, Option<image::Handle>>,
     /// One current colour per static network icon, so changing a team frees its old texture.
-    pub(super) network: HashMap<u32, ([u8; 3], image::Handle)>,
+    pub(super) network: HashMap<Control, ([u8; 3], image::Handle)>,
     /// Only the current display size of each normal and pressed alert face.
     pub(super) alerts: HashMap<image::Id, ([u32; 2], image::Handle)>,
 }
@@ -249,14 +249,14 @@ pub struct Assets {
 impl Assets {
     pub(super) fn button_sprite(
         &self,
-        index: u32,
+        control: Control,
         cut: &SpriteCut,
         rect: Rectangle,
         scale: f32,
     ) -> Option<image::Handle> {
         let source = self.sprites.get(cut)?;
-        let is_alert = matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT);
-        if !is_alert && button_of(index).is_none() {
+        let is_alert = matches!(control, Control::CivBuilderAlert | Control::BriefingAlert);
+        if !is_alert && !matches!(control, Control::Mod(_)) {
             return Some(source.clone());
         }
         let image::Handle::Rgba { width, height, pixels, .. } = source else { return Some(source.clone()) };
@@ -281,11 +281,11 @@ impl Assets {
     }
 
     /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
-    pub(super) fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
+    pub(super) fn network_icon(&self, icon: Control, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
         let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
         let tint = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, handle)) = cache.network.get(&slot).filter(|(color, _)| *color == tint) {
+        if let Some((_, handle)) = cache.network.get(&icon).filter(|(color, _)| *color == tint) {
             return handle.clone();
         }
         let mut rgba = pixels.to_vec();
@@ -295,7 +295,7 @@ impl Assets {
             }
         }
         let handle = image::Handle::from_rgba(*width, *height, rgba);
-        cache.network.insert(slot, (tint, handle.clone()));
+        cache.network.insert(icon, (tint, handle.clone()));
         handle
     }
 

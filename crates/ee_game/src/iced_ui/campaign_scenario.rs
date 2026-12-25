@@ -128,7 +128,7 @@ impl Snapshot {
         } else {
             let named = |names: Vec<Vec<u8>>| names.iter().filter(|name| !name.is_empty()).count();
             let total = named(host.scenarios(sim_world));
-            let done = named(host.completed(sim_world));
+            let done = named(host.completed());
             if done == 0 || total == 0 {
                 String::new()
             } else if done >= total {

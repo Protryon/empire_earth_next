@@ -8,8 +8,8 @@ fn map_bounds_use_the_sampled_projection_and_dimensions() {
     let mut matrix = ee_base::math::types::GeTransformation { m: [[0.; 4]; 4] };
     matrix.m[0] = [1., 0., 0., 3.];
     matrix.m[1] = [0., 1., 0., -2.];
-    let map = EeScreensMiniMapUpdate { width: 32, height: 48, size: 80, ..Default::default() };
-    assert_eq!(update_bounds(map, &matrix), [3.5, 46.5, 82.5, 29.5]);
+    let map = ee_render::view::minimap::MapExtent { width: 32, height: 48, size: 80 };
+    assert_eq!(bounds(map, &matrix), GeRectangle::new(3.5, 46.5, 82.5, 29.5));
 }
 
 /// The map's edges where it is laid out.
@@ -62,7 +62,7 @@ fn hud_flare_hits_the_clicked_tile_at_every_window_size() {
         else {
             panic!("no camera move")
         };
-        let matrix = MM_ENTRIES.map(|(row, column)| inverse.m[row as usize][column as usize]);
+        let matrix = entries(&inverse);
         assert_eq!(flare_tile(&matrix, [point.x, point.y]), (35, 185), "{width} x {height}");
     }
 }

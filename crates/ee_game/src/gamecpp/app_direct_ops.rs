@@ -86,7 +86,6 @@ mod imp {
                 let mut path = startup_path(false).to_vec();
                 path.extend_from_slice(startup_path(true));
                 path.extend_from_slice(b"data\\data");
-                // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
                 path.extend_from_slice(b".ssa");
                 ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
             }

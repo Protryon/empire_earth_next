@@ -158,14 +158,6 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         "se_tab_instructions",
     ];
     const TAB_LABELS: [&str; 7] = ["Map", "Elevation", "Terrain", "Units", "Triggers", "Players", "Instr"];
-    const TOOLBAR_ACTIONS: [ToolbarAction; 6] = [
-        ToolbarAction::QuickLoad,
-        ToolbarAction::QuickSave,
-        ToolbarAction::Save,
-        ToolbarAction::Load,
-        ToolbarAction::Test,
-        ToolbarAction::MenuExit,
-    ];
 
     let active_page = active_page.into();
     let sx = editor_x_scale(sx, sy);
@@ -208,7 +200,6 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
 
     // 6 Toolbar buttons at their exact `TOOLBAR_BUTTONS` positions
     for (i, tb) in TOOLBAR_BUTTONS.iter().enumerate() {
-        let act = TOOLBAR_ACTIONS[i];
         let rect = Rectangle { x: tb.x as f32 * sx, y: tb.y as f32 * sy, width: 32.0 * sx, height: 32.0 * sy };
         let btn = button(
             image::Image::new(chrome.toolbar_icons[i].0.clone())
@@ -220,8 +211,8 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
-        .on_press(on_toolbar(act));
-        out.push(place_rect(rect, ProbeWrap::new(act.probe_key(), act.probe_key(), btn)));
+        .on_press(on_toolbar(tb.action));
+        out.push(place_rect(rect, ProbeWrap::new(tb.action.probe_key(), tb.action.probe_key(), btn)));
     }
     out
 }

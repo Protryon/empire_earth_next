@@ -156,7 +156,7 @@ impl ScenarioEditorScreen {
                     designed_height: DESIGN.height,
                 };
                 // `gSeplScreenFont`'s small font (`EE_SCREENS_SEFMX_FONT_SMALL`: `gU531930`, the game's Arial 10)
-                let small_font = ControlFont::global(FONT_U531930);
+                let small_font = ControlFont::global(FONT_ARIAL10);
                 let yellow_sel = Color::from_rgb8(255, 255, 0);
 
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
@@ -293,7 +293,7 @@ impl ScenarioEditorScreen {
                 ));
                 let row_h = 16.0 * sy;
                 let row_font = {
-                    let f = ControlFont::global(FONT_U531930);
+                    let f = ControlFont::global(FONT_ARIAL10);
                     self.fonts.get(f.face, f.px, f.bold)
                 };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
@@ -524,8 +524,8 @@ impl ScenarioEditorScreen {
                     designed_height: DESIGN.height,
                 };
                 // `gSeplScreenFont`'s small font and `gU531934` (the editor's global fonts)
-                let small_font = ControlFont::global(FONT_U531930);
-                let med_font = ControlFont::global(FONT_U531934);
+                let small_font = ControlFont::global(FONT_ARIAL10);
+                let med_font = ControlFont::global(FONT_ARIAL12);
 
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
                 self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
@@ -683,7 +683,7 @@ impl ScenarioEditorScreen {
                     window_height: sy * DESIGN.height,
                     designed_height: DESIGN.height,
                 };
-                let med_font = ControlFont::global(FONT_U531934);
+                let med_font = ControlFont::global(FONT_ARIAL12);
                 let sel_blue = Color::from_rgb8(0, 0, 255);
                 let combo_arrow = &self.assets.chrome.controls.combo.arrow;
 
@@ -975,7 +975,7 @@ impl ScenarioEditorScreen {
                 // 6. Unit class list (`editor_unit.rs:351-359`: 0, 125, 212x481; Tahoma 10, blue selection, 3px bevel + scrollbar)
                 let row_h = 12.0 * sy;
                 let row_font = {
-                    let f = ControlFont::global(FONT_U531930);
+                    let f = ControlFont::global(FONT_ARIAL10);
                     self.fonts.get(f.face, f.px, f.bold)
                 };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.unit_palette.len());
@@ -1135,7 +1135,7 @@ impl ScenarioEditorScreen {
         let text_layout =
             TextLayout { fonts: &self.fonts, window_height: sy * DESIGN.height, designed_height: DESIGN.height };
         // the brush group's `gSeplScreenFont` (the small font, `gU531930`)
-        let small_font = ControlFont::global(FONT_U531930);
+        let small_font = ControlFont::global(FONT_ARIAL10);
 
         let scaled = |row: BrushRow| {
             let [x, y, w, h] = row.bounds();

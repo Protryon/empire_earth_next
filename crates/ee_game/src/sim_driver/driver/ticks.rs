@@ -100,7 +100,7 @@ impl Driver {
     }
 
     pub(super) fn save_path(&self, name: &str) -> String {
-        Self::game_path_to_native(&format!("data\\Saved Games\\{name}{}", self.game.extension(0)))
+        Self::game_path_to_native(&format!("data\\Saved Games\\{name}.ees"))
     }
 
     /// --assert-finite, or a debug build (MODERNIZATION_PLAN G3).
@@ -186,7 +186,7 @@ impl Driver {
                 run.next_save += 1;
                 run.next_save - 1
             };
-            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)));
+            self.game.request_save(&format!("{}.ees", Self::save_name(k)));
             self.note(&format!("SAVE {k} requested at game ms {time} PT {}", physics.pt));
         }
 

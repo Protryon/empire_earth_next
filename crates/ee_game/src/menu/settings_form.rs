@@ -194,7 +194,7 @@ pub trait SettingsActions: SettingsHost {
     fn left_handed(&mut self, enabled: bool);
     fn is_server(&mut self, world: &mut ee_sim::World) -> bool;
     fn pause(&mut self);
-    fn save_preferences(&mut self) -> i32;
+    fn save_preferences(&mut self);
     fn srand_time(&mut self);
     fn random(&mut self) -> u32;
     fn test_sound(&mut self, sound: u32);
@@ -480,13 +480,13 @@ fn port_apply<H: SettingsActions>(
     window_mode != s.window_mode || ui_scale != s.ui_scale || render_resolution != s.render_resolution
 }
 
-/// `ApplySettings`: the form's choices into the settings and the engine, then the save; its result and the mode
-/// index (the last mode of the settings' size).
+/// `ApplySettings`: the form's choices into the settings and the engine, then the save; the mode index (the
+/// last mode of the settings' size).
 fn apply_settings<H: SettingsActions>(
     host: &mut H,
     state: &RefCell<SettingsForm>,
     sim_world: &mut ee_sim::World,
-) -> (i32, u32) {
+) -> u32 {
     let mut s = host.settings(false);
     s.anti_aliasing = false;
     let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
@@ -572,7 +572,8 @@ fn apply_settings<H: SettingsActions>(
     s.auto_save_in_milliseconds = a.autosave_ms;
     s.number_of_auto_saves = a.autosaves;
     host.put_settings(&s);
-    (host.save_preferences(), mode)
+    host.save_preferences();
+    mode
 }
 
 fn show_rasterizers<H: SettingsActions>(host: &mut H, defaults: bool, sim_world: &mut ee_sim::World) {
@@ -766,13 +767,13 @@ fn open_settings_form<H: SettingsActions>(host: &mut H, state: &RefCell<Settings
     tab(host, SettingsTab::Video);
 }
 
-/// One of the form's events over its state: the event's result.
+/// Runs one of the form's events over its state.
 pub fn dispatch<H: SettingsActions>(
     host: &mut H,
     state: &RefCell<SettingsForm>,
     event: SettingsEvent,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) {
     match event {
         SettingsEvent::AudioTab => tab(host, SettingsTab::Audio),
         SettingsEvent::InterfaceTab => tab(host, SettingsTab::Interface),
@@ -800,7 +801,7 @@ pub fn dispatch<H: SettingsActions>(
             // changed
             let before = host.settings(false);
             let old_rasterizer = host.current_rasterizer(sim_world);
-            let (result, mode_index) = apply_settings(host, state, sim_world);
+            let mode_index = apply_settings(host, state, sim_world);
             let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
             let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
             let modes = fill_modes(host, rasterizer, screen);
@@ -821,7 +822,6 @@ pub fn dispatch<H: SettingsActions>(
             }
             let music = state.borrow().music_file.clone();
             host.set_music_file(&music);
-            return result;
         }
         SettingsEvent::OpenInGame => {
             // silences the form's music, pauses (the host only), hides the display choices
@@ -870,14 +870,13 @@ pub fn dispatch<H: SettingsActions>(
             }
         }
         SettingsEvent::AcceptInMenu => {
-            let (result, _) = apply_settings(host, state, sim_world);
+            apply_settings(host, state, sim_world);
             host.pop(sim_world);
             if state.borrow().display_changed {
                 // port: the window mode, the UI scale or the render resolution at once
                 host.window_mode();
                 host.resize_menu(sim_world);
             }
-            return result;
         }
         SettingsEvent::OpenInMenu => {
             let music = host.music_file();
@@ -925,8 +924,8 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::QualityRadio => {
             // the clicked quality radio's preset
-            let Some(id) = host.entity_id() else { return 0 };
-            let Some(quality) = GS_QUALITY_RADIOS[..5].iter().position(|&radio| radio == id) else { return 0 };
+            let Some(id) = host.entity_id() else { return };
+            let Some(quality) = GS_QUALITY_RADIOS[..5].iter().position(|&radio| radio == id) else { return };
             set_graphics_quality(host, quality as u32);
         }
         SettingsEvent::DetailChanged => {
@@ -945,18 +944,17 @@ pub fn dispatch<H: SettingsActions>(
         SettingsEvent::QualityPicked => {
             // a preset sets the detail controls (Custom leaves them; the preset already shown does nothing)
             if state.borrow().quality_guard {
-                return 0;
+                return;
             }
-            let Some(quality) = host.combo_selection(Id::Quality).filter(|&quality| quality < 5) else { return 0 };
+            let Some(quality) = host.combo_selection(Id::Quality).filter(|&quality| quality < 5) else { return };
             if graphics_quality_of(host) == quality {
-                return 0;
+                return;
             }
             state.borrow_mut().quality_guard = true;
             set_graphics_quality(host, quality);
             state.borrow_mut().quality_guard = false;
         }
     }
-    0
 }
 
 #[cfg(test)]

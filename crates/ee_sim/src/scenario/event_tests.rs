@@ -1241,7 +1241,7 @@ fn an_effect_may_name_an_area_effect_that_the_data_lacks() {
         let input = ClassTargetInput { class: Some(class), player, effect: &named, key: 0 };
         let values = EeTechEffectValues { value: 0., offset: 0., factor: 0. };
         let work = apply_class(&mut world, input, &values, &mut 0, None);
-        assert!(matches!(work, Some((_, _, UnitWork::Area))));
+        assert!(matches!(work, Some((_, _, run::UnitWork::Area))));
         let templates = world.upgrade(stats).unwrap().fields.area_effect_templates;
         assert_eq!(templates[0], AreaEffectId::new(number));
         assert_eq!(templates.map(|id| world.area_radius(id)), [radius, None, None, None], "{number}");

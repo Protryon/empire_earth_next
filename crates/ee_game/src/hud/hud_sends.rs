@@ -101,10 +101,10 @@ pub(crate) fn custom_chat(player: PlayerId, selected: bool) -> Msg {
 }
 
 /// port: computer `player`'s new AI and difficulty.
-pub(crate) fn computer_ai(player: PlayerId, engine: u8, difficulty: u8) -> Msg {
+pub(crate) fn computer_ai(player: PlayerId, engine: ee_sim::ai::seat::ComputerEngine, difficulty: u8) -> Msg {
     Msg {
         kind: Kind::ComputerAi,
-        values: vec![long(player.raw().into()), long(engine.into()), long(difficulty.into())],
+        values: vec![long(player.raw().into()), long(engine.number().into()), long(difficulty.into())],
     }
 }
 

@@ -13,6 +13,7 @@
 use crate::hud::main_game::*;
 use crate::hud::main_group::Behavior;
 use crate::hud::resource::Resource;
+use crate::iced_ui::hud::{Background, Control};
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
@@ -29,54 +30,6 @@ use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
-
-/// The controls the form shows, hides or writes. The screen keeps them by [`HudControl::id`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HudControl {
-    /// The count of a resource, 0 to 4.
-    Resource(Resource),
-    /// The game's result, or that it is paused.
-    Result,
-    /// A team's time left until its wonders win, 0 to 4.
-    WonderCountdown(u32),
-    Population,
-    MiniMap,
-    /// The game time or the frame rate.
-    Clock,
-    Briefing,
-    /// The large button that blinks while a briefing waits.
-    BriefingAlert,
-    DialogMessage,
-    DialogPortrait,
-    /// The button that leaves a mouse mode.
-    CancelMode,
-    /// A lagging player's icon, 0 for player 1.
-    LagIcon(u32),
-    PreviousMessages,
-}
-
-impl HudControl {
-    /// The control's place in the form.
-    pub(crate) fn id(self) -> u32 {
-        use crate::iced_ui::hud::*;
-        match self {
-            Self::Resource(resource) => CTL_FOOD + resource.index() as u32,
-            Self::Result => CTL_WIN_LOSE,
-            Self::WonderCountdown(row) => CTL_WONDER_FIRST + row,
-            Self::Population => CTL_POPULATION,
-            Self::MiniMap => CTL_MINIMAP,
-            Self::Clock => CTL_GAME_CLOCK,
-            Self::Briefing => CTL_BRIEFING,
-            Self::BriefingAlert => CTL_LARGE_SCEN_BRIEFING_ALERT,
-            Self::DialogMessage => CTL_DIALOG_MESSAGE,
-            Self::DialogPortrait => CTL_DIALOG_PORTRAIT,
-            Self::CancelMode => CTL_CANCEL_UI_MODE,
-            // Player 1's icon is the last.
-            Self::LagIcon(player) => CTL_LAG_ICON_FIRST + 7 - player,
-            Self::PreviousMessages => CTL_PREV_MESSAGES,
-        }
-    }
-}
 
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
@@ -130,10 +83,10 @@ impl UnitMenu {
         }
     }
 
-    pub fn background(self) -> u32 {
+    pub fn background(self) -> Background {
         match self {
-            Self::Behaviors => crate::iced_ui::hud::BG_UNIT_BEHAVIOR,
-            Self::Formations => crate::iced_ui::hud::BG_FORMATION,
+            Self::Behaviors => Background::Behaviors,
+            Self::Formations => Background::Formations,
         }
     }
 }
@@ -247,20 +200,20 @@ pub(crate) trait FormHost {
     /// The held text = the current player's epoch's title.
     fn hold_epoch_title(&mut self, world: &mut World);
     /// `atoi` of the label's text.
-    fn label_number(&mut self, label: HudControl) -> i32;
-    fn set_label_number(&mut self, label: HudControl, value: i32);
+    fn label_number(&mut self, label: Control) -> i32;
+    fn set_label_number(&mut self, label: Control, value: i32);
     /// The label's text differs from the held text.
-    fn label_differs(&mut self, label: HudControl) -> bool;
+    fn label_differs(&mut self, label: Control) -> bool;
     /// The label shows the held text.
-    fn show_text(&mut self, label: HudControl);
+    fn show_text(&mut self, label: Control);
     /// `SetStatusText(held text)`: the title label.
     fn show_title(&mut self);
     /// The label's text takes the player's colour.
-    fn color_label(&mut self, label: HudControl, player: PlayerHandle, world: &mut World);
+    fn color_label(&mut self, label: Control, player: PlayerHandle, world: &mut World);
     /// The lag icon takes the colour of the player at `index` in the world's table.
-    fn color_lag_icon(&mut self, icon: HudControl, player: PlayerId, world: &mut World);
+    fn color_lag_icon(&mut self, icon: Control, player: PlayerId, world: &mut World);
     /// The control's `SetDisplayMode`.
-    fn set_shown(&mut self, control: HudControl, shown: bool);
+    fn set_shown(&mut self, control: Control, shown: bool);
 
     // ---- the local player and the selection
 
@@ -474,10 +427,10 @@ pub(crate) trait FormHost {
         self.enable_entity_group(group, enabled);
     }
     /// `GetBackgroundByID(id)->SetVisibility(shown)`.
-    fn show_background(&mut self, id: u32, shown: bool);
+    fn show_background(&mut self, background: Background, shown: bool);
     /// The same on `gUIManager->GetMainGameForm()`.
-    fn show_main_background(&mut self, id: u32, shown: bool) {
-        self.show_background(id, shown);
+    fn show_main_background(&mut self, background: Background, shown: bool) {
+        self.show_background(background, shown);
     }
     /// The saved-group button's `Refresh()`.
     fn refresh_saved_group(&mut self, group: u32, world: &mut World);
@@ -565,7 +518,7 @@ pub enum Retired {
     SetAllControlsDirty,
     RedrawAll,
     /// The control's `SetDirty(true)`.
-    SetDirty(HudControl),
+    SetDirty(Control),
     /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
     ModeTables,
     WheelZoom,
@@ -663,7 +616,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // the five resources, set when the label's number differs
     for resource in Resource::ALL {
         let value = h.resource(resource, world);
-        let label = HudControl::Resource(resource);
+        let label = Control::Resource(resource);
         if value != h.label_number(label) {
             h.set_label_number(label, value);
         }
@@ -672,14 +625,14 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     let population = h.population(world);
     let limit = h.population_limit(world);
     h.set_text(format!("{population}/{limit}").as_bytes());
-    if h.label_differs(HudControl::Population) {
-        h.show_text(HudControl::Population);
+    if h.label_differs(Control::Population) {
+        h.show_text(Control::Population);
     }
     if h.victory_enabled(world) {
         wonder_countdowns(h, world);
     }
     // the clock or the frame rate
-    let clock = HudControl::Clock;
+    let clock = Control::Clock;
     if !h.in_cinematic(world) {
         match h.clock_mode() {
             ClockMode::GameTime => {
@@ -705,8 +658,8 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // pause, then the game's result
     if h.has_communications() && h.game_paused() && h.has_teams(world) {
         h.hold_string(string_ids::IDS_GAME_PAUSED);
-        h.show_text(HudControl::Result);
-        h.set_shown(HudControl::Result, true);
+        h.show_text(Control::Result);
+        h.set_shown(Control::Result, true);
         h.set_muted(true);
     } else {
         let result = h.game_result(world);
@@ -714,7 +667,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
             h.set_muted(true);
             h.show_result(result == 1, world);
         } else {
-            h.set_shown(HudControl::Result, false);
+            h.set_shown(Control::Result, false);
             if h.muted() {
                 h.set_muted(false);
             }
@@ -723,12 +676,12 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     if h.elapsed() > 2 {
         // The HUD refreshes the minimap every frame.
         #[cfg(test)]
-        h.retired(Retired::SetDirty(HudControl::MiniMap));
+        h.retired(Retired::SetDirty(Control::MiniMap));
         h.set_elapsed(0);
     }
     let mask = h.lag_status(world);
     for bit in 0..8u8 {
-        let icon = HudControl::LagIcon(bit.into());
+        let icon = Control::LagIcon(bit.into());
         let lagging = mask & (1 << bit) != 0;
         if lagging {
             h.color_lag_icon(icon, PlayerId::new(bit + 1).expect("one of the eight players"), world);
@@ -736,13 +689,13 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
         h.set_shown(icon, lagging);
     }
     if h.has_instructions(world) {
-        h.set_shown(HudControl::Briefing, true);
+        h.set_shown(Control::Briefing, true);
     } else {
-        h.set_shown(HudControl::Briefing, false);
-        h.set_shown(HudControl::BriefingAlert, false);
+        h.set_shown(Control::Briefing, false);
+        h.set_shown(Control::BriefingAlert, false);
     }
     let entries = h.log_entries();
-    h.set_shown(HudControl::PreviousMessages, entries > 0);
+    h.set_shown(Control::PreviousMessages, entries > 0);
     if !h.cursor_locked() {
         h.update_cursor(world);
     }
@@ -753,7 +706,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
 fn wonder_countdowns(h: &mut impl StatusHost, world: &mut World) {
     let mut rows = h.wonder_countdowns(world);
     rows.sort_by_key(|r| r.1);
-    let labels = (0..5).map(HudControl::WonderCountdown);
+    let labels = (0..5).map(Control::WonderCountdown);
     for (&(winner, seconds), label) in rows.iter().zip(labels.clone()) {
         h.set_shown(label, true);
         h.color_label(label, winner, world);
@@ -801,7 +754,7 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
         if h.message_has_button(world) {
             h.show_message_portrait(world);
         } else {
-            h.set_shown(HudControl::DialogPortrait, false);
+            h.set_shown(Control::DialogPortrait, false);
         }
     }
     if let Some(sound) = h.load_message_sound() {
@@ -1119,7 +1072,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: TechnologyId, world: &
         return;
     }
     set_ui_state(h, MouseMode::Calamity, world);
-    h.set_shown(HudControl::CancelMode, true);
+    h.set_shown(Control::CancelMode, true);
     // the volcano stays where it is cast: its ghost is shown
     if tech == known::tech::ZZZVOLCANO {
         h.ghost_of_calamity(world);
@@ -1135,7 +1088,7 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
     }
     set_ui_state(h, mode, world);
     h.play_sound(EESoundID::kSoundButton1);
-    h.set_shown(HudControl::CancelMode, true);
+    h.set_shown(Control::CancelMode, true);
     h.refresh_main_form();
 }
 
@@ -1227,7 +1180,7 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.open_main_group(world);
     #[cfg(test)]
     h.retired(Retired::BackgroundMedia { only_if_visible: false });
-    h.set_shown(HudControl::MiniMap, true);
+    h.set_shown(Control::MiniMap, true);
     h.set_main_panel(MainPanel::Unit);
     set_entity_group(h, ControlGroup::Unit, world);
     h.enable_entity_group(ControlGroup::Messages, true);
@@ -1261,16 +1214,46 @@ pub(crate) fn close(h: &mut impl FormHost) {
     h.base_close();
 }
 
-/// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'
-/// (0x6f..0x71), then 0x65, 0x90, 0x8f, 0x91 shown, the standing and the unit's controls on, everything redrawn.
+/// The backgrounds of the bars and panels, in the order they are shown and hidden.
+const STANDING: [Background; 22] = [
+    Background::UnitIconsLeft,
+    Background::UnitIconsMiddle,
+    Background::UnitIconsRight,
+    Background::SavedGroupsEnd,
+    Background::SavedGroups,
+    Background::TopBar,
+    Background::EpochLeftEnd,
+    Background::EpochRightEnd,
+    Background::UnitInfoTopEdge,
+    Background::UnitInfoTopRight,
+    Background::UnitInfoBottomRight,
+    Background::MinimapBottomLeft,
+    Background::MinimapTopLeft,
+    Background::MinimapTopEdge,
+    Background::ResourceBar,
+    Background::Stone,
+    Background::Gold,
+    Background::Wood,
+    Background::Food,
+    Background::Iron,
+    Background::Population,
+    Background::NoUnitInfo,
+];
+
+const MAP_FRAME: [Background; 4] =
+    [Background::MinimapLeft, Background::MinimapRight, Background::MinimapTop, Background::MinimapBottom];
+
+/// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds that always stand, then the map's frame shown (not
+/// the saved groups' and the unit panels'), the standing and the unit's controls on, everything redrawn.
 pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
-    for id in 0x67..0x7d {
-        if id != 0x6b && !(0x6f..=0x71).contains(&id) {
-            h.show_background(id, true);
-        }
-    }
-    for id in [0x65, 0x90, 0x8f, 0x91] {
-        h.show_background(id, true);
+    let when_selected = [
+        Background::SavedGroups,
+        Background::UnitInfoTopEdge,
+        Background::UnitInfoTopRight,
+        Background::UnitInfoBottomRight,
+    ];
+    for background in STANDING.into_iter().filter(|background| !when_selected.contains(background)).chain(MAP_FRAME) {
+        h.show_background(background, true);
     }
     for group in [ControlGroup::Always, ControlGroup::Unit] {
         h.enable_entity_group(group, true);
@@ -1279,11 +1262,10 @@ pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     h.retired(Retired::RedrawAll);
 }
 
-/// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91
-/// hidden, the standing, the unit's and the statistics' controls off.
+/// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the standing backgrounds, the unit's and the map's frame hidden, the standing, the unit's and the statistics' controls off.
 pub(crate) fn hide_all_backgrounds(h: &mut impl FormHost) {
-    for id in (0x67..0x7d).chain([0x64, 0x65, 0x90, 0x8f, 0x91]) {
-        h.show_background(id, false);
+    for background in STANDING.into_iter().chain([Background::UnitInfo]).chain(MAP_FRAME) {
+        h.show_background(background, false);
     }
     for group in [ControlGroup::Always, ControlGroup::Unit, ControlGroup::Statistics] {
         h.enable_entity_group(group, false);
@@ -1295,12 +1277,12 @@ pub(crate) fn hide_all_backgrounds(h: &mut impl FormHost) {
 pub(crate) fn hide_messages(h: &mut impl FormHost) {
     if h.has_message_text() {
         h.stop_message();
-        h.set_shown(HudControl::DialogMessage, false);
+        h.set_shown(Control::DialogMessage, false);
     } else {
         h.post_show_dialog();
     }
     if h.has_message_portrait() {
-        h.set_shown(HudControl::DialogPortrait, false);
+        h.set_shown(Control::DialogPortrait, false);
     }
     set_chat_top(h, 0);
 }
@@ -1308,8 +1290,8 @@ pub(crate) fn hide_messages(h: &mut impl FormHost) {
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
 pub(crate) fn set_pause_text(h: &mut impl FormHost, victory: bool) {
     h.hold_string(if victory { string_ids::IDS_YOU_ARE_VICTORIOUS } else { string_ids::IDS_YOU_HAVE_BEEN_DEFEATED });
-    h.show_text(HudControl::Result);
-    h.set_shown(HudControl::Result, true);
+    h.show_text(Control::Result);
+    h.set_shown(Control::Result, true);
 }
 
 /// `EEUIFMainGame::PauseInformation` (0x2662d7, `pause`) and `ResumeInformation` (0x266367): the information's

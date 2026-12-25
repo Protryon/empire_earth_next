@@ -3,6 +3,7 @@
 use super::super::nav::Trigger;
 use super::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
+use ee_sim::ai::seat::ComputerEngine;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 use std::collections::BTreeMap;
@@ -244,11 +245,11 @@ fn computer_snapshot(computer_changes: bool) -> Snapshot {
     let mut snap = sample_snapshot(false);
     snap.difficulties = ["Easy", "Medium", "Hard"].map(String::from).to_vec();
     snap.computer_ais = vec![
-        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(1), name: Some("Age of AI".into()), difficulties: vec![2] },
     ];
     snap.computer_changes = computer_changes;
-    snap.rows[1].computer = Some(ComputerChoice { engine: 0, difficulty: Some(1) });
+    snap.rows[1].computer = Some(ComputerChoice { engine: ComputerEngine::Classic, difficulty: Some(1) });
     snap.rows[1].chosen = snap.rows[1].computer;
     snap
 }
@@ -261,7 +262,7 @@ fn a_computer_s_menu_offers_the_lobby_s_computers_and_ok_sends_the_changed_one()
     assert_eq!(d.open_menu, Some(1));
     assert_eq!(d.update(Message::ChooseComputer(1, 3)), None);
     assert_eq!(d.open_menu, None, "a choice closes the menu");
-    let age_of_ai = ComputerChoice { engine: 3, difficulty: Some(2) };
+    let age_of_ai = ComputerChoice { engine: ComputerEngine::Listed(1), difficulty: Some(2) };
     assert_eq!(d.snapshot().rows[1].chosen, Some(age_of_ai));
     assert_eq!(d.update(Message::ToggleComputerMenu(0)), None);
     assert_eq!(d.open_menu, None, "a human has none");
