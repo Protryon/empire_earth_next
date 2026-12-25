@@ -791,9 +791,15 @@ def replay_native(a, build, data):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
-    if a.checkpoint_at is not None and not (a.check_portable or a.resume_portable):
-        sys.exit("native: --checkpoint-at needs --check-portable or --resume-portable")
-    checkpoint_at = 1 if a.checkpoint_at is None else a.checkpoint_at
+    if a.checkpoint_every is not None:
+        if a.checkpoint_every < 1:
+            sys.exit("native: --checkpoint-every must be positive")
+        a.check_portable = True
+        checkpoint_at = a.checkpoint_every
+    else:
+        if a.checkpoint_at is not None and not (a.check_portable or a.resume_portable):
+            sys.exit("native: --checkpoint-at needs --check-portable or --resume-portable")
+        checkpoint_at = 1 if a.checkpoint_at is None else a.checkpoint_at
     if checkpoint_at < 1 or (not a.through_end and checkpoint_at > a.batches and a.batches >= 1):
         sys.exit("native: checkpoint must be within the requested batches")
     if a.resume_portable:
@@ -812,7 +818,12 @@ def replay_native(a, build, data):
         sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
-    env["EE_SIM_NATIVE_CHECKPOINT_AT"] = str(checkpoint_at)
+    if a.checkpoint_every is None:
+        env.pop("EE_SIM_NATIVE_CHECKPOINT_EVERY", None)
+        env["EE_SIM_NATIVE_CHECKPOINT_AT"] = str(checkpoint_at)
+    else:
+        env.pop("EE_SIM_NATIVE_CHECKPOINT_AT", None)
+        env["EE_SIM_NATIVE_CHECKPOINT_EVERY"] = str(a.checkpoint_every)
     if a.setting == "calamity":
         env["EE_SIM_NATIVE_CALAMITIES"] = "1"
     else:
@@ -839,6 +850,9 @@ def replay_native(a, build, data):
         seen = []
         checked = []
         checkpoint = b"Resumed portable session for " if a.resume_portable else b"Verified portable capture for "
+        if a.checkpoint_every is not None:
+            action = "Resumed" if a.resume_portable else "Checked"
+            checkpoint = f"{action} portable sweep every {a.checkpoint_every} batches for ".encode()
         marker = b"Verified native input tape for " if a.require_tape else b"Checking native mesh and route from "
         for line in run.stdout:
             sys.stdout.buffer.write(line)
@@ -888,8 +902,12 @@ def main():
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
     length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
-    n.add_argument("--checkpoint-at", type=int,
-                   help="save after this many advancing batches since the native load (default 1)")
+    points = n.add_mutually_exclusive_group()
+    points.add_argument("--checkpoint-at", type=int,
+                        help="save after this many advancing batches since the native load (default 1)")
+    points.add_argument("--checkpoint-every", type=int, metavar="N",
+                        help="check a portable save every N advancing batches and at the end. "
+                             "With --resume-portable, reload at each interval before the final batch")
     n.add_argument("--resume-portable", action="store_true",
                    help="replace the session after the selected advancing batch and compare the remaining tape")
     n.add_argument("--check-portable", action="store_true",

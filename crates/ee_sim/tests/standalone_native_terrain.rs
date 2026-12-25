@@ -10,8 +10,11 @@ use ee_sim::ids::TechnologyId;
 use ee_sim::rmap::kinds::MapCharacteristics;
 use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use ee_sim::units::player_stats::Statistic;
+#[path = "support/checkpoints.rs"]
+mod checkpoints;
 #[path = "support/native_reference.rs"]
 mod native_reference;
+use checkpoints::Checkpoints;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
 use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::ResourceType;
@@ -137,7 +140,13 @@ fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     }
 }
 
-fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
+fn chunks(
+    path: &std::path::Path,
+    save: &[u8],
+    catalog: Option<&Catalog>,
+    source: &World,
+    failures: &mut usize,
+) -> Native {
     let chunks = world_save::NativeChunks::read(save).unwrap();
     assert!(world_save::NativeChunks::read(&save[..save.len() - 1]).is_err());
     let directory = &chunks.header;
@@ -637,17 +646,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             .then(ee_sim::tech::calamity_cast_world::CastSchedule::loaded_game);
         let mut pending = None;
         let mut end = pt;
-        let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
-        let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
-        let checkpoint = if portable || resume {
-            let at = std::env::var("EE_SIM_NATIVE_CHECKPOINT_AT")
-                .map_or(1, |value| value.parse::<usize>().expect("native checkpoint position"));
-            assert!(at > 0 && at <= batches, "checkpoint outside trace for {}", path.display());
-            assert!(!resume || at < batches, "no batch after portable resume for {}", path.display());
-            at
-        } else {
-            0
-        };
+        let checkpoints = Checkpoints::from_env(path, batches);
+        let mut checked = 0;
+        let mut rejected = 0;
         for (index, expected) in trace.into_iter().enumerate() {
             assert_eq!(
                 session.sample(),
@@ -702,7 +703,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(result.tick.unwrap().is_some());
                 }
             }
-            if resume && index + 1 == checkpoint {
+            let batch = index + 1;
+            if checkpoints.reload_at(batch) {
+                checked += 1;
                 let bytes = session.portable_checkpoint().unwrap_or_else(|error| {
                     panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
                 });
@@ -720,13 +723,19 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     let offset = encoded.iter().zip(&bytes).take_while(|(a, b)| a == b).count();
                     panic!("portable resave differs in {} at CT {}, byte {offset}", path.display(), expected.ct);
                 }
-                eprintln!("Resumed portable session for {}", path.display());
-            } else if portable && index + 1 == checkpoint {
-                let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
-                    panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
-                });
-                assert!(size > 0);
-                eprintln!("Verified portable capture for {}", path.display());
+            } else if checkpoints.due(batch) {
+                checked += 1;
+                match session.check_portable_checkpoint() {
+                    Ok(size) => assert!(size > 0),
+                    Err(error) => {
+                        rejected += 1;
+                        eprintln!(
+                            "portable capture failed for {} after {batch} batches at CT {}: {error}",
+                            path.display(),
+                            expected.ct
+                        );
+                    }
+                }
             }
             assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
             let sample = session.sample();
@@ -734,6 +743,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             pending = casts.as_mut().and_then(|clock| clock.after_tick(sample.ms));
             end = sample.completed;
         }
+        checkpoints.report(path, checked, rejected);
+        *failures += rejected;
         if count.is_none() {
             tape.expect("full trace requires a tape").finish(end).unwrap();
         }
@@ -881,10 +892,11 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
 fn native_diamond_path_resumes_from_a_saved_match() {
     let Some(paths) = std::env::var_os("EE_SIM_TERRAIN_SAVE") else { return };
     let catalog = std::env::var_os("EE_SIM_DATA_ROOT").map(|root| Catalog::read(std::path::Path::new(&root)));
+    let mut failures = 0;
     for (index, path) in std::env::split_paths(&paths).enumerate() {
         eprintln!("Checking native mesh and route from {}", path.display());
         let bytes = std::fs::read(&path).unwrap();
-        replay(&path, &bytes, catalog.as_ref());
+        replay(&path, &bytes, catalog.as_ref(), &mut failures);
         if let Some(db) = catalog.as_ref().filter(|_| index == 0) {
             // The same repaired state cannot be handed off against an
             // inconsistent checksum, even when every section decodes.
@@ -904,11 +916,13 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             );
         }
     }
+    assert_eq!(failures, 0, "portable checkpoint captures failed");
 }
 
-fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
+fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>, failures: &mut usize) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
-    let Native { version, mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
+    let Native { version, mut map, regions, types, header, physics, weather } =
+        chunks(path, bytes, catalog, &source, failures);
     let speed = header.speed;
     let handle = Some(source.install_map(terrain(&mut map, version)));
     world_save::restore_terrain(&mut source, handle, &types);
