@@ -235,16 +235,16 @@ fn two_worlds_sharing_player_town_and_herd_handles_stay_isolated() {
         fn file(&mut self) -> impl crate::units::save_prim::FilePrims + crate::units::save_prim::SaveIo {
             struct Unused;
             impl crate::units::save_prim::SaveIo for Unused {
-                fn transfer(&mut self, _: crate::units::save_prim::Primitive<'_>) -> i32 {
-                    0
+                fn transfer(&mut self, _: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
+                    Ok(())
                 }
             }
             impl crate::units::save_prim::FilePrims for Unused {
-                fn read_bytes(&mut self, _: &mut [u8], _: &mut u32) -> i32 {
-                    0
+                fn read_bytes(&mut self, _: &mut [u8]) -> ee_base::fs::Result<usize> {
+                    Ok(0)
                 }
-                fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
-                    0
+                fn write_bytes(&mut self, _: &[u8]) -> ee_base::fs::Result<usize> {
+                    Ok(0)
                 }
             }
             Unused

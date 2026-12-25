@@ -1,6 +1,7 @@
 //! The walks over the game's own tree, and its transfer to and from a file.
 
 use super::*;
+use ee_base::fs::ResultCode as _;
 
 /// A tree operation borrows the installed generation. The walk retains
 /// only the tree ID when an event, interface or media callback can reenter.
@@ -310,16 +311,16 @@ impl TreeRecords for Archive<'_> {
 
 impl TechFile for Archive<'_> {
     fn read_long(&mut self, value: &mut i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value).code()
     }
     fn read_bool(&mut self, value: &mut bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(self.file, value)
+        crate::units::save_prim::SaveIo::read_bool(self.file, value).code()
     }
     fn write_long(&mut self, value: i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value).code()
     }
     fn write_bool(&mut self, value: bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(self.file, value)
+        crate::units::save_prim::SaveIo::write_bool(self.file, value).code()
     }
 }
 

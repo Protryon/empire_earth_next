@@ -9,9 +9,9 @@ pub enum Text {
     MapName,
 }
 pub trait LoadHost: SaveIo {
-    fn load_text(&mut self, text: Text) -> i32;
+    fn load_text(&mut self, text: Text) -> ee_base::fs::Result<()>;
     fn variant_known(&mut self, variant: u32) -> bool;
 }
 pub trait SaveHost: SaveIo {
-    fn save_text(&mut self, text: Text) -> i32;
+    fn save_text(&mut self, text: Text) -> ee_base::fs::Result<()>;
 }

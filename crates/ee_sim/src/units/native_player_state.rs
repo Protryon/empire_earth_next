@@ -160,7 +160,7 @@ impl NativePlayerState {
         let statistics_name = file.text()?.to_vec();
         let mut statistics = EeUnitsPlayerStats::default();
         let mut end_time = 0;
-        if player_stats::load(&mut statistics, &mut end_time, &mut file) != 0 {
+        if player_stats::load(&mut statistics, &mut end_time, &mut file).is_err() {
             return Err("invalid player statistics");
         }
         saved.population_count = file.number()? as i32;
@@ -174,7 +174,7 @@ impl NativePlayerState {
             return Err("invalid air controller count");
         }
         for controller in &mut air {
-            if atc_save::load(controller, &mut file) != 0 {
+            if atc_save::load(controller, &mut file).is_err() {
                 return Err("invalid air controller");
             }
         }
@@ -226,7 +226,7 @@ impl NativePlayerState {
         let mut events = Vec::new();
         for _ in 0..file.number()? {
             let mut event = EeUnitsPlayerEvent::default();
-            if player_events::load_event(&mut event, &mut file) != 0 {
+            if player_events::load_event(&mut event, &mut file).is_err() {
                 return Err("invalid player event");
             }
             events.push(event);
@@ -240,7 +240,7 @@ impl NativePlayerState {
         let mut off_map = Vec::new();
         for _ in 0..file.number()? {
             let mut entry = EeUnitsOffMapInfo::default();
-            if player_lists::off_map_load(&mut entry, &mut file) != 0 {
+            if player_lists::off_map_load(&mut entry, &mut file).is_err() {
                 return Err("invalid off map unit");
             }
             off_map.push(entry);
@@ -367,7 +367,7 @@ mod tests {
         bytes[4] = 1;
         bytes.extend(u32::MAX.to_le_bytes());
         let before = stats.series[0].points.len();
-        assert_ne!(player_stats::load(&mut stats, &mut 0, &mut NativeFields(&bytes)), 0);
+        assert!(player_stats::load(&mut stats, &mut 0, &mut NativeFields(&bytes)).is_err());
         assert_eq!(stats.series[0].points.len(), before);
         let mut herd = EeHerdFields::default();
         let mut bytes = vec![0; 32 + 2 + 4 + 1 + 36 + 2 + 4 + 16];

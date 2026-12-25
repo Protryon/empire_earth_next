@@ -6,35 +6,36 @@ use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint, UNIT_VARIABLES};
+use ee_base::fs::ResultCode as _;
 pub(super) trait Restore: SaveIo {
     fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World);
 }
 
 fn signed(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
     let mut v = old as i32;
-    (h.read_long(&mut v), i64::from(v))
+    (h.read_long(&mut v).code(), i64::from(v))
 }
 fn unsigned(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
     let mut v = old as u32;
-    (h.read_ulong(&mut v), i64::from(v))
+    (h.read_ulong(&mut v).code(), i64::from(v))
 }
 fn read_float(h: &mut (impl SaveIo + ?Sized), mut v: f32) -> (i32, f32) {
-    (h.read_float(&mut v), v)
+    (h.read_float(&mut v).code(), v)
 }
 /// The build queue: a `long` count, then (`long` technology, `unsigned long` flag from 0xf8 on, else 0); each
 /// entry pushed when its reads succeed. The result.
 pub(super) fn build_queue<H: SaveIo + ?Sized>(h: &mut H, minor: u32) -> (i32, Vec<EeUnitsProductionEntry>) {
     let mut entries = Vec::new();
     let mut count = 0;
-    let mut r = h.read_long(&mut count);
+    let mut r = h.read_long(&mut count).code();
     let (mut tech, mut flag) = (0, 0);
     for _ in 0..count {
         if r != 0 {
             break;
         }
-        r = h.read_long(&mut tech);
+        r = h.read_long(&mut tech).code();
         if r == 0 && minor >= 0xf8 {
-            r = h.read_ulong(&mut flag);
+            r = h.read_ulong(&mut flag).code();
         }
         if r == 0 {
             entries.push(EeUnitsProductionEntry { technology: TechnologyId::new(tech), flag: flag as i32 });

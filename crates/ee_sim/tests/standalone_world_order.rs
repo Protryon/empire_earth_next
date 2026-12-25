@@ -64,7 +64,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
 fn encode(owner: &WorldStore, part: OrderSection) -> MemoryFile {
     let saved = owner.inspect(|world| part.capture(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-    assert_eq!(saved.write(GameFile::of_memory(&mut file)), 0);
+    saved.write(GameFile::of_memory(&mut file)).unwrap();
     file
 }
 

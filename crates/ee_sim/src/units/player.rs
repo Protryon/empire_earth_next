@@ -36,6 +36,7 @@ use crate::tech::nodes::BoundTree;
 use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
+use ee_base::fs;
 use ee_data::known;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
@@ -953,35 +954,24 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 // ---- the saved game's queue (player_save.rs's QUEUED operations) and the tick's walk
 /// `FSLoadVector<unsigned long>` into `list`: the size, then each element, up to the first read error or a number
 /// that names no improvement.
-pub fn load_list(list: &mut Vec<EEImprovementKind>, file: &mut impl SaveIo) -> i32 {
+pub fn load_list(list: &mut Vec<EEImprovementKind>, file: &mut impl SaveIo) -> fs::Result<()> {
     let mut size = 0;
-    let mut result = file.read_ulong(&mut size);
+    file.read_ulong(&mut size)?;
     let mut element = 0;
     for _ in 0..size {
-        if result != 0 {
-            break;
-        }
-        result = file.read_ulong(&mut element);
-        if result == 0 {
-            match EEImprovementKind::from_id(element) {
-                Some(kind) => list.push(kind),
-                None => result = ee_base::fs::Error::Failed.code(),
-            }
-        }
+        file.read_ulong(&mut element)?;
+        list.push(EEImprovementKind::from_id(element).ok_or(fs::Error::Failed)?);
     }
-    result
+    Ok(())
 }
 
-/// `FSSaveVector<unsigned long>`: the size, then each element until a write fails.
-pub fn save_list(list: &[EEImprovementKind], file: &mut impl SaveIo) -> i32 {
-    let mut result = file.write_ulong(list.len() as u32);
-    for &x in list {
-        if result != 0 {
-            break;
-        }
-        result = file.write_ulong(x as u32);
+/// The size, then each element until a write fails.
+pub fn save_list(list: &[EEImprovementKind], file: &mut impl SaveIo) -> fs::Result<()> {
+    file.write_ulong(list.len() as u32)?;
+    for &kind in list {
+        file.write_ulong(kind as u32)?;
     }
-    result
+    Ok(())
 }
 
 // ---- the game's inputs

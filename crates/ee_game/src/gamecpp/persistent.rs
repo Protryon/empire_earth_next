@@ -245,7 +245,7 @@ impl SaveChunk {
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
                 match chunk.object {
-                    SavedObject::Map(object) => Error::check(map_more::save(owner, object, file, major, minor, world)),
+                    SavedObject::Map(object) => map_more::save(owner, object, file, major, minor, world),
                     SavedObject::Scenario(object) => {
                         Error::check(ee_sim::scenario::entry::manager_save_for(world, object, file, (major, minor)))
                     }
@@ -288,9 +288,7 @@ impl SaveChunk {
                 parts::pch_load(destination.owner, helper, major, minor, file, world)
             }
             Self::Object(chunk) => match chunk.object {
-                SavedObject::Map(object) => {
-                    Error::check(map_more::load(destination.owner, object, file, major, minor, world))
-                }
+                SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
                 SavedObject::Scenario(object) => {
                     Error::check(load_scenario_manager(object, file, (major, minor), destination.source, world))
                 }

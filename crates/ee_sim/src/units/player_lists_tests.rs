@@ -56,7 +56,7 @@ struct File {
 }
 
 impl SaveIo for File {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         use Primitive::*;
         match field {
             WriteU32(_) | WriteI32(_) => {
@@ -69,9 +69,9 @@ impl SaveIo for File {
             ReadU32(_) | ReadI32(_) => {
                 self.reads += 1;
                 if self.fail_read == Some(self.reads) {
-                    return 3;
+                    return ee_base::fs::Error::check(3);
                 }
-                let Some(v) = self.words.pop_front() else { return 2 };
+                let Some(v) = self.words.pop_front() else { return ee_base::fs::Error::check(2) };
                 match field {
                     ReadU32(out) => *out = v as u32,
                     ReadI32(out) => *out = v as i32,
@@ -80,7 +80,7 @@ impl SaveIo for File {
             }
             _ => panic!("unexpected field {field:?}"),
         }
-        0
+        Ok(())
     }
 }
 #[test]
@@ -150,19 +150,19 @@ fn an_off_map_record_saves_and_loads_its_words() {
         reason: 4,
     };
     let mut f = File::default();
-    assert_eq!(off_map_save(&r, &mut h, &mut f), 0);
+    assert_eq!(off_map_save(&r, &mut h, &mut f), Ok(()));
     assert_eq!(f.words, [0x45, 12, -3, 99, 4]);
     let none = EeUnitsOffMapInfo::default();
     let mut g = File::default();
-    off_map_save(&none, &mut h, &mut g);
+    off_map_save(&none, &mut h, &mut g).unwrap();
     assert_eq!(g.words[0], u32::MAX as i64);
     let mut back = EeUnitsOffMapInfo::default();
-    assert_eq!(off_map_load(&mut back, &mut f), 0);
+    assert_eq!(off_map_load(&mut back, &mut f), Ok(()));
     assert_eq!((back.unit, back.location, back.time, back.reason), (ImageLink::Saved(0x45), [12, -3], 99, 4));
     // a failed read: the id kept, the error returned, the rest untouched
     let mut bad = File { words: [7, 1, 2, 3, 4].into(), fail_read: Some(2), reads: 0 };
     let mut part = EeUnitsOffMapInfo::default();
-    assert_eq!(off_map_load(&mut part, &mut bad), 3);
+    assert_eq!(off_map_load(&mut part, &mut bad), Err(ee_base::fs::Error::NotFound));
     assert_eq!((part.unit, part.location), (ImageLink::Saved(7), [0, 0]));
 }
 

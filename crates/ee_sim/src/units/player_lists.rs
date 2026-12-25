@@ -10,6 +10,7 @@
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::SaveIo;
+use ee_base::fs;
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `reason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,51 +225,30 @@ fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
 
 /// `EEWUnitsOffMapInfo::Load`: the unit's id (stored whatever the read returned), the tile, the time, the reason;
 /// the first error.
-pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
-    let mut id: u32 = u32::MAX;
-    let mut result = f.read_ulong(&mut id);
+pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> fs::Result<()> {
+    let mut id = u32::MAX;
+    let unit = f.read_ulong(&mut id);
     r.unit = ImageLink::Saved(id);
-    if result != 0 {
-        return result;
-    }
-    result = f.read_long(&mut r.location[0]);
-    if result == 0 {
-        result = f.read_long(&mut r.location[1]);
-    }
-    if result != 0 {
-        return result;
-    }
-    result = f.read_ulong(&mut r.time);
-    if result == 0 {
-        result = f.read_long(&mut r.reason);
-    }
-    result
+    unit?;
+    f.read_long(&mut r.location[0])?;
+    f.read_long(&mut r.location[1])?;
+    f.read_ulong(&mut r.time)?;
+    f.read_long(&mut r.reason)
 }
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
-pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> i32 {
+pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> fs::Result<()> {
     let id = r.unit.live().map_or(u32::MAX, |unit| h.unit_id(unit));
     off_map_save_id(r, id, f)
 }
 
 /// Write a previously resolved ID without looking up a unit during file I/O.
-pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo) -> i32 {
-    let mut result = f.write_ulong(id);
-    if result != 0 {
-        return result;
-    }
-    result = f.write_long(r.location[0]);
-    if result == 0 {
-        result = f.write_long(r.location[1]);
-    }
-    if result != 0 {
-        return result;
-    }
-    result = f.write_ulong(r.time);
-    if result == 0 {
-        result = f.write_long(r.reason);
-    }
-    result
+pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo) -> fs::Result<()> {
+    f.write_ulong(id)?;
+    f.write_long(r.location[0])?;
+    f.write_long(r.location[1])?;
+    f.write_ulong(r.time)?;
+    f.write_long(r.reason)
 }
 
 /// A single replacement in the player's construction and wonder lists.

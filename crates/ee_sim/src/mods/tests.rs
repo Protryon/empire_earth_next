@@ -31,17 +31,17 @@ fn player(id: u8) -> PlayerId {
 struct File(VecDeque<u32>);
 
 impl SaveIo for File {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         match field {
             Primitive::WriteU32(v) => self.0.push_back(v),
             Primitive::WriteI32(v) => self.0.push_back(v as u32),
             Primitive::ReadU32(v) => match self.0.pop_front() {
                 Some(word) => *v = word,
-                None => return 7,
+                None => return ee_base::fs::Error::check(7),
             },
             _ => unreachable!("the mods' part has whole words only"),
         }
-        0
+        Ok(())
     }
 }
 
@@ -85,7 +85,7 @@ fn a_property_has_its_default_until_it_is_set_and_takes_only_its_own_type() {
 fn a_save_brings_back_the_values_and_the_gifts() {
     let world = played();
     let mut file = File::default();
-    assert_eq!(SavedMods::capture(&world).save(&mut file), 0);
+    SavedMods::capture(&world).save(&mut file).unwrap();
     let whole_file = file.0.clone();
     let saved = SavedMods::load(&mut file, true).unwrap();
     assert!(file.0.is_empty());
@@ -123,7 +123,7 @@ fn a_save_from_before_the_texture_layers_is_read_to_its_end() {
     let mut saved = SavedMods::capture(&played());
     saved.given.iter_mut().for_each(|(_, given)| given.layers.clear());
     let mut file = File::default();
-    assert_eq!(saved.save(&mut file), 0);
+    saved.save(&mut file).unwrap();
     // (the only player's empty list of layers, one word, ends the file)
     assert_eq!(saved.given.len(), 1);
     file.0.truncate(file.0.len() - 1);

@@ -495,7 +495,7 @@ fn events_that_are_not_in_the_file_are_an_error() {
     use crate::units::player_events::{load, EeUnitsPlayerEvents};
     let mut file = crate::units::save_prim::WordFile { words: vec![-1, 1, 2], at: 0 };
     let mut list = EeUnitsPlayerEvents::default();
-    assert_ne!(load(&mut list, &mut file), 0);
+    assert!(load(&mut list, &mut file).is_err());
     assert!(list.events.is_empty());
 }
 
@@ -504,37 +504,40 @@ fn the_list_io_reads_and_writes_until_a_failure() {
     use crate::units::save_prim::{Primitive, WordFile};
     let mut words = WordFile { words: vec![2, 7, 9], at: 0 };
     let mut list = vec![kImprovementAttack];
-    assert_eq!(load_list(&mut list, &mut words), 0);
+    assert_eq!(load_list(&mut list, &mut words), Ok(()));
     let loaded = [kImprovementAttack, kImprovementShockArmor, kImprovementHitPoints];
     assert_eq!(list, loaded);
     let mut short = WordFile { words: vec![-1, 4], at: 0 };
-    assert_eq!(load_list(&mut list, &mut short), 5);
+    assert_eq!(load_list(&mut list, &mut short), Err(ee_base::fs::Error::AlreadyOpen));
     assert_eq!(list[..3], loaded);
     assert_eq!(list[3..], [kImprovementLaserArmor]);
     // 13 and 16 name no improvement
     for unnamed in [13, 16] {
         let mut file = WordFile { words: vec![3, 2, unnamed, 15], at: 0 };
         list.clear();
-        assert_ne!(load_list(&mut list, &mut file), 0);
+        assert_eq!(load_list(&mut list, &mut file), Err(ee_base::fs::Error::Failed));
         assert_eq!((&list[..], file.at), (&[kImprovementArrowArmor][..], 3), "{unnamed}");
     }
     let mut out = WordFile::default();
-    assert_eq!(save_list(&[kImprovementLaserArmor, kImprovementMissileArmor], &mut out), 0);
+    assert_eq!(save_list(&[kImprovementLaserArmor, kImprovementMissileArmor], &mut out), Ok(()));
     assert_eq!(out.words, [2, 4, 5]);
     struct Fails(usize);
     impl SaveIo for Fails {
-        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
             assert!(matches!(field, Primitive::WriteU32(_)));
             self.0 += 1;
             if self.0 == 2 {
-                5
+                ee_base::fs::Error::check(5)
             } else {
-                0
+                Ok(())
             }
         }
     }
     let mut fails = Fails(0);
-    assert_eq!(save_list(&[kImprovementLaserArmor, kImprovementMissileArmor], &mut fails), 5);
+    assert_eq!(
+        save_list(&[kImprovementLaserArmor, kImprovementMissileArmor], &mut fails),
+        Err(ee_base::fs::Error::AlreadyOpen)
+    );
     assert_eq!(fails.0, 2);
 }
 

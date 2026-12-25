@@ -9,6 +9,7 @@
 use crate::game_ids::TerrainType;
 use crate::rmap::kinds::MapCharacteristics;
 use crate::units::save_prim::SaveIo;
+use ee_base::fs;
 
 /// A map transfer holds its own terrain selection. A mesh load or save
 /// reports file status, while loading an absent tile clears its grid slot.
@@ -17,9 +18,9 @@ pub trait MapIo: SaveIo {
     fn apply(&mut self, change: MapChange, sim_world: &mut crate::World);
     fn create_map(&mut self, grid: GridHeader, sim_world: &mut crate::World);
     fn load_tile(&mut self, at: [i32; 2], present: bool, sim_world: &mut crate::World);
-    fn save_tile(&mut self, at: [i32; 2], sim_world: &crate::World) -> ee_base::fs::Result<()>;
-    fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()>;
-    fn save_mesh(&mut self, _sim_world: &crate::World) -> ee_base::fs::Result<()>;
+    fn save_tile(&mut self, at: [i32; 2], sim_world: &crate::World) -> fs::Result<()>;
+    fn load_mesh(&mut self, _sim_world: &mut crate::World) -> fs::Result<()>;
+    fn save_mesh(&mut self, _sim_world: &crate::World) -> fs::Result<()>;
     fn choose_default(&mut self, base_loaded: bool, _sim_world: &mut crate::World);
     fn valid_tile(&self, at: [i32; 2], _sim_world: &crate::World) -> bool;
     /// Select the tile's texture table for load_selected_terrain and return its type.
@@ -34,8 +35,6 @@ pub trait MapIo: SaveIo {
 }
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-
-const OK: i32 = 0;
 
 /// Only the six serialized words and the derived grid size travel across file
 /// and terrain callbacks. No map reference survives a call to the stream.
@@ -158,23 +157,21 @@ pub fn diamond_rows(size: i32, height: i32) -> Vec<(i32, i32)> {
 
 /// `RTSMap::Load`: the width, height and player count, the map made again, its diamond's tiles loaded row by row (the
 /// rest NULL), the terrain mesh; the first read error.
-fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> i32 {
+fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> fs::Result<()> {
     let mut grid = h.records(sim_world).grid;
     let mut result = h.read_long(&mut grid.width);
-    let height = (result == OK).then(|| {
+    let height = (result.is_ok()).then(|| {
         result = h.read_long(&mut grid.height);
         grid.height
     });
-    let players = (result == OK).then(|| {
+    let players = (result.is_ok()).then(|| {
         result = h.read_ulong(&mut grid.players);
         grid.players
     });
     h.apply(MapChange::Grid { width: grid.width, height, players }, sim_world);
-    if result != OK {
-        return result;
-    }
+    result?;
     if h.remaining_bytes().is_some_and(|bytes| !grid.fits(bytes)) {
-        return ee_base::fs::Error::EndOfFile.code();
+        return Err(fs::Error::EndOfFile);
     }
     h.create_map(grid, sim_world);
     let records = h.records(sim_world);
@@ -184,31 +181,20 @@ fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> i32 {
             h.load_tile([x, y as i32], x >= left && x < right.wrapping_add(1), sim_world);
         }
     }
-    // the mesh's result joins the stream's status numbers
-    h.load_mesh(sim_world).err().map_or(OK, ee_base::fs::Error::code)
+    h.load_mesh(sim_world)
 }
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
-fn rts_save(h: &mut impl MapIo, sim_world: &crate::World) -> i32 {
+fn rts_save(h: &mut impl MapIo, sim_world: &crate::World) -> fs::Result<()> {
     let GridHeader { width, height, players } = h.records(sim_world).grid;
-    let mut result = h.write_long(width);
-    if result == OK {
-        result = h.write_long(height);
-    }
-    if result == OK {
-        result = h.write_ulong(players);
-    }
-    if result != OK {
-        return result;
-    }
+    h.write_long(width)?;
+    h.write_long(height)?;
+    h.write_ulong(players)?;
     let size = h.records(sim_world).size;
-    // the tiles' and the mesh's results join the stream's status numbers
     (0..size)
         .flat_map(|y| (0..size).map(move |x| [x, y]))
         .try_for_each(|at| h.save_tile(at, sim_world))
         .and_then(|()| h.save_mesh(sim_world))
-        .err()
-        .map_or(OK, ee_base::fs::Error::code)
 }
 
 /// `EEMap::Load`: the base's part and the base terrain (an unknown one becomes the default), every valid tile
@@ -216,13 +202,13 @@ fn rts_save(h: &mut impl MapIo, sim_world: &crate::World) -> i32 {
 /// table's media loaded), the characteristics, the cliff terrain (up to 0.203 not saved: the first; later an unusable
 /// one becomes the first), the region tables and cliffs. The result: up to 0.203 the characteristics' read, later
 /// the cliff terrain's.
-pub fn map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
+pub fn map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: &mut crate::World) -> fs::Result<()> {
     let old = major == 0 && minor <= 0xcb;
-    let loaded = if rts_load(h, sim_world) == OK {
+    let loaded = if rts_load(h, sim_world).is_ok() {
         let mut base = h.records(sim_world).base;
         let result = h.read_ulong(&mut base);
         h.apply(MapChange::Base(base), sim_world);
-        result == OK
+        result.is_ok()
     } else {
         false
     };
@@ -261,22 +247,14 @@ pub fn map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: &mut crat
 }
 
 /// `EEMap::Save`: the base's part, the base terrain, the characteristics and the cliff terrain; the first error.
-pub fn map_save(h: &mut impl MapIo, sim_world: &crate::World) -> i32 {
-    let mut result = rts_save(h, sim_world);
-    if result != OK {
-        return result;
-    }
+pub fn map_save(h: &mut impl MapIo, sim_world: &crate::World) -> fs::Result<()> {
+    rts_save(h, sim_world)?;
     let MapRecords { base: terrain, characteristics: flags, cliff, .. } = h.records(sim_world);
-    result = h.write_ulong(terrain);
-    if result != OK {
-        return result;
-    }
-    result = h.write_ulong(flags.bits());
-    if result == OK {
-        result = h.write_ulong(cliff);
-    }
-    result
+    h.write_ulong(terrain)?;
+    h.write_ulong(flags.bits())?;
+    h.write_ulong(cliff)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,12 +289,12 @@ mod tests {
     }
 
     impl SaveIo for Map {
-        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
             match field {
                 Primitive::ReadU32(_) | Primitive::ReadI32(_) => {
                     self.reads += 1;
                     if self.fail_read == Some(self.reads) {
-                        return 3;
+                        return fs::Error::check(3);
                     }
                     let word = self.words[self.at];
                     self.at += 1;
@@ -330,7 +308,7 @@ mod tests {
                 Primitive::WriteI32(v) => self.words.push(i64::from(v)),
                 _ => panic!("unexpected map field"),
             }
-            0
+            Ok(())
         }
     }
     impl MapIo for Map {
@@ -348,20 +326,20 @@ mod tests {
         fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, _sim_world: &mut crate::World) {
             self.tiles.insert((x, y), present);
         }
-        fn save_tile(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> ee_base::fs::Result<()> {
+        fn save_tile(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> fs::Result<()> {
             if self.fail_tile == Some((x, y)) {
-                return ee_base::fs::Error::check(3);
+                return fs::Error::check(3);
             }
             if self.valid_tile([x, y], _sim_world) {
                 self.words.push(i64::from(x) * 100 + i64::from(y));
             }
             Ok(())
         }
-        fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()> {
+        fn load_mesh(&mut self, _sim_world: &mut crate::World) -> fs::Result<()> {
             self.log.push(Event::LoadMesh);
             Ok(())
         }
-        fn save_mesh(&mut self, _sim_world: &crate::World) -> ee_base::fs::Result<()> {
+        fn save_mesh(&mut self, _sim_world: &crate::World) -> fs::Result<()> {
             self.log.push(Event::SaveMesh);
             Ok(())
         }
@@ -406,7 +384,7 @@ mod tests {
                 words: vec![3, 4, 6],
                 ..Default::default()
             };
-            assert_eq!(rts_load(&mut h, sim_world), 3);
+            assert_eq!(rts_load(&mut h, sim_world), Err(fs::Error::NotFound));
             assert_eq!(h.reads, fail_at);
             assert_eq!(h.records(sim_world).grid, GridHeader { width, height, players: 7 });
             assert_eq!(h.rts.size, 17);
@@ -424,7 +402,7 @@ mod tests {
         };
         h.tiles.insert((0, 0), true);
         h.tiles.insert((0, 1), true);
-        assert_eq!(map_save(&mut h, sim_world), 3);
+        assert_eq!(map_save(&mut h, sim_world), Err(fs::Error::NotFound));
         assert_eq!(h.words.len(), 4);
         assert!(h.log.is_empty());
     }
@@ -440,7 +418,7 @@ mod tests {
                 fields: EeUnitsMapFields { u19565c: 42, ..Default::default() },
                 ..Default::default()
             };
-            assert_eq!(map_load(&mut h, 0, 0xcc, sim_world), 3);
+            assert_eq!(map_load(&mut h, 0, 0xcc, sim_world), Err(fs::Error::NotFound));
             assert_eq!(h.fields.u19565c, expected);
             assert_eq!(h.log.last(), Some(&Event::Finished));
         }
@@ -504,7 +482,7 @@ mod tests {
                 h.tiles.insert((x, y as i32), x >= l && x <= r);
             }
         }
-        assert_eq!(map_save(&mut h, sim_world), 0);
+        map_save(&mut h, sim_world).unwrap();
         // width, height, players, 17 tiles row-major, (mesh), base terrain, characteristics, cliff
         assert_eq!(&h.words[..4], &[3, 2, 4, 100]);
         assert_eq!(h.words.len(), 3 + 17 + 3);
@@ -516,7 +494,7 @@ mod tests {
         l.terrain.insert((1, 0), TerrainType::MUD);
         l.terrain.insert((2, 1), TerrainType::CLIFF);
         l.space.push((1, 0));
-        assert_eq!(map_load(&mut l, 0, 0x110, sim_world), 0);
+        map_load(&mut l, 0, 0x110, sim_world).unwrap();
         assert_eq!(l.tiles, tiles);
         let back_rts = &l.rts;
         let back_map = &l.fields;
@@ -550,21 +528,21 @@ mod tests {
         // a 1 x 1 map: size 2, the diamond's tiles (0,0),(1,0)? rows (0, 1), (0, 1)
         h.space.push((0, 0));
         h.terrain.insert((0, 0), TerrainType::MUD);
-        assert_eq!(map_load(&mut h, 0, 0xcb, sim_world), 0);
+        map_load(&mut h, 0, 0xcb, sim_world).unwrap();
         assert_eq!((h.fields.u195650, h.fields.map_characteristics.bits(), h.fields.u19565c), (9, 0x22, 77));
         assert!(h.log.contains(&Event::Assign(0, 0, TerrainType::MUD)));
         // later: an unusable cliff terrain becomes the first; the cliff read's result is the load's
         let mut h = Map { words: vec![1, 1, 2, 9, 0x22, 40], ..Default::default() };
-        assert_eq!(map_load(&mut h, 0, 0xcc, sim_world), 0);
+        map_load(&mut h, 0, 0xcc, sim_world).unwrap();
         assert_eq!(h.fields.u19565c, 77);
         // a failed base read: the default picked as not loaded, the tiles still re-typed, the reads go on
         let mut h = Map { words: vec![1, 1, 2, 0x22, 3], fail_read: Some(4), cliff_valid: true, ..Default::default() };
-        assert_eq!(map_load(&mut h, 0, 0x110, sim_world), 0);
+        map_load(&mut h, 0, 0x110, sim_world).unwrap();
         assert!(h.log.contains(&Event::Choose(false)));
         assert_eq!((h.fields.map_characteristics.bits(), h.fields.u19565c), (0x22, 3));
         // a failed width read: nothing made
         let mut h = Map { words: vec![], fail_read: Some(1), ..Default::default() };
-        assert_eq!(rts_load(&mut h, sim_world), 3);
+        assert_eq!(rts_load(&mut h, sim_world), Err(fs::Error::NotFound));
         assert!(h.log.is_empty());
     }
 }

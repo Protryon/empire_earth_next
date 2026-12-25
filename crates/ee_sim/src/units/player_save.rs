@@ -20,6 +20,8 @@
 
 use crate::ids::{ClassId, HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 use ee_data::known;
 
 use crate::units::player::EeUnitsQueued;
@@ -971,28 +973,28 @@ impl<W, Q> PlayerSaveHost for PlayerFile<'_, W, Q> {
         crate::units::save_prim::SaveIo::remaining_bytes(self.file.file)
     }
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        crate::units::save_prim::SaveIo::read_ulong(self.file.file, v)
+        crate::units::save_prim::SaveIo::read_ulong(self.file.file, v).code()
     }
     fn write_ulong(&mut self, v: u32) -> i32 {
-        crate::units::save_prim::SaveIo::write_ulong(self.file.file, v)
+        crate::units::save_prim::SaveIo::write_ulong(self.file.file, v).code()
     }
     fn read_long(&mut self, v: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(self.file.file, v)
+        crate::units::save_prim::SaveIo::read_long(self.file.file, v).code()
     }
     fn write_long(&mut self, v: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(self.file.file, v)
+        crate::units::save_prim::SaveIo::write_long(self.file.file, v).code()
     }
     fn read_float(&mut self, v: &mut f32) -> i32 {
-        crate::units::save_prim::SaveIo::read_float(self.file.file, v)
+        crate::units::save_prim::SaveIo::read_float(self.file.file, v).code()
     }
     fn write_float(&mut self, v: f32) -> i32 {
-        crate::units::save_prim::SaveIo::write_float(self.file.file, v)
+        crate::units::save_prim::SaveIo::write_float(self.file.file, v).code()
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(self.file.file, v)
+        crate::units::save_prim::SaveIo::read_bool(self.file.file, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(self.file.file, v)
+        crate::units::save_prim::SaveIo::write_bool(self.file.file, v).code()
     }
 }
 #[cfg(not(test))]

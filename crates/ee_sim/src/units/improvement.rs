@@ -5,6 +5,8 @@
 
 use crate::game_ids::EEImprovementKind;
 use crate::world::{UnitClass, UnitClassUpgrade};
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 
 impl crate::world::player_fields::EeUnitsQueued {
     /// The native and portable codecs both retain empty entries until the
@@ -64,16 +66,16 @@ impl<File> LevelHost for Record<'_, File> {
 #[cfg(not(test))]
 impl ImprovementHost for Record<'_, &mut ee_base::fs::GameFile> {
     fn read_levels(&mut self, out: &mut [i32; LEVELS]) -> i32 {
-        crate::units::save_prim::read_levels(self.file, out)
+        crate::units::save_prim::read_levels(self.file, out).code()
     }
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32 {
-        crate::units::save_prim::write_levels(self.file, levels)
+        crate::units::save_prim::write_levels(self.file, levels).code()
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value).code()
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value).code()
     }
     fn name_load(&mut self) -> ee_base::fs::Result<()> {
         self.upgrade.name_mut().load(self.file)

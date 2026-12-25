@@ -11,7 +11,7 @@ struct File {
 }
 
 impl SaveIo for File {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         use Primitive::*;
         match field {
             WriteU32(v) => self.values.push_back((0, i64::from(v), 0.0)),
@@ -19,7 +19,7 @@ impl SaveIo for File {
             WriteF32(v) => self.values.push_back((2, 0, v)),
             WriteBool(v) => self.values.push_back((3, i64::from(v), 0.0)),
             read => {
-                let Some((kind, i, f)) = self.values.pop_front() else { return 2 };
+                let Some((kind, i, f)) = self.values.pop_front() else { return ee_base::fs::Error::check(2) };
                 match (kind, read) {
                     (0, ReadU32(out)) => *out = i as u32,
                     (1, ReadI32(out)) => *out = i as i32,
@@ -29,7 +29,7 @@ impl SaveIo for File {
                 }
             }
         }
-        0
+        Ok(())
     }
 }
 
@@ -49,9 +49,9 @@ fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_i
     w.arena.clone().edit(|sim_world| set_saved_group_in(&w, group, HotKeyLink::Slot(7), sim_world));
     let mut file = File::default();
     for word in [8, 2, 55] {
-        assert_eq!(file.write_ulong(word), 0);
+        file.write_ulong(word).unwrap();
     }
-    assert_eq!(w.update_world(|world| load(world, group, &mut file)), 2);
+    assert_eq!(w.update_world(|world| load(world, group, &mut file)), Err(ee_base::fs::Error::AlreadyExists));
     w.inspect(|world, _| {
         assert!(units(world, group).is_empty());
         assert_eq!(world.groups().get(group).unwrap().saved_units, [55, 0]);
@@ -59,6 +59,29 @@ fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_i
     });
     w.update_world(|world| world.groups_mut().get_mut(group).unwrap().units.clear());
     w.arena.clone().edit(|sim_world| dereference(&mut w, group, sim_world));
+}
+
+#[test]
+fn short_active_group_reads_keep_the_member_or_destination_in_progress() {
+    let mut file = File::default();
+    file.write_ulong(1).unwrap();
+    file.write_long(77).unwrap();
+    let mut group = SavedGroup::default();
+    assert_eq!(load_active(&mut file, &mut group), Err(ee_base::fs::Error::AlreadyExists));
+    assert_eq!(group.units, [(77, false)]);
+
+    let mut file = File::default();
+    for word in [0, 8, 0] {
+        file.write_ulong(word).unwrap();
+    }
+    file.write_long(0).unwrap();
+    file.write_long(0).unwrap();
+    file.write_ulong(1).unwrap();
+    file.write_ulong(41).unwrap();
+    file.write_float(3.25).unwrap();
+    let mut group = SavedGroup::default();
+    assert_eq!(load_active(&mut file, &mut group), Err(ee_base::fs::Error::AlreadyExists));
+    assert_eq!(group.destinations, [(41, [3.25, 0., 0.])]);
 }
 
 #[test]
@@ -75,12 +98,12 @@ fn a_selection_saves_and_repairs_as_the_original() {
         w.arena.clone().edit(|sim_world| add(&mut w, g, a, sim_world));
         w.arena.clone().edit(|sim_world| add(&mut w, g, b, sim_world));
         w.arena.clone().edit(|sim_world| set_saved_group_in(&w, g, HotKeyLink::Group(hot2), sim_world));
-        assert_eq!(w.inspect(|world, records| save(world, records, g, &mut f)), 0);
+        w.inspect(|world, records| save(world, records, g, &mut f)).unwrap();
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, Some(PLAYER), 0, sim_world));
-        assert_eq!(w.update_world(|world| load(world, l, &mut f)), 0);
+        w.update_world(|world| load(world, l, &mut f)).unwrap();
         assert_eq!(
             w.inspect(|world, _| world.groups().get(l).unwrap().saved_units.clone()),
             [11, 12],
@@ -95,10 +118,10 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // none saved: -1; an empty selection keeps it
         let e = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, Some(PLAYER), 0, sim_world));
         let mut f2 = File::default();
-        w.inspect(|world, records| save(world, records, e, &mut f2));
+        w.inspect(|world, records| save(world, records, e, &mut f2)).unwrap();
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, Some(PLAYER), 0, sim_world));
-        w.update_world(|world| load(world, e2, &mut f2));
+        w.update_world(|world| load(world, e2, &mut f2)).unwrap();
         w.arena.clone().edit(|sim_world| repair_pointers(&mut w, GroupSource::Known(e2), sim_world));
         assert_eq!(w.inspect(|world, _| saved_group_of(world, e2)), HotKeyLink::None);
         for x in [g, l, e, e2, hot, hot2] {
@@ -240,7 +263,7 @@ fn active_group_writer_freezes_only_the_group_currently_being_written() {
         file: File,
     }
     impl SaveIo for Writer {
-        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
             self.file.transfer(field)
         }
     }

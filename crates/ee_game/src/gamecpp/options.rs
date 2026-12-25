@@ -5,7 +5,7 @@
 use super::global_objects as gobj;
 use crate::app::game_options::{self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields};
 use crate::app::save_io::{LoadHost, SaveHost, Text};
-use ee_base::fs::ResultCode as _;
+use ee_base::fs;
 use ee_sim::app::options::GameOptions;
 use ee_sim::ids::LobbySeat;
 use ee_sim::rmap::object::GeneratorCatalog;
@@ -171,7 +171,7 @@ fn text_mut(options: &mut GameOptions, text: Text) -> Option<&mut WideText> {
 /// A saved game's file with the options it holds: its primitives, the slots' names and the strings.
 struct OptionsFile<'f, O> {
     options: O,
-    file: &'f mut ee_base::fs::GameFile,
+    file: &'f mut fs::GameFile,
 }
 
 impl<O> SaveIo for OptionsFile<'_, O> {
@@ -179,23 +179,21 @@ impl<O> SaveIo for OptionsFile<'_, O> {
         self.file.remaining_bytes()
     }
 
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
         self.file.transfer(field)
     }
 }
 impl LoadHost for OptionsFile<'_, &mut GameOptions> {
-    fn load_text(&mut self, which: Text) -> i32 {
-        let Some(name) = text_mut(self.options, which) else { return ee_base::fs::Error::Failed.code() };
-        name.load(self.file).code()
+    fn load_text(&mut self, which: Text) -> fs::Result<()> {
+        text_mut(self.options, which).ok_or(fs::Error::Failed)?.load(self.file)
     }
     fn variant_known(&mut self, index: u32) -> bool {
         super::database::data().game_variant(index as usize).is_some()
     }
 }
 impl SaveHost for OptionsFile<'_, &GameOptions> {
-    fn save_text(&mut self, which: Text) -> i32 {
-        let Some(name) = text(self.options, which) else { return ee_base::fs::Error::Failed.code() };
-        name.save(self.file).code()
+    fn save_text(&mut self, which: Text) -> fs::Result<()> {
+        text(self.options, which).ok_or(fs::Error::Failed)?.save(self.file)
     }
 }
 
@@ -207,9 +205,9 @@ fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; LobbySeat::COUNT] 
 pub(crate) fn load(
     options: &mut GameOptions,
     (major, minor): (u32, u32),
-    file: &mut ee_base::fs::GameFile,
+    file: &mut fs::GameFile,
     epochs: i32,
-) -> i32 {
+) -> fs::Result<()> {
     let l = limits(epochs, true);
     let (mut fields, mut players) = (options.fields, slots(options));
     let host = &mut OptionsFile { options: &mut *options, file };
@@ -222,7 +220,7 @@ pub(crate) fn load(
 }
 
 /// `Save`: the sixteen slots and the options to a saved game (game_options.rs save) -> the first write error.
-pub(crate) fn save(options: &GameOptions, file: &mut ee_base::fs::GameFile) -> i32 {
+pub(crate) fn save(options: &GameOptions, file: &mut fs::GameFile) -> fs::Result<()> {
     game_options::save(&mut OptionsFile { options, file }, &options.fields, &slots(options))
 }
 
@@ -255,7 +253,7 @@ mod tests {
         let which = Text::Slot(LobbySeat::COUNT);
         let load = OptionsFile { options: &mut options, file: file.file() }.load_text(which);
         let save = OptionsFile { options: &options, file: file.file() }.save_text(which);
-        assert_eq!([load, save], [ee_base::fs::Error::Failed.code(); 2]);
+        assert_eq!([load, save], [Err(fs::Error::Failed); 2]);
     }
 
     #[test]

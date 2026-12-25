@@ -851,14 +851,14 @@ mod tests {
         use ee_sim::units::save_prim::{Primitive, SaveIo};
         struct Counters(u32);
         impl SaveIo for Counters {
-            fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
                 let Primitive::ReadU32(out) = field else { panic!("expected a counter") };
                 if self.0 == 0 {
-                    return 17;
+                    return ee_base::fs::Error::check(17);
                 }
                 *out = self.0;
                 self.0 -= 1;
-                0
+                Ok(())
             }
         }
         let mut destination = ee_sim::World::new();

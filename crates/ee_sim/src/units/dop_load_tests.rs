@@ -16,7 +16,7 @@ impl File {
     }
 }
 impl SaveIo for File {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         let value = match field {
             Primitive::ReadI32(v) => {
                 self.reads.push('i');
@@ -34,7 +34,7 @@ impl SaveIo for File {
             Primitive::ReadF32(v) => self.floats.pop_front().map(|x| *v = x),
             _ => panic!("unexpected field {field:?}"),
         };
-        i32::from(value.is_none())
+        value.ok_or(ee_base::fs::Error::Native)
     }
 }
 impl Restore for File {

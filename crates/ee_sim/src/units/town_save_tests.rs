@@ -18,14 +18,14 @@ struct Mock {
 }
 
 impl SaveIo for Mock {
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> fs::Result<()> {
         use crate::units::save_prim::Primitive::*;
         let word = match field {
             WriteI32(v) => i64::from(v),
             WriteU32(v) => i64::from(v),
             WriteBool(v) => i64::from(v),
             _ => {
-                let Some(&word) = self.file.get(self.at) else { return 1 };
+                let Some(&word) = self.file.get(self.at) else { return Err(fs::Error::Native) };
                 self.at += 1;
                 match field {
                     ReadI32(v) => *v = word as i32,
@@ -33,29 +33,27 @@ impl SaveIo for Mock {
                     ReadBool(v) => *v = word != 0,
                     _ => panic!("unexpected town field"),
                 }
-                return OK;
+                return Ok(());
             }
         };
         if self.fail_after == Some(self.file.len()) {
-            return 1;
+            return Err(fs::Error::Native);
         }
         self.file.push(word);
-        OK
+        Ok(())
     }
 }
 impl FilePrims for Mock {
-    fn read_bytes(&mut self, bytes: &mut [u8], read: &mut u32) -> i32 {
+    fn read_bytes(&mut self, bytes: &mut [u8]) -> fs::Result<usize> {
         let run = self.bytes.get(self.at_bytes).map_or(&[][..], Vec::as_slice);
         self.at_bytes += 1;
         let n = run.len().min(bytes.len());
         bytes[..n].copy_from_slice(&run[..n]);
-        *read = n as u32;
-        OK
+        Ok(n)
     }
-    fn write_bytes(&mut self, bytes: &[u8], written: &mut u32) -> i32 {
+    fn write_bytes(&mut self, bytes: &[u8]) -> fs::Result<usize> {
         self.bytes.push(bytes.to_vec());
-        *written = bytes.len() as u32;
-        OK
+        Ok(bytes.len())
     }
 }
 impl TownHost for Mock {
@@ -96,7 +94,7 @@ impl TownHost for Mock {
         self.log.push(text.into());
     }
 }
-fn save(host: &mut Mock) -> i32 {
+fn save(host: &mut Mock) -> fs::Result<()> {
     let players = host.towns.iter().map(|slots| slots.iter().flatten().cloned().collect()).collect();
     let counter = host.counter;
     write(host, counter, players)
@@ -125,15 +123,14 @@ fn world() -> Mock {
 #[test]
 fn a_save_loads_back_as_pending_towns() {
     let mut w = world();
-    assert_eq!(save(&mut w), OK);
+    save(&mut w).unwrap();
     // counter, players, player 0's count, player 1's count, then the towns
     assert_eq!(&w.file[..4], &[41, 2, 0, 2]);
     assert_eq!(w.bytes, vec![vec![9u8, 8]]);
     let mut r = Mock { file: w.file.clone(), bytes: w.bytes.clone(), ..Default::default() };
-    let (result, pending) = load(&mut r, true);
-    assert_eq!(result, OK);
+    let pending = load(&mut r, true).unwrap();
     let mut arena = crate::World::new();
-    pending.unwrap().install(&mut arena);
+    pending.install(&mut arena);
     let pending = arena.pending_towns.clone().unwrap();
     let other = crate::World::new();
     assert!(other.fixups.is_empty(), "towns leaked to another game");
@@ -151,29 +148,26 @@ fn a_list_past_the_seats_is_read_and_left_out() {
     let mut w = Mock { towns: vec![vec![]; 18], ..world() };
     w.towns[16] = vec![Some(town(7, &[], &[]))];
     w.towns[17] = vec![Some(town(8, &[], &[]))];
-    assert_eq!(save(&mut w), OK);
-    let (result, pending) = load(&mut w, true);
-    let players = pending.unwrap().players;
-    assert_eq!((result, players.len()), (OK, 1));
+    save(&mut w).unwrap();
+    let players = load(&mut w, true).unwrap().players;
+    assert_eq!(players.len(), 1);
     assert_eq!(players[&PlayerId::new(16).unwrap()], vec![town(7, &[], &[])]);
 }
 
 #[test]
 fn a_failed_read_keeps_nothing_pending_and_a_short_area_is_beyond_the_end() {
     let mut w = world();
-    save(&mut w);
+    save(&mut w).unwrap();
     let mut r = Mock { file: w.file[..w.file.len() - 2].to_vec(), bytes: w.bytes.clone(), ..Default::default() };
-    let (result, pending) = load(&mut r, true);
-    assert_ne!(result, OK);
-    assert!(pending.is_none());
+    assert_eq!(load(&mut r, true), Err(fs::Error::Native));
     let mut r = Mock { file: w.file.clone(), bytes: vec![vec![9u8]], ..Default::default() };
-    assert_eq!(load(&mut r, true).0, BEYOND_END);
+    assert_eq!(load(&mut r, true), Err(fs::Error::BeyondEnd));
 }
 
 #[test]
 fn a_save_stops_at_the_first_failed_write() {
     let mut w = Mock { fail_after: Some(3), ..world() };
-    assert_eq!(save(&mut w), 1);
+    assert_eq!(save(&mut w), Err(fs::Error::Native));
     assert_eq!(w.file.len(), 3);
 }
 
@@ -294,10 +288,8 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     assert_eq!(players[1][0].id, 42);
     assert_eq!(players[1][0].area, crate::astar::cm_io::area_bytes(&world, town));
     let mut file = Mock::default();
-    assert_eq!(write(&mut file, counter, players), OK);
-    let (result, pending) = load(&mut file, true);
-    assert_eq!(result, OK);
-    let mut pending = pending.unwrap();
+    write(&mut file, counter, players).unwrap();
+    let mut pending = load(&mut file, true).unwrap();
     let mut corrupt = pending.players[&FIRST][0].clone();
     corrupt.id = 43;
     corrupt.area.push(0);

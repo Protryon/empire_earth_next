@@ -104,14 +104,14 @@ fn a_save_loads_back_equal_with_the_history_flags_as_they_were() {
     s.set(Statistic::ArmySize, 4, 10, Recording::On);
     s.set(Statistic::BuildingsRazed, 9, 11, Recording::On);
     let mut f = File::default();
-    assert_eq!(save(&s, 1234, &mut f), 0);
+    assert_eq!(save(&s, 1234, &mut f), Ok(()));
     // the end time, 31, then per series max, flag, count, points
     assert_eq!(&f.words[..2], &[1234, 31]);
     assert_eq!(f.words.len(), 2 + 31 * 3 + 2 * 31 + 2);
     let mut t = EeUnitsPlayerStats::default();
     t.series[2].keep = true;
     let mut end = 0;
-    assert_eq!(load(&mut t, &mut end, &mut f), 0);
+    assert_eq!(load(&mut t, &mut end, &mut f), Ok(()));
     assert_eq!(end, 1234);
     assert!(t.series[2].keep, "the saved flag is read and dropped");
     t.series[2].keep = false;
@@ -126,13 +126,13 @@ fn a_load_past_31_series_reads_into_a_scratch_series_and_a_short_file_stops_it()
     }
     let mut t = EeUnitsPlayerStats::default();
     let mut end = 0;
-    assert_eq!(load(&mut t, &mut end, &mut f), 0);
+    assert_eq!(load(&mut t, &mut end, &mut f), Ok(()));
     assert_eq!(t.series[30].points, vec![p(300, 30)]);
     assert_eq!(f.at, f.words.len());
     // a file ending inside the points: the read error, the points resized with zeros
     let mut g = File { words: vec![1, 1, 5, 0, 3, 8], at: 0 };
     let mut u = EeUnitsPlayerStats::default();
-    assert_eq!(load(&mut u, &mut end, &mut g), 5);
+    assert_eq!(load(&mut u, &mut end, &mut g), Err(ee_base::fs::Error::AlreadyOpen));
     assert_eq!(u.series[0].points, vec![p(8, 0), p(0, 0), p(0, 0)]);
     assert_eq!(u.series[0].max, 5);
 }
@@ -245,11 +245,11 @@ fn the_file_contains_every_series_in_order_including_variable() {
         words.extend([value, 700]);
     }
     let mut file = File::default();
-    assert_eq!(save(&original, 800, &mut file), 0);
+    assert_eq!(save(&original, 800, &mut file), Ok(()));
     assert_eq!(file.words, words);
     let mut restored = EeUnitsPlayerStats::default();
     let mut end = 0;
-    assert_eq!(load(&mut restored, &mut end, &mut file), 0);
+    assert_eq!(load(&mut restored, &mut end, &mut file), Ok(()));
     assert_eq!((restored, end), (original, 800));
     assert_eq!(file.at, words.len());
 }

@@ -157,13 +157,14 @@ impl Stage<'_> {
 }
 
 impl SaveIo for Stage<'_> {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         // Legacy loading deliberately overwrites some read errors. Staging
         // must fail even if a later independent field would have succeeded.
-        if self.error.is_some() || self.file.transfer(field) != 0 {
-            return self.reject("invalid complex unit field");
+        if self.error.is_some() || self.file.transfer(field).is_err() {
+            self.reject("invalid complex unit field");
+            return Err(fs::Error::Native);
         }
-        0
+        Ok(())
     }
 }
 
@@ -230,10 +231,9 @@ impl Loader for Stage<'_> {
             Err(e) => self.reject(e),
         }
     }
-    fn projectile_start(&mut self, out: &mut Ge3DPoint) -> i32 {
-        let Ok(value) = codec::point_3d_load(self) else { return 1 };
-        *out = value;
-        0
+    fn projectile_start(&mut self, out: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
+        *out = codec::point_3d_load(self).map_err(|_| fs::Error::Native)?;
+        Ok(())
     }
     fn location(&mut self, sim_world: &mut crate::World) -> i32 {
         let Ok(value) = codec::transform_load(self) else { return 1 };
@@ -260,7 +260,7 @@ impl Loader for Stage<'_> {
     }
     fn path(&mut self, _sim_world: &mut crate::World) -> i32 {
         let mut closed = false;
-        if SaveIo::read_bool(self, &mut closed) != 0 {
+        if SaveIo::read_bool(self, &mut closed).is_err() {
             return 1;
         }
         let mut pair = [0; 2];
@@ -270,7 +270,7 @@ impl Loader for Stage<'_> {
         self.path = (!closed).then_some(pair);
         0
     }
-    fn last_map_position(&mut self, out: &mut Ge3DPoint) -> i32 {
+    fn last_map_position(&mut self, out: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
         self.projectile_start(out)
     }
 }

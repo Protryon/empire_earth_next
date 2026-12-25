@@ -4,15 +4,11 @@
 //!
 //! File IO uses owned rows. Each player repairs its towns in one borrowed world phase.
 
+use ee_base::fs;
 use std::collections::BTreeMap;
 
 use crate::ids::PlayerId;
 use crate::units::save_prim::{FilePrims, SaveIo};
-
-/// The file's `kErrorOK`.
-const OK: i32 = 0;
-/// `kErrorBeyondEnd`: an area read short.
-const BEYOND_END: i32 = 0xa;
 
 pub trait TownHost {
     fn occupied(&mut self, player: PlayerId) -> Vec<usize>;
@@ -51,137 +47,81 @@ pub struct PendingTowns {
 /// `EESaveTowns`: the id counter, the players, and per player its towns (in slot order, empty slots skipped): id,
 /// hull, counters, flags, continent and area; stops at the first failed write and returns its result.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn write(host: &mut (impl SaveIo + FilePrims), counter: i32, players: Vec<Vec<SavedTown>>) -> i32 {
-    let mut r = host.write_long(counter);
-    if r == OK {
-        r = host.write_ulong(players.len() as u32);
-    }
+fn write(host: &mut (impl SaveIo + FilePrims), counter: i32, players: Vec<Vec<SavedTown>>) -> fs::Result<()> {
+    host.write_long(counter)?;
+    host.write_ulong(players.len() as u32)?;
     for slots in players {
-        if r != OK {
-            break;
-        }
-        r = host.write_ulong(slots.len() as u32);
+        host.write_ulong(slots.len() as u32)?;
         for town in slots {
-            if r != OK {
-                break;
-            }
-            r = host.write_long(town.id);
-            if r == OK {
-                r = host.write_ulong(town.hull.len() as u32);
-            }
+            host.write_long(town.id)?;
+            host.write_ulong(town.hull.len() as u32)?;
             for (x, y) in town.hull {
-                if r != OK {
-                    break;
-                }
-                r = host.write_long(x);
-                if r == OK {
-                    r = host.write_long(y);
-                }
+                host.write_long(x)?;
+                host.write_long(y)?;
             }
-            for c in 0..8 {
-                if r != OK {
-                    break;
-                }
-                r = host.write_long(town.counters[c]);
+            for value in town.counters {
+                host.write_long(value)?;
             }
-            if r == OK {
-                r = host.write_bool(town.near_water);
-            }
-            if r == OK {
-                r = host.write_bool(town.near_map_edge);
-            }
-            if r == OK {
-                r = host.write_long(town.continent);
-            }
-            let area = town.area;
-            if r == OK {
-                r = host.write_ulong(area.len() as u32);
-            }
-            if r == OK && !area.is_empty() {
-                r = host.write_bytes(&area, &mut 0);
+            host.write_bool(town.near_water)?;
+            host.write_bool(town.near_map_edge)?;
+            host.write_long(town.continent)?;
+            host.write_ulong(town.area.len() as u32)?;
+            if !town.area.is_empty() {
+                host.write_bytes(&town.area)?;
             }
         }
     }
-    r
+    Ok(())
 }
 
-/// `EELoadTowns`: reads what [`write`] wrote (the areas and continents only when `areas`); the towns become pending
-/// only when every read succeeded. Returns the last read's result.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<PendingTowns>) {
-    let mut players_towns: BTreeMap<PlayerId, Vec<SavedTown>> = BTreeMap::new();
-    let mut counter = 0;
-    let mut r = host.read_long(&mut counter);
-    let mut players = 0u32;
-    if r == OK {
-        r = host.read_ulong(&mut players);
-    }
-    let mut p = 0u32;
-    while p < players && r == OK {
+/// Decode first, without a live arena borrow. Only a complete record can become pending.
+/// Older saves omit the continents and areas.
+pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> fs::Result<PendingTowns> {
+    let mut players: BTreeMap<PlayerId, Vec<SavedTown>> = BTreeMap::new();
+    let (mut counter, mut seats) = (0, 0);
+    host.read_long(&mut counter)?;
+    host.read_ulong(&mut seats)?;
+    for seat in 0..seats {
         let mut count = 0;
-        r = host.read_ulong(&mut count);
-        let mut t = 0u32;
-        while t < count && r == OK {
+        host.read_ulong(&mut count)?;
+        for _ in 0..count {
             let mut town = SavedTown::default();
-            let mut points = 0u32;
-            r = host.read_long(&mut town.id);
-            if r == OK {
-                r = host.read_ulong(&mut points);
-            }
-            let mut v = 0u32;
-            while v < points && r == OK {
+            let mut points = 0;
+            host.read_long(&mut town.id)?;
+            host.read_ulong(&mut points)?;
+            for _ in 0..points {
                 let (mut x, mut y) = (0, 0);
-                r = host.read_long(&mut x);
-                if r == OK {
-                    r = host.read_long(&mut y);
-                }
+                host.read_long(&mut x)?;
+                host.read_long(&mut y)?;
                 town.hull.push((x, y));
-                v += 1;
             }
-            for c in 0..8 {
-                if r != OK {
-                    break;
-                }
-                r = host.read_long(&mut town.counters[c]);
+            for value in &mut town.counters {
+                host.read_long(value)?;
             }
-            if r == OK {
-                r = host.read_bool(&mut town.near_water);
-            }
-            if r == OK {
-                r = host.read_bool(&mut town.near_map_edge);
-            }
+            host.read_bool(&mut town.near_water)?;
+            host.read_bool(&mut town.near_map_edge)?;
             if areas {
-                let mut size = 0u32;
-                if r == OK {
-                    r = host.read_long(&mut town.continent);
-                }
-                if r == OK {
-                    r = host.read_ulong(&mut size);
-                }
-                if r == OK && size > 0 {
-                    let mut read = 0;
-                    if host.remaining_bytes().is_some_and(|remaining| remaining < size as usize) {
-                        return (BEYOND_END, None);
+                let mut size = 0;
+                host.read_long(&mut town.continent)?;
+                host.read_ulong(&mut size)?;
+                let size = size as usize;
+                if size > 0 {
+                    if host.remaining_bytes().is_some_and(|remaining| remaining < size) {
+                        return Err(fs::Error::BeyondEnd);
                     }
-                    town.area.resize(size as usize, 0);
-                    r = host.read_bytes(&mut town.area, &mut read);
-                    if r == OK && read != size {
-                        r = BEYOND_END;
+                    town.area.resize(size, 0);
+                    if host.read_bytes(&mut town.area)? != size {
+                        return Err(fs::Error::BeyondEnd);
                     }
                 }
             }
-            // The file holds a list for every player of its session: one past the seats has no towns here.
-            if let Some(player) = PlayerId::from_index(p as usize) {
-                players_towns.entry(player).or_default().push(town);
+            // Consume every list, including any past the game's seats.
+            if let Some(player) = PlayerId::from_index(seat as usize) {
+                players.entry(player).or_default().push(town);
             }
-            t += 1;
         }
-        p += 1;
     }
-    if r != OK {
-        return (r, None);
-    }
-    (r, Some(PendingTowns { players: players_towns, counter, areas }))
+    Ok(PendingTowns { players, counter, areas })
 }
 
 /// `EEMakeSavedTowns`: the player's towns made from the pending ones (each one's area, continent, counters and
@@ -266,15 +206,9 @@ impl TownArchive {
         Self { counter, players }
     }
 
-    pub fn save_file(self, file: &mut ee_base::fs::GameFile) -> i32 {
+    pub fn save_file(self, file: &mut fs::GameFile) -> fs::Result<()> {
         write(file, self.counter, self.players)
     }
-}
-
-/// Decode first, without a live arena borrow. The caller chooses the load destination.
-#[cfg(not(test))]
-pub fn load_file(file: &mut ee_base::fs::GameFile, areas: bool) -> (i32, Option<PendingTowns>) {
-    load(file, areas)
 }
 
 impl PendingTowns {

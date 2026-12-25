@@ -131,11 +131,8 @@ pub(super) fn load(
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file, major, minor, destination.owner);
         ctx.saved_game = matches!(destination.source, ee_sim::save_versions::LoadSource::SavedGame);
-        saved.pending_replants = match read_replants(&mut ctx, (major, minor)) {
-            Ok(ids) => ids,
-            Err(status) => return Error::check(status),
-        };
-        load_live(&mut ctx, sim_world).or_else(Error::check)?;
+        saved.pending_replants = read_replants(&mut ctx, (major, minor))?;
+        load_live(&mut ctx, sim_world)?;
         saved.tile_types = ctx.tile_types;
     }
     chat_log_io(destination.owner, file, false);
@@ -231,7 +228,7 @@ pub(super) fn save(
         };
         let mut ctx = PwCtx::new(file, major, minor, source);
         if EESaveHasPendingReplants(major, minor) {
-            Error::check(write_replants(&mut ctx, &source.farms.pending_replants()))?;
+            write_replants(&mut ctx, &source.farms.pending_replants())?;
         }
         save_live(&mut ctx, sim_world);
     }
@@ -426,7 +423,7 @@ fn rust_part(
             }
         }
         WorldPart::ActiveGroups if load => {
-            read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(sim_world))
+            read_active_groups(file).map_or_else(Error::code, |lists| WorldBlock::Groups(lists).transfer(sim_world))
         }
         WorldPart::ActiveGroups => {
             groups_save_active(owner, file, sim_world);
@@ -460,19 +457,12 @@ fn part(ctx: &mut PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
         WorldPart::Towns if load => {
-            let (r, pending) = ee_sim::units::town_save::load_file(file, town_areas);
-            if let Some(towns) = pending {
-                ({
-                    let world = &mut *sim_world;
-                    towns.install(world)
-                });
-            }
-            r
+            ee_sim::units::town_save::load(file, town_areas).map(|towns| towns.install(sim_world)).code()
         }
         #[cfg(not(test))]
         WorldPart::Towns => {
             let towns = ee_sim::units::town_save::TownArchive::capture(sim_world);
-            towns.save_file(file);
+            let _ = towns.save_file(file);
             0
         }
         _ => rust_part(ctx.owner, file, load, which, sim_world)
@@ -486,7 +476,7 @@ impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
         ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
     }
 
-    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
 }
@@ -494,8 +484,8 @@ impl WorldHost for PwCtx<'_> {
     fn has(&self, feature: SaveFeature) -> bool {
         predicate(feature)(self.major, self.minor)
     }
-    fn load_part(&mut self, section: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> i32 {
-        part(self, true, section, town_areas, sim_world)
+    fn load_part(&mut self, section: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> fs::Result<()> {
+        Error::check(part(self, true, section, town_areas, sim_world))
     }
     fn save_part(&mut self, section: WorldPart, sim_world: &mut ee_sim::World) {
         part(self, false, section, false, sim_world);
@@ -795,7 +785,7 @@ mod tests {
         assert_eq!(io.write_i32(3), Ok(()));
         file.with_state(|f| f.set_position(0, 0).unwrap());
         let mut ctx = PwCtx::new(file.file(), 0, 283, crate::sim_world::cell());
-        assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), 0);
+        assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), Ok(()));
         assert_eq!(terrain_runs(&world, staged).1, [(1, 9)]);
         assert!(world.fixups.is_empty());
         install_tile_types(&mut world, staged, ctx.tile_types.unwrap());
@@ -816,7 +806,7 @@ mod tests {
             assert_eq!((io.write_i32(size), io.write_i32(size * size), io.write_i32(3)), (Ok(()), Ok(()), Ok(())));
             file.with_state(|f| f.set_position(0, 0).unwrap());
             let mut ctx = PwCtx::new(file.file(), 0, 283, crate::sim_world::cell());
-            assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), loaded.code(), "{size}");
+            assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), loaded, "{size}");
             assert_eq!(ctx.tile_types.is_some(), loaded.is_ok(), "{size}");
         }
     }
