@@ -757,3 +757,10 @@ pub const MOD_COMMAND: &MsgClass = &MsgClass {
     fields: &[Field::new("mFastSelectionID", U8), Field::new("mCommand", Records32(1))],
     import_fields: 2,
 };
+
+/// port: the lengths of a scenario's voices, as `scenario::shared_messages::Voice` writes them
+pub const VOICE_LENGTHS: &MsgClass = &MsgClass {
+    name: "EEMVoiceLengths",
+    fields: &[Field::new("mFastSelectionID", U8), Field::new("mVoices", Records32(1))],
+    import_fields: 2,
+};

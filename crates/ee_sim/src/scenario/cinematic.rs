@@ -83,7 +83,15 @@ impl<'a> Transition<'a> {
 
     fn delay_and_hide(&mut self, elapsed: i32) {
         delay_timers(self.world.scenario_mut(), self.manager, elapsed.wrapping_add(LETTERBOX_MS));
+        self.hide_messages();
+    }
+
+    /// The screen lets go of its message, and tells so. Where no screen is asked, the message ends here.
+    fn hide_messages(&mut self) {
         self.world.cinematic_cue(CinematicCue::HideMessages);
+        if self.world.scenario().shares_messages() {
+            self.manager().end_message();
+        }
     }
 
     fn letterbox(&mut self, enabled: bool) {
@@ -242,7 +250,7 @@ pub(super) fn enter_offline(world: &mut crate::World, id: ScenarioManagerId, pre
 #[cfg(not(test))]
 pub(super) fn finish_entry(world: &mut crate::World, manager: ScenarioManagerId) {
     let mut state = Transition::new(world, manager, None);
-    state.world.cinematic_cue(CinematicCue::HideMessages);
+    state.hide_messages();
     drop_messages(&mut state.manager().messages, false);
     state.letterbox(true);
 }
@@ -302,7 +310,7 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
         h.unselect(i, sim_world);
         h.copy_selection(i, sim_world);
     }
-    h.transition(|state| state.world.cinematic_cue(CinematicCue::HideMessages), sim_world);
+    h.transition(|state| state.hide_messages(), sim_world);
     h.transition(
         |state| {
             drop_messages(&mut state.manager().messages, false);

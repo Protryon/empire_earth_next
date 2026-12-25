@@ -60,6 +60,7 @@ pub(super) struct NativeWorldTail {
     pub(super) rules: Vec<super::PlayerRules>,
     pub(super) formations: SharedFormations,
     pub(super) mods: crate::mods::SavedMods,
+    pub(super) messages: crate::scenario::shared_messages::SavedMessages,
 }
 
 impl NativeWorldTail {
@@ -119,7 +120,12 @@ impl NativeWorldTail {
             let layers = save_versions::EESaveHasTextureLayers(version.0, version.1);
             mods = crate::mods::SavedMods::load(input, layers).map_err(|_| "invalid native mod state")?;
         }
-        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations, mods })
+        let messages = if save_versions::EESaveHasSharedMessages(version.0, version.1) {
+            crate::scenario::shared_messages::SavedMessages::load(input).map_err(|_| "invalid native messages")?
+        } else {
+            Default::default()
+        };
+        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations, mods, messages })
     }
 }
 
@@ -298,17 +304,24 @@ mod tests {
             data.push(1);
             words(&mut data, &[2, 0, 2, 0, 0]);
         }
+        if version >= 301 {
+            words(&mut data, &[0, 0]); // no mod properties or grants
+        }
+        if version >= 304 {
+            words(&mut data, &[1, 1, 123, 880, 1, 2, 500, 0]); // one measured voice and one waiting line
+        }
         data
     }
 
     #[test]
     fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
-        for version in [283, 285, 297, 298, 299, 300] {
+        for version in [283, 285, 297, 298, 299, 300, 303, 304] {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
             let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
             assert_eq!(input, b"tiles");
+            assert_eq!(roster.tail.messages.checkpoint().is_some(), version >= 304);
             assert!(roster.tail.searches.is_empty() && roster.tail.graphs.is_empty());
             assert_eq!(roster.tail.disabled_techs, [vec![], vec![-1, 11, 101, 101]]);
             let rules = |population_bonus, gatherer_limit, instant_build| super::super::PlayerRules {

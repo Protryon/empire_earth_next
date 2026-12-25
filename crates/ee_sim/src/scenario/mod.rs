@@ -73,6 +73,7 @@ pub mod read_compose;
 pub mod round;
 pub mod run_state;
 pub mod save;
+pub mod shared_messages;
 pub mod sm_capture;
 pub mod sm_capture_game;
 pub mod store;

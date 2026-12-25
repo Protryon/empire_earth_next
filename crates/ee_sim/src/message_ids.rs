@@ -114,10 +114,12 @@ pub enum GameMessageKind {
     ComputerAi = 0xaf,
     /// The port's: a mod's command (`ee_data::mod_commands`).
     ModCommand = 0xb0,
+    /// The port's: the host's lengths of a scenario's voices (`scenario::shared_messages`).
+    VoiceLengths = 0xb1,
 }
 
 impl GameMessageKind {
-    pub const ALL: [Self; 105] = [
+    pub const ALL: [Self; 106] = [
         Self::PayTribute,
         Self::SelectUnit,
         Self::AddUnitToSelectedGroup,
@@ -223,6 +225,7 @@ impl GameMessageKind {
         Self::ExchangeResources,
         Self::ComputerAi,
         Self::ModCommand,
+        Self::VoiceLengths,
     ];
 
     /// The type a byte names, `None` for an engine message's and for one that names none.
@@ -289,12 +292,13 @@ mod tests {
             (Game::ExchangeResources, 0xae),
             (Game::ComputerAi, 0xaf),
             (Game::ModCommand, 0xb0),
+            (Game::VoiceLengths, 0xb1),
         ];
         for (kind, byte) in numbered {
             assert_eq!((kind.byte(), Game::from_byte(byte)), (byte, Some(kind)));
         }
         let known: Vec<u8> = (0..=u8::MAX).filter(|&byte| Game::from_byte(byte).is_some()).collect();
-        let bytes: Vec<u8> = (0x44..=0xb0).filter(|byte| ![0x45, 0x46, 0x47, 0x69].contains(byte)).collect();
+        let bytes: Vec<u8> = (0x44..=0xb1).filter(|byte| ![0x45, 0x46, 0x47, 0x69].contains(byte)).collect();
         assert_eq!(known, bytes);
         assert_eq!(Game::ALL.map(Game::byte).as_slice(), bytes);
     }
