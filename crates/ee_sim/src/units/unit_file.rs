@@ -323,7 +323,8 @@ impl Restore for Context<'_> {
 
 impl Loader for Context<'_> {
     fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
-        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
+        let target = PoseTarget { unit: self.unit, source: self.source, version: (self.major, self.minor) };
+        if let Some(value) = pose.commit_in(self.owner, target, sim_world) {
             crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), Some(self.unit), value, sim_world);
         }
     }
