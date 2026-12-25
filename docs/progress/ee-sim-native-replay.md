@@ -268,3 +268,24 @@ At `ceab87d6f8` all 12 portable reloads after 64 batches matched the same
 17,142 ticks with the same scripts. These fixes kept the checkpoint encoding.
 These checkpoints sample two positions in the tape. An earlier portable
 reader can lack state needed for this test, even if it reads a native save.
+
+## Retained units at batch 160
+
+The tile image of a depleted fish can outlast its naval body. The fish
+keeps the dead command and bobbing phase. A victim can also retain a
+fighter after the live index drops its ID. Reinstalling the dying state
+looks up both by the keys assigned during allocation. A detached record
+must still have a matching reference. The tests reject a fish with food
+left in it and a dead attacker without a victim.
+
+At `c6fe02302c` the oracle, space and next saves at 1,900 seconds failed
+to take a portable checkpoint after 128 advancing batches. All three also
+failed on the earlier reader. At `52aa61cb8e` the twelve saved games
+from batch 140 matched to the end with a portable reload at 128.
+
+A local diagnostic also tried to capture and check the archive after
+every 32 advancing batches and on the last batch. All twelve original
+tapes matched in both builds. Across 540 attempts, 81 passed before
+the repair and 129 afterwards. The other 411 rejected the checkpoint.
+This sampling test kept the original session running after each check.
+Only the separate resume tests replace the running session.

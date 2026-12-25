@@ -881,3 +881,17 @@ selection capture borrows the same results.
 
 Campaign lookups use [ScenarioMedia](../../crates/ee_sim/src/scenario/entry.rs)
 to choose the search directory. The scenario keeps its original file name.
+
+## HUD attributes and command targets (batches 148 through 155)
+
+One keyboard read tells the HUD or editor whether a key exists, is held,
+or was pressed in this refresh. A tap between refreshes still counts.
+The [status box](../../crates/ee_game/src/hud/attributes.rs) and the simulation
+name the same six armor fields. A hidden attribute takes no place in the
+visible icons. Carried resource text can change even when its bitmap stays.
+
+The [mouse commands](../../crates/ee_game/src/input/mouse_modes.rs) use the
+current selection. A picked part can differ from its parent, an older
+generation can be stale, and a missing target differs from unit zero.
+Rally and airport orders copy the target before releasing the pick.
+The recorded target word stays signed and the building ID stays unsigned.
