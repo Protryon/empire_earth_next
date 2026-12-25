@@ -6,6 +6,10 @@ computer opponent. The human deliberately paused after destroying the
 first defense. This is a useful recovery test. Do not project a win
 rate from it. Keep the playtest log and private chat off the branch.
 
+The [player-seat replay](CLASSIC_BRONZE_MATERIALS.md) tests
+the same opening with Classic in both seats. Those simulations
+have different orders and opponents from the recorded playtest.
+
 ## When did income fall behind?
 
 By 65 minutes the human had received 25,619 resources and the AI
