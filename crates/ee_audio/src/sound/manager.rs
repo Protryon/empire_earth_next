@@ -697,6 +697,14 @@ impl SoundManager {
         channel
     }
 
+    /// Whether [`Self::load`] would decode the sound's file: no instance of the sound is there to be duplicated.
+    pub fn needs_file(&self, name: &[u8], category: CategoryId, max_instances: u32) -> bool {
+        let loaded = |s: &Sound| s.name == name && s.instances.as_ref().is_some_and(|i| !i.is_empty());
+        category.0 < self.category_count
+            && self.available_channels.min(max_instances) > 0
+            && !self.sounds.iter().any(loaded)
+    }
+
     /// `Load`: a sample from the sound path in a category with up to `max_instances` instances (at most one per
     /// channel; the extra ones duplicate the first). A name already loaded gains instances and a load. The sample's
     /// id (None: bad arguments, or no such file).
