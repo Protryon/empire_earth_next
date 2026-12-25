@@ -266,22 +266,28 @@ pub mod game {
             .and_then(|id| UnitView::from_world_id(world, id))
             .unwrap_or(source);
         let Some(target) = UnitView::from_world_handle(world, unit) else { return };
-        let Some(enemy) = target.player_in(world) else { return };
-        if enemy.id() == 0 || player.enemy(enemy.id() as usize) == 0 {
+        let Some(owner) = target.player_in(world) else { return };
+        let own = owner.id() == player.id();
+        if owner.id() == 0 || (!own && player.enemy(owner.id() as usize) == 0) {
             return;
         }
         let (x, y) = target.tile_or_far();
         let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
-        let text = format!(
+        let mut text = format!(
             "source={} victim={} owner={} x={x} y={y} hp={}",
             source.id(),
             target.id(),
-            enemy.id(),
+            owner.id(),
             before - after.max(0)
         );
+        // Friendly splash does not install a hostile last attacker. Keep
+        // its damage and lethal hits separate from enemy hit receipts.
+        if own {
+            text.push_str(if after <= 0 { " lethal=1" } else { " lethal=0" });
+        }
         crate::ai::trace_line::TraceSample::from_player(world, now, Some(player)).write(
             Some("combat"),
-            b"hit",
+            if own { b"own_hit" } else { b"hit" },
             text.as_bytes(),
         );
     }

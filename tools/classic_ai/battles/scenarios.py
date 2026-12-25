@@ -47,7 +47,11 @@ LONGBOW = "arch06_long_bow"
 ARQUEBUS = "inf07_arquebus"
 MUSKETEER = "inf08_musketeer"
 BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
-TROOPS = (*FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
+# Additional units observed in the tracked Bronze to Renaissance columns.
+COLUMN_TROOPS = ("arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
+                 "gun_spear04_stone_thrower", "gun_spear06_balistae", "inf05_viking", "inf06_longsword",
+                 "siege06_heavy_ram")
+TROOPS = (*COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
           LONGBOW, ARQUEBUS, MUSKETEER)
 WEAPONS = (*TROOPS, *BUILDINGS)
 EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",

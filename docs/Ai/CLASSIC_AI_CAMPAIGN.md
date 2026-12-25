@@ -84,6 +84,9 @@ can stage to the side of an approaching column and turn on visible guns.
 In [matched town attacks](CLASSIC_TOWN_BATTERIES.md), four engines
 were the best of three sizes at a fixed budget. Six worked better
 when the attack could afford to keep the same infantry.
+With [actual departing groups](CLASSIC_FIELD_COLUMNS.md), spending
+two engines' worth on infantry raised clears from 38 to 85 in 128
+settings. Adding the engines instead gave 65 clears.
 
 Of 66 requested guns, only one left with the first attack. The
 [factory and purchase checks](CLASSIC_ARMY_MARCH.md) found
