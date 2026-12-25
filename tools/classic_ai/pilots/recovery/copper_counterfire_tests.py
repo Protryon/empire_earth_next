@@ -147,6 +147,15 @@ class Combat(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "militia module"):
                 cf.policies(base, trial, changed, 0, start, siege, army, "militia.lua")
 
+    def test_orders_after_copper_share_production_and_builders(self):
+        files = ("army.lua", "build.lua", "units.lua")
+        for name in ("receipt", "crewGuns", "crewLate"):
+            self.assertEqual(cf.policies(name, "escort", ("army.lua",), 0, False, False,
+                                         replace_after="army.lua"), (files, files))
+            for changed, start in ((("army.lua",), True), (("army.lua","units.lua"), False), ((), False)):
+                with self.assertRaises(ValueError):
+                    cf.policies(name, "escort", changed, 0, start, False, replace_after="army.lua")
+
     def test_only_replace_production_after_copper(self):
         both = ("army.lua", "build.lua", "units.lua")
         self.assertEqual(cf.policies("buyPair", "more", ("units.lua",), 0, False, False,
