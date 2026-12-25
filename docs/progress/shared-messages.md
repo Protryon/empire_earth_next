@@ -54,3 +54,15 @@ The driver makes its scenarios in the temporary installation and compares the pl
 The Linux runs on 25 December matched tick by tick for all three audiences, the split voice table, Escape,
 F1 and both parts of the saved game. The voice check also enforces a minimum wait. An earlier attempt at
 measuring an idle sound returned zero on both machines and passed a checksum-only check.
+
+## Change of host
+
+`--dialogue migration` starts with three players. The host closes its window during a conversation.
+That ends the first cinematic. A separate trigger starts the second at 45 seconds of game time.
+The remaining client tries to skip it before the new host does. Both machines must then run the
+client's move order.
+
+On Linux the host exited in 0.59 s with F1 as the skip key and 0.39 s with Escape. The two survivors
+had identical checksums for all 2,574 and 2,458 ticks respectively. All four marines moved in each
+run. The survivors still paused for up to 10.5 s while changing host. An earlier run under load took
+2.53 s for the host to exit and failed the two-second check. The check keeps that limit.

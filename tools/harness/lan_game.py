@@ -30,8 +30,10 @@ others must go on; summary.json has how long it stood still (`stalls`). There it
 staging room instead, before the launch.
 With --close-window the joiner or the host of two closes its window, in the room or in play, and its program must end
 within 2 s, also when the other one answers nothing; --lost-client leaves and --lost-host leaves check that too.
-With --lost-host a third player joins, and the host leaves the running game: its window is closed (`leaves`) or it uses
-Exit game (`exits`). One of the two others must become the host, and an order of the other must run at both.
+With --lost-host a third player joins. The host closes its window (`leaves`), uses Exit game (`exits`) or dies
+without warning (`crash`). One of the two others must become the host, and an order of the other must run at both.
+With --dialogue migration the host closes its window during a cinematic. Check that it ends on departure and
+that the new host alone can skip the next one. Compare both remaining players' checksums throughout.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -1309,20 +1311,50 @@ def lost_client(a, host, joiner, third, late, summary):
 LOST_HOST_WAIT = 240    # the others may take this long to find a new host: 80 s of silence, 7 s, 20 s for the players
 
 
+def check_survivors(a, ends, survivors, view, summary):
+    """Once the new host has made a survivor an observer, waiting longer cannot restore their seat."""
+    if view['role'] != 'host':
+        return
+    lost = sorted(survivors.intersection(view['observers']))
+    if not lost:
+        return
+    summary['dropped_survivors'] = lost
+    if a.checksums:
+        # A partial final turn can look like a timeout. Report the first mismatch while both logs are available.
+        check_checksums(a, ends, summary, None)
+    raise RuntimeError(f'the new host made surviving players {lost} observers')
+
+
 def lost_host(a, host, joiner, third, summary):
-    """The host leaves the running game: its window is closed, or it leaves by the pause menu. One of the other two must
+    """The host leaves the running game, with or without warning. One of the other two must
     become the host and the other its client, in a game that both play on: an order of the new client must run at both.
     summary.json has what each saw, second by second (`seen`), whatever the outcome."""
     fg, ends = fixture_game, (joiner, third)
     host.iclick('ws_launch', 'Start Game')
     wait_launched((host, *ends), 1)
-    for g in (host, *ends):
-        fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
-    time.sleep(15)
+    live = {g.label: fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
+            for g in (host, *ends)}
+    survivors = {live[g.label]['local'] for g in ends}
+    if a.dialogue == 'migration':
+        for g in (host, *ends):
+            g.wait(lambda s: s['telemetry'].get('cinematic') == 1 and s['telemetry']['game_ms'] >= 8000,
+                   'the cinematic waiting for speech', 90)
+    else:
+        time.sleep(15)
     if a.lost_host == 'exits':
         fg.press(host, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
         fg.press(host, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
         fg.click_widget(host, None, fg.MESSAGE_BOX, 'ok', 'leaves the running game')
+    elif a.lost_host == 'crash':
+        # Kill only this fixture's own host. It cannot send a goodbye
+        # or finish a part-way broadcast to the other two processes.
+        host.check_alive()
+        host.proc.kill()
+        code = host.proc.wait(10)
+        if code != -signal.SIGKILL:
+            raise RuntimeError(f'the host exited unexpectedly with code {code}')
+        summary['killed_host'] = host.proc.pid
+        host.note('KILLED in the running game')
     else:
         closed = Closed(host)
         host.note('CLOSED in the running game')
@@ -1338,6 +1370,7 @@ def lost_host(a, host, joiner, third, summary):
             tel = state['telemetry']
             view = dict(form=state['form'], role=seats and ('host' if seats['server'] else 'client'),
                         session=seats and seats['state'], multiplayer=tel.get('multiplayer'),
+                        cinematic=tel.get('cinematic'),
                         observers=[p['index'] for p in tel.get('players', []) if p['observer']])
             rows = seen[g.label]
             if not rows or rows[-1]['view'] != view:
@@ -1345,6 +1378,7 @@ def lost_host(a, host, joiner, third, summary):
                 g.note(f'HOST LOST {now:.1f} s PT {tel.get("ticks")}: {view}')
             if tel.get('ticks') != moved[g.label][-1][1]:
                 moved[g.label].append((now, tel.get('ticks')))
+            check_survivors(a, ends, survivors, view, summary)
         return now
 
     try:
@@ -1376,6 +1410,27 @@ def lost_host(a, host, joiner, third, summary):
     if a.lost_host == 'leaves':
         closed.check(summary)
     client = next(g for g in ends if seen[g.label][-1]['view']['role'] == 'client')
+    if a.dialogue == 'migration':
+        new_host = next(g for g in ends if g is not client)
+        summary['new_host'] = new_host.label
+        for g in ends:
+            tel = g.state()['telemetry']
+            if tel.get('cinematic') != 0 or tel['game_ms'] >= lan_dialogue.SECOND_SCENE * 1000:
+                raise RuntimeError(f'[{g.label}] missed the end of the first cinematic on host departure')
+            if not any(p['index'] == 1 and p['observer'] for p in tel['players']):
+                raise RuntimeError(f'[{g.label}] the former host is still playing')
+            g.note(f'CINEMATIC ended on departure by {tel["game_ms"]} ms')
+        skip_cinematic(new_host, client, summary, a.skip_cinematic)
+        # The skip key focused the other window. Give the client its
+        # mouse back and let the three-second letterbox transition end.
+        fixture_driver.focus_game(client, take=True)
+        until = client.state()['telemetry']['game_ms'] + 3000
+        client.wait(lambda s: s['telemetry']['game_ms'] >= until, 'controls after the cinematic', 30)
+        # Peers can still have the map centre in view. Look at the camp
+        # where the trigger placed the reinforcements, then give the order.
+        x, y = lan_dialogue.CAMP
+        fixture_cmd(client, f'camera {GAME} {round(x * 100)} {round(y * 100)}', 'camera-moved', 'the camp')
+        client.capture('client-camp')
     joiner_orders(client, summary)
     time.sleep(5)       # the order runs at both ends
     summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
@@ -1631,7 +1686,8 @@ def check_checksums(a, ends, summary, wounded):
         return
     if found is not None:
         raise RuntimeError(f'the ends differ from PT {found["pt"]} on: '
-                           + ', '.join(f'{k} host {v[0]} joiner {v[1]}' for k, v in found['fields'].items()))
+                           + ', '.join(f'{k} {ends[0].label} {v[0]} {ends[1].label} {v[1]}'
+                                       for k, v in found['fields'].items()))
     ends[0].note(f'CHECKSUMS equal at {result["ticks"]} ticks, PT {result["first"]} to {result["last"]}')
 
 
@@ -1944,7 +2000,7 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         add_computer(a, host, summary)
     if a.scenario:
         choose_scenario(host, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
-        for g in ends:
+        for g in (host, joiner):
             st = g.wait_net(lambda s: s['file'] == 1, 'the scenario held', 120)
         summary['scenario'] = str(a.scenario)
         st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
@@ -1967,6 +2023,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for count, g in enumerate(ends[2:], 3):
             net_join_game(g, a.discovery_timeout)
             host.wait_net(lambda s, count=count: s['staging'] >= count, f'the {g.label} player in the host\'s game', 60)
+            if a.scenario:
+                g.wait_net(lambda s: s['file'] == 1, 'the scenario held', 120)
             g.iclick('ws_ready', 'Ready')
             host.wait_net(lambda s, count=count: s['ready'] >= before + count - 1, f'the {g.label} player ready', 30)
         if a.lost_host:
@@ -2137,7 +2195,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
-        fixture_driver.fail_on_exit(summary, ends)
+        fixture_driver.fail_on_exit(summary, [g for g in ends if g.proc.pid != summary.get('killed_host')])
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
@@ -2206,7 +2264,8 @@ def main():
                     help='play this scenario (.scn, with two open players) instead of a random map')
     ap.add_argument('--dialogue', choices=lan_dialogue.CASES,
                     help='build a LAN scenario from the Pacific campaign and compare ticks. With notice test the skip '
-                         'key. With resume save during a conversation and play the save')
+                         'key. With resume save during a conversation and play the save. With migration close the '
+                         'host during a cinematic and test the skip key after another player takes over')
     ap.add_argument('--skip-cinematic', nargs='?', choices=('escape', 'f1'), const='escape', type=str.lower,
                     help="with --scenario and a cinematic of over 20 s, test the joiner's and host's skip key "
                          "(default Escape). Only the host may end it, at both ends")
@@ -2241,9 +2300,9 @@ def main():
                     help='with --lost-client: the joiner is lost from the running game; it stops answering (silent), its '
                          'window is closed (leaves), it leaves by the pause menu, resigned before or not, or it alone '
                          'changes a unit and is removed as out of sync (desync)')
-    ap.add_argument('--lost-host', choices=('leaves', 'exits'),
-                    help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
-                         'Exit game; one of the others must become the host of the game they play on (POSIX)')
+    ap.add_argument('--lost-host', choices=('leaves', 'exits', 'crash'),
+                    help='a third player joins. The host closes its window, uses Exit game or dies without warning. '
+                         'The other players must continue with a new host (POSIX)')
     ap.add_argument('--close-window', metavar='WHERE-WHO[-silent]',
                     choices=[f'{where}-{who}{silent}' for where in ('room', 'play') for who in ('joiner', 'host')
                              for silent in ('', '-silent')],
@@ -2271,9 +2330,12 @@ def main():
     if a.dialogue:
         if (a.scenario or a.ai_players or a.computer or a.mod_map or a.lobby_only or a.lost_client or a.lost_host
                 or a.joiner_without_mods or a.host_only_mods or a.desync_check):
-            ap.error('--dialogue needs an ordinary two-player game with its own scenario')
+            ap.error('--dialogue sets up its own scenario and players')
         a.checksums = a.checksums or 1
-        if a.dialogue == 'notice':
+        if a.dialogue == 'migration':
+            a.lost_host = 'leaves'
+            a.play_seconds = min(a.play_seconds, 8)   # check the gap before the second cinematic
+        if a.dialogue in ('notice', 'migration'):
             a.skip_cinematic = a.skip_cinematic or 'escape'
         if a.dialogue == 'resume':
             a.share_file = 'saved'
@@ -2301,6 +2363,8 @@ def main():
         ap.error('--lost-client is a run of its own')
     if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns', 'desync') and not a.lost_in_play:
         ap.error('--lost-in-play goes with --lost-client silent, leaves, exits, resigns or desync, the last three only with it')
+    if a.lost_host == 'crash':
+        a.checksums = a.checksums or 1
     if a.lost_host and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary
                         or a.joiner_orders or a.desync_check):
         ap.error('--lost-host is a run of its own')
@@ -2313,8 +2377,8 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
-    if a.skip_cinematic and not a.scenario and a.dialogue != 'notice':
-        ap.error('--skip-cinematic needs --scenario or --dialogue notice')
+    if a.skip_cinematic and not a.scenario and a.dialogue not in ('notice', 'migration'):
+        ap.error('--skip-cinematic needs --scenario, --dialogue notice or --dialogue migration')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
     if a.desync_check and a.share_file:

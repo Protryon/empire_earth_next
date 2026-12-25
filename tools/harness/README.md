@@ -215,11 +215,18 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   before testing Escape (or `--skip-cinematic f1`). With `resume`, the host saves during a private message with a
   broadcast still queued. Both players reload the shared save and must reach and finish the next cinematic. Use
   normal speed for this test. The driver requests 13 seconds of play before the save and samples every five seconds.
-- `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
-  Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
+- `--dialogue migration` opens a third seat. The host closes its window while a cinematic waits for a line.
+  The two remaining players must see the former host become an observer and the cinematic end. In a second
+  cinematic the client's Escape must leave the scene running and the new host's Escape must end it for both.
+  Pass `--skip-cinematic f1` to use F1. The client then gives orders. Both games must execute the same orders
+  and agree on every common tick, including the change of host. Run on Linux with X11 at normal game speed.
+- `--lost-host leaves|exits|crash` starts three players. After 15 s the host closes its window, uses Exit game
+  or dies without warning. In the last case the driver kills its own host process and enables checksums.
+  Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are
   compared, those after the change of host included. `summary.json` has what each saw (`seen`) and its longest
-  standstill (`stalls`), also when the run fails.
+  standstill (`stalls`), also when the run fails. If the new host makes a survivor an observer, the run
+  fails immediately and records the lost seats and any first checksum difference.
   `--lost-client` and `--lost-host` read the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`:
   the eight seats of the game's own network session as this end has them (kind 1 human, 2 observer; state 0 open),
   absent without a session.

@@ -49405,3 +49405,11 @@ The house cost wood and stone as expected. The second lasso then selected the ca
 by `boxselect` in `ui-state.txt`. All four citizens had still been selected before that lasso. The test
 now keeps them for both buildings and checks the selection before using either command. The hot key, the
 button, the ground clicks and the proof of each purchase are unchanged.
+
+## A lost host can leave the survivors one turn apart (2026-12-25)
+
+Killing the host between broadcasts can give an entirely clean run after the 90 s wait. Stopping it
+partway through a single broadcast exposed the difference. The first bad tick still has the same random
+state and units, with four inputs on one side and none on the other. The host turns the other player
+into an observer and the fixture used to wait for movement for four minutes. The check now compares
+the logs at the loss of the seat. See [the two delivery orders](docs/progress/rust-game1.md#losing-part-of-the-last-turn-25-december-2026).
