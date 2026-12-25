@@ -157,3 +157,18 @@ can probe beyond the map. The storage layer still uses its own missing-node inde
 The first step has no parent. The cost modifier still measures the first turn from the off-map
 point (-10000, -10000). The same point appears in the captures. Tests cover the turn charge,
 wrapping offsets and which corner gets checked first when a diagonal is blocked.
+
+## Search history and pending walkers (batches 64 and 65)
+
+A request's history records the original tile, the optional saved unit and the time. It keeps
+the requested tile even when a search adjusts its destination. A unitless entry has all bits
+set in the record. Repeating a citizen request checks the most recent entry for that citizen.
+
+A unit waiting for the map keeps its saved ID and destination together. The loader discards
+every pending request covered by a loaded search. A graph with no unit skips that step. A tile
+search keeps its full unsigned ID. Remaining requests resume last first, resolving the player's
+current bucket each time. A live handle can refer to a different generation with the same number.
+
+The focused runs passed 559 and 592 tests. They cover negative coordinates, IDs with the high
+bit set, duplicate requests, a graph without a unit, and the original bytes of both history
+and pending captures.

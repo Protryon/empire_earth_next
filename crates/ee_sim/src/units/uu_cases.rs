@@ -102,11 +102,11 @@ pub(crate) fn scenario_unit_in(world: &World, id: u32) -> Option<UnitHandle> {
 
 /// Saved path walkers and ordered groups use the same player bucket.
 /// A staged live map is not enough to admit a headerless player lookup.
-pub(crate) fn saved_order_unit(world: &World, id: u32) -> Option<UnitHandle> {
+pub(crate) fn saved_order_unit(world: &World, id: SavedUnitId) -> Option<UnitHandle> {
     if super::rec::standalone_orders(world) {
-        scenario_unit_in(world, id)
+        scenario_unit_in(world, id.raw())
     } else {
-        world_unit_in(world, id)
+        world_unit_in(world, id.raw())
     }
 }
 

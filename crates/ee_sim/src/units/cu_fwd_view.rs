@@ -81,7 +81,7 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
     ) -> (Option<UnitHandle>, Option<crate::ids::UnitId>) {
         {
             let world = &mut *sim_world;
-            let mut step = UnitStep::resolve(world, super::step::StepUnit::Saved(id));
+            let mut step = UnitStep::resolve(world, super::step::StepUnit::Saved(crate::ids::SavedUnitId::new(id)));
             (step.handle, step.retain())
         }
     }

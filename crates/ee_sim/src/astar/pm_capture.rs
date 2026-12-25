@@ -326,9 +326,9 @@ pub(crate) fn open_call<'a>(
             C::RequestPendingPaths => {
                 rec.u32(m.pending.len() as u32);
                 for p in &m.pending {
-                    rec.u32(p.unit);
-                    rec.i32(p.x);
-                    rec.i32(p.y);
+                    rec.u32(p.unit.raw());
+                    rec.i32(p.tile.0);
+                    rec.i32(p.tile.1);
                 }
             }
             C::SetRegionUpdates { on, now } => {

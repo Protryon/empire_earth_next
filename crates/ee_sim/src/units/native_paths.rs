@@ -12,7 +12,7 @@ impl NativeSetup {
         let walkers = self.pending.players.iter().flat_map(|(state, _)| {
             state.staged.units.iter().filter_map(|(base, record)| {
                 let [x, y] = record.as_ref()?.path?;
-                Some(Pending { unit: base.id.raw(), x, y })
+                Some(Pending { unit: base.id, tile: (x, y) })
             })
         });
         self.world.path_manager.as_mut().ok_or("missing native path manager")?.stage_walkers(walkers)?;

@@ -190,7 +190,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
     ) -> Option<UnitStart> {
         let unit = match walker {
             PathWalker::Handle(h) => h,
-            PathWalker::Saved(id) => unit(id as usize),
+            PathWalker::Saved(id) => unit(id.raw() as usize),
         };
         let mut resumed = None;
         let (from, to, graph) = match origin {
@@ -223,7 +223,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             UnitSearch::Tile(TileRequest {
                 to,
                 kind: MachineType::LAND,
-                history: Some((id, self.time as u32)),
+                history: Some(crate::astar::pm_record::RequestStamp::from_record(id, self.time as u32)),
                 walker: Some(id),
                 waypoint_count,
             })
