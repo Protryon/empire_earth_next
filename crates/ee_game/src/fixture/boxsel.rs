@@ -21,8 +21,8 @@
 //! unit, built, not a path point and valid, in mode 1 with the group before the box (those still valid).
 
 use crate::iced_ui::ScreenId;
+use ee_base::plat_ui::event::MouseButton;
 use ee_data::known;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -34,64 +34,182 @@ use super::game::{self, Held, Message};
 use super::host;
 use super::text;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Mode {
+    Select = 0,
+    Add = 1,
+    Delete = 2,
+}
+
+impl Mode {
+    fn read(scan: &mut text::Scan<'_>) -> Option<Self> {
+        match scan.long()? {
+            0 => Some(Self::Select),
+            1 => Some(Self::Add),
+            2 => Some(Self::Delete),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Mode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (*self as u8).fmt(f)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Phase {
+    Dragging,
+    AwaitingMessage,
+    Released,
+    Recorded,
+}
+
+impl Phase {
+    fn number(self) -> u8 {
+        match self {
+            Self::Dragging => 1,
+            Self::AwaitingMessage | Self::Released => 2,
+            Self::Recorded => 3,
+        }
+    }
+}
+
+/// The window reports signed positions. The game clamps only the end
+/// of the drag to the view, after the mouse has passed through it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drag {
+    start: Ge2DPoint,
+    end: Ge2DPoint,
+}
+
+impl Drag {
+    fn read(scan: &mut text::Scan<'_>) -> Option<Self> {
+        let mut point = || Some(Ge2DPoint { x: scan.long()? as f32, y: scan.long()? as f32 });
+        Some(Self { start: point()?, end: point()? })
+    }
+
+    /// Both forms of drag visit twelve positions, at different speeds.
+    fn advance(self, worker: &crate::sim_world::WorldCell, interval_ms: u64) -> Ge2DPoint {
+        let Ge2DPoint { x: x0, y: y0 } = self.start;
+        let Ge2DPoint { x: x1, y: y1 } = self.end;
+        for k in 1..=12 {
+            worker.command(|_| {
+                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
+            });
+            host::sleep_ms(interval_ms);
+        }
+        ee_render::view::select::drag_end(self.end, &game::view_rect(worker))
+    }
+}
+
+#[derive(Clone, Debug)]
 struct BoxState {
     seq: u64,
-    mode: i64,
-    phase: i32,
-    /// the next box selection message is this command's
-    armed: bool,
-    dead: i64,
+    mode: Mode,
+    phase: Phase,
+    dead: Option<i64>,
     lasso: Vec<i64>,
     before: Vec<i64>,
 }
 
+#[derive(Default)]
 struct Shared {
-    boxed: BoxState,
-    /// the last poll's selection
+    boxed: Option<BoxState>,
+    /// The last poll's selection and a living unit the next box can delete.
     group: Vec<i64>,
-    /// the last poll's dead candidate
-    candidate: i64,
+    candidate: Option<i64>,
+    /// Active until the worker has released the button. Retain every command
+    /// waiting for that release, including a request that races with it.
+    releases: Option<Vec<u64>>,
 }
 
-static SHARED: Mutex<Shared> = Mutex::new(Shared {
-    boxed: BoxState { seq: 0, mode: 0, phase: 0, armed: false, dead: -1, lasso: Vec::new(), before: Vec::new() },
-    group: Vec::new(),
-    candidate: -1,
-});
-static DRAGGING: AtomicBool = AtomicBool::new(false);
-static DRAG_HOLD_RELEASE: AtomicBool = AtomicBool::new(false);
-static DRAG_RELEASE_SEQ: AtomicU64 = AtomicU64::new(0);
+impl Shared {
+    fn selecting(&mut self, seq: u64, mode: Mode) -> Result<Option<i64>, &'static str> {
+        if self.releases.is_some() {
+            return Err("box-busy");
+        }
+        let dead = match mode {
+            Mode::Delete => Some(self.candidate.ok_or("box-no-candidate")?),
+            Mode::Select | Mode::Add => None,
+        };
+        self.boxed =
+            Some(BoxState { seq, mode, phase: Phase::Dragging, dead, lasso: Vec::new(), before: self.group.clone() });
+        self.releases = Some(Vec::new());
+        Ok(dead)
+    }
 
-fn shared() -> std::sync::MutexGuard<'static, Shared> {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner())
+    fn begin_hold(&mut self) -> bool {
+        if self.releases.is_some() {
+            return false;
+        }
+        self.releases = Some(Vec::new());
+        true
+    }
+
+    fn arm(&mut self, reached: bool) {
+        let Some(boxed) = &mut self.boxed else { return };
+        boxed.phase = if reached { Phase::AwaitingMessage } else { Phase::Released };
+    }
+
+    /// Only the first eligible message after the drag supplies the lasso.
+    fn record(&mut self, ids: impl Iterator<Item = i64>) -> Option<i64> {
+        let boxed = self.boxed.as_mut()?;
+        if boxed.phase != Phase::AwaitingMessage {
+            return None;
+        }
+        boxed.lasso = ids.collect();
+        boxed.phase = Phase::Recorded;
+        boxed.dead
+    }
+
+    fn finish(&mut self) -> Vec<u64> {
+        if let Some(b) = &mut self.boxed {
+            if b.phase == Phase::AwaitingMessage {
+                b.phase = Phase::Released;
+            }
+        }
+        self.releases.take().unwrap_or_default()
+    }
 }
 
-/// The box selections' ids go to [`lasso`] (the fixture's install with the hooks; was EETestFixture.cpp's LassoHook in
-/// EEMessage.cpp's gEESelectUnitsTestHook).
-pub static LASSO_ON: AtomicBool = AtomicBool::new(false);
+#[derive(Default)]
+pub(super) struct Drags(Mutex<Shared>);
 
-/// The box selection message's ids (EEMSelectUnits' ctor, the UI thread, before the lasso posts its action); in
-/// mode 2 the dead unit's selection and deletion are posted here, after the pick.
-pub fn lasso(ids: &[i64]) {
-    let dead = {
-        let mut s = shared();
-        if !s.boxed.armed {
-            return;
+impl Drags {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn lasso(&self, ids: impl Iterator<Item = i64>) {
+        let dead = self.lock().record(ids);
+        // These messages can re-enter the hook. The box is already disarmed
+        // and no lock is held when they are posted.
+        if let Some(dead) = dead {
+            game::send(Message::Select(&[dead]));
+            game::send(Message::Kill);
         }
-        s.boxed.armed = false;
-        s.boxed.lasso = ids.to_vec();
-        s.boxed.phase = 3;
-        if s.boxed.mode == 2 {
-            s.boxed.dead
-        } else {
-            -1
+    }
+
+    pub(super) fn release(&self, seq: u64) -> &'static str {
+        let mut s = self.lock();
+        let Some(waiting) = &mut s.releases else { return "drag-released" };
+        waiting.push(seq);
+        "drag-releasing"
+    }
+
+    fn holding(&self) -> bool {
+        self.lock().releases.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    fn finish(&self) {
+        let replies = self.lock().finish();
+        for seq in replies {
+            host::stderr(&format!(
+                "TEST UI drag-released dragrelease control 0 value 0 on form 0 (seq {seq}, top form 0)\n"
+            ));
         }
-    };
-    if dead >= 0 {
-        // (the lock is released: these messages' ctors reach this hook too, disarmed now)
-        game::send(Message::Select(&[dead]));
-        game::send(Message::Kill);
     }
 }
 
@@ -108,8 +226,7 @@ fn with_own_complex<R>(
 
 /// The selection lines (under the world's read lock) -> the text for the ui-state file.
 pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String {
-    let need = host::EE_FIXTURE_STATE_PHYSICS | host::EE_FIXTURE_STATE_MAP | host::EE_FIXTURE_STATE_LOCK;
-    if host::state(fixture_owner, sim_world) & need != need {
+    if !host::state(fixture_owner, sim_world).can_select() {
         return String::new();
     }
     let text = (|| {
@@ -117,7 +234,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         let handles = game::active_group(sim_world)?;
         let mut group = Vec::new();
         let mut kinds = String::new();
-        let (mut candidate, mut fallback) = (-1i64, -1i64); // a living unit it may delete; else any living one
+        let (mut candidate, mut fallback) = (None, None); // a living unit it may delete; else any living one
         for &h in &handles {
             // what each selected unit is: its class's unit type, a building or not, its training queue's length
             let Some(u) = UnitView::from_world_handle(sim_world, h) else { continue };
@@ -129,34 +246,31 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             kinds.push_str(&format!("selinfo {id} type {unit_type} building {} queue {queue}\n", i32::from(building)));
             let living = u.valid() && u.hit_points() > 0;
             group.push(id);
-            if candidate < 0 && living && game::can_delete(h, sim_world) {
-                candidate = id;
+            if candidate.is_none() && living && id >= 0 && game::can_delete(h, sim_world) {
+                candidate = Some(id);
             }
-            if fallback < 0 && living {
-                fallback = id;
+            if fallback.is_none() && living && id >= 0 {
+                fallback = Some(id);
             }
-        }
-        if candidate < 0 {
-            candidate = fallback;
         }
         let boxed = {
-            let mut s = shared();
-            s.group = group.clone();
-            s.candidate = candidate;
+            let mut s = fixture_owner.fixture.boxes().lock();
+            s.group.clone_from(&group);
+            s.candidate = candidate.or(fallback);
             s.boxed.clone()
         };
         let mut out = format!("selection {}\n", text::ids(group.clone()));
         out.push_str(&kinds);
-        if boxed.seq != 0 {
+        if let Some(boxed) = boxed.filter(|b| b.seq != 0) {
             let mut expected = Vec::new();
-            if boxed.mode == 1 {
+            if boxed.mode == Mode::Add {
                 for &id in &boxed.before {
                     if with_own_complex(player, id, |u| u.valid(), sim_world).unwrap_or(false) {
                         expected.push(id);
                     }
                 }
             }
-            if boxed.phase == 3 {
+            if boxed.phase == Phase::Recorded {
                 for &id in &boxed.lasso {
                     let keep = with_own_complex(
                         player,
@@ -178,10 +292,10 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             let mut sorted_expected = expected.clone();
             sorted_group.sort_unstable();
             sorted_expected.sort_unstable();
-            let matched = boxed.phase == 3 && sorted_group == sorted_expected;
+            let matched = boxed.phase == Phase::Recorded && sorted_group == sorted_expected;
             let mut dead_state = "none";
-            if boxed.dead >= 0 {
-                let dead = game::player_unit(player, boxed.dead, sim_world);
+            if let Some(id) = boxed.dead {
+                let dead = game::player_unit(player, id, sim_world);
                 dead_state = UnitView::from_world_handle(sim_world, dead)
                     .map(|u| {
                         if !u.valid() {
@@ -194,17 +308,17 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
                     })
                     .unwrap_or("gone");
             }
-            let dead_in_lasso = boxed.dead >= 0 && boxed.lasso.contains(&boxed.dead);
+            let dead_in_lasso = boxed.dead.is_some_and(|id| boxed.lasso.contains(&id));
             out.push_str(&format!(
                 "boxselect seq {} mode {} phase {} lasso {} before {} expected {} match {} dead {} dead_in_lasso {} dead_state {}\n",
                 boxed.seq,
                 boxed.mode,
-                boxed.phase,
+                boxed.phase.number(),
                 text::ids(boxed.lasso.clone()),
                 text::ids(boxed.before.clone()),
                 text::ids(expected),
                 i32::from(matched),
-                boxed.dead,
+                boxed.dead.unwrap_or(-1),
                 i32::from(dead_in_lasso),
                 dead_state
             ));
@@ -255,41 +369,22 @@ fn wait(seq: u64, stage: &str, mut reached: impl FnMut() -> bool, waits: &mut St
     ok
 }
 
-#[allow(clippy::too_many_arguments)]
-fn drag(
-    seq: u64,
-    mode: i64,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    dead: i64,
-    screen: ScreenId,
-    worker: &crate::sim_world::WorldCell,
-) {
-    const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
+fn drag(seq: u64, mode: Mode, path: Drag, dead: Option<i64>, screen: ScreenId, worker: &crate::sim_world::WorldCell) {
     let mut waits = String::new();
-    let mut reached = if mode == 1 {
-        host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
+    let mut reached = if mode == Mode::Add {
+        host::left_shift(true);
         wait(seq, "shift-held", || Held::now() == Held::Shift, &mut waits)
     } else {
         wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits)
     };
     if reached {
-        worker.command(|_| game::mouse_set(worker, x0, y0));
+        worker.command(|_| game::mouse_set(worker, path.start.x, path.start.y));
         host::ui_update();
-        host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+        host::game_button(MouseButton::Left, true);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
     }
     if reached {
-        for k in 1..=12 {
-            // as a player drags (the UI may see any number of these points)
-            worker.command(|_| {
-                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
-            });
-            host::sleep_ms(50);
-        }
-        let end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
+        let end = path.advance(worker, 50);
         reached = wait(
             seq,
             "drag-end",
@@ -306,22 +401,18 @@ fn drag(
             ));
         }
     }
-    {
-        let mut s = shared();
-        s.boxed.armed = reached;
-        s.boxed.phase = 2;
-    }
-    host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+    worker.fixture.boxes().lock().arm(reached);
+    host::game_button(MouseButton::Left, false);
     if reached {
         reached = wait(seq, "release", || !drag_state(screen).0, &mut waits);
     }
-    if mode == 1 {
-        host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);
+    if mode == Mode::Add {
+        host::left_shift(false);
         let released = wait(seq, "shift-released", || Held::now() == Held::Nothing, &mut waits);
         reached = reached && released;
     }
-    shared().boxed.armed = false;
-    DRAGGING.store(false, Ordering::SeqCst);
+    worker.fixture.boxes().finish();
+    let dead = dead.unwrap_or(-1);
     host::stderr(&format!("BOXSELECT seq {seq} waits (ms):{waits}\n"));
     host::stderr(&format!(
         "TEST UI {} boxselect control {mode} value {dead} on form 0 (seq {seq}, top form 0)\n",
@@ -339,53 +430,34 @@ pub fn start(
 ) -> &'static str {
     let mut s = text::Scan::new(line);
     let (_, _, _) = (s.ulong(), s.word(31), s.ulong());
-    let (mode, x0, y0, x1, y1) = (s.long(), s.long(), s.long(), s.long(), s.long());
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_KEYBOARD;
-    let (Some(mode), Some(x0), Some(y0), Some(x1), Some(y1)) = (mode, x0, y0, x1, y1) else { return "rejected" };
-    let mode = mode as i64;
-    if s.fields != 8 || !(0..=2).contains(&mode) || host::state(worker, sim_world) & need != need {
+    let Some(mode) = Mode::read(&mut s) else { return "rejected" };
+    let Some(path) = Drag::read(&mut s) else { return "rejected" };
+    if s.fields != 8 || !host::state(worker, sim_world).can_drag() {
         return "rejected";
     }
     if selection(screen).is_none() {
         return "rejected";
     }
-    if DRAGGING.swap(true, Ordering::SeqCst) {
-        return "box-busy";
-    }
-    let dead = {
-        let mut s = shared();
-        if mode == 2 && s.candidate < 0 {
-            DRAGGING.store(false, Ordering::SeqCst);
-            return "box-no-candidate";
-        }
-        let dead = if mode == 2 { s.candidate } else { -1 };
-        let before = s.group.clone();
-        s.boxed = BoxState { seq, mode, phase: 1, armed: false, dead, lasso: Vec::new(), before };
-        dead
+    let dead = match worker.fixture.boxes().lock().selecting(seq, mode) {
+        Ok(id) => id,
+        Err(reason) => return reason,
     };
-    let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
-    std::thread::spawn(move || drag(seq, mode, x0, y0, x1, y1, dead, screen, worker));
+    std::thread::spawn(move || drag(seq, mode, path, dead, screen, worker));
     "box-started"
 }
 
-fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, worker: &crate::sim_world::WorldCell) {
+fn drag_hold(seq: u64, path: Drag, screen: ScreenId, worker: &crate::sim_world::WorldCell) {
     let mut waits = String::new();
     let mut reached = wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits);
     if reached {
-        worker.command(|_| game::mouse_set(worker, x0, y0));
+        worker.command(|_| game::mouse_set(worker, path.start.x, path.start.y));
         host::ui_update();
-        host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+        host::game_button(MouseButton::Left, true);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
     }
-    let mut end = Ge2DPoint { x: x1, y: y1 };
+    let mut end = path.end;
     if reached {
-        for k in 1..=12 {
-            worker.command(|_| {
-                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
-            });
-            host::sleep_ms(30);
-        }
-        end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
+        end = path.advance(worker, 30);
         reached = wait(
             seq,
             "drag-end",
@@ -402,23 +474,17 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, wor
     ));
     if reached {
         let hold_start = Instant::now();
-        while !DRAG_HOLD_RELEASE.load(Ordering::SeqCst) && hold_start.elapsed() < Duration::from_secs(60) {
+        while worker.fixture.boxes().holding() && hold_start.elapsed() < Duration::from_secs(60) {
             worker.command(|_| game::mouse_fix(worker, (end.x, end.y)));
             host::sleep_ms(10);
         }
     }
-    host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+    host::game_button(MouseButton::Left, false);
     if reached {
         let _ = wait(seq, "release", || !drag_state(screen).0, &mut waits);
     }
-    DRAGGING.store(false, Ordering::SeqCst);
-    let release_seq = DRAG_RELEASE_SEQ.swap(0, Ordering::SeqCst);
     host::stderr(&format!("DRAGHOLD seq {seq} waits (ms):{waits}\n"));
-    if release_seq != 0 {
-        host::stderr(&format!(
-            "TEST UI drag-released dragrelease control 0 value 0 on form 0 (seq {release_seq}, top form 0)\n"
-        ));
-    }
+    worker.fixture.boxes().finish();
 }
 
 /// The draghold command (`<seq> draghold <form> <x0> <y0> <x1> <y1>`): presses and drags the selection box through
@@ -432,31 +498,103 @@ pub fn start_hold(
 ) -> &'static str {
     let mut s = text::Scan::new(line);
     let (_, _, _) = (s.ulong(), s.word(31), s.ulong());
-    let (x0, y0, x1, y1) = (s.long(), s.long(), s.long(), s.long());
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_KEYBOARD;
-    let (Some(x0), Some(y0), Some(x1), Some(y1)) = (x0, y0, x1, y1) else { return "rejected" };
-    if s.fields != 7 || host::state(worker, sim_world) & need != need {
+    let Some(path) = Drag::read(&mut s) else { return "rejected" };
+    if s.fields != 7 || !host::state(worker, sim_world).can_drag() {
         return "rejected";
     }
     if selection(screen).is_none() {
         return "rejected";
     }
-    if DRAGGING.swap(true, Ordering::SeqCst) {
+    if !worker.fixture.boxes().lock().begin_hold() {
         return "box-busy";
     }
-    DRAG_RELEASE_SEQ.store(0, Ordering::SeqCst);
-    DRAG_HOLD_RELEASE.store(false, Ordering::SeqCst);
-    let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
-    std::thread::spawn(move || drag_hold(seq, x0, y0, x1, y1, screen, worker));
+    std::thread::spawn(move || drag_hold(seq, path, screen, worker));
     "drag-started"
 }
 
-/// The dragrelease command (`<seq> dragrelease <form> 0`): ends an active `draghold` and waits for mouse release.
-pub fn release_hold(seq: u64) -> &'static str {
-    DRAG_RELEASE_SEQ.store(seq, Ordering::SeqCst);
-    DRAG_HOLD_RELEASE.store(true, Ordering::SeqCst);
-    if !DRAGGING.load(Ordering::SeqCst) && DRAG_RELEASE_SEQ.swap(0, Ordering::SeqCst) != 0 {
-        return "drag-released";
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_drags_preserve_signed_endpoints_and_reject_incomplete_pairs() {
+        let mut scan = text::Scan::new(b"2 -5 6 +7 -8");
+        let mode = Mode::read(&mut scan).unwrap();
+        assert_eq!(mode, Mode::Delete);
+        assert_eq!(mode.to_string(), "2");
+        let expected = Drag { start: Ge2DPoint { x: -5.0, y: 6.0 }, end: Ge2DPoint { x: 7.0, y: -8.0 } };
+        assert_eq!(Drag::read(&mut scan), Some(expected));
+        assert_eq!(scan.fields, 5);
+        assert_eq!(Drag::read(&mut text::Scan::new(b"-5 6 +7 -8")), Some(expected));
+        assert_eq!(Drag::read(&mut text::Scan::new(b"-5 6 +7")), None);
+        assert_eq!(Drag::read(&mut text::Scan::new(b"-5 6 bad 8")), None);
+        assert_eq!(Mode::read(&mut text::Scan::new(b"-1")), None);
+        assert_eq!(Mode::read(&mut text::Scan::new(b"3")), None);
+        assert_eq!(Mode::read(&mut text::Scan::new(b"0")), Some(Mode::Select));
+        assert_eq!(Mode::read(&mut text::Scan::new(b"1")), Some(Mode::Add));
     }
-    "drag-releasing"
+
+    #[test]
+    fn a_lasso_is_armed_only_after_the_drag_and_can_delete_once() {
+        let mut s = Shared::default();
+        assert_eq!(s.selecting(1, Mode::Delete), Err("box-no-candidate"));
+        s.group = vec![9, 10];
+        s.candidate = Some(9);
+        assert_eq!(s.selecting(2, Mode::Delete), Ok(Some(9)));
+        s.group.clear();
+        assert_eq!(s.selecting(3, Mode::Select), Err("box-busy"));
+        assert!(!s.begin_hold());
+        assert_eq!(s.record([97].into_iter()), None);
+        s.arm(true);
+        assert_eq!(s.record([9, 22].into_iter()), Some(9));
+        assert_eq!(s.record([57].into_iter()), None);
+        assert!(s.finish().is_empty());
+        let b = s.boxed.as_ref().unwrap();
+        assert_eq!(b.phase, Phase::Recorded);
+        assert_eq!(b.before, [9, 10]);
+        assert_eq!(b.lasso, [9, 22]);
+        assert_eq!(s.selecting(4, Mode::Add), Ok(None));
+        s.arm(true);
+        s.finish();
+        assert_eq!(s.record([1].into_iter()), None);
+        assert_eq!(s.boxed.unwrap().phase, Phase::Released);
+    }
+
+    #[test]
+    fn releases_belong_to_the_drag_they_reach() {
+        let a = Drags::default();
+        let b = Drags::default();
+        assert_eq!(a.release(3), "drag-released");
+        assert!(a.lock().begin_hold());
+        assert!(!a.lock().begin_hold());
+        assert!(b.lock().begin_hold());
+        assert!(a.holding());
+        assert_eq!(a.release(4), "drag-releasing");
+        assert_eq!(a.release(5), "drag-releasing");
+        assert!(!a.holding());
+        assert!(b.holding());
+        assert_eq!(a.lock().finish(), [4, 5]);
+        assert_eq!(a.release(6), "drag-released");
+        assert!(a.lock().begin_hold());
+        assert!(a.holding());
+        assert!(a.lock().finish().is_empty());
+    }
+
+    #[test]
+    fn normal_play_and_an_unarmed_drag_never_decode_the_selection_a_second_time() {
+        let session = crate::fixture::Session::default();
+        let decode = || std::iter::from_fn(|| -> Option<i64> { panic!("unneeded decode") });
+        session.lasso(decode());
+        assert!(session.boxes.get().is_none());
+        session.boxes().lock().selecting(1, Mode::Select).unwrap();
+        session.lasso(decode());
+        session.boxes().lock().arm(false);
+        session.lasso(decode());
+    }
+
+    #[test]
+    fn ui_state_reports_both_release_states_as_two() {
+        use Phase::*;
+        assert_eq!([Dragging, AwaitingMessage, Released, Recorded].map(Phase::number), [1, 2, 2, 3]);
+    }
 }

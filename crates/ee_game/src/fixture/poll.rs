@@ -1,11 +1,12 @@
 //! The fixture's switches, its thread and its poll (TEST ONLY): the ui-state file, the frame request, the commands.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use ee_base::input::{system, DeviceEvent};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
+use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers, MouseButton};
 use ee_sim::world::Header;
 
 use super::{game, host, text};
@@ -18,7 +19,6 @@ use ee_render::renderer::settings::{FrameImage, PresentedFrame};
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 
 /// The fixture runs.
-#[cfg(not(test))]
 pub(super) fn is_on() -> bool {
     DIRECTORY.get().is_some()
 }
@@ -165,67 +165,49 @@ fn present_hook(frame: PresentedFrame<'_>) {
     }
 }
 
-// ---- the pointer hold: "pointer ... <ms>" keeps the game's pointer at the commanded position for ms milliseconds
-// (the game moves its pointer on its own events too: a thread puts it back every 2 ms while the hold lasts); any
-// later pointer, lclick, boxselect or order command ends it. Its end: "TEST UI pointer hold seq N done: K corrections".
-
-static HOLD_UNTIL: AtomicI64 = AtomicI64::new(0);
-static HOLD_SEQ: AtomicU64 = AtomicU64::new(0);
-static HOLD_THREAD: AtomicBool = AtomicBool::new(false);
-static HOLD_AT: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
-
-fn now_ms() -> i64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as i64 + 1
+/// The poll owns the active pointer command. A worker may correct the
+/// mouse every two milliseconds until its deadline or the next command.
+/// There is no worker while the pointer is idle.
+struct PointerHold {
+    at: (f32, f32),
+    until: Instant,
 }
 
-fn hold_loop(worker: &crate::sim_world::WorldCell) {
-    let (mut reported, mut fixes, mut seq) = (0u64, 0u64, 0u64);
-    let report = |reported: &mut u64, fixes: u64, seq: u64| {
-        if seq != 0 && *reported != seq {
+impl PointerHold {
+    /// Called inside the same World command as the correction. A queued
+    /// worker cannot put the mouse back after a click or a new hold.
+    fn target(held: &Weak<Self>, now: Instant) -> Option<(f32, f32)> {
+        let hold = held.upgrade()?;
+        (now < hold.until).then_some(hold.at)
+    }
+}
+
+fn hold_pointer(
+    seq: u64,
+    (x, y): (f32, f32),
+    ms: u64,
+    worker: &'static crate::sim_world::WorldCell,
+) -> Option<Arc<PointerHold>> {
+    let at = game::mouse_set(worker, x, y)?;
+    if ms == 0 {
+        return None;
+    }
+    let hold = Arc::new(PointerHold { at, until: Instant::now() + Duration::from_millis(ms) });
+    let held = Arc::downgrade(&hold);
+    std::thread::spawn(move || {
+        let mut fixes = 0_u64;
+        while let Some(fixed) = worker.command(|_| {
+            let at = PointerHold::target(&held, Instant::now())?;
+            game::mouse_fix(worker, at)
+        }) {
+            fixes += u64::from(fixed);
+            host::sleep_ms(2);
+        }
+        if seq != 0 {
             host::stderr(&format!("TEST UI pointer hold seq {seq} done: {fixes} corrections\n"));
         }
-        *reported = seq;
-    };
-    loop {
-        let until = HOLD_UNTIL.load(Ordering::SeqCst);
-        let now_seq = HOLD_SEQ.load(Ordering::SeqCst);
-        if now_seq != seq {
-            report(&mut reported, fixes, seq);
-            seq = now_seq;
-            fixes = 0;
-        }
-        let at = *HOLD_AT.lock().unwrap_or_else(|e| e.into_inner());
-        let fixed =
-            if until == 0 || now_ms() >= until { None } else { worker.command(|_| game::mouse_fix(worker, at)) };
-        let Some(fixed) = fixed else {
-            report(&mut reported, fixes, seq);
-            host::sleep_ms(10);
-            continue;
-        };
-        fixes += u64::from(fixed);
-        host::sleep_ms(2);
-    }
-}
-
-/// Ends a hold (a command that moves the pointer itself); the hold thread reports it.
-pub fn hold_release() {
-    HOLD_UNTIL.store(0, Ordering::SeqCst);
-}
-
-/// The pointer at (x, y) (clamped as the game clamps it), held for `ms` milliseconds when `ms` > 0.
-fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64, worker: &'static crate::sim_world::WorldCell) {
-    hold_release();
-    let Some(at) = game::mouse_set(worker, x, y) else { return };
-    if ms == 0 {
-        return;
-    }
-    *HOLD_AT.lock().unwrap_or_else(|e| e.into_inner()) = at;
-    HOLD_UNTIL.store(now_ms() + ms as i64, Ordering::SeqCst); // before the sequence: the thread reads it first
-    HOLD_SEQ.store(seq, Ordering::SeqCst);
-    if !HOLD_THREAD.swap(true, Ordering::SeqCst) {
-        std::thread::spawn(move || hold_loop(worker));
-    }
+    });
+    Some(hold)
 }
 
 /// The key with this DirectInput scan code, as the window tells of it.
@@ -361,6 +343,8 @@ struct Done {
     last: u64,
     /// The thread of the last `editorstep`, which ends with the script's state.
     editor: Option<JoinHandle<EditorScript>>,
+    /// Dropping this reference ends just this poll's hold.
+    pointer: Option<Arc<PointerHold>>,
 }
 
 /// Every 250 ms: the state for the driver (inside a World command, so between two passes of the UI thread), then the newest
@@ -371,7 +355,7 @@ fn poll(
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> (Option<String>, bool) {
-    if host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
+    if !host::state(worker, sim_world).ui_manager {
         return (None, false);
     }
     let mut telem = String::new();
@@ -380,7 +364,7 @@ fn poll(
     }
     let mut selection = super::boxsel::snapshot(worker, sim_world);
     super::orders::watch(worker, sim_world);
-    selection.push_str(&super::orders::snapshot());
+    selection.push_str(&worker.fixture.orders.snapshot());
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
     let form_id = top.map_or(0, ScreenId::number);
@@ -561,7 +545,7 @@ fn execute(
     let on_form = a == form_id;
     // (a widget's screen, over the lobby another than the top one)
     let named = u32::try_from(a).ok().and_then(ScreenId::from_form);
-    let mouse = host::state(worker, sim_world) & host::EE_FIXTURE_STATE_MOUSE != 0;
+    let mouse = host::state(worker, sim_world).mouse;
     let mut result = "rejected";
     if on_form && op == "click" {
         let triggered = u32::try_from(b).is_ok_and(|slot| {
@@ -579,19 +563,20 @@ fn execute(
         crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0, sim_world, worker); // the camera zoom (100 = the original's farthest)
         result = "zoomed";
     } else if op == "pointer" && five && on_form && mouse {
-        hold_pointer(seq, b as f32, c as f32, if cmd.fields >= 6 && d <= 60000 { d } else { 0 }, worker);
+        let ms = if cmd.fields >= 6 && d <= 60000 { d } else { 0 };
+        done.pointer = hold_pointer(seq, (b as f32, c as f32), ms, worker);
         host::ui_update();
         result = "pointer-moved";
     } else if op == "lclick" && five && on_form && mouse {
-        hold_release();
+        done.pointer = None;
         game::mouse_set(worker, b as f32, c as f32);
         host::ui_update();
         std::thread::spawn(|| {
             // without the World: the UI thread reads the button between the two
             host::sleep_ms(300);
-            host::mouse_button(1, true);
+            host::mouse_button(MouseButton::Left, true);
             host::sleep_ms(200);
-            host::mouse_button(1, false);
+            host::mouse_button(MouseButton::Left, false);
         });
         result = "clicked";
     } else if op == "key" && five && on_form && c <= 10000 {
@@ -608,7 +593,7 @@ fn execute(
         let notch = if b == 0 { 1.0f32 } else { -1.0 };
         std::thread::spawn(move || {
             for _ in 0..c {
-                host::input_event(host::EE_FIXTURE_MOUSE_WHEEL, 0, notch);
+                system::handle_event(DeviceEvent::MouseWheel(notch));
                 host::sleep_ms(100);
             }
         });
@@ -629,17 +614,17 @@ fn execute(
         {
             result = "iced-typed";
         }
-    } else if op == "chat" && on_form && host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI != 0 {
+    } else if op == "chat" && on_form && host::state(worker, sim_world).ui {
         game::add_chat_line();
         result = "chat-added";
     } else if op == "boxselect" && on_form && super::boxsel::supports(screen) {
-        hold_release();
+        done.pointer = None;
         result = super::boxsel::start(seq, line, screen, worker, sim_world);
     } else if op == "draghold" && on_form && super::boxsel::supports(screen) {
-        hold_release();
+        done.pointer = None;
         result = super::boxsel::start_hold(seq, line, screen, worker, sim_world);
     } else if op == "dragrelease" && on_form {
-        result = super::boxsel::release_hold(seq);
+        result = worker.fixture.boxes().release(seq);
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
         std::thread::spawn(move || super::cast::run(worker, b as i64, c as i64));
         result = "cast-started";
@@ -650,10 +635,10 @@ fn execute(
     } else if op == "remove" && five && on_form {
         result = super::effect::remove_unit(b, c, worker, sim_world);
     } else if op == "order" && on_form {
-        hold_release();
+        done.pointer = None;
         result = super::orders::start(seq, b, worker, sim_world);
     } else if op == "pickselect" && five && on_form && b <= 0xffff {
-        hold_release();
+        done.pointer = None;
         result = super::orders::pick_select(b, worker, sim_world);
     } else if op == "halt" && five && on_form {
         super::scene::halt(c, b != 0);
@@ -729,6 +714,22 @@ fn execute(
 mod tests {
     use super::*;
     use crate::iced_ui::FixtureAct;
+
+    #[test]
+    fn a_queued_correction_cannot_write_over_the_next_pointer_command() {
+        let now = Instant::now();
+        let until = now + Duration::from_millis(20);
+        let mut poll = Done { pointer: Some(Arc::new(PointerHold { at: (15.0, 18.0), until })), ..Done::default() };
+        let first = Arc::downgrade(poll.pointer.as_ref().unwrap());
+        assert_eq!(PointerHold::target(&first, now), Some((15.0, 18.0)));
+        poll.pointer = Some(Arc::new(PointerHold { at: (64.0, 0.0), until }));
+        let second = Arc::downgrade(poll.pointer.as_ref().unwrap());
+        assert_eq!(PointerHold::target(&first, now), None);
+        assert_eq!(PointerHold::target(&second, now), Some((64.0, 0.0)));
+        assert_eq!(PointerHold::target(&second, until), None);
+        drop(poll);
+        assert_eq!(PointerHold::target(&second, now), None);
+    }
 
     #[test]
     fn model_does_not_inherit_the_covered_hud() {

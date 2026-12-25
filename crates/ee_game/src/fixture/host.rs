@@ -1,13 +1,7 @@
 //! The fixture's switches, streams and input events, and the state of the game it may rely on.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static CONFIGURED: AtomicBool = AtomicBool::new(false);
-
-/// Marks the fixture host configured (EETestFixtureConfigure calls this, first).
-pub fn mark_configured() {
-    CONFIGURED.store(true, Ordering::Release);
-}
+use ee_base::input::{system, DeviceEvent};
+use ee_base::plat_ui::event::MouseButton;
 
 /// A text line to stderr through the C library's stream (the C++ fixture's `fputs(.., stderr)` and `fflush`).
 pub fn stderr(text: &str) {
@@ -23,85 +17,83 @@ pub fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// Fixtures are inactive before configuration and between worlds.
+/// A poll can run between games while the world lock is unavailable.
 pub(super) fn world_ready() -> bool {
-    CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
+    super::poll::is_on() && crate::sim_world::is_lock_ready()
 }
 
-pub const EE_FIXTURE_STATE_PHYSICS: i64 = 1;
-pub const EE_FIXTURE_STATE_MAP: i64 = 2;
-pub const EE_FIXTURE_STATE_LOCK: i64 = 4;
-pub const EE_FIXTURE_STATE_MOUSE: i64 = 8;
-pub const EE_FIXTURE_STATE_KEYBOARD: i64 = 16;
-pub const EE_FIXTURE_STATE_UI: i64 = 32;
-pub const EE_FIXTURE_STATE_LOBBY: i64 = 64;
-pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
+/// Facilities that are present when a command arrives. A menu can have
+/// a mouse and a keyboard before any map or physics thread exists.
+#[derive(Default)]
+pub(super) struct State {
+    physics: bool,
+    map: bool,
+    lock_ready: bool,
+    pub mouse: bool,
+    keyboard: bool,
+    pub ui: bool,
+    pub ui_manager: bool,
+}
 
-/// The state bits: 1 session physics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
-/// lobby open, 128 registered UI manager (0 in a unit test).
-pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
+impl State {
+    pub(super) fn can_order(&self) -> bool {
+        self.mouse && self.physics && self.lock_ready
+    }
+
+    pub(super) fn can_drag(&self) -> bool {
+        self.mouse && self.keyboard
+    }
+
+    pub(super) fn can_select(&self) -> bool {
+        self.physics && self.map && self.lock_ready
+    }
+}
+
+pub(super) fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> State {
     #[cfg(not(test))]
     {
-        let bit = |on: bool, b: i64| if on { b } else { 0 };
         let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
         let keyboard = crate::input::input_direct::ui_has_keyboard();
-        bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
-            | bit(map.is_some(), EE_FIXTURE_STATE_MAP)
-            | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
-            | bit(fixture_owner.mouse.present(), EE_FIXTURE_STATE_MOUSE)
-            | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
-            | bit(crate::ui_runtime::ui_objects::ui().is_some(), EE_FIXTURE_STATE_UI)
-            | bit(crate::lobby::shell::is_open(), EE_FIXTURE_STATE_LOBBY)
-            | bit(crate::ui_runtime::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
+        State {
+            physics: fixture_owner.try_physics().is_some(),
+            map: map.is_some(),
+            lock_ready,
+            mouse: fixture_owner.mouse.present(),
+            keyboard,
+            ui: crate::ui_runtime::ui_objects::ui().is_some(),
+            ui_manager: crate::ui_runtime::ui_objects::manager().is_some(),
+        }
     }
     #[cfg(test)]
     {
         let _ = (fixture_owner, sim_world);
-        0
+        State::default()
     }
 }
 
-/// The fixture's input event kinds: a key's press and release, a mouse button's, the wheel.
-pub const EE_FIXTURE_KEY_DOWN: i64 = 0;
-pub const EE_FIXTURE_KEY_UP: i64 = 1;
-pub const EE_FIXTURE_MOUSE_DOWN: i64 = 2;
-pub const EE_FIXTURE_MOUSE_UP: i64 = 3;
-pub const EE_FIXTURE_MOUSE_WHEEL: i64 = 4;
-
-/// A platform event: a key's (its scan code) or a mouse button's (1 left, 3 right).
-pub fn input(kind: i64, code: i64) {
-    input_event(kind, code, 0.0);
+pub(super) fn left_shift(down: bool) {
+    system::handle_event(DeviceEvent::Key { scan_code: 0x2a, down }); // DIK_LSHIFT
 }
 
-/// A mouse button (1 left, 3 right) pressed or released where the pointer is, routed as the window pump does: the top
-/// screen first (a button of the HUD), else the game. An event given straight to the game would clear the selection
-/// under a command button.
-pub fn mouse_button(button: i64, down: bool) {
-    use iced_core::mouse::{Button, Event};
-    let of = if button == 3 { Button::Right } else { Button::Left };
+/// A drag goes straight to the game. Read Shift on each transition,
+/// including releases after a queued order.
+pub(super) fn game_button(button: MouseButton, down: bool) {
+    system::handle_event(DeviceEvent::MouseButton {
+        button: button.number(),
+        down,
+        shift: system::keyboard_modifiers() & 1 != 0,
+    });
+}
+
+/// Give the HUD first refusal, as the window does. Sending a command
+/// button press straight to the game would clear the unit selection.
+pub(super) fn mouse_button(button: MouseButton, down: bool) {
+    use iced_core::mouse::Event;
+    let of = ee_iced::events::button(button);
     let event = if down { Event::ButtonPressed(of) } else { Event::ButtonReleased(of) };
     if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(event)) {
-        input(if down { EE_FIXTURE_MOUSE_DOWN } else { EE_FIXTURE_MOUSE_UP }, button);
+        game_button(button, down);
     }
-}
-
-/// `ISHandleEvent` of a platform event of `kind` (`EE_FIXTURE_KEY_DOWN` ..): a key's scan code, a button, or the
-/// wheel's notches (was the C++ host's Input).
-pub fn input_event(kind: i64, code: i64, wheel: f32) {
-    use ee_base::input::DeviceEvent;
-    let event = match kind {
-        EE_FIXTURE_KEY_DOWN | EE_FIXTURE_KEY_UP => {
-            DeviceEvent::Key { scan_code: code as u32, down: kind == EE_FIXTURE_KEY_DOWN }
-        }
-        EE_FIXTURE_MOUSE_DOWN | EE_FIXTURE_MOUSE_UP => DeviceEvent::MouseButton {
-            button: code as u32,
-            down: kind == EE_FIXTURE_MOUSE_DOWN,
-            shift: ee_base::input::system::keyboard_modifiers() & 1 != 0,
-        },
-        EE_FIXTURE_MOUSE_WHEEL => DeviceEvent::MouseWheel(wheel),
-        _ => panic!("fixture input event {kind}"),
-    };
-    ee_base::input::system::handle_event(event);
 }
 
 pub fn ui_update() {
@@ -110,4 +102,39 @@ pub fn ui_update() {
 
 pub fn sleep_ms(ms: u64) {
     std::thread::sleep(std::time::Duration::from_millis(ms));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_keep_their_requirements_when_switching_screens() {
+        // Include the former lobby bit. Opening a lobby never enables a drag or an order.
+        for bits in 0_u8..=255 {
+            let s = State {
+                physics: bits & 1 != 0,
+                map: bits & 2 != 0,
+                lock_ready: bits & 4 != 0,
+                mouse: bits & 8 != 0,
+                keyboard: bits & 16 != 0,
+                ui: bits & 32 != 0,
+                ui_manager: bits & 128 != 0,
+            };
+            assert_eq!(s.can_order(), bits & 13 == 13);
+            assert_eq!(s.can_drag(), bits & 24 == 24);
+            assert_eq!(s.can_select(), bits & 7 == 7);
+        }
+    }
+
+    #[test]
+    fn the_hud_and_window_agree_on_both_physical_buttons() {
+        for (button, number, iced) in [
+            (MouseButton::Left, 1, iced_core::mouse::Button::Left),
+            (MouseButton::Right, 3, iced_core::mouse::Button::Right),
+        ] {
+            assert_eq!(ee_iced::events::button(button), iced);
+            assert_eq!(button.number(), number);
+        }
+    }
 }

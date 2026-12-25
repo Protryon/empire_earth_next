@@ -9,7 +9,7 @@ use iced_core::keyboard::{self, key, Key, Location, Modifiers};
 use iced_core::{input_method, mouse, Event, SmolStr};
 
 /// The platform's mouse button as iced's.
-fn button(button: platform::MouseButton) -> mouse::Button {
+pub fn button(button: platform::MouseButton) -> mouse::Button {
     match button {
         platform::MouseButton::Left => mouse::Button::Left,
         platform::MouseButton::Middle => mouse::Button::Middle,
