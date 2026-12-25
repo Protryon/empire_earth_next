@@ -8,10 +8,12 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
+use ee_base::sparse::TilePoint;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileHandle, UnitHandle};
+use ee_sim::terrain::ColorSetId;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -383,8 +385,7 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainR
 fn map_set_tile_terrain(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    x: i32,
-    y: i32,
+    TilePoint { x, y }: TilePoint,
     set: i32,
     unload: bool,
     sim_world: &mut ee_sim::World,
@@ -417,9 +418,9 @@ pub fn map_load_tile(
         let t = db_media::terrain_get(terrain);
         if t.is_some() {
             let set = db_media::terrain_texture_set_id(t);
-            map_set_tile_terrain(owner, m, x, y, set, true, sim_world);
+            map_set_tile_terrain(owner, m, TilePoint { x, y }, set, true, sim_world);
         } else {
-            map_set_tile_terrain(owner, m, x, y, fields(m, sim_world).u195650 as i32, true, sim_world);
+            map_set_tile_terrain(owner, m, TilePoint { x, y }, fields(m, sim_world).u195650 as i32, true, sim_world);
         }
     }
     super::tile::tile_load(tile, version, file, rts(m, sim_world).u19561c, sim_world);
@@ -567,7 +568,7 @@ pub fn map_save_set_default(
 ) -> i32 {
     let set = db_media::terrain_texture_set_id(default);
     let default = default.expect("a default terrain");
-    map_set_tile_terrain(owner, m, x, y, set, false, sim_world);
+    map_set_tile_terrain(owner, m, TilePoint { x, y }, set, false, sim_world);
     map_set_terrain_type(
         m,
         x,
@@ -581,7 +582,7 @@ pub fn map_save_set_default(
 pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &mut ee_sim::World) -> i32 {
     make_regions(owner, m, sim_world);
     let size = rts(m, sim_world).size as i64;
-    super::map_more::update_cliffs(owner, m, [0, size as i32, 0, size as i32], sim_world);
+    super::map_more::update_cliffs(owner, m, app_map::CliffBounds::square(size as i32), sim_world);
     0
 }
 
@@ -607,8 +608,8 @@ impl MapHost for MapIoHost<'_> {
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         map_set_terrain_type(self.map, x, y, terrain_type, self.world);
     }
-    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
-        map_set_tile_terrain(self.owner, self.map, x, y, texture_set, unload, self.world);
+    fn set_tile_terrain(&mut self, tile: TilePoint, texture_set: i32, unload: bool) {
+        map_set_tile_terrain(self.owner, self.map, tile, texture_set, unload, self.world);
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         let Some(t) = db_media::terrain_get(id) else {
@@ -620,8 +621,8 @@ impl MapHost for MapIoHost<'_> {
             color_type: (crate::gamecpp::records::terrain_record(t).color_type as i64) as i32,
         }
     }
-    fn color_set(&mut self, color_type: i32) -> u32 {
-        terrain_type_color_set(color_type) as u32
+    fn color_set(&mut self, color_type: i32) -> ColorSetId {
+        ColorSetId(terrain_type_color_set(color_type) as u32)
     }
     fn cliff(&mut self, id: i32) -> (i32, i32) {
         let cliff = db_media::cliff_fields(id as u32).unwrap_or_default();
@@ -645,8 +646,8 @@ impl MapHost for MapIoHost<'_> {
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         with_map(self.map, |map| map.terrain.is_space_tile(x, y), self.world)
     }
-    fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        edit_map(self.map, |map| map.terrain.set_color_set(x, y, ee_sim::terrain::ColorSetId(set)), self.world)
+    fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
+        edit_map(self.map, |map| map.terrain.set_color_set(x, y, set), self.world)
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         edit_map(self.map, |map| map.terrain.set_water_color_set(x, y), self.world)

@@ -158,7 +158,7 @@ impl RmapWorld<'_> {
     }
     fn update_cliffs(&self, sim_world: &mut ee_sim::World) {
         let size = super::map::rts(self.map, sim_world).size;
-        mx::update_cliffs(self.owner, self.map, [0, size, 0, size], sim_world);
+        mx::update_cliffs(self.owner, self.map, ee_sim::app::map::CliffBounds::square(size), sim_world);
     }
 }
 
