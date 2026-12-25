@@ -6,7 +6,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
 
-use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
+use crate::app::camera::EeAppCameraMove;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 
@@ -26,10 +26,9 @@ pub(crate) fn camera_move_to(
 ) {
     #[cfg(not(test))]
     {
-        let id = |unit: Option<ee_sim::ids::UnitHandle>| -> u32 {
-            unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-                sim_world.units().get_by_handle(unit).expect("live unit").rts.unit_id
-            })
+        let id = |unit: Option<ee_sim::ids::UnitHandle>| {
+            let unit = sim_world.units().get_by_handle(unit?).expect("live unit");
+            ee_sim::ids::SavedUnitId::from_record(unit.rts.unit_id as i32)
         };
         let m = EeAppCameraMove {
             unit_a: id(unit_a),
@@ -94,7 +93,7 @@ pub(crate) fn present_camera(
             camera_io::start_path(sim_world, owner);
         }
         ScenarioCamera::Move { units, points, tracking, duration, zoom } => {
-            let [unit_a, unit_b] = units.map(|id| id.map_or(EE_APP_CAMERA_NO_UNIT, ee_sim::ids::SavedUnitId::raw));
+            let [unit_a, unit_b] = units;
             camera_io::move_to(
                 &EeAppCameraMove {
                     unit_a,
@@ -332,7 +331,7 @@ pub(crate) fn apply_pending(
 /// A campaign's sounds have a prefix.
 fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     if options.is_campaign() {
-        gobj::gU52A280.to_vec()
+        gobj::CAMPAIGN_FILE_PREFIX.to_vec()
     } else {
         Vec::new()
     }

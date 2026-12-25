@@ -229,8 +229,8 @@ pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Op
 pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<CalamityId> {
     sbt_node_calamity(rec.o.node?, sim_world)
 }
-pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.kind) as i64
+pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> Option<EETechKind> {
+    node_data(node, sim_world)?.kind()
 }
 /// The class the node makes: none for 0 too.
 pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
@@ -334,6 +334,7 @@ pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::unit_ids::UnitKinds;
 
 /// The kinds of the selected group.
@@ -418,19 +419,12 @@ world_query! {
 }
 
 /// Sample the dimensions together before applying the minimap transformation.
-pub(crate) fn map_dimensions(sim_world: &ee_sim::World) -> crate::hud::mini_map::EeScreensMiniMapUpdate {
-    {
-        let Some(map) = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| world.map()) else {
-            return Default::default();
-        };
-        let rts = &map.as_map().rts;
-        crate::hud::mini_map::EeScreensMiniMapUpdate {
-            width: rts.l195614,
-            height: rts.l195610,
-            size: rts.size,
-            ..Default::default()
-        }
-    }
+pub(crate) fn map_extent(sim_world: &ee_sim::World) -> ee_render::view::minimap::MapExtent {
+    let Some(map) = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| world.map()) else {
+        return Default::default();
+    };
+    let rts = &map.as_map().rts;
+    ee_render::view::minimap::MapExtent { width: rts.l195614, height: rts.l195610, size: rts.size }
 }
 
 /// The unit's `player`.

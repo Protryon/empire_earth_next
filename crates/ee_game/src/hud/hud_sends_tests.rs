@@ -62,7 +62,7 @@ fn the_screens_sends() {
     assert_eq!((m.kind, ints(&m)), (Kind::SetDiplomaticStance, vec![4, 1]));
     let m = custom_chat(player(4), false);
     assert_eq!((m.kind, ints(&m)), (Kind::SelectCustomPlayerForChat, vec![4, 0]));
-    let m = computer_ai(player(5), 2, 1);
+    let m = computer_ai(player(5), ee_sim::ai::seat::ComputerEngine::Listed(0), 1);
     assert_eq!((m.kind, ints(&m)), (Kind::ComputerAi, vec![5, 2, 1]));
     let m = chat_type(3);
     assert_eq!((m.kind, ints(&m)), (Kind::SelectPlayerChatType, vec![3]));

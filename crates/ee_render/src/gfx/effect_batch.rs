@@ -1,9 +1,7 @@
-//! The effects' two quad batches and shared plane models (`src/Empire Earth/Graphics Thread/EEEffect.cpp`,
-//! 0x10269c..0x103f64): the camera batch (0x4e8db8: `AddGlowSprite`'s additive, camera-facing quads) and the ground
-//! batch (0x4e8da8: `AddGroundSprite`, `AddGroundQuad`, `AddBlendedSprite`, `AddGroundStrip`), each a texture, the
-//! smallest alpha reference of its quads and a vertex count, drawn in one call per 0x800 vertices; `GetEffectFogFactor`;
-//! the plane models (`CreateHorizontalPlaneModel` 0x10281f, `CreateStandingPlaneModel` 0x102b1c, their releases).
-//! The renderer owns the batches ([`Batches`]) and the scene the plane models.
+//! The effects' two quad batches and the shared plane models. The camera batch has the glows' additive quads that face
+//! the camera, the ground batch the sprites, quads and strips that lie or stand in the scene; each has a texture, the
+//! smallest alpha reference of its quads and its vertices, and is drawn in one call for every 0x800 vertices. The
+//! renderer owns the batches ([`Batches`]) and the scene the plane models.
 //!
 //! Drawn only (the renderer's thread): nothing here is simulation state.
 
@@ -49,7 +47,7 @@ impl Default for Batches {
 }
 
 impl Batches {
-    /// `BeginEffectBatches` (0x102724): both batches empty with `texture`, in a pass of `scene`'s states. (The original referenced the GE texture for
+    /// `BeginEffectBatches`: both batches empty with `texture`, in a pass of `scene`'s states. (The original referenced the GE texture for
     /// each batch and `EndEffectBatches` dropped both: the renderer's texture needs neither.)
     pub fn begin(&mut self, texture: EeGfxTexture, scene: SceneState) {
         self.scene = scene;
@@ -118,8 +116,8 @@ impl<'a> BatchRecorder<'a> {
         (camera.yaw, camera.pitch)
     }
 
-    /// `FlushEffectBatch` (0x103db7, the camera batch: additive, no fog, no culling, z test only, white light) and
-    /// `FlushEffectGroundBatch` (0x103ea6: alpha-blended, prelit), each then empty.
+    /// `FlushEffectBatch` (the camera batch: additive, no fog, no culling, z test only, white light) and
+    /// `FlushEffectGroundBatch` (alpha-blended, prelit), each then empty.
     pub fn flush(&mut self, kind: EffectBatchKind) {
         let r = self.system.renderer();
         let batch = r.effect_batches_mut().state(kind);
@@ -147,7 +145,7 @@ impl<'a> BatchRecorder<'a> {
         self.system.renderer().effect_batches_mut().vertices[slot(kind)] = vertices;
     }
 
-    /// `FlushEffectBatches` (0x103f64): what the ground batch and then the camera batch still hold.
+    /// `FlushEffectBatches`: what the ground batch and then the camera batch still hold.
     pub fn flush_all(&mut self) {
         for kind in [EffectBatchKind::GroundBlended, EffectBatchKind::CameraAdditive] {
             if self.state(kind).count != 0 {
@@ -172,7 +170,7 @@ impl<'a> BatchRecorder<'a> {
         self.state(kind).count += 4;
     }
 
-    /// `GetEffectFogFactor` (0x1030c8) with the pass's fog on (`fog`) or off.
+    /// `GetEffectFogFactor` with the pass's fog on (`fog`) or off.
     fn fog_factor(&mut self, point: &Ge3DPoint, fog: bool) -> f32 {
         let r = self.system.renderer();
         let a = r.effect_batches_mut().scene.fog;
@@ -181,7 +179,7 @@ impl<'a> BatchRecorder<'a> {
         effects::fog_factor(*point, fog.as_ref(), &inverse)
     }
 
-    /// `AddGlowSprite` (0x10317d), `AddGroundSprite` (0x1033f1) and `AddBlendedSprite` (0x10387b): a list's sprite by
+    /// `AddGlowSprite`, `AddGroundSprite` and `AddBlendedSprite`: a list's sprite by
     /// its kind.
     pub fn sprite(&mut self, s: &Sprite) {
         let p = s.position;
@@ -205,7 +203,7 @@ impl<'a> BatchRecorder<'a> {
         }
     }
 
-    /// `AddGroundQuad` (0x103634): a ground quad with an opacity a corner.
+    /// `AddGroundQuad`: a ground quad with an opacity a corner.
     pub fn ground_quad(&mut self, q: &GroundQuad) {
         let q = *q;
         self.add(EffectBatchKind::GroundBlended, q.alpha_ref, |_| {
@@ -213,7 +211,7 @@ impl<'a> BatchRecorder<'a> {
         });
     }
 
-    /// `AddGroundStrip` (0x103ac8): an upright strip between two points.
+    /// `AddGroundStrip`: an upright strip between two points.
     pub fn ground_strip(&mut self, s: &GroundStrip) {
         let s = *s;
         let origin = EeGfxTexCoord { u: s.offset.0, v: s.offset.1 };
@@ -224,7 +222,7 @@ impl<'a> BatchRecorder<'a> {
     }
 }
 
-/// `CreatePlaneModels` (0x1030ab): the horizontal plane, then the standing one, each replacing (dereferencing) the
+/// `CreatePlaneModels`: the horizontal plane, then the standing one, each replacing (dereferencing) the
 /// last: a model of two polygons and four vertices made, referenced, its mesh stored, material 0 over all of it, its
 /// bounding volumes.
 pub fn create_planes(x: &mut DrawList, shared: &BuiltCounts) {
@@ -243,7 +241,7 @@ pub fn create_planes(x: &mut DrawList, shared: &BuiltCounts) {
     }
 }
 
-/// `ReleasePlaneModels` (0x104275): the horizontal plane, then the standing one, dereferenced.
+/// `ReleasePlaneModels`: the horizontal plane, then the standing one, dereferenced.
 pub fn release_planes(x: &mut DrawList, shared: &BuiltCounts) {
     for plane in EffectPlane::ALL {
         if let Some(old) = shared.set_effect_plane(plane, None) {

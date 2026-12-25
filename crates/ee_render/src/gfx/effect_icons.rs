@@ -19,7 +19,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 
-/// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
+/// The degrees-to-radians factor's first half (loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
 /// How high above the ground the icons are drawn (`GetHeightOffset`).
 const HEIGHT_OFFSET: f32 = 0.05;
@@ -72,8 +72,6 @@ impl Default for EeGfxEffectMarching {
 /// What `IsIconShown` reads of the effect's unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxIconUnit {
-    /// the effect has a unit
-    pub has_unit: bool,
     /// its class is a land building, and its tile size
     pub land_building: bool,
     pub tile_size: i32,
@@ -85,7 +83,8 @@ pub struct EeGfxIconUnit {
 
 /// What the marching icons ask.
 pub trait MarchingIconsHost: EffectHost + PlaceHost {
-    fn icon_unit(&mut self) -> EeGfxIconUnit;
+    /// None without a unit
+    fn icon_unit(&mut self) -> Option<EeGfxIconUnit>;
     /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool;
 }
@@ -105,17 +104,17 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
     Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }
 }
 
-/// `IsIconShown` (0xe3cdf): the unit has an owner, and the spot is not already under the owner's area effect of the
+/// `IsIconShown`: the unit has an owner, and the spot is not already under the owner's area effect of the
 /// icons' type (always, with no type).
 fn icon_shown<H: MarchingIconsHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
-    let u = h.icon_unit();
-    let Some(player) = u.player.filter(|_| u.has_unit) else { return false };
+    let Some(u) = h.icon_unit() else { return false };
+    let Some(player) = u.player else { return false };
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
     let at = Ge2DPoint { x: offset.x + (radius + u.x), y: offset.y + (radius + u.y) };
     area_type == 0 || !h.area_effect(area_type, at, player)
 }
 
-/// `LayOutIcons` (0xe42db): the shown offsets at the current angle, the angle advanced by the tick (kept within a
+/// `LayOutIcons`: the shown offsets at the current angle, the angle advanced by the tick (kept within a
 /// turn either way), the effect on the unit.
 fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &EeGfxGraphicFacts, h: &mut H) {
     let (kind, count, area_type) = (r.base.kind, r.own.count, r.own.area_type);
@@ -156,7 +155,7 @@ pub fn marching<H: MarchingIconsHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe3b1d on the unit: the icon count, the spin (degrees per second) and the area effect type from the
+        // on the unit: the icon count, the spin (degrees per second) and the area effect type from the
         // graphic effect, hidden; the radius: the circle's param 1, the square's half diagonal
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
@@ -174,9 +173,9 @@ pub fn marching<H: MarchingIconsHost>(
             }
             Ok(())
         }
-        // 0xe3df8: the graphic's media
+        // the graphic's media
         EffectOp::SetUp => Ok(h.load_media()?),
-        // 0xe3c32: the unit's position and the offsets for the draw, the water's queue, while visible; 10 while hidden
+        // the unit's position and the offsets for the draw, the water's queue, while visible
         EffectOp::Queue => {
             let seen = h.base_queue(r.base);
             if let Some(layout) = &mut r.own.lists {
@@ -192,7 +191,7 @@ pub fn marching<H: MarchingIconsHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe41ef: the simulation settles death and pending effects
+        // the simulation settles death and pending effects
         // before asking us to hide a retiring icon or lay out a survivor.
         EffectOp::Step => {
             if g.icon == IconFrame::Retire {
@@ -211,7 +210,7 @@ pub fn marching<H: MarchingIconsHost>(
     }
 }
 
-/// The icons' draw (0xe3e92): one model an icon.
+/// The icons' draw: one model an icon.
 pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.plane();
     let mut scale = g.size;
@@ -225,8 +224,7 @@ pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut
     let mut t = GeTransformation::IDENTITY;
     for ground in pictures.grounds() {
         t.set_orientation(RotationOrder::Ypr, x.camera_yaw() * 0.5, 0.0, 0.0);
-        if ground.has {
-            let mut p = ground.point;
+        if let Some(mut p) = *ground {
             p.z += HEIGHT_OFFSET;
             let value = x.fog_factor(&p);
             x.light(value);
@@ -248,7 +246,7 @@ pub fn marching_file<H: MarchingIconsHost, F: FileIo>(
 ) -> Result<()> {
     let m = &mut *r.own;
     if load {
-        // 0xe3e0f: no type until it reads one
+        // no type until it reads one
         m.lists = None;
         r.base.shown = None;
         m.visible = false;
@@ -260,7 +258,6 @@ pub fn marching_file<H: MarchingIconsHost, F: FileIo>(
         m.area_type = f.read_u32()? as i32;
         Ok(())
     } else {
-        // 0xe4182
         f.write_f32(m.angle)?;
         f.write_f32(m.speed)?;
         f.write_u32(m.count)?;

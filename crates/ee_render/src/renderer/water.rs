@@ -30,8 +30,8 @@ pub struct WaterDraw {
     pub draws: Vec<MaterialDraw>,
 }
 
-/// The plan's water polygons on the map's points: a corner `[a][b]` is the water over the point (left + a,
-/// bottom + b), coloured by the water and darkened by that point's visibility. The first
+/// The plan's water polygons on the map's points: a corner is the water over its point of the window,
+/// coloured by the water and darkened by that point's visibility. The first
 /// [`WATER_POLYGON_CAPACITY`] only (the classic arrays' size).
 pub fn water_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
     let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
@@ -39,14 +39,13 @@ pub fn water_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
         .iter()
         .take(WATER_POLYGON_CAPACITY)
         .map(|p| {
-            let point = |i: usize| (x0.wrapping_add(p.vertices[i].a), y0.wrapping_add(p.vertices[i].b));
-            let points = [point(0), point(1), point(2)];
+            let points = p.vertices.map(|[a, b]| (x0.wrapping_add(a), y0.wrapping_add(b)));
             PlannedPolygon {
                 corners: points.map(|(x, y)| CornerAt::Water(x, y)),
                 visibility: points.map(Some),
                 color: [CornerColor::Water; 3],
                 alpha: p.alpha,
-                uv: p.uv,
+                uv: p.uv.unwrap_or_default(),
                 material: p.material,
             }
         })

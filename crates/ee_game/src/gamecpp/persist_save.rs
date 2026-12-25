@@ -28,11 +28,11 @@ struct Muted {
 }
 
 fn major() -> i64 {
-    super::global_objects::kSaveGameMajorVersion as i64
+    super::global_objects::SAVE_MAJOR_VERSION as i64
 }
 
 fn minor() -> i64 {
-    super::global_objects::kSaveGameMinorVersion as i64
+    super::global_objects::SAVE_MINOR_VERSION as i64
 }
 
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
@@ -100,10 +100,10 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     header.fields.num_players = sim_world.world_record.max_players as u32;
 }
 
-/// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
+/// `TrimAutoSaves("AutoSave*" + SAVED_GAME_EXTENSION, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
 /// the preferences' count deleted.
 pub fn trim_auto_saves_now() {
-    let extension = super::global_objects::gSavedGameExtension.to_vec();
+    let extension = super::global_objects::SAVED_GAME_EXTENSION.to_vec();
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
     let max = super::records::with_settings(|s| s.number_of_auto_saves) as u32;

@@ -9,7 +9,7 @@
 //! lines from `models.rs` and the unit's colours and compares the digests.
 
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::models::{area_effect_ring, selection_model};
+use crate::gfx::models::{area_effect_ring, selection_model, ModelDetail};
 use crate::view::golden_mouse::{digest, Log};
 use ee_base::math::types::Ge3DPoint;
 
@@ -57,16 +57,16 @@ fn the_ring_models_match_the_cpp_golden() {
             }
             material(&mut log, 10, 26);
             for size in 0..3 {
-                let m = selection_model(detail, size);
+                let m = selection_model(ModelDetail::from_setting(detail), size);
                 log.t("model");
-                for i in 0..m.count as usize {
-                    vertex(&mut log, i, m.points[i], m.coords[i], SELECTION_COLORS[m.colors[i] as usize]);
+                for i in 0..m.points.len() {
+                    vertex(&mut log, i, m.points[i], m.coords[i], SELECTION_COLORS[m.shades[i] as usize]);
                 }
                 log.t("polys");
-                for &i in &m.indices[..m.count as usize * 3] {
+                for &i in m.triangles.iter().flatten() {
                     log.i(i as i64);
                 }
-                material(&mut log, m.count, m.count);
+                material(&mut log, m.points.len() as u32, m.points.len() as u32);
             }
             let line = format!("models {n}{}", log.0);
             let want = lines.iter().find(|l| l.starts_with(&format!("models {n} "))).expect("golden line");

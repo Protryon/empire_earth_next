@@ -1,6 +1,7 @@
 //! Capture order confirmations while the issuing group and its goal queues
 //! still belong to the command. Reading a marker never invokes a goal action.
 
+use crate::formations::FormationKind;
 use crate::ids::UnitId;
 use crate::unit_ids::EEUnitGoalKind as Kind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -213,12 +214,12 @@ impl MarkerOrder {
 
 /// Which units of a group of `count` show a marker, by their formation slot and their place in the group. Dense
 /// formations show one for each five percent of the group.
-fn marker_rule(formation: i32, count: usize) -> impl Fn(u32, usize) -> bool {
+fn marker_rule(formation: FormationKind, count: usize) -> impl Fn(u32, usize) -> bool {
+    use FormationKind::*;
     move |slot, place| match formation {
-        0 => slot < 15,
-        1..=5 => slot < 20,
-        6 | 7 => place.is_multiple_of((count as f32 * 0.05f32).ceil().max(1.) as usize),
-        _ => false,
+        ShortLine => slot < 15,
+        LongLine | LooseLine | StaggeredLine | DeepWedge | ShallowWedge => slot < 20,
+        InwardCircle | OutwardCircle => place.is_multiple_of((count as f32 * 0.05f32).ceil().max(1.) as usize),
     }
 }
 
@@ -242,8 +243,9 @@ mod tests {
         crate::units::goals::grow_unit_goal_queues(&mut unit, 2);
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
         let (id, handle) = world.units_mut().insert(unit, false);
-        let formation = crate::formations::units::formation_new_in(&mut world, 0);
-        let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
+        let formation = crate::formations::units::formation_new_in(&mut world, FormationKind::ShortLine);
+        let group =
+            world.groups_mut().alloc(Group { formation: Some(formation), units: vec![handle], ..Default::default() });
         (world, group, id, handle, goal)
     }
 

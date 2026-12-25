@@ -66,7 +66,7 @@ impl PostGameHost for FakePostGameHost {
     fn campaign_name(&mut self) -> Vec<u8> {
         b"Greek".to_vec()
     }
-    fn load_campaign(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+    fn load_campaign(&mut self, name: &[u8]) -> bool {
         assert_eq!(name, b"Greek");
         self.actions.push(CampaignAction::Load);
         self.campaign_loads

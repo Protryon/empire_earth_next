@@ -25,7 +25,7 @@ impl EditorSubscreensScreen {
             designed_height: theme::DESIGN.height,
         };
         // `editor_sefmx.rs`: the Players tab's `gSeplScreenFont = gU531938` (the game's Arial 14)
-        let large_font = ControlFont::global(FONT_U531938);
+        let large_font = ControlFont::global(FONT_ARIAL14);
 
         let dark_hdr = |caption: &'a str, w: f32, h: f32| -> Element<'a, Message, R> {
             let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
@@ -170,8 +170,8 @@ impl EditorSubscreensScreen {
 
         // the editor's global fonts (`editor_players.rs` `EE_SCREENS_SEPL_FONT_*`): `gU531930`, `gU531934`,
         // `gFontArial18`
-        let small_font = ControlFont::global(FONT_U531930);
-        let med_font = ControlFont::global(FONT_U531934);
+        let small_font = ControlFont::global(FONT_ARIAL10);
+        let med_font = ControlFont::global(FONT_ARIAL12);
         let title_font = ControlFont::global(FONT_ARIAL18);
         let dark_bg_50 = Color::from_rgba(0.0, 0.0, 0.0, 0.50);
 

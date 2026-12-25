@@ -456,14 +456,6 @@ impl Host for RelayHost {
         address.into_iter().collect()
     }
 
-    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
-        peer_of(address).map(|peer| peer_name(peer).into_bytes())
-    }
-
-    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
-        parse_ipv4(text)
-    }
-
     fn adapters(&self, max: u32) -> Vec<Adapter> {
         let relay = Adapter {
             description: b"Lobby relay".to_vec(),

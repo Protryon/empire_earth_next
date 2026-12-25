@@ -5,7 +5,6 @@ use crate::gfx::effect_2d_mock::Host;
 use crate::gfx::effect_draw::{drawn_effect, TestPictures};
 use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{EeGfxEffectRecord, Stop};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
@@ -26,7 +25,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn owner() -> Host {
     let mut h = Host {
-        unit: EeGfxIconUnit { has_unit: true, player: PlayerId::new(3), x: 10.0, y: 20.0, ..Default::default() },
+        unit: Some(EeGfxIconUnit { player: PlayerId::new(3), x: 10.0, y: 20.0, ..Default::default() }),
         ..Default::default()
     };
     h.location.m[0][3] = 10.0;
@@ -97,8 +96,8 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
 fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     let mut r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     let mut h = owner();
-    h.unit.land_building = true;
-    h.unit.tile_size = 3;
+    let unit = h.unit.as_mut().unwrap();
+    (unit.land_building, unit.tile_size) = (true, 3);
     let g = EeGfxGraphicFacts { int_param1: 1, ..facts() };
     {
         let _ = marching(EffectOp::Start(EffectStart::OnUnit(None)), of!(r, Marching), &g, &mut h);
@@ -110,7 +109,7 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     assert!(!own!(r, Marching).visible);
     // without a player nothing shows
     let mut h = owner();
-    h.unit.player = None;
+    h.unit.as_mut().unwrap().player = None;
     let mut r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     // SAFETY: as above
     {
@@ -123,12 +122,12 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
 #[test]
 fn draw_puts_each_icon_on_the_ground_fog_lit() {
     let r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
-    let ground = |has, x, y, z| EeGfx2DPoint { has, point: Ge3DPoint { x, y, z } };
-    let grounds = vec![ground(true, 2.0, 2.0, 2.0), ground(false, -4.0, 2.0, 0.0), ground(true, 1.0, 2.0, 1.0)];
+    let ground = |x, y, z| Some(Ge3DPoint { x, y, z });
+    let grounds = vec![ground(2.0, 2.0, 2.0), None, ground(1.0, 2.0, 1.0)];
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let g = EeGfxGraphicFacts { has_object: true, alpha_ref: 0.25, ..facts() };
+    let g = EeGfxGraphicFacts { alpha_ref: 0.25, ..facts() };
     drawn_effect(&mut x, &r, &g, &TestPictures { grounds, ..Default::default() });
-    assert_eq!(&x.calls[..5], ["alpharef 0.25", "zbuffer 2", "blend 1 0", "shading 1", "lighting White"]);
+    assert_eq!(&x.calls[..5], ["alpharef 0.25", "zbuffer 2", "blend One Zero", "shading 1", "lighting White"]);
     // the icon off the map is skipped; the size 0 draws at scale 1
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
     assert!(x.calls.contains(&"transform 2 2 2.05".to_string()));

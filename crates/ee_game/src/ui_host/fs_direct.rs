@@ -67,7 +67,7 @@ pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
 /// Checksum of the editor's selected scenario file.
 pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
     let mut pattern = until_nul(t.bytes()).to_vec();
-    pattern.extend_from_slice(crate::gamecpp::global_objects::gScenarioExtension);
+    pattern.extend_from_slice(crate::gamecpp::global_objects::SCENARIO_EXTENSION);
     let pattern = std::ffi::CString::new(pattern).expect("scenario pattern excludes NULs");
     let mut scenarios = TempSpec::startup_file(SCENARIOS, b"");
     u64::from(crate::gamecpp::entry::directory_checksum(FsFileMut::Spec(&mut scenarios.0), pattern.as_c_str()))

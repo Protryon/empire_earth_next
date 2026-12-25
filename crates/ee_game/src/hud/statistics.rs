@@ -2,11 +2,7 @@
 //! Each subsequent refresh only needs the local conversion count.
 
 #[cfg(not(test))]
-const CONVERSIONS: u32 = 95;
-#[cfg(not(test))]
-const WONDERS_TO_WIN: u32 = 96;
-#[cfg(not(test))]
-const WONDERS_AVAILABLE: u32 = 97;
+use crate::iced_ui::hud::Control;
 
 fn shown_epoch(start: i32, end: i32) -> i32 {
     (start + 2).min(end).max(3)
@@ -49,7 +45,7 @@ pub(crate) fn select(world: &ee_sim::World) {
     use crate::iced_ui::hud_model::record_label;
     use crate::ui_host::game_calls::string;
     let wonders = crate::ui_runtime::uit_direct::group_wonders_to_win(world);
-    record_label(WONDERS_TO_WIN, &count_line(&string(30409), wonders, None));
+    record_label(Control::WondersToWin, &count_line(&string(30409), wonders, None));
     let epoch = ee_sim::world::WorldView::from_world(world)
         .and_then(|view| view.current_player_in(world))
         .and_then(|player| player.player().objects.technologies)
@@ -58,7 +54,7 @@ pub(crate) fn select(world: &ee_sim::World) {
             world.tech().epoch_title_id(shown_epoch(tree.start_epoch, tree.end_epoch))
         })
         .expect("a live tech tree");
-    record_label(WONDERS_AVAILABLE, &epoch_line(&string(30408), &string(epoch as u32)));
+    record_label(Control::WondersAvailable, &epoch_line(&string(30408), &string(epoch as u32)));
     refresh(world);
 }
 
@@ -71,8 +67,8 @@ pub(crate) fn refresh(world: &ee_sim::World) {
     let conversions = crate::ui_host::ui15a_direct::group_conversions(world);
     let limit = crate::ui_runtime::uit_lobby::group_conversions_max();
     let line = count_line(&crate::ui_host::game_calls::string(30410), conversions, Some(limit));
-    if label_changed(CONVERSIONS, &line) {
-        record_label(CONVERSIONS, &line);
+    if label_changed(Control::Conversions, &line) {
+        record_label(Control::Conversions, &line);
     }
 }
 

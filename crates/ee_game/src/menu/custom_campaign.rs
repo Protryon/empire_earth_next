@@ -42,9 +42,9 @@ pub struct Campaign {
 /// model before doing file I/O or opening another screen.
 pub trait CustomCampaignHost {
     fn reset_list(&mut self);
-    fn files(&mut self, world: &mut ee_sim::World) -> Vec<Vec<u8>>;
-    fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8>;
-    fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
+    fn files(&mut self) -> Vec<Vec<u8>>;
+    fn extension(&mut self) -> Vec<u8>;
+    fn built_in(&mut self, name: &[u8]) -> bool;
     fn append(&mut self, name: &[u8]);
     fn select_first(&mut self);
     fn selected(&mut self) -> Vec<u8>;
@@ -85,12 +85,12 @@ pub fn execute(host: &mut impl CustomCampaignHost, command: Command, world: &mut
     match command {
         Command::Open => {
             host.reset_list();
-            let files = host.files(world);
-            let extension = host.extension(world);
+            let files = host.files();
+            let extension = host.extension();
             let mut found = false;
             for file in &files {
                 let name = campaign_name(file, &extension);
-                if !host.built_in(name, world) {
+                if !host.built_in(name) {
                     host.append(name);
                     found = true;
                 }

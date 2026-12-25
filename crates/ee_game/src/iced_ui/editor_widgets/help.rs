@@ -10,7 +10,7 @@ use iced_widget::{container, Space, Stack};
 
 use super::super::theme;
 use super::super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
-use crate::gamecpp::startup::FONT_U531934;
+use crate::gamecpp::startup::FONT_ARIAL12;
 
 /// `kToolTipShadowOpacity` and `TOOL_TIP_SHADOW_OFFSET`.
 const SHADOW_OPACITY: f32 = 0.4;
@@ -43,7 +43,7 @@ impl HelpPopup {
         let text_layout =
             TextLayout { fonts, window_height: sy * theme::DESIGN.height, designed_height: theme::DESIGN.height };
         let rect = Rectangle { x: 0.0, y: 0.0, width: w, height: h };
-        let font = ControlFont::global(FONT_U531934);
+        let font = ControlFont::global(FONT_ARIAL12);
         let inner: Element<'a, M, R> =
             match text_layout.label(&self.text, rect, font, 0.0, Align::Left, true, Color::BLACK) {
                 Some(placed) => placed.width(Length::Fill).height(Length::Fill).into(),

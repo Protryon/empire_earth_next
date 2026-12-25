@@ -324,7 +324,7 @@ pub fn fill_unit_fields<H: FillHost>(
                 0.0,
             );
         }
-        out.command_type = c.command_type() as i32;
+        out.command = c.command_type();
         out.animation = cf.animation as i32;
         if unit.hit_points() > 0 {
             if let Some(strength) = host.morale(ch) {
@@ -386,7 +386,7 @@ pub fn fill_unit_fields<H: FillHost>(
         out.current_frame = 0;
         out.next_frame = 0;
         out.fraction = 0.0;
-        out.command_type = 0;
+        out.command = EEUnitActionID::kActionInvalid;
         out.animation = 0;
     }
     let m = out.transformation.m;
@@ -466,6 +466,29 @@ pub trait OpacityHost {
 
 const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 
+/// How a building that hides a unit is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HiddenUnits {
+    /// Always opaque.
+    Opaque = 0,
+    /// See-through while a unit is behind it.
+    #[default]
+    Normal = 1,
+    /// Always see-through.
+    Transparent = 2,
+}
+
+impl HiddenUnits {
+    /// The setting's number. The game goes from any other to the first, as from the last.
+    pub fn from_number(number: u32) -> Self {
+        match number {
+            0 => Self::Opaque,
+            1 => Self::Normal,
+            _ => Self::Transparent,
+        }
+    }
+}
+
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
 /// host callbacks run.
 pub struct EeGfxUnitOpacityFacts {
@@ -478,17 +501,17 @@ pub struct EeGfxUnitOpacityFacts {
 }
 
 impl EeGfxUnitOpacityFacts {
-    pub fn of(world: &World, unit: &ee_sim::world::Unit, show_hidden: i32, stats_scale: f32) -> Self {
+    pub fn of(world: &World, unit: &ee_sim::world::Unit, hidden_units: HiddenUnits, stats_scale: f32) -> Self {
         let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("a unit's class");
         let obstacle = class.fields.is_obstacle;
         let unit_handle = unit.key();
-        let translucent = match show_hidden {
-            1 => {
+        let translucent = match hidden_units {
+            HiddenUnits::Normal => {
                 (obstacle || unit.hidden_flags.get().moved())
                     && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
-            2 => obstacle,
-            _ => false,
+            HiddenUnits::Transparent => obstacle,
+            HiddenUnits::Opaque => false,
         };
         let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);

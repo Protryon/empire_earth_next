@@ -35,7 +35,6 @@ fn facts() -> EeGfxGraphicFacts {
     EeGfxGraphicFacts {
         size: 2.0,
         duration: 50000,
-        has_object: true,
         alpha_ref: 0.5,
         tick_time: 100.0,
         tick_seconds: 0.1,
@@ -141,7 +140,7 @@ fn the_ball_draws_itself_and_its_glow_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "texture",
@@ -165,7 +164,7 @@ fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     let mut r = made(GraphicKind::TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.25, blue: 0.0 };
     own_mut!(r, Shot).draw_position = 0.75;
-    let g = EeGfxGraphicFacts { flag1: true, has_object: false, ..facts() };
+    let g = EeGfxGraphicFacts { flag1: true, alpha_ref: 0.0, ..facts() };
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(x.calls[0], "alpharef 0");
     assert_eq!(x.calls[5], "color 1 0.25 0");

@@ -23,7 +23,7 @@ impl EditorSubscreensScreen {
             window_height: sy * theme::DESIGN.height,
             designed_height: theme::DESIGN.height,
         };
-        let large_font = ControlFont::global(FONT_U531938);
+        let large_font = ControlFont::global(FONT_ARIAL14);
 
         let dark_hdr = |caption: &'a str, w: f32, h: f32| -> Element<'a, Message, R> {
             let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };

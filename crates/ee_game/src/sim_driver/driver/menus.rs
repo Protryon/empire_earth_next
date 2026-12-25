@@ -10,10 +10,10 @@ impl Driver {
     pub(super) fn click(&self, screen: ScreenId, control: u32, session_cell: &crate::sim_world::WorldCell) {
         let form = screen.number();
         match self.game.click(screen, control, &mut ReleasedWorld::new(session_cell)) {
-            Some(0) => {}
+            Some(Press::Done) => {}
             None => self.fail(&format!("click: the UI thread did not take control {control} of form {form}")),
-            Some(1) => self.fail(&format!("click: form {form} control {control} is not on top")),
-            _ => self.fail(&format!("click: control {control} has no trigger event")),
+            Some(Press::NotOnTop) => self.fail(&format!("click: form {form} control {control} is not on top")),
+            Some(Press::NoTrigger) => self.fail(&format!("click: control {control} has no trigger event")),
         }
     }
 
@@ -44,10 +44,10 @@ impl Driver {
             Ok(k) => k,
             Err(e) => self.fail(&e),
         };
-        if selection != index as i32 {
+        if selection != Some(index) {
             self.pick(control, index as u32, &format!("{label}: the lobby went away"), session_cell);
             self.wait_for(&format!("{label} to stick"), 20.0, || {
-                self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
+                self.game.combo_lines(control).is_some_and(|(_, s)| s == Some(index))
             });
         }
         lock(&self.run).chosen.push(Chosen {
@@ -55,7 +55,7 @@ impl Driver {
             label: label.to_string(),
             value: value.to_string(),
             line: lines[index].clone(),
-            index: index as i32,
+            index,
         });
         self.note(&format!("LOBBY {label}: control {control} = {index} '{}'", lines[index]));
     }
@@ -73,9 +73,8 @@ impl Driver {
                 && [177, 179, 207].iter().all(|&c| filled(c))
         });
         let mut choice = |name: &str| {
-            let k = self.game.engine_choice(name);
-            if k >= 0 {
-                return Ok(k);
+            if let Some(engine) = self.game.engine_choice(name) {
+                return Ok(engine.number() as i32);
             }
             let ids = self.game.engine_ids();
             let mut known = String::from("classic, random");
@@ -103,30 +102,30 @@ impl Driver {
         }
         let chosen = lock(&self.run).chosen.clone();
         for c in &chosen {
-            if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == c.index) {
+            if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == Some(c.index)) {
                 self.fail(&format!("lobby selection of control {} changed after setting it", c.control));
             }
         }
     }
 
     /// The line of `name` in a screen's list (None: not listed or not on top) and the list's selection.
-    fn list_line(&self, which: i32, name: &str) -> (Option<usize>, u32) {
-        match self.game.list_lines(which) {
+    fn list_line(&self, list: ScreenList, name: &str) -> (Option<usize>, Option<usize>) {
+        match self.game.list_lines(list) {
             Some((lines, selection)) => (lines.iter().position(|l| l == name), selection),
-            None => (None, u32::MAX),
+            None => (None, None),
         }
     }
 
     /// The screen's list's line of `name` selected, as its keys select one.
-    fn select_listed(&self, which: i32, name: &str, listed: &str, stick: &str, gone: &str) {
-        self.wait_for(listed, 60.0, || self.list_line(which, name).0.is_some());
-        let line = self.list_line(which, name).0.unwrap_or(0);
-        if !self.game.list_select(which, line as u32) {
+    fn select_listed(&self, list: ScreenList, name: &str, listed: &str, stick: &str, gone: &str) {
+        self.wait_for(listed, 60.0, || self.list_line(list, name).0.is_some());
+        let line = self.list_line(list, name).0.unwrap_or(0);
+        if !self.game.list_select(list, line) {
             self.fail(gone);
         }
         self.wait_for(stick, 20.0, || {
-            let (l, s) = self.list_line(which, name);
-            l == Some(line) && s == line as u32
+            let (l, s) = self.list_line(list, name);
+            l == Some(line) && s == Some(line)
         });
         sleep_ms(200);
     }
@@ -149,36 +148,26 @@ impl Driver {
         if !Self::copy_file(&load, &staged) {
             self.fail(&format!("--load-save: cannot copy {load} to {staged}"));
         }
-        let button = session_cell.command(|sim_world| {
-            self.game.control_with_event(ScreenId::SinglePlayer, MenuCommand::LoadGame.into(), sim_world)
-        });
-        if button < 0 {
-            self.fail("--load-save: no Load Game button on the single-player form");
-        }
-        self.click(ScreenId::SinglePlayer, button as u32, session_cell);
+        let missing = "--load-save: no Load Game button on the single-player form";
+        self.press(ScreenId::SinglePlayer, MenuCommand::LoadGame, missing, session_cell);
         self.wait_form(ScreenId::LoadSave, 120.0);
         self.select_listed(
-            EE_SIM_DRIVER_LIST_LOAD,
+            ScreenList::Saves,
             LOAD_NAME,
             "the load screen to list the file",
             "the load selection to stick",
             "--load-save: the load screen went away",
         );
-        let load_button = SaveLoadEvent::SavedGames(PickerEvent::Load);
-        let button = session_cell
-            .command(|sim_world| self.game.control_with_event(ScreenId::LoadSave, load_button.into(), sim_world));
-        if button < 0 {
-            self.fail("--load-save: no Load button on the load screen");
-        }
         self.note(&format!("UI load {load}"));
-        self.click(ScreenId::LoadSave, button as u32, session_cell);
+        let load_button = SaveLoadEvent::SavedGames(PickerEvent::Load);
+        self.press(ScreenId::LoadSave, load_button, "--load-save: no Load button on the load screen", session_cell);
     }
 
     /// --scenario: the file staged as data\Scenarios\EE-SIM scenario, the lobby's game type Scenario, the file
     /// selected on the Play Scenario screen, Load, Start.
     pub(super) fn scenario_from_lobby(&self, session_cell: &crate::sim_world::WorldCell) {
         let scenario = self.opt().scenario.clone();
-        let staged = Self::game_path_to_native(&format!("data\\Scenarios\\{SCENARIO_NAME}{}", self.game.extension(1)));
+        let staged = Self::game_path_to_native(&format!("data\\Scenarios\\{SCENARIO_NAME}.scn"));
         let _ = std::fs::remove_file(&staged);
         if !Self::copy_file(&scenario, &staged) {
             self.fail(&format!("--scenario: cannot copy {scenario} to {staged}"));
@@ -194,7 +183,7 @@ impl Driver {
         self.pick(175, 2, "--scenario: no game type box on the lobby", session_cell);
         self.wait_form(ScreenId::InGameLoad, 120.0);
         self.select_listed(
-            EE_SIM_DRIVER_LIST_SCENARIO,
+            ScreenList::Scenarios,
             SCENARIO_NAME,
             "the play scenario screen to list the file",
             "the scenario selection to stick",
@@ -208,6 +197,21 @@ impl Driver {
         self.note("UI start (scenario)");
     }
 
+    /// The button of `screen` that runs `event` pressed; without one the run fails with `missing`.
+    fn press(
+        &self,
+        screen: ScreenId,
+        event: impl Into<MenuEvent>,
+        missing: &str,
+        session_cell: &crate::sim_world::WorldCell,
+    ) {
+        let event = event.into();
+        match session_cell.command(|sim_world| self.game.control_with_event(screen, event, sim_world)) {
+            Some(button) => self.click(screen, button, session_cell),
+            None => self.fail(missing),
+        }
+    }
+
     fn click_screen_event(
         &self,
         screen: ScreenId,
@@ -216,12 +220,14 @@ impl Driver {
         session_cell: &crate::sim_world::WorldCell,
     ) {
         let event = event.into();
-        let mut button = -1;
+        let mut button = None;
         self.wait_for(what, 60.0, || {
             button = session_cell.command(|sim_world| self.game.control_with_event(screen, event, sim_world));
-            button >= 0
+            button.is_some()
         });
-        self.click(screen, button as u32, session_cell);
+        if let Some(button) = button {
+            self.click(screen, button, session_cell);
+        }
     }
 
     /// --campaign NAME [--scenario-index K]: a shipped campaign's scenario through the campaign screens.
@@ -259,33 +265,30 @@ impl Driver {
         }
         self.wait_form(ScreenId::CampaignScenario, 120.0);
         let mut count = 0;
-        self.wait_for("the campaign's scenario list", 60.0, || {
-            match self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN) {
-                Some((l, _)) => {
-                    count = l.len();
-                    count > 0
-                }
-                None => false,
+        self.wait_for("the campaign's scenario list", 60.0, || match self.game.list_lines(ScreenList::Campaign) {
+            Some((l, _)) => {
+                count = l.len();
+                count > 0
             }
+            None => false,
         });
         sleep_ms(1000);
         if index >= 0 {
             if index as usize >= count {
                 self.fail(&format!("--scenario-index {index} outside the campaign's {count} scenarios"));
             }
-            if !self.game.list_select(EE_SIM_DRIVER_LIST_CAMPAIGN, index as u32) {
+            if !self.game.list_select(ScreenList::Campaign, index as usize) {
                 self.fail("--campaign: the scenario select form went away");
             }
             self.wait_for("the campaign scenario selection to stick", 20.0, || {
-                self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN).is_some_and(|(_, s)| s == index as u32)
+                self.game.list_lines(ScreenList::Campaign).is_some_and(|(_, s)| s == Some(index as usize))
             });
             sleep_ms(500);
         }
-        let (selection, text) = match self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN) {
-            Some((l, s)) => (s, l.get(s as usize).cloned().unwrap_or_else(|| "?".into())),
-            None => (u32::MAX, "?".into()),
-        };
-        self.note(&format!("UI campaign {name} scenario {selection} of {count}: {text}"));
+        let (lines, selection) = self.game.list_lines(ScreenList::Campaign).unwrap_or_default();
+        let selected = selection.and_then(|line| Some((line.to_string(), lines.get(line)?.clone())));
+        let (line, text) = selected.unwrap_or_else(|| ("?".into(), "?".into()));
+        self.note(&format!("UI campaign {name} scenario {line} of {count}: {text}"));
         self.click_screen_event(
             ScreenId::CampaignScenario,
             CampaignEvent::Start,
@@ -300,21 +303,11 @@ impl Driver {
 
     /// --editor-script: Editors, Scenario Editor, the editor form over its default map, the script, the exit.
     pub(super) fn run_editor(&self, session_cell: &crate::sim_world::WorldCell) -> ! {
-        let button = session_cell.command(|sim_world| {
-            self.game.control_with_event(ScreenId::MainMenu, MenuCommand::GameTools.into(), sim_world)
-        });
-        if button < 0 {
-            self.fail("--editor-script: no Editors button on the main menu");
-        }
-        self.click(ScreenId::MainMenu, button as u32, session_cell);
+        let missing = "--editor-script: no Editors button on the main menu";
+        self.press(ScreenId::MainMenu, MenuCommand::GameTools, missing, session_cell);
         self.wait_form(ScreenId::GameTools, 120.0);
-        let button = session_cell.command(|sim_world| {
-            self.game.control_with_event(ScreenId::GameTools, MenuCommand::ScenarioEditor.into(), sim_world)
-        });
-        if button < 0 {
-            self.fail("--editor-script: no Scenario Editor button on the editors' menu");
-        }
-        self.click(ScreenId::GameTools, button as u32, session_cell);
+        let missing = "--editor-script: no Scenario Editor button on the editors' menu";
+        self.press(ScreenId::GameTools, MenuCommand::ScenarioEditor, missing, session_cell);
         self.note("UI scenario editor");
         // the physics runs until the editor form is up (it enters once a communications tick has run), then stops
         let mut last = None;

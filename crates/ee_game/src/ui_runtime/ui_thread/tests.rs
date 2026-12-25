@@ -200,8 +200,8 @@ impl<R: RecordHost> MessageHost for R {
     fn pause_information(&mut self, paused: bool, _: &mut World) {
         self.ask(Op::Information, &[paused.into()]);
     }
-    fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
-        self.ask(Op::SavedGroup, &[control.into()]);
+    fn refresh_saved_group(&mut self, group: i64, _: &mut World) {
+        self.ask(Op::SavedGroup, &[(group.wrapping_add(0xd3) as u32).into()]);
     }
     fn show_information(&mut self, key: usize, _: &QueuedDialog, _: &mut World) {
         self.ask(Op::ShowInformation, &[key as i64]);
@@ -428,7 +428,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x417 => UiSignal::Answer(Answer::Handler(|_| {}, Vec::new())),
         0x418 => {
             let kind = recorded.iter().find(|op| op[0] == CHAT_KIND).map_or(0, |op| op[4]);
-            UiSignal::Chat(ChatLogEntry { kind: kind as u32, ..Default::default() })
+            UiSignal::Chat(ChatLogEntry { kind: ChatKind::from_number(kind as u32), ..Default::default() })
         }
         0x419 => UiSignal::CloseForm(form),
         0x41e => UiSignal::ChangeRasterizer,
@@ -464,9 +464,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
 struct Nothing;
 
 impl game_event::Event for Nothing {
-    fn process(&self, _: Option<FormKey>, _: Option<crate::input::hotkeyobj::HotKey>, _: &mut World) -> i32 {
-        0
-    }
+    fn process(&self, _: Option<FormKey>, _: Option<crate::input::hotkeyobj::HotKey>, _: &mut World) {}
 }
 
 /// The recorded ops that read a chat line's kind and freed the line, a dialog and an answer: the signal has them.

@@ -26,8 +26,8 @@ thread_local! {
 }
 
 /// One of the menu's events and its result.
-pub(crate) fn dispatch(host: &mut Form, event: OptionsEvent, sim_world: &mut ee_sim::World) -> i32 {
-    MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world))
+pub(crate) fn dispatch(host: &mut Form, event: OptionsEvent, sim_world: &mut ee_sim::World) {
+    MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world));
 }
 
 /// The menu's open event (`OptionsEvent::Open`, which its opener hangs on the form) run at its screen's push on the
@@ -70,15 +70,15 @@ impl OptionsHost for Form {
         UiSignal::Restart.post();
     }
 
-    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World) -> i32 {
-        ui_objects_ffi::open_form(screen, world) as i32
+    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World) {
+        ui_objects_ffi::open_form(screen, world);
     }
-    fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
-        ui_objects_ffi::close_form() as i32
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        ui_objects_ffi::close_form();
     }
-    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
+    fn open_settings(&mut self, world: &mut ee_sim::World) {
         crate::menu::settings_form_ffi::set_open_event(crate::menu::settings_form::SettingsEvent::OpenInGame);
-        ui_objects_ffi::open_form(ScreenId::Settings, world) as i32
+        ui_objects_ffi::open_form(ScreenId::Settings, world);
     }
 
     fn is_server(&mut self, world: &ee_sim::World) -> bool {

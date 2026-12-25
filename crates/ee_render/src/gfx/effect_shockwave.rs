@@ -1,8 +1,6 @@
-//! The 2D shockwave (kind 0x12) whole in Rust (`EEE2DShockwave`, 0xe6192..0xe6600, deleted): an
-//! additive camera-facing sprite on a unit (at a random one of its kind 4 tag points, or at the unit) or at a point,
-//! swelling from the effect's start size to its size over the duration (eased in under flag 1, else out) and fading
-//! over its second half. Its age is the aged record's (`effect_aged::aged_step`, `load_aged`, `save_aged`); the C++
-//! host places it (`spawn_point`), loads the media (`load_media`) and keeps `EEEffect2D`'s queue, Load and Save.
+//! The 2D shockwave (kind 0x12): an additive camera-facing sprite on a unit (at a random one of its kind 4 tag points,
+//! or at the unit) or at a point, swelling from the effect's start size to its size over the duration (eased in under
+//! flag 1, else out) and fading over its second half. Its state is its age (`effect_aged.rs`).
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
@@ -30,12 +28,10 @@ pub fn shockwave<H: ShockwaveHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe6192 on a unit
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.draw_age = 0.0;
             Ok(())
         }
-        // 0xe61e2 at a point: `SetPosition`
         EffectOp::Start(EffectStart::At(at)) => {
             {
                 r.own.draw_age = 0.0;
@@ -44,7 +40,7 @@ pub fn shockwave<H: ShockwaveHost>(
             h.move_to_position(r.base);
             Ok(())
         }
-        // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
+        // a unit's at one of its kind 4 tag points; the radius; the media
         EffectOp::SetUp => {
             if g.has_unit {
                 let p = h.spawn_point(TagKind::SHOCKWAVE);
@@ -54,14 +50,13 @@ pub fn shockwave<H: ShockwaveHost>(
             r.base.bounding_radius = g.size;
             Ok(h.load_media()?)
         }
-        // `EEEffect2D::Queue`, then the draw copy and the water's queue
+        // the age for the draw, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe65e2
         EffectOp::Step => {
             if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
                 return Err(Stop::Ended);
@@ -72,7 +67,7 @@ pub fn shockwave<H: ShockwaveHost>(
     }
 }
 
-/// `Load` (0xe6585: the media again, its result ignored) and `Save` (0xe65bc) after `EEEffect2D`'s, whose result both
+/// `Load` (the media again, its result ignored) and `Save` after `EEEffect2D`'s, whose result both
 /// ignore: the age.
 pub fn shockwave_file<H: ShockwaveHost, F: FileIo>(
     load: bool,

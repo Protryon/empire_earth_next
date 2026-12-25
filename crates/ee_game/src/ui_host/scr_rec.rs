@@ -196,7 +196,7 @@ fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
         is_local: true,
         is_ready: true,
         b36: true,
-        engine: 8,
+        engine: ee_sim::ai::seat::ComputerEngine::Listed(8),
     };
     let player = LobbyPlayer { r, name: "Zoé".into() };
     write_player(&mut o.players[1], &player);

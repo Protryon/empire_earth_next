@@ -2001,7 +2001,7 @@ pub(crate) mod tests {
         ObjectHitPoints(u32),
         /// a cast goal's integers
         Ints([i64; 3]),
-        /// a goal's arguments: (ctor, unit a, unit b, the point's bits, flag a, object)
+        /// a goal's arguments: (constructor, unit a, unit b, the point's bits, flag a, object)
         Spec(u32, u32, u32, [u32; 3], u8, usize),
         PlayerSelection(Option<PlayerHandle>),
         SeenBy(u32, Option<PlayerHandle>),
@@ -2186,10 +2186,10 @@ pub(crate) mod tests {
         }
         fn goal_new(&mut self, spec: &EeGoalSpec, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             let trace = crate::units::dry::goal_trace(*spec);
-            self.calls.push(Call::GoalNew(trace.tag, trace.first as u8));
+            self.calls.push(Call::GoalNew(trace.constructor as u32, trace.first as u8));
             if self.specs {
                 self.calls.push(Call::Spec(
-                    trace.tag,
+                    trace.constructor as u32,
                     trace.units[0],
                     trace.units[1],
                     trace.point.map(f32::to_bits),

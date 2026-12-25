@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
+use crate::renderer::terrain_volume::TileRow;
 use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::viewport::GeViewport;
@@ -325,9 +326,9 @@ impl TerrainRender {
         &self.plan
     }
 
-    /// `GetVisibleTileRow`s: the last frame's visible tile rows, each (y, first x, last x).
-    pub fn visible_rows(&self) -> &[[i32; 3]] {
-        self.plan.rows.as_chunks::<3>().0
+    /// `GetVisibleTileRow`s: the last frame's visible tile rows.
+    pub fn visible_rows(&self) -> &[TileRow] {
+        &self.plan.rows
     }
 
     /// `GetTerrainVisibleBottomLeftIndices`: the visible window's bottom-left point.
@@ -350,7 +351,7 @@ impl TerrainRender {
     pub fn update_fog_of_war(&mut self, terrain: &TerrainField, all_visible: bool) {
         let plan = &self.plan;
         let fog = GeTerrainFog {
-            visible_row_count: plan.rows.len() / 3,
+            visible_row_count: plan.rows.len(),
             bottom_left_x: plan.bottom_left_x,
             bottom_left_y: plan.bottom_left_y,
             tile_width: plan.tile_width,
@@ -363,8 +364,8 @@ impl TerrainRender {
         if let Some((water, space)) = terrain_mesh::fog_of_war(
             &view,
             &fog,
-            |i, j| plan.terrain_visible[i * SIDE + j] != 0,
-            |i, j| plan.water_visible[i * SIDE + j] != 0,
+            |i, j| plan.terrain_visible[i * SIDE + j],
+            |i, j| plan.water_visible[i * SIDE + j],
             |i, j, v| terrain_visibility[i * SIDE + j] = v,
             |_i, _j, _v| {},
         ) {
@@ -378,8 +379,7 @@ impl TerrainRender {
     pub fn point_visibility(&self, a: u32, b: u32) -> Option<f32> {
         let (a, b) = (a as usize, b as usize);
         let i = a * SIDE + b;
-        (a < SIDE && b < SIDE && self.plan.terrain_visible.get(i).is_some_and(|&v| v != 0))
-            .then(|| self.terrain_visibility[i])
+        (a < SIDE && b < SIDE && self.plan.terrain_visible.get(i) == Some(&true)).then(|| self.terrain_visibility[i])
     }
 
     /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by id, or by rank

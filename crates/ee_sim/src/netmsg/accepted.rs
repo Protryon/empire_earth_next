@@ -2,6 +2,7 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
+use crate::formations::FormationKind;
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::message_ids::GameMessageKind as Kind;
@@ -222,7 +223,11 @@ impl Sender {
 enum LocalOrder {
     Collision(CollisionCommand),
     Exchange(Exchange),
-    Formation(FormationOrder),
+    /// `None` for a number that names no formation: the group keeps the one it has.
+    Formation {
+        kind: Option<FormationKind>,
+        b5c: bool,
+    },
     /// Without a kind the record's number names no improvement, and nothing can be queued for it.
     RemoveImprovement {
         target: u32,
@@ -246,7 +251,7 @@ impl LocalOrder {
                 Self::RemoveImprovement { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) }
             }
             Kind::ChangeFormation => {
-                Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
+                Self::Formation { kind: FormationKind::from_id(record.u32(1)), b5c: record.bool(2) }
             }
             _ => Self::Selection(SelectionEdit::decode(record)?),
         })
@@ -257,9 +262,9 @@ impl LocalOrder {
         match self {
             Self::Collision(command) => world.collision_settings.apply(command),
             Self::Exchange(order) => exchange_in(world, player, order),
-            Self::Formation(order) => {
-                if let Some(player) = player {
-                    order.apply_in(world, player);
+            Self::Formation { kind, b5c } => {
+                if let (Some(player), Some(kind)) = (player, kind) {
+                    FormationOrder::Network { kind, b5c }.apply_in(world, player);
                 }
             }
             Self::RemoveImprovement { target, kind } => {

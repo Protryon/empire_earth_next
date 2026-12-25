@@ -15,6 +15,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp, clippy::assign_op_pattern, clippy::approx_constant)]
 
 use crate::unit_ids::EEUnitActionID;
+use crate::world::unit_fields::TurnOrder;
 /// `3.1415927f`, `6.2831855f`, `1.5707964f` as the C++ writes them.
 const PI: f32 = 3.141_592_7;
 const TWO_PI: f32 = 6.283_185_5;
@@ -236,7 +237,7 @@ pub fn steady_turn(
     tick_seconds: f32,
     accel: f32,
     max: f32,
-    order: i32,
+    order: TurnOrder,
     command: EEUnitActionID,
 ) -> EeUnitsTurn {
     let step = tick_seconds;
@@ -244,7 +245,7 @@ pub fn steady_turn(
     if max > PM_MAXIMUM_TILT && command != EEUnitActionID::kActionFaceEnemyUnit {
         max = PM_MAXIMUM_TILT;
     }
-    let new = if order == 0 {
+    let new = if order == TurnOrder::Left {
         let mut new = rate - accel * step;
         if new < -max {
             new = -max;
@@ -527,9 +528,18 @@ mod tests {
         assert_eq!(spin_down(2.0, 0.0, 0.125, 0.0, 1.5).rate, 1.5);
         assert_eq!(spin_down(0.0, 0.25, 0.125, 2.0, 1.5), EeUnitsTurn { delta: 0.0, rate: 0.0, heading: 0.25 });
         // the steady turn: at most 20 degrees a second unless the command faces an enemy
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, EEUnitActionID::kActionInvalid).rate, PM_MAXIMUM_TILT);
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 1, EEUnitActionID::kActionFaceEnemyUnit).rate, 1.0);
-        assert_eq!(steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, 0, EEUnitActionID::kActionInvalid).rate, -PM_MAXIMUM_TILT);
+        assert_eq!(
+            steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, TurnOrder::Right, EEUnitActionID::kActionInvalid).rate,
+            PM_MAXIMUM_TILT
+        );
+        assert_eq!(
+            steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, TurnOrder::Right, EEUnitActionID::kActionFaceEnemyUnit).rate,
+            1.0
+        );
+        assert_eq!(
+            steady_turn(0.0, 0.0, 0.125, 8.0, 2.0, TurnOrder::Left, EEUnitActionID::kActionInvalid).rate,
+            -PM_MAXIMUM_TILT
+        );
     }
 
     fn speed_in() -> EeUnitsSpeedIn {

@@ -588,9 +588,8 @@ pub(crate) fn diplomacy_player(
         let game_difficulty = || u8::try_from(sim_world.lobby_options.fields.difficulty).unwrap_or(0);
         let computer = (!human && p.player().computer.is_some()).then(|| {
             let ai = ee_sim::ai::next_game::engine_ai_of(p.player());
-            let engine = crate::cp_engine::choice_of(&ai).and_then(|c| u8::try_from(c).ok());
             ComputerChoice {
-                engine: engine.unwrap_or(crate::cp_engine::CHOICE_CLASSIC as u8),
+                engine: crate::cp_engine::choice_of(&ai).unwrap_or_default(),
                 difficulty: Some(ee_sim::cp::difficulty::own(p.player()).unwrap_or_else(game_difficulty)),
             }
         });

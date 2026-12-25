@@ -1,5 +1,4 @@
-//! The command confirmation (kind 0x41) whole in Rust (`EEE3DCommandConfirmation`, deleted: despite
-//! its name an `EEEffect2D`): the ring under a commanded unit or at a commanded point.
+//! The command confirmation (kind 0x41): the ring under a commanded unit or at a commanded point.
 //! - Made on a unit for one of its goal queues (state 2, no size), or at a point (moved there).
 //! - Set up: the state is int param 1; the colour by the state (4 attack: yellow, red on an enemy's unit; 3 green;
 //!   2 yellow; 1 red; 0 the unit's goal: red where it cannot stand on a seen tile, green for a forced move, else
@@ -7,12 +6,12 @@
 //!   circle's (x 1.25: the start size a fraction of it); the graphic's media loaded (its result ignored).
 //! - Each step it ages by the game speed (ms); a unit's ring (not state 0) follows the unit (a tree: an id-based spot
 //!   on its tile on the ground; a unit without hit points: its model's top point); its animation 0 advances (looping
-//!   with flag 1, else 7 at its end); 7 past the duration.
-//! - Queued with the terrain (after `EEEffect::Queue`) with its age, frame and state; drawn as the ring at its place
+//!   with flag 1, else it ends with it), and past the duration.
+//! - Queued with the terrain with its age, frame and state; drawn as the ring at its place
 //!   facing the camera (yaw - pi/4), swelling and fading on a half sine of its life, without fog, z tested less, alpha
 //!   blended, white lit, in its colour, with the command texture for its state (state 3's animated); fog and z state
 //!   restored.
-//! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
+//! - Not saved, not even what all effects have.
 
 use crate::gestate::CompareFunction;
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};

@@ -339,8 +339,8 @@ impl<T: Numbered> StatusBoxHost for T {
     fn clear_portrait(&mut self, _: &World) {
         self.a(OP_PORTRAIT, 0);
     }
-    fn show_background(&mut self, id: u32, shown: bool) {
-        self.ab(OP_BACKGROUND, id.into(), shown.into());
+    fn show_background(&mut self, background: Background, shown: bool) {
+        self.ab(OP_BACKGROUND, background.number().into(), shown.into());
     }
     fn report_too_many(&mut self, which: IconCount) {
         let line = match which {

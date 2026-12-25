@@ -3,7 +3,6 @@
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use super::*;
 use crate::gfx::effect_obj::tests::{setup, take, world_with_a_map};
@@ -63,7 +62,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert_eq!(refs, (2, 1), "the store's reference");
     m.destroy(1);
     assert_eq!(m.count(true), 1);
-    // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
+    // the update destroys the first; the second, an explosion without parts, ends at its first step
     m.update(token.world, effect_world::tick(token, sim_world), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());

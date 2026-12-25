@@ -116,8 +116,8 @@ pub(super) fn auto_save() {
         let t = time_of_day();
         let mut ext = [0u8; 64];
         {
-            // `gSavedGameExtension` into the buffer (as the C++'s snprintf: at most 63 bytes)
-            let e = crate::gamecpp::global_objects::gSavedGameExtension.to_vec();
+            // `SAVED_GAME_EXTENSION` into the buffer (as the C++'s snprintf: at most 63 bytes)
+            let e = crate::gamecpp::global_objects::SAVED_GAME_EXTENSION.to_vec();
             let n = e.len().min(ext.len() - 1);
             ext[..n].copy_from_slice(&e[..n]);
         }

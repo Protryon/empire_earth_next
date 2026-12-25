@@ -37,8 +37,8 @@ fn technology(number: i32) -> Option<ee_sim::ids::TechnologyId> {
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
     EeScreensBuildWallFields {
         state: t[0].parse().unwrap(),
-        start: EeScreensPoint { x: hex(t[1]), y: hex(t[2]) },
-        end: EeScreensPoint { x: hex(t[3]), y: hex(t[4]) },
+        start: Ge2DPoint { x: hex(t[1]), y: hex(t[2]) },
+        end: Ge2DPoint { x: hex(t[3]), y: hex(t[4]) },
         technology: technology(t[5].parse().unwrap()),
         player: PlayerId::from_index(t[6].parse().unwrap()),
         editor: false,

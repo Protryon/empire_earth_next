@@ -1,7 +1,7 @@
-//! The effect manager schedules the farm's simulation steps and projects each
-//! field onto the draw list. The simulation builds the ground and crop triangles,
-//! moves the stalks and attaches collision to the farm independently of draw state.
-//! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
+//! A farm's field. The effect manager schedules the simulation's steps of the farm and draws it from there: the
+//! simulation builds the triangles of the ground and the crops, moves the stalks and gives the building its collision,
+//! whether it is drawn or not. It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the
+//! two drawn models.
 
 use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, MeshHost};
@@ -20,11 +20,11 @@ use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
 use ee_sim::geom::farm::{self, EeGfxFarmField};
 
-/// 0x4bd920: the crop variant of a tile by (x / 2 % 4, y / 2 % 4).
+/// The crop variant of a tile by (x / 2 % 4, y / 2 % 4).
 const TILE_VARIANT: [[i32; 4]; 4] = [[0, 1, 2, 4], [4, 3, 0, 2], [1, 2, 4, 0], [2, 0, 3, 1]];
-/// 0x4bd960: the ground texture by variant (`GetCropKind`).
+/// The ground texture by variant.
 const CROP_KIND: [u32; 5] = [0, 10, 6, 3, 1];
-/// 0x4bd974: the crop texture by variant (`GetCropFrame`).
+/// The crop texture by variant.
 const CROP_FRAME: [u32; 5] = [13, 7, 8, 11, 9];
 
 /// The two surfaces of a field as they are drawn.
@@ -66,7 +66,7 @@ impl Layer {
         if self.stored {
             return;
         }
-        if model.is_null() {
+        if model.is_none() {
             let (polygons, vertices) = (self.triangles.len() as u32, self.vertices.len() as u32);
             *model = x.create_model(ModelCounts { polygons, vertices }, name, 1);
             x.model_reference(*model);
@@ -120,8 +120,8 @@ impl Default for EeGfxEffectFarm {
     fn default() -> EeGfxEffectFarm {
         EeGfxEffectFarm {
             area: EeGfxVolcanoArea::default(),
-            ground: EeGfxModel::NULL,
-            crops: EeGfxModel::NULL,
+            ground: EeGfxModel::None,
+            crops: EeGfxModel::None,
             mesh: None,
             sway: Default::default(),
             drawn_sway: None,
@@ -148,8 +148,8 @@ pub struct EeGfxFarmUnit {
     pub tile_size: i32,
     /// the complex unit's `is_built`
     pub built: bool,
-    /// the complex unit's `cloaked`: the crop variant (0..4)
-    pub cloaked: i32,
+    /// which frame of the crops the building was given (0..4; its unit keeps it in `cloaked`)
+    pub variant: i32,
 }
 
 impl EeGfxFarmUnit {
@@ -185,13 +185,13 @@ fn f<'a>(r: &'a mut EffectOf<'_, EeGfxEffectFarm>) -> &'a mut EeGfxEffectFarm {
     r.own
 }
 
-/// The crop frame of the unit's variant (`GetCropFrame`; its `cloaked`, 0..4 as the farm sets it: the original read
-/// past its table for another value, the first entry here).
+/// The crop frame of the unit's variant (`GetCropFrame`; 0..4 as the farm sets it: the original read past its
+/// table for another value, the first entry here).
 fn crop_frame(u: &EeGfxFarmUnit) -> u32 {
-    usize::try_from(u.cloaked).ok().and_then(|i| CROP_FRAME.get(i)).copied().unwrap_or(CROP_FRAME[0])
+    usize::try_from(u.variant).ok().and_then(|i| CROP_FRAME.get(i)).copied().unwrap_or(CROP_FRAME[0])
 }
 
-/// `PlaceArea` (0x4f0247): the tile rectangle, centre and vertex row length from the unit's tile and size.
+/// `PlaceArea`: the tile rectangle, centre and vertex row length from the unit's tile and size.
 fn place_area(a: &mut EeGfxEffectFarm, u: &EeGfxFarmUnit) {
     let [x, y] = u.tile_or_far().map(|v| v as f32);
     let size = u.tile_size as f32;
@@ -205,7 +205,7 @@ fn place_area(a: &mut EeGfxEffectFarm, u: &EeGfxFarmUnit) {
     a.row_length = u.tile_size.wrapping_add(1);
 }
 
-/// `HasMoved` (0x4f0aa1): the unit's centre tile is not the field's centre.
+/// `HasMoved`: the unit's centre tile is not the field's centre.
 fn has_moved(a: &EeGfxEffectFarm, u: &EeGfxFarmUnit) -> bool {
     let half = u.tile_size.wrapping_add(1) / 2;
     let [x, y] = u.tile_or_far();
@@ -233,7 +233,7 @@ fn at(p: Ge3DPoint) -> GeTransformation {
     t
 }
 
-/// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles, also for the display, placed; the farm's
+/// `BuildGroundModel`: the ground mesh over the field's tiles, also for the display, placed; the farm's
 /// crop variant from its first drop site's tile.
 fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H, saved_variant: Option<i32>) -> OpResult {
     let u = h.farm_unit();
@@ -266,7 +266,7 @@ fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H, s
     Ok(())
 }
 
-/// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
+/// `BuildCrops`: the crop rows on the ground (as many rows a tile row as the effect's first int
 /// parameter), also for the display, textured with the variant's crop frame.
 fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
     let &EeGfxGraphicFacts { int_param1: rows, .. } = g;
@@ -294,7 +294,7 @@ fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGrap
     });
 }
 
-/// `SetUp` (0x4f0c04): the graphic, the ground, the sway reset; crops once the farm is built.
+/// `SetUp`: the graphic, the ground, the sway reset; crops once the farm is built.
 fn set_up<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H) -> OpResult {
     let made = h.load_media().map_err(Stop::from).and_then(|()| build_ground(r, h, None));
     let built = h.farm_unit().built;
@@ -324,7 +324,7 @@ fn preview_move(
     let ground = Layer::new(field.ground_counts(), field.tile_size, 0, |mesh| farm::ground(&field, terrain, mesh));
     x.store_mesh(a.ground, &ground.vertices, &ground.triangles);
     x.model_bounds(a.ground);
-    if !a.crops.is_null() {
+    if !a.crops.is_none() {
         let rows = g.int_param1 as u32;
         let crops = Layer::new(field.crop_counts(rows), field.tile_size, 0, |mesh| {
             farm::crops(&field, rows, g.size, terrain, mesh)
@@ -383,13 +383,13 @@ pub fn farm_effect<H: FarmHost>(
     x: &mut DrawList,
 ) -> OpResult {
     match op {
-        // 0x4ee64c: the area, the flags
+        // the area, the flags
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             let u = h.farm_unit();
             let a = f(r);
             place_area(a, &u);
-            a.ground = EeGfxModel::NULL;
-            a.crops = EeGfxModel::NULL;
+            a.ground = EeGfxModel::None;
+            a.crops = EeGfxModel::None;
             a.mesh = None;
             a.bb4 = false;
             a.rebuild = true;
@@ -407,7 +407,7 @@ pub fn farm_effect<H: FarmHost>(
             rebuild(r, g, h);
             Ok(())
         }
-        // 0x4f0f26: after the base's pointers, the area clamped to the farm's size, the field rebuilt
+        // after the base's pointers, the area clamped to the farm's size, the field rebuilt
         EffectOp::Repair => {
             let u = h.farm_unit();
             let a = f(r);
@@ -431,7 +431,7 @@ pub fn farm_effect<H: FarmHost>(
             // The first drop site can change after construction. Its current
             // tile can select a different crop animation and freeze a moving
             // collision mesh on reload. The unit already saved its variant.
-            let result = build_ground(r, h, Some(u.cloaked));
+            let result = build_ground(r, h, Some(u.variant));
             let built = h.farm_unit().built;
             f(r).has_crops = built;
             if built {
@@ -455,7 +455,7 @@ pub fn farm_effect<H: FarmHost>(
             h.install_farm(field_model);
             result
         }
-        // 0x4f02e7: the drawn models refreshed, the ground's queue, the draw's reads of the unit
+        // the drawn models refreshed, the ground's queue, the draw's reads of the unit
         EffectOp::Queue => {
             let seen = h.base_queue(r.base).is_ok();
             if !seen || f(r).mesh.is_none() || !h.media_loaded() {
@@ -496,7 +496,7 @@ pub fn farm_effect<H: FarmHost>(
             f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && placed;
             Ok(())
         }
-        // 0x4f1043: a dead farm without a doppelganger ends. Otherwise build and sway
+        // a dead farm without a doppelganger ends. Otherwise build and sway
         // the crops before installing the current collision model on the unit.
         EffectOp::Step => {
             let u = h.farm_unit();
@@ -573,7 +573,7 @@ fn write_surface(f: &mut impl FileIo, surface: Option<&farm::SurfaceHeights>) ->
     Ok(())
 }
 
-/// `Load` (0x4f0c71; the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` (0x4f0fe9) after
+/// `Load` (the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` after
 /// the base's, whose result both ignore.
 pub fn farm_file<H: FarmHost, F: FileIo>(
     load: bool,
@@ -624,7 +624,7 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
     Ok(())
 }
 
-/// The ground and the crops at the unit's opacity (0x4f0ce2).
+/// The ground and the crops at the unit's opacity.
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let a = r.own;
     if !a.draw_shown {
@@ -634,7 +634,7 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut
     x.look(Look { lighting, ..Look::SOLID }, g);
     x.model_opacity(a.ground, a.draw_opacity);
     // A field that was never finished has no crops, though a player can remember it with them.
-    let crops = !a.crops.is_null();
+    let crops = !a.crops.is_none();
     if crops {
         x.model_opacity(a.crops, a.draw_opacity);
     }

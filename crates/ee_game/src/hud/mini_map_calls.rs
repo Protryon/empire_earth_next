@@ -7,9 +7,6 @@ use crate::commands::queue::MinimapAction;
 use crate::hud::mini_map::*;
 use crate::ui_host::game_cpp::Cpp;
 
-/// A transformation's 2D entries (m00 m01 m03 m10 m11 m13), as `EEUIMiniMapMatrix` took them.
-pub(super) const MM_ENTRIES: [(u32, u32); 6] = [(0, 0), (0, 1), (0, 3), (1, 0), (1, 1), (1, 3)];
-
 /// A camera jump and an order use the game's minimap coordinates. A flare uses a world tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum HudTarget {
@@ -42,10 +39,9 @@ pub(crate) fn hud_target(
             return None;
         }
         let inverse = pixel_to_map?;
-        let matrix = MM_ENTRIES.map(|(row, column)| inverse.m[row as usize][column as usize]);
         // The transform is in the map's own units, as for the other clicks. A flare off the map is refused below,
         // not moved to the map's edge. (The original left the window's scale out, right only at 800 x 600.)
-        let (x, y) = flare_tile(&matrix, [(local.x - border) / scale.0, (local.y - border) / scale.1]);
+        let (x, y) = flare_tile(&entries(inverse), [(local.x - border) / scale.0, (local.y - border) / scale.1]);
         return c.mm_tile_exists(x, y, sim_world).then_some(HudTarget::Flare { x, y });
     }
     let origin = Ge2DPoint { x: border, y: border };
@@ -62,24 +58,15 @@ pub(crate) fn hud_target(
     }))
 }
 
-/// Compute the bounds from the same map sample as the inverse transform.
-fn update_bounds(mut map: EeScreensMiniMapUpdate, matrix: &ee_base::math::types::GeTransformation) -> [f32; 4] {
-    map.map_to_pixel = MM_ENTRIES.map(|(row, column)| matrix.m[row as usize][column as usize]);
-    update(&mut map);
-    map.bounds
-}
-
 #[cfg(not(test))]
 pub(crate) mod ffi {
     pub fn minimap_update(minimap: &crate::rts::minimap::Published, sim_world: &ee_sim::World) {
         if !sim_world.minimap.installed() {
             return;
         }
-        let map = crate::ui_runtime::uit_direct::map_dimensions(sim_world);
-        let extent = ee_render::view::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
+        let extent = crate::ui_runtime::uit_direct::map_extent(sim_world);
         let transforms = ee_render::view::minimap::transforms(extent);
-        let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
-        let bounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
+        let bounds = super::bounds(extent, &transforms.map_to_pixel);
         minimap.set_layout(crate::rts::minimap::Layout { pixel_to_map: transforms.pixel_to_map, bounds });
     }
 }

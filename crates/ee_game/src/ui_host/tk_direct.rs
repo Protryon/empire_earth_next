@@ -7,6 +7,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
+use crate::iced_ui::hud::Control;
 use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::str_direct;
 use crate::ui_runtime::world_form::FormKey;
@@ -175,10 +176,10 @@ pub(crate) fn mf_add_hot_key(
     );
 }
 
-pub(crate) fn mg_hide(control: u32) {
+pub(crate) fn mg_hide(control: Control) {
     crate::iced_ui::hud_model::record_visible(control, false);
 }
-pub(crate) fn mg_show(control: u32) {
+pub(crate) fn mg_show(control: Control) {
     crate::iced_ui::hud_model::record_visible(control, true);
 }
 pub(crate) fn mg_cancel_hidden() -> bool {
@@ -188,7 +189,7 @@ pub(crate) fn mg_cancel_hidden() -> bool {
 /// The UI owns the posted text through both HUD display and chat logging.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
     let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.text.bytes());
-    crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
+    crate::iced_ui::hud_model::record_label(Control::DialogMessage, text);
 }
 
 // ---- the call records' held texts: a system chat line, the length, the suffix

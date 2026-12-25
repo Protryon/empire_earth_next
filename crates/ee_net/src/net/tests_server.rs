@@ -152,8 +152,8 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
-    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
-        let answer = self.op(format!("9 {kind}"));
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<usize> {
+        let answer = self.op(format!("9 {}", thread as u32));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
         let host = self.clone();
@@ -262,9 +262,7 @@ impl ServerHost for Replay {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
         recorded::wait_any(self.num(format!("s0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
-    fn thread_priority(&self, t: &usize) {
-        self.num(format!("s1 t{t}"));
-    }
+    fn time_critical(&self) {}
     fn sleep(&self, ms: u32) {
         self.num(format!("s2 {ms}"));
     }
