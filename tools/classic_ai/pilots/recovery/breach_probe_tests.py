@@ -31,6 +31,34 @@ def lane():
 
 
 class Lane(unittest.TestCase):
+    def test_longer_game_keeps_the_original_case_and_complete_prefix(self):
+        a = {"setup": {"seed": 12, "game_seconds": 540}, "game_ms": 540301}
+        b = {"setup": {"seed": 12, "game_seconds": 810}, "game_ms": 810003}
+        with tempfile.TemporaryDirectory() as d:
+            left, right = Path(d)/"a", Path(d)/"b"
+            left.mkdir()
+            right.mkdir()
+            (left/"game.log").write_text("shot\n")
+            (right/"game.log").write_text("shot\npassage\n")
+
+            def compare(run=b, scripts=(1, 1), ticks=19):
+                with patch.object(probe.duel.copper, "read_result", side_effect=(a, run)), \
+                        patch.object(probe, "staged", side_effect=scripts), \
+                        patch.object(probe.duel.copper, "compare", return_value=ticks):
+                    return probe.verified_extension(left, right)
+
+            self.assertEqual(compare(), 19)
+            for variant in (a, dict(b, game_ms=500000), dict(b, setup=dict(b["setup"], seed=13))):
+                with self.assertRaises(ValueError):
+                    compare(variant)
+            with self.assertRaisesRegex(ValueError, "incomplete extension"):
+                compare(scripts=(1, 2))
+            with self.assertRaisesRegex(ValueError, "ticks"):
+                compare(ticks={"equal_ticks": 18})
+            (right/"game.log").write_text("miss\npassage\n")
+            with self.assertRaisesRegex(ValueError, "events"):
+                compare()
+
     def test_replay_window_starts_after_loaded_tick_and_ends_before_finish(self):
         self.assertIsNone(resume.comparison_cutoff(None, 1001, 39000))
         self.assertEqual(resume.comparison_cutoff(24, 1001, 39000), 24000)
