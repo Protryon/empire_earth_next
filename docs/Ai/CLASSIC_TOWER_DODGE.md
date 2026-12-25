@@ -9,6 +9,10 @@ Classic counts visible armed enemy soldiers within ten tiles of the
 deposit. With more than four, it leaves the engine's existing escape
 order alone. It rechecks those conditions at each step.
 
+Keeping one miner at work could also delay the next soldier.
+The [reserve follow-up](CLASSIC_MINE_RESERVES.md) traces the
+first blocked purchase and tests the new emergency allowance.
+
 The [two-tile limit, three-tile leash and job checks](CLASSIC_MINER_DEFENSE.md)
 stay in effect. Only the miner under attack gets a new move. A
 `militia.step` with `cover=tower` records an accepted order.

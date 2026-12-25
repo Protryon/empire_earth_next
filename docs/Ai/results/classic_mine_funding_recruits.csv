@@ -1,0 +1,11 @@
+seed,seat,trial,policy,order_ms,train,citizens,normal_soldier_orders,observed,engaged,dealt,dead,dead_without_hit,died_same_tile,first_dealt_ms,hits,damage,attackers,same_tile_hits,same_tile_damage,same_tile_attackers
+1961,1,oreStand,lightTower,6552494,21,8,13,14,9,8,8,1,0,81567,156,2040,33,0,0,0
+1961,1,oreStand,oreStand,6552494,31,0,31,21,18,18,16,0,2,48564,305,7760,34,44,1200,10
+1956,1,oreStand,lightTower,7864748,24,12,5,5,5,1,5,4,4,266361,84,815,12,78,660,11
+1956,1,oreStand,oreStand,7864748,22,12,7,6,6,0,6,6,5,,79,1055,13,73,900,12
+1961,1,oreStep,lightTower,6684848,21,9,12,13,10,7,10,3,0,23028,125,2225,29,0,0,0
+1961,1,oreStep,oreStep,6684848,67,11,52,32,21,19,7,1,0,26448,162,1767,34,0,0,0
+1961,1,oreIdle,lightTower,6552494,21,8,13,14,9,8,8,1,0,81567,156,2040,33,0,0,0
+1961,1,oreIdle,oreIdle,6552494,28,0,26,29,20,19,14,1,2,48564,282,5454,35,45,1200,11
+1956,1,oreIdle,lightTower,7864748,24,12,5,5,5,1,5,4,4,266361,84,815,12,78,660,11
+1956,1,oreIdle,oreIdle,7864748,29,18,4,7,7,2,6,5,5,162051,95,1015,14,89,860,13
