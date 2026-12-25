@@ -22,6 +22,35 @@ def move(t=1000, first=4, x=7):
 
 
 class Pullback(unittest.TestCase):
+    def test_first_withdrawal_follows_the_same_escort_in_both_games(self):
+        a = dict(seed=1, seat=1, offset=0, policy="original", sample_ms=62000, withdrawals=0)
+        b = dict(a, policy="pull", withdrawals=2, order_ms=1000, tick_ms=1100)
+        control = [incoming(500), incoming(1001, hp=5),
+                   event(1002, "combat hit source=82 victim=4 owner=1 hp=18", 2),
+                   event(1010, "cp unit.death id=4 killer=2:archer:s")]
+        trial = [incoming(500), *move(), incoming(9999, hp=8), *move(10000),
+                 event(61000, "cp unit.death id=6 killer=2:archer:s")]
+
+        def compare(one, two, original=control, changed=trial):
+            with patch.object(follow.cf.audit.LOG, "path_lines", side_effect=(original, changed)):
+                return list(follow.paired_hits([one, two], [Path("a"), Path("b")]))
+
+        base, pull = compare(a, b)
+        self.assertEqual((base["incoming"], base["ordered"], base["named"]), (40, 0, 1))
+        self.assertEqual((base["all_damage"], base["early"], base["dead"]), (23, 5, 1))
+        self.assertEqual((pull["ordered"], pull["later"], pull["repeat"], pull["gun_dead"]), (1, 8, 1, 0))
+        self.assertEqual(compare(dict(a, policy="pull", withdrawals=2),
+                                 dict(b, policy="original", withdrawals=0), trial, control), [pull, base])
+        self.assertFalse(compare(a, dict(a, policy="trial"), [], []))
+        for mismatch in (dict(b, order_ms=999), dict(b, tick_ms=998), dict(b, opponent_ms=900),
+                         dict(b, withdrawals=1), dict(b, sample_ms=61000), dict(b, withdrawals=0)):
+            with self.assertRaises(ValueError):
+                compare(a, mismatch)
+        with self.assertRaisesRegex(ValueError, "same incoming"):
+            compare(a, b, [incoming(501)])
+        with self.assertRaisesRegex(ValueError, "participant missing"):
+            compare(a, b, [incoming(500), event(800, "cp unit.death id=6 killer=2:archer:s")])
+
     def test_pair_begins_at_the_same_order_and_keeps_the_same_roster(self):
         log = [event(100, "next next.print group id=8 task=attack units=2"),
                event(100, "next next.print group.roster id=8 units=6,4")]
