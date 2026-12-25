@@ -43,6 +43,12 @@ pub struct EeUnitsPlayerEvent {
     pub active: bool,
 }
 
+impl EeUnitsPlayerEvent {
+    pub(super) fn valid_saved(&self) -> bool {
+        self.time.is_finite() && (1..=3).contains(&self.kind) && (!self.active || self.kind == 1)
+    }
+}
+
 impl Default for EeUnitsPlayerEvent {
     /// `Reset`: no type, no time, both locations off the map, inactive, no text.
     fn default() -> Self {

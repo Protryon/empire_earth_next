@@ -38,7 +38,7 @@ fn install(
     let mut loaded = EeUnitsPlayerEvents::default();
     let mut sight = Vec::new();
     for &event in events {
-        if !event.time.is_finite() || !(1..=3).contains(&event.kind) || (event.active && event.kind != 1) {
+        if !event.valid_saved() {
             return Err("invalid native player alert");
         }
         loaded.push_loaded(event);

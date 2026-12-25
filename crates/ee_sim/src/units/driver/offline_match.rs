@@ -298,6 +298,12 @@ impl<'a> MatchArchive<'a> {
         }
         self.install_rules(world);
         let difficulty = world.standalone_options.as_ref().ok_or("missing match options")?.difficulty;
+        // Catalog construction opens an empty alert list on every player.
+        // Earlier rosters had no alert section. Supply their original empty
+        // lists before checking the installed roster against this checkpoint.
+        for seat in &mut self.roster.seats {
+            seat.alerts.get_or_insert_default();
+        }
         self.roster.install_catalog(world, difficulty)?;
         self.install_terrain_and_units(world)
     }

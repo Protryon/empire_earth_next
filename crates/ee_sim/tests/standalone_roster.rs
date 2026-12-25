@@ -399,3 +399,116 @@ fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
     roster.seats[0].identity.statistics.series.pop();
     assert!(roster.install(&mut World::new()).is_err());
 }
+
+#[test]
+fn alerts_resume_the_selected_row_and_a_live_ping_without_announcing_them() {
+    use ee_sim::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
+    let mut source = World::new();
+    scenario().install(&mut source).unwrap();
+    let mut list = EeUnitsPlayerEvents::default();
+    let flare = EeUnitsPlayerEvent { kind: 3, time: 11300., ..Default::default() };
+    let attack = EeUnitsPlayerEvent { kind: 1, time: 12440., active: true, x: 8, y: 2, ..Default::default() };
+    list.events.extend([(42, flare), (19, attack)]);
+    list.current = Some(19);
+    list.ping = 481.25;
+    list.next_index = 1;
+    let digest = list.digest();
+    source.player_mut(id(1)).unwrap().events.events = Some(Box::new(list));
+    let bytes = Roster::capture(&source).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x08"));
+    let mut dest = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    assert!(dest.take_outputs().is_none_or(|out| out.is_empty()));
+    assert_eq!(Roster::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let player = dest.player_mut(id(1)).unwrap();
+    let list = player.events.events.as_mut().unwrap();
+    assert_eq!(list.digest(), digest);
+    assert_eq!(list.next_event(), Some(attack));
+    assert_eq!(list.next_event(), Some(flare));
+    list.current = Some(99);
+    assert!(Roster::capture(&dest).is_err());
+    source.player_mut(id(1)).unwrap().events.deferred = Some(Vec::new());
+    assert!(Roster::capture(&source).is_err());
+}
+
+#[test]
+fn invalid_alert_counts_flags_and_timers_cannot_enter_the_roster() {
+    use ee_sim::units::{player_events::EeUnitsPlayerEvent, tick_driver::offline::SeatAlerts};
+    let mut roster = Roster { seats: vec![Seat::human(id(1))], teams: vec![] };
+    let event = EeUnitsPlayerEvent { kind: 1, active: true, time: 10001., ..Default::default() };
+    roster.seats[0].alerts = Some(SeatAlerts { events: vec![event], current: Some(0), ..Default::default() });
+    let bytes = roster.encode().unwrap();
+    // The final alert ends just before the team count. There are seven
+    // words and one flag per event, after the cursor and event count.
+    let flag = bytes.len() - 2;
+    let mut invalid_flag = bytes.clone();
+    invalid_flag[flag] = 2;
+    assert!(Roster::decode(&invalid_flag).is_err());
+    for (back, value) in
+        [(32, u32::MAX), (36, 1), (40, 16), (44, f32::INFINITY.to_bits()), (12, 2), (4, f32::NAN.to_bits())]
+    {
+        let mut changed = bytes.clone();
+        changed[flag - back..flag - back + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(Roster::decode(&changed).is_err());
+    }
+    for end in flag - 44..bytes.len() {
+        assert!(Roster::decode(&bytes[..end]).is_err());
+    }
+}
+
+#[test]
+fn a_checkpoint_keeps_each_shared_attack_until_its_own_sight_expires() {
+    use ee_sim::{
+        units::tick_driver::offline::{Roster, Seat, SeatAlerts},
+        units::{player_events::EeUnitsPlayerEvent, player_tick::UnitUpdates},
+        world::{game_hooks::WorldStore, Map},
+    };
+    let players = [1, 2, 3].map(|n| PlayerId::new(n).unwrap());
+    let mut seats = players.map(|id| {
+        let mut seat = Seat::human(id);
+        seat.saved.shared_los = id != players[2];
+        seat.saved.enemies.fill(0);
+        seat
+    });
+    let attack = EeUnitsPlayerEvent { kind: 1, time: 11250., x: 4, y: 3, active: true, ..Default::default() };
+    seats[0].alerts =
+        Some(SeatAlerts { events: vec![attack, EeUnitsPlayerEvent { time: 10750., ..attack }], ..Default::default() });
+    let bytes = Roster { seats: seats.into(), teams: Vec::new() }.encode().unwrap();
+    let mut world = World::new();
+    world.set_standalone_rate(2, 1.);
+    Roster::decode(&bytes).unwrap().install(&mut world).unwrap();
+    let owners = players.map(|id| {
+        world.player_mut(id).unwrap().lists = Some(Box::default());
+        world.player_key(id).unwrap()
+    });
+    ee_sim::units::player_diplomacy::restore_shared_sight(&mut world, &owners);
+    let mut map = Box::new(Map::new(1.));
+    map.configure_dimensions(4, 4, 4);
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(4, 3, Some(index));
+    // Terrain includes two alerts for each ally, plus an independent viewer.
+    map.tile_mut(4, 3).unwrap().visibility_words_mut()[..2].copy_from_slice(&[3 << 16, 3 | (2 << 16)]);
+    world.install_map(map);
+    let store = WorldStore::new(world);
+    let advance = || {
+        store.update(|world| {
+            let recording = world.shared.recording.clone();
+            let mut sweep = UnitUpdates::new(None, &recording);
+            while let Some(phase) = sweep.run(&store, world) {
+                phase.prepare(world);
+            }
+        });
+        store.inspect(|w| {
+            let tile = w.map().unwrap().tile(4, 3).unwrap();
+            [1, 2, 3].map(|id| tile.visibility(id))
+        })
+    };
+    assert_eq!(advance(), [3, 3, 2]);
+    assert_eq!(advance(), [2, 2, 2]);
+    assert_eq!(advance(), [1, 1, 2]);
+    for _ in 0..24 {
+        assert_eq!(advance(), [1, 1, 2]);
+    }
+}
