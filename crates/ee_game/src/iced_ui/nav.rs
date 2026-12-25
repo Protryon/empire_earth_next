@@ -86,6 +86,8 @@ pub(crate) struct Model {
     files: BTreeMap<u32, FileSource>,
     /// Suppress a second save on this form until its next activation.
     save_submitted: bool,
+    /// Play Scenario posts its first press and acts directly on subsequent presses.
+    scenario_posted: bool,
     bars: BTreeMap<u32, Bar>,
 }
 
@@ -146,6 +148,10 @@ struct ListModel {
 }
 
 impl Model {
+    pub(crate) fn replace_scenario_posted(&mut self, posted: bool) -> bool {
+        std::mem::replace(&mut self.scenario_posted, posted)
+    }
+
     pub(crate) fn pending_save_name(&self) -> Option<Vec<u8>> {
         (!self.save_submitted).then(|| self.edit_text(crate::menu::save_load::NAME_BOX))
     }

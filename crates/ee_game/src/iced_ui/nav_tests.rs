@@ -36,6 +36,22 @@ fn only_the_save_form_that_submitted_its_name_blocks_another_save() {
 }
 
 #[test]
+fn posting_play_scenario_only_changes_the_active_pause_menu() {
+    let mut nav = Nav::default();
+    let pause = ScreenId::PauseMenu;
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    assert_eq!(nav.pop(&[]), Some(pause));
+    assert!(nav.model_of(pause).unwrap().replace_scenario_posted(false));
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+    assert_eq!(nav.pop(&[]), Some(pause));
+    nav.push(pause, &[]);
+    assert!(!nav.model_of(pause).unwrap().replace_scenario_posted(true));
+}
+
+#[test]
 fn the_main_menu_is_the_root_under_every_form() {
     // pushed on an empty toolkit stack: every form the menus open lies over it, and it is up again when they close
     let mut nav = Nav::default();

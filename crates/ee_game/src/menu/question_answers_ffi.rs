@@ -63,7 +63,7 @@ pub(crate) fn scenario_exit() -> [Option<Question>; 2] {
 fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
     match answer {
         Question::Options(event) => {
-            crate::menu::main_game_options_ffi::dispatch(&mut Form::model(), event, sim_world);
+            crate::menu::main_game_options::dispatch(&mut Form::model(), event, sim_world);
         }
         Question::Campaign(event) => {
             crate::menu::campaign_editor_ffi::dispatch(event, sim_world);

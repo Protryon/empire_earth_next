@@ -285,6 +285,9 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}
     fn exit_game(&mut self, _: &mut ee_sim::World) {}
+    fn replace_scenario_posted(&mut self, _: bool) -> bool {
+        false
+    }
     fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
     fn resign(&mut self) {}

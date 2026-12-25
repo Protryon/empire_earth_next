@@ -1278,6 +1278,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
         fn exit_game(&mut self, _: &mut ee_sim::World) {}
+        fn replace_scenario_posted(&mut self, _: bool) -> bool {
+            false
+        }
         fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
@@ -1544,13 +1547,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = chat_log::Texts::localized(|id| host.resolve(id), b"", true);
     let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
-    let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
-    crate::menu::main_game_options::dispatch(
-        &mut host,
-        &state,
-        crate::menu::main_game_options::OptionsEvent::Open,
-        sim_world,
-    );
+    crate::menu::main_game_options::dispatch(&mut host, crate::menu::main_game_options::OptionsEvent::Open, sim_world);
     let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
 
     // 17-25. Main Menu, Single Player, Game Tools, Random Map, Settings (menu + in-game),
