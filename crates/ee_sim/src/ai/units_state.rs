@@ -121,9 +121,8 @@ pub(super) struct Trade {
 /// `ai.mark`: the script's own danger.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DangerMark {
-    pub x: i32,
-    pub y: i32,
-    pub r: i32,
+    pub tile: Tile,
+    pub radius: i32,
     pub value: i32,
     pub until: i32,
 }
@@ -906,7 +905,7 @@ impl UnitsState {
             marks: self
                 .marks
                 .iter()
-                .map(|m| EeAiUnitsMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until })
+                .map(|m| EeAiUnitsMark { x: m.tile[0], y: m.tile[1], r: m.radius, value: m.value, until: m.until })
                 .collect(),
             trades: self.trades.iter().map(|(&(m, c), t)| [m, c, t.lost, t.dealt]).collect(),
             reflex_militia: self.reflex_militia,
@@ -966,8 +965,11 @@ impl UnitsState {
         self.reflex_held = v.reflex_held;
         self.micro_next = v.micro_next;
         self.hurt = v.hurt.iter().map(|h| (h[0], h[1])).collect();
-        self.marks =
-            v.marks.iter().map(|m| DangerMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until }).collect();
+        self.marks = v
+            .marks
+            .iter()
+            .map(|m| DangerMark { tile: [m.x, m.y], radius: m.r, value: m.value, until: m.until })
+            .collect();
         self.trades = v.trades.iter().map(|&[m, c, lost, dealt]| ((m, c), Trade { lost, dealt })).collect();
         self.lost.clear();
         self.influence.clear();

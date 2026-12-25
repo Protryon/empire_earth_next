@@ -851,7 +851,7 @@ fn danger_build(
     }
     s.danger_spots_and_lost(now);
     for u in me.units_in(world) {
-        let Some([x, y]) = u.rts_fields().tile_xy else { continue };
+        let Some(tile) = u.rts_fields().tile_xy else { continue };
         if !(u.hit_points() > 0)
             || u.tile_in(world).is_none()
             || u.stats().is_none()
@@ -861,7 +861,7 @@ fn danger_build(
         }
         let v = strength(&u);
         if v > 0 {
-            s.influence_add(x, y, v);
+            s.influence_add(tile, v);
         }
     }
     for (r, attack, _) in memory {

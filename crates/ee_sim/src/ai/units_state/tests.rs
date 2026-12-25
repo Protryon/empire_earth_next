@@ -599,7 +599,7 @@ fn trades_drop_the_oldest_minute_at_the_cap() {
 #[test]
 fn danger_scan_only_marks_a_populated_layer_used() {
     let mut s = UnitsState::default();
-    let bounds = [0, 0, 39, 39];
+    let bounds = [0, 0, 39, 39].into();
     assert_eq!(s.scan_danger(Layer::Threat, bounds), None);
     assert!(!s.used);
     s.danger_begin(40, 40);
@@ -611,12 +611,45 @@ fn danger_scan_only_marks_a_populated_layer_used() {
 fn danger_adds_saturate_and_cover_a_disc() {
     let mut s = UnitsState::default();
     s.danger_begin(40, 40);
-    s.danger_add(20, 20, 4, 20000);
-    s.danger_add(20, 20, 4, 20000);
-    assert_eq!(s.layer_at(Layer::Threat, 20, 20), 30000);
-    assert_eq!(s.layer_at(Layer::Threat, 0, 0), 0);
-    let (max, _, cells) = s.danger_box(Layer::Threat, 0, 0, 39, 39);
+    s.danger_add([20, 20], 4, 20000);
+    s.danger_add([20, 20], 4, 20000);
+    assert_eq!(s.layer_at(Layer::Threat, [20, 20]), 30000);
+    assert_eq!(s.layer_at(Layer::Threat, [0, 0]), 0);
+    let (max, _, cells) = s.danger_box(Layer::Threat, [0, 0, 39, 39].into());
     assert_eq!((max, cells), (30000, 100));
+}
+
+#[test]
+fn a_lua_box_divides_negative_corners_before_clipping() {
+    let mut s = UnitsState::default();
+    s.danger_begin(12, 8);
+    s.threat.copy_from_slice(&[1, 2, 4, 8, 16, 32]);
+    assert_eq!(s.layer_at(Layer::Threat, [-1, 2]), 0);
+    assert_eq!(s.scan_danger(Layer::Threat, [11, -1, 3, 6].into()), Some((32, 63, 6)));
+    assert_eq!(s.scan_danger(Layer::Threat, [-5, -8, -1, -1].into()), Some((1, 1, 1)));
+    assert_eq!(s.scan_danger(Layer::Threat, [0, -4, 4, -9].into()), Some((0, 0, 0)));
+    assert_eq!(s.scan_danger(Layer::Threat, [6, 6, 6, 6].into()), Some((16, 16, 1)));
+}
+
+#[test]
+fn far_marks_keep_their_saved_words_and_expire_without_touching_the_map() {
+    let mut s = UnitsState::default();
+    s.danger_begin(12, 8);
+    for x in [i32::MIN, i32::MAX] {
+        s.mark(DangerMark { tile: [x, 2], radius: 5, value: 4, until: 20 });
+    }
+    assert_eq!(s.threat, [0; 6]);
+    let saved = s.save();
+    let mut t = UnitsState::default();
+    assert!(t.load(&saved));
+    assert_eq!(t.marks, s.marks);
+    assert_eq!(t.save(), saved);
+    t.danger_begin(12, 8);
+    t.danger_spots_and_lost(19);
+    assert_eq!(t.marks.len(), 2);
+    t.danger_spots_and_lost(20);
+    assert!(t.marks.is_empty());
+    assert_eq!(t.threat, [0; 6]);
 }
 
 #[test]
@@ -678,7 +711,7 @@ fn save_and_load_round_trip() {
     s.memory
         .insert(40, Remembered { player: 2, unit_type: ClassId::new(12), x: 5, y: 6, hp: 80, seen: 700, building: 1 });
     s.hurt.push((7, 800));
-    s.marks.push(DangerMark { x: 1, y: 2, r: 3, value: 4, until: 5000 });
+    s.marks.push(DangerMark { tile: [1, 2], radius: 3, value: 4, until: 5000 });
     s.trades.insert((1, 2), Trade { lost: 30, dealt: 4 });
     s.reflex_militia = false;
     let bytes = s.save();
