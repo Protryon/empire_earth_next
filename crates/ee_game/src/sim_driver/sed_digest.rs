@@ -942,7 +942,7 @@ fn toolbar_control(
         }
         ToolbarRow::Button(i) => {
             let button = TOOLBAR_BUTTONS[i];
-            let event = if matches!(button.id, TOOLBAR_QUICK_LOAD | TOOLBAR_QUICK_SAVE) {
+            let event = if matches!(button.action, ToolbarAction::QuickLoad | ToolbarAction::QuickSave) {
                 "EESEERust"
             } else {
                 "EEScreenEvent"
@@ -1106,10 +1106,10 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let map_group = label(MapRow::GROUP as u32);
     let elevation_group = label(ElevationRow::GROUP as u32);
     let brush_groups = BrushRow::GROUPS.map(|group| label(group as u32)).join(",");
-    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::{FirstRow, ToolbarRow};
     // The toolbar is reserved last. Its end is the logical form length, including
     // model-owned entries that never have native control objects.
-    let count = snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS);
+    let count = snapshot.toolbar_start.map_or(0, |i| i + ToolbarRow::COUNT);
     let mut i = first;
     while i <= last && i < count {
         i += 1;
@@ -1153,7 +1153,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::PLAYER_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Player) {
             if group <= 0 {
                 let selector = snapshot.player_selector;
                 let [left, top] = selector.origin;
@@ -1170,12 +1170,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::MINIMAP_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::MiniMap) {
             if group <= 0 {
-                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_RECT};
                 let rect = rect_text(MINIMAP_RECT);
                 let mode = u8::from(snapshot.minimap_visible);
-                out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
+                out.push(format!("  c{i} EEUIMiniMap id=0x8 ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
             }
             continue;
         }
@@ -1451,7 +1451,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::editor::editor_form::HELP_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Help) {
             if group <= 0 {
                 let help = &snapshot.help;
                 let rect = rect_text(help.rect.map(|v| v as f32));
@@ -1466,7 +1466,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         // The status content and fitted bounds are load-thread timing dependent in a full form dump.
-        if i == crate::editor::editor_form::STATUS_INDEX {
+        if FirstRow::at(i) == Some(FirstRow::Status) {
             if group <= 0 {
                 out.push(format!("  c{i} the load text g={toolbar_group}"));
             }

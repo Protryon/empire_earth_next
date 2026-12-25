@@ -345,14 +345,15 @@ fn build_makes_the_controls_in_order() {
     assert!(log.contains("Tab 0 at 12") && log.contains("Tab 6 at 30"));
     let start = form.snapshot().toolbar_start.unwrap();
     assert_eq!(start, 33);
-    let rows = (start..start + TOOLBAR_ROWS).map(|index| ToolbarRow::at(start, index).unwrap()).collect::<Vec<_>>();
+    let rows =
+        (start..start + ToolbarRow::COUNT).map(|index| ToolbarRow::at(start, index).unwrap()).collect::<Vec<_>>();
     assert_eq!(
         rows.iter().map(|r| r.id()).collect::<Vec<_>>(),
         [220, 221, 222, 223, 224, 225, 226, 17, 12, 13, 11, 10, 14, 15, 18]
     );
     assert_eq!(rows[14], ToolbarRow::HideUi);
     assert!(!rows[14].visible(&form.snapshot()));
-    assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
+    assert_eq!(ToolbarRow::at(start, start + ToolbarRow::COUNT), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
     assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.accelerate)));
     assert!(form.snapshot().entity_group_enabled);

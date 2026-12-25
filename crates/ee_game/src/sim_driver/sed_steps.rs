@@ -29,7 +29,7 @@ use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host::{self as x, h, hf, ht, EeSimDriverSed as O};
 use super::sed_run::EditorScript;
 use crate::commands::game_actions::ActionKind;
-use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_form::{FirstRow, FormCommand};
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_whole::{SewActionRef, SewKind};
@@ -1200,7 +1200,7 @@ fn with_command(
                     });
                 }
             }
-            if c == "combo" && x::player_selector(w1) {
+            if c == "combo" && x::first_row(w1) == Some(FirstRow::Player) {
                 return x::choose_player(l(2) as usize, sim_world);
             }
             #[cfg(not(test))]
@@ -1398,13 +1398,7 @@ fn with_command(
                     out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
                     continue;
                 }
-                use crate::editor::editor_form::{
-                    HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
-                };
-                if word
-                    .strip_prefix('%')
-                    .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
-                {
+                if x::first_row(word) == Some(FirstRow::MiniMap) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
                     continue;
                 }
@@ -1420,7 +1414,7 @@ fn with_command(
                     out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
-                if x::player_selector(word) {
+                if x::first_row(word) == Some(FirstRow::Player) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
@@ -1483,13 +1477,12 @@ fn with_command(
                     ));
                     continue;
                 }
-                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
+                if x::first_row(word) == Some(FirstRow::Help) {
                     let help = x::editor_snapshot().help;
                     out.push(format!("  {word} mode={} '{}'", u8::from(help.visible), help.text));
                     continue;
                 }
-                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == STATUS_ID, |i| strtoul_0(i) == STATUS_INDEX)
-                {
+                if x::first_row(word) == Some(FirstRow::Status) {
                     let status = x::editor_snapshot().status;
                     out.push(format!("  {word} mode={} '{}'", u8::from(status.visible), status.text));
                     continue;
@@ -1821,7 +1814,7 @@ fn with_command(
                     m.instructions_mut().files[file as usize].pick(l(2) as usize);
                 });
             }
-            if x::player_selector(w1) {
+            if x::first_row(w1) == Some(FirstRow::Player) {
                 return x::choose_player(l(2) as usize, sim_world);
             }
             if x::max_players(w1) {

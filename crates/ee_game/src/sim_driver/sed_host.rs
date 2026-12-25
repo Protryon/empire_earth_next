@@ -636,12 +636,16 @@ pub(crate) fn display_epochs(word: &str) -> bool {
     }
 }
 
-pub(crate) fn player_selector(word: &str) -> bool {
-    use crate::editor::editor_form::{PLAYER_ID, PLAYER_INDEX};
+/// The row of the editor's form that a script's word names: by its place (`%1`) or its id.
+pub(crate) fn first_row(word: &str) -> Option<crate::editor::editor_form::FirstRow> {
+    use crate::editor::editor_form::FirstRow;
     use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
-        Some(n) => strtoul_0(n) == PLAYER_INDEX,
-        None => strtoul_0(word) == PLAYER_ID,
+        Some(n) => FirstRow::at(strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            FirstRow::ALL.into_iter().find(|row| row.id() == id)
+        }
     }
 }
 
@@ -692,14 +696,14 @@ pub(crate) fn player_page(word: &str) -> Option<crate::editor::editor_players::P
 }
 
 pub(crate) fn toolbar_row(word: &str) -> Option<crate::editor::editor_form::ToolbarRow> {
-    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::ToolbarRow;
     use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().toolbar_start?;
     match word.strip_prefix('%') {
         Some(n) => ToolbarRow::at(first, strtoul_0(n)),
         None => {
             let id = strtoul_0(word);
-            (0..TOOLBAR_ROWS).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
+            (0..ToolbarRow::COUNT).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
         }
     }
 }
