@@ -162,6 +162,58 @@ of distant losses, preserved local defense and put the same
 workers back to work. The later military cost is a reason to
 follow the remaining raiders and the army separately.
 
+## Compare the same workers across all four limits
+
+The first 10-tile stop in a game can free a different set of workers
+than the first 15-tile stop. Start the clock at the earliest stop
+in each of the [five affected starts](results/classic_chase_limit_input.csv).
+Verify the first differing order in each arm was a stop for workers
+previously attacking. Use the **same 28 people and five targets** from
+the 10-tile decisions in all four games. This is a selected sample.
+It is smaller and starts earlier than the 51-person comparison above.
+
+| [After 15 minutes](results/classic_chase_limits.csv) | Original | 10 tiles | 15 tiles | 19 tiles |
+| --- | ---: | ---: | ---: | ---: |
+| Original workers dead | 20 | 7 | 1 | 6 |
+| Delivered by those workers | 780 | 1,890 | 2,185 | 1,592 |
+| Delivered by the player | 32,668 | 33,102 | 34,413 | 32,902 |
+| Damage dealt by those workers | 351 | 205 | 0 | 35 |
+| Targets killed | 5 | 3 | 3 | 3 |
+| Damage by those targets to others | 367 | 554 | 435 | 382 |
+| Damage by those targets near the site | 111 | 111 | 28 | 17 |
+
+Ten tiles yielded the most worker deliveries in the first five
+minutes, 660 versus 498 at 15 tiles. By 15 minutes the 15-tile
+limit saved more of these workers and improved their deliveries
+over the original on every start. Total deliveries rose on four of
+five starts, with mean gain 349 and median gain 589.
+
+For the longer comparison use the last sample shared by **all four**
+policies, 116m30s on 1956 seat one and 150 minutes elsewhere. Count
+these results once per start. The CSV repeats each final sample on
+the three short-window rows for that game.
+
+| Across five games | Original | 10 tiles | 15 tiles | 19 tiles |
+| --- | ---: | ---: | ---: | ---: |
+| Land citizen combat deaths | 442 | 490 | 346 | 474 |
+| Delivered | 555,245 | 503,197 | 542,200 | 486,451 |
+| Army at common sample | 377 | 296 | 378 | 280 |
+| Military exchange | +15,715 | +4,440 | −5,290 | +15,435 |
+| Lead after unit losses | +115,267 | −4,161 | +84,437 | −15,967 |
+
+The 15-tile limit had the best lead of the three changes. Against
+the original it gained a median 15,513 on the five maps but lost
+a mean 6,166. Drops of 43,590 and 51,089 on 1955 and 1959 outweighed
+the three gains. Keep the direct survival benefit visible alongside
+this later military risk.
+
+On 1956 seat one the [extended 15-tile game](results/classic_chase_finishes.csv)
+repeated all 99,452 events and 10,544 tick records from the initial
+150 minutes. Classic lost at 156m58s, about 21m47s later than the
+original 135m11s. The original and 15-tile policies each ended
+with one win, one loss and 14 unresolved pairs in the 16-game
+comparison. We extended only the one uneven finish.
+
 ## Replay
 
 Use absolute paths for the report checkout `$report`, an empty
@@ -228,4 +280,28 @@ python3 -IB "$p"/copper_counterfire.py "$out"/9000-{1,2} "$pairs" "$out/games.cs
 python3 -IB "$p"/playtest_economy.py matched "$out"/9000-{1,2} "$out/games.csv" "$out/jobs.csv"
 python3 -IB "$p"/counter_pressure.py "$out"/9000-{1,2} "$out/games.csv" "$out/combat.csv"
 python3 -IB "$p"/worker_chase.py matched "$out"/9000-{1,2} "$out/games.csv" "$out/crews.csv"
+```
+
+To repeat the four-way comparison and the one later finish, keep
+the same environment and working directory.
+
+```bash
+active="$report/docs/Ai/results/classic_chase_limit_input.csv"
+for rule in tenChase longChase; do
+    policy="rng${rule}00"
+    cp -R "$out/rnghome00" "$out/$policy"
+    cp "$out/$rule.lua" "$out/$policy/militia.lua"
+    while IFS=, read -r seed seat offset; do
+        python3 -IB tools/classic_ai/local_duel.py "$out/9000-$seat/$policy/$seed" \
+            --random-civ --exe "$sim" --seconds 9000 --seed "$seed" \
+            --candidate "$out/$policy" --candidate-seat "$seat"
+    done < <(tail -n +2 "$active")
+done
+python3 -IB "$p"/worker_chase.py limits "$out"/9000-{1,2} "$active" "$out/limits.csv"
+python3 -IB tools/classic_ai/local_duel.py "$out/18000-1/rngearlyChase00/1956" \
+    --random-civ --exe "$sim" --seconds 18000 --seed 1956 \
+    --candidate "$out/rngearlyChase00" --candidate-seat 1
+python3 -IB "$p"/copper_counterfire.py "$out"/9000-{1,2} "$pairs" "$out/extended.csv" \
+    --baseline logRiders --trial earlyChase --modules militia.lua --from-start --replace-militia \
+    --longer "$out"/18000-{1,2}
 ```

@@ -158,6 +158,9 @@ unresolved games under each policy. The two continuations reproduced
 The [follow-up mine defense](CLASSIC_MINER_DEFENSE.md) keeps the
 crew working and adds short dodges for individual miners under
 attack. The table above isolates the earlier change to area retreats.
+Use the counts `own` and `own0` for nearby troops in this playtest.
+The [nearest soldier and arrival fields](CLASSIC_RAID_SUPPORT.md)
+only became available in later builds.
 
 ## Reproduce the paired games
 

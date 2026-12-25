@@ -189,6 +189,64 @@ def matched(banks, games):
                 yield dict(zip(coords, key)) | dict(policy=row["policy"], order_ms=start) | stats | danger
 
 
+def common_start(rows):
+    """Check that all four policies share the same history up to the first stop."""
+    if len(rows) != 4 or len({r["sample_ms"] for r in rows}) != 1:
+        raise ValueError("unmatched game clocks")
+    if rows[0]["order_ms"] is not None:
+        raise ValueError("reference changed")
+    start = rows[1]["order_ms"]
+    if start is None or start+900_000 > rows[0]["sample_ms"]:
+        raise ValueError("missing or late first stop")
+    for row in rows[1:]:
+        at = row["order_ms"]
+        if at is None or at < start or any(row[k] is not None and row[k] < at
+                                          for k in ("tick_ms", "opponent_ms")):
+            raise ValueError("unmatched opening before release")
+    return start
+
+
+def limits(banks, games):
+    """Use the same IDs and start clock even when a later policy stops a different group."""
+    audit = copper_panel.audit
+    arms = ("logRiders", "tenChase", "earlyChase", "longChase")
+    coords, known = set(), {1: {}, 2: {}}
+    for item in games:
+        seed, seat, offset = (int(item[k]) for k in ("seed", "seat", "offset"))
+        if seat not in known or offset or (seed, seat) in coords:
+            raise ValueError("duplicate or invalid game")
+        coords.add((seed, seat))
+        runs = [audit.load(banks[seat-1], seed, arm, ("militia.lua",), 0, known[seat],
+                           keep_openings=True, from_start=True) for arm in arms]
+        if any(g.seat != seat or g.seconds != 9000 for g in runs):
+            raise ValueError("wrong seat or time limit")
+        scripts = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
+        if len({s["militia.lua"] for s in scripts}) != len(runs):
+            raise ValueError("expected different pursuit policies")
+        end = min(max(g.game[2][g.seat]) for g in runs)
+        rows = [audit.position(g, end) | audit.compare(g, runs[0], earliest=0) for g in runs]
+        start = common_start(rows)
+        paths = [g.path/"game.log" for g in runs]
+        groups = [first_stop(orders.game_log.path_lines(p), seat, row["order_ms"])
+                  for p, row in zip(paths[1:], rows[1:])]
+        crew, targets, site = groups[0]
+        if not site or len(site) != 2:
+            raise ValueError("missing initial site")
+        for path, row in zip(paths, rows):
+            horizon = (60, 300, 900)
+            events = commands(orders.game_log.path_lines(path), seat, start+900_000)
+            enemy = threat(orders.game_log.path_lines(path), seat, start, horizon, crew, targets, site)
+            common = {k: row[k] for k in ("seed", "seat", "offset", "policy", "order_ms", "sample_ms",
+                                          "end_ms", "result", "workers", "army", "land_combat_deaths",
+                                          "deposited", "deposited_gold", "deposited_iron", "bronze_ms",
+                                          "enemy_land_combat_deaths", "enemy_deposited", "military_exchange",
+                                          "deposit_net_advantage")}
+            for stats, danger in zip(outcomes(events, crew, start, horizon), enemy, strict=True):
+                if stats["seconds"] == 900 and not stats["all_deposited"]:
+                    raise ValueError("missing deposit stream")
+                yield common | dict(start_ms=start) | stats | danger
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
@@ -198,14 +256,16 @@ if __name__ == "__main__":
     single.add_argument("--seat", type=int, required=True)
     single.add_argument("--attack-ms", type=int, required=True)
     single.add_argument("--seconds", type=int, default=300, choices=(120, 180, 300, 600))
-    panel = sub.add_parser("matched")
-    panel.add_argument("banks", type=Path, nargs=2)
-    panel.add_argument("games", type=Path)
-    panel.add_argument("output", type=Path)
+    for name in ("matched", "limits"):
+        panel = sub.add_parser(name)
+        panel.add_argument("banks", type=Path, nargs=2)
+        panel.add_argument("games", type=Path)
+        panel.add_argument("output", type=Path)
     a = p.parse_args()
     if a.command == "playtest":
         rows = follow(orders.game_log.path_lines(a.log), a.seat, a.attack_ms, a.seconds)
     else:
         with a.games.open() as f:
-            rows = list(matched(a.banks, list(csv.DictReader(f))))
+            score = limits if a.command == "limits" else matched
+            rows = list(score(a.banks, list(csv.DictReader(f))))
     copper_panel.write(a.output, rows)

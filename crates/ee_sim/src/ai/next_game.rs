@@ -177,7 +177,7 @@ fn trace(sample: TraceSample, manager: Option<&'static str>, event: &str, text: 
 const NEXT: Option<&'static str> = Some("next");
 
 use super::trace_line::{scope, TraceSample};
-use super::trace_stats::{with_losses, Incident};
+use super::trace_stats::{with_losses, Defenders, Incident, RAID_RADIUS};
 use crate::world::game_hooks::TickHost;
 
 fn sample(host: &dyn TickHost, me: CpHandle) -> TraceSample {
@@ -952,6 +952,11 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let mut in_production: BTreeMap<ClassId, i32> = BTreeMap::new();
     let mut built: BTreeMap<ClassId, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
+    // Reuse the ordinary roster scan only while a traced raid is waiting
+    // for help. Keep positions out of the script view and saved state.
+    let waiting = trace_on(&world.ai_session)
+        && with_losses(world, me.player_id(), v.time, |l| l.incidents.iter().any(|i| i.waiting(v.time)));
+    let mut guards = Vec::new();
     for (u, c) in living(world, me) {
         let Some(k) = u.class_in(world) else { continue };
         // Resolve the queue against the same store as the building. Epoch
@@ -1025,6 +1030,9 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
                 towers.push(place());
             }
         } else if soldier_class(&u, &k) {
+            if waiting && world.units().key_of_opt(c.complex_fields().container).is_none() {
+                guards.extend(u.rts_fields().tile_xy);
+            }
             let e = soldiers.entry(t).or_default();
             e.unit_type = t;
             e.count += 1;
@@ -1032,6 +1040,13 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             v.army_count += 1;
             v.army_strength = v.army_strength.wrapping_add(strength(&u));
         }
+    }
+    if !guards.is_empty() {
+        with_losses(world, me.player_id(), v.time, |l| {
+            for incident in &mut l.incidents {
+                incident.observe(v.time, &guards);
+            }
+        });
     }
     v.buildings = buildings.into_values().collect();
     v.soldiers = soldiers.into_values().collect();
@@ -1684,7 +1699,7 @@ struct LossFacts {
     foes: i32,
     st: i32,
     animals: i32,
-    own: i32,
+    defenders: Defenders,
     tower: i32,
     drop: i32,
     doing: i32,
@@ -1732,10 +1747,10 @@ fn around(
     death: bool,
 ) -> LossFacts {
     let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
-    const RANGE: i64 = 10;
-    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
+    let (mut foes, mut st, mut animals) = (0 as i32, 0 as i32, 0 as i32);
+    let mut defenders = Defenders::default();
     let (mut tower, mut drop) = (-1 as i32, -1 as i32);
-    let r2 = RANGE * RANGE;
+    let r2 = i64::from(RAID_RADIUS).pow(2);
     for p in 0..roster.num_players().min(64) {
         let Some(o) = roster.player(p as usize) else { continue };
         let is_own = me.key() == o.key();
@@ -1758,8 +1773,8 @@ fn around(
                     if is_drop_site(&k) && (drop < 0 || distance < drop) {
                         drop = distance;
                     }
-                } else if soldier_class(&u, &k) && dd <= r2 {
-                    own += 1;
+                } else if soldier_class(&u, &k) && x >= 0 && y >= 0 {
+                    defenders.include(dd, u.id(), k.unit_type());
                 }
                 continue;
             }
@@ -1784,7 +1799,7 @@ fn around(
             }
         }
     }
-    LossFacts { foes, st, animals, own, tower, drop, doing: doing(world, citizen), killer }
+    LossFacts { foes, st, animals, defenders, tower, drop, doing: doing(world, citizen), killer }
 }
 
 fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
@@ -1813,7 +1828,7 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     with_losses(world, id, now, |_| ());
-    let LossFacts { foes, st, own, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
+    let LossFacts { foes, st, defenders, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
     let distance = town_distance(me, x, y);
     with_losses(world, id, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
@@ -1827,10 +1842,10 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
                     distance,
                     start: now,
                     attacker,
-                    guard0: -1,
-                    own0: own,
+                    guard0: defenders.distance(),
+                    own0: defenders.nearby,
                     tower0: tower,
-                    guard_at: -1,
+                    guard_at: (defenders.nearby > 0).then_some(now),
                     ..Default::default()
                 });
                 l.incidents.len() - 1
@@ -1867,7 +1882,7 @@ fn citizen_death(
     let now = roster.game_time() as i32;
     with_losses(world, id, now, |_| ());
     let (x, y) = xy(u);
-    let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
+    let LossFacts { foes, st, animals, defenders, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
         around(world, roster, me, c, x, y, true);
     let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
@@ -1887,9 +1902,11 @@ fn citizen_death(
         (what, hit_ms, inc_id, inc_ms)
     });
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
+    let guard = defenders.label(|class| String::from_utf8_lossy(&class_name(session, class.raw().into())).into_owned());
+    let own = defenders.nearby;
     format!(
         "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
-             hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard=-1:-:0 \
+             hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard={guard} \
              tower={tower} drop={drop} id={unit_id}",
         if boat { "boat" } else { "citizen" },
         DOING.get(what as usize).unwrap_or(&"?"),
@@ -1928,7 +1945,7 @@ fn trace_incidents(world: &crate::World, me: CpHandle, id: PlayerId, now: i32) {
                 i.guard0,
                 i.own0,
                 i.tower0,
-                if i.guard_at >= 0 { i.guard_at - i.start } else { -1 }
+                i.guard_at.map_or(-1, |at| at - i.start)
             ));
             l.incidents.remove(k);
         }
