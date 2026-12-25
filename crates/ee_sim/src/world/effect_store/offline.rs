@@ -3,6 +3,8 @@
 //! The two releases correspond to the effect's index and list references.
 #[path = "projectile_checkpoint.rs"]
 mod checkpoint;
+#[path = "farm.rs"]
+mod farm;
 #[path = "native_projectiles.rs"]
 mod native_projectiles;
 
@@ -22,7 +24,7 @@ use std::collections::BTreeMap;
 #[derive(Debug)]
 enum Attachment {
     Glow,
-    Farm,
+    Farm(Option<Box<farm::Field>>),
     Damage { finished: bool, children: super::damage::Children },
     Emitter { time: f32 },
     Particle { age: f32, last_time: f32, duration: u32 },
@@ -33,13 +35,18 @@ impl Attachment {
         let Some(owner) = world.units().get(unit) else { return true };
         match self {
             Self::Glow => owner.unit.hit_points == 0,
-            Self::Farm => {
-                owner.unit.hit_points <= 0
+            Self::Farm(field) => {
+                if owner.unit.hit_points <= 0
                     && !owner
                         .rts
                         .tile
                         .and_then(|pos| world.map()?.tile_at_pos(pos))
                         .is_some_and(|tile| crate::units::dm_body::has_tile_image(world, tile, owner))
+                {
+                    return true;
+                }
+                farm::step(field, world, unit, graphic, tick.tick_time);
+                false
             }
             Self::Damage { finished, children } => {
                 use super::damage::{Action, DamageTick};
@@ -166,7 +173,7 @@ impl Projectiles {
         while let Some(key) = walk {
             walk = self.store.next(key);
             let held = self.holders.get_mut(&key).expect("indexed effect");
-            if held.binding.keeps_unit || matches!(held.binding.attachment, Some(Attachment::Farm)) {
+            if held.binding.keeps_unit || matches!(held.binding.attachment, Some(Attachment::Farm(_))) {
                 continue;
             }
             let mut transfer = |id: &mut UnitId| {
@@ -270,7 +277,7 @@ impl crate::World {
                 };
                 let attachment = match kind {
                     0xd => Attachment::Glow,
-                    0x29 => Attachment::Farm,
+                    0x29 => Attachment::Farm(None),
                     0x2e => Attachment::Particle { age: 0., last_time: self.saved_physics().game_clock, duration },
                     0x3a => Attachment::Emitter { time: 0. },
                     0x3e => Attachment::Damage { finished: false, children: Default::default() },
@@ -297,7 +304,12 @@ impl crate::World {
             return;
         }
         let Some(graphic) = request.graphic_effect else { return };
-        if let Some((unit, binding)) = binding {
+        if let Some((unit, mut binding)) = binding {
+            if let Some(Attachment::Farm(field)) = &mut binding.attachment {
+                if let Some(key) = self.units().id_of_handle(unit) {
+                    *field = farm::Field::start(self, key, graphic);
+                }
+            }
             self.hold_effect(graphic, unit, None, reserved, None, binding);
             return;
         }
@@ -402,6 +414,9 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate<HeldKey>) -> Opti
             }
             EffectAction::Release(key) => {
                 let Some(held) = projectiles.release(key) else { continue };
+                if let Some(Attachment::Farm(Some(field))) = held.binding.attachment {
+                    field.end(world, held.attachment);
+                }
                 if let Some(id) = held.target {
                     if let Some(last) = release(world, id) {
                         return Some(Pending::Destroy { last, next: Some(held.attachment) });
