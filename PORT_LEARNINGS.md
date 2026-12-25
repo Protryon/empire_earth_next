@@ -49310,5 +49310,7 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   settled, before the copy loads.
 - **How it was found:** a simulator that says when a unit loses its last holder while it is valid, and who took each
   holder before; then the order in which the points were made and killed.
+- **Checksums of a game that is saved and left** (`lan_game.py --share-file saved`) are equal only up to the turn in
+  which the first player leaves: afterwards each end goes on alone, with a scenario or without one.
 - **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
   number.
