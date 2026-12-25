@@ -336,3 +336,27 @@ The barracks recovery change at `7b5abf2f4d` changed the scripts again. With the
 same updated data, both builds agreed on all 18,516 ticks, 30,508 decisions
 and 2,744 late ticks. All 28 scenarios and the editor replay passed again, as did
 the trainer, queue and hiring checks and 47 Python tests.
+
+## Batches 103 through 125
+
+[One header version](rust-saves1.md#one-version-per-archive-batches-103-through-125)
+now selects the layout at each level of the save. The game still writes 0.304.
+The [survey](../idiomatic.md) found 186 functions with three or more plain
+integer arguments, down from 192. Numeric dispatch stayed at 151.
+
+At `42dd729b3c`, both profiles built, Clippy passed on Linux and for the Windows and
+macOS targets, and the Linux gate passed 10,760 tests with 10 ignored.
+
+- Six games matched batch 102 for 18,516 ticks and 30,508 AI decisions.
+  Two late games matched for 2,744 ticks. All 19 AI binding logs agreed on
+  24,317,732 events. The editor replay matched all 9,358 lines and all
+  28 scenarios passed.
+- Both builds resumed the other's saves from 1,000 and 1,900 seconds in six
+  settings. All 24 continuations matched through the last tick, 34,284 ticks
+  in total. The input tapes agreed on all 18,516 advancing batches and all
+  12 save markers after excluding empty, zero-tick polls.
+- Eight live cases passed. The password LAN games agreed for 1,008 and 1,000
+  ticks respectively and all 25 lobby images matched. The Internet test passed all 18 stages.
+  Both clients received the same 254,928-byte save.
+- Of 27 steady views, 26 matched exactly. The later volcano scene passed its
+  crater comparison with a maximum difference of two channel levels.

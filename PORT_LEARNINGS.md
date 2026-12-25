@@ -49467,3 +49467,15 @@ Post HUD and editor actions to the UI outbox and check the screen before deliver
 The original command then released the drag and all five frames matched the click
 run. When a drag stalls, check whether the preceding command changed the form
 before increasing the wait.
+
+## Check the next field when testing an older save (2026-12-25)
+
+The graph search block arrived in 0.278. Active groups sit before it in the
+file but only arrived in 0.279. Using the same check for both records shifts
+the cursor on a 0.278 save, even if a current game still loads. Put a known
+word after the record under test and read it back at each boundary.
+
+The computer player has two supported layouts separated by a gap. Read the
+older one for 0.229 through 0.250 and the Lua placement record from 0.281.
+Reject the gap before reading any fields. Several earlier fields test only
+the minor word, so keep that rule beside the relevant record.
