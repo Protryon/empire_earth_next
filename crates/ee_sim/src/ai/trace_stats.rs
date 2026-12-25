@@ -57,7 +57,8 @@ pub(super) struct Counters {
     /// citizens lost by their last attacker: a player's unit, a wild one (player 0), none
     pub(super) lost_by: [i32; 3],
     pub(super) income: [i32; ResourceType::IRON.index() + 1],
-    pub(super) spend: [[i32; 5]; 8],
+    /// By [`Purchase`].
+    pub(super) spend: [[i32; 5]; Purchase::ALL.len()],
 }
 
 #[derive(Debug)]
@@ -137,10 +138,50 @@ pub(crate) fn trace_income(world: &crate::World, player: u32, resource: Resource
 }
 
 /// `EECPTraceSpend`'s count (TEST ONLY, EE_AI_EXP spending; the caller tests the trace and the experiment).
-pub(crate) fn trace_spend(world: &crate::World, player: u32, spend_kind: i32, cost: &[i32; 5]) {
-    if (player as usize) < MAX_TRACED && (0..8).contains(&spend_kind) {
+/// What a payment buys, in the order of the trace's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purchase {
+    Citizen,
+    Soldier,
+    Building,
+    Technology,
+    Epoch,
+    Boat,
+    Improvement,
+    Other,
+}
+
+impl Purchase {
+    pub(super) const ALL: [Self; 8] = [
+        Self::Citizen,
+        Self::Soldier,
+        Self::Building,
+        Self::Technology,
+        Self::Epoch,
+        Self::Boat,
+        Self::Improvement,
+        Self::Other,
+    ];
+
+    /// The trace's word.
+    pub(super) const fn word(self) -> &'static str {
+        match self {
+            Self::Citizen => "citizens",
+            Self::Soldier => "soldiers",
+            Self::Building => "buildings",
+            Self::Technology => "techs",
+            Self::Epoch => "epochs",
+            Self::Boat => "boats",
+            Self::Improvement => "improve",
+            Self::Other => "other",
+        }
+    }
+}
+
+pub(crate) fn trace_spend(world: &crate::World, player: u32, bought: Purchase, cost: &[i32; 5]) {
+    if (player as usize) < MAX_TRACED {
         counters(world, player, |c| {
-            for (s, &v) in c.spend[spend_kind as usize].iter_mut().zip(cost) {
+            for (s, &v) in c.spend[bought as usize].iter_mut().zip(cost) {
                 *s = s.wrapping_add(v);
             }
         });
@@ -154,9 +195,9 @@ mod tests {
     #[test]
     fn new_game_clears_the_per_game_statics() {
         let mut world = crate::World::new();
-        trace_spend(&world, 5, 6, &[0, 0, 175, 0, 0]);
+        trace_spend(&world, 5, Purchase::Improvement, &[0, 0, 175, 0, 0]);
         counters(&world, 5, |c| {
-            assert_eq!(c.spend[6], [0, 0, 175, 0, 0]);
+            assert_eq!(c.spend[Purchase::Improvement as usize], [0, 0, 175, 0, 0]);
             c.lost[0] = 3;
             c.income[2] = 7;
             c.next_stats = 30000;
