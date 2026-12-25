@@ -10,6 +10,8 @@ use ee_base::fs::spec::TempSpec;
 /// What the UI thread is asked to do, with what it needs for it. A signal that is never handled drops with its UI.
 pub(crate) enum UiSignal {
     Quit,
+    /// The window is closed in a game with other people: they are told before the program ends.
+    QuitAfterGoodbye,
     ShowEpochName,
     /// The game set up in the lobby is loaded behind the loading screen.
     StartLoading,

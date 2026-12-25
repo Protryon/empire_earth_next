@@ -197,6 +197,10 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `desync` (only with it): the joiner alone changes a unit, so the host removes it as out of sync. It must have the
   message about that within 20 s, still have it 95 s after it changed the unit, and be no host then; OK takes it out of
   the game.
+- `--close-window room-joiner|room-host|play-joiner|play-host[-silent]`: the joiner or the host closes its window, in the
+  room or after 15 s of play; with `-silent` the other one is stopped and answers nothing. The closed program must have
+  ended by itself within 2 s, and in the room the other one must see it go. `leaves` above and below checks the time too.
+- `--scenario FILE`: both play this scenario (`.scn`, two open players).
 - `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
   Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are

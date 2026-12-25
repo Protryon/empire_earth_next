@@ -120,6 +120,19 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn update_camera(&mut self, seconds: f32, world: &mut World) {
         crate::gamecpp::camera_host::update(self.ui.owner, &self.ui.session, seconds, world);
     }
+    fn leave_match(&mut self, world: &mut World) -> bool {
+        crate::gamecpp::utilities::leave_network_game(world)
+    }
+    fn leave_room(&mut self) {
+        crate::iced_ui::leave_lobby_game();
+    }
+    fn in_room(&mut self) -> bool {
+        crate::iced_ui::lobby_game_goes_on()
+    }
+    fn end(&mut self) {
+        self.c.ui_lobby_shutdown();
+        self.ui.is_quitting.store(true, Ordering::Release);
+    }
 }
 
 /// `EEUserInterface::Run` on the live UI object: the UI thread's loop until it quits.

@@ -28,6 +28,8 @@ and the others play without it. With --lost-in-play too the joiner is lost after
 others must go on; summary.json has how long it stood still (`stalls`). There it can also leave by the pause menu
 (`exits`), or resign first and then leave (`resigns`). With `kicked` the host kicks the joiner from the
 staging room instead, before the launch.
+With --close-window the joiner or the host of two closes its window, in the room or in play, and its program must end
+within 2 s, also when the other one answers nothing; --lost-client leaves and --lost-host leaves check that too.
 With --lost-host a third player joins, and the host leaves the running game: its window is closed (`leaves`) or it uses
 Exit game (`exits`). One of the two others must become the host, and an order of the other must run at both.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
@@ -1085,6 +1087,33 @@ def close_window(g):
     g.note('WINDOW close requested')
 
 
+GONE_WAIT = 2.0         # a program whose window is closed in a network game is gone within this time
+
+
+class Closed:
+    """A game whose window is closed now, watched until its program has ended."""
+    def __init__(self, g):
+        self.g, self.seconds = g, None
+        close_window(g)
+        self.began = time.monotonic()
+        self.watch = threading.Thread(target=self._wait, daemon=True)
+        self.watch.start()
+
+    def _wait(self):
+        while self.g.proc.poll() is None:
+            time.sleep(0.02)
+        self.seconds = round(time.monotonic() - self.began, 2)
+
+    def check(self, summary):
+        """The program ended by itself, in time and without a fault."""
+        self.watch.join(30)
+        code = self.g.proc.poll()
+        summary['closed'] = dict(end=self.g.label, seconds=self.seconds, exit_code=code)
+        self.g.note(f'GONE {self.seconds} s after its window was closed, exit code {code}')
+        if code != 0 or self.seconds > GONE_WAIT:
+            raise RuntimeError(f'the {self.g.label} ended {self.seconds} s after its window was closed, code {code}')
+
+
 LOST_WAIT = 80          # less than LAUNCH_WAIT: the host must not wait for a lost player until it gives the launch up
 LOST_IN_PLAY_WAIT = 200 # the running game may stand still this long after a player is lost
 
@@ -1204,10 +1233,10 @@ def lost_client(a, host, joiner, third, late, summary):
             joiner.wait(lambda s: s['form'] == fixture_game.MESSAGE_BOX, 'the message that it is out of sync', TOLD_WAIT)
             joiner.capture('told')
         else:
-            close_window(joiner)
+            closed.append(Closed(joiner))
             joiner.note(f'CLOSED {when}')
 
-    human, ends = 1, (host, third, late)
+    human, ends, closed = 1, (host, third, late), []
     if a.lost_in_play:
         host.iclick('ws_launch', 'Start Game')
         wait_launched((host, joiner, third, late), 1)
@@ -1231,6 +1260,8 @@ def lost_client(a, host, joiner, third, late, summary):
             host.capture('player-lost')
             if a.lost_client == 'desync':
                 removed_player_stays_out(joiner, began, summary)
+            for one in closed:
+                one.check(summary)
             if a.lost_client in ('exits', 'resigns'):
                 joiner.wait(lambda s: fixture_game.POST_GAME in s['stack'], 'the summary of the player who left', 30)
         finally:
@@ -1279,7 +1310,7 @@ def lost_host(a, host, joiner, third, summary):
         fg.press(host, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
         fg.click_widget(host, None, fg.MESSAGE_BOX, 'ok', 'leaves the running game')
     else:
-        close_window(host)
+        closed = Closed(host)
         host.note('CLOSED in the running game')
     start = time.monotonic()
     seen = summary['seen'] = {g.label: [] for g in ends}
@@ -1328,12 +1359,45 @@ def lost_host(a, host, joiner, third, summary):
         for g in ends:
             if g.alive():
                 g.capture('host-lost')
+    if a.lost_host == 'leaves':
+        closed.check(summary)
     client = next(g for g in ends if seen[g.label][-1]['view']['role'] == 'client')
     joiner_orders(client, summary)
     time.sleep(5)       # the order runs at both ends
     summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
     if a.checksums:
         check_checksums(a, ends, summary, None)
+
+
+def closed_alone(a, host, joiner, summary):
+    """--close-window: one of two players closes its window, in the room or in play. `silent`: the other one is stopped
+    and answers nothing. The closed program must be gone in time; in the room the other one must see it go."""
+    where, who, *silent = a.close_window.split('-')
+    one, other = (host, joiner) if who == 'host' else (joiner, host)
+    if where == 'play':
+        host.iclick('ws_launch', 'Start Game')
+        wait_launched((host, joiner), 1)
+        for g in (host, joiner):
+            fixture_driver.wait_running(g, timeout=240)
+        time.sleep(15)
+    if silent:
+        os.kill(other.proc.pid, signal.SIGSTOP)
+        other.note('STOPPED')
+        time.sleep(1)
+    try:
+        closed = Closed(one)
+        if where == 'room' and not silent:
+            began = time.monotonic()
+            left = (lambda s: s['ingame'] == 0) if one is host else (lambda s: s['staging'] == 1)
+            other.wait_net(left, f'the room without the {one.label}', 60)
+            summary['room_seen_left'] = round(time.monotonic() - began, 2)
+            other.note(f'ROOM left after {summary["room_seen_left"]} s')
+            other.capture('room-left')
+        closed.check(summary)
+    finally:
+        if silent and other.alive():
+            os.kill(other.proc.pid, signal.SIGCONT)
+    other.check_alive()
 
 
 def leave_launch(a, host, joiner, summary):
@@ -1830,6 +1894,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         lost_client(a, *ends, summary)
         summary['result'] = 'PASS'
         return
+    if a.close_window:
+        closed_alone(a, host, joiner, summary)
+        summary['result'] = 'PASS'
+        return
     if a.leave_launch:
         leave_launch(a, host, joiner, summary)
         summary['leave_launch'] = a.leave_launch
@@ -2055,6 +2123,11 @@ def main():
     ap.add_argument('--lost-host', choices=('leaves', 'exits'),
                     help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
                          'Exit game; one of the others must become the host of the game they play on (POSIX)')
+    ap.add_argument('--close-window', metavar='WHERE-WHO[-silent]',
+                    choices=[f'{where}-{who}{silent}' for where in ('room', 'play') for who in ('joiner', 'host')
+                             for silent in ('', '-silent')],
+                    help='the joiner or the host closes its window in the room or in play, the other one stopped or not '
+                         '(POSIX): its program must end within 2 s')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--direct-join', action='store_true',
                     help='the joiner adds the host\'s address (127.0.0.1) on the Direct Connect tab and joins by it')
@@ -2091,6 +2164,9 @@ def main():
         ap.error('--lost-host is a run of its own')
     if (a.leave_launch or a.lost_client or a.lost_host) and not hasattr(signal, 'SIGSTOP'):
         ap.error('--leave-launch, --lost-client and --lost-host stop a player by a signal or an X11 message: not on Windows')
+    if a.close_window and (a.lobby_only or a.leave_launch or a.leave_room or a.lost_client or a.lost_host or a.share_file
+                           or a.return_via_summary or a.checksums or not hasattr(signal, 'SIGSTOP')):
+        ap.error('--close-window is a run of its own, and not on Windows')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):

@@ -31,6 +31,12 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     fn post_quit(&mut self) {
         UiSignal::Quit.post();
     }
+    fn others_play(&mut self) -> bool {
+        crate::gamecpp::utilities::in_network_game() || crate::iced_ui::in_lobby_game()
+    }
+    fn post_goodbye(&mut self) {
+        UiSignal::QuitAfterGoodbye.post();
+    }
 
     fn has_conductor(&mut self) -> bool {
         self.c.gv_has_conductor()

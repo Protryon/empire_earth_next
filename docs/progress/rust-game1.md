@@ -539,3 +539,37 @@ host does not look at it: it answers with its own next tick, and the player goes
 `MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE`). The tick that only one of them played stays missing, with its orders, and the
 games are apart. The original does the same. A cure needs each player to keep its last few ticks, and the new host to
 send the missing ones or to be sent them: a new message between the players.
+
+## A window closed in a game with other people (the user's decision of 25 December)
+
+Closing the window says goodbye as Exit Game does, and the program ends within 2 seconds even if nobody answers: for the
+host and for a player who joined, on the LAN and over the Internet, in the room and in play. A single player game ends
+at once, as before.
+
+- The close is `Event::Close` in `ui_runtime/window_events.rs`. With other people in the game it posts
+  `UiSignal::QuitAfterGoodbye`, else it quits.
+- The interface's loop (`ui_game::run`) then says goodbye (`Goodbye`), and goes on with its passes meanwhile. The main
+  thread and the window do not wait for it.
+  1. The match is left with Exit Game's messages (`utilities::leave_network_game`). The answer is the removal in a tick,
+     which posts `CancelGame`. The summary is not shown.
+  2. The room is left on the lobby's service (`iced_ui::leave_lobby_game`), a host's room is dissolved. The answer is that
+     the service no longer has the room. It comes second because the end of an Internet game's room can close the relay
+     that carries the match.
+- 1.2 seconds after the close the loop ends without an answer (`GOODBYE_WAIT`). The rest of the 2 seconds is for the end
+  of the threads.
+- No message is new or changed.
+
+Measured in LAN games on a loaded machine, from the window manager's message to the end of the process:
+
+| Who closes the window | Its program ends after | The others before | The others now |
+|---|---|---|---|
+| a player, in play (of four) | 0.4 s | stood still for 57 s | no pause (0.5 s at most) |
+| the host, in play (of three) | 0.45 s | stood still for 80 to 91 s | 7 and 10 s, the change of host after Exit Game |
+| a player, in the room | 0.2 s | kept its seat for 30.4 s | see it go after 0.25 s |
+| the host, in the room | 0.1 s | kept the room for 15.3 s | see it go after 0.25 s |
+| any of them, the other one does not answer | 1.35 s | | |
+
+An Internet game takes the same way through the relay and the Internet's lobby. No run has tried it.
+
+`tools/harness/lan_game.py --close-window`, `--lost-client leaves` and `--lost-host leaves` fail if the closed program is
+there after 2 seconds.
