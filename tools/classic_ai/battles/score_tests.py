@@ -40,6 +40,12 @@ def example():
 
 
 class Encounter(unittest.TestCase):
+    def test_town_hp_includes_only_upgrades_before_starting_epoch(self):
+        self.assertEqual([score.max_hp(s.BARRACKS, era) for era in range(3, 9)],
+                         [1500, 2250, 2250, 2250, 2250, 3000])
+        for cls in (*s.WALLS, *s.TOWERS, *s.GUNS):
+            self.assertEqual(score.max_hp(cls, 8), int(s.objects()[cls]["mHitPoints"]))
+
     def test_beyond_wall_counts_unique_attackers_in_both_directions_only_during_fight(self):
         for facing in (1,-1):
             b = s.Battle("wall", 2, (s.PIKE, s.GUN), (s.WALL, s.BOW), seat=2, facing=facing)
@@ -177,6 +183,9 @@ class Encounter(unittest.TestCase):
             (root/"setup.json").write_text(json.dumps(dict(seconds=30, arena=arena)))
             (root/"elapsed.json").write_text('{"games":2}')
             first = dict(initial="a", replay="b")
+            (root/"cases.json").write_text(json.dumps([case.record(), replace(case, start_epoch=5).record()]))
+            with patch.object(score, "score_one", side_effect=[first,dict(initial="z", replay="b")]):
+                self.assertEqual(len(score.score(root, quiet=True)), 2)
             for twin, other, reason in ((case, dict(initial="a", replay="c"), "non-repeatable"),
                                         (replace(case,order="rush"), dict(initial="z", replay="b"), "different initial")):
                 (root/"cases.json").write_text(json.dumps([asdict(case), asdict(twin)]))

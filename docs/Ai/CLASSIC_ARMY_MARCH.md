@@ -118,6 +118,14 @@ all lost workers fell from 152,550 to 146,850. All 27 paired Bronze
 times matched. Both strategies recorded four wins, four losses
 and 24 games still in progress at the cap.
 
+We [continued all 48 unfinished games](results/classic_march_endings.csv)
+to 300 minutes. All 506,112 ticks and 3,535,216 event records from
+the initial runs matched. Both policies finished with 14 wins.
+Losses fell from 14 to 12 and timeouts rose from four to six. In
+two pairs a loss became a timeout. A win became a timeout once
+and the reverse happened once. This tests the two early purchases
+before the standing army and cavalry flank changes.
+
 ## Two early purchases or four
 
 The [first eight comparisons](results/classic_march_change.csv)

@@ -31,9 +31,27 @@ FIELD = (PIKE, SWORD, BOW, JAVELIN, HORSE, LANCER)
 EARLY = ("reserve", "wing", "split", "both")
 WINGS = ("focus", "flank", "pincer", *EARLY)
 DARK = (PILUM, CATAPHRACT, BARBARIAN, COMPOSITE)
-BUILDINGS = (TOWER, WALL, BARRACKS)
-TROOPS = (*FIELD, *DARK, GUN, RAM)
+PIKEMAN = "inf06_pikeman"
+HALBERDIER = "inf08_halberdier"
+GRENADIER = "inf09_grenadier"
+TREBUCHET = "gun_siege06_trebuchet"
+BASILISK = "gun_siege07_basilisk_cannon"
+SERPENTINE = "gun_siege09_serpentine_cannon"
+GUNS = (GUN, TREBUCHET, BASILISK, SERPENTINE)
+TOWERS = (TOWER, "b_guard_tower_middle", "b_guard_tower_imperial")
+WALLS = (WALL, "b_wall_middle", "b_wall_imperial")
+KNIGHT = "cav06_knight"
+ROYAL = "cav07_royal_cuirassier_sword"
+IMPERIAL = "cav09_imperial_cuirassier_sword"
+LONGBOW = "arch06_long_bow"
+ARQUEBUS = "inf07_arquebus"
+MUSKETEER = "inf08_musketeer"
+BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
+TROOPS = (*FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
+          LONGBOW, ARQUEBUS, MUSKETEER)
 WEAPONS = (*TROOPS, *BUILDINGS)
+EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",
+          "middle_ages", "renaissance", "imperial_age", "industrial_age")
 
 
 def read_table(path):
@@ -106,6 +124,8 @@ class Battle:
     gap: int = 14
     width: int = 10
     facing: int = 1
+    start_epoch: int | None = None
+    footprint: tuple = ()
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -118,60 +138,86 @@ class Battle:
             raise ValueError("expected 1 to 48 units on each side")
         if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS):
             raise ValueError("unsupported land roster")
-        if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{WALL, BARRACKS}:
+        if self.start_epoch is not None and (type(self.start_epoch) is not int
+                                             or not self.minimum_epoch <= self.start_epoch < len(EPOCHS)):
+            raise ValueError("starting epoch does not support these troops")
+        if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{*WALLS, BARRACKS}:
             raise ValueError("expected an armed defense and at most one rear objective")
         if self.order not in ("classic", "rush", "pilot") or self.response not in ("classic", "defend", "hunt", "trial", *WINGS):
             raise ValueError("unsupported orders")
         if self.order == "pilot" and self.response == "trial":
             raise ValueError("change only one controller per test")
-        if self.defense.count(TOWER) > 3 or self.defense.count(WALL) > 11:
+        if sum(u in TOWERS for u in self.defense) > 3 or sum(u in WALLS for u in self.defense) > 11:
             raise ValueError("fort too large")
-        if len({(x, y) for _, _, x, y in self.slots()}) != len(self.attack)+len(self.defense):
+        tiles = {(x, y) for _, _, x, y in self.slots()}
+        if len(tiles) != len(self.attack)+len(self.defense):
             raise ValueError("overlapping deployment")
+        if self.footprint and (len(self.footprint) > 256 or
+                               any(len(p) != 2 or any(type(n) is not int or abs(n) > 64 for n in p)
+                                   for p in self.footprint) or not tiles.issubset(self.footprint)):
+            raise ValueError("invalid shared deployment tiles")
 
     def slots(self):
         """Return local coordinates relative to the centre. Towers stand on the enemy side of walls."""
         for seat, troops, sign in ((self.seat, self.attack, self.facing), (3-self.seat, self.defense, -self.facing)):
             line = -self.gap//2
-            towers, walls = troops.count(TOWER), troops.count(WALL)
-            for i in range(towers):
-                yield seat, TOWER, sign*line, sign*(4*i-2*(towers-1))
-            for _, _, y in ranks([WALL]*walls, 11):
-                yield seat, WALL, sign*(line-2), sign*y
+            towers = [u for u in troops if u in TOWERS]
+            walls = [u for u in troops if u in WALLS]
+            for i, tower in enumerate(towers):
+                yield seat, tower, sign*line, sign*(4*i-2*(len(towers)-1))
+            for wall, _, y in ranks(walls, 11):
+                yield seat, wall, sign*(line-2), sign*y
             if BARRACKS in troops:
                 yield seat, BARRACKS, sign*(line-7), 0
             # In a fort the guard starts just behind its tower, in front of the wall.
             if towers or walls:
                 line -= 1
-            front = [u for u in troops if u != GUN and u not in BUILDINGS]
+            front = [u for u in troops if u not in GUNS and u not in BUILDINGS]
             for name, row, y in ranks(front, self.width):
-                x = line - row - (row > 0 and walls > 0)
+                x = line - row - (row > 0 and bool(walls))
                 yield seat, name, sign*x, sign*y
             depth = max(3, (len(front)+self.width-1)//self.width + 1)
-            for name, row, y in ranks([GUN]*troops.count(GUN), self.width):
+            for name, row, y in ranks([u for u in troops if u in GUNS], self.width):
                 yield seat, name, sign*(line-depth-row), sign*y
 
     @property
+    def minimum_epoch(self):
+        return max(3, max(EPOCHS.index(objects()[u]["mEpoch"]) for u in set(self.attack+self.defense)))
+
+    @property
     def epoch(self):
-        return 4 if set(self.attack+self.defense).intersection(DARK) else 3
+        return self.start_epoch if self.start_epoch is not None else self.minimum_epoch
+
+    def record(self):
+        # Keep the exact case and script token for earlier replays.
+        row = asdict(self)
+        if self.start_epoch is None:
+            row.pop("start_epoch")
+        if not self.footprint:
+            row.pop("footprint")
+        return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
-        return self.seed, self.epoch, self.seat, self.gap, self.facing, tuple(self.slots()), self.order, self.response
+        return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
+                tuple(self.slots()), self.order, self.response)
 
     def settings(self):
         orders = [self.order, self.response]
         spec = dict(attacker=self.seat, gap=self.gap, facing=self.facing, types=sorted(set(self.attack+self.defense)),
                     units=list(self.slots()), orders=orders if self.seat == 1 else orders[::-1],
                     behind=7 if BARRACKS in self.defense else 0)
-        spec["token"] = hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:16]
+        if self.footprint:
+            spec["footprint"] = self.footprint
+        spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
         return spec
 
     @classmethod
     def read(cls, row):
         if not isinstance(row, dict) or not all(isinstance(row.get(side), (tuple, list)) for side in ("attack","defense")):
             raise ValueError("expected a roster for each of two players")
-        return cls(**{**row, "attack": tuple(row["attack"]), "defense": tuple(row["defense"])})
+        return cls(**{**row, "attack": tuple(row["attack"]), "defense": tuple(row["defense"]),
+                      "footprint": tuple(tuple(p) for p in row.get("footprint", ()))})
 
 
 def army(guns, foot, unit=PIKE):
@@ -231,6 +277,127 @@ def cases(suite, seed, draws=12):
             yield replace(assault, order="rush")
     elif suite == "escorts":
         yield from escorts(seed)
+    elif suite == "columns":
+        # Give the observer the same approaching troops with and without
+        # a second line of guns. Score each fight against its own control.
+        rng = random.Random(seed)
+        for i in range(draws):
+            n = rng.choice((3, 4, 6, 7))
+            riders = (rng.choice((HORSE, LANCER)),)*n
+            foot, bows = rng.choice(((21, 6), (32, 13)))
+            guard = (TOWER,)*2 + riders + (rng.choice((PIKE, SWORD)),)*(foot-2*n) + (BOW,)*bows
+            vanguard = rng.choice(((PIKE,)*28, (SWORD,)*28, (SWORD, PIKE)*14,
+                                   (PIKE,)*14 + (BOW,)*12, (PIKE,)*14 + (HORSE,)*7))
+            if cost(guard) not in (2030, 3180) or cost(vanguard) != 1680:
+                raise ValueError("reprice the approaching columns")
+            front = Battle("vanguard", seed, vanguard, guard, response="hunt",
+                           gap=rng.randrange(12, 21, 2), width=rng.randint(6, 12), facing=rng.choice((-1, 1)))
+            yield front
+            yield replace(front, label="train", attack=(GUN,)*(4+i%3) + vanguard)
+    elif suite in ("town-ages", "town-varied", "town-budget"):
+        # Same approach and objective through Industrial. The starting
+        # epoch also applies to the infantry-only control even when all
+        # units were available in the previous age.
+        for epoch, engine, foot, horse, shot, fort in (
+                (3, GUN, PIKE, LANCER, BOW, 0),
+                (4, GUN, PIKE, CATAPHRACT, COMPOSITE, 0),
+                (5, TREBUCHET, PIKEMAN, KNIGHT, LONGBOW, 1),
+                (6, BASILISK, PIKEMAN, ROYAL, ARQUEBUS, 1),
+                (7, BASILISK, HALBERDIER, ROYAL, MUSKETEER, 2),
+                (8, SERPENTINE, GRENADIER, IMPERIAL, GRENADIER, 2)):
+            if suite in ("town-varied", "town-budget"):
+                # Keep the defenders and approach fixed. Compare either
+                # the same infantry or the same resource allowance.
+                rng = random.Random((seed << 8) + epoch)
+                budget = 35*prices()[foot] + 4*prices()[engine]
+                for i in range(draws):
+                    walls = rng.choice((7, 9, 11)) if i % 2 else 0
+                    soldiers = (0, 12, 24, 30)[i//2 % 4]
+                    relief = tuple(rng.choice((horse, foot, shot)) for _ in range(soldiers))
+                    defense = (TOWERS[fort],)*rng.randint(1, 3) + (WALLS[fort],)*walls + (BARRACKS,) + relief
+                    label = ("wall" if walls else "open") + f"-{soldiers}"
+                    count = rng.randint(30, 40)
+                    settings = dict(gap=rng.randrange(12, 23, 2), width=rng.randint(8, 12),
+                                    facing=rng.choice((-1, 1)), response="hunt", start_epoch=epoch)
+                    triple = []
+                    for guns in (2, 4, 6):
+                        n = (budget - guns*prices()[engine]) // prices()[foot] if suite == "town-budget" else count
+                        triple.append(Battle(label, seed, (engine,)*guns + (foot,)*n, defense, **settings))
+                    # A lake under the last gun must move the whole
+                    # comparison to the next suitable site.
+                    tiles = tuple(sorted({(x, y) for b in triple for _, _, x, y in b.slots()}))
+                    for b in triple:
+                        yield replace(b, footprint=tiles)
+                continue
+            for walls in (0, 9):
+                for relief in ((), (horse,)*6 + (foot,)*6 + (shot,)*6):
+                    defense = (TOWERS[fort],)*3 + (WALLS[fort],)*walls + (BARRACKS,) + relief
+                    label = ("wall" if walls else "open") + ("-guard" if relief else "-static")
+                    for guns in (0, 2, 4, 6):
+                        yield Battle(label, seed, (engine,)*guns + (foot,)*35, defense,
+                                     response="hunt", start_epoch=epoch)
+    elif suite == "town":
+        # The objective is a Barracks behind three towers. A town can
+        # have towers without a standing garrison or a wall. Compare at
+        # the same escort size and include a 2,400-resource comparison.
+        for walls in (0, 9):
+            for relief in ((), (LANCER,)*6 + (SWORD,)*6 + (BOW,)*6):
+                defense = (TOWER,)*3 + (WALL,)*walls + (BARRACKS,) + relief
+                label = ("wall" if walls else "open") + ("-guard" if relief else "-static")
+                for foot in (20, 30, 35, 40):
+                    for guns in ((4,) if foot == 20 else (0, 2, 4, 6)):
+                        yield Battle(label, seed, army(guns, foot), defense, response="hunt")
+    elif suite == "escort-size":
+        # Vary the screen in front of the same battery. Common mixed
+        # escorts cost a little more per head than a pure spear line.
+        for towers, riders, foot, bows in ((1, 3, 3, 3), (2, 4, 5, 4)):
+            guard = (TOWER,)*towers + (LANCER,)*riders + (SWORD,)*foot + (BOW,)*bows
+            for n in (6, 9, 12, 15, 18):
+                mixed = (PIKE, SWORD)*(n//3) + (BOW,)*(n//3)
+                for label, screen in (("pike", (PIKE,)*n), ("mixed", mixed)):
+                    for guns in (2, 4, 6):
+                        yield Battle(label, seed, (GUN,)*guns + screen, guard, response="hunt")
+    elif suite == "muster":
+        # The 87 land departures averaged 14.2 troops. Change engine
+        # count at constant headcount, escort size or resource cost.
+        for towers, riders, foot, bows in ((1, 3, 3, 3), (2, 4, 5, 4)):
+            guard = (TOWER,)*towers + (LANCER,)*riders + (SWORD,)*foot + (BOW,)*bows
+            for guns in (0, 1, 2, 4, 6):
+                for label, count in (("members", 16-guns), ("escort", 13),
+                                     ("small", 25-5*guns), ("large", 35-5*guns)):
+                    if count <= 0:
+                        continue
+                    force = army(guns, count)
+                    price = {"small": 1500, "large": 2100}.get(label)
+                    if price and cost(force) != price:
+                        raise ValueError("reprice the muster budget")
+                    yield Battle(label, seed, force, guard, response="hunt")
+    elif suite == "patrol":
+        # A real warning can be a small raid, a single gun or the head
+        # of a battery. Vary the rear rank behind the same visible front.
+        rng = random.Random(seed)
+        for i in range(draws):
+            riders = (CATAPHRACT,)*6
+            n = rng.choice((10, 14, 18))
+            guard = (TOWER,)*rng.randint(1, 2) + riders + (BARBARIAN,)*(n//2) + (COMPOSITE,)*(n//2)
+            count = (6, 12, 20, 28)[i % 4]
+            front = rng.choice(((PILUM,), (BARBARIAN, CATAPHRACT), (PILUM, COMPOSITE), (PIKE, SWORD)))
+            base = Battle("raid", seed, front*(count//len(front)), guard, response="hunt",
+                          gap=rng.randrange(12, 21, 2), width=rng.randint(6, 12), facing=rng.choice((-1, 1)))
+            yield base
+            yield replace(base, label="single", attack=(GUN,) + base.attack)
+            yield replace(base, label="battery", attack=(GUN,)*5 + base.attack)
+    elif suite == "feint":
+        # What does a premature sortie cost? The first line resembles
+        # an escort, but there is no gun to find behind it. Test a
+        # staffed outpost both with and without support from towers.
+        for towers in (0, 2):
+            for riders in (HORSE, LANCER):
+                defense = (TOWER,)*towers+(riders,)*7+(PIKE,)*7+(BOW,)*6
+                for team in ((PIKE,)*28, (HORSE,)*14, (SWORD,)*14+(BOW,)*12, (PIKE,)*14+(HORSE,)*7):
+                    if cost(team) != 1680 or cost(defense[towers:]) != cost(team):
+                        raise ValueError("reprice the siege-free control")
+                    yield Battle("feint", seed, team, defense, response="hunt")
     elif suite == "few":
         for count in (1, 2, 3, 4, 6):
             for riders in (HORSE, LANCER):

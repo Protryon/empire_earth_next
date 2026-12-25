@@ -1,7 +1,7 @@
 """Run controlled engagements through the real EE-SIM, retaining a replayable case file and trace per game."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, replace
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -134,7 +134,7 @@ def run_worker(args, shard):
                     path = args.out / f"{index:05}"
                     path.mkdir()
                     name = f"match{slot}"
-                    dump(path / "case.json", asdict(battle))
+                    dump(path / "case.json", battle.record())
                     result = batch.play(flags(battle, name, args.seconds, path), err=path / "log", env=env, timeout=120)
                     if result["rc"] or not result["report"]:
                         raise RuntimeError(f"failed encounter {index}, see {path / 'log'}")
@@ -176,7 +176,7 @@ def play(args):
         raise ValueError("a pilot order requires its private siege module")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True)
-    dump(args.out / "cases.json", [asdict(b) for b in games])
+    dump(args.out / "cases.json", [b.record() for b in games])
     jobs = min(args.jobs, len(games))
     # Freeze the controller for the entire suite, including later batches.
     args.controller = {name: (HERE / name).read_bytes() for name in ("engagement.lua", "wings.lua")}
@@ -209,7 +209,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
     p.add_argument("--suite", choices=("smoke", "siege", "breach", "battery", "field", "frontage",
-                                       "escorts", "flank", "relief", "few", "mixed", "fuzz"),
+                                       "escorts", "flank", "relief", "few", "columns", "patrol", "muster",
+                                       "escort-size", "town", "town-ages", "town-varied", "town-budget",
+                                       "feint", "mixed", "fuzz"),
                    default="smoke")
     p.add_argument("--replay", type=Path, help="play case.json or cases.json verbatim")
     custom = p.add_mutually_exclusive_group()

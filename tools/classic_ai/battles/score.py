@@ -2,7 +2,6 @@
 import argparse
 from collections import Counter
 import csv
-from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
@@ -10,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from scenarios import Battle, BARRACKS, BUILDINGS, EARLY, GUN, TOWER, WALL, WINGS, cost, matchup, objects, WEAPONS
+from scenarios import Battle, BARRACKS, BUILDINGS, EARLY, GUNS, TOWERS, WALLS, WINGS, cost, matchup, objects, WEAPONS
 
 
 def csv_file(path, rows):
@@ -42,10 +41,12 @@ def enlist(battle, sites, roster):
 
 
 def max_hp(name, epoch):
-    # A Dark Age start includes Bronze Pully (pully_researched ->
-    # concrete_researched_1). The rear Barracks is in buildings_epoch_1_7_a.
+    # Starting after Bronze includes Pully. Starting after Imperial
+    # also includes Concrete. Each adds half the base Barracks HP.
     hp = int(objects()[name]["mHitPoints"])
-    return hp*3//2 if name == BARRACKS and epoch == 4 else hp
+    if name == BARRACKS:
+        return hp + (hp//2) * ((epoch >= 4) + (epoch >= 8))
+    return hp
 
 
 def heartbeat(total, parts, seat, roster, dead, epoch):
@@ -63,7 +64,7 @@ def crossings(battle, site, roster, samples, until):
     def forward(px, py):
         return ((px-x)*dx + (py-y)*dy)*battle.facing
 
-    line = {forward(px, py) for _, name, px, py in roster.values() if name == WALL}
+    line = {forward(px, py) for _, name, px, py in roster.values() if name in WALLS}
     require(len(line) <= 1, "walls in multiple ranks")
     crossed = {}
     if line:
@@ -75,7 +76,7 @@ def crossings(battle, site, roster, samples, until):
                 if roster[i][0] == battle.seat and forward(px, py) > plane:
                     crossed.setdefault(i, t)
     return dict(beyond_wall=int(bool(crossed)), beyond_count=len(crossed),
-                beyond_guns=sum(roster[i][1] == GUN for i in crossed), beyond_ms=min(crossed.values(), default=None))
+                beyond_guns=sum(roster[i][1] in GUNS for i in crossed), beyond_ms=min(crossed.values(), default=None))
 
 
 def trace(lines, battle, engine, end):
@@ -133,7 +134,7 @@ def trace(lines, battle, engine, end):
                 i, target, side = (int(data[k]) for k in ("id", "target", "side"))
                 require(seat != battle.seat and orders[seat] in WINGS and i not in riders and i not in deaths
                         and roster[i][0] == seat and (target == 0 if orders[seat] in EARLY else
-                                                      roster[target][:2] == (battle.seat, GUN))
+                                                      roster[target][0] == battle.seat and roster[target][1] in GUNS)
                         and side in (-1, 0, 1), "invalid mounted sortie")
                 riders[i] = (t, side)
                 events.append(line)
@@ -216,6 +217,7 @@ def trace(lines, battle, engine, end):
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
     row = summarize(battle, roster, hits, deaths, unrelated, end)
     row.update(crossings(battle, sites[1], roster, sample, row["engagement_ms"]))
+    row["site"] = ",".join(map(str, sites[1]))
     row.update(rider_metrics(battle, roster, hits, deaths, riders))
     row.update(attacker_ms=releases[battle.seat], defender_ms=releases[3-battle.seat],
                first_order=first_order, first_hit=contact, orders=costs["orders"], volleys=costs["fort.volley"],
@@ -232,7 +234,7 @@ def chunks_as_rows(chunks):
 
 def rider_metrics(b, roster, hits, deaths, riders):
     """Count unique actual hits. Being ordered close to a gun is not contact."""
-    guns = {i for i, u in roster.items() if u[:2] == (b.seat, GUN)}
+    guns = {i for i, u in roster.items() if u[0] == b.seat and u[1] in GUNS}
     guard = {i for i, u in roster.items() if u[0] == b.seat} - guns
     families = {"mounted_archer", "lancer", "curiassier", "mounted_spear"}
     mounted = {i for i, u in roster.items() if u[0] != b.seat and objects()[u[1]]["mFamily"] in families}
@@ -260,9 +262,9 @@ def summarize(b, roster, hits, deaths, unrelated, end):
     own = {i for i, u in roster.items() if u[0] == b.seat}
     enemy = set(roster) - own
     by_type = {i: u[1] for i, u in roster.items()}
-    guns = {i for i in own if by_type[i] == GUN}
-    towers = {i for i in enemy if by_type[i] == TOWER}
-    walls = {i for i in enemy if by_type[i] == WALL}
+    guns = {i for i in own if by_type[i] in GUNS}
+    towers = {i for i in enemy if by_type[i] in TOWERS}
+    walls = {i for i in enemy if by_type[i] in WALLS}
     back = {i for i in enemy if by_type[i] == BARRACKS}
     guards = enemy - towers - walls - back
     fallen = set(deaths)
@@ -322,7 +324,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
 
 
 def score_one(path, battle, seconds):
-    require(json.loads((path / "case.json").read_text()) == json.loads(json.dumps(asdict(battle))), "case mismatch")
+    require(json.loads((path / "case.json").read_text()) == json.loads(json.dumps(battle.record())), "case mismatch")
     engine = json.loads((path / "run.json").read_text())["engine"]
     report = json.loads((path / "report.json").read_text())
     setup = report["setup"]
@@ -344,12 +346,15 @@ def score(root, *, quiet=False):
             "missing arena metadata")
     games = [Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
     require(games and len(games) == json.loads((root / "elapsed.json").read_text())["games"], "incomplete schedule")
-    rows, starts, repeats = [], {}, {}
+    rows, starts, repeats, sites = [], {}, {}, {}
     for i, battle in enumerate(games):
         folder = root / f"{i:05}"
         try:
             row = score_one(folder, battle, setup["seconds"])
-            start = (battle.seed, battle.seat, tuple(battle.slots()))
+            if battle.footprint:
+                key = battle.seed, battle.epoch, battle.gap, battle.footprint
+                require(sites.setdefault(key, row["site"]) == row["site"], "different staging sites in comparison")
+            start = (battle.seed, battle.epoch, battle.seat, tuple(battle.slots()))
             require(starts.setdefault(start, row["initial"]) == row["initial"], "different initial states")
             require(repeats.setdefault(battle.encounter(), row["replay"]) == row["replay"], "non-repeatable engagement")
         except (ValueError, KeyError, OSError) as exc:
