@@ -460,7 +460,7 @@ impl MapIo for MapTransfer<'_> {
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, sim_world: &mut ee_sim::World) {
         let idx = if present {
             let tile =
-                super::map::map_load_tile(self.owner, self.map, self.major, self.minor, self.file, x, y, sim_world);
+                super::map::map_load_tile(self.owner, self.map, (self.major, self.minor), self.file, [x, y], sim_world);
             super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile), sim_world)
         } else {
             None

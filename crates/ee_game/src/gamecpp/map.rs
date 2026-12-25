@@ -402,17 +402,15 @@ fn map_set_tile_terrain(
 pub fn map_load_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: &mut GameFile,
-    x: i32,
-    y: i32,
+    [x, y]: [i32; 2],
     sim_world: &mut ee_sim::World,
 ) -> TileHandle {
     let next = fields(m, sim_world).next_tile;
     let tile = map_tile_at(m, next as i64, sim_world).expect("a tile for each place of the grid");
     edit_map(m, |map| map.fields.next_tile = next.wrapping_add(1), sim_world);
-    if major == 0 && minor <= 0x2e {
+    if matches!(version, (0, 0..=0x2e)) {
         // the terrain (0 when the read fails), then the model, read past
         let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
         let _ = ee_base::fs::FsFile::read_u32(file);
@@ -424,7 +422,7 @@ pub fn map_load_tile(
             map_set_tile_terrain(owner, m, x, y, fields(m, sim_world).u195650 as i32, true, sim_world);
         }
     }
-    super::tile::tile_load(tile, (major, minor), file, rts(m, sim_world).u19561c, sim_world);
+    super::tile::tile_load(tile, version, file, rts(m, sim_world).u19561c, sim_world);
     tile
 }
 
