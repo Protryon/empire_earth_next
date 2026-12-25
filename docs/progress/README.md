@@ -7,6 +7,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 
 | File | What |
 |---|---|
+| [../handoff/2026-12-25/HANDOFF.md](../handoff/2026-12-25/HANDOFF.md) | The modernization's state at the pause of 25 December 2026: decisions, parked work, known faults (start here) |
 | [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026: the waves and their lanes |
 | [units.md](units.md) | Units lane |
 | [player.md](player.md) | Player/tech lane |
