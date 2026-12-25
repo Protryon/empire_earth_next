@@ -16,7 +16,7 @@ use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_sky.txt");
 
-/// The sky colours' table (EEROTerrain.cpp's sSkyColorTable, 0x4416d4), as `gSkyColors` holds it.
+/// The sky colours' table (EEROTerrain.cpp's sSkyColorTable), as `gSkyColors` holds it.
 const TABLE: [[f32; 3]; 68] = [
     [0.773, 0.255, 0.051],
     [0.698, 0.894, 0.984],

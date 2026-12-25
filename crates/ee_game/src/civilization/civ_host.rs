@@ -60,11 +60,11 @@ fn shim(text: &[u8]) -> EeScreensShimText<'_> {
     EeScreensShimText::of(c_str(text))
 }
 
-fn main_control(control: MainControl) -> u32 {
-    use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
+fn main_control(control: MainControl) -> crate::iced_ui::hud::Control {
+    use crate::iced_ui::hud::Control;
     match control {
-        MainControl::BuilderButton => CTL_CIV_BUILDER,
-        MainControl::LargeAlert => CTL_LARGE_CIV_BUILDER_ALERT,
+        MainControl::BuilderButton => Control::CivBuilder,
+        MainControl::LargeAlert => Control::CivBuilderAlert,
     }
 }
 
@@ -349,7 +349,7 @@ mod tests {
         h.set_main_control_blinking(MainControl::BuilderButton, true);
         h.set_main_control_shown(MainControl::LargeAlert, false);
         h.set_main_control_blinking(MainControl::LargeAlert, false);
-        assert_eq!(h.io.calls(), "sci_main_form()\nhud_blink(5, true)\nhud_visible(234, false)\nhud_blink(234, false)");
+        assert_eq!(h.io.calls(), "sci_main_form()\nhud_blink(CivBuilder, true)\nhud_visible(CivBuilderAlert, false)\nhud_blink(CivBuilderAlert, false)");
     }
 
     #[test]

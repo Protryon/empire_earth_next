@@ -77,9 +77,8 @@ impl ChatInputHost for Form {
     fn mouse_inside(&mut self) -> bool {
         game_calls::ch_mouse_inside(&mut Ffi, self.0)
     }
-    fn close(&mut self) -> i32 {
+    fn close(&mut self) {
         ui_objects::UiSignal::CloseForm(ui_objects::main_game_form()).post();
-        0
     }
 
     fn has_player(&mut self, world: &World) -> bool {

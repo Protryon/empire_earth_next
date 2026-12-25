@@ -17,7 +17,10 @@ pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
         Some(i64::from(sim_world.tech().tree_fields(tree).epoch_name_id))
     });
     if let Some(id) = id {
-        crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_TITLE, resource_string(id).unwrap_or(b""));
+        crate::iced_ui::hud_model::record_label(
+            crate::iced_ui::hud::Control::Title,
+            resource_string(id).unwrap_or(b""),
+        );
     }
 }
 
@@ -36,10 +39,10 @@ pub(crate) fn show_loading_text(text: u32) {
 
 /// Physics requests attention on the options button.
 pub(crate) fn options_button_blink() {
-    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, true);
+    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::Control::Options, true);
 }
 
 /// The options button stops asking for attention.
 pub(crate) fn options_button_seen() {
-    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, false);
+    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::Control::Options, false);
 }

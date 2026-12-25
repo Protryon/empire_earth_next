@@ -32,12 +32,15 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
+/// A square of the map's effect regions: its column and its row. One off the map has no list.
+pub type Region = (i32, i32);
+
 /// Render placement can depend on queue frequency (particles) or viewer selection
 /// (marching icons). Neither may change the effect's saved coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct DisplayPlacement {
     pub position: Ge3DPoint,
-    pub region: (i32, i32),
+    pub region: Option<Region>,
 }
 
 /// What every effect has: `EEEffect`'s, `EEEffect3D`'s and `EEEffect2D`'s state.
@@ -51,9 +54,8 @@ pub struct EffectBase {
     pub handle: u32,
     /// The only player who sees it, none when all do (`mIsLocalOnly` and its player; not saved)
     pub local_to: Option<ee_sim::ids::PlayerId>,
-    /// `tile_x` / `tile_y`: the effect region it is in (-1: none; saved)
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The region it is in (saved).
+    pub region: Option<Region>,
     /// `mKeepsUnit` (saved)
     pub keeps_unit: bool,
     /// `mIsSaved`
@@ -79,8 +81,7 @@ impl EffectBase {
             kind,
             handle: 0,
             local_to: None,
-            tile_x: -1,
-            tile_y: -1,
+            region: None,
             keeps_unit: false,
             saved: true,
             transformation: identity(),
@@ -95,8 +96,7 @@ impl EffectBase {
     pub fn init(&mut self) {
         self.shown = None;
         self.handle = 0;
-        self.tile_x = -1;
-        self.tile_y = -1;
+        self.region = None;
         self.local_to = None;
         self.keeps_unit = false;
         self.saved = true;
@@ -112,7 +112,7 @@ impl EffectBase {
     /// `MoveToPoint` / `MoveToTransformation`'s region: the region under (x, y) for regions of `size` tiles; whether
     /// it differs from the one the effect is in (the C++ then leaves the old region's list, `set_region`s and joins
     /// the new one).
-    pub fn region_of(x: f32, y: f32, size: i32) -> (i32, i32) {
+    pub fn region_of(x: f32, y: f32, size: i32) -> Region {
         let rx = um::floor(x);
         let ry = um::floor(y);
         (rx.wrapping_div(size), ry.wrapping_div(size))
@@ -120,7 +120,7 @@ impl EffectBase {
 
     /// Shown at `position` from now on, in the region it is in until its first move.
     pub(super) fn show_at(&mut self, position: Ge3DPoint) {
-        let region = (self.tile_x, self.tile_y);
+        let region = self.region;
         self.shown.get_or_insert(DisplayPlacement { position, region }).position = position;
     }
 
@@ -128,14 +128,14 @@ impl EffectBase {
         self.shown.map_or(origin, |v| v.position)
     }
 
-    pub(super) fn display_region(&self) -> (i32, i32) {
-        self.shown.map_or((self.tile_x, self.tile_y), |v| v.region)
+    pub(super) fn display_region(&self) -> Option<Region> {
+        self.shown.map_or(self.region, |v| v.region)
     }
 
-    pub(super) fn set_display_region(&mut self, region: (i32, i32)) {
+    pub(super) fn set_display_region(&mut self, region: Region) {
         match &mut self.shown {
-            Some(shown) => shown.region = region,
-            None => (self.tile_x, self.tile_y) = region,
+            Some(shown) => shown.region = Some(region),
+            None => self.region = Some(region),
         }
     }
 }

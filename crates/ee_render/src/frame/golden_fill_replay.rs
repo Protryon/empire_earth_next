@@ -8,7 +8,7 @@
 
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::FamilyId;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -25,11 +25,11 @@ const GOLDEN: &str = include_str!("golden_fill.txt");
 
 /// The driver also gave its units 6010, which names no action. A unit can't hold it any more, so the replay puts in one
 /// that the game knows, for the unit and for what the C++ copied of it. The fill only asks for the dead one (6003).
-fn known_action(number: i64) -> i64 {
+fn known_action(number: i64) -> EEUnitActionID {
     if number == 6010 {
-        ee_sim::unit_ids::EEUnitActionID::kActionFadingOutInSpace as i64
+        EEUnitActionID::kActionFadingOutInSpace
     } else {
-        number
+        EEUnitActionID::from_id(number as u32).expect("a known action")
     }
 }
 
@@ -125,7 +125,7 @@ struct KComplex {
     research: i32,
     production: i32,
     next_frame: i32,
-    command: i64,
+    command: Option<EEUnitActionID>,
     animation: u32,
     effects: Vec<(i64, u32)>,
     previous: i64,
@@ -341,7 +341,8 @@ fn parse_unit(t: &[&str]) -> KUnit {
         c.research = num(t[i + 1], "res");
         c.production = num(t[i + 2], "pt");
         c.next_frame = num(t[i + 3], "nf");
-        c.command = known_action(num(t[i + 4], "cmd"));
+        let command: i64 = num(t[i + 4], "cmd");
+        c.command = (command >= 0).then(|| known_action(command));
         c.animation = num(t[i + 5], "an");
         i += 7; // past "ae"
         while !t[i].starts_with("prev") {
@@ -473,8 +474,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
                 let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, kind, false, 0);
                 u.complex.active_goal = Some(goal);
             }
-            if c.command >= 0 {
-                let action = ee_sim::unit_ids::EEUnitActionID::from_id(c.command as u32).expect("a known action");
+            if let Some(action) = c.command {
                 u.complex.command = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, action));
             }
         }
@@ -693,7 +693,7 @@ fn parse_entry(g: &Golden, t: &[String]) -> Entry {
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
     h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
     h.unit_class_index = ClassId::new(n[1] as u16);
-    h.command_type = known_action(n[3]) as i32;
+    h.command = known_action(n[3]);
     h.animation = n[5] as i32;
     h.grid_size = n[6] as i32;
     h.current_frame = n[7] as u32;
@@ -734,7 +734,7 @@ fn words(h: &RenderUnit) -> Vec<String> {
     for n in [
         h.category as i64,
         h.unit_class_index.raw().into(),
-        h.command_type as i64,
+        h.command as i64,
         h.animation as i64,
         h.grid_size as i64,
         h.current_frame as i64,
@@ -887,8 +887,6 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
 }
 
 #[test]
-// c_long is 32 or 64 bits by the data model
-#[allow(clippy::unnecessary_cast)]
 fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
     let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use crate::frame::fill::unit_drawn_facts;
@@ -908,7 +906,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 let p = PlayerView::from_world_handle(sw, current);
                 assert_eq!(effect_views::unit_scale(u).to_bits(), stats.scale.to_bits());
                 assert_eq!(effect_views::selection_size(sw, u).to_bits(), class.selection.to_bits());
-                assert_eq!(effect_views::max_hit_points(u), stats.max as i32);
+                assert_eq!(effect_views::max_hit_points(u), stats.max);
                 assert_eq!(effect_views::unit_class_scale(sw, u).to_bits(), class.scale.to_bits());
                 assert_eq!(effect_views::has_complex(sw, u), k.complex.is_some());
                 let tile = effect_views::unit_tile(sw, u);
@@ -926,16 +924,16 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         k.player == f.current && c.built
                     );
                     let vent = effect_views::vent_unit(sw, u);
-                    assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
+                    assert_eq!(
+                        (vent.dead, vent.max_hit_points),
+                        (c.command == Some(EEUnitActionID::kActionDead), stats.max as f32)
+                    );
                     let farm = effect_views::farm_unit(sw, u);
                     assert_eq!(
                         (farm.tile, farm.tile_size, farm.built),
                         (
-                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(
-                                k.tile.0 as i32,
-                                k.tile.1 as i32
-                            ),
-                            class.tile as i32,
+                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(k.tile.0, k.tile.1),
+                            class.tile,
                             c.built
                         )
                     );
@@ -966,7 +964,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         class.category,
                         k.player as i32,
                         class.kind,
-                        class.tile as i32
+                        class.tile
                     )
                 );
                 assert_eq!(

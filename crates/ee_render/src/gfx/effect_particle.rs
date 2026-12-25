@@ -35,7 +35,7 @@ pub trait ParticleGround {
 }
 
 /// `EEE2DParticle::Update` / `EEE3DParticle::Update` (run by the renderer's `Queue`): the move by the game time since
-/// the last one (drag, gravity, wind and lift, a bounce off the ground with flag 2); 7 once past the duration (the
+/// the last one (drag, gravity, wind and lift, a bounce off the ground with flag 2); ends once past the duration (the
 /// 2D particle also off the map).
 pub fn particle_update<G: ParticleGround>(
     r: &mut EffectOf<'_, ParticleState>,

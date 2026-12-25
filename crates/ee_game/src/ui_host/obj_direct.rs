@@ -152,7 +152,7 @@ pub(crate) fn reference_arrow(
     graphics: &ee_render::renderer::system::Graphics,
     model: ee_render::gfx::raster::EeGfxModel,
 ) {
-    if !model.is_null() {
+    if !model.is_none() {
         graphics.access(|g| g.drawn(|x| x.model_reference(model)));
     }
 }
@@ -160,7 +160,7 @@ pub(crate) fn release_arrow(
     graphics: &ee_render::renderer::system::Graphics,
     model: ee_render::gfx::raster::EeGfxModel,
 ) {
-    if !model.is_null() {
+    if !model.is_none() {
         graphics.access(|g| g.drawn(|x| x.model_dereference(model)));
     }
 }

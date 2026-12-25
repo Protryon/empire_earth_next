@@ -83,14 +83,14 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.list_clear(Control::Campaigns.number());
         });
     }
-    fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+    fn files(&mut self) -> Vec<Vec<u8>> {
         crate::ui_host::texts_calls::campaign_files(&mut Ffi)
     }
-    fn extension(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+    fn extension(&mut self) -> Vec<u8> {
         game_view::campaign_extension(&mut Ffi)
     }
-    fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
+    fn built_in(&mut self, name: &[u8]) -> bool {
+        Ffi.cem_built_in(EeScreensShimText::of(name)) != 0
     }
     fn append(&mut self, name: &[u8]) {
         crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
@@ -205,8 +205,8 @@ impl MenuHost for Form {
             CampaignField::FirstScenario => Ffi.tp_campaign_first(text),
         }
     }
-    fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
-        if !game_texts::load_campaign(&mut Ffi, name, sim_world) {
+    fn campaign_info(&mut self, name: &[u8], _: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
+        if !game_texts::load_campaign(&mut Ffi, name) {
             return None;
         }
         Some((game_view::loaded_campaign_description(&mut Ffi), game_view::loaded_campaign_first(&mut Ffi)))
@@ -250,58 +250,50 @@ impl MenuHost for Form {
 }
 
 /// Dispatch a screen event on the retained world form or a model-backed menu.
-pub(crate) fn dispatch_screen_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn dispatch_screen_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let mut host = Form(form);
     match event {
         MenuEvent::Menu(command) => {
             MENUS.with(|state| execute(&mut host, state, command, sim_world));
-            return 0;
         }
         MenuEvent::Options(event) => {
-            return crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
         }
-        MenuEvent::Chat(event) => return crate::menu::chat::input_event(&mut host, event, sim_world),
+        MenuEvent::Chat(event) => crate::menu::chat::input_event(&mut host, event, sim_world),
         MenuEvent::ChatLog(event) => {
             crate::menu::chat::log_event(&mut host, event, sim_world);
-            return 0;
         }
         MenuEvent::Diplomacy(event) => {
             crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
-            return 0;
         }
         MenuEvent::PostGame(event) => {
             crate::menu::post_game_ffi::dispatch(event, sim_world);
-            return 0;
         }
         MenuEvent::DebugSound(command) => {
-            return if crate::menu::debug_sound_ffi::execute(command, sim_world) { 0 } else { 3 };
+            crate::menu::debug_sound_ffi::execute(command, sim_world);
         }
-        MenuEvent::CivBuilder(event) => return crate::civilization::civ_builder_ffi::dispatch(event, sim_world),
+        MenuEvent::CivBuilder(event) => {
+            crate::civilization::civ_builder_ffi::dispatch(event, sim_world);
+        }
         MenuEvent::CivChoice(event) => {
             crate::civilization::civ_choice_ffi::dispatch(event, sim_world);
-            return 0;
         }
         MenuEvent::CustomCampaign(command) => {
             crate::menu::custom_campaign::execute(&mut host, command, sim_world);
-            return 0;
         }
         MenuEvent::CampaignScenarios(event) => {
             crate::menu::scenario_screens_ffi::run_campaign_event(event, sim_world);
-            return 0;
         }
         MenuEvent::ScenarioIntro(event) => {
             crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
-            return 0;
         }
         MenuEvent::SaveLoad(event) => {
             crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
-            return 0;
         }
-        MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
-        MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
-        MenuEvent::Editor(event) => return crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
+        MenuEvent::CampaignEditor(event) => crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
+        MenuEvent::Settings(event) => crate::menu::settings_form_ffi::dispatch(event, sim_world),
+        MenuEvent::Editor(event) => crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
         MenuEvent::Lobby(event) => crate::lobby::lobby_form_ffi::dispatch(event, sim_world),
-        MenuEvent::Game(event) => return crate::hud::main_game_ffi::dispatch(&mut Form(form), event, sim_world),
+        MenuEvent::Game(event) => crate::hud::main_game_ffi::dispatch(&mut Form(form), event, sim_world),
     }
-    0
 }

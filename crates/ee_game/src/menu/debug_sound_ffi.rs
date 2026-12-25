@@ -13,8 +13,8 @@ pub(crate) fn run(message: Message, sim_world: &mut ee_sim::World) {
     execute(command, sim_world);
 }
 
-pub(crate) fn execute(command: debug_sound::Command, sim_world: &mut ee_sim::World) -> bool {
-    debug_sound::execute(&mut Host(Ffi), command, sim_world)
+pub(crate) fn execute(command: debug_sound::Command, sim_world: &mut ee_sim::World) {
+    debug_sound::execute(&mut Host(Ffi), command, sim_world);
 }
 
 pub(crate) fn first_selected_unit(sim_world: &ee_sim::World) -> Option<UnitHandle> {

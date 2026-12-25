@@ -78,8 +78,8 @@ impl EffectGame for GameAroundEffects {
 
     fn volcano_picture(&self, side: usize) -> Result<Vec<u32>, i32> {
         let picture = db_media::data_picture("textures\\Volcano.png", side);
-        super::gameops_direct::verify(picture != Err(ee_base::fs::Error::NotFound.code()), 238);
-        picture
+        super::gameops_direct::verify(picture != Err(ee_base::fs::Error::NotFound), 238);
+        picture.map_err(ee_base::fs::Error::code)
     }
 
     fn terrain_color(&self, texture_set: u32) -> EeGfxColor {

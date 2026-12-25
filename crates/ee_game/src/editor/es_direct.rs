@@ -62,12 +62,12 @@ pub fn gv_difficulty() -> i32 {
 
 /// `gHiddenUnitsMode = mode`.
 pub fn sc_mg_set_hidden_mode(mode: u32) {
-    records::with_settings_mut(|s| s.l5bc = mode as i32);
+    records::with_settings_mut(|s| s.hidden_units = ee_render::frame::fill::HiddenUnits::from_number(mode));
 }
 
 /// `gHiddenUnitsMode`.
 pub fn gv_hidden_mode() -> i32 {
-    records::with_settings(|s| s.l5bc)
+    records::with_settings(|s| s.hidden_units as i32)
 }
 
 /// `gZoomEnabled`.
@@ -296,9 +296,8 @@ pub fn tp_mg_chat_log(text: crate::ui_host::game_cpp::EeScreensShimText) {
 }
 
 /// `gUserInterface->PostEnterScenarioEditor(gUIManager->GetInScenarioEditor())`.
-pub fn post_enter_scenario_editor() -> i32 {
+pub fn post_enter_scenario_editor() {
     UiSignal::EnterEditor { already_open: crate::ui_runtime::ui_objects::in_scenario_editor() }.post();
-    0
 }
 
 // ---- the lobby options' strings (UWideString handles: str_direct's record calls)
@@ -341,23 +340,15 @@ pub fn civ_builder_points() -> i32 {
 }
 
 /// Release the manager borrow before the file lookup.
-pub fn campaign_update_checksum(sim_world: &mut ee_sim::World) {
+pub fn campaign_update_checksum() {
     let name = with_cfm(|m| m.campaign_name.clone());
-    let checksum = crate::campaign::campaign_checksum(&name, sim_world);
+    let checksum = crate::campaign::campaign_checksum(&name);
     with_cfm(|m| m.checksum = checksum);
 }
 
-pub fn rc_campaign_update_checksum(sim_world: &mut ee_sim::World) {
-    campaign_update_checksum(sim_world)
-}
-
 /// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
-pub fn cem_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    crate::campaign::built_in_campaign(until_nul(text.bytes()), sim_world) as u32
-}
-
-pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    cem_built_in(text, sim_world)
+pub fn cem_built_in(text: EeScreensShimText) -> u32 {
+    crate::campaign::built_in_campaign(until_nul(text.bytes()))
 }
 
 /// The renderers the settings list: one.
@@ -555,13 +546,9 @@ pub(crate) fn active_campaign() -> crate::campaign::Campaign {
 }
 
 /// The chosen campaign read from its file (what a failed read leaves, too); the mailbox is free meanwhile.
-pub(crate) fn load_active_campaign(
-    file: &[u8],
-    error: &mut crate::campaign::ErrorText,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+pub(crate) fn load_active_campaign(file: &[u8], error: &mut crate::campaign::ErrorText) -> bool {
     let mut campaign = active_campaign();
-    let loaded = crate::campaign::campaign_load(&mut campaign, file, error, false, sim_world);
+    let loaded = crate::campaign::campaign_load(&mut campaign, file, error, false);
     with_cfm(|m| m.campaign = campaign);
     loaded
 }
@@ -847,14 +834,14 @@ fn pgs_campaign_is(global: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
-/// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
+/// `->mCampaignName.EqualsIgnoreCase(CAMPAIGN_DEMO)`.
 pub fn pgs_campaign_is_demo() -> bool {
-    pgs_campaign_is(gobj::gCampaignEEDemo)
+    pgs_campaign_is(gobj::CAMPAIGN_DEMO)
 }
 
-/// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
+/// `->mCampaignName.EqualsIgnoreCase(CAMPAIGN_LEARNING)`.
 pub fn pgs_campaign_is_learning() -> bool {
-    pgs_campaign_is(gobj::gCampaignEELearning)
+    pgs_campaign_is(gobj::CAMPAIGN_LEARNING)
 }
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)

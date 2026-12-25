@@ -77,7 +77,7 @@ fn rings_match_the_cpp_golden() {
                 continue;
             }
             let r = selection_ring(u.size);
-            prep(&mut log, r.model + 1, r.scale, &u.t);
+            prep(&mut log, r.model as u32 + 1, r.scale, &u.t);
             log.t("R19");
             log.i(r.model as i64 + 1);
             log.i(ortho);

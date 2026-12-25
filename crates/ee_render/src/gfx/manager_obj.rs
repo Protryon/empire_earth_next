@@ -7,7 +7,6 @@
 //! step, a set-up or a load creates and destroys effects in between.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, EffectUnit, GraphicEffectId};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};
@@ -252,7 +251,7 @@ impl crate::gfx::effect_damage::DamagedHost for DamageChildren<'_> {
     }
 }
 
-/// `Step`: the damage controller's (one child per damage tag point, more as the health drops; 7 when it ends), the
+/// `Step`: the damage controller's (one child per damage tag point, more as the health drops; `Ended` at its end), the
 /// others' by their class.
 fn step(
     token: EffectScope<'_>,

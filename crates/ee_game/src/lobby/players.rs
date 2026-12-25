@@ -1,6 +1,7 @@
 //! A player's row of the setup: the menu of its type box and the line of it, and whether its team can be changed.
 
 use crate::lobby::lobby_form::EeScreensLobbyPlayerRecord;
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::app::options_fields::PlayerKind;
 
 /// A line of a type menu (`LobbyFillPlayerTypes`).
@@ -114,7 +115,7 @@ pub fn client_row(p: &EeScreensLobbyPlayerRecord, load_type: u32) -> Row {
 }
 
 /// A saved choice's menu line. A legacy Classic alias or an unavailable engine shows Classic.
-pub fn engine_line(engine: u32, choices: &[u32]) -> u32 {
+pub fn engine_line(engine: ComputerEngine, choices: &[ComputerEngine]) -> u32 {
     choices.iter().position(|&c| c == engine).unwrap_or(0) as u32
 }
 

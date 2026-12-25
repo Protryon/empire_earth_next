@@ -12,12 +12,11 @@
 //! the same file. The driver's `refs` section (the fake textures' reference counts after each call) is the C++
 //! fill's and is not replayed here.
 
-// `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::approx_constant)]
+#![allow(clippy::needless_range_loop, clippy::approx_constant)]
 
 use crate::renderer::terrain_visible::{
-    update_visible_terrain, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan, TERRAIN_POLYGON_CAPACITY,
-    WATER_POLYGON_CAPACITY,
+    update_visible_terrain, GeTextureSetView, GeVisibleInput, TerrainVertex, TextureOrder, VisiblePlan,
+    TERRAIN_POLYGON_CAPACITY, WATER_POLYGON_CAPACITY,
 };
 use crate::renderer::terrain_water::water_texture_indices;
 use crate::renderer::textures::AnimatedTextureId;
@@ -321,7 +320,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw as u32, height: gh as u32, coverage: cov as u32 });
+        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
     }
     {
         let gw = 1 + r.next() % 3;
@@ -333,7 +332,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw as u32, height: gh as u32, coverage: cov as u32 });
+        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
         m.water_material_count = (gw * gh) as usize;
         let _scale = r.r(0.5, 3.0);
         m.water_grid = water_texture_indices((gh * gw) as i32).into_iter().flatten().collect();
@@ -395,7 +394,7 @@ fn rect(l: f32, t: f32, r: f32, b: f32) -> GeRectangle {
 fn build_viewport(r: &mut Rng, cam: u32, m: &Mesh) -> (GeTransformation, GeViewport, bool) {
     let ty = r.next() % m.tile_rows.len() as u32;
     let row = &m.tile_rows[ty as usize];
-    let tx = row.start as u32 + r.next() % row.count as u32;
+    let tx = row.start + r.next() % row.count;
     let tz = r.r(-2.0, 12.0);
     let yaw = r.r(0.0, 6.2831853);
     let pitch = -r.r(0.06, 1.5);
@@ -482,10 +481,10 @@ fn dump_viewport(s: &mut Section, v: &GeViewport) {
     }
 }
 
-fn pack_bits(s: &mut Section, bits: &[u8]) {
+fn pack_bits(s: &mut Section, bits: &[bool]) {
     let mut word = 0u32;
     for (k, &b) in bits.iter().enumerate() {
-        if b != 0 {
+        if b {
             word |= 1 << (k % 32);
         }
         if k % 32 == 31 || k + 1 == bits.len() {
@@ -499,24 +498,26 @@ fn pack_bits(s: &mut Section, bits: &[u8]) {
 fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String> {
     // the C++ wrote the polygon slots it had, overflow or not
     for (k, poly) in p.terrain_polygons.iter().enumerate().take(TERRAIN_POLYGON_CAPACITY) {
-        if poly.uv_set != 0 {
-            m.uv_slots[k] = poly.uv;
+        if let Some(uv) = poly.uv {
+            m.uv_slots[k] = uv;
         }
     }
     let (tp, wp) = (p.terrain_polygons.len(), p.water_polygons.len());
     if tp > TERRAIN_POLYGON_CAPACITY || wp > WATER_POLYGON_CAPACITY {
         return None;
     }
-    s.ou((p.rows.len() / 3) as u32);
-    for v in &p.rows {
-        s.ou(*v as u32);
+    s.ou(p.rows.len() as u32);
+    for row in &p.rows {
+        for v in [row.y, row.first, row.last] {
+            s.ou(v as u32);
+        }
     }
-    s.ou(p.bottom_left_x as u32);
-    s.ou(p.bottom_left_y as u32);
-    s.ou(p.tile_width as u32);
-    s.ou(p.tile_height as u32);
-    s.ou(p.num_visible_tiles as u32);
-    s.ou(p.visible_poly_count as u32);
+    s.ou(p.bottom_left_x);
+    s.ou(p.bottom_left_y);
+    s.ou(p.tile_width);
+    s.ou(p.tile_height);
+    s.ou(p.num_visible_tiles);
+    s.ou(p.visible_poly_count);
     pack_bits(s, &p.terrain_visible);
     pack_bits(s, &p.water_visible);
     s.ou(p.materials.len() as u32);
@@ -526,9 +527,12 @@ fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String
     s.ou(tp as u32);
     for (k, poly) in p.terrain_polygons.iter().enumerate() {
         for v in &poly.vertices {
-            s.ou(v.kind);
-            s.ou(v.a);
-            s.ou(v.b);
+            let words = match *v {
+                TerrainVertex::Point([a, b]) => [0, a, b],
+                TerrainVertex::Skirt(index) => [2, index, 0],
+                TerrainVertex::Cliff(index) => [3, index, 0],
+            };
+            words.into_iter().for_each(|word| s.ou(word));
         }
         for a in poly.alpha {
             s.o(a);
@@ -541,14 +545,12 @@ fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String
     s.ou(wp as u32);
     for poly in &p.water_polygons {
         for v in &poly.vertices {
-            s.ou(v.kind);
-            s.ou(v.a);
-            s.ou(v.b);
+            [1, v[0], v[1]].into_iter().for_each(|word| s.ou(word));
         }
         for a in poly.alpha {
             s.o(a);
         }
-        for uv in poly.uv {
+        for uv in poly.uv.unwrap_or_default() {
             s.o(uv[0]);
             s.o(uv[1]);
         }
@@ -584,21 +586,21 @@ fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String
     for &e in &p.edge_points {
         s.op(e);
     }
-    s.ou(p.cliff_points.len() as u32);
-    for (k, &c) in p.cliff_points.iter().enumerate() {
-        s.op(c);
-        s.ou(p.cliff_links[2 * k]);
-        s.ou(p.cliff_links[2 * k + 1]);
+    s.ou(p.cliffs.len() as u32);
+    for c in &p.cliffs {
+        s.op(c.at);
+        s.ou(c.follows[0]);
+        s.ou(c.follows[1]);
     }
     Some(format!(
         "rows={} tiles={} mats={} tp={} wp={} edge={} cliff={}",
-        p.rows.len() / 3,
+        p.rows.len(),
         p.num_visible_tiles,
         p.materials.len(),
         tp,
         wp,
         p.edge_points.len(),
-        p.cliff_points.len()
+        p.cliffs.len()
     ))
 }
 
@@ -713,7 +715,7 @@ fn the_visible_terrain_the_viewport_and_the_model_test_match_the_cpp() {
                     order: TextureOrder::Id,
                 };
                 let plan = update_visible_terrain(&input, &viewport, ortho);
-                seen_cliffs += plan.cliff_points.len();
+                seen_cliffs += plan.cliffs.len();
                 vis.iu(m);
                 vis.iu(c);
                 vis.iu(t);

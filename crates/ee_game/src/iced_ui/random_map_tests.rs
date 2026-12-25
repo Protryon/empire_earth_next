@@ -5,6 +5,7 @@
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::LobbySeat;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -166,12 +167,12 @@ fn simulator(s: &RandomMap) -> Simulator<'_, Message, Theme, Cpu> {
 #[derive(Default)]
 struct FakeValues {
     random_start: bool,
-    engine: u32,
+    engine: ComputerEngine,
 }
 
 impl SetupValues for FakeValues {
-    fn engine_choices(&self) -> &'static [u32] {
-        &[0, 1, 3]
+    fn engine_choices(&self) -> &'static [ComputerEngine] {
+        &[ComputerEngine::Classic, ComputerEngine::Random, ComputerEngine::Listed(1)]
     }
 
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
@@ -195,8 +196,8 @@ impl SetupValues for FakeValues {
         }
     }
 
-    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
-        format!("Eng{choice}").into_bytes()
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8> {
+        format!("Eng{}", choice.number()).into_bytes()
     }
     fn generator_display(&mut self, line: u32) -> Vec<u8> {
         format!("Map{line}").into_bytes()
@@ -343,7 +344,7 @@ fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
 #[test]
 fn snapshot_reads_strings_options_and_slots() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeValues { engine: 1, ..Default::default() };
+    let mut host = FakeValues { engine: ComputerEngine::Random, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.title, "S30239");
     assert_eq!(snap.start_game_label, "S30238");
@@ -376,13 +377,13 @@ fn snapshot_reads_strings_options_and_slots() {
 #[test]
 fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeValues { engine: 2, ..Default::default() };
+    let mut host = FakeValues { engine: ComputerEngine::Listed(0), ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.engine_options, ["Eng0", "Eng1", "Eng3"]);
     assert_eq!(snap.slots[1].engine, 0);
-    host.engine = 3;
+    host.engine = ComputerEngine::Listed(1);
     assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 2);
-    host.engine = 4;
+    host.engine = ComputerEngine::Listed(2);
     assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 0);
 }
 

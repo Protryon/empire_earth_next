@@ -71,8 +71,24 @@ pub fn tolerances(vp: &GeViewport, free_camera: bool, window_width: u32) -> EeGf
     EeGfxPickTolerances { tolerance, pixel: 1.0 / width }
 }
 
-/// A tree's priority (`priority`'s 2: wood).
-pub const PRIORITY_TREE: i32 = 2;
+/// What lies under the pointer, from what a click takes last to what it takes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PickPriority {
+    #[default]
+    Nothing,
+    /// a land building or a wall
+    Building,
+    /// wood
+    Tree,
+    /// another resource, but not food
+    Resource,
+    /// a unit of the player's or of an ally's
+    Friend,
+    /// a resource that is left, when the click asks for one
+    Wanted,
+    /// an enemy's unit, an animal that fights, anyone's anti-aircraft building
+    Enemy,
+}
 
 /// The bounding test's scale of an entry (a tree's own, by its `false` priority) whose own scale is `saved`.
 pub fn pick_scale(tree: bool, saved: f32) -> f32 {
@@ -90,9 +106,9 @@ pub struct EeGfxPickHit {
     /// along the ray
     pub distance: f32,
     /// the priority with the caller's resource preference
-    pub priority: u32,
+    pub priority: PickPriority,
     /// the priority without it
-    pub kind: i32,
+    pub kind: PickPriority,
     /// into the picker's entries
     pub index: u32,
     /// the exact (LOD 2) test hit
@@ -191,27 +207,30 @@ pub enum EeGfxPickQuestion {
     Ally = 1,
 }
 
-/// `GetUnitPickPriority`: 1 land building or wall, 4 own or allied unit, 6 enemy unit or AA building, 2 wood, 3
-/// stone, gold or another resource, 5 any resource left when preferring resources (not for citizens).
+/// What a unit is to a click that may prefer resources (a citizen is never taken for one).
 ///
-/// A living gaia unit that can attack counts as an enemy. The C++ gave it 0, so a citizen it was fighting took
+/// A living gaia unit that can attack counts as an enemy. The original gave it none, so a citizen it was fighting took
 /// the click and soldiers could not be sent against it.
-pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(EeGfxPickQuestion) -> bool) -> i32 {
-    let mut result = 0;
+pub fn priority(
+    u: &EeGfxPickUnit,
+    prefer_resources: bool,
+    mut ask: impl FnMut(EeGfxPickQuestion) -> bool,
+) -> PickPriority {
+    let mut result = PickPriority::Nothing;
     if u.complex && u.hit_points > 0 && (!u.gaia || u.armed) {
         if u.family == known::family::AA_BUILDING {
-            result = 6;
+            result = PickPriority::Enemy;
         } else if ask(EeGfxPickQuestion::LandBuilding) || u.wall {
-            result = 1;
+            result = PickPriority::Building;
         } else if ask(EeGfxPickQuestion::Ally) {
-            result = 4;
+            result = PickPriority::Friend;
         } else {
-            result = 6;
+            result = PickPriority::Enemy;
         }
     } else if u.resource_type == ResourceType::WOOD {
-        result = 2;
+        result = PickPriority::Tree;
     } else if (ResourceType::STONE..=ResourceType::IRON).contains(&u.resource_type) {
-        result = 3;
+        result = PickPriority::Resource;
     }
     if prefer_resources
         && u.category != EEUnitCategory::kUnitCategoryLandCitizen
@@ -219,7 +238,7 @@ pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(E
         && ResourceType::STOCKED.contains(&u.resource_type)
         && u.resource_amount > 0
     {
-        result = 5;
+        result = PickPriority::Wanted;
     }
     result
 }
@@ -309,8 +328,10 @@ pub fn entry_transform(location: &GeTransformation, internal: &GeTransformation,
 mod tests {
     use super::*;
 
-    fn hit(distance: f32, priority: u32, exact: bool) -> EeGfxPickHit {
-        EeGfxPickHit { distance, priority, kind: priority as i32, exact, ..Default::default() }
+    use PickPriority::{Building, Enemy, Friend, Nothing, Tree, Wanted};
+
+    fn hit(distance: f32, priority: PickPriority, exact: bool) -> EeGfxPickHit {
+        EeGfxPickHit { distance, priority, kind: priority, exact, ..Default::default() }
     }
 
     #[test]
@@ -328,7 +349,7 @@ mod tests {
 
     #[test]
     fn exact_hits_beat_bounding_ones_unless_a_selection_prefers() {
-        let hits = [hit(5.0, 6, false), hit(9.0, 4, true)];
+        let hits = [hit(5.0, Enemy, false), hit(9.0, Friend, true)];
         let (f, s) = rank(&hits, 0.1, false);
         assert_eq!((f, s), (Some(1), Some(0)));
         assert_eq!(choose(&hits, f, s, || false), Some(1));
@@ -339,10 +360,10 @@ mod tests {
 
     #[test]
     fn near_ties_go_to_the_priority() {
-        let hits = [hit(5.0, 1, false), hit(5.05, 6, false), hit(3.0, 2, false)];
+        let hits = [hit(5.0, Building, false), hit(5.05, Enemy, false), hit(3.0, Tree, false)];
         // walking from the last: 3.0 first; 5.05 is farther by more than the tolerance; 5.0 too
         assert_eq!(rank(&hits, 0.1, false).1, Some(2));
-        // a wide tolerance: 5.05's priority 6 beats 3.0's 2, and 5.0's 1 does not beat it
+        // a wide tolerance: 5.05's enemy beats 3.0's tree, and 5.0's building does not beat it
         assert_eq!(rank(&hits, 10.0, false).1, Some(1));
         let mut large = hits;
         large[1].large = true;
@@ -358,14 +379,14 @@ mod tests {
                 asked.push(q);
                 q == EeGfxPickQuestion::Ally
             }),
-            4
+            Friend
         );
         assert_eq!(asked, [EeGfxPickQuestion::LandBuilding, EeGfxPickQuestion::Ally]);
         u.family = known::family::AA_BUILDING;
-        assert_eq!(priority(&u, false, |_| panic!("asked")), 6);
+        assert_eq!(priority(&u, false, |_| panic!("asked")), Enemy);
         let tree = EeGfxPickUnit { resource_type: ResourceType::WOOD, resource_amount: 5, ..Default::default() };
-        assert_eq!(priority(&tree, false, |_| false), 2);
-        assert_eq!(priority(&tree, true, |_| false), 5);
+        assert_eq!(priority(&tree, false, |_| false), Tree);
+        assert_eq!(priority(&tree, true, |_| false), Wanted);
     }
 
     /// An elephant trampling our citizen: both are under the mouse, and the citizen is a little nearer.
@@ -381,7 +402,7 @@ mod tests {
             ..Default::default()
         };
         let picked = |animal: &EeGfxPickUnit, prefer, citizen_exact| {
-            let of = |u: &EeGfxPickUnit, ally| priority(u, prefer, |q| q == EeGfxPickQuestion::Ally && ally) as u32;
+            let of = |u: &EeGfxPickUnit, ally| priority(u, prefer, |q| q == EeGfxPickQuestion::Ally && ally);
             let hits = [hit(5.0, of(&citizen, true), citizen_exact), hit(5.05, of(animal, false), true)];
             let (f, s) = rank(&hits, 0.1, false);
             choose(&hits, f, s, || true)
@@ -393,7 +414,7 @@ mod tests {
             assert_eq!(picked(&animal, false, citizen_exact), Some(0), "a harmless animal yields as before");
         }
         let dead = EeGfxPickUnit { hit_points: 0, ..elephant };
-        assert_eq!(priority(&dead, false, |_| panic!("asked")), 0);
+        assert_eq!(priority(&dead, false, |_| panic!("asked")), Nothing);
     }
 
     #[test]

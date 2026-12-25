@@ -1,8 +1,7 @@
-//! The multi-effect (kind 0x3b) whole in Rust (`EEE3DMultiEffect`, deleted): it only starts its graphic effect's linked
-//! effects 1 and 2, and 3 when there is one, through the entry point that made it (on its unit, at its point, along its
-//! line: the host's `create_linked`, whose results are ignored, as the original's), is never queued (10), draws nothing
-//! and is removed at its first step (7). Its unit is never the effect's: the original's unit constructor gave
-//! `EEEffect3D` no unit. Load and Save are the base's (its graphic effects are unsaved).
+//! The multi-effect (kind 0x3b): it only starts its graphic effect's linked effects 1 and 2, and 3 when there is one,
+//! in the way it was made itself (on its unit, at its point, along its line), whatever comes of them. It draws nothing
+//! and is removed at its first step. It never has a unit of its own, and its save is the base's (the graphic effects of
+//! this kind are not saved).
 
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};

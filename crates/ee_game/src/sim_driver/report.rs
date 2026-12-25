@@ -62,7 +62,7 @@ pub struct Chosen {
     pub label: String,
     pub value: String,
     pub line: String,
-    pub index: i32,
+    pub index: usize,
 }
 
 /// A JSON string: `"` and `\` escaped, every byte below 0x20 or from 0x7f as `\u00XX`.

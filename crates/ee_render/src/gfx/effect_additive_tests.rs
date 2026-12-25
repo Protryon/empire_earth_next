@@ -63,7 +63,7 @@ impl AdditiveHost for Host {
 }
 
 fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts { has_object: true, alpha_ref: 0.5, has_unit: true, unit_hit_points: 10, ..Default::default() }
+    EeGfxGraphicFacts { alpha_ref: 0.5, has_unit: true, unit_hit_points: 10, ..Default::default() }
 }
 
 fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
@@ -129,7 +129,7 @@ fn the_draw_redraws_the_unit_model_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "fogfactor 4 0 0 1",
@@ -141,7 +141,7 @@ fn the_draw_redraws_the_unit_model_additively() {
             "draw 1"
         ]
     );
-    let g = EeGfxGraphicFacts { has_object: false, ..facts() };
+    let g = EeGfxGraphicFacts { alpha_ref: 0.0, ..facts() };
     assert_eq!(draw(&r, &g, &TestPictures::default()).calls[0], "alpharef 0");
 }
 

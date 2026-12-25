@@ -90,7 +90,6 @@ fn facts() -> EeGfxGraphicFacts {
         speed: 0.1,
         tick_time: 100.0,
         has_unit: true,
-        has_object: true,
         alpha_ref: 0.25,
         ..Default::default()
     }
@@ -205,7 +204,7 @@ fn the_ring_ages_follows_its_unit_and_animates() {
     assert_eq!(h.calls, ["frames 0", "unit", "move"]);
     assert_eq!((own!(r, Confirm).age, own!(r, Confirm).frame, own!(r, Confirm).time), (100.0, 4, 20.0));
     assert_eq!(r.base.position, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
-    // past the last frame: 7 without flag 1, back to the start with it
+    // past the last frame: ends without flag 1, back to the start with it
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(own!(r, Confirm).frame, 4);
     assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h), Ok(()));
@@ -259,7 +258,15 @@ fn the_ring_queues_in_2_and_draws_in_pass_4() {
     assert_eq!(pictures.take_asked(), ["command texture Click"]);
     assert_eq!(
         calls[..7],
-        ["fog 0", "alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting White", "zcompare 1"]
+        [
+            "fog 0",
+            "alpharef 0.25",
+            "zbuffer 2",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 0",
+            "lighting White",
+            "zcompare 1"
+        ]
     );
     assert!(calls.iter().any(|c| c.starts_with("frame")));
     assert_eq!(calls.last().unwrap(), "draw 1");

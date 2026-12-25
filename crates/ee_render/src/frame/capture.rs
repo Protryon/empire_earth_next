@@ -10,11 +10,11 @@ use ee_base::math::um;
 
 /// The sway clock's step (ms; `FillRenderLists` adds 2 when more than this has passed).
 const SWAY_PERIOD: u32 = 0x21;
-/// Degrees to radians (0x441344).
+/// Degrees to radians.
 const DEGREES: f32 = 0.017453292;
-/// A map object's size jitter per id step (0x441354).
+/// A map object's size jitter per id step.
 const SCALE_STEP: f32 = 0.025;
-/// The ring's segments (0x44134c).
+/// The ring's segments.
 const RING_SEGMENTS: f32 = 50.0;
 /// The ring's points: 50 and the first again.
 pub(crate) const EE_GFX_RING_POINTS: usize = 0x33;

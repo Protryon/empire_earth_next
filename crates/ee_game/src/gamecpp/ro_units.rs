@@ -8,6 +8,7 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_render::frame::fill::OpacityHost;
 use ee_render::frame::render_lists::FrameLists;
+use ee_render::gfx::models::ModelDetail;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
@@ -53,14 +54,14 @@ pub(super) fn unit_opacity(
     camera: &ee_render::camera::GameCamera,
     unit: UnitId,
     stats_scale: f32,
-    show_hidden: i32,
+    hidden_units: ee_render::frame::fill::HiddenUnits,
     sim_world: &ee_sim::World,
 ) -> ee_render::frame::fill::UnitOpacity {
     let (viewport, orthographic) = camera.projection();
     let cinematic = sim_world.world_record.in_cinematic;
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
-        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
+        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, hidden_units, stats_scale)),
         sim_world,
     )
     .expect("a unit");
@@ -112,7 +113,7 @@ pub fn render_units_draw(
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
-        model_detail: super::global_objects::with_settings(|p| p.model_detail),
+        model_detail: ModelDetail::from_setting(super::global_objects::with_settings(|p| p.model_detail)),
         free_camera: camera.free(),
         panel_active: frame.unit_panel,
         grid_phase,
@@ -146,5 +147,5 @@ pub fn render_units_frame_done(
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn render_units_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.model_detail);
-    ro_units::load_media(l, detail);
+    ro_units::load_media(l, ModelDetail::from_setting(detail));
 }

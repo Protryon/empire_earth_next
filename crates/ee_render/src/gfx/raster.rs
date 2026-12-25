@@ -24,24 +24,17 @@ use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// The effect quads of `sprite`: `AddGlowSprite` (the camera batch), `AddGroundSprite`, `AddBlendedSprite`.
-pub const EE_GFX_SPRITE_GLOW: u32 = 0;
-pub const EE_GFX_SPRITE_GROUND: u32 = 1;
-pub const EE_GFX_SPRITE_BLENDED: u32 = 2;
-
 /// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
 /// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EeGfxModel {
+    #[default]
     None,
     Loaded(ModelHandle),
     Built(BuiltModelId),
 }
 
 impl EeGfxModel {
-    /// No model.
-    pub const NULL: EeGfxModel = EeGfxModel::None;
-
     /// A model built in Rust, none for none.
     pub fn built(model: Option<BuiltModelId>) -> EeGfxModel {
         model.map_or(EeGfxModel::None, EeGfxModel::Built)
@@ -53,7 +46,7 @@ impl EeGfxModel {
     }
 
     /// Whether this is no model.
-    pub fn is_null(self) -> bool {
+    pub fn is_none(self) -> bool {
         self == EeGfxModel::None
     }
 
@@ -61,12 +54,6 @@ impl EeGfxModel {
     #[cfg(test)]
     pub fn test_loaded(n: u32) -> EeGfxModel {
         EeGfxModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
-    }
-}
-
-impl Default for EeGfxModel {
-    fn default() -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }
 
@@ -158,7 +145,7 @@ impl LabelFont {
     }
 }
 
-/// A unit's label (`EEROUnits::DrawLabels`, 0x516692): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
+/// A unit's label (`EEROUnits::DrawLabels`): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxLabel<'a> {
@@ -248,7 +235,7 @@ impl LogRaster {
             state,
             camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },
             camera_inverse: GeTransformation::IDENTITY,
-            standing_plane: EeGfxModel::NULL,
+            standing_plane: EeGfxModel::None,
             lighting: EeGfxLightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),

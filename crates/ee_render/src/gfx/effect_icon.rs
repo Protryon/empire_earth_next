@@ -1,10 +1,9 @@
-//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon that saves the time left) whole in Rust on
-//! `EEE3DRust` (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic
-//! effect's start size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list),
-//! the place at the unit or the point, the queue, the draw's tweened model, Load and Save. The host keeps the graphic
-//! object and answers for the world.
+//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon that saves the time left): the age and its end, the
+//! scale pulsing between the graphic effect's start size and size, the texture's scroll, the animation frame, the
+//! orbiting parts (`effect_orbit.rs`), the place at the unit or the point, the draw between two frames of the model,
+//! and the save.
 //!
-//! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
+//! This is simulation state: the f32 operations keep their order (RUST_PLAN 2.1).
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, OrbitalHost};
@@ -112,7 +111,7 @@ pub fn icon_clear(r: &mut EffectOf<'_, IconState>) {
     i.frame_time = 0;
 }
 
-/// `EEE3DIcon::Step`'s part: the age (7 once a set duration is up), the scale pulsing between the start size and the
+/// `EEE3DIcon::Step`'s part: the age (ends once a set duration is up), the scale pulsing between the start size and the
 /// size, the scroll, the frame. The C++ then updates the orbitals, sets the radius to the scale and places the icon.
 pub fn icon_step(r: &mut EffectOf<'_, IconState>, t: &EeGfxIconTick) -> OpResult {
     let i = &mut r.own.icon;

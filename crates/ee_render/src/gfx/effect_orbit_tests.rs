@@ -84,7 +84,6 @@ fn facts() -> EeGfxGraphicFacts {
         tick_time: 250.0,
         has_unit: true,
         unit_hit_points: 10,
-        has_object: true,
         alpha_ref: 0.5,
         ..Default::default()
     }
@@ -169,7 +168,7 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     );
     assert_eq!(list(&r).angles[0], turned.angle);
     assert_eq!(h.calls, ["move", "queue Units"]);
-    // past the end: 7 at 1, unmoved
+    // past the end: ends at 1, unmoved
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!((own!(r, Orbit).shot.position, r.base.transformation.m[0][3]), (1.0, 5.0));
@@ -188,7 +187,7 @@ fn the_projectile_draws_its_orbitals_and_fades_at_the_end() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 4 5",
+            "blend SrcAlpha InvSrcAlpha",
             "shading 0",
             "lighting Prelit",
             "transform 7 8 9",
@@ -319,7 +318,14 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
         own_mut!(r, Orbit).aged.draw_age = 0.95;
         let x = draw(&r, &facts(), &TestPictures::default());
         let fade = format!("opacity {}", (1.0f32 - 0.95) * 10.0);
-        let mut want = vec!["alpharef 0.5", "zbuffer 3", "blend 4 5", "shading 0", "lighting Unit", "transform 7 8 9"];
+        let mut want = vec![
+            "alpharef 0.5",
+            "zbuffer 3",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 0",
+            "lighting Unit",
+            "transform 7 8 9",
+        ];
         want.extend(["frame 3", "scale 1.5", "scroll u 0.25", "pre 1", "pre 1", "own texture"]);
         want.extend([fade.as_str(), "draw 1"]);
         if kind == GraphicKind::DISEASE {

@@ -29,10 +29,10 @@ use crate::gfx::effect_reads::{Ask, EffectScope, EffectUnit, Gobj, GraphicEffect
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
 use crate::gfx::effect_rising::RisingHost;
 use crate::gfx::effect_shockwave::ShockwaveHost;
-use crate::gfx::effect_smoke::{EeGfxSmokeUnit, SmokeGeneratorHost, SmokeHost};
-use crate::gfx::effect_sprite::{EeGfx2DPoint, RippleHost, SpriteHost};
+use crate::gfx::effect_smoke::{SmokeGeneratorHost, SmokeHost, SmokeUnit};
+use crate::gfx::effect_sprite::{RippleHost, SpriteHost};
 use crate::gfx::effect_state::{EffectRandom, OpResult, SaveVersion, Stop};
-use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost};
+use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost, Thunder};
 use crate::gfx::effect_tracer::{EeGfxTracerEnds, TracerHost};
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints, EeGfxVentUnit, VentHost};
 use crate::gfx::effect_volcano::{EeGfxVolcanoMesh, VolcanoHost};
@@ -356,7 +356,7 @@ impl IconHost for LiveHost<'_> {
 }
 
 impl MarchingIconsHost for LiveHost<'_> {
-    fn icon_unit(&mut self) -> EeGfxIconUnit {
+    fn icon_unit(&mut self) -> Option<EeGfxIconUnit> {
         self.ask().icon_unit(self.world)
     }
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
@@ -513,7 +513,7 @@ impl PartsHost for LiveHost<'_> {
             p.draw_frame = p.frame;
         }
     }
-    fn part_follow(&mut self, index: u32) -> EeGfx2DPoint {
+    fn part_follow(&mut self, index: u32) -> Option<Ge3DPoint> {
         effect_obj::part_follow(self.token(), self.call, index, self.world)
     }
     fn max_hit_points(&mut self) -> i32 {
@@ -558,7 +558,7 @@ impl SpriteHost for LiveHost<'_> {
     fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.ask().tag_count(kind, self.world)
     }
-    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> Option<Ge3DPoint> {
         self.ask().tag_point(kind, index, self.world)
     }
     fn weapon_point(&mut self) -> Ge3DPoint {
@@ -662,13 +662,13 @@ impl EnergyWallHost for LiveHost<'_> {
 }
 
 impl WeatherHost for LiveHost<'_> {
-    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
-        effect_sound::rain(self.call, r, start, rumble, self.world)
+    fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
+        effect_sound::rain(self.call, r, start, thunder, self.world)
     }
 }
 
 impl SmokeGeneratorHost for LiveHost<'_> {
-    fn smoke_unit(&mut self, kind: GraphicKind) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, kind: GraphicKind) -> Option<SmokeUnit> {
         self.ask().smoke_unit(kind, self.world)
     }
 }

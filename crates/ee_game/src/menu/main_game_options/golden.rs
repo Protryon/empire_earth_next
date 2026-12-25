@@ -120,17 +120,15 @@ impl OptionsHost for World {
         self.line("  postrestart".into());
     }
 
-    fn open_screen(&mut self, screen: ScreenId, _world: &mut ee_sim::World) -> i32 {
+    fn open_screen(&mut self, screen: ScreenId, _world: &mut ee_sim::World) {
         self.line(format!("  openform {} -> {}", screen.number(), self.open_result));
-        self.open_result
     }
-    fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
         self.line(format!("  closeform 999 -> {}", self.close_result));
-        self.close_result
     }
-    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
+    fn open_settings(&mut self, world: &mut ee_sim::World) {
         self.line(format!("  openevent 5 {}", event_name(crate::menu::settings_form::SettingsEvent::OpenInGame)));
-        self.open_screen(ScreenId::Settings, world)
+        self.open_screen(ScreenId::Settings, world);
     }
 
     fn is_server(&mut self, _world: &ee_sim::World) -> bool {
@@ -272,16 +270,17 @@ fn golden_main_game_options() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), name, "case {n}");
             }
-            let result = dispatch(&mut w, &state, e, sim_world);
-            w.line(format!("  result {result}"));
+            dispatch(&mut w, &state, e, sim_world);
         }
         let after = format!(
             "  after music '{}' flags {} {} saved {} stringid {}",
             w.music, w.flags.0 as i32, w.flags.1 as i32, w.saved, w.string_id
         );
         w.line(after);
-        // (the opening hung a close event that does nothing on the form; no screen keeps one now)
-        let expected: Vec<_> = case[3..].iter().filter(|line| !line.starts_with("  closeevent 28 ")).collect();
+        // (the opening hung a close event that does nothing on the form; no screen keeps one now, and an event has no
+        // result)
+        let gone = ["  closeevent 28 ", "  result "];
+        let expected: Vec<_> = case[3..].iter().filter(|line| !gone.iter().any(|g| line.starts_with(g))).collect();
         for (i, e) in expected.iter().enumerate() {
             assert!(i < w.out.len(), "case {n} ({}): missing line {i}: {e}", case[2]);
             assert_eq!(w.out[i], **e, "case {n} ({}) line {i}", case[2]);

@@ -12,7 +12,7 @@ use ee_sim::world::game_hooks::SharedWorld;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture_record::Record;
 
-use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
+use crate::app::camera::{self, CameraSlot, CameraUpdate, EeAppCameraFields};
 
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
@@ -117,15 +117,14 @@ pub(crate) fn update(
     let targets = &owner.camera;
     let mut host = CameraIoHost::new(sim_world, owner, targets);
     capture(session, &host, targets, 0, elapsed);
-    let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
-        let action = camera::update(f, h, elapsed, &mut size, sim_world);
+        let action = camera::update(f, h, elapsed, sim_world);
         (action, f.view)
     });
-    if action != EE_APP_CAMERA_UPDATE_DONE {
+    if action != CameraUpdate::Same {
         let camera_set = set_world_camera(owner, &view, sim_world);
         targets.edit_viewport(|vp| {
-            if action == EE_APP_CAMERA_UPDATE_ORTHO {
+            if let CameraUpdate::Flat(size) = action {
                 // GERectangle(-size, -size, size, size): left, top, right, bottom
                 let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
                 vp.set_orthographic_rectangle(&r);
@@ -184,8 +183,9 @@ fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed
     point(&mut r, &c.end_focus);
     matrix(&mut r, &c.view);
     point(&mut r, &c.target_point);
-    r.u32(session.camera.unit(0));
-    r.u32(session.camera.unit(1));
+    for slot in CameraSlot::ALL {
+        r.u32(session.camera.unit(slot).map_or(u32::MAX, ee_sim::ids::SavedUnitId::raw));
+    }
     for f in [c.fraction, c.rate, c.zoom, c.wait, c.waited, c.turn_yaw, c.turn_pitch] {
         r.f32(f);
     }
@@ -236,9 +236,10 @@ mod tests {
         let session = SharedWorld::default();
         let other = SharedWorld::default();
         let fields = EeAppCameraFields { zoom: 0.75, locked: true, ..Default::default() };
-        session.camera.set_unit(0, 11);
-        session.camera.set_unit(1, 42);
-        other.camera.set_unit(1, 57);
+        let unit = |id| Some(ee_sim::ids::SavedUnitId::new(id));
+        session.camera.set_unit(CameraSlot::Focus, unit(11));
+        session.camera.set_unit(CameraSlot::Facing, unit(42));
+        other.camera.set_unit(CameraSlot::Facing, unit(57));
         let r = camera_pose(&session, &fields, 1, 0.5);
         assert_eq!(&r.tag.to_le_bytes(), b"CAMU");
         assert_eq!(r.data.len(), 244);

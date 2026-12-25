@@ -31,7 +31,12 @@ pub(crate) const FACING_CATEGORIES: [EEUnitCategory; 18] = [
 ];
 
 #[cfg(test)]
-pub use replay::*;
+mod tests {
+    use super::*;
 
-#[cfg(test)]
-mod replay;
+    #[test]
+    fn a_citizen_takes_a_facing_a_building_not() {
+        assert!(FACING_CATEGORIES.contains(&EEUnitCategory::kUnitCategoryLandCitizen));
+        assert!(!FACING_CATEGORIES.contains(&EEUnitCategory::kUnitCategoryBuilding));
+    }
+}

@@ -160,20 +160,20 @@ pub fn calamity_load_classes(
     env: &ee_sim::world::environment::Environment,
     file: &mut ee_base::fs::GameFile,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    use ee_base::fs::{FsFile as _, ResultCode as _};
+) -> ee_base::fs::Result<()> {
+    use ee_base::fs::FsFile as _;
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !sim_world.calamity_classes.loaded() {
         install_classes(Vec::new(), sim_world);
     }
-    let mut count: u32 = 0;
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
-    let mut result = file.read_u32().store_in(&mut count);
-    if result == 0 {
+    let count = file.read_u32();
+    let mut result = count.map(drop);
+    if let Ok(count) = count {
         let mut rows = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let mut bytes = [0; std::mem::size_of::<EeCalamityData>()];
-            result = file.read_bytes(&mut bytes).code();
+            result = file.read_bytes(&mut bytes).map(drop);
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.id >= 0 && data.kind().is_some();

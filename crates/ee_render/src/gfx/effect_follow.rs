@@ -1,8 +1,7 @@
-//! The blast wave (kind 0x18) and the shield (kind 0x45) whole in Rust (`EEE3DBlastWave`, `EEE3DShield`, deleted):
-//! models that follow their unit's first tag point of type 0x12 (`FollowUnit`, the C++'s host call). The blast wave
-//! grows (or, flag 1, shrinks) additively over its duration and dims over its second half; the shield scrolls its
-//! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
-//! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
+//! The blast wave (kind 0x18) and the shield (kind 0x45): models that follow their unit's first tag point of type 0x12.
+//! The blast wave grows (or, flag 1, shrinks) additively over its duration and dims over its second half. The shield
+//! scrolls its texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards
+//! param 5, fading out over its last tenth.
 
 use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxTimedTick};
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};

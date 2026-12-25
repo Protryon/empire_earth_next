@@ -1,17 +1,13 @@
-//! The nuclear explosion (kind 0x28) and the energy wave (kind 0x47) whole in Rust (`EEE3DNuclearExplosion`,
-//! `EEE3DEnergyWave`, deleted).
+//! The nuclear explosion (kind 0x28) and the energy wave (kind 0x47).
 //!
-//! - The nuclear explosion stands on the ground at its unit (its tile's centre when the unit is off the map), its
-//!   flash over the effect's duration and its rise over param 1 (ms); drawn after the water: the mushroom cloud (part
+//! - The nuclear explosion stands on the ground at its unit (its tile's centre when the unit is off the map), its flash
+//!   over the effect's duration and its rise over param 1 (ms). It is drawn after the water: the mushroom cloud (part
 //!   11) and its stem (part 9) of the graphic, squashed and lifted as it rises, fading, their textures scrolling apart
-//!   by param 2 (the vertex arrays' v shifted for good, as the original), then the additive flash on the standing plane
-//!   at the camera's orientation in front of everything, dimming with the flash and the fog; 7 once fully risen.
-//! - The energy wave is a ground ring around its unit, growing over param 1 (ms) and starting again, for the effect's
-//!   duration; drawn after the water by `AddGroundQuad` at its corners' heights (param 3, 0 over a space tile, taken by
-//!   the queue) raised by param 5, not for a cloaked enemy's unit (also taken by the queue).
-//!
-//! `effect_live.rs` answers for the graphic object and the world; the draws go through the rasterizer table
-//! (`raster.rs`).
+//!   by param 2, then the additive flash on the standing plane at the camera's orientation in front of everything,
+//!   dimming with the flash and the fog. It ends once it has fully risen.
+//! - The energy wave is a ring on the ground around its unit, growing over param 1 (ms) and starting again, for the
+//!   effect's duration. It is drawn after the water as a ground quad at its corners' heights (param 3, 0 over a space
+//!   tile) raised by param 5, not for a cloaked enemy's unit; the queue takes both for the draw.
 
 use crate::gestate::CompareFunction;
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
@@ -305,7 +301,7 @@ fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) 
         return;
     }
     let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: raised + t.m[2][3] };
-    let reference = g.alpha_reference();
+    let reference = g.alpha_ref;
     let white = EeGfxColor::WHITE;
     x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, brightness, reference);
 }

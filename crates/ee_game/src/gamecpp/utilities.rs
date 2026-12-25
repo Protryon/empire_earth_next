@@ -82,7 +82,7 @@ pub fn report_load_failure(message: &CStr, expected: Option<&ErrorChecksum>, sim
         {
             let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
             // The diagnostic list is hidden. Only the load-failure line (0x1c) ever receives text.
-            crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_ERROR_LOG, &text[..end]);
+            crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::Control::ErrorLog, &text[..end]);
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::units::{uca_air, ucb_release};
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
         if self.capture {
-            self.world.unit_notes().action(tag as i32, 0, 0);
+            self.world.unit_notes().action(tag, 0, 0);
         }
     }
 
@@ -114,7 +114,7 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         if self.capture {
-            world.unit_notes().action(tag as i32, a, b);
+            world.unit_notes().action(tag, a, b);
         }
     }
     pub(super) fn unit_died(&mut self, sim_world: &mut crate::World) {
@@ -598,7 +598,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         ActionNote::FaceYaw,
         ActionNote::ContactCheckRange,
     ] {
-        expected.action(tag as i32, 0, 0);
+        expected.action(tag, 0, 0);
     }
     expected.action_end();
     world.unit_notes().action_end();

@@ -18,7 +18,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
-use ee_base::fs::{GameFile, ResultCode as _};
+use ee_base::fs::GameFile;
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
@@ -185,16 +185,16 @@ impl EditorFormHost for Host {
         [at.x, at.y]
     }
 
-    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32 {
+    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> bool {
         let mut file = triggers_file();
         let _ = file.0.as_file_mut().create();
-        let opened = file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Write);
-        if opened.is_ok() {
+        let opened = file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Write).is_ok();
+        if opened {
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager(sim_world).expect("live scenario manager");
             ee_sim::scenario::entry::manager_save_for(sim_world, manager, GameFile::of_temp(&mut file), version);
         }
-        opened.code()
+        opened
     }
 
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {

@@ -13,7 +13,7 @@ fn simulation_and_hotkeys_publish_the_first_unit_portrait_without_a_live_button(
     for (selection, expected) in [(false, Some(101)), (true, Some(202)), (false, None)] {
         assert!(refresh(
             &mut f,
-            215,
+            3,
             selection,
             |index, value| {
                 assert_eq!(index, 3);
@@ -21,12 +21,12 @@ fn simulation_and_hotkeys_publish_the_first_unit_portrait_without_a_live_button(
             },
             sim_world
         ));
-        assert_eq!(model.command(215).unwrap().icon_id, expected);
+        assert_eq!(model.command(Control::SavedGroup(3)).unwrap().icon_id, expected);
         assert_eq!(model.saved_groups[3].occupied, expected.is_some());
     }
-    assert!(!refresh(&mut f, 222, false, |_, _| panic!("not a group"), sim_world));
-    for i in 212..=221 {
-        assert!(crate::iced_ui::hud_model::owns_control(i));
+    assert!(!refresh(&mut f, 10, false, |_, _| panic!("not a group"), sim_world));
+    for group in 0..10 {
+        assert!(crate::iced_ui::hud_model::owns_control(Control::SavedGroup(group)));
     }
 }
 

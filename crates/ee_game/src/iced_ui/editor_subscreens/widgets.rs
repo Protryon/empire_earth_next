@@ -24,7 +24,7 @@ pub fn toolkit_dropdown<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     let gold = Color::from_rgb8(255, 248, 32);
     let text_layout =
         TextLayout { fonts, window_height: sy * theme::DESIGN.height, designed_height: theme::DESIGN.height };
-    let font = text_layout.font(ControlFont::global(FONT_U531938), Rectangle::default(), 0.0);
+    let font = text_layout.font(ControlFont::global(FONT_ARIAL14), Rectangle::default(), 0.0);
     let mut layers: Vec<Element<'a, M, R>> = vec![BevelRect::new(Color::BLACK, LIST_BORDER * sy, false).into()];
     for (i, line) in combo.lines.iter().enumerate().take(shown) {
         let line_top = LIST_BORDER + i as f32 * LIST_LINE_PITCH;
