@@ -137,15 +137,25 @@ def comparison_cutoff(seconds, saved_ms, original_ms):
     return seconds*1000
 
 
+def replay_seat(config, requested=None):
+    """An ordinary Classic mirror has two eligible seats. A paired experiment has just one."""
+    if config.get("candidate"):
+        seat = config.get("candidate_seat", 1)
+        if seat not in (1, 2) or requested not in (None, seat):
+            raise ValueError("use the candidate seat for a paired replay")
+        return seat
+    if requested not in (1, 2) or config.get("candidate_seat") is not None:
+        raise ValueError("select --seat 1 or 2 for an ordinary Classic mirror")
+    return requested
+
+
 def replay(args, duel):
     base, out, request = args.source, args.out, args.checkpoint
     verified = json.loads((base / f"resume-{request}/verified.json").read_text())
     saved = base / f"checkpoint-{request}.sav"
     config = json.loads((base / "config.json").read_text())
     seed, = config["seeds"]
-    seat = config.get("candidate_seat", 1)
-    if not config.get("candidate") or seat not in (1, 2):
-        raise ValueError("a paired game with the designated candidate is required")
+    seat = replay_seat(config, args.seat)
     args.seed, args.seconds = seed, config["seconds"]
     current = duel.copper.configuration(args.exe, args.data, args.seconds, [seed])
     for k in ("exe", "overlay", "switches"):
@@ -210,6 +220,7 @@ def main():
     parser.add_argument("checkpoint", type=int)
     parser.add_argument("out", type=Path)
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--seat", type=int, choices=(1, 2), help="seat to change in an ordinary Classic mirror")
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--groups", type=Path, help="replacement for the private group script")
     parser.add_argument("--stop-seconds", type=int, help="absolute game time for a shorter combat replay")

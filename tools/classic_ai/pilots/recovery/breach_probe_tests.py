@@ -31,6 +31,17 @@ def lane():
 
 
 class Lane(unittest.TestCase):
+    def test_require_a_seat_for_a_mirror_and_protect_the_opponent_in_a_paired_game(self):
+        mirror = dict(candidate=None)
+        self.assertEqual(resume.replay_seat(mirror, 2), 2)
+        paired = dict(candidate={"siege.lua": "abc"})
+        self.assertEqual(resume.replay_seat(paired), 1)
+        self.assertEqual(resume.replay_seat(dict(paired, candidate_seat=2), 2), 2)
+        for game, seat in ((mirror, None), (mirror, 0), (dict(mirror, candidate_seat=2), 2),
+                           (paired, 2), (dict(paired, candidate_seat=3), None)):
+            with self.assertRaises(ValueError):
+                resume.replay_seat(game, seat)
+
     def test_longer_game_keeps_the_original_case_and_complete_prefix(self):
         a = {"setup": {"seed": 12, "game_seconds": 540}, "game_ms": 540301}
         b = {"setup": {"seed": 12, "game_seconds": 810}, "game_ms": 810003}
