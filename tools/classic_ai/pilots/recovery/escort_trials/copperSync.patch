@@ -1,0 +1,44 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -429,6 +429,41 @@
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
++        -- An outmatched Copper town can otherwise save until no miner remains.
++        if view.era == ERA.copper and n == 1 and class and not citizen and not few
++                and share == 1000 and memory.civ and memory.civ.advancing and M.hire_for_jobs(memory)
++                and view.army_count < 12 and view.threat_strength > view.army_strength
++                and R.class_of(class).category == "soldier" and R.class_of(class).domain == "land"
++                and require("classic_lua.army").favorite_land_ok(class)
++                and draws_on(view.stock, cost, 1, reserved, share) then
++            local stock = ai.stock()
++            local spare = stock.food - (cost.food or 0) >= 2 * (M.cost(C.citizen).food or 0)
++            local horizon, slow = 0, "none"
++            for _, r in ipairs(RES) do
++                if stock[r] < (cost[r] or 0) then spare = false end
++                local gap = (reserved[r] or 0) - stock[r]
++                if gap > 0 then
++                    local rate = view.income[r] or 0
++                    local wait = rate > 0 and gap * 1000 // rate or 20000
++                    if wait > horizon then horizon, slow = wait, r end
++                end
++            end
++            -- Allow spending only where income can make up the gap
++            -- by the time the slowest resource would be ready.
++            for _, r in ipairs(RES) do
++                local price = cost[r] or 0
++                local inflow = (view.income[r] or 0) * math.min(horizon, 20000) // 1000
++                if price > 0 and stock[r] - price + inflow < (reserved[r] or 0) then spare = false end
++            end
++            if spare and horizon > 3000 and view.army_count + M.military_in_production_now(view) < 12 then
++                R.memo("copper_guard", function()
++                    print(string.format("classic_lua defense.copper army=%d class=%s slow=%s wait=%d",
++                        view.army_count, class, slow, horizon))
++                    return true
++                end)
++                return true
++            end
++        end
+         -- A lone miner under attack cannot finance the advance by itself.
+         -- Keep the army rebuilding even if that worker resumed gathering.
+         if n == 1 and view.era >= ERA.bronze and class and not citizen and M.hire_for_jobs(memory)

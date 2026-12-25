@@ -15,6 +15,42 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_queued_stable_accounts_for_exactly_its_wood_demand(self):
+        prefix = "EE-AI 41 p1 next next.print classic_lua "
+        queue = prefix+"build.queue b_stable e=2 | f=40 w=49"
+        need = prefix+"t=41 e=3 need=100/-4630/20/0/0 adv=true | f=40 w=49"
+        demand = prefix+"demand t1=750/175/225/0/0 wanted=1/1/0/0/0 | f=40 w=49"
+        ref = [need, demand, "attack"]
+        after = [queue, need.replace("-4630", "-4405"), demand.replace("/175/", "/400/"), "attack"]
+        self.assertTrue(cf.pending_trainer(ref, ref, 1))
+        self.assertTrue(cf.pending_trainer(ref, after, 1))
+        self.assertFalse(cf.pending_trainer(ref, after, 1, barracks_only=True))
+        barracks = [line.replace("b_stable", "b_barracks") for line in after]
+        self.assertTrue(cf.pending_trainer(ref, barracks, 1, barracks_only=True))
+        self.assertFalse(cf.pending_trainer(ref, after, 2))
+        for old, new in (("400/", "401/"), ("-4405", "-4630"), ("750/", "755/"), ("attack", "move"),
+                         ("b_stable", "b_granary"), ("w=49", "w=9")):
+            self.assertFalse(cf.pending_trainer(ref, [line.replace(old, new) for line in after], 1))
+        self.assertFalse(cf.pending_trainer(ref, after[:-1], 1))
+        self.assertFalse(cf.pending_trainer(ref, after+[queue], 1))
+        paid = prefix+"build.start b_stable | f=40 w=1"
+        self.assertFalse(cf.pending_trainer(ref+[paid], after+[paid], 1))
+        civ = "EE-GAME 21 p1 civ name=Rome upgrades=civ_bldgs_walls_towers.cost"
+        original = [civ, need, demand, queue, demand, paid]
+        earlier = [civ, queue, need.replace("-4630", "-4405"), demand.replace("/175/", "/366/"), demand, paid]
+        self.assertTrue(cf.pending_trainer(original, earlier, 1))
+        self.assertFalse(cf.pending_trainer(original, [line.replace("-4405", "-4439") for line in earlier], 1))
+        self.assertFalse(cf.pending_trainer(original[1:], earlier[1:], 1))
+        self.assertFalse(cf.pending_trainer(original, earlier[:-1]+["move"], 1))
+        self.assertFalse(cf.pending_trainer(original, earlier[:4]+[earlier[3], paid], 1))
+        self.assertTrue(cf.pending_trainer(original+original[1:], earlier+earlier[1:], 1))
+        self.assertFalse(cf.pending_trainer(original[:-1]+original[1:], earlier[:-1]+earlier[1:], 1))
+        both = [queue, barracks[0], need.replace("-4630", "-4180"), demand.replace("/175/", "/625/"), "attack"]
+        self.assertTrue(cf.pending_trainer(ref, both, 1))
+        self.assertFalse(cf.pending_trainer(ref, both, 1, barracks_only=True))
+        self.assertFalse(cf.pending_trainer(ref, [queue]+both[1:2]+after[1:], 1))
+        self.assertFalse(cf.pending_trainer(ref, [queue, queue]+both[2:], 1))
+
     def test_only_known_checks_can_print_without_changing_an_order(self):
         marker = cf.passive_marker
         self.assertEqual(marker("lightTower", "oreIdle", ("units.lua",)), "defense.thin")
@@ -22,6 +58,9 @@ class Combat(unittest.TestCase):
         self.assertEqual(marker("home", "oreStand", ["units.lua"]), "defense.thin")
         self.assertEqual(marker("lightTower", "oreHead", ["units.lua"]), "defense.thin")
         self.assertEqual(marker("home", "oreSingle", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("oreSingle", "copperSync", ["units.lua"]), "defense.copper")
+        self.assertEqual(marker("oreSingle", "copperForce", ["units.lua"]), "defense.copper")
+        self.assertIsNone(marker("home", "copperSync", ["units.lua"]))
         self.assertIsNone(marker("home", "oreHead", ["units.lua"]))
         self.assertEqual(marker("pikeLine", "bankWood", ["units.lua"]), "fort.lumber")
         self.assertIsNone(marker("lightTower", "oreIdle", ("militia.lua",)))
@@ -76,6 +115,9 @@ class Combat(unittest.TestCase):
             self.assertEqual(cf.policies("oreSingle", arm, unit, 0, False, False, replace_after="units.lua"),
                              (unit, unit))
             self.assertIsNone(cf.passive_marker("oreSingle", arm, unit))
+        for arm in ("freeFoot", "freeTrainers"):
+            self.assertEqual(cf.policies("visibleFree", arm, unit, 0, False, False,
+                                         replace_after="units.lua"), (unit, unit))
         self.assertEqual(cf.policies("oreSlot", "guardHire", unit, 0, False, False, replace_after="units.lua"),
                          (unit, unit))
         with self.assertRaises(ValueError):
