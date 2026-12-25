@@ -511,7 +511,7 @@ fn save_and_load_keep_the_record() {
     data.animals.push((*w.animal, 0));
     world.install_data(std::sync::Arc::new(data));
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 4;
+    player.rts.player_id = crate::ids::PlayerId::new(4).unwrap();
     f.player = crate::units::obj_fields::ImageLink::Live(world.register_unplaced_player(player));
     f.animal = 1;
     let mut unit = Box::new(crate::world::Unit::new(true));

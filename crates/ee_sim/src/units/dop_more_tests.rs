@@ -212,7 +212,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let (index, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let viewer = world.name_player(&mut player);
     let mut header = FakeWorld::default();
     header.rts.num_players = 2;

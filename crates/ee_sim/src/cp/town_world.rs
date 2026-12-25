@@ -474,7 +474,7 @@ mod tests {
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         player.kind.kind = EeUnitsPlayerKindTag::Human;
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         w.set_player(owner, player);
         let mut map = Box::new(Map::new(1.));
         map.rts.size = 1;

@@ -397,11 +397,11 @@ fn gathering_uses_the_current_target_and_player_records() {
     let mine = PlayerId::new(1).unwrap();
     let theirs = PlayerId::new(2).unwrap();
     let mut p = Box::new(Player::new());
-    p.rts.player_id = 1;
+    p.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     p.saved.enemies[2] = 1;
     world.set_player(mine, p);
     let mut p = Box::new(Player::new());
-    p.rts.player_id = 2;
+    p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(theirs, p);
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.max_hit_points = 10;

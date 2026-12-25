@@ -695,8 +695,8 @@ impl EventHost for LiveEvents<'_> {
 fn allied_sight(world: &crate::World, local: PlayerHandle, player: PlayerHandle) -> bool {
     let placed = |handle: PlayerHandle| world.player_id_of_addr(handle).and_then(|id| world.player(id));
     let (Some(l), Some(p)) = (placed(local), placed(player)) else { return false };
-    l.saved.enemies[p.raw_id() as usize] == 0
-        && p.saved.enemies[l.raw_id() as usize] == 0
+    l.saved.enemies[p.player_id().index()] == 0
+        && p.saved.enemies[l.player_id().index()] == 0
         && l.saved.shared_los
         && p.saved.shared_los
 }

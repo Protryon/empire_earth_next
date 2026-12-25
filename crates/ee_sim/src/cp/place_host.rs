@@ -9,7 +9,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
-use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -388,8 +388,7 @@ fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
 /// handles (0: none).
 pub trait PlaceHost {
     // ---- the computer player
-    /// `player_id`
-    fn player_id(&mut self) -> u32;
+    fn player_id(&mut self) -> PlayerId;
     /// the player's `EEPlayer*`
     fn player_handle(&mut self) -> PlayerHandle;
     fn layout(&mut self) -> Layout;
@@ -405,7 +404,7 @@ pub trait PlaceHost {
     /// Player-list order for scans that never run callbacks between units.
     fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
-    fn units_of_type(&mut self, unit_type: ClassId, player_id: u32, units: &mut Vec<UnitHandle>);
+    fn units_of_type(&mut self, unit_type: ClassId, player: PlayerId, units: &mut Vec<UnitHandle>);
     fn dock_inputs(&mut self, class: ClassId) -> Option<DockInputs>;
     fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
@@ -476,7 +475,7 @@ pub trait PlaceHost {
 
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool;
     /// Recount morale. With a resource anchor, also collect the house search inputs.
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing;
     /// the class upgrade's `area_effect_templates[0..4]`, a template's `radius`

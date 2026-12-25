@@ -175,7 +175,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: GraphicKind) -
     let class_id = ee_sim::ids::ClassId::new(500);
     let player_id = PlayerId::new(3).unwrap();
     let mut sim_player = Box::new(ee_sim::world::Player::new());
-    sim_player.rts.player_id = 3;
+    sim_player.rts.player_id = PlayerId::new(3).unwrap();
     let mut u0 = Box::new(Unit::new(true));
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {

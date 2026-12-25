@@ -609,7 +609,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let (player, selection) = owner.update(|world| {
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
@@ -720,7 +720,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let (player, group) = owner.update(|world| {
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
@@ -746,7 +746,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let (player, group, goal) = owner.update(|world| {
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
@@ -837,7 +837,7 @@ mod tests {
 
                 let slot = PlayerId::new(1).unwrap();
                 let mut pl = Box::new(Player::new());
-                pl.rts.player_id = 1;
+                pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
                 pl.group_lists = Some(Default::default());
                 let player = w.name_player(&mut pl);
                 w.set_player(slot, pl);

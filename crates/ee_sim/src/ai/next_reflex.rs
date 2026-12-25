@@ -61,7 +61,7 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.lists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
+            if owner.computer()?.fields.lists.is_none() || roster.player(owner.player_id().index())?.key() != me.0 {
                 return None;
             }
         }
@@ -109,7 +109,7 @@ impl PlayerMutation for CitizenHit<'_> {
             return None;
         }
         let settings = g.session.switches_for(world.data().clone());
-        let militia = settings.militia_on(u64::from(g.id())) && militia;
+        let militia = settings.militia_on(g.id()) && militia;
         let foe = g.player_in(world, u64::from(attacker))?;
         let citizen = UnitView::from_world_handle(world, handle)?;
         if militia {
@@ -122,7 +122,7 @@ impl PlayerMutation for CitizenHit<'_> {
             let citizen = UnitView::from_world_handle(world, handle)?;
             return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
         }
-        if !g.human_controller(&foe) && !settings.experiment(u64::from(g.id()), "flee") {
+        if !g.human_controller(&foe) && !settings.experiment(g.id(), "flee") {
             return None;
         }
         let (cx, cy) = xy(&citizen);
@@ -256,7 +256,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
     let mut defending = Scan::new(&g.me);
     let mut tower = None;
-    let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(u64::from(g.id()));
+    let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(g.id());
     let (fight, home) = (attacking, &mut defending)
         .read_in(world, |world, (enemies, own)| {
             for u in enemies {
@@ -505,7 +505,7 @@ pub(crate) fn naval_flight_in(
     victim: UnitHandle,
     complex: UnitHandle,
 ) -> Option<NavalFlight> {
-    let id = world.player_by_handle(me.0)?.raw_id();
+    let id = world.player_by_handle(me.0)?.player_id();
     let time = crate::ai::next_scan::Roster::current(world)?.time() as u32;
     let victim = UnitView::from_world_handle(world, victim)?;
     let origin = xy(&victim);
@@ -521,7 +521,8 @@ pub(crate) fn naval_flight_in(
     }
     let docks = boat.then(|| {
         let mut handles = Vec::new();
-        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, known::unit::B_DOCK, id as i32, &mut handles);
+        let capture =
+            crate::units::uu_ffi::PlayerUnits::collect(world, known::unit::B_DOCK, id.raw().into(), &mut handles);
         let mut best = -1;
         let mut refuge = None;
         for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {

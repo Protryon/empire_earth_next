@@ -208,11 +208,11 @@ impl Action {
         w.units_mut().add_holder(id);
         let u = &mut w.units_mut().get_mut(id).expect("retained unit").rts;
         let registered = u.unit_id;
-        u.player = crate::ids::PlayerId::new(owner as u8);
+        u.player = Some(owner);
         if registered != u32::MAX {
             w.unit_ids.register(registered, unit);
         }
-        super::us_fill::insert(w, unit, Some((owner, Some(player))));
+        super::us_fill::insert(w, unit, Some((u32::from(owner.raw()), Some(player))));
         insert(w, player, unit, SavedUnitId::new(registered));
         // The complex part was selected before sight. Its activation depends
         // on the live placement and ID after sight and roster registration.
@@ -668,7 +668,7 @@ mod tests {
     fn pending_registration_observes_sight_changes_and_releases_the_retained_roster_together() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
-        pl.rts.player_id = 2;
+        pl.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         pl.rts.next_unique_id = 7;
         pl.lists = Some(Box::default());
         let player = w.register_unplaced_player(pl);
@@ -724,7 +724,7 @@ mod tests {
         let (key, unit) = world.units_mut().insert(item, false);
         let mut pl = Box::new(crate::world::Player::new());
         pl.objects.technologies = Some(tree);
-        pl.rts.player_id = 2;
+        pl.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         pl.lists = Some(Box::default());
         pl.lists.as_mut().unwrap().pending.push(unit);
         let player = world.register_unplaced_player(pl);
@@ -884,7 +884,7 @@ mod tests {
             let mut w = World::new();
             let players = [0, 1].map(|index: usize| {
                 let mut pl = Box::new(crate::world::Player::new());
-                pl.rts.player_id = index as u32;
+                pl.rts.player_id = crate::ids::PlayerId::from_index(index as usize).unwrap();
                 pl.rts.next_unique_id = counters[index];
                 pl.lists = Some(Box::default());
                 w.register_unplaced_player(pl)
@@ -934,7 +934,7 @@ mod tests {
     fn ids_buckets_and_the_owner_list() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
-        pl.rts.player_id = 2;
+        pl.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         pl.rts.next_unique_id = 0x7f;
         pl.lists = Some(Box::default());
         let p = w.register_unplaced_player(pl);
@@ -1001,7 +1001,7 @@ mod tests {
     fn sight_can_change_the_unit_id_before_registration() {
         let mut w = World::new();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 2;
+        owner.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         owner.rts.next_unique_id = 7;
         let player = w.register_unplaced_player(owner);
         let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

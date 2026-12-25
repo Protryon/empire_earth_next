@@ -244,7 +244,7 @@ mod tests {
         world.tech_mut().tree_fields_mut(tree).epochs_mut().push(epoch);
         let seat = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         player.objects.technologies = Some(tree);
         player.lists = Some(Box::default());
         world.set_player(seat, player);

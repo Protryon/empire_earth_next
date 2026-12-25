@@ -55,8 +55,8 @@ fn hud_reads_over_the_views() {
 
     let mut me = Box::new(ee_sim::world::Player::new());
     let mut enemy = Box::new(ee_sim::world::Player::new());
-    me.rts.player_id = 1;
-    enemy.rts.player_id = 2;
+    me.rts.player_id = ee_sim::ids::PlayerId::new(1).unwrap();
+    enemy.rts.player_id = ee_sim::ids::PlayerId::new(2).unwrap();
     enemy.saved.enemies[1] = 1;
     me.saved.resource_caps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.game_result = 3;

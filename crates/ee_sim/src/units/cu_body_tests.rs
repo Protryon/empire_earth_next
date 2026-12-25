@@ -166,7 +166,7 @@ fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
     let last = PlayerId::new(16).unwrap();
     for id in [owner, first, last] {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = id.index() as u32;
+        player.rts.player_id = id;
         player.saved.enemies[1] = u32::from(id != owner);
         world.set_player(id, player);
     }

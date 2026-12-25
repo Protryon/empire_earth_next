@@ -28,7 +28,7 @@ fn content_after(serial: u32, complex: bool) -> (World, Box<Player>, ClassId, Op
     let mut world = World::new();
     world.skip_handles(serial);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = PlayerId::new(2).unwrap();
     let class_id = ClassId::new(5);
     let mut class = UnitClass::new();
     class.fields.unit_type = ClassId::new(91);

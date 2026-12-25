@@ -563,12 +563,12 @@ fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
     assert!(slot.get(&world).is_none());
     world.stage_player(id, staged);
     assert!(slot.get_mut(&mut world).is_none());
-    handle.get_mut(&mut world).unwrap().rts.player_id = 7;
+    handle.get_mut(&mut world).unwrap().rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     assert!(slot.get(&world).is_none());
     assert_eq!(handle.get(&world).unwrap().raw_id(), 7);
     world.install_player_from_handle(id, staged);
     assert_eq!(slot.get(&world).unwrap().raw_id(), 7);
-    slot.get_mut(&mut world).unwrap().rts.player_id = 3;
+    slot.get_mut(&mut world).unwrap().rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     assert_eq!(handle.get(&world).unwrap().raw_id(), 3);
 }
 
@@ -594,7 +594,7 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let handle = world.register_unplaced_player(player);
     world.stage_player(slot, handle);
     let session = TestOwner(Mutex::new(world));
@@ -774,7 +774,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(7).unwrap();
     let mut p = Box::new(crate::world::Player::new());
-    p.rts.player_id = u32::from(slot.raw());
+    p.rts.player_id = slot;
     p.objects.technologies = Some(world.tech_mut().create_player_tree());
     let player = world.name_player(&mut p);
     world.set_player(slot, p);

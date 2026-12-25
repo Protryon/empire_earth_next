@@ -1345,7 +1345,7 @@ pub fn refresh_terrain_visibility(world: &mut crate::World, player: PlayerHandle
     let Some(handle) = crate::world::WorldView::from_world(world).and_then(|v| v.map()).and_then(|m| m.key()) else {
         return;
     };
-    let Some(index) = world.player_by_handle(player).map(|p| p.raw_id() as usize) else { return };
+    let Some(index) = world.player_by_handle(player).map(|p| p.player_id().index()) else { return };
     if let Some(map) = world.map_by_handle_mut(handle) {
         copy_visibility(map, index);
     }
@@ -2180,7 +2180,7 @@ mod selection_transaction_tests {
         let tree = world.tech_mut().new_tree();
         let mut player = Box::new(crate::world::Player::new());
         player.objects.technologies = Some(tree);
-        player.rts.player_id = 5;
+        player.rts.player_id = PlayerId::new(5).unwrap();
         player.fields.population_limit_bonus = 22;
         let handle = RegisterPlayer(player).install(&mut world);
         FinishReset { handle, target: ResetTarget::Controller(NewKind::Human), bind_tree: true }.finish(&mut world);
@@ -2202,7 +2202,7 @@ mod selection_transaction_tests {
         let tree = world.tech_mut().new_tree();
         let mut player = Box::new(crate::world::Player::new());
         player.objects.technologies = Some(tree);
-        player.rts.player_id = 7;
+        player.rts.player_id = PlayerId::new(7).unwrap();
         let handle = RegisterPlayer(player).install(&mut world);
         let install = |slot, binding| InstallPlayer { slot, handle: Some(handle), binding };
         world.tech_mut().tree_fields_mut(tree).player_index = 4;
@@ -2274,11 +2274,11 @@ mod selection_transaction_tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut old = Box::new(crate::world::Player::new());
-        old.rts.player_id = 1;
+        old.rts.player_id = PlayerId::new(1).unwrap();
         let installed = world.name_player(&mut old);
         world.set_player(slot, old);
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         let p = RegisterPlayer(player).install(&mut world);
         let pl = world.player_by_handle_mut(p).unwrap();
         prepare_controller(pl, NewKind::Human);
@@ -2456,7 +2456,7 @@ mod selection_transaction_tests {
                 w.tech_mut().index_database_node(epoch, 0, node);
 
                 let mut pl = Box::new(crate::world::Player::new());
-                pl.rts.player_id = 1;
+                pl.rts.player_id = PlayerId::new(1).unwrap();
                 pl.objects.technologies = Some(tree);
                 pl.lists = Some(Box::default());
                 pl.lists.as_mut().unwrap().towns = vec![Some(TOWN_A), Some(TOWN_B)];
@@ -2651,7 +2651,7 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         });
         let mut player = Box::new(crate::world::Player::new());
         player.objects.technologies = Some(tree);
-        player.rts.player_id = 4;
+        player.rts.player_id = PlayerId::new(4).unwrap();
         let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
@@ -2728,7 +2728,7 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let mut victim = Box::new(crate::world::Player::new());
-    victim.rts.player_id = 1;
+    victim.rts.player_id = PlayerId::new(1).unwrap();
     victim.saved.enemies.fill(0);
     victim.saved.enemies[1] = 1;
     victim.saved.enemies[3] = 1;
@@ -2736,7 +2736,7 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     let player = world.name_player(&mut victim);
     world.set_player(PlayerId::new(1).unwrap(), victim);
     let mut attacker = Box::new(crate::world::Player::new());
-    attacker.rts.player_id = 3;
+    attacker.rts.player_id = PlayerId::new(3).unwrap();
     world.set_player(PlayerId::new(2).unwrap(), attacker);
     record_damage(&mut world, player, 0, 11);
     record_damage(&mut world, player, 1, 12);
@@ -2953,7 +2953,7 @@ mod borrowed_player_tests {
         let mut upgrade = UnitClassUpgrade::new(Some(class));
         upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = 4;
+        pl.rts.player_id = PlayerId::new(4).unwrap();
         pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
         pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
@@ -3030,7 +3030,7 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
 fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 3;
+    player.rts.player_id = PlayerId::new(3).unwrap();
     let lists = player.lists.get_or_insert_with(Default::default);
     lists.loaded_ids.push(7);
     lists.wonder_ids.push(9);

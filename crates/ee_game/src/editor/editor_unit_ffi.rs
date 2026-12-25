@@ -95,9 +95,7 @@ impl<'a> Host<'a> {
         let class = self.class_id(line).and_then(|class| world.class(class));
         let technology = class.and_then(|c| c.fields.technology);
         Choice {
-            player: player
-                .map(|player| crate::gamecpp::player_id(player, world))
-                .and_then(|id| PlayerId::from_index(id as usize)),
+            player: player.map(|player| crate::gamecpp::records::player_id(player, world)),
             class,
             node: technology.and_then(|id| get(player_tree(player, world), id, world)),
         }

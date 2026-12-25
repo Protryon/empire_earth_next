@@ -13,7 +13,7 @@
 
 use crate::app::capture::Recording;
 use crate::cp::Selection;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId};
 use std::sync::Arc;
 use std::thread::ThreadId;
 
@@ -65,7 +65,7 @@ pub struct EeCpPlaceScope {
     player: PlayerHandle,
     events: bool,
     method: u32,
-    player_id: u32,
+    player: Option<PlayerId>,
     words: Vec<u32>,
 }
 
@@ -74,7 +74,7 @@ fn record(scope: EeCpPlaceScope) -> capture_record::Record {
     let mut r =
         capture_record::Record::for_recording(if scope.events { tag(b"CPEV") } else { tag(b"PLCE") }, scope.owner);
     r.u32(scope.method);
-    r.u32(scope.player_id);
+    r.u32(scope.player.map_or(u32::MAX, |id| id.raw().into()));
     r.u32(scope.words.len() as u32);
     for w in &scope.words {
         r.u32(*w);
@@ -159,7 +159,7 @@ pub(crate) fn scope_begin_in(
             |world, installed| {
                 unit_id =
                     unit.map(|handle| super::LiveUnit(handle.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
-                installed.map(Player::raw_id)
+                installed.map(Player::player_id)
             },
             sim_world,
         )
@@ -176,19 +176,12 @@ fn begin(
     player: PlayerHandle,
     method: u32,
     events: bool,
-    player_id: impl FnOnce() -> Option<u32>,
+    player_id: impl FnOnce() -> Option<PlayerId>,
 ) -> Option<EeCpPlaceScope> {
     if !owner.active() || !world.capture_scopes.placement.borrow_mut().enter(events, std::thread::current().id()) {
         return None;
     }
-    Some(EeCpPlaceScope {
-        owner: owner.clone(),
-        player,
-        events,
-        method,
-        player_id: player_id().unwrap_or(u32::MAX),
-        words: Vec::new(),
-    })
+    Some(EeCpPlaceScope { owner: owner.clone(), player, events, method, player: player_id(), words: Vec::new() })
 }
 
 /// A placement edit with no game callbacks can open and close its own
@@ -200,7 +193,7 @@ pub(crate) fn placement_in(
     method: u32,
 ) -> Option<EeCpPlaceScope> {
     begin(world, recording, player, method, false, || {
-        super::Owner::Installed(player).select_in(world).map(Player::raw_id)
+        super::Owner::Installed(player).select_in(world).map(Player::player_id)
     })
 }
 
@@ -212,7 +205,7 @@ pub(super) fn event_in(
     method: u32,
 ) -> Option<EeCpPlaceScope> {
     begin(world, recording, player, method, true, || {
-        super::Owner::Installed(player).select_in(world).map(Player::raw_id)
+        super::Owner::Installed(player).select_in(world).map(Player::player_id)
     })
 }
 
@@ -325,7 +318,7 @@ mod tests {
         recording.attach(std::io::sink(), &[]).unwrap();
         let mut scope =
             scope_begin_in(&world, &recording, PlayerHandle::fixture(1), 2, false, Some(gone), sim_world).unwrap();
-        assert_eq!(scope.player_id, u32::MAX);
+        assert_eq!(scope.player, None);
         let owner: &dyn crate::world::game_hooks::GameWorld = &world;
         owner.inspect(|w| scope.record_centers_in(w, PlayerHandle::fixture(1)));
         assert_eq!(scope.words, [0xffff_fffe]);
@@ -339,7 +332,7 @@ mod tests {
                 scope_begin_in(owner, &recording, PlayerHandle::fixture(1), 2, false, Some(unit), sim_world)
             })
             .unwrap();
-        assert_eq!(next.player_id, u32::MAX);
+        assert_eq!(next.player, None);
         assert_eq!(next.words, [id]);
         assert!(owner
             .update(|sim_world| scope_begin_in(
@@ -374,7 +367,7 @@ mod tests {
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
         let outer = placement_in(&world, &recording, PlayerHandle::fixture(1), 2).unwrap();
-        assert_eq!(outer.player_id, u32::MAX);
+        assert_eq!(outer.player, None);
         assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 3).is_none());
         assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 4).is_none());
         outer.finish_placement(&world);
@@ -388,7 +381,7 @@ mod tests {
             player: PlayerHandle::fixture(1),
             events: false,
             method: 7,
-            player_id: 3,
+            player: PlayerId::new(3),
             words: vec![1, 0xffff_fffe],
         };
         let r = record(s);

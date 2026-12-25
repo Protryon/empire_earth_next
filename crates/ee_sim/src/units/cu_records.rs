@@ -333,7 +333,7 @@ impl RecordQuery for LinkedUnit {
 // Only placed players can participate in this lookup.
 fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
     match (from, to) {
-        (Some(a), Some(b)) => i64::from(a.saved.enemies[b.raw_id() as usize]),
+        (Some(a), Some(b)) => i64::from(a.saved.enemies[b.player_id().index()]),
         _ => 0,
     }
 }
@@ -740,7 +740,7 @@ impl Query {
             Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.hero_limit)),
             Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.jit_manufacturing)),
             Self::InstantBuild => owner().map_or(0, |p| i64::from(p.fields.instant_build)),
-            Self::PlayerId => owner().map_or(0, |p| i64::from(p.rts.player_id)),
+            Self::PlayerId => owner().map_or(0, |p| i64::from(p.raw_id())),
             #[cfg(test)]
             Self::WeaponTag => i64::from(cx.weapon_tag_point),
             Self::HasSound => i64::from(cx.sound.is_some()),
@@ -2068,7 +2068,7 @@ mod tests {
         let mut add = |slot: u8| {
             let id = crate::ids::PlayerId::new(slot).unwrap();
             let mut p = Box::new(Player::new());
-            p.rts.player_id = u32::from(slot);
+            p.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
             p.saved.enemies[2] = 7;
             world.set_player(id, p);
             let mut record = Box::new(Unit::new(true));

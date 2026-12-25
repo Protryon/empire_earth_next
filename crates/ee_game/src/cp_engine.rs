@@ -476,7 +476,7 @@ pub fn cp_engine_resolve(
     choice: u64,
     seed: u64,
     slot: u64,
-    player_id: u64,
+    player_id: ee_sim::ids::PlayerId,
 ) -> u64 {
     let o = overrides(output);
     let random: Vec<bool> = ais().iter().take(MAX_AIS).map(|a| a.random).collect();
@@ -548,11 +548,12 @@ mod tests {
         let names: Vec<_> = lobby.iter().map(|(choice, ai)| (*choice, ai.id.as_slice())).collect();
         assert_eq!(names, [(0, &b"classic_lua"[..]), (3, b"ageofai")]);
         let random: Vec<_> = m.entries.iter().map(|ai| ai.random).collect();
+        let player = ee_sim::ids::PlayerId::new(1).unwrap();
         let picked: std::collections::BTreeSet<_> =
-            (0..64).map(|seed| seat::resolve(CHOICE_RANDOM, seed, 1, 1, &[], &random)).collect();
+            (0..64).map(|seed| seat::resolve(CHOICE_RANDOM, seed, 1, player, &[], &random)).collect();
         assert_eq!(picked, [0, 3].into_iter().collect());
         for choice in 2..=4 {
-            assert_eq!(seat::resolve(choice, 1, 1, 1, &[], &random), choice);
+            assert_eq!(seat::resolve(choice, 1, 1, player, &[], &random), choice);
         }
     }
 

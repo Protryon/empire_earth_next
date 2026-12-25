@@ -22,7 +22,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: EEUnitActionID, trigger: bo
     let mut world = World::new();
     world.skip_handles(serial);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     world.set_player(PlayerId::new(1).unwrap(), player);
     let mut script = Box::<script::Script>::default();
     let mut action = Box::new(script::Action::new(kind));

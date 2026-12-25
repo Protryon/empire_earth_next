@@ -1965,7 +1965,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     let mut world = crate::World::new();
     let seat = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let mut unit_class = UnitClass::new();
     unit_class.fields.unit_type = ClassId::new(3);
     unit_class.fields.is_complex = 1;

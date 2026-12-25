@@ -151,7 +151,7 @@ fn the_checksum_sums_the_resources_and_population_unsigned() {
     let mut pl = Box::new(crate::world::Player::new());
     pl.saved.resource_caps = [1, 2, 3, 4, 5, 6, -1];
     pl.saved.population_count = 10;
-    pl.rts.player_id = 2;
+    pl.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     pl.rts.unit_count = 3;
     pl.rts.next_unique_id = 7;
     let player = world.register_unplaced_player(pl);

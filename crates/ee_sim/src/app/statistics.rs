@@ -114,7 +114,7 @@ impl ScoreSheet {
                 let pl = world.player_by_handle(handle).expect("score player");
                 let name = &pl.names.name;
                 let player = StatsPlayer {
-                    id: pl.rts.player_id,
+                    id: pl.raw_id(),
                     human: pl.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
                     default_name: match settings.default_name {
                         Some(text) => !name.is_null() && name.bytes() == text,
@@ -197,7 +197,7 @@ impl FinalScores {
                     tail: EeUnitsStatsRecordTail {
                         color: [color.red, color.green, color.blue],
                         result: pl.saved.game_result as i32,
-                        team: pl.rts.player_id.checked_sub(1).map_or(0, |i| archive.teams[i as usize]),
+                        team: pl.player_id().index().checked_sub(1).map_or(0, |i| archive.teams[i]),
                         end_time: if statistics_end_time == 0 { self.end_time } else { statistics_end_time },
                         resources,
                         score: score.score,

@@ -385,7 +385,7 @@ mod tests {
         let slots = [1, 4, 7].map(|id| PlayerId::new(id).unwrap());
         for slot in slots {
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(slot.raw());
+            player.rts.player_id = slot;
             player.fields.share_bonus = 3;
             player.saved.enemies[4] = u32::from(slot.index() == 7);
             world.set_player(slot, player);
@@ -435,7 +435,7 @@ mod tests {
         let [owner, first, last] = [1, 4, 16].map(|i| PlayerId::new(i).unwrap());
         for id in [owner, first, last] {
             let mut seat = Box::new(Player::new());
-            seat.rts.player_id = u32::from(id.raw());
+            seat.rts.player_id = id;
             seat.lists = None;
             world.set_player(id, seat);
         }

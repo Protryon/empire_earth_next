@@ -166,7 +166,7 @@ fn installed_classes(
                 let Some(class) = unit.unit.unit_class.and_then(|c| world.class(c)) else { return false };
                 let Some(player) = unit.rts.player.and_then(|id| world.player(id)) else { return false };
                 let Some(recipient) =
-                    PlayerId::from_index(player.rts.player_id as usize).and_then(|slot| world.player(slot))
+                    PlayerId::from_index(player.rts.player_id.index()).and_then(|slot| world.player(slot))
                 else {
                     return false;
                 };

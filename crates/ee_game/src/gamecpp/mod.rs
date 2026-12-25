@@ -418,11 +418,6 @@ pub(crate) fn unit_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i6
     unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.unit_id as i64, sim_world))
 }
 
-/// `player->GetPlayerID()`.
-pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
-    i64::from(records::player_id(pl, sim_world))
-}
-
 /// The unit, when it is a complex one.
 pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     u.key().filter(|&u| records::with_unit_in(u, |unit| unit.rts.object_kind.is_complex(), sim_world))

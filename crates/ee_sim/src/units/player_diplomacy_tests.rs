@@ -442,7 +442,7 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     };
     let (a, b, c) = (add(1, true), add(2, false), add(3, true));
     let mut old = Box::new(crate::world::Player::new());
-    old.rts.player_id = 1;
+    old.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     old.saved.enemies[2] = 1;
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.enemies[2] = 1;

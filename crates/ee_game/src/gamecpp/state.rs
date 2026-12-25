@@ -323,11 +323,16 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     sim_world.staged_game.fields.num_players_made = 1;
     player_set(
         0,
-        super::player_alloc::new(owner, super::player_alloc::NewKind::Human, Some((b"World", 0)), sim_world),
+        super::player_alloc::new(
+            owner,
+            super::player_alloc::NewKind::Human,
+            Some((b"World", PlayerId::GAIA)),
+            sim_world,
+        ),
         None,
         sim_world,
     );
-    let mut player_id: u32 = 1;
+    let mut numbers = (1..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index);
     let mut color: u32 = 0;
     let mut engines = [None; LobbySeat::COUNT];
     // (a changed colour or team is this copy's only)
@@ -336,6 +341,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
         if !matches!(kind, PlayerKind::Human | PlayerKind::Computer | PlayerKind::Observer) {
             continue;
         }
+        let Some(player_id) = numbers.next() else { break };
         let pl;
         let local_engine = if kind == PlayerKind::Human && slot.fields.is_local {
             crate::sim_driver::driver::driver().and_then(|driver| driver.local_engine())
@@ -346,7 +352,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             // EE-SIM may run the local seat with an AI. Its name, color,
             // map-generation slot and local player index stay the same.
             let name = if local_engine.is_some() {
-                sim_world.staged_game.fields.local_player = player_id as i32;
+                sim_world.staged_game.fields.local_player = player_id.raw().into();
                 slot.name.bytes_vec()
             } else {
                 while used.get(color as usize).copied().unwrap_or(false) {
@@ -365,11 +371,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let seat = slot.fields;
-            let [engine, seed, slot, id] =
-                [local_engine.map_or(seat.engine as i64, i64::from), seed, place.raw().into(), player_id as i64]
-                    .map(|v| v as u32 as u64);
+            let [engine, seed, slot] =
+                [local_engine.map_or(seat.engine as i64, i64::from), seed, place.raw().into()].map(|v| v as u32 as u64);
             let choice =
-                crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
+                crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, player_id) as u32 as i64;
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
             engines[place.index()] = Some(choice as u32);
@@ -396,7 +401,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
                 sim_world,
             );
             if slot.fields.is_local {
-                sim_world.staged_game.fields.local_player = player_id as i32;
+                sim_world.staged_game.fields.local_player = player_id.raw().into();
             }
             if kind == PlayerKind::Observer {
                 super::records::with_player_mut(pl, |p| p.rts.observer_mode = true, sim_world);
@@ -412,10 +417,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             civ_points,
             caps: std::array::from_fn(|index| super::app_direct::resource_level_amount(level, index) as i32),
         };
-        sim_world.staged_game.players.resize(player_id as usize + 1, None);
-        sim_world.staged_game.fields.num_players_made = (player_id + 1) as i32;
-        player_set(player_id as usize, pl, Some(initial), sim_world);
-        player_id += 1;
+        sim_world.staged_game.players.resize(player_id.index() + 1, None);
+        sim_world.staged_game.fields.num_players_made = player_id.index() as i32 + 1;
+        player_set(player_id.index(), pl, Some(initial), sim_world);
     }
     // the players' seats, by player id
     let seats: Vec<_> = options

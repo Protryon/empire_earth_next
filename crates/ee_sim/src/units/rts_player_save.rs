@@ -14,7 +14,7 @@ use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
 #[cfg(test)]
 use crate::ids::ClassId;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
@@ -84,7 +84,7 @@ fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, min
         s.sees_all = false;
     }
     s.next_unique_id = h.read_ulong()?;
-    s.player_id = h.read_ulong()?;
+    s.player_id = PlayerId::from_index(h.read_ulong()? as usize).ok_or(Error::Failed)?;
     h.load_color(player)?;
     h.shade(player);
     h.load_name(player)?;
@@ -230,7 +230,7 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
     h.write_bool(s.save_vis_map)?;
     h.write_bool(s.sees_all)?;
     h.write_ulong(s.next_unique_id)?;
-    h.write_ulong(s.player_id)?;
+    h.write_ulong(s.player_id.raw().into())?;
     h.save_color(player)?;
     h.save_name(player)?;
     h.write_ulong(s.unit_count)
@@ -820,7 +820,7 @@ mod tests {
     fn sample() -> EeUnitsRtsPlayerFields {
         EeUnitsRtsPlayerFields {
             next_unique_id: 77,
-            player_id: 3,
+            player_id: PlayerId::new(3).unwrap(),
             unit_count: 2,
             slot: 0xff,
             sees_all: true,

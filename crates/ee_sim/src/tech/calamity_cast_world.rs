@@ -35,7 +35,7 @@ fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> Ta
         enemy: caster
             .and_then(player)
             .zip(player(target))
-            .is_some_and(|(from, to)| from.saved.enemies[to.raw_id() as usize] != 0),
+            .is_some_and(|(from, to)| from.saved.enemies[to.player_id().index()] != 0),
         in_set: crate::app::unit_sets::contains_in(w, set as usize, ty),
         foundation: cx.is_some_and(|cx| cx.is_foundation),
         built: cx.is_some_and(|cx| cx.is_built),
@@ -109,7 +109,7 @@ impl<'a> Cast<'a> {
                 player
             },
             player_index,
-            player_id: owner.map_or(0, |p| p.raw_id() as usize),
+            player_id: owner.map_or(0, |p| p.player_id().index()),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
             radio_man: unit.is_some_and(|u| unit_type(w, u) == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
@@ -529,7 +529,7 @@ mod tests {
             unit.unit.hit_points = 10;
             unit.unit.complex_unit = Some(id);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = slot as u32;
+            player.rts.player_id = crate::ids::PlayerId::from_index(slot as usize).unwrap();
             player.objects.first_unit = Some(handle);
             header.rts.players[slot] = Some(world.name_player(&mut player));
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);

@@ -35,7 +35,7 @@ fn prepared_after(serial: u32) -> World {
     let mut world = World::new();
     world.skip_handles(serial);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     world.set_player(owner(), player);
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
@@ -513,7 +513,7 @@ fn victim_id() -> SavedUnitId {
 
 fn add_enemy_seat(world: &mut World) {
     let mut seat = Box::new(Player::new());
-    seat.rts.player_id = 2;
+    seat.rts.player_id = PlayerId::new(2).unwrap();
     world.set_player(victim_id().player().unwrap(), seat);
 }
 

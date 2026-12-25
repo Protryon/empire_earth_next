@@ -148,7 +148,7 @@ fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
     let mut other = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut p = Box::new(crate::world::player::Player::new());
-    p.rts.player_id = 1;
+    p.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     p.saved.enemies[2] = 1;
     let handle = w.name_player(&mut p);
     w.set_player(id, p);

@@ -70,10 +70,10 @@ pub(super) fn candidate(
     let player = |unit: &crate::world::Unit| unit.rts.player.and_then(|id| w.player(id));
     let them = player(target);
     let enemy = observer.rts.player != target.rts.player
-        && player(observer).zip(them).is_some_and(|(us, them)| us.saved.enemies[them.raw_id() as usize] != 0);
+        && player(observer).zip(them).is_some_and(|(us, them)| us.saved.enemies[them.player_id().index()] != 0);
     Candidate {
         enemy,
-        nature: them.is_some_and(|p| p.raw_id() == 0),
+        nature: them.is_some_and(|p| p.player_id() == crate::ids::PlayerId::GAIA),
         kind_six: false,
         hp: target.unit.hit_points,
         disabled: target.complex.is_disabled && !target.complex.is_in_a_spell(),

@@ -15,7 +15,7 @@ pub(super) struct Roster {
 
 impl Roster {
     pub(super) fn read(p: &crate::world::player::Player) -> Self {
-        Self { player: Some(p.handle()), owner: p.rts.player_id, first: p.objects.first_unit, enemies: p.saved.enemies }
+        Self { player: Some(p.handle()), owner: p.raw_id(), first: p.objects.first_unit, enemies: p.saved.enemies }
     }
 }
 
@@ -36,7 +36,7 @@ pub(super) fn listing(
     let (owner, player) = list.unwrap_or_else(|| {
         let player = rts.player.filter(|_| rts.object_kind.is_unit());
         let player = player.and_then(|id| world.player_key(id));
-        (world.player_by_handle(player).map_or(0, |p| p.rts.player_id), player)
+        (world.player_by_handle(player).map_or(0, |p| p.raw_id()), player)
     });
     Some((Listing { unit, object, owner, player }, rts.next.and_then(|next| world.units().key_of(next))))
 }
@@ -64,7 +64,7 @@ pub(super) fn clear_player(world: &mut crate::World, player: PlayerHandle) -> u3
 
 pub(super) fn publish_player(world: &mut crate::World, player: PlayerHandle) {
     let record = world.player_by_handle(player).map_or_else(Default::default, |p| {
-        crate::units::players::PlayerRecord { id: p.rts.player_id, enemies: p.saved.enemies }
+        crate::units::players::PlayerRecord { id: p.raw_id(), enemies: p.saved.enemies }
     });
     world.unit_players.set(player, record);
 }
@@ -92,7 +92,7 @@ mod tests {
         let mut world = crate::World::new();
         let [first, second] = [1, 2].map(|id| {
             let mut owner = Box::new(Player::new());
-            owner.rts.player_id = 1;
+            owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             let handle = world.register_unplaced_player(owner);
             publish_player(&mut world, handle);
             let (unit, object) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -116,7 +116,7 @@ mod tests {
         crate::app::active_ffi::active_set_list_in(&mut w, crate::app::active::StepList::Update, &[10, 11, 12]);
         assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Update), [10, 11, 12]);
         let mut p = Player::new();
-        p.rts.player_id = 2;
+        p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         p.saved.enemies[3] = 1;
         w.name_player(&mut p);
         let table = Roster::read(&p);
@@ -151,7 +151,7 @@ mod tests {
         let mut w = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.player_id = 2;
+        p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         let handle = w.name_player(&mut p);
         w.set_player(player, p);
         let (id, unit) = new_unit(&mut w, false);

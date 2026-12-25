@@ -332,11 +332,11 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let p1 = PlayerId::new(1).unwrap();
     let p2 = PlayerId::new(2).unwrap();
     let mut pl1 = Box::new(Player::new());
-    pl1.rts.player_id = 1;
+    pl1.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     pl1.saved.enemies[2] = 1;
     w.set_player(p1, pl1);
     let mut pl2 = Box::new(Player::new());
-    pl2.rts.player_id = 2;
+    pl2.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     w.set_player(p2, pl2);
     let p1_handle = w.player_key(p1);
     let p2_handle = w.player_key(p2);

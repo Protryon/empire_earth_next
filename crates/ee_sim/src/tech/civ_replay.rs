@@ -138,7 +138,7 @@ mod tests {
         let up = CivUpgrade::new;
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.player_id = 3;
+        p.rts.player_id = PlayerId::new(3).unwrap();
         for item in [up(1, 1), up(2, 21), up(3, 2), up(4, 21)] {
             p.civilization.purchased_upgrades.push(item);
         }

@@ -885,7 +885,7 @@ impl SelectedOrders {
             }
             SelectedInput::Pack(pack) => {
                 v.group_unit(group, 0)?;
-                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player)), map }
+                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player).raw()), map }
             }
             SelectedInput::Research { unit, change } => SelectionOrder::Research { kind: v.living_type(unit)?, change },
         };
@@ -1510,7 +1510,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: K
                 let (s, l) = (Some(sender), Some(local));
                 let chat = b.h.inspect(
                     |v| {
-                        let local_id = v.player_id(l) as usize;
+                        let local_id = v.player_id(l).index();
                         let kind = v.chat_type(s);
                         let reaches = l == s
                             || (v.slot(s) != SLOT_NONE
@@ -1741,7 +1741,7 @@ pub trait Simulation {
     fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32;
     fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32;
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool;
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32;
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1879,8 +1879,8 @@ impl Simulation for View<'_> {
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool {
         self.0.player_by_handle(player).and_then(|p| p.saved.send_chat_message.get(index).copied()).unwrap_or_default()
     }
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32 {
-        self.0.player_by_handle(player).map_or(0, |p| p.rts.player_id)
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId {
+        self.0.player_by_handle(player).map_or(PlayerId::GAIA, |p| p.player_id())
     }
 }
 
@@ -2081,8 +2081,8 @@ mod tests {
         fn sends_chat(&mut self, _handle: Option<PlayerHandle>, _index: usize) -> bool {
             self.answer(Question::Player(PlayerField::SendsChat)) != 0
         }
-        fn player_id(&mut self, _handle: Option<PlayerHandle>) -> u32 {
-            self.answer(Question::Player(PlayerField::Id)) as u32
+        fn player_id(&mut self, _handle: Option<PlayerHandle>) -> PlayerId {
+            PlayerId::from_index(self.answer(Question::Player(PlayerField::Id)) as usize).expect("a player's number")
         }
     }
     impl MsgHost for Script {
@@ -2832,7 +2832,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
         let mut player = Box::new(Player::new());
-        (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (1, 3, false);
+        (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (PlayerId::new(1).unwrap(), 3, false);
         header.rts.players[1] = Some(world.name_player(&mut player));
         let player = world.register_unplaced_player(player);
         header.rts.num_players = 2;

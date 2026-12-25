@@ -17,7 +17,7 @@ use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
-use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::units::player::PlayerMutation;
 use ee_data::known;
@@ -48,7 +48,7 @@ pub struct EeCpPlaceCtx {
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: PlayerHandle,
     /// `player_id`
-    pub player_id: u32,
+    pub player_id: PlayerId,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
 }
@@ -185,7 +185,7 @@ impl Game<'_> {
 }
 
 impl PlaceHost for Game<'_> {
-    fn player_id(&mut self) -> u32 {
+    fn player_id(&mut self) -> PlayerId {
         self.ctx.player_id
     }
     fn player_handle(&mut self) -> PlayerHandle {
@@ -216,7 +216,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).read_in(self.world, players::wonders).unwrap_or_default()
     }
     fn claim_range_on(&mut self) -> bool {
-        self.ctx.session.switches_for(self.ctx.data.clone()).claim_range_on(self.ctx.player_id as u64)
+        self.ctx.session.switches_for(self.ctx.data.clone()).claim_range_on(self.ctx.player_id)
     }
     fn claim_range(&mut self) -> i32 {
         crate::ai::personality::CLAIM_RANGE as i32
@@ -224,8 +224,9 @@ impl PlaceHost for Game<'_> {
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
-    fn units_of_type(&mut self, unit_type: ClassId, player_id: u32, units: &mut Vec<UnitHandle>) {
-        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
+    fn units_of_type(&mut self, unit_type: ClassId, player: PlayerId, units: &mut Vec<UnitHandle>) {
+        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player.raw().into(), units)
+            .record(self.world);
     }
     fn dock_inputs(&mut self, class: ClassId) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -496,11 +497,15 @@ impl PlaceHost for Game<'_> {
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool {
         let Some(kind) = crate::tech_consts::EEAreaEffectKind::from_id(kind as u32) else { return false };
         site.read_in(self.world, |world, (tile, size)| {
-            let areas =
-                world.area_effects.search_in(world, crate::tech::area_records::Search::Effect(kind), player, None);
+            let areas = world.area_effects.search_in(
+                world,
+                crate::tech::area_records::Search::Effect(kind),
+                player.raw().into(),
+                None,
+            );
             super::place_host::effect_in_square(tile, size, |x, y| {
                 areas.find_in(world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
             })

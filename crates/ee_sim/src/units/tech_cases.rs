@@ -616,7 +616,7 @@ mod slot_tests {
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 7;
+        owner.rts.player_id = PlayerId::new(7).unwrap();
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.player = Some(player);

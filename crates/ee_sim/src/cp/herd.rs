@@ -1590,7 +1590,7 @@ impl SavedHerd {
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.unit_id);
         fields.animal = world.data().animal_fields(fields.animal).unwrap_or_default().animal_id as u32 as u64;
         let player = world.player_by_handle(fields.player.live());
-        fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id() as u32));
+        fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id()));
         fields.leader = unit(fields.leader, NO_UNIT);
         fields.target = unit(fields.target, NO_UNIT);
         for id in &mut fields.lists.units {

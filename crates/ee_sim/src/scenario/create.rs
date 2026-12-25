@@ -558,7 +558,7 @@ pub(crate) fn installed_roster(
     count: u32,
 ) -> bool {
     let Some(pending) = player.lists.as_deref() else { return false };
-    if player.rts.player_id != id.index() as u32 || player.group_lists.is_none() || !pending.pending.is_empty() {
+    if player.player_id() != id || player.group_lists.is_none() || !pending.pending.is_empty() {
         return false;
     }
     // Registering a pending unit checks capitol permissions even when

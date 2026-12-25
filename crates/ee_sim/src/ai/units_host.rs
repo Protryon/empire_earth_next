@@ -178,7 +178,7 @@ pub(super) fn tuning(
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
     t.population_limit = crate::units::player_econ::base_population_limit(w, me.player());
-    let id = me.id() as u64;
+    let id = me.player_id();
     let settings = me.player().ai_session().switches_for(w.data().clone());
     t.cheats = settings.cheats(id, difficulty);
     let p = settings.rule(id);

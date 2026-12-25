@@ -317,8 +317,8 @@ impl SessHost for session_objs::Frame {
     fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         super::records::with_player(player, |p| p.objects.human_player, sim_world).is_some()
     }
-    fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
-        super::records::player_rts(player, sim_world).player_id
+    fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> PlayerId {
+        super::records::player_id(player, sim_world)
     }
     fn set_slot(&mut self, player: PlayerHandle, slot: Option<NetSlot>, sim_world: &mut ee_sim::World) {
         super::records::with_player_mut(player, |p| p.rts.slot = NetSlot::to_wire(slot), sim_world);

@@ -148,7 +148,7 @@ fn incomplete_or_occupied_terrain_never_replaces_a_destination() {
 fn add_seat(world: &mut World) -> PlayerId {
     let slot = PlayerId::new(2).unwrap();
     let mut seat = Box::new(ee_sim::world::Player::new());
-    seat.rts.player_id = 2;
+    seat.rts.player_id = PlayerId::new(2).unwrap();
     world.set_player(slot, seat);
     slot
 }

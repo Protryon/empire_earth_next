@@ -21,7 +21,7 @@ fn fixture() -> (World, [PlayerHandle; 5]) {
     w.install_map(map);
     let players = std::array::from_fn(|id| {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = id as _;
+        p.rts.player_id = PlayerId::from_index(id as usize).unwrap();
         p.saved.shared_los = false;
         p.saved.enemies.fill(1);
         p.lists = Some(Box::<EeUnitsPlayerLists>::default());
@@ -208,7 +208,7 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     w.install_map(map);
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     let player = w.register_unplaced_player(player);
     w.stage_player(id, player);
     let mut unit = Box::new(crate::world::Unit::new(true));

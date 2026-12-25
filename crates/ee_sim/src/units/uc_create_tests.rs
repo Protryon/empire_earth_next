@@ -564,7 +564,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     let mut world = crate::World::new();
     let owner = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 4;
+    player.rts.player_id = crate::ids::PlayerId::new(4).unwrap();
     world.set_player(owner, player);
     let fallback = world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
     let source = ClassId::new(4);
@@ -720,7 +720,7 @@ fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     let (id, unit) = world.units_mut().insert(dying, true);
     let query = crate::units::unit_queries::UnitQueries { class: Some(class), unit };
     let mut gaia = Box::new(Player::new());
-    gaia.rts.player_id = 0;
+    gaia.rts.player_id = crate::ids::PlayerId::new(0).unwrap();
     world.set_player(PlayerId::new(0).unwrap(), gaia);
     assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
     world.set_standalone_rate(2, 1.);
@@ -739,7 +739,7 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     let class = world.unit_classes_mut().insert(ClassId::new(2), source);
     let id = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 6;
+    player.rts.player_id = crate::ids::PlayerId::new(6).unwrap();
     world.set_player(id, player);
     let mut container = Box::new(Unit::new(true));
     container.rts.tile_xy.get_or_insert_default()[0] = 42;

@@ -2690,7 +2690,7 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         let player_id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 7;
+        player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
         let player_handle = world.name_player(&mut player);
         world.set_player(player_id, player);
         let mut builder = Box::new(crate::world::Unit::new(true));

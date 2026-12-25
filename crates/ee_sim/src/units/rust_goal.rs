@@ -997,7 +997,7 @@ pub(super) fn replacement_for(
         .get_by_handle(unit)
         .and_then(|u| u.rts.player)
         .and_then(|id| world.player_by_handle(world.player_key(id)))
-        .map_or(0, |p| i64::from(p.rts.player_id));
+        .map_or(0, |p| i64::from(p.raw_id()));
     Some(super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
 }
 
@@ -3224,7 +3224,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let mut payer = Box::new(crate::world::Player::new());
-        payer.rts.player_id = 3;
+        payer.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
         world.set_player(owner, payer);
         let mut paying_unit = Box::new(crate::world::Unit::new(true));
         paying_unit.rts.player = Some(owner);

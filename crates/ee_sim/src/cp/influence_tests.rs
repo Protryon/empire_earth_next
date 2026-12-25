@@ -157,10 +157,10 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     let mut world = crate::World::new();
     let id = PlayerId::new(5).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 5;
+    player.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
     world.set_player(id, player);
     let mut observer = Box::new(Player::new());
-    observer.rts.player_id = 1;
+    observer.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     observer.saved.enemies[5] = 1;
     world.set_player(PlayerId::new(1).unwrap(), observer);
     let class = ClassId::new(2);

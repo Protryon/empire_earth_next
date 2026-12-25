@@ -331,7 +331,7 @@ fn is_viewers_ally(world: &ee_sim::World, player: Option<PlayerHandle>) -> bool 
     }
     let find = |handle: Option<PlayerHandle>| world.player_by_handle(handle?);
     let Some(other) = find(player) else { return false };
-    find(viewer).is_some_and(|viewer| viewer.saved.enemies.get(other.rts.player_id as usize) == Some(&0))
+    find(viewer).is_some_and(|viewer| viewer.saved.enemies.get(other.rts.player_id.index()) == Some(&0))
 }
 
 /// The outermost carrier of the unit: the first part of its complex unit's chain (itself without a complex unit).

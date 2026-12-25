@@ -1361,11 +1361,11 @@ mod tests {
         assert!(w.player(p0).is_none());
 
         let mut human = Box::new(Player::new());
-        human.rts.player_id = 0;
+        human.rts.player_id = PlayerId::new(0).unwrap();
         assert!(w.set_player(p0, human).is_none());
 
         let mut ai = Box::new(Player::new_computer());
-        ai.rts.player_id = 2;
+        ai.rts.player_id = PlayerId::new(2).unwrap();
         assert!(w.set_player(p2, ai).is_none());
 
         assert_eq!(w.player(p0).unwrap().raw_id(), 0);

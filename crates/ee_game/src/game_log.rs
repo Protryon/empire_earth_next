@@ -293,7 +293,7 @@ fn write_header(
         };
         // the computer player's personality and cheats (ee_sim ai personality.rs)
         let (personality, cheats) = if ai.is_some() {
-            let id = u64::from(p.id());
+            let id = p.player_id();
             let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);
             let name = ee_base::ustring::until_nul(&rule.id);

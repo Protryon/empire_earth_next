@@ -527,7 +527,7 @@ fn can_gather(
             return false;
         }
         let tile = world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)));
-        if !tile.zip(player).is_some_and(|(t, p)| t.visibility(p.raw_id() as usize) > 0 || p.rts.sees_all) {
+        if !tile.zip(player).is_some_and(|(t, p)| t.visibility(p.player_id().index()) > 0 || p.rts.sees_all) {
             return false;
         }
     }
@@ -549,7 +549,7 @@ fn can_gather(
         !same_player
             && player
                 .zip(target.rts.player.and_then(|id| world.player(id)))
-                .is_some_and(|(mine, theirs)| mine.saved.enemies[theirs.raw_id() as usize] != 0)
+                .is_some_and(|(mine, theirs)| mine.saved.enemies[theirs.player_id().index()] != 0)
     };
     match category {
         Some(EEUnitCategory::kUnitCategoryLandCitizen)

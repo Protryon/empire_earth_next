@@ -4,7 +4,7 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
-use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
+use crate::ai::trace_stats::{counters, with_stats};
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -151,8 +151,8 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     let roster = WorldView::from_world(world)?;
     let time = roster.game_time() as u32;
     let session = player.ai_session();
-    let id = view.id();
-    if id as usize >= MAX_TRACED || !trace_on(session) {
+    let id = view.player_id();
+    if !trace_on(session) {
         return None;
     }
     let u = UnitView::from_world_handle(world, unit)?;
@@ -274,7 +274,7 @@ fn five(v: &[i32]) -> String {
 /// observations survive the read, so logging and economy capture run later.
 pub(super) struct Activity {
     trace_spending: bool,
-    id: u32,
+    id: PlayerId,
     cap: i32,
     limit: i32,
     epoch: i32,
@@ -507,12 +507,12 @@ impl Activity {
             }
         }
         Self {
-            id: player.id(),
+            id: player.player_id(),
             trace_spending: player
                 .player()
                 .ai_session()
                 .switches_for(world.data().clone())
-                .experiment(u64::from(player.id()), "spending"),
+                .experiment(player.player_id(), "spending"),
             cap: player.computer_fields().get().population_cap,
             limit: crate::units::player_econ::base_population_limit(world, player.player()),
             epoch,
@@ -549,10 +549,7 @@ impl Activity {
     pub(super) fn sample(world: &crate::World, player: &crate::world::Player, time: u32) -> Option<Self> {
         let player = PlayerView::from_player(player);
         crate::world::view::WorldPublication::for_player(Some(player)).view_in(world)?;
-        let id = player.id();
-        if id as usize >= MAX_TRACED {
-            return None;
-        }
+        let id = player.player_id();
         let due = counters(world, id, |c| {
             if c.next_stats > time.wrapping_add(30000) {
                 c.next_stats = 0; // a new game in the same process
@@ -719,8 +716,8 @@ impl Activity {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub(crate) fn trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
-    if !trace_on(&world.ai_session) || player as usize >= MAX_TRACED {
+pub(crate) fn trace_profile(world: &crate::World, player: PlayerId, time: u32, microseconds: i64) {
+    if !trace_on(&world.ai_session) {
         return;
     }
     let line = counters(world, player, |c| {

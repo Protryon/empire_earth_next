@@ -161,7 +161,7 @@ mod tests {
         let [owner, local, other] = [1, 2, 3].map(|index| PlayerId::new(index).unwrap());
         let seats = [owner, local, other].map(|id| {
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(id.raw());
+            player.rts.player_id = id;
             player.saved.shared_los = id != other;
             player.lists = Some(Box::default());
             world.set_player(id, player);
@@ -211,7 +211,7 @@ mod tests {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.events.events = Some(Box::default());
         player.lists = Some(Box::default());
         let saved = SavedUnitId::from_parts(seat, 7);

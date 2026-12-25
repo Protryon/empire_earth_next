@@ -55,7 +55,7 @@ impl SetAttribute {
     pub(super) fn for_player(self, p: &crate::world::Player, population: i32) -> Plan {
         self.decide(Current {
             saved: &p.saved,
-            id: p.rts.player_id,
+            id: p.raw_id(),
             population,
             share: p.fields.share_bonus,
             difficulty: p.computer.as_deref().map(|cp| cp.fields.difficulty),

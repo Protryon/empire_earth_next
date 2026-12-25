@@ -140,7 +140,7 @@ impl Sight {
     pub(crate) fn capture(player: impl PlayerKey, world: &ee_sim::World) -> Self {
         super::records::with_player(
             player,
-            |p| Self { id: PlayerId::from_index(p.rts.player_id as usize), all: p.rts.sees_all },
+            |p| Self { id: PlayerId::from_index(p.rts.player_id.index()), all: p.rts.sees_all },
             world,
         )
     }
@@ -160,7 +160,7 @@ pub(crate) fn player_is_ally(player: impl PlayerKey, other: impl PlayerKey, worl
     if player == other {
         return true;
     }
-    let Some(id) = super::records::try_with_player(other, |p| p.rts.player_id as usize, world) else { return false };
+    let Some(id) = super::records::try_with_player(other, |p| p.rts.player_id.index(), world) else { return false };
     super::records::try_with_player(player, |p| p.saved.enemies.get(id) == Some(&0), world).unwrap_or(false)
 }
 

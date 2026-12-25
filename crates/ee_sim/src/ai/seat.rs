@@ -2,6 +2,8 @@
 //! manifest's entry k), a choice by name, EE_AI_ENGINE's list (TEST ONLY) and the resolve of random at the game's
 //! start from the game's seed and the slot (32-bit arithmetic: the same on every peer and system).
 
+use crate::ids::PlayerId;
+
 /// The lobby's choices.
 pub(crate) const CHOICE_CLASSIC: u64 = 0;
 pub(crate) const CHOICE_RANDOM: u64 = 1;
@@ -47,11 +49,10 @@ pub fn overrides(value: &[u8], ids: &[&[u8]]) -> (Vec<i64>, Vec<Vec<u8>>) {
 /// empty: none) replaces the lobby's choice by player id from player 1; random picks uniformly among classic and the
 /// AIs whose `random` flag is set, from a hash of the seed and the slot; a choice that names no AI is classic.
 /// `random[k]` is entry k's flag (`random.len()` the manifest's size).
-pub fn resolve(choice: u64, seed: u64, slot: u64, player_id: u64, overrides: &[i64], random: &[bool]) -> u64 {
+pub fn resolve(choice: u64, seed: u64, slot: u64, player: PlayerId, overrides: &[i64], random: &[bool]) -> u64 {
     let mut choice = choice;
     if !overrides.is_empty() {
-        let at = if player_id > 0 { player_id - 1 } else { 0 };
-        choice = overrides[(at % overrides.len() as u64) as usize] as u64;
+        choice = overrides[player.index().saturating_sub(1) % overrides.len()] as u64;
     }
     if choice == CHOICE_RANDOM {
         let mut pool = vec![CHOICE_CLASSIC];

@@ -1295,7 +1295,7 @@ fn deposit_trace(
     let pl = world.player_by_handle(player)?;
     if !pl.is_computer()
         || !crate::ai::personality::trace_on(pl.ai_session())
-        || !pl.ai_session().switches_for(world.data().clone()).experiment(u64::from(pl.raw_id()), "deposits")
+        || !pl.ai_session().switches_for(world.data().clone()).experiment(pl.player_id(), "deposits")
     {
         return None;
     }

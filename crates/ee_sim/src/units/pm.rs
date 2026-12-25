@@ -614,7 +614,7 @@ impl PushInputs {
             || mine
                 .and_then(|id| world.player(id))
                 .zip(theirs.and_then(|id| world.player(id)))
-                .is_some_and(|(me, them)| me.saved.enemies.get(them.raw_id() as usize) == Some(&0));
+                .is_some_and(|(me, them)| me.saved.enemies.get(them.player_id().index()) == Some(&0));
         let final_waypoint = unit
             .waypoints
             .as_deref()

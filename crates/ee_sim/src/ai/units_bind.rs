@@ -3190,7 +3190,7 @@ fn installed_land_class(world: &crate::World, owner: &crate::world::Player, clas
 
 fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack: bool) -> bool {
     let Some(owner) = world.player_by_handle(player) else { return false };
-    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.player_id as usize) else { return false };
+    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.player_id.index()) else { return false };
     let Some(map) = world.map() else { return false };
     let mut count = 0;
     for &id in ids {

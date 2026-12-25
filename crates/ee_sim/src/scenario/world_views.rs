@@ -1705,7 +1705,7 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(PlayerId) -> Option<PlayerVi
         ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.scenario_variables[at(b, 10)?] as i64),
         ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.tributes[at(b, 10)?] as i64),
         ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mining_limit as i64),
-        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.player_id as i64),
+        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().raw_id() as i64),
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
             Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.difficulty as i64))

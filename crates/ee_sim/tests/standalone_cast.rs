@@ -62,7 +62,7 @@ impl Session {
         world.skip_handles(serial);
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.saved.resource_caps[3] = stock;
 
         let tech = world.tech_mut();

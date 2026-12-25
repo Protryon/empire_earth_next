@@ -46,7 +46,7 @@ impl GroupRoutes {
                         .path
                         .and_then(|id| Some((id, request::get_in(w, id)?)))
                         .ok_or("missing live group path")?;
-                    if record.r.flags_player != 0 || record.r.player != p.rts.player_id as i32 {
+                    if record.r.flags_player != 0 || record.r.player != p.raw_id() as i32 {
                         return Err("invalid group path owner");
                     }
                     handles.push((key, id));
@@ -141,7 +141,7 @@ impl GroupRoutes {
         for (&key, &handle) in handles {
             let record = request::get_in(w, handle).ok_or("missing restored route")?;
             let player = w.groups().get(groups[&key]).unwrap().player;
-            if w.player_by_handle(player).is_none_or(|p| record.r.player != p.rts.player_id as i32) {
+            if w.player_by_handle(player).is_none_or(|p| record.r.player != p.raw_id() as i32) {
                 return Err("restored path player mismatch");
             }
         }

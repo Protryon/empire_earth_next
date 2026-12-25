@@ -1405,7 +1405,7 @@ mod tests {
             upgrade.links.model = graphics[player_id];
             let upgrade = world.register_upgrade(upgrade);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = player_id as u32;
+            player.rts.player_id = PlayerId::from_index(player_id as usize).unwrap();
             player.objects.upgrades = vec![None, Some(upgrade)];
             let id = PlayerId::from_index(player_id).unwrap();
             world.set_player(id, player);

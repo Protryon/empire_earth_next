@@ -15,7 +15,7 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
     let a = c.angular_velocity;
     let point = c.projectile_start;
     crate::units::unit_bulk::EeUnitsComplexDumpIn {
-        player_id: record.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
+        player_id: record.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id()),
         tile_x: record.rts.tile_or_far()[0],
         tile_y: record.rts.tile_or_far()[1],
         angular_velocity: [a.yaw, a.pitch, a.roll],

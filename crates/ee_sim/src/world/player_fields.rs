@@ -5,7 +5,7 @@
 //! player_units.rs).
 
 use crate::game_ids::EEImprovementKind;
-use crate::ids::{ClassId, PlayerHandle};
+use crate::ids::{ClassId, PlayerHandle, PlayerId};
 use std::collections::BTreeMap;
 
 /// The directed enemy flag and bilateral alliance are separate. A player
@@ -27,7 +27,7 @@ impl crate::units::player::PlayerQuery for Toward {
         let allied = a.is_allied_with(b);
         Relation {
             allied,
-            enemy: a.saved.enemies.get(b.rts.player_id as usize).is_some_and(|&value| value != 0),
+            enemy: a.saved.enemies.get(b.rts.player_id.index()).is_some_and(|&value| value != 0),
             shared_sight: allied && a.saved.shared_los && b.saved.shared_los,
         }
     }
@@ -43,12 +43,12 @@ pub fn relation(
 }
 
 /// `RTSPlayer`'s plain members, in the class's order.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsRtsPlayerFields {
     /// the next unit id's low 24 bits (saved)
     pub next_unique_id: u32,
-    /// the player's index (saved)
-    pub player_id: u32,
+    /// the player's number, its place in the world (saved)
+    pub player_id: PlayerId,
     /// its units (saved)
     pub unit_count: u32,
     /// the lobby slot (0xff none; not saved)
@@ -59,6 +59,21 @@ pub struct EeUnitsRtsPlayerFields {
     pub save_vis_map: bool,
     /// an observer (saved)
     pub observer_mode: bool,
+}
+
+/// A player before its session names it: number 0, nature's.
+impl Default for EeUnitsRtsPlayerFields {
+    fn default() -> Self {
+        Self {
+            next_unique_id: 0,
+            player_id: PlayerId::GAIA,
+            unit_count: 0,
+            slot: 0,
+            sees_all: false,
+            save_vis_map: false,
+            observer_mode: false,
+        }
+    }
 }
 
 /// `EEPlayer`'s saved numbers.
@@ -206,15 +221,15 @@ mod tests {
         let mut w = crate::World::new();
         let (a, b) = {
             let mut a = Box::new(Player::new());
-            a.rts.player_id = 1;
+            a.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             let mut b = Box::new(Player::new_computer());
-            b.rts.player_id = 2;
+            b.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
             (w.register_unplaced_player(a), w.register_unplaced_player(b))
         };
         assert!(relation(&w, a, b).allied);
         {
             let mut old = Box::new(Player::new());
-            old.rts.player_id = 1;
+            old.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             old.saved.enemies[2] = 1;
             w.set_player(one, old);
             w.stage_player(one, a);

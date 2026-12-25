@@ -121,7 +121,7 @@ impl DamageSample {
             }
         }
         let player =
-            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.rts.player_id);
+            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.raw_id());
         Self { factor, elevation, ..Self::evaluate(input, victim.hit_points, player) }
     }
 

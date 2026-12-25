@@ -987,7 +987,7 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     let mut world = crate::World::new();
     let player = crate::ids::PlayerId::new(1).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 1;
+    owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     owner.saved.resource_caps[2] = 0;
     let handle = world.name_player(&mut owner);
     world.set_player(player, owner);

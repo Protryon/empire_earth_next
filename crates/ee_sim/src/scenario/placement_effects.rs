@@ -323,7 +323,7 @@ impl<'a> CreationView<'a> {
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
         let sound = u.unit.stats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.creation_sound);
         let owner =
-            u.rts.player.and_then(|id| world.player(id)).and_then(|p| PlayerId::from_index(p.rts.player_id as usize));
+            u.rts.player.and_then(|id| world.player(id)).and_then(|p| PlayerId::from_index(p.rts.player_id.index()));
         CreatedUnit { id: u.rts.unit_id, sound, owner }
     }
 }

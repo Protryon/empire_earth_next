@@ -1462,7 +1462,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(2).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 5;
+        owner.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
         world.set_player(player, owner);
         let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: None,

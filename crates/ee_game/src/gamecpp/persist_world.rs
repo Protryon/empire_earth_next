@@ -543,7 +543,7 @@ impl WorldHost for PwCtx<'_> {
         let mut ghost = EeUnitsWorldGhost {
             id: r.unit_id as u32,
             unit_type,
-            player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).player_id as u32),
+            player: pl.map_or(u32::MAX, |pl| super::records::player_id(pl, sim_world).raw().into()),
             hit_points: f.hit_points as i32,
             tile_x,
             tile_y,
