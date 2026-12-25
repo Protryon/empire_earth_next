@@ -591,7 +591,12 @@ fn tables() {
         EDITOR_TABS.iter().filter(|t| t.brush).map(|t| t.page).collect::<Vec<_>>(),
         [EditorPage::Elevation, EditorPage::Terrain]
     );
-    assert_eq!(TOOLBAR_BUTTONS.iter().map(|t| t.id).collect::<Vec<_>>(), [12, 13, 11, 10, 14, 15]);
+    assert_eq!(TOOLBAR_BUTTONS.map(|t| t.id), [12, 13, 11, 10, 14, 15]);
+    assert_eq!(TOOLBAR_BUTTONS.map(|t| t.help), [8512, 8513, 7001, 7000, 8514, 8511]);
+    assert_eq!(EDITOR_TABS.map(|t| t.help), [8506, 8507, 8508, 8509, 8510, 7009, 8515]);
+    for (index, button) in TOOLBAR_BUTTONS.iter().enumerate() {
+        assert_eq!(button.origin(), [647 + 35 * index as u32, 736]);
+    }
 }
 
 /// Replay the form operations in tools/sim_editor/script.txt round 7. The fake host uses

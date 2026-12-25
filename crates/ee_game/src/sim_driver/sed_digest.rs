@@ -941,7 +941,8 @@ fn toolbar_control(
             } else {
                 "EEScreenEvent"
             };
-            ("UIButton", button.x, button.y, button.help, format!(" fg=none e8={event}"))
+            let [x, y] = button.origin();
+            ("UIButton", x, y, button.help, format!(" fg=none e8={event}"))
         }
         ToolbarRow::HideUi => {
             let checked = u8::from(!state.viewport.hide_requested);
