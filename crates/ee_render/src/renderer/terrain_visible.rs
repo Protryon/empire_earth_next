@@ -11,23 +11,13 @@
 
 use std::collections::HashMap;
 
-use crate::renderer::terrain_state::texture_set_slot;
+use crate::renderer::terrain_state::{TerrainTextureSet, TextureSetId};
 use crate::renderer::terrain_volume::{tile_rows_in_volume_rows, TileRow};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::view::{floor, GeTerrainView};
 use ee_sim::terrain::GeTmTile;
-
-/// A registered texture set as the plan reads it: its textures in
-/// column-major order (`textures[x][y]` at `x * height + y`), its grid and its tile coverage.
-#[derive(Clone, Copy, Debug)]
-pub struct GeTextureSetView<'a> {
-    pub textures: &'a [Option<AnimatedTextureId>],
-    pub width: u32,
-    pub height: u32,
-    pub coverage: u32,
-}
 
 /// What `UpdateVisibleTerrain` reads of a `GETerrainMesh`.
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +28,7 @@ pub struct GeVisibleInput<'a> {
     pub right_edge: i32,
     pub bottom_edge: i32,
     pub space_tile_count: u32,
-    pub texture_sets: &'a [GeTextureSetView<'a>],
+    pub texture_sets: &'a [Option<TerrainTextureSet>],
     pub space_cliff_textures: &'a [Option<AnimatedTextureId>],
     /// `mWaterTextureIndices[33][33]`, row-major.
     pub water_texture_indices: &'a [u32],
@@ -75,11 +65,11 @@ impl TextureOrder<'_> {
 /// The textures' ranks for [`TextureOrder::Ranked`]: each texture's first appearance over the sets (id order, then
 /// their slots in order) and then the space cliff textures, from 0.
 pub fn texture_ranks(
-    sets: &[GeTextureSetView<'_>],
+    sets: &[Option<TerrainTextureSet>],
     cliffs: &[Option<AnimatedTextureId>],
 ) -> HashMap<AnimatedTextureId, u32> {
     let mut ranks = HashMap::new();
-    for &texture in sets.iter().flat_map(|s| s.textures.iter()).chain(cliffs).flatten() {
+    for &texture in sets.iter().flatten().flat_map(TerrainTextureSet::columns).chain(cliffs).flatten() {
         let next = ranks.len() as u32;
         ranks.entry(texture).or_insert(next);
     }
@@ -256,7 +246,7 @@ struct Quad {
 struct Layer {
     is_used: bool,
     /// the ground's set of textures (None: the edge of a cliff, which has a texture of its own)
-    texture_set: Option<u32>,
+    texture_set: Option<TextureSetId>,
     texture: Option<AnimatedTextureId>,
 }
 
@@ -272,23 +262,16 @@ struct EdgeTrack {
     right: Option<Strip>,
 }
 
-/// The mesh as the plan reads it.
-struct Mesh<'a> {
-    input: &'a GeVisibleInput<'a>,
-    sets: &'a [GeTextureSetView<'a>],
-    water_indices: &'a [u32],
-}
-
-impl Mesh<'_> {
+impl GeVisibleInput<'_> {
     /// `GetIsValidTile(long, long)`: the coordinates as `unsigned long`.
     fn is_valid_tile(&self, x: i32, y: i32) -> bool {
-        self.input.view.is_valid_tile(x as u32, y as u32)
+        self.view.is_valid_tile(x as u32, y as u32)
     }
 
     /// `GetIsValidPoint(long, long)`.
     fn is_valid_point(&self, x: i32, y: i32) -> bool {
         let (x, y) = (x as u32, y as u32);
-        let Some(row) = self.input.view.point_rows.get(y as usize) else {
+        let Some(row) = self.view.point_rows.get(y as usize) else {
             return false;
         };
         x.wrapping_sub(row.start) < row.count
@@ -297,51 +280,43 @@ impl Mesh<'_> {
     /// `GetZ` (bounds-checked against `is_valid_point`).
     fn z(&self, x: i32, y: i32) -> f32 {
         debug_assert!(self.is_valid_point(x, y));
-        self.input.view.point(x as u32, y as u32).z
+        self.view.point(x as u32, y as u32).z
     }
 
     /// `GetTile` (bounds-checked against `is_valid_tile`).
     fn tile(&self, x: i32, y: i32) -> GeTmTile {
         debug_assert!(self.is_valid_tile(x, y));
-        *self.input.view.tile(x as u32, y as u32)
+        *self.view.tile(x as u32, y as u32)
     }
 
     /// `GetIsSpaceTile`: false off the map.
     fn is_space_tile(&self, x: i32, y: i32) -> bool {
-        self.input.view.is_space_tile(x as u32, y as u32)
+        self.view.is_space_tile(x as u32, y as u32)
     }
 
     fn is_right_edge_tile(&self, x: i32, y: i32) -> bool {
-        x.wrapping_add(y) == self.input.right_edge
+        x.wrapping_add(y) == self.right_edge
     }
 
     fn is_left_edge_tile(&self, x: i32, y: i32) -> bool {
-        x.wrapping_add(y) == self.input.left_edge
+        x.wrapping_add(y) == self.left_edge
     }
 
     fn is_top_edge_tile(&self, x: i32, y: i32) -> bool {
-        y.wrapping_sub(x) == self.input.top_edge
+        y.wrapping_sub(x) == self.top_edge
     }
 
     fn is_bottom_edge_tile(&self, x: i32, y: i32) -> bool {
-        x.wrapping_sub(y) == self.input.bottom_edge
+        x.wrapping_sub(y) == self.bottom_edge
     }
 
-    /// `GETextureSet::GetTexture(x, y)` of a registered set (none when the set is not registered, where the C++ read
-    /// past its vector, or its slot is empty: no textures, no width, height or coverage).
-    fn set_texture(&self, id: u32, x: i32, y: i32) -> Option<AnimatedTextureId> {
-        let set = self.sets.get(id as usize)?;
-        if set.textures.is_empty() || set.width == 0 || set.height == 0 || set.coverage == 0 {
-            return None;
-        }
-        let (tx, ty) = texture_set_slot(x as u32, y as u32, set.coverage, set.width, set.height);
-        let index = (tx as usize) * (set.height as usize) + ty as usize;
-        set.textures.get(index).copied().flatten()
+    fn set_texture(&self, id: TextureSetId, tile: [i32; 2]) -> Option<AnimatedTextureId> {
+        self.texture_sets.get(id.0 as usize)?.as_ref()?.texture(tile.map(|n| n as u32))
     }
 
     /// The plane `index` (front 0, back 1, left 2, right 3).
     fn plane(&self, index: usize) -> Ge3DPlane {
-        self.input.view.planes[index]
+        self.view.planes[index]
     }
 }
 
@@ -358,7 +333,7 @@ fn is_segment_in_frustum(v: &GeViewport, start: Ge3DPoint, end: Ge3DPoint) -> bo
 
 /// The builder of one frame's plan: the C++'s locals and the mesh members it appends to.
 struct Builder<'a> {
-    mesh: Mesh<'a>,
+    mesh: &'a GeVisibleInput<'a>,
     viewport: &'a GeViewport,
     plan: VisiblePlan,
     material_map: HashMap<Option<AnimatedTextureId>, u32>,
@@ -441,7 +416,7 @@ impl Builder<'_> {
     /// between the end points in `offsets`, with visibility linked to those points; nothing on the left or right
     /// map edge.
     fn add_cliff_polys(&mut self, x: i32, y: i32, offsets: &[f32; 4], material: u32) {
-        if x.wrapping_add(y) == self.mesh.input.left_edge || x.wrapping_add(y) == self.mesh.input.right_edge {
+        if x.wrapping_add(y) == self.mesh.left_edge || x.wrapping_add(y) == self.mesh.right_edge {
             return;
         }
         self.plan.visible_poly_count = self.plan.visible_poly_count.wrapping_add(2);
@@ -744,7 +719,7 @@ fn grow(strip: &mut Option<Strip>, x: i32, y: i32, diagonal: bool) {
 }
 
 /// `TrackVisibleEdges`: grows the visible map-edge strip the tile lies on (right, left, else front and/or back).
-fn track_edges(t: &mut EdgeTrack, m: &Mesh, x: i32, y: i32) {
+fn track_edges(t: &mut EdgeTrack, m: &GeVisibleInput<'_>, x: i32, y: i32) {
     if m.is_right_edge_tile(x, y) {
         grow(&mut t.right, x, y, true);
     } else if m.is_left_edge_tile(x, y) {
@@ -760,7 +735,7 @@ fn track_edges(t: &mut EdgeTrack, m: &Mesh, x: i32, y: i32) {
 }
 
 /// `TrackVisibleSpaceEdges`: only the back edge strip (space maps).
-fn track_space_edges(t: &mut EdgeTrack, m: &Mesh, x: i32, y: i32) {
+fn track_space_edges(t: &mut EdgeTrack, m: &GeVisibleInput<'_>, x: i32, y: i32) {
     if m.is_bottom_edge_tile(x, y) {
         grow(&mut t.back, x, y, false);
     }
@@ -772,10 +747,7 @@ fn track_space_edges(t: &mut EdgeTrack, m: &Mesh, x: i32, y: i32) {
 /// `input` describes a live mesh (its rows, planes, texture sets and cliff textures).
 pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport, orthographic: bool) -> VisiblePlan {
     let side = input.side as usize;
-    let sets = input.texture_sets;
     let cliffs = input.space_cliff_textures;
-    let water_indices = input.water_texture_indices;
-    let mesh = Mesh { input, sets, water_indices };
     let mut plan = VisiblePlan {
         side,
         terrain_visible: vec![false; side * side],
@@ -809,8 +781,15 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
     plan.tile_width = max.0.wrapping_sub(min.0) as u32;
     plan.tile_height = max.1.wrapping_sub(min.1) as u32;
     plan.rows.clone_from(&rows);
-    let mut b =
-        Builder { mesh, viewport, plan, material_map: HashMap::new(), side, first_cliff_material: 0, vertex_base: 0 };
+    let mut b = Builder {
+        mesh: input,
+        viewport,
+        plan,
+        material_map: HashMap::new(),
+        side,
+        first_cliff_material: 0,
+        vertex_base: 0,
+    };
     // the untextured material first, then (space maps) one per cliff texture
     b.push_material(None);
     b.first_cliff_material = b.plan.materials.len() as u32;
@@ -866,7 +845,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
             for layer in 0..layer_count {
                 let (cx, cy) = (x.wrapping_add(CORNER_TILES[layer].0), y.wrapping_add(CORNER_TILES[layer].1));
                 if b.mesh.is_valid_tile(cx, cy) {
-                    layers[layer].texture_set = Some(u32::from(b.mesh.tile(cx, cy).texture_set_id));
+                    layers[layer].texture_set = Some(TextureSetId(u32::from(b.mesh.tile(cx, cy).texture_set_id)));
                     if input.space_tile_count != 0 {
                         for (nx, ny) in CORNER_NEIGHBOURS[layer] {
                             if layers[layer].texture_set.is_none() {
@@ -885,7 +864,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
                     } else {
                         layers[layer].is_used = true;
                         if let Some(set) = layers[layer].texture_set {
-                            layers[layer].texture = b.mesh.set_texture(set, x, y);
+                            layers[layer].texture = b.mesh.set_texture(set, [x, y]);
                         }
                         let order = input.order;
                         let key = order.key(layers[layer].texture);
@@ -926,9 +905,9 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
                 b.add_quad_polys(x, y, &quad, material, false);
             }
             if input.space_tile_count == 0 {
-                track_edges(&mut track, &b.mesh, x, y);
+                track_edges(&mut track, b.mesh, x, y);
             } else {
-                track_space_edges(&mut track, &b.mesh, x, y);
+                track_space_edges(&mut track, b.mesh, x, y);
             }
             if input.space_tile_count != 0 || b.mesh.tile(x, y).water_info & WATER_MASK == 0 {
                 x += 1;
@@ -945,7 +924,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
             quad.alpha[0] = if water_info & 8 != 0 { 0.0 } else { 0.5 };
             quad.alpha[3] = if water_info & 16 != 0 { 0.0 } else { 0.5 };
             let index = ((x % WATER_GRID) * WATER_GRID + y % WATER_GRID) as usize;
-            let material = b.mesh.water_indices.get(index).copied().unwrap_or(0) as u32;
+            let material = input.water_texture_indices.get(index).copied().unwrap_or(0);
             b.add_quad_polys(x, y, &quad, material, true);
             x += 1;
         }
@@ -1025,7 +1004,7 @@ mod tests {
             side: 257,
             order: TextureOrder::Id,
         };
-        let m = Mesh { input: &input, sets: &[], water_indices: &[] };
+        let m = input;
         let mut t = EdgeTrack::default();
         // (0, 1) is on the left edge (x + y == 1), (1, 3) on the top edge (y - x == 2)
         track_edges(&mut t, &m, 0, 1);
@@ -1059,15 +1038,11 @@ mod tests {
             order: TextureOrder::Id,
         };
         let textures = [11, 12, 13, 21, 22, 23].map(AnimatedTextureId::from_raw);
-        // slot 0 is NULL in the C++ vector (an empty view), slot 1 a 2 x 3 set covering 4 tiles a texture
-        let sets = [
-            GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 },
-            GeTextureSetView { textures: &textures, width: 2, height: 3, coverage: 4 },
-        ];
-        let m = Mesh { input: &input, sets: &sets, water_indices: &[] };
-        assert_eq!(m.set_texture(0, 5, 13), None);
-        assert_eq!(m.set_texture(1, 5, 13), AnimatedTextureId::from_raw(21));
-        assert_eq!(m.set_texture(2, 5, 13), None);
+        let set = TerrainTextureSet::from_columns([2, 3], 4, textures.to_vec());
+        let m = GeVisibleInput { texture_sets: &[None, Some(set)], ..input };
+        assert_eq!(m.set_texture(TextureSetId(0), [5, 13]), None);
+        assert_eq!(m.set_texture(TextureSetId(1), [5, 13]), AnimatedTextureId::from_raw(21));
+        assert_eq!(m.set_texture(TextureSetId(2), [5, 13]), None);
     }
 
     #[test]
@@ -1077,8 +1052,9 @@ mod tests {
         let first = [tex(0x9000), tex(0x200)];
         let second = [tex(0x100), tex(0x9000), None];
         let sets = [
-            GeTextureSetView { textures: &first, width: 1, height: 2, coverage: 1 },
-            GeTextureSetView { textures: &second, width: 1, height: 3, coverage: 1 },
+            Some(TerrainTextureSet::from_columns([1, 2], 1, first.to_vec())),
+            None,
+            Some(TerrainTextureSet::from_columns([1, 3], 1, second.to_vec())),
         ];
         let ranks = texture_ranks(&sets, &[tex(0x50), tex(0x200)]);
         assert_eq!(ranks.len(), 4);

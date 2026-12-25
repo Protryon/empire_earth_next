@@ -14,9 +14,10 @@
 
 #![allow(clippy::needless_range_loop, clippy::approx_constant)]
 
+use crate::renderer::terrain_state::TerrainTextureSet;
 use crate::renderer::terrain_visible::{
-    update_visible_terrain, GeTextureSetView, GeVisibleInput, TerrainVertex, TextureOrder, VisiblePlan,
-    TERRAIN_POLYGON_CAPACITY, WATER_POLYGON_CAPACITY,
+    update_visible_terrain, GeVisibleInput, TerrainVertex, TextureOrder, VisiblePlan, TERRAIN_POLYGON_CAPACITY,
+    WATER_POLYGON_CAPACITY,
 };
 use crate::renderer::terrain_water::water_texture_indices;
 use crate::renderer::textures::AnimatedTextureId;
@@ -180,13 +181,6 @@ fn id_of(texture: Option<AnimatedTextureId>) -> u32 {
     texture.map_or(0, |t| (t.to_raw() / 16) as u32)
 }
 
-struct TextureSet {
-    textures: Vec<Option<AnimatedTextureId>>,
-    width: u32,
-    height: u32,
-    coverage: u32,
-}
-
 /// The mesh the driver builds, with the members the plan reads.
 struct Mesh {
     point_rows: Vec<GeTmRow<GeTmPoint>>,
@@ -194,7 +188,7 @@ struct Mesh {
     planes: [Ge3DPlane; 4],
     edges: [i32; 4],
     space_tile_count: u32,
-    sets: Vec<TextureSet>,
+    sets: Vec<Option<TerrainTextureSet>>,
     cliffs: Vec<Option<AnimatedTextureId>>,
     water_grid: Vec<u32>,
     water_material_count: usize,
@@ -280,13 +274,6 @@ impl Mesh {
             t.water_info = (t.water_info & 0x80) | bits;
         }
     }
-
-    fn set_views(&self) -> Vec<GeTextureSetView<'_>> {
-        self.sets
-            .iter()
-            .map(|s| GeTextureSetView { textures: &s.textures, width: s.width, height: s.height, coverage: s.coverage })
-            .collect()
-    }
 }
 
 /// The driver's `BuildMesh`: the diamond, heights, texture sets, tiles, water or space, the cliff textures and the
@@ -320,7 +307,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
+        m.sets.push(Some(TerrainTextureSet::from_columns([gw, gh], cov, textures)));
     }
     {
         let gw = 1 + r.next() % 3;
@@ -332,7 +319,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
+        m.sets.push(Some(TerrainTextureSet::from_columns([gw, gh], cov, textures)));
         m.water_material_count = (gw * gh) as usize;
         let _scale = r.r(0.5, 3.0);
         m.water_grid = water_texture_indices((gh * gw) as i32).into_iter().flatten().collect();
@@ -700,7 +687,6 @@ fn the_visible_terrain_the_viewport_and_the_model_test_match_the_cpp() {
             }
             let times = if c % 3 == 2 { 2 } else { 1 };
             for t in 0..times {
-                let sets = mesh.set_views();
                 let input = GeVisibleInput {
                     view: mesh.view(),
                     left_edge: mesh.edges[0],
@@ -708,7 +694,7 @@ fn the_visible_terrain_the_viewport_and_the_model_test_match_the_cpp() {
                     right_edge: mesh.edges[2],
                     bottom_edge: mesh.edges[3],
                     space_tile_count: mesh.space_tile_count,
-                    texture_sets: &sets,
+                    texture_sets: &mesh.sets,
                     space_cliff_textures: &mesh.cliffs,
                     water_texture_indices: &mesh.water_grid,
                     side: SIDE as u32,

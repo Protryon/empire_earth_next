@@ -13,18 +13,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
-use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
+use crate::renderer::terrain_visible::{self, GeVisibleInput, TextureOrder, VisiblePlan};
 use crate::renderer::terrain_volume::TileRow;
 use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::{PointsRevision, TerrainField};
-
-/// `GETextureSet::GetTexture`'s and `GetTextureIndices`' slot of tile (x, y): the texture column and row.
-pub fn texture_set_slot(x: u32, y: u32, coverage: u32, width: u32, height: u32) -> (u32, u32) {
-    ((x / coverage) % width, (y / coverage) % height)
-}
 
 /// `GETM_VISIBLE_POINTS`: the side of the visible point arrays.
 pub const VISIBLE_SIDE: usize = 257;
@@ -36,6 +31,7 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 pub struct TextureSetId(pub u32);
 
 /// `GETextureSet`: a width x height grid of a terrain's textures.
+#[derive(Debug)]
 pub struct TerrainTextureSet {
     /// `textures[x][y]` (`x * height + y`).
     textures: Vec<Option<AnimatedTextureId>>,
@@ -46,44 +42,57 @@ pub struct TerrainTextureSet {
 
 impl TerrainTextureSet {
     /// `GETextureSet(width, height, coverage)`: every slot empty.
-    pub fn new(width: u32, height: u32, coverage: u32) -> Self {
+    pub fn new([width, height]: [u32; 2], coverage: u32) -> Self {
         let textures = vec![None; width as usize * height as usize];
         TerrainTextureSet { textures, width, height, coverage }
     }
 
-    fn at(&self, x: u32, y: u32) -> usize {
-        x as usize * self.height as usize + y as usize
+    /// Tile coordinates repeat over the grid. An empty set or zero
+    /// coverage has no texture for either terrain or water.
+    fn slot(&self, [x, y]: [u32; 2]) -> Option<[u32; 2]> {
+        let column = x.checked_div(self.coverage)?.checked_rem(self.width)?;
+        let row = y.checked_div(self.coverage)?.checked_rem(self.height)?;
+        Some([column, row])
     }
 
-    /// `SetTexture(x, y, texture)` (None: none). The slot is inside the grid.
-    pub fn set(&mut self, x: u32, y: u32, texture: Option<AnimatedTextureId>) {
-        let i = self.at(x, y);
-        self.textures[i] = texture;
+    fn index(&self, [column, row]: [u32; 2]) -> Option<usize> {
+        (column < self.width && row < self.height).then(|| column as usize * self.height as usize + row as usize)
     }
 
-    /// `GetTexture(x, y)`: tile (x, y)'s texture (its slot in the grid by the coverage).
-    fn texture(&self, x: u32, y: u32) -> Option<AnimatedTextureId> {
-        let (x, y) = texture_set_slot(x, y, self.coverage, self.width, self.height);
-        self.textures[self.at(x, y)]
+    pub fn set(&mut self, column: u32, row: u32, texture: Option<AnimatedTextureId>) {
+        if let Some(index) = self.index([column, row]) {
+            self.textures[index] = texture;
+        }
     }
 
-    /// `GetTextureAt(column, row)`.
+    pub(super) fn texture(&self, tile: [u32; 2]) -> Option<AnimatedTextureId> {
+        let [column, row] = self.slot(tile)?;
+        self.texture_at(column, row)
+    }
+
+    /// Read an absolute grid slot without wrapping it to another row.
     pub fn texture_at(&self, column: u32, row: u32) -> Option<AnimatedTextureId> {
-        self.textures[self.at(column, row)]
+        self.textures[self.index([column, row])?]
     }
 
-    /// `GetNumTexturesInWidth()`, `GetNumTexturesInHeight()`.
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
 
-    fn view(&self) -> GeTextureSetView<'_> {
-        GeTextureSetView { textures: &self.textures, width: self.width, height: self.height, coverage: self.coverage }
+    pub(super) fn columns(&self) -> &[Option<AnimatedTextureId>] {
+        &self.textures
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_columns(
+        [width, height]: [u32; 2],
+        coverage: u32,
+        textures: Vec<Option<AnimatedTextureId>>,
+    ) -> Self {
+        assert_eq!(textures.len(), width as usize * height as usize);
+        Self { textures, width, height, coverage }
     }
 }
-
-/// An unregistered id's view (its slot is NULL).
-const EMPTY_SET: GeTextureSetView<'static> = GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 };
 
 /// `sWaterLastTime`: the last water step's time, shared by every map's terrain as the original's file static (the
 /// scene keeps it: [`crate::renderer::scene_state::SceneView::terrain_water`]).
@@ -224,7 +233,7 @@ impl TerrainRender {
         if let Some(set) = set {
             for i in 0..width {
                 for j in 0..height {
-                    self.water_animation.push(set.texture(i, j));
+                    self.water_animation.push(set.texture([i, j]));
                 }
             }
         }
@@ -258,7 +267,7 @@ impl TerrainRender {
         let set = self.texture_sets.get(self.global_water_set.0 as usize).and_then(Option::as_ref);
         for i in 0..frames {
             let index = frame.wrapping_add(i) % frames;
-            let texture = set.and_then(|s| s.texture(index, 1));
+            let texture = set.and_then(|s| s.texture([index, 1]));
             if let Some(slot) = self.water_materials.get_mut(i as usize) {
                 *slot = texture;
             }
@@ -277,11 +286,8 @@ impl TerrainRender {
     /// (`terrain_visible.rs`), the last frame's materials released and the material lists rebuilt from the plan's
     /// textures (each referenced).
     pub fn update_visible_terrain(&mut self, terrain: &TerrainField, viewport: &GeViewport, orthographic: bool) {
-        // an unregistered id's slot is NULL: an empty view
-        let sets: Vec<GeTextureSetView<'_>> =
-            self.texture_sets.iter().map(|s| s.as_ref().map_or(EMPTY_SET, TerrainTextureSet::view)).collect();
         let ranks = if self.pinned_texture_order {
-            terrain_visible::texture_ranks(&sets, &self.space_cliff_textures)
+            terrain_visible::texture_ranks(&self.texture_sets, &self.space_cliff_textures)
         } else {
             HashMap::new()
         };
@@ -294,7 +300,7 @@ impl TerrainRender {
             right_edge: edges[2],
             bottom_edge: edges[3],
             space_tile_count: terrain.space_tile_count(),
-            texture_sets: &sets,
+            texture_sets: &self.texture_sets,
             space_cliff_textures: &self.space_cliff_textures,
             water_texture_indices: &self.water_texture_indices,
             side: SIDE as u32,

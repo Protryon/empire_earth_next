@@ -13,7 +13,7 @@ fn tex(raw: u64) -> Option<AnimatedTextureId> {
 
 /// A w x h set (coverage 1) holding texture `100 + 10 x + y` at column x, row y.
 fn texture_set(w: u32, h: u32) -> TerrainTextureSet {
-    let mut set = TerrainTextureSet::new(w, h, 1);
+    let mut set = TerrainTextureSet::new([w, h], 1);
     for x in 0..w {
         for y in 0..h {
             set.set(x, y, tex(u64::from(100 + 10 * x + y)));
@@ -43,14 +43,14 @@ fn valid_points(t: &TerrainField, side: u32) -> Vec<(u32, u32)> {
 
 #[test]
 fn a_texture_set_holds_its_textures_by_slot() {
-    let mut set = TerrainTextureSet::new(2, 3, 4);
+    let mut set = TerrainTextureSet::new([2, 3], 4);
     assert_eq!((set.size(), set.texture_at(1, 2)), ((2, 3), None));
     set.set(1, 2, tex(7));
     set.set(1, 2, tex(8));
     set.set(0, 0, tex(7));
     assert_eq!(set.texture_at(1, 2), tex(8));
     // GetTexture is the tile's slot: (x / coverage) % width, (y / coverage) % height
-    assert_eq!(set.texture(9, 8), set.texture_at(0, 2));
+    assert_eq!(set.texture([9, 8]), set.texture_at(0, 2));
     set.set(0, 0, None);
     assert_eq!(set.texture_at(0, 0), None);
 }
@@ -192,9 +192,25 @@ fn space_cliff_textures_are_kept_until_replaced() {
 /// A tile's texture slot tiles the set's grid by its coverage.
 #[test]
 fn texture_set_slots_tile_the_grid() {
-    assert_eq!(texture_set_slot(0, 0, 4, 2, 3), (0, 0));
-    assert_eq!(texture_set_slot(5, 13, 4, 2, 3), (1, 0));
-    assert_eq!(texture_set_slot(9, 9, 4, 2, 3), (0, 2));
+    let set = TerrainTextureSet::new([2, 3], 4);
+    assert_eq!(set.slot([0, 0]), Some([0, 0]));
+    assert_eq!(set.slot([5, 13]), Some([1, 0]));
+    assert_eq!(set.slot([9, 9]), Some([0, 2]));
+}
+
+#[test]
+fn empty_sets_and_missing_slots_cannot_alias_a_texture() {
+    for (size, coverage) in [([0, 3], 1), ([2, 0], 1), ([2, 3], 0)] {
+        let mut set = TerrainTextureSet::new(size, coverage);
+        set.set(0, 0, tex(7));
+        assert_eq!(set.texture([0, 0]), None);
+    }
+    let mut set = TerrainTextureSet::new([2, 3], 1);
+    set.set(1, 0, tex(7));
+    set.set(0, 3, tex(8));
+    assert_eq!(set.texture_at(0, 3), None);
+    assert_eq!(set.texture_at(1, 0), tex(7));
+    assert_eq!(set.texture_at(2, 0), None);
 }
 
 /// The points of a map, counting how often one is read.
