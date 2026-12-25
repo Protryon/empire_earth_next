@@ -33,13 +33,16 @@ pub const BLOCKED_DANGER: i32 = 3;
 pub const BLOCKED_AREA: i32 = 4;
 pub const BLOCKED_TOWER: i32 = 5;
 
-/// `EECPNextSeenKind`
-pub const SEEN_SOLDIER: i32 = 0;
-pub const SEEN_CITIZEN: i32 = 1;
-pub const SEEN_BOAT: i32 = 2;
-pub const SEEN_TOWER: i32 = 3;
-pub const SEEN_BUILDING: i32 = 4;
-pub const SEEN_SHIP: i32 = 5;
+/// What an enemy unit is to the computer player's scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeenKind {
+    Soldier,
+    Citizen,
+    Boat,
+    Tower,
+    Building,
+    Ship,
+}
 
 /// What the army remembers of an enemy's place (`EECPNextSpot`): a gather spot (unit 0), a tower, a threat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,16 +55,23 @@ pub struct Spot {
 }
 
 /// An enemy unit the player sees now (`EECPNextSeen`; rebuilt each step, not saved).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seen {
     pub unit: i32,
     pub player: i32,
     pub x: i32,
     pub y: i32,
-    pub kind: i32,
+    pub kind: SeenKind,
     pub strength: i32,
     pub hit_points: i32,
     pub continent: u16,
+}
+
+impl Seen {
+    /// Without its strength, hit points and land, as a saved game has it.
+    fn at(kind: SeenKind, unit: i32, player: i32, [x, y]: [i32; 2]) -> Self {
+        Self { unit, player, x, y, kind, strength: 0, hit_points: 0, continent: 0 }
+    }
 }
 
 /// An event since the last step (`EECPNextEvent`).
@@ -366,7 +376,7 @@ impl NextState {
     pub fn update_threats(&mut self, now: i32) {
         for k in 0..self.seen.len() {
             let s = self.seen[k];
-            if s.kind != SEEN_SOLDIER {
+            if s.kind != SeenKind::Soldier {
                 continue;
             }
             let mut known = false;
@@ -427,7 +437,7 @@ impl NextState {
             }
         }
         for s in &self.seen {
-            if s.kind != SEEN_BUILDING {
+            if s.kind != SeenKind::Building {
                 continue;
             }
             let (range, half) = look(s.unit);
@@ -623,7 +633,7 @@ impl NextState {
             buildings: self
                 .seen
                 .iter()
-                .filter(|s| s.kind == SEEN_BUILDING)
+                .filter(|s| s.kind == SeenKind::Building)
                 .map(|s| EeAiNextSpot { player: s.player, x: s.x, y: s.y, time: 0, unit: s.unit })
                 .collect(),
             forests_town: [self.forests_x, self.forests_y],
@@ -703,11 +713,7 @@ impl NextState {
         self.threats = spots(&v.threats);
         self.threats_time = v.threats_time as i32;
         self.home = v.home;
-        self.seen = v
-            .buildings
-            .iter()
-            .map(|s| Seen { unit: s.unit, player: s.player, x: s.x, y: s.y, kind: SEEN_BUILDING, ..Default::default() })
-            .collect();
+        self.seen = v.buildings.iter().map(|s| Seen::at(SeenKind::Building, s.unit, s.player, [s.x, s.y])).collect();
         [self.forests_x, self.forests_y] = v.forests_town;
         self.forests_time = v.forests_time;
         self.forests = v.forests;
@@ -921,8 +927,8 @@ mod tests {
     #[test]
     fn threats_are_remembered_and_forgotten() {
         let mut s = NextState::default();
-        s.seen.push(Seen { unit: 5, player: 2, x: 10, y: 10, kind: SEEN_SOLDIER, ..Default::default() });
-        s.seen.push(Seen { unit: 6, player: 2, x: 40, y: 40, kind: SEEN_CITIZEN, ..Default::default() });
+        s.seen.push(Seen::at(SeenKind::Soldier, 5, 2, [10, 10]));
+        s.seen.push(Seen::at(SeenKind::Citizen, 6, 2, [40, 40]));
         s.update_threats(1000);
         assert_eq!(s.threats, vec![Spot { player: 2, x: 10, y: 10, time: 1000, unit: 5 }]);
         assert_eq!(s.threat_near(12, 12, true), 5);
@@ -947,7 +953,7 @@ mod tests {
         let mut gone = |_: i32| (0, None);
         assert_eq!(s.tower_at(31, 21, 3, &mut gone), 9);
         s.towers.clear();
-        s.seen.push(Seen { unit: 4, x: 0, y: 0, kind: SEEN_BUILDING, ..Default::default() });
+        s.seen.push(Seen::at(SeenKind::Building, 4, 0, [0, 0]));
         let mut armed = |u: i32| if u == 4 { (2, Some(2)) } else { (0, None) };
         // range 2, half 2: reach 7 from (2, 2)
         assert_eq!(s.tower_at(9, 2, 3, &mut armed), 4);
@@ -1012,8 +1018,8 @@ mod tests {
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
         s.home = vec![31, 32];
-        s.seen.push(Seen { unit: 6, kind: SEEN_SOLDIER, ..Default::default() });
-        s.seen.push(Seen { unit: 7, player: 3, x: 20, y: 20, kind: SEEN_BUILDING, ..Default::default() });
+        s.seen.push(Seen::at(SeenKind::Soldier, 6, 0, [0, 0]));
+        s.seen.push(Seen::at(SeenKind::Building, 7, 3, [20, 20]));
         (s.forests, s.forests_x, s.forests_y, s.forests_time) = (vec![2, 1], 30, 40, 5000);
         assert!(!s.reflexes.too_soon(true, 6000, 4000));
         s.script = b"boom".to_vec();

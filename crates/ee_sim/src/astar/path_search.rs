@@ -183,12 +183,12 @@ impl Host for PathHost<'_> {
     fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
         let s = self.goal_state();
         let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
-        self.view.notes.flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
+        self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
     fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32 {
         let s = self.goal_state();
         let cost = path_goals::get_cost(&s, &mut self.view, from_x, from_y, x, y, parent);
-        self.view.notes.answer(EV_COST, [from_x, from_y, x, y, 0], cost)
+        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], cost)
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
         // EEAIAStarPathfindingGoalBase::Estimate: the Manhattan distance times 10
@@ -197,7 +197,7 @@ impl Host for PathHost<'_> {
             .wrapping_abs()
             .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
             .wrapping_mul(10);
-        self.view.notes.answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
+        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let s = self.goal_state();
@@ -208,14 +208,18 @@ impl Host for PathHost<'_> {
             }
         }
         let (x, y) = node.unwrap_or((0, 0));
-        self.view.notes.flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], result)
+        self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], result)
     }
     fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
         let mut s = self.goal_state();
         path_goals::search_done(&mut s, &mut self.view, current, has_open);
         self.goal.flags[FAILED] = s.search_failed;
         self.goal.flags[TOOK_NEAREST] = s.took_nearest;
-        self.view.notes.answer(EV_SEARCH_DONE, [i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0], 0);
+        self.view.notes.answer(
+            NoteKind::SearchDone,
+            [i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0],
+            0,
+        );
     }
     fn search_failed(&mut self) -> bool {
         self.goal.flags[FAILED]
@@ -417,7 +421,7 @@ impl PathSearch {
     fn prepare_bounds(&mut self) {
         let notes = &mut self.search_view.as_mut().expect("the goal's view").notes;
         for p in self.blocked.iter().rev() {
-            notes.answer(EV_MARK_TILE, [p.x, p.y, 0, 0, 0], 0);
+            notes.answer(NoteKind::MarkTile, [p.x, p.y, 0, 0, 0], 0);
             self.st.mark_tile(p.x as u32, p.y as u32, false);
         }
         let bounded = self.bounded;
@@ -2523,7 +2527,7 @@ mod tests {
             .update(|sim_world| fake.run_tile(h, false, sim_world));
         let (_, mut s, _) = fake.session().update(|sim_world| take_search(fake.session(), Some(h), sim_world)).unwrap();
         let notes = s.search_view.as_mut().unwrap().notes.take();
-        assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
+        assert_eq!(notes[0], (NoteKind::MarkTile, [2, 2, 0, 0, 0], 0));
         assert!(!s.path().contains(&TilePoint { x: 2, y: 2 }));
         // the goal's offsets on the points
         assert_eq!(s.points()[0], EePathPoint { x: 4.5, y: 2.5, z: 0.0 });
