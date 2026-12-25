@@ -7,7 +7,7 @@
 use crate::gamecpp::session_objs::{ClientNotice, SessionId};
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
-use crate::menu::chat_log::ChatLogEntry;
+use crate::menu::chat_log::{ChatKind, ChatLogEntry};
 use crate::menu::dialog::request::Answer;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
@@ -235,7 +235,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         UiSignal::Chat(line) => {
             if has_main(h) {
                 h.show_chat(&line);
-                if line.kind != 2 {
+                if line.kind != ChatKind::Passing {
                     h.log_chat(line);
                 }
             }
