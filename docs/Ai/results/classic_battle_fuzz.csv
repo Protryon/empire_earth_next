@@ -1,0 +1,4 @@
+control,trial,metric,pairs,control_total,trial_total,mean_delta,median_delta,lower,same,higher
+rush,classic,clear,96,64,74,0.104,0.0,0,86,10
+rush,classic,guns_lost,96,80,52,-0.292,0.0,13,83,0
+rush,classic,total_net,96,-14575,27300,436.198,195.0,3,34,59

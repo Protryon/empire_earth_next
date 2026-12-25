@@ -58,6 +58,11 @@ the remaining guns on one wall after the escort thinned raised rear
 Barracks kills from 21 to 61. Military losses matched in every pair.
 Keep the immediate result alongside the later position in full games.
 
+In the [equal-cost escort tests](CLASSIC_BATTLE_COUNTERS.md),
+28 Phalanxes kept 134 of 150 Catapults alive. Replacing half with
+Javelins kept 135. Both cleared all 30 positions. The best answer
+to an isolated class can be fragile against a mixed guard.
+
 The [departure count check](CLASSIC_MUSTER.md) found four dead
 soldiers still listed on attack orders. Rechecking current owners
 and IDs corrected the counts. All 16 games repeated exactly.

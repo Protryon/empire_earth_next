@@ -1,0 +1,41 @@
+escort,guard,games,seeds,replays,clear,clear_mean,clear_median,guns_lost,guns_lost_mean,guns_lost_median,towers_down,towers_down_mean,towers_down_median,military_net,military_net_mean,military_net_median
+gun_siege04_catapult*5 inf04_phalanx*28,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,2,0.333,0.0,12,2,2.0,9000,1500,1560.0
+gun_siege04_catapult*5 inf04_short_sword*28,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,12,2,2.0,12,2,2.0,5700,950,960.0
+gun_siege04_catapult*5 arch03_simple_bowman*24,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-17400,-2900,-2940.0
+gun_siege04_catapult*5 inf04_javelin*24,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,7,1.167,1.0,12,2,2.0,6930,1155,1170.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_short_sword*14,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,4,0.667,1.0,12,2,2.0,8340,1390,1320.0
+gun_siege04_catapult*5 inf04_phalanx*14 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,11,1.833,2.0,12,2,2.0,5780,963.333,930.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_javelin*12,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,9540,1590,1590.0
+gun_siege04_catapult*5 inf04_phalanx*7 inf04_short_sword*7 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav03_horseman*14,6,3,6,6,1,1.0,11,1.833,2.0,12,2,2.0,4910,818.333,815.0
+gun_siege04_catapult*5 inf04_phalanx*28,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,12,2,2.0,12,2,2.0,3900,650,660.0
+gun_siege04_catapult*5 inf04_short_sword*28,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-15720,-2620,-2640.0
+gun_siege04_catapult*5 arch03_simple_bowman*24,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,5,0.833,1.0,12,2,2.0,4940,823.333,855.0
+gun_siege04_catapult*5 inf04_javelin*24,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-10800,-1800,-1680.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_short_sword*14,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,12,2,2.0,12,2,2.0,960,160,240.0
+gun_siege04_catapult*5 inf04_phalanx*14 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,5,0.833,1.0,12,2,2.0,6630,1105,1105.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_javelin*12,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,10,1.667,1.5,12,2,2.0,3830,638.333,705.0
+gun_siege04_catapult*5 inf04_phalanx*7 inf04_short_sword*7 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav04_bronze_spear_cavalry*14,6,3,6,6,1,1.0,3,0.5,0.5,12,2,2.0,5590,931.667,870.0
+gun_siege04_catapult*5 inf04_phalanx*28,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,8940,1490,1560.0
+gun_siege04_catapult*5 inf04_short_sword*28,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,6,1,1.0,4,0.667,0.5,12,2,2.0,4380,730,720.0
+gun_siege04_catapult*5 arch03_simple_bowman*24,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-18540,-3090,-3120.0
+gun_siege04_catapult*5 inf04_javelin*24,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,6,1,1.0,4,0.667,0.5,12,2,2.0,7620,1270,1285.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_short_sword*14,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,7020,1170,1140.0
+gun_siege04_catapult*5 inf04_phalanx*14 arch03_simple_bowman*12,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,3,0.5,0.5,17,2.833,3.0,6,1,1.0,-5330,-888.333,-990.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_javelin*12,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,6,1,1.0,1,0.167,0.0,12,2,2.0,8200,1366.667,1440.0
+gun_siege04_catapult*5 inf04_phalanx*7 inf04_short_sword*7 arch03_simple_bowman*12,b_guard_tower_bronze*2 inf04_short_sword*28,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-14340,-2390,-2400.0
+gun_siege04_catapult*5 inf04_phalanx*28,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,1,0.167,0.0,12,2,2.0,-300,-50,0.0
+gun_siege04_catapult*5 inf04_short_sword*28,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,9240,1540,1560.0
+gun_siege04_catapult*5 arch03_simple_bowman*24,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,3570,595,560.0
+gun_siege04_catapult*5 inf04_javelin*24,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,0,0,0.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_short_sword*14,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,5700,950,990.0
+gun_siege04_catapult*5 inf04_phalanx*14 arch03_simple_bowman*12,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,1120,186.667,105.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_javelin*12,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,0,0,0.0
+gun_siege04_catapult*5 inf04_phalanx*7 inf04_short_sword*7 arch03_simple_bowman*12,b_guard_tower_bronze*2 arch03_simple_bowman*24,6,3,6,6,1,1.0,0,0,0.0,12,2,2.0,6900,1150,1140.0
+gun_siege04_catapult*5 inf04_phalanx*28,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,1,0.167,0.0,12,2,2.0,7560,1260,1320.0
+gun_siege04_catapult*5 inf04_short_sword*28,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,7,1.167,1.0,12,2,2.0,6660,1110,1140.0
+gun_siege04_catapult*5 arch03_simple_bowman*24,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,0,0,0.0,30,5,5.0,0,0,0.0,-17370,-2895,-2885.0
+gun_siege04_catapult*5 inf04_javelin*24,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,3,0.5,0.5,12,2,2.0,5470,911.667,900.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_short_sword*14,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,4,0.667,1.0,12,2,2.0,7140,1190,1140.0
+gun_siege04_catapult*5 inf04_phalanx*14 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,9,1.5,1.5,12,2,2.0,2620,436.667,405.0
+gun_siege04_catapult*5 inf04_phalanx*14 inf04_javelin*12,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,4,0.667,1.0,12,2,2.0,6100,1016.667,980.0
+gun_siege04_catapult*5 inf04_phalanx*7 inf04_short_sword*7 arch03_simple_bowman*12,b_guard_tower_bronze*2 cav03_horseman*7 inf04_short_sword*7 arch03_simple_bowman*6,6,3,6,6,1,1.0,10,1.667,2.0,12,2,2.0,3170,528.333,510.0
