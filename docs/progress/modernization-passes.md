@@ -296,3 +296,43 @@ Clippy passed for Linux, Windows and macOS.
 With the later Classic defender scripts on both sides the six comparisons matched
 on 18,516 ticks and 30,508 AI lines. The Linux gate, late games, editor replay,
 scenarios, eight live checks and 27 core render views passed again.
+
+## Batches 90 through 102
+
+Each game now owns its [test orders and mouse input](rust-game1.md#test-orders-and-mouse-input-batches-90-through-95).
+A slow reply cannot acknowledge a later click. The [shortcut and placement changes](rust-game1.md#shortcuts-placement-and-the-window-batches-96-through-99)
+keep key modifiers and signed coordinates with their commands. The [strategy changes](typed-interfaces.md#threat-maps-and-command-traces-batches-100-through-102)
+remove a copy of enemy memories on every threat scan. The [survey](../idiomatic.md)
+counted 192 functions with three or more plain integer arguments and 151 places
+that dispatch on a number, down from 205 and 166 at batch 89.
+
+At `74734d2156`, both game profiles built. Clippy passed for Linux, Windows and macOS.
+The Linux gate passed 10,742 tests with 10 ignored.
+
+- Six games matched batch 89 for 18,516 ticks and 30,508 AI decisions. Two late
+  games matched for 2,744 ticks. All 19 AI binding traces matched for 24,266,552
+  events, excluding the per-machine folder lines.
+- Across six settings, each executable resumed the other's saves from 1,000 and
+  1,900 seconds. All 24 continuations matched to the end, a total of 34,284 ticks.
+  Both builds recorded the same input bytes in each of 18,516 advancing batches
+  and the same 12 save markers. The counts of empty, zero-tick batches differed.
+- All 28 scenarios, 9,358 editor replay lines and eight live cases passed.
+  The two password LAN games matched all 25 lobby images on a repeat. The first
+  run caught a blinking caret in 15 pixels on the joiner's server list. The
+  Internet game passed all 18 stages, including loading the same 258,710-byte
+  save at both clients.
+- Of the 27 core views, 26 matched exactly. The later volcano view differed by
+  at most two channel levels and passed the crater comparison. The other ten
+  extended views matched, as did the five images in the repaired drag scene
+  reached via Cancel on the comparison build. The reference images stayed fixed.
+
+After the Classic AI hiring change in `87db31cee9`, the comparison used the
+same new scripts with both batch 77 and the combined executable (`a72b8dc56b`).
+The six games matched for 18,516 ticks and 30,508 decisions. Both late games matched
+for 2,744 ticks. The 36 script checks, both builds, the Rust gate, all scenarios,
+the editor, eight live cases and the 27 core views passed again.
+
+The barracks recovery change at `7b5abf2f4d` changed the scripts again. With the
+same updated data, both builds agreed on all 18,516 ticks, 30,508 decisions
+and 2,744 late ticks. All 28 scenarios and the editor replay passed again, as did
+the trainer, queue and hiring checks and 47 Python tests.
