@@ -9,7 +9,7 @@ pub(super) fn lua_danger(l: LuaCtx<'_>) -> i32 {
     match layer {
         Some(layer) if is_int(l, 1) && is_int(l, 2) => {
             let (x, y) = (int_at(l, 1), int_at(l, 2));
-            l.push_integer(s.with(|st| st.layer_at(layer, x, y) as i64))
+            l.push_integer(s.with(|st| st.layer_at(layer, [x, y]) as i64))
         }
         _ => l.push_integer(0),
     }
@@ -24,7 +24,7 @@ pub(super) fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
             return None;
         }
         let bounds = [1, 2, 3, 4].map(|i| int_at(l, i));
-        s.with_mut(|st| st.scan_danger(layer, bounds))
+        s.with_mut(|st| st.scan_danger(layer, bounds.into()))
     });
     let Some((max, sum, cells)) = result else {
         l.push_integer(0);
@@ -57,7 +57,7 @@ pub(super) fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if st.marks.len() >= 64 {
             return false;
         }
-        st.mark(DangerMark { x, y, r: r as i32, value, until: now + ms as i32 });
+        st.mark(DangerMark { tile: [x, y], radius: r as i32, value, until: now.wrapping_add(ms as i32) });
         true
     });
     l.push_boolean(accepted);

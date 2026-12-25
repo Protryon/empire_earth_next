@@ -3,7 +3,7 @@
 //! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
 use super::{DangerMark, Layer, Remembered, Trade, UnitsState, DANGER_CELL, INFLUENCE_SPREAD, LOST_MS, MAX_TRADES};
-use crate::units::uu_tiles::Tile;
+use crate::units::uu_tiles::{wrapping_distance_squared, Tile, TileRect};
 
 impl UnitsState {
     /// `EECPUnitsTrade` credits only a victim on the map.
@@ -26,8 +26,8 @@ impl UnitsState {
         total.dealt = total.dealt.wrapping_add(dealt);
     }
 
-    /// The layer's vector.
-    pub fn layer(&self, layer: Layer) -> &Vec<i32> {
+    /// Values in row order, or an empty slice before the first scan.
+    pub fn layer(&self, layer: Layer) -> &[i32] {
         match layer {
             Layer::Threat => &self.threat,
             Layer::Lost => &self.lost,
@@ -36,7 +36,7 @@ impl UnitsState {
     }
 
     /// `EECPUnitsLayerAt`.
-    pub fn layer_at(&self, layer: Layer, x: i32, y: i32) -> i32 {
+    pub fn layer_at(&self, layer: Layer, [x, y]: Tile) -> i32 {
         let v = self.layer(layer);
         if x < 0 || y < 0 || v.is_empty() {
             return 0;
@@ -49,29 +49,27 @@ impl UnitsState {
         v[(cy * self.danger_w + cx) as usize]
     }
 
-    /// `EECPUnitsDangerAdd`: `value` added to every cell whose centre is within `range` tiles of (x, y).
-    pub fn danger_add(&mut self, x: i32, y: i32, range: i32, value: i32) {
+    /// `EECPUnitsDangerAdd` includes cells whose centres are within half
+    /// a cell of the radius. Lua can supply coordinates outside the map.
+    pub fn danger_add(&mut self, tile: Tile, range: i32, value: i32) {
         let c = DANGER_CELL;
-        let (x0, x1, y0, y1) = ((x - range) / c, (x + range) / c, (y - range) / c, (y + range) / c);
-        let mut cy = if y0 < 0 { 0 } else { y0 };
-        while cy <= y1 && cy < self.danger_h {
-            let mut cx = if x0 < 0 { 0 } else { x0 };
-            while cx <= x1 && cx < self.danger_w {
-                let dx = cx * c + c / 2 - x;
-                let dy = cy * c + c / 2 - y;
-                let r = range + c / 2;
-                if dx * dx + dy * dy <= r * r {
+        let [x0, y0] = tile.map(|p| (p.wrapping_sub(range) / c).max(0));
+        let [x1, y1] = tile.map(|p| p.wrapping_add(range) / c);
+        let radius = range.wrapping_add(c / 2);
+        let limit = radius.wrapping_mul(radius);
+        for cy in y0..=y1.min(self.danger_h - 1) {
+            for cx in x0..=x1.min(self.danger_w - 1) {
+                let center = [cx * c + c / 2, cy * c + c / 2];
+                if wrapping_distance_squared(center, tile) <= limit {
                     let v = &mut self.threat[(cy * self.danger_w + cx) as usize];
-                    *v = if *v + value > 30000 { 30000 } else { *v + value };
+                    *v = v.wrapping_add(value).min(30_000);
                 }
-                cx += 1;
             }
-            cy += 1;
         }
     }
 
     /// `EECPUnitsInfluenceAdd`.
-    pub fn influence_add(&mut self, x: i32, y: i32, value: i32) {
+    pub fn influence_add(&mut self, [x, y]: Tile, value: i32) {
         let cx0 = x / DANGER_CELL;
         let cy0 = y / DANGER_CELL;
         let r = INFLUENCE_SPREAD;
@@ -110,16 +108,16 @@ impl UnitsState {
         if attack <= 0 {
             return;
         }
-        let range = range + if r.building != 0 { 2 } else { 1 };
-        let age = now - r.seen;
+        let range = range.wrapping_add(if r.building != 0 { 2 } else { 1 });
+        let age = now.wrapping_sub(r.seen);
         let mut value = attack;
         if r.building == 0 && age > 0 {
             // a soldier seen a while ago counts less (none after memory_ms)
             let ms = self.memory_ms;
-            value = attack * (ms - if age < ms { age } else { ms }) / if ms > 0 { ms } else { 1 };
+            value = attack.wrapping_mul(ms - age.min(ms)) / ms.max(1);
         }
         if value > 0 {
-            self.danger_add(r.x, r.y, if range < 2 { 2 } else { range }, value);
+            self.danger_add([r.x, r.y], range.max(2), value);
         }
     }
 
@@ -127,12 +125,12 @@ impl UnitsState {
     pub fn danger_spots_and_lost(&mut self, now: i32) {
         let mut k = 0;
         while k < self.hurt.len() {
-            if now - self.hurt[k].1 > 120_000 {
+            if now.wrapping_sub(self.hurt[k].1) > 120_000 {
                 self.hurt.remove(k);
                 continue;
             }
             let (place, _) = self.hurt[k];
-            self.danger_add(place % 65536, place / 65536, 6, 5);
+            self.danger_add([place % 65536, place / 65536], 6, 5);
             k += 1;
         }
         let mut k = 0;
@@ -142,7 +140,7 @@ impl UnitsState {
                 continue;
             }
             let m = self.marks[k];
-            self.danger_add(m.x, m.y, m.r, m.value);
+            self.danger_add(m.tile, m.radius, m.value);
             k += 1;
         }
         // the lost layer: where own units lost more hit points than they dealt in the last LOST_MS, the difference
@@ -188,14 +186,14 @@ impl UnitsState {
         if attack <= 0 {
             return;
         }
-        let age = now - r.seen;
+        let age = now.wrapping_sub(r.seen);
         let mut v = r.hp.wrapping_mul(attack);
         if r.building == 0 && age > 0 {
             let ms = self.memory_ms;
             v = (v as i64 * (ms - if age < ms { age } else { ms }) as i64 / if ms > 0 { ms } else { 1 } as i64) as i32;
         }
         if v > 0 {
-            self.influence_add(r.x, r.y, -v);
+            self.influence_add([r.x, r.y], -v);
         }
     }
 
@@ -203,41 +201,33 @@ impl UnitsState {
     pub fn mark(&mut self, m: DangerMark) {
         self.marks.push(m);
         if self.danger_w > 0 {
-            self.danger_add(m.x, m.y, m.r, m.value);
+            self.danger_add(m.tile, m.radius, m.value);
         }
     }
 
     /// A missing layer has no budget cost. Valid scans mark usage even
     /// when the subsequent Lua charge fails.
-    pub(in crate::ai) fn scan_danger(&mut self, layer: Layer, [x1, y1, x2, y2]: [i32; 4]) -> Option<(i32, i32, i32)> {
+    pub(in crate::ai) fn scan_danger(&mut self, layer: Layer, bounds: TileRect) -> Option<(i32, i32, i32)> {
         if self.danger_w <= 0 || self.layer(layer).is_empty() {
             return None;
         }
         self.used = true;
-        Some(self.danger_box(layer, x1, y1, x2, y2))
+        Some(self.danger_box(layer, bounds))
     }
 
     /// `ai.danger_box`: the highest and the summed value of the cells over the box (in tiles) and the cells read.
-    pub fn danger_box(&self, layer: Layer, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32) {
+    pub fn danger_box(&self, layer: Layer, bounds: TileRect) -> (i32, i32, i32) {
         let v = self.layer(layer);
-        let (mut x1, mut y1, mut x2, mut y2) = (x1 / DANGER_CELL, y1 / DANGER_CELL, x2 / DANGER_CELL, y2 / DANGER_CELL);
-        if x1 > x2 {
-            std::mem::swap(&mut x1, &mut x2);
-        }
-        if y1 > y2 {
-            std::mem::swap(&mut y1, &mut y2);
-        }
-        x1 = x1.max(0);
-        y1 = y1.max(0);
-        if x2 >= self.danger_w {
-            x2 = self.danger_w - 1;
-        }
-        if y2 >= self.danger_h {
-            y2 = self.danger_h - 1;
-        }
+        // Lua accepts the corners in either order. Signed division rounds
+        // towards zero, so even tile -1 can contribute the first cell.
+        let span = |first: i32, last: i32, extent: i32| {
+            let low = first.min(last) / DANGER_CELL;
+            let high = first.max(last) / DANGER_CELL;
+            low.max(0)..=high.min(extent - 1)
+        };
         let (mut max, mut sum, mut cells) = (0_i32, 0_i32, 0_i32);
-        for cy in y1..=y2 {
-            for cx in x1..=x2 {
+        for cy in span(bounds.top, bounds.bottom, self.danger_h) {
+            for cx in span(bounds.left, bounds.right, self.danger_w) {
                 let c = v[(cy * self.danger_w + cx) as usize];
                 if c > max {
                     max = c;

@@ -347,7 +347,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         continue;
                     }
                     let (tx, ty) = (x.wrapping_add(dx), y.wrapping_add(dy));
-                    if tx < 0 || ty < 0 || !explored(tx, ty) || (safe && state.layer_at(Layer::Threat, tx, ty) > 0) {
+                    if tx < 0 || ty < 0 || !explored(tx, ty) || (safe && state.layer_at(Layer::Threat, [tx, ty]) > 0) {
                         continue;
                     }
                     if let Some((areas, start)) = &land {
