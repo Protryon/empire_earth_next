@@ -12,16 +12,24 @@ the release check. Create a fresh collection or reuse an existing one.
 Keep the saves until the standalone check finishes.
 
 ```sh
-python3 -I tools/sim_oracle.py saveload native-probe --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --input-tape --expect tools/saveload_expect.txt
+python3 -I tools/sim_oracle.py saveload native-probe --data build/data-root \
+  --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --input-tape --expect tools/saveload_expect.txt
 ```
 
 Run the standalone test against all eight files. The command checks that
-the test actually visited every requested archive. Use `--root PATH` for
-saves from another checkout and `--data-root PATH` to select its matching
-Data directory explicitly. The Rust code always builds from this checkout.
+the test actually visited every requested archive. Pass the same
+`--data DIR` or `--data open` to both commands. Both stage the media with
+this checkout's scripts, tables and languages. The media tree can hold
+older scripts even when its compiled tables match.
+
+For older recordings use `--root PATH` to find the saves and
+`--data-root PATH` to use the exact staged Data directory unchanged.
+The Rust code always builds from this checkout. Without either data
+option, the native command reads `build/data-root/Data` under the
+selected root unchanged.
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --require-tape --batches 11
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --require-tape --batches 11
 ```
 
 Keep each save with its own `ct-2.txt` and `inputs-2.eeib` from the same
@@ -44,12 +52,16 @@ fresh save and trace from the same release. Retain both results.
 
 The `native_match` example consumes a data directory, a native save and
 an EEIT tape. It requires neither the game nor a rendering device. Run
-it from the workspace root after capturing the eight saves above.
+it from the workspace root after capturing the eight saves above. It
+reads a prepared directory directly. Here we keep a matching stage
+from a short run. You can also use a stage saved during recording.
 
 ```sh
+python3 -I tools/sim.py --data build/data-root --slot native-example --keep-stage \
+  --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 1
 dir=build/rust_oracle/native-probe-late
 cargo run --locked -p ee_sim --example native_match -- \
-  build/data-root/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
+  build/sim/stage/native-example/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
   > build/native-late.txt
 python3 -I tools/sim_oracle.py native-trace build/native-late.txt \
   "$dir/ct-2.txt" "$dir/ct-2-load-1900.txt"
@@ -89,8 +101,8 @@ Keep `report-2.json` alongside the trace and input recording. To isolate
 one save first and then check the full matrix, run
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --setting late --at 1900 --through-end
-python3 -I tools/sim_oracle.py native native-probe --through-end
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --setting late --at 1900 --through-end
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --through-end
 ```
 
 Add `--check-portable` to the native command to capture and decode a
@@ -103,7 +115,7 @@ requires tapes and verifies a separate capture marker for each save.
 To check continuation from a fresh world, run
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --resume-portable --batches 2
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --resume-portable --batches 2
 ```
 
 By default the test saves after the first advancing batch. Move that
@@ -139,6 +151,29 @@ when the message carries the host's slot, 254. For an AI decision with
 identical prior commands, compare tile visibility. Rebuild sight only
 after civilization upgrades and unit links have been installed.
 
+## Calamities and three computer players
+
+These two profiles extend the eight-save check to twelve. Select them
+individually for standalone replay. To repeat the comparison from each
+original save without another checkpoint, omit `--resume-portable` and
+`--checkpoint-at 16`.
+
+```sh
+python3 -I tools/sim_oracle.py saveload native-extra --data build/data-root \
+  --settings calamity,plains-medium-3ai --seeds 2 --at 1000,1900 --jobs 2 --input-tape
+for setting in calamity plains-medium-3ai; do
+  python3 -I tools/sim_oracle.py native native-extra --data build/data-root \
+    --setting "$setting" --through-end --resume-portable --checkpoint-at 16 || exit 1
+done
+```
+
+The calamity profile issues extra orders after taking the checksum at
+five-minute intervals. The input tape alone cannot supply these orders.
+The runner advances the schedule from the simulation clock and keeps
+it across a portable checkpoint. For a single calamity save use
+`native_match` with `--calamities` after the tape path. You can combine
+it with `--resume-portable`.
+
 ## Campaign reload and portable continuation
 
 The first Learning scenario exercises a chat log after the terrain, an
@@ -150,7 +185,7 @@ Run from the repository root with a staged Linux build and campaign data.
 set -eu
 d="$PWD/build/rust_oracle/learning-first"
 mkdir -p "$d"
-python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-source \
+python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-source --keep-stage \
   --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
   --campaign learning --scenario-index 0 --save-at "20000=$d/learning.ees" \
   --input-tape "$d/source.eeib" --checksum-trace "$d/source.ct"
@@ -158,7 +193,7 @@ python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-reload \
   --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
   --load-save "$d/learning.ees" --checksum-trace "$d/reload.ct"
 cargo run --locked -p ee_sim --example native_match -- \
-  build/data-root/Data "$d/learning.ees" "$d/source.eeib" \
+  build/sim/stage/learning-source/Data "$d/learning.ees" "$d/source.eeib" \
   --resume-portable > "$d/native.ct"
 python3 -I tools/sim_oracle.py native-trace "$d/native.ct" "$d/source.ct" "$d/reload.ct"
 ```

@@ -223,6 +223,25 @@ fn idle_timers_and_registration_resume_on_new_complex_handles() {
 }
 
 #[test]
+fn unit_color_survives_a_calamity_without_an_active_tint_flag() {
+    let (mut source, [_, old]) = roster(false, true);
+    let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+    [cx.color.red, cx.color.green, cx.color.blue] = [0.2, -0.0, 1.0];
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let (mut target, [_, new]) = roster(true, true);
+    UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+    let restored = &target.units().get(new).unwrap().complex;
+    assert!(!restored.is_tinted);
+    assert_eq!(
+        [restored.color.red, restored.color.green, restored.color.blue].map(f32::to_bits),
+        [0.2, -0.0, 1.0].map(f32::to_bits)
+    );
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    source.units_mut().get_mut(old).unwrap().complex.color.blue = f32::INFINITY;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
 fn active_state_and_changed_registration_reject_the_whole_restore() {
     let (source, _) = roster(false, true);
     let archive = UnitArchive::capture_player(&source, seat()).unwrap();
@@ -729,6 +748,37 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     assert_eq!(replay.player(seat()).unwrap().rts.unit_count, 2);
     UnitArchive::capture_roster(&replay).unwrap();
     assert_eq!(UnitArchive::capture(&replay).unwrap().encode().unwrap(), bytes);
+
+    // A native save may retain a detached node and the last tile together.
+    // It must resolve to real terrain without joining any spatial chain.
+    let tile = ee_sim::ids::TilePos::new(2, 1);
+    let ghost = replay.units_mut().get_mut(key).unwrap();
+    ghost.rts.tile_xy = Some([2, 1]);
+    ghost.rts.tile = Some(tile);
+    assert_eq!(UnitArchive::capture(&replay).err(), Some("missing retired unit tile"));
+    terrain(&mut replay);
+    let mut retained = UnitArchive::capture(&replay).unwrap().encode().unwrap();
+    assert_eq!(&retained[..4], b"EUGT");
+    let archive = UnitArchive::decode(&retained).unwrap();
+    let (mut target, mut player, _, upgrade) = content(true);
+    player.objects.upgrades.resize(92, None);
+    player.objects.upgrades[91] = Some(upgrade.unwrap());
+    target.set_player(seat(), player);
+    assert!(archive.install(&mut target).is_err());
+    assert!(target.units().get_by_saved(victim).is_none());
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let dead = target.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
+    assert_eq!(target.units().get(dead).unwrap().rts.tile, Some(tile));
+    assert!(target.units().first_placed().is_none());
+    assert_eq!(target.units().holders(dead), Some(1));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), retained);
+    let end = retained.len() - 4;
+    retained[end..].copy_from_slice(&victim.raw().to_le_bytes());
+    assert_eq!(UnitArchive::decode(&retained).err(), Some("invalid ghost tile ID"));
+    retained[end..].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(UnitArchive::decode(&retained).err(), Some("unknown ghost tile ID"));
     replay.units_mut().add_holder(key);
     assert!(UnitArchive::capture(&replay).is_err());
 }

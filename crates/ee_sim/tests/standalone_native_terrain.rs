@@ -632,6 +632,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let mut replies = ee_sim::ai::llm::ReplyReplay::default();
         let trace = trace.unwrap_or_default();
         let batches = trace.len();
+        let mut casts = std::env::var_os("EE_SIM_NATIVE_CALAMITIES")
+            .is_some()
+            .then(ee_sim::tech::calamity_cast_world::CastSchedule::loaded_game);
+        let mut pending = None;
         let mut end = pt;
         let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
         let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
@@ -652,6 +656,11 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
+            // Finish the preceding batch after checking its sample, before
+            // admitting the next input. The reference never drives the clock.
+            if let Some(orders) = pending.take() {
+                session.cast_calamities(orders);
+            }
             let remaining = expected.header.ticks;
             if let Some(tape) = &mut tape {
                 loop {
@@ -720,14 +729,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 eprintln!("Verified portable capture for {}", path.display());
             }
             assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
-            assert_eq!(
-                session.sample(),
-                expected.resumed,
-                "continued communications tick {} in {}",
-                expected.ct,
-                path.display()
-            );
-            end = expected.resumed.completed;
+            let sample = session.sample();
+            assert_eq!(sample, expected.resumed, "continued communications tick {} in {}", expected.ct, path.display());
+            pending = casts.as_mut().and_then(|clock| clock.after_tick(sample.ms));
+            end = sample.completed;
         }
         if count.is_none() {
             tape.expect("full trace requires a tape").finish(end).unwrap();

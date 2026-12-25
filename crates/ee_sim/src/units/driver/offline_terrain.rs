@@ -250,14 +250,11 @@ fn path_owner(
                 && b.surface_region == a.surface_region
                 && b.water_body == a.water_body
                 && b.space_region == a.space_region
-                && if a.land_mass == b.land_mass {
-                    other.base.tiles.set.size() == 1
-                } else {
-                    a.kind == Some(crate::astar::kinds::TileKind::Land)
+                && ((a.land_mass == b.land_mass && other.base.tiles.set.size() == 1)
+                    || (a.kind == Some(crate::astar::kinds::TileKind::Land)
                         && [a.land_mass, b.land_mass]
                             .into_iter()
-                            .all(|mass| (1..terrain.next_land_mass).contains(&i32::from(mass)))
-                }
+                            .all(|mass| (1..terrain.next_land_mass).contains(&i32::from(mass)))))
                 && other.base.tiles.set.contains(point)
         })
     })
@@ -277,7 +274,11 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
     let mut counts = vec![0; subs.len()];
     let paths = terrain.table(EeAStarCmTable::PathAreas);
     let mut path_counts = vec![0; paths.len()];
-    let mut secondary = vec![None; paths.len()];
+    // A repaired sub-sector can include a patch with its own area ID.
+    // Record whether each whole area lies within one sub-sector. Zero
+    // is the reserved sub-sector ID and marks a spanning area.
+    let mut contained = vec![None; paths.len()];
+    let mut patches = std::collections::BTreeSet::new();
     for i in 0..map.grid_len() {
         let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
         let id = terrain.sub_sector_id_at_in(world, point);
@@ -299,16 +300,13 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
             if areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point)) {
                 return false;
             }
-            // Clearing forest may join separate land masses without
-            // renumbering the smaller patch. Accept its original area
-            // only if this one sub-sector covers the entire patch.
             let owner_index = usize::from(owner);
+            let parent = contained[owner_index].get_or_insert(id);
+            if *parent != id {
+                *parent = 0;
+            }
             if owner != sub.path_area_id {
-                let (parent, count) = secondary[owner_index].get_or_insert((id, 0));
-                if *parent != id {
-                    return false;
-                }
-                *count += 1;
+                patches.insert((id, sub.path_area_id, owner));
             }
             path_counts[owner_index] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
@@ -328,10 +326,24 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
         let continent = terrain.continent_of_id(path.rec.continent_id);
         let lists = areas.continent(continent).and_then(|c| c.rec.lists()).ok_or("missing continent path list")?;
         if path_counts[id] == 0
-            || secondary[id].is_some_and(|(_, count)| count != path_counts[id])
             || path.base.tiles.set.size() != path_counts[id]
             || !lists.ids(EeAStarContinentList::PathAreas).contains(&path.rec.id)
         {
+            return Err("invalid path area coverage");
+        }
+    }
+    for (sub, center, owner) in patches {
+        // Clearing forest can join separate land masses. Only the patch
+        // away from the center can then belong to the other mass.
+        // On one land mass the repair can place the center inside the
+        // small patch, leaving the surrounding tiles in the larger area.
+        let center = usize::from(center);
+        let owner = usize::from(owner);
+        if contained[owner] == Some(sub) {
+            continue;
+        }
+        let mass = |i: usize| areas.path_area(paths[i]).map(|a| a.rec.land_mass);
+        if contained[center] != Some(sub) || mass(center) != mass(owner) {
             return Err("invalid path area coverage");
         }
     }

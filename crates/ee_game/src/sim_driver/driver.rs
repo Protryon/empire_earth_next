@@ -139,9 +139,7 @@ struct Run {
 struct Ticks {
     next_sweep_ms: i32,
     message_sweep_done: bool,
-    next_cast_ms: i32,
-    casts: i32,
-    casts_aligned: bool,
+    casts: ee_sim::tech::calamity_cast_world::CastSchedule,
     next_unit_sweep_ms: i32,
     unit_sweep: super::unit_sweep::UnitSweep,
     next_minimap_ms: i32,
@@ -257,6 +255,8 @@ pub fn install(
                 .map_err(|e| format!("cannot write {}: {e}", process.input_tape))?,
         )
     };
+    use ee_sim::tech::calamity_cast_world::CastSchedule;
+    let casts = if options.load_save.is_empty() { CastSchedule::new_game() } else { CastSchedule::loaded_game() };
     let d = Driver {
         path_trace: super::path_trace::Trace::open(batch)?.map(Mutex::new),
         input_tape,
@@ -276,9 +276,7 @@ pub fn install(
         ticks: Mutex::new(Ticks {
             next_sweep_ms: 300000,
             message_sweep_done: false,
-            next_cast_ms: 300000,
-            casts: 0,
-            casts_aligned: false,
+            casts,
             next_unit_sweep_ms: 300000,
             unit_sweep: Default::default(),
             next_minimap_ms: 60000,

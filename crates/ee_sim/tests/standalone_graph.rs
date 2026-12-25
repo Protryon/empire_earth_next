@@ -311,6 +311,7 @@ fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
     for (kind, patch, mass, valid) in [
         (1, vec![edge], 1i32, true),
         (1, vec![edge], 2, true),
+        (1, vec![edge, inside], 1, true),
         (1, vec![edge, inside], 2, true),
         (1, vec![edge, outside], 2, false),
         (1, vec![edge], 0, false),
@@ -358,6 +359,44 @@ fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
         assert_eq!(
             cm_query::sector_path_area_at_in(&target, &rec, rec.sector_at(1, 1), edge),
             rec.table_at(Table::PathAreas, 2)
+        );
+        assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_repair_can_center_the_subsector_in_the_smaller_land_area() {
+    use ee_sim::astar::cm_host;
+    let center = TilePoint { x: 1, y: 1 };
+    let edge = TilePoint { x: 1, y: 2 };
+    let across = TilePoint { x: 0, y: 2 };
+    for (patch, valid) in
+        [(vec![center, TilePoint { x: 2, y: 1 }], true), (vec![center, across], false), (vec![edge], false)]
+    {
+        let mut source = square(3);
+        let mut record = EeAStarCmRecord::new();
+        let left = Block { x: 0, y: 0, width: 1, height: 3, kind: 1 };
+        let original =
+            graph::regions(3, [left, Block { x: 1, width: 2, ..left }], &[1, 1, 1, 2, 2, 2, 2, 2, 2], false, None);
+        let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+        record.finish_region_restore(loaded);
+        record.next_land_mass = 2;
+        let other: Vec<_> = (0..9).map(|i| TilePoint { x: i / 3, y: i % 3 }).filter(|p| !patch.contains(p)).collect();
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &other);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &patch);
+        pm::install_standalone(&mut source, record);
+        let bytes = TerrainArchive::save(&source);
+        if !valid {
+            assert!(bytes.is_err());
+            continue;
+        }
+        let mut target = World::new();
+        let bytes = bytes.unwrap();
+        let rec = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(cm_query::path_area_at_in(&target, &rec, edge), rec.table_at(Table::PathAreas, 2));
+        assert_eq!(
+            cm_query::sector_path_area_at_in(&target, &rec, rec.sector_at(1, 1), edge),
+            rec.table_at(Table::PathAreas, 1)
         );
         assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     }

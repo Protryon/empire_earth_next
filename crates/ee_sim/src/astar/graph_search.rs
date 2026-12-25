@@ -24,6 +24,9 @@ use crate::world::game_hooks::GameWorld;
 use std::ops::ControlFlow;
 
 /// The goal's flags (`mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`).
+#[path = "graph_checkpoint.rs"]
+mod checkpoint;
+
 const FAILED: usize = 0;
 const ACCEPT_NEAREST: usize = 2;
 const TOOK_NEAREST: usize = 5;

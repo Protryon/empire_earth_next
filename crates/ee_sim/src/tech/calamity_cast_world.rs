@@ -399,10 +399,44 @@ pub fn capture_sweep(world: &World) {
     }
 }
 
+/// EE-SIM schedules one scripted cast sweep every five game minutes.
+/// Only the driver and explicit replays of its --calamities runs use this
+/// clock. The orders are absent from the recorded command batches.
+pub struct CastSchedule {
+    completed: Option<i32>,
+}
+
+impl CastSchedule {
+    pub fn new_game() -> Self {
+        Self { completed: Some(0) }
+    }
+
+    /// A load aligns on the first advancing batch. A sweep that was
+    /// already due at that boundary belongs to the source run.
+    pub fn loaded_game() -> Self {
+        Self { completed: None }
+    }
+
+    /// Once per advancing batch, after the checksum. At most one sweep
+    /// runs at a time even if a large step crossed several boundaries.
+    pub fn after_tick(&mut self, elapsed_ms: i32) -> Option<CastSweep> {
+        const INTERVAL_MS: i32 = 300_000;
+        let due = elapsed_ms.max(0) / INTERVAL_MS;
+        let completed = self.completed.get_or_insert(due);
+        if *completed >= due {
+            return None;
+        }
+        let orders = CastSweep::new(*completed);
+        *completed += 1;
+        Some(orders)
+    }
+}
+
 /// The active --calamities exercise begins at slot two, unlike the
 /// five-minute checks. Preserve the initial slot count and class order,
 /// but resolve both live units again after every Start callback.
 pub struct CastSweep {
+    first_call: bool,
     rows: std::iter::StepBy<std::ops::Range<u16>>,
     count: Option<usize>,
     class: CalamityId,
@@ -413,18 +447,41 @@ pub struct CastSweep {
 impl CastSweep {
     pub fn new(sweep_index: i32) -> Self {
         let first = (sweep_index % 8) as u16;
-        Self { rows: (first..64).step_by(8), count: None, class: CalamityId::new(0), kind: None, slots: 0..0 }
+        Self {
+            first_call: sweep_index == 0,
+            rows: (first..64).step_by(8),
+            count: None,
+            class: CalamityId::new(0),
+            kind: None,
+            slots: 0..0,
+        }
+    }
+
+    /// The capture driver records the class table only at call zero.
+    pub fn is_first(&self) -> bool {
+        self.first_call
     }
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
         use super::calamity_record::{CastOrder, CastTarget};
-        let view = WorldView::from_world(world)?;
-        let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
-        let living = |slot| living_units(world, view.player(slot)?.player().objects.first_unit).next();
+        // A standalone replay has the same installed seats without the
+        // game's published header. Keep gaps in the slot order in both cases.
+        let view = WorldView::from_world(world);
+        let n = *self.count.get_or_insert_with(|| match view {
+            Some(view) => view.num_players() as usize,
+            None => world.players().last().map_or(0, |(id, _)| id.index() + 1),
+        });
+        let seat = |slot| match view {
+            Some(view) => view.player(slot),
+            None => {
+                world.player(crate::ids::PlayerId::from_index(slot)?).map(crate::world::view::PlayerView::from_player)
+            }
+        };
+        let living = |slot| living_units(world, seat(slot)?.player().objects.first_unit).next();
         loop {
             for p in self.slots.by_ref() {
                 let next = if p + 1 < n { p + 1 } else { 2 };
-                let (Some(player), Some(caster), Some(target)) = (view.player(p), living(p), living(next)) else {
+                let (Some(player), Some(caster), Some(target)) = (seat(p), living(p), living(next)) else {
                     continue;
                 };
                 let target = match self.kind {
@@ -460,6 +517,26 @@ impl CastSweep {
 mod tests {
     use super::*;
     use crate::game_ids::EECalamityEnum as Calamity;
+
+    #[test]
+    fn scripted_casts_use_the_completed_batch_clock_and_skip_past_orders_on_load() {
+        let mut start = CastSchedule::new_game();
+        assert!(start.after_tick(299_999).is_none());
+        let initial = start.after_tick(300_000).unwrap();
+        assert!(initial.is_first());
+        assert_eq!(initial.rows.collect::<Vec<_>>(), [0, 8, 16, 24, 32, 40, 48, 56]);
+        assert!(start.after_tick(300_001).is_none());
+        assert_eq!(start.after_tick(900_000).unwrap().rows.next(), Some(1));
+        assert_eq!(start.after_tick(900_001).unwrap().rows.next(), Some(2));
+        assert!(start.after_tick(900_002).is_none());
+        let mut restored = CastSchedule::loaded_game();
+        assert!(restored.after_tick(2_400_000).is_none());
+        assert!(restored.after_tick(2_699_999).is_none());
+        let mut next = restored.after_tick(2_700_000).unwrap();
+        assert!(!next.is_first());
+        assert_eq!(next.rows.next(), Some(0));
+        assert!(restored.after_tick(2_700_000).is_none());
+    }
 
     #[test]
     fn sweep_keeps_linked_caster_and_target_distinct_and_repeats_checks_in_place() {
@@ -534,12 +611,18 @@ mod tests {
             header.rts.players[slot] = Some(world.name_player(&mut player));
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
-        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let fields = cc::EeCalamityClassFields { class_enum: Some(Calamity::kCalamityCloaking), ..Default::default() };
         let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
         world.calamity_classes.replace_classes(vec![None, Some(class)]);
+        // Native replay keeps the player slots without publishing a game
+        // header. It must wrap at the same slot, even with gaps before it.
+        let mut replay = CastSweep::new(9);
+        assert_eq!(replay.next(&world).unwrap().caster, 42);
+        assert_eq!(replay.next(&world).unwrap().caster, 43);
+        assert!(replay.next(&world).is_none());
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
         let first_order = sweep.next(&world).unwrap();

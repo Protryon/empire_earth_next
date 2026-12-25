@@ -163,6 +163,8 @@ impl NativeSetup {
         }
         self.apply_deferred()?;
         self.bind_unit_models()?;
+        // Generated fields replace the animation model after link repair.
+        self.world.install_offline_farms();
         self.world.sight_updates_enabled = true;
         self.phase = Phase::Linked;
         Ok(self)

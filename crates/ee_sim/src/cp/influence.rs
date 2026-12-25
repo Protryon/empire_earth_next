@@ -315,7 +315,12 @@ impl EeCpInfluence {
         // player slots so sparse rosters keep their original indices.
         let mut table = Self::new(side, Self::INSTALLED_SIZE, PlayerId::MAX_SLOTS as u32);
         for (id, record) in world.units().iter() {
-            if record.rts.tile_node.is_none() || record.rts.tile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
+            // Match PlacementEntry::read. Retained attackers keep their
+            // tile and a detached node for queries after leaving the map.
+            if !record.rts.is_valid
+                || record.rts.tile_node.is_none()
+                || record.rts.tile.and_then(|pos| map.tile_at_pos(pos)).is_none()
+            {
                 continue;
             }
             let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
