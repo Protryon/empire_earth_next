@@ -120,6 +120,24 @@ class WindowFocus(unittest.TestCase):
         self.assertEqual([c[0] for c in calls.mock_calls], ['focus', 'command'])
 
 
+class MoveOrder(unittest.TestCase):
+    def watch(self, *polls):
+        g = Mock()
+        g.raw.side_effect = ['\n'.join(f'orderwatch {seq} {unit} {x} 47.50 kActionMove' for seq, unit, x in poll)
+                             for poll in polls]
+        with patch.object(fixture_driver.time, 'sleep'), \
+                patch.object(fixture_driver.time, 'monotonic', side_effect=range(len(polls) + 2)):
+            return fixture_driver.moved_seen(g, 7, [1, 2], timeout=len(polls) + 1)
+
+    def test_the_units_that_left_their_places_have_moved(self):
+        self.assertEqual(self.watch([(7, 1, 38.5), (7, 2, 40.5)], [(7, 1, 39.5), (7, 2, 40.6)]), [1])
+        self.assertEqual(self.watch([(7, 1, 38.5), (7, 2, 40.5)], [(7, 1, 39.5), (7, 2, 41.5)]), [1, 2])
+
+    def test_units_with_an_order_that_stand_still_fail(self):
+        with self.assertRaisesRegex(RuntimeError, 'none of the units'):
+            self.watch([(7, 1, 38.5), (6, 1, 30.0)], [(7, 1, 38.5), (7, 3, 1.0)], [(7, 1, 38.5), (7, 3, 9.0)])
+
+
 class FixtureRoutes(unittest.TestCase):
     def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
         def hud(ct, paused, server_pt):

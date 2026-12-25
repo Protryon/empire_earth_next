@@ -1458,6 +1458,11 @@ impl StepRestore {
             self.current = None;
             self.index += 1;
         }
+        let forgotten = crate::app::active::start_forgotten(world);
+        if forgotten != 0 {
+            let _ =
+                writeln!(warnings, "EEPWorldHelper: {forgotten} placed units were in no saved list: they move again");
+        }
         WorldPause::warnings(warnings)
     }
 }
