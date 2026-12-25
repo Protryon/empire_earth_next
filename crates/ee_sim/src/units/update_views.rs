@@ -4,6 +4,7 @@ use crate::ids::UnitClassHandle;
 use crate::units::actions::*;
 use crate::units::notes::{StoreNote, UpdateNote};
 use crate::units::rec::UnitRef;
+use crate::world::unit_fields::TurnOrder;
 
 use crate::world::view::UnitView;
 
@@ -47,7 +48,7 @@ pub(super) enum UnitStore {
     LastHitPoints,
     ConversionStart(u32),
     FlightTime(i32),
-    PhysicsOrder(u32),
+    PhysicsOrder(TurnOrder),
     GrazeTime(u32),
     WorkTimer(i32),
     PhysicsAction(u32),
@@ -394,13 +395,16 @@ mod tests {
             handle,
             UpdateTrace { code: UpdateNote::LastHitPoints, value: 0 },
         );
-        PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
+        PendingStore::Ready(UnitStore::PhysicsOrder(TurnOrder::Ahead)).commit(
             &owner,
             handle,
             None,
-            (ActionNote::SetPhysicsOrder, 17, 0),
+            (ActionNote::SetPhysicsOrder, 5, 0),
         );
-        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.current_physics_order, 17);
+        assert_eq!(
+            owner.0.try_lock().unwrap().units().get(id).unwrap().complex.current_physics_order,
+            TurnOrder::Ahead
+        );
         assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.last_hit_points, 29);
     }
 
@@ -511,11 +515,11 @@ mod tests {
             (ActionNote::SetWorkTimer, 19, 0),
         );
         // Cross-applying `first`'s stale handle to `second` never matches `second`'s arena entry.
-        PendingStore::Ready(UnitStore::PhysicsOrder(55)).commit(
+        PendingStore::Ready(UnitStore::PhysicsOrder(TurnOrder::Ahead)).commit(
             owner_b,
             handle_a,
             Some(class_b),
-            (ActionNote::SetPhysicsOrder, 55, 0),
+            (ActionNote::SetPhysicsOrder, 5, 0),
         );
 
         owner_a.inspect(|w_a| assert!(w_a.units().get(id_a).is_none()));
@@ -525,7 +529,7 @@ mod tests {
             assert_eq!(cx.last_hit_points, 85);
             assert_eq!(cx.heal_search_timer, 0.0);
             assert_eq!(cx.work_timer, 0);
-            assert_eq!(cx.current_physics_order, 0);
+            assert_eq!(cx.current_physics_order, TurnOrder::Left);
         });
 
         let mut expected_a = crate::units::notes::Notes::default();
@@ -541,7 +545,7 @@ mod tests {
         expected_b.action_begin(77);
         expected_b.action(ActionNote::SetAmmunition, 0, 0);
         expected_b.update(UpdateNote::LastHitPoints, 0, 0);
-        expected_b.action(ActionNote::SetPhysicsOrder, 55, 0);
+        expected_b.action(ActionNote::SetPhysicsOrder, 5, 0);
         expected_b.action_end();
         expected_b.update_commit(77);
 

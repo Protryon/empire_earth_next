@@ -9,6 +9,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
+use crate::world::unit_fields::TurnOrder;
 use ee_data::known;
 
 /// The class behavior selected before any callbacks run.
@@ -37,8 +38,6 @@ pub(super) enum UpdateSequence {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h, ee/EEUCGate.cpp, EEPlayer.h)
-/// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
-const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
 const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
@@ -79,7 +78,7 @@ pub(super) trait TickData {
     fn conversion_start(&self) -> u32;
     fn cinematic(&self) -> bool;
     fn tick_ms(&self) -> i32;
-    fn physics_order(&self) -> u32;
+    fn physics_order(&self) -> TurnOrder;
     fn physics_action(&self) -> u32;
     fn position_z(&self) -> f32;
     fn class_unarmed(&self) -> bool;
@@ -101,7 +100,7 @@ pub(super) trait TickData {
     fn set_work_timer(&mut self, time: i32);
     fn set_graze_time(&mut self, time: u32);
     fn set_flight_time(&mut self, time: i32);
-    fn set_physics_order(&mut self, order: u32);
+    fn set_physics_order(&mut self, order: TurnOrder);
     fn set_parts_rotting(&mut self, time: i32);
     fn last_hit_points(&mut self);
     fn rotting(&mut self) -> i32;
@@ -136,7 +135,7 @@ pub(super) trait UpdateSteps {
     fn animal(&mut self, sim_world: &mut crate::World);
     fn update_building(&mut self, sim_world: &mut crate::World);
     fn resource_unit(&mut self, sim_world: &mut crate::World);
-    fn next_flight_state(&mut self, sim_world: &crate::World) -> u32;
+    fn next_flight_state(&mut self, sim_world: &crate::World) -> TurnOrder;
     fn update_armed(&mut self, sim_world: &mut crate::World);
     fn deplete_mine(&mut self, mine: Option<UnitHandle>, sim_world: &mut crate::World);
 }
@@ -207,7 +206,7 @@ fn flight_left(time: i32, tick_ms: i32) -> i32 {
 pub(super) enum Read {
     Begin,
     Step,
-    FlightOrder { state: u32, next: u32, time: i32, left: i32 },
+    FlightOrder { state: TurnOrder, next: TurnOrder, time: i32, left: i32 },
     Timers,
     Attack(u32),
     AfterPalette(u32, PulseTint),
@@ -228,7 +227,7 @@ pub(super) enum Action<H> {
     Done,
     Animal,
     Fish,
-    Flight(Option<(u32, i32, i32)>),
+    Flight(Option<(TurnOrder, i32, i32)>),
     FlightReady,
     Move(bool),
     Animate,
@@ -247,7 +246,7 @@ pub(super) enum Action<H> {
 }
 
 impl<T: TickData> Tick<'_, T> {
-    fn flight(&mut self, landable: bool) -> Option<(u32, i32, i32)> {
+    fn flight(&mut self, landable: bool) -> Option<(TurnOrder, i32, i32)> {
         let time = self.active_flight_time()?;
         let left = flight_left(time, self.host.tick_ms());
         if !self.host.cinematic() && (!landable || self.host.owner() != 0) {
@@ -413,8 +412,8 @@ impl Read {
             Self::Begin => t.start(kind),
             Self::Step => t.movement(kind),
             Self::FlightOrder { state, next, time, left } => {
-                if state == FLIGHT_STATE_5
-                    || next == FLIGHT_STATE_5
+                if state == TurnOrder::Ahead
+                    || next == TurnOrder::Ahead
                     || ((kind != UpdateSequence::Landable || t.host.command() != EEUnitActionID::kActionFaceEnemyUnit)
                         && (time / 1000 > left / 1000 || left / 1000 == 0))
                 {
@@ -699,7 +698,7 @@ mod tests {
         conversion_start: u32,
         cinematic: bool,
         tick_ms: i32,
-        physics_order: u32,
+        physics_order: TurnOrder,
         physics_action: u32,
         position_z: f32,
         calamity_camouflage: bool,
@@ -726,7 +725,7 @@ mod tests {
         after_animate: Option<EEUnitActionID>,
         queued: bool,
         started: bool,
-        next_state: u32,
+        next_state: TurnOrder,
     }
 
     impl TickData for Mock {
@@ -803,7 +802,7 @@ mod tests {
         fn tick_ms(&self) -> i32 {
             self.tick_ms
         }
-        fn physics_order(&self) -> u32 {
+        fn physics_order(&self) -> TurnOrder {
             self.physics_order
         }
         fn physics_action(&self) -> u32 {
@@ -872,8 +871,8 @@ mod tests {
         fn set_flight_time(&mut self, time: i32) {
             self.log.push((UpdateNote::SetFlightTime, i64::from(time), 0));
         }
-        fn set_physics_order(&mut self, order: u32) {
-            self.log.push((UpdateNote::SetPhysicsOrder, i64::from(order), 0));
+        fn set_physics_order(&mut self, order: TurnOrder) {
+            self.log.push((UpdateNote::SetPhysicsOrder, i64::from(order.raw()), 0));
         }
         fn set_parts_rotting(&mut self, time: i32) {
             self.log.push((UpdateNote::SetPartsRotting, i64::from(time), 0));
@@ -968,7 +967,7 @@ mod tests {
         fn resource_unit(&mut self, _sim_world: &mut crate::World) {
             self.log.push((UpdateNote::ResourceUnit, 0, 0));
         }
-        fn next_flight_state(&mut self, _sim_world: &crate::World) -> u32 {
+        fn next_flight_state(&mut self, _sim_world: &crate::World) -> TurnOrder {
             self.log.push((UpdateNote::NextFlightState, 0, 0));
             self.next_state
         }
@@ -1246,7 +1245,7 @@ mod tests {
         assert_eq!(flight_left(10, 30), 0);
         assert_eq!(flight_left(i32::MIN, 1), i32::MAX);
         // a flying plane: the time written, the state changed when a second was crossed
-        let flying = |time: i32, state: u32, next: u32| {
+        let flying = |time: i32, state: TurnOrder, next: TurnOrder| {
             let mut m = soldier();
             m.command = EEUnitActionID::kActionClimb;
             m.flight_time = time;
@@ -1255,48 +1254,48 @@ mod tests {
             m.next_state = next;
             m
         };
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert_eq!(m.log[0], (UpdateNote::SetFlightTime, 1950, 0));
-        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 2, 0)));
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 0, 0)));
         // the same second: no change
-        let mut m = flying(2550, 1, 2);
+        let mut m = flying(2550, TurnOrder::Right, TurnOrder::Left);
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&UpdateNote::SetPhysicsOrder));
         // the last second: a change
-        let mut m = flying(550, 1, 2);
+        let mut m = flying(550, TurnOrder::Right, TurnOrder::Left);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 2, 0)));
-        // state 5 to another state at once, and to state 5 at once
-        let mut m = flying(2550, 5, 3);
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 0, 0)));
+        // from straight ahead to a circle at once, and back at once
+        let mut m = flying(2550, TurnOrder::Ahead, TurnOrder::Left);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 3, 0)));
-        let mut m = flying(2550, 3, 5);
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 0, 0)));
+        let mut m = flying(2550, TurnOrder::Left, TurnOrder::Ahead);
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 5, 0)));
         // facing an enemy holds the landable's state, not the air animal's
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&UpdateNote::SetPhysicsOrder));
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::AirAnimal, &mut m, sim_world);
         assert!(ops(&m).contains(&UpdateNote::SetPhysicsOrder));
         // circling: no state asked; nature's landable keeps its time, the air animal does not; idle: nothing
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.command = EEUnitActionID::kActionCircle;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&UpdateNote::NextFlightState));
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.owner = 0;
         run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&UpdateNote::SetFlightTime));
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.owner = 0;
         run(UpdateSequence::AirAnimal, &mut m, sim_world);
         assert!(ops(&m).contains(&UpdateNote::SetFlightTime));
-        let mut m = flying(2050, 1, 2);
+        let mut m = flying(2050, TurnOrder::Right, TurnOrder::Left);
         m.cinematic = true;
         m.command = EEUnitActionID::kActionIdle;
         run(UpdateSequence::Landable, &mut m, sim_world);

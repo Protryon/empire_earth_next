@@ -7,6 +7,7 @@ use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_anim::*;
+use crate::world::unit_fields::TurnOrder;
 
 use crate::units::uc_rest::*;
 
@@ -206,8 +207,8 @@ impl TickData for LiveTick<'_> {
     fn tick_ms(&self) -> i32 {
         self.row.and_then(|_| self.world.unit_clock()).map_or(0, |clock| clock.tick_time_ms)
     }
-    fn physics_order(&self) -> u32 {
-        self.unit().map_or(0, |u| u.complex.current_physics_order)
+    fn physics_order(&self) -> TurnOrder {
+        self.unit().map_or(TurnOrder::Left, |u| u.complex.current_physics_order)
     }
     fn physics_action(&self) -> u32 {
         self.unit().map_or(0, |u| u.complex.current_physics_action)
@@ -309,11 +310,11 @@ impl TickData for LiveTick<'_> {
             UpdateTrace { code: UpdateNote::SetFlightTime, value: i64::from(time) },
         );
     }
-    fn set_physics_order(&mut self, order: u32) {
+    fn set_physics_order(&mut self, order: TurnOrder) {
         UnitStore::PhysicsOrder(order).commit_update(
             self.world,
             self.queries.unit,
-            UpdateTrace { code: UpdateNote::SetPhysicsOrder, value: i64::from(order) },
+            UpdateTrace { code: UpdateNote::SetPhysicsOrder, value: i64::from(order.raw()) },
         );
     }
     fn set_parts_rotting(&mut self, time: i32) {
@@ -502,7 +503,7 @@ impl UpdateSteps for LiveUpdate<'_> {
             sim_world,
         );
     }
-    fn next_flight_state(&mut self, sim_world: &crate::World) -> u32 {
+    fn next_flight_state(&mut self, sim_world: &crate::World) -> TurnOrder {
         self.note(UpdateNote::NextFlightState, 0, 0, sim_world);
         crate::units::ucn_noted::next_flight_state(self.owner, self.by_handle(), sim_world)
     }

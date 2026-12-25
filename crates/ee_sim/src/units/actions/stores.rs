@@ -2,19 +2,20 @@
 //! resolves its final value from the class or stats inside the world borrow.
 use super::{ActionNote, ActionReads};
 use crate::units::update_views::{PendingStore, UnitStore};
+use crate::world::unit_fields::TurnOrder;
 use Edit::Store;
 
 fn physics_action(value: u32) -> Edit {
     Store(PendingStore::Ready(UnitStore::PhysicsAction(value)), ActionNote::SetPhysicsAction, i64::from(value))
 }
-fn physics_order(value: u32) -> Edit {
-    Store(PendingStore::Ready(UnitStore::PhysicsOrder(value)), ActionNote::SetPhysicsOrder, i64::from(value))
+fn physics_order(value: TurnOrder) -> Edit {
+    Store(PendingStore::Ready(UnitStore::PhysicsOrder(value)), ActionNote::SetPhysicsOrder, i64::from(value.raw()))
 }
 const CLEAR_ARRIVED: Edit = Store(PendingStore::Ready(UnitStore::ClearArrived), ActionNote::ClearArrived, 0);
 const CLEAR_F220: Edit = Store(PendingStore::Ready(UnitStore::ClearF220), ActionNote::ClearF220, 0);
 
 fn motion_writes(action: u32) -> [Edit; 4] {
-    [physics_action(action), physics_order(5), CLEAR_ARRIVED, CLEAR_F220]
+    [physics_action(action), physics_order(TurnOrder::Ahead), CLEAR_ARRIVED, CLEAR_F220]
 }
 
 enum Edit {
@@ -173,9 +174,9 @@ impl ActionReads<'_> {
         self.stores([CLEAR_ARRIVED, CLEAR_F220], sim_world);
     }
     pub(super) fn reset_flight_motion(&mut self, sim_world: &mut crate::World) {
-        self.stores([physics_action(0), physics_order(5)], sim_world);
+        self.stores([physics_action(0), physics_order(TurnOrder::Ahead)], sim_world);
     }
-    pub(super) fn set_physics_order(&mut self, value: u32, sim_world: &mut crate::World) {
+    pub(super) fn set_physics_order(&mut self, value: TurnOrder, sim_world: &mut crate::World) {
         self.stores([physics_order(value)], sim_world);
     }
     pub(super) fn set_work_timer(&mut self, value: i32, sim_world: &mut crate::World) {
@@ -317,7 +318,7 @@ impl ActionReads<'_> {
     }
 
     pub(super) fn prepare_air_route(&mut self, sim_world: &mut crate::World) {
-        self.stores([physics_action(0), physics_order(5), Edit::Drop(None)], sim_world);
+        self.stores([physics_action(0), physics_order(TurnOrder::Ahead), Edit::Drop(None)], sim_world);
     }
 
     pub(super) fn prepare_helicopter_route(&mut self, sim_world: &mut crate::World) {
@@ -325,7 +326,7 @@ impl ActionReads<'_> {
     }
 
     pub(super) fn continue_flying(&mut self, sim_world: &mut crate::World) {
-        self.stores([physics_order(5), Edit::Advance], sim_world);
+        self.stores([physics_order(TurnOrder::Ahead), Edit::Advance], sim_world);
     }
 
     pub(super) fn begin_flight_path(&mut self, sim_world: &mut crate::World) {
@@ -334,7 +335,7 @@ impl ActionReads<'_> {
     }
 
     pub(super) fn continue_flight_path(&mut self, sim_world: &mut crate::World) {
-        self.stores([physics_order(5), Edit::Advance, Edit::Check], sim_world);
+        self.stores([physics_order(TurnOrder::Ahead), Edit::Advance, Edit::Check], sim_world);
     }
 
     pub(super) fn drop_path_and_death_effect(&mut self, sim_world: &mut crate::World) {

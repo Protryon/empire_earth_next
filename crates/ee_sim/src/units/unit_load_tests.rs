@@ -296,6 +296,36 @@ fn saved(inp: &EeUnitsUnitSaveIn) -> File {
 }
 
 #[test]
+fn the_turn_order_keeps_its_number_and_no_other_number_loads() {
+    let save = |order| {
+        let (_, _, mut cx) = records();
+        cx.current_physics_order = order;
+        let mut file = File::default();
+        assert_eq!(complex_save_rest(&mut file, &cx, &NOW), 0);
+        file.data
+    };
+    let load = |data: &std::collections::VecDeque<(i64, u32, u8)>| {
+        let mut file = File { data: data.clone(), ..File::default() };
+        let mut loaded = EeUnitsComplexUnitFields::default();
+        let status = complex_load_rest(&mut file, &mut loaded, &NOW, 0, None, &mut crate::World::new());
+        (status, loaded.current_physics_order, file.data.len())
+    };
+    let left = save(TurnOrder::Left);
+    let place = left.iter().zip(&save(TurnOrder::Ahead)).position(|(a, b)| a != b).unwrap();
+    for (number, order) in [(0, TurnOrder::Left), (1, TurnOrder::Right), (5, TurnOrder::Ahead)] {
+        let mut data = left.clone();
+        data[place].0 = number;
+        assert_eq!(save(order), data);
+        assert_eq!(load(&data), (0, order, 0));
+    }
+    for number in [2, 3, 4, 6, i64::from(u32::MAX)] {
+        let mut data = left.clone();
+        data[place].0 = number;
+        assert_ne!(load(&data).0, 0, "{number}");
+    }
+}
+
+#[test]
 fn collision_push_deadline_round_trips_only_in_new_saves() {
     for (minor, expected) in [(287, 0), (288, 2_860_500)] {
         let input = EeUnitsUnitSaveIn { minor, ..NOW };
