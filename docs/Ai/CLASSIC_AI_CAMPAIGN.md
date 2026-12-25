@@ -84,6 +84,11 @@ that the [university reserve](CLASSIC_BRONZE_MATERIALS.md) could
 expire seconds before the materials arrived. It now lasts up to
 five minutes and still yields to threats.
 
+The [Stone defense trials](CLASSIC_STONE_DEFENDERS.md) found
+two orders for the same lone recruit. Suppressing the militia
+call still let the army dispatch him 56 milliseconds later.
+Regrouping helped in one repeated crisis and hurt on another map.
+
 Classic now keeps workers on their
 jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
 while the rest of the crew keeps working.

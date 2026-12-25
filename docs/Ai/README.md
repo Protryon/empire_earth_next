@@ -31,6 +31,7 @@ to its own [result tables](results/).
 * [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
 * [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
 * [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
+* [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
 * [Check whether a miner can buy time under a tower without stopping the crew](CLASSIC_TOWER_DODGE.md).
 * [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).
