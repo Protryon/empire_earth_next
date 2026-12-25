@@ -362,11 +362,11 @@ impl World {
     }
 
     /// Whether the mods let a player have an upgrade of the civilization builder's. They are asked before it is paid.
-    pub(crate) fn may_buy(&mut self, player: impl crate::ids::PlayerKey, upgrade: u32) -> bool {
+    pub(crate) fn may_buy(&mut self, player: impl crate::ids::PlayerKey, upgrade: crate::ids::CivUpgrade) -> bool {
         if !self.hears(SimEvent::CanBuyCivAttribute) {
             return true;
         }
-        let args = [self.script_player(player), whole(upgrade >> crate::tech::civ::LEVEL_BITS)];
+        let args = [self.script_player(player), whole(upgrade.category())];
         self.ask_mods(SimEvent::CanBuyCivAttribute, &args, ScriptValue::YesNo(true)) == ScriptValue::YesNo(true)
     }
 

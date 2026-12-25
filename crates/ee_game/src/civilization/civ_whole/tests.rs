@@ -32,7 +32,7 @@ pub(crate) struct Fake {
     pub categories: Vec<FakeCategory>,
     pub premade: Vec<Vec<u8>>,
     pub civ_name: Vec<u8>,
-    pub civ_purchased: Vec<u32>,
+    pub civ_purchased: Vec<CivUpgrade>,
     pub civ_available: i32,
     pub civ_max: i32,
     pub civ_unchanged: bool,
@@ -43,7 +43,7 @@ pub(crate) struct Fake {
     pub can_buy: bool,
     pub custom: bool,
     pub files: HashMap<Vec<u8>, Vec<u8>>,
-    pub requests: Vec<(PlayerId, Vec<u8>, Vec<u32>)>,
+    pub requests: Vec<(PlayerId, Vec<u8>, Vec<CivUpgrade>)>,
 }
 
 pub(crate) const CIV: CivSource = CivSource::Menu;
@@ -117,16 +117,16 @@ impl CivCatalog for Fake {
     fn percent(&mut self, value: f32) -> Vec<u8> {
         format!("{value:6.2}%").into_bytes()
     }
-    fn level(&mut self, upgrade: u32, _: &ee_sim::World) -> Option<LevelValues> {
-        let category = self.categories.get((upgrade >> 16) as usize)?;
-        let index = (upgrade & 0xffff) as usize;
+    fn level(&mut self, upgrade: CivUpgrade, _: &ee_sim::World) -> Option<LevelValues> {
+        let category = self.categories.get(upgrade.category() as usize)?;
+        let index = upgrade.level() as usize;
         let (value, bonus) = index.checked_sub(1).and_then(|i| category.levels.get(i)).copied().unwrap_or_default();
         Some(LevelValues { value, bonus })
     }
-    fn extra_cost(&mut self, upgrade: u32, _: &ee_sim::World) -> i32 {
-        self.categories[(upgrade >> 16) as usize].cost
+    fn extra_cost(&mut self, upgrade: CivUpgrade, _: &ee_sim::World) -> i32 {
+        self.categories[upgrade.category() as usize].cost
     }
-    fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+    fn base_cost(&mut self, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32 {
         self.extra_cost(upgrade, sim_world)
     }
     fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<u32> {
@@ -135,13 +135,13 @@ impl CivCatalog for Fake {
     fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> u32 {
         1000 + level
     }
-    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
+    fn upgrades(&mut self, _: &ee_sim::World) -> Vec<CivUpgrade> {
         let levels = |(c, category): (usize, &FakeCategory)| {
-            (1..=category.levels.len() as u32).map(move |level| ((c as u32) << 16) + level)
+            (1..=category.levels.len() as u32).map(move |level| CivUpgrade::new(c as u32, level))
         };
         self.categories.iter().enumerate().flat_map(levels).collect()
     }
-    fn purchased_upgrades(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<CivUpgrade> {
         self.civ_purchased.clone()
     }
 }
@@ -151,8 +151,8 @@ impl CivGame for Fake {
         let reserved = self.premade.contains(&file.to_ascii_lowercase());
         reserved.then(|| format!("reserved '{}'", text_of(file)).into_bytes())
     }
-    fn upgrade_key(&mut self, upgrade: u32, _: &ee_sim::World) -> Option<Vec<u8>> {
-        Some(format!("c{}.l{}", upgrade >> 16, upgrade & 0xffff).into_bytes())
+    fn upgrade_key(&mut self, upgrade: CivUpgrade, _: &ee_sim::World) -> Option<Vec<u8>> {
+        Some(format!("c{}.l{}", upgrade.category(), upgrade.level()).into_bytes())
     }
     fn quote(&mut self, text: &[u8]) -> Vec<u8> {
         [b"\"", text, b"\""].concat()
@@ -170,7 +170,7 @@ impl CivGame for Fake {
     fn civilization_name(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u8> {
         self.civ_name.clone()
     }
-    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[CivUpgrade], _: &mut ee_sim::World) {
         self.requests.push((player, name.to_vec(), upgrades.to_vec()));
     }
 
@@ -254,10 +254,7 @@ impl CivGame for Fake {
         let bytes = self.files.get(&[name, b".civ"].concat()).filter(|bytes| bytes.len() >= 8).ok_or(3)?;
         let number = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         let n = number(0) as usize;
-        let upgrade = |i: u32| {
-            let legacy = number(8 + n + 4 * i as usize);
-            legacy >> 6 << 16 | legacy & 0x3f
-        };
+        let upgrade = |i: u32| CivUpgrade::from_file(number(8 + n + 4 * i as usize));
         Ok(Civilization { name: bytes[4..4 + n].to_vec(), upgrades: (0..number(4 + n)).map(upgrade).collect() })
     }
 }
@@ -295,15 +292,12 @@ fn names(lines: &[UpgradeLine]) -> Vec<String> {
     lines.iter().map(civ_list::tests::original_text).collect()
 }
 
-/// The legacy file of the gate's script (`cb put cbgatelegacy`) and the ids' conversion.
+/// The legacy file of the gate's script (`cb put cbgatelegacy`).
 #[test]
 fn legacy_file_bytes() {
-    let bytes = legacy_file(b"Legacy", &[(3 << 16) | 1, (5 << 16) | 2]);
+    let bytes = legacy_file(b"Legacy", &[CivUpgrade::new(3, 1), CivUpgrade::new(5, 2)]);
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(hex, "060000004c656761637902000000c100000042010000");
-    assert_eq!(to_legacy((0x3ff << 16) | 0x3f), (0xffff, true));
-    assert_eq!(to_legacy((0x400 << 16) | 1), (0x10001, false));
-    assert_eq!(to_legacy((1 << 16) | 0x40), (0x40, false));
     assert_eq!(legacy_file(b"", &[]), vec![0; 8]);
 }
 
@@ -357,22 +351,22 @@ fn builder_flow() {
     assert_eq!(buy_upgrade(&mut h, None, sim_world), 0);
     assert_eq!(e.choices().points, 18);
     assert_eq!(names(&h.model.bought.lines), ["Archers/2/Category", "Archers/Attack/25/1/2/2/ 20.00%"]);
-    assert_eq!(buy_upgrade(&mut h, NonZeroU32::new(2), sim_world), 0);
+    assert_eq!(buy_upgrade(&mut h, Some(CivUpgrade::new(0, 2)), sim_world), 0);
     assert_eq!(e.choices().points, 14, "the second of a category costs base + step");
     assert_eq!(h.points(), (6, 14));
     // the available list lost the archers (header with them)
     assert_eq!(h.model.available.lines.len(), 5);
     // the special power costs 15 + 0: refused (14 left), the refused sound
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(10), Heard::Played(10)]);
-    assert_eq!(buy_upgrade(&mut h, NonZeroU32::new(0x20001), sim_world), 0);
+    assert_eq!(buy_upgrade(&mut h, Some(CivUpgrade::new(2, 1)), sim_world), 0);
     assert_eq!(e.choices().points, 14);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(11)]);
     // return the selected bought line (the hit points: refund at one fewer picked)
-    let at = h.model.bought.lines.iter().position(|l| l.upgrade() == Some(2)).unwrap() as u32;
+    let at = h.model.bought.lines.iter().position(|l| l.upgrade() == Some(CivUpgrade::new(0, 2))).unwrap() as u32;
     h.model.bought.select(at, false);
     assert_eq!(return_upgrade(&mut h, sim_world), 0);
     assert_eq!(e.choices().points, 18);
-    assert_eq!(e.choices().upgrades, vec![1]);
+    assert_eq!(e.choices().upgrades, vec![CivUpgrade::new(0, 1)]);
     // save: the keyed text; then again: the overwrite question (nothing written yet)
     h.model.typed_file = b"mine".to_vec();
     h.stack.push(ScreenId::CivSave);
@@ -392,10 +386,10 @@ fn builder_flow() {
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("Invalid File Name".into())]);
     assert!(!h.files.contains_key(b"bad?.civ".as_slice()));
     // load a legacy file over the edit: everything returned, its upgrades bought
-    h.files.insert(b"leg.civ".to_vec(), legacy_file(b"Leg", &[0x10002]));
+    h.files.insert(b"leg.civ".to_vec(), legacy_file(b"Leg", &[CivUpgrade::new(1, 2)]));
     assert_eq!(load_civilization(&mut h, b"leg", sim_world), 0);
     assert_eq!(e.name(), b"Leg");
-    assert_eq!(e.choices().upgrades, vec![0x10002]);
+    assert_eq!(e.choices().upgrades, vec![CivUpgrade::new(1, 2)]);
     assert!(h.model.state.premade_loaded);
     // accept: the creator applies nothing; the builder closed
     accept_changes(&mut h, sim_world);
@@ -430,6 +424,19 @@ fn builder_flow() {
     assert_eq!(h.stack, vec![ScreenId::CivChoice]);
 }
 
+/// A file can hold any number. One that is no upgrade is refused, and the player's selected line stays unbought.
+#[test]
+fn a_file_s_level_0_buys_nothing() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Fake::new();
+    assert_eq!(create_civilization(&mut h, &ee_render::camera::GameCamera::default(), CIV, sim_world), 0);
+    h.model.available.select(3, false);
+    let upgrades = [CivUpgrade::new(0, 0), CivUpgrade::new(1, 0), CivUpgrade::new(1, 2)];
+    h.files.insert(b"leg.civ".to_vec(), legacy_file(b"Leg", &upgrades));
+    assert_eq!(load_civilization(&mut h, b"leg", sim_world), 0);
+    assert_eq!(h.edited().expect("an edit").choices().upgrades, upgrades[2..]);
+}
+
 #[test]
 fn the_builder_opens_without_its_sounds() {
     let sim_world = &mut ee_sim::World::new();
@@ -449,10 +456,10 @@ fn the_players_civilization_is_saved_beside_an_open_edit() {
     assert_eq!(create_civilization(&mut h, &camera, CIV, sim_world), 0);
     let open = h.edited().expect("an edit");
     open.set_name(b"Being edited");
-    assert!(open.add_upgrade(&mut h, 1, sim_world));
+    assert!(open.add_upgrade(&mut h, CivUpgrade::new(0, 1), sim_world));
     let state = h.model.state.clone();
     h.heard.clear();
-    h.civ_purchased = vec![0x10002];
+    h.civ_purchased = vec![CivUpgrade::new(1, 2)];
     h.files.insert(b"end.civ".to_vec(), b"the last game's".to_vec());
     save_player_civilization(&mut h, b"end", sim_world);
     assert_eq!(h.files[b"end.civ".as_slice()], keyed_file(b"\"Old\"", &[b"c1.l2".to_vec()]));
@@ -507,13 +514,13 @@ fn unlimited_creator() {
     let mut h = Fake::new();
     let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), PlayerId::GAIA, Some(true), sim_world);
     assert_eq!(e.points_left(), 0);
-    assert!(e.add_upgrade(&mut h, 1, sim_world));
-    assert!(e.add_upgrade(&mut h, 2, sim_world));
+    assert!(e.add_upgrade(&mut h, CivUpgrade::new(0, 1), sim_world));
+    assert!(e.add_upgrade(&mut h, CivUpgrade::new(0, 2), sim_world));
     assert_eq!(e.max_points(&mut h, sim_world), 2 + 4);
-    assert!(e.remove_upgrade(&mut h, 1, sim_world));
+    assert!(e.remove_upgrade(&mut h, CivUpgrade::new(0, 1), sim_world));
     assert_eq!(e.max_points(&mut h, sim_world), 6 - 4, "the refund at the count before the removal less one");
-    assert!(!e.add_upgrade(&mut h, 0, sim_world));
-    assert!(!e.remove_upgrade(&mut h, 0x30001, sim_world));
+    assert!(!e.add_upgrade(&mut h, CivUpgrade::new(0, 0), sim_world));
+    assert!(!e.remove_upgrade(&mut h, CivUpgrade::new(3, 1), sim_world));
     assert!(e.apply(&mut h, sim_world));
     assert!(h.requests.is_empty());
 }
@@ -523,11 +530,11 @@ fn unlimited_creator() {
 fn edit_rules() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
-    h.civ_purchased = vec![1];
+    h.civ_purchased = vec![CivUpgrade::new(0, 1)];
     let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), PlayerId::new(3).unwrap(), None, sim_world);
-    assert_eq!(e.cost(&mut h, 2, sim_world), 2 + 2);
-    assert_eq!(e.refund(&mut h, 2, sim_world), 2);
-    assert_eq!(e.copy_upgrade_ids(&mut h, sim_world), vec![1]);
+    assert_eq!(e.cost(&mut h, CivUpgrade::new(0, 2), sim_world), 2 + 2);
+    assert_eq!(e.refund(&mut h, CivUpgrade::new(0, 2), sim_world), 2);
+    assert_eq!(e.copy_upgrade_ids(&mut h, sim_world), vec![CivUpgrade::new(0, 1)]);
     assert!(e.can_change(&mut h, sim_world));
     h.game_result = 1;
     assert!(!e.can_change(&mut h, sim_world));
@@ -539,7 +546,7 @@ fn edit_rules() {
     assert!(!e.apply(&mut h, sim_world));
     e.choices().points = -5;
     assert_eq!(e.points_left(), (-5i32) as u32);
-    assert!(e.add_upgrade(&mut h, 2, sim_world), "an unsigned compare: a negative left is plenty");
+    assert!(e.add_upgrade(&mut h, CivUpgrade::new(0, 2), sim_world), "an unsigned compare: a negative left is plenty");
 }
 
 #[test]

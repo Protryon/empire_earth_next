@@ -1,7 +1,9 @@
 //! The driver's unit tests: the options, the lobby's choices, the samples' counts and the report's text (the
 //! formats tools/sim.py and the harness read).
 
-use super::driver::{count_unit, is_building_category, realtime_factor, way_back, SampleUnit, StandingMessage};
+use super::driver::{
+    count_unit, is_building_category, realtime_factor, screen_for_a_player, way_back, SampleUnit, StandingMessage,
+};
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
@@ -45,6 +47,22 @@ fn a_wait_ends_at_a_message_that_stays() {
     assert_eq!(standing.seen(Some("other".into()), at(2600)), None);
     assert_eq!(standing.seen(text(), at(2700)), None);
     assert_eq!(standing.seen(text(), at(3700)), Some("The save game isn't valid."));
+}
+
+#[test]
+fn a_game_that_waits_for_a_civilization_is_ended() {
+    let start = std::time::Instant::now();
+    let mut standing = StandingMessage::default();
+    let mut look = |screen, seconds| {
+        let screen = screen_for_a_player(screen).map(str::to_owned);
+        standing.seen(screen, start + std::time::Duration::from_secs(seconds)).map(str::to_owned)
+    };
+    assert_eq!(look(ScreenId::Hud, 0), None);
+    assert_eq!(look(ScreenId::CivChoice, 1), None, "it may close again");
+    assert_eq!(look(ScreenId::CivChoice, 2).as_deref(), Some("the choice of a civilization"));
+    assert_eq!(look(ScreenId::Hud, 3), None);
+    assert_eq!(look(ScreenId::CivBuilder, 4), None);
+    assert_eq!(look(ScreenId::CivBuilder, 5).as_deref(), Some("the civilization builder"));
 }
 
 #[test]
@@ -108,6 +126,14 @@ fn the_game_options() {
         game_option(&s(&["--volcano", "12"]), &mut i, &mut o, &mut |_| {}),
         Taken::Bad("--volcano SECONDS:PLAYER".into())
     );
+}
+
+#[test]
+fn every_game_that_can_hold_a_scenario_has_its_messages_closed_by_the_driver() {
+    assert!(!Options::default().answers_dialogs());
+    assert!(Options { scenario: "x.scn".into(), ..Default::default() }.answers_dialogs());
+    assert!(Options { campaign: "roman".into(), ..Default::default() }.answers_dialogs());
+    assert!(Options { load_save: "x.ees".into(), ..Default::default() }.answers_dialogs());
 }
 
 #[test]

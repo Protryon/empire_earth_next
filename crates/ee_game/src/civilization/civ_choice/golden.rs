@@ -35,7 +35,7 @@ struct World {
     has: bool,
     selected: bool,
     load: i64,
-    upgrades: Vec<u32>,
+    upgrades: Vec<CivUpgrade>,
     multi: bool,
     player: u32,
     posted: VecDeque<CivChoiceEvent>,
@@ -78,7 +78,7 @@ impl World {
         self.load = t[7].parse().unwrap();
         let up = t.iter().position(|x| *x == "upgrades").unwrap();
         let multi = t.iter().position(|x| *x == "multi").unwrap();
-        self.upgrades = t[up + 1..multi].iter().map(|x| x.parse().unwrap()).collect();
+        self.upgrades = t[up + 1..multi].iter().map(|x| CivUpgrade::from_record(x.parse().unwrap())).collect();
         self.multi = t[multi + 1] == "1";
         self.player = t[multi + 3].parse().unwrap();
     }
@@ -86,8 +86,8 @@ impl World {
         self.out.push(format!("  currentselection 3 -> {} {}", self.selected as u32, self.sel));
         self.selected
     }
-    fn upgrades_text(upgrades: &[u32]) -> String {
-        upgrades.iter().map(|u| format!(" {u}")).collect()
+    fn upgrades_text(upgrades: &[CivUpgrade]) -> String {
+        upgrades.iter().map(|u| format!(" {}", u.to_record())).collect()
     }
 }
 
@@ -153,7 +153,7 @@ impl CivChoiceHost for World {
     fn clear_statistics(&mut self) {
         self.out.push("  deleteall 4".into());
     }
-    fn show_upgrades(&mut self, upgrades: &[u32], _: &ee_sim::World) {
+    fn show_upgrades(&mut self, upgrades: &[CivUpgrade], _: &ee_sim::World) {
         self.out.push(format!("  setupgrades 4{}", World::upgrades_text(upgrades)));
     }
     fn set_label(&mut self, text: &[u8]) {

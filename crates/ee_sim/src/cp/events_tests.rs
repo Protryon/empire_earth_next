@@ -393,10 +393,10 @@ fn favorite_history_records_the_retained_type_when_no_class_passes() {
     let mut p = Box::new(crate::world::Player::new_computer());
     p.computer_mut().unwrap().fields.lists = Some(Box::default());
     let player = world.register_unplaced_player(p);
-    for selected in [Some(23), None] {
+    for selected in [Some(ClassId::new(23)), None] {
         FavoriteChoice { player, domain: Domain::Sea, selected }.apply_in(&mut world);
     }
     let fields = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
-    assert_eq!(fields.favorite_sea_type, 23);
-    assert_eq!(fields.lists().history, [(23, 0), (23, 0)]);
+    assert_eq!(fields.favorite_sea_type, ClassId::new(23));
+    assert_eq!(fields.lists().history, [(ClassId::new(23), 0); 2]);
 }
