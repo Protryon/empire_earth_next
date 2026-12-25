@@ -101,7 +101,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         right: right / size,
         bottom: bottom / size,
     };
-    let pid = u32::from(g.me.player_id().raw());
+    let pid = g.me.player_id();
     let count = match g.t.view_in(world) {
         Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),

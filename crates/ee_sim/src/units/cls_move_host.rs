@@ -600,7 +600,7 @@ impl MoveHost for ClsGame<'_> {
                         let player = step.world.player_by_handle(player).expect("live computer player");
                         let modifier = walker
                             .is_some_and(|unit| crate::cp::player_game::avoids_enemies_in(step.world, player, unit))
-                            .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
+                            .then(|| GraphPlanner::enemy_avoidance(player.player_id()));
                         (step.finish_path_request(goal), modifier)
                     }
                 };

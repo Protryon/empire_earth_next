@@ -897,10 +897,18 @@ creation. Its `slot()` checks the entire word before indexing the world.
 The graph save test restores and writes the owner and the flag word separately. A high bit
 on a saved number cannot make it refer to a live player with the same low byte.
 
+### Players in a route planner (batch 62)
+
+Both wall planning and enemy avoidance keep the saved player and enemy as
+`RecordedPlayer`. New planners take live player slots. Influence queries use a
+`PlayerId`, including when the planner reads the installed world directly.
+
+The save test writes both numbers back unchanged even if neither is a valid slot.
+Without a live player there is no enemy set to add a penalty to the cost of a step.
+
 Further work
 
 - `Player::raw_id()` and `PlayerView::id()` remain for callers that still need a `u32`.
-- The player numbers in a saved route planner and its influence calculations.
 
 ## Traps
 
