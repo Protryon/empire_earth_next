@@ -686,10 +686,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.write(|r| edit(&mut r.shift_orders));
     }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
-        let code = key as u32;
-        self.c
-            .key_exists(code)
-            .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
+        self.c.key_state(key)
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
         if let Some(owner) = self.rec.owner {

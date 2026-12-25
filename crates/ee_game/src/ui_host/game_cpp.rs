@@ -143,6 +143,16 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     }
 }
 
+#[cfg(test)]
+impl ShimArg for ee_base::lle_enums::KeyCode {}
+
+#[cfg(test)]
+impl ShimRet for Option<ee_base::input::devices::KeyState> {
+    fn from_fake(v: i64) -> Self {
+        crate::input::mouse_modes::recorded_key(v)
+    }
+}
+
 impl ShimArg for FamilyId {
     #[cfg(test)]
     fn shown(&self) -> String {
@@ -1262,9 +1272,7 @@ shims! {
     fn mouse_right_just_unpressed() -> bool = input_direct::mouse_right_just_unpressed;
     fn key_shift_value() -> i32 = input_direct::key_shift_value;
     fn map_shift_value() -> i32 = input_direct::map_shift_value;
-    fn key_exists(key: u32) -> bool = input_direct::key_exists;
-    fn key_value(key: u32) -> bool = input_direct::key_value;
-    fn key_just_pressed(key: u32) -> bool = input_direct::key_just_pressed;
+    fn key_state(key: ee_base::lle_enums::KeyCode) -> Option<ee_base::input::devices::KeyState> = input_direct::key_state;
     fn rasterizer_view_contains(x: f32, y: f32) -> bool = obj_direct::rasterizer_view_contains;
     fn view_contains(x: f32, y: f32) -> bool = obj_direct::view_contains;
     @sim_world: &ee_sim::World; fn picked_owned_by_current(rec: &FormCallHead) -> bool = hud_controls::picked_owned_by_current;

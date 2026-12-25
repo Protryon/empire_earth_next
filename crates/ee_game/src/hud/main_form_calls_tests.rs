@@ -56,9 +56,12 @@ fn the_mouse_and_the_keys() {
     assert_eq!(buttons.right, ButtonState { released: true, ..Default::default() });
     assert_eq!(f.log.len(), 6);
     let mut f = Fake::default();
-    f.answer("key_exists", &[1]).answer("key_just_pressed", &[1]);
+    f.answer("key_state", &[5, 0, 3, 7]);
     assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: false, just_pressed: true }));
     assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), None);
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: true, just_pressed: false }));
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: true, just_pressed: true }));
+    assert_eq!(f.log.len(), 4);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]);
     // (a form that is gone has the normal mode)

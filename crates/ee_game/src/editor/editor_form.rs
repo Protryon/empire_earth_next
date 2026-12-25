@@ -136,12 +136,7 @@ pub(crate) enum EditorKey {
     Control,
 }
 
-/// A key as the keyboard has it now.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct KeyState {
-    pub just_pressed: bool,
-    pub held: bool,
-}
+pub(crate) use ee_base::input::devices::KeyState;
 
 /// One editor tab (0x4c46d0): its page (and place along the bottom), its help string, the normal and pressed corners
 /// in the button texture, its control group, whether it is a full view and whether it paints with the brush.

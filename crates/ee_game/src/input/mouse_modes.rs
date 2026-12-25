@@ -55,11 +55,12 @@ impl MouseButtons {
     }
 }
 
-/// A key the input knows (`gISKeyboard->GetEntity`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyState {
-    pub held: bool,
-    pub just_pressed: bool,
+pub use ee_base::input::devices::KeyState;
+
+/// The MdKey record stores presence, held and press in the low three bits.
+#[cfg(test)]
+pub(crate) fn recorded_key(bits: i64) -> Option<KeyState> {
+    (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
 }
 
 /// `EEGetFirstSelectedUnit(first)`: its answer, and whether it gave a unit.

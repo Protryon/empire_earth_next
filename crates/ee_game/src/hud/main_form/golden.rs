@@ -938,8 +938,7 @@ impl<T: Trace> MouseHost for T {
         edit(self.orders());
     }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
-        let bits = self.a(Op::MdKey, key as i64);
-        (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
+        crate::input::mouse_modes::recorded_key(self.a(Op::MdKey, key as i64))
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
         self.a(Op::MdPointer, pointer as i64);
