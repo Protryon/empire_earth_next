@@ -780,7 +780,7 @@ fn forget(
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<(i32, i32)> {
+fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<EnemyAttack> {
     world.class(r.unit_type)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
@@ -788,7 +788,7 @@ fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> O
     let owner = installed_player(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type.index())?;
     let st = StatsView::from_world_handle(world, h)?;
-    Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
+    Some(EnemyAttack { attack: um::lrintf(attack_of(&st)) as i32, range: um::floor(st.range()) as i32 })
 }
 
 fn installed_extent(world: &crate::World) -> (i32, i32) {
@@ -836,35 +836,20 @@ fn danger_build(
 ) {
     let (w, h) = size;
     s.danger_begin(w, h);
-    let memory: Vec<_> = s
-        .memory
-        .values()
-        .filter_map(|r| {
-            let (attack, range) = upgrade_attack_range(world, r, players)?;
-            Some((*r, attack, range))
-        })
-        .collect();
-    for &(ref r, attack, range) in &memory {
-        s.danger_remembered(r, attack, range, now);
-    }
-    s.danger_spots_and_lost(now);
-    for u in me.units_in(world) {
-        let Some(tile) = u.rts_fields().tile_xy else { continue };
-        if !(u.hit_points() > 0)
+    let friendly = me.units_in(world).filter_map(|u| {
+        let tile = u.rts_fields().tile_xy?;
+        if u.hit_points() <= 0
             || u.tile_in(world).is_none()
             || u.stats().is_none()
             || projectile_class(u.class_in(world))
         {
-            continue;
+            return None;
         }
-        let v = strength(&u);
-        if v > 0 {
-            s.influence_add(tile, v);
-        }
-    }
-    for (r, attack, _) in memory {
-        s.influence_remembered(&r, attack, now);
-    }
+        let value = strength(&u);
+        (value > 0).then_some((tile, value))
+    });
+    s.danger_units(now, friendly, |r| upgrade_attack_range(world, r, players));
+    s.danger_spots_and_lost(now);
 }
 
 impl StateRef<'_> {
