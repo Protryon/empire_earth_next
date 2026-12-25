@@ -522,10 +522,7 @@ pub(super) fn pmh_load(
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
     let Some(physics) = destination.owner.try_physics() else { return Err(Error::Failed) };
-    let v = match physics::load_multiplayer(physics.worker(), file, (major, minor), destination.session, sim_world) {
-        Ok(counters) => counters,
-        Err(status) => return Error::check(status),
-    };
+    let v = physics::load_multiplayer(physics.worker(), file, (major, minor), destination.session, sim_world)?;
     if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
@@ -571,7 +568,7 @@ pub(super) fn pmh_save(
         }
     }
     let Some(worker) = worker else { return Err(Error::Failed) };
-    Error::check(physics::physics_save(worker.worker(), file, sim_world))?;
+    physics::physics_save(worker.worker(), file, sim_world)?;
     for value in v {
         file.write_u32(value)?;
     }

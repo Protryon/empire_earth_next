@@ -1,7 +1,7 @@
 //! The saves the simulation makes at a tick's end: the auto save, the asked ones, and the loaded clock and counters.
 
 use super::*;
-use ee_base::fs::{self, ResultCode as _};
+use ee_base::fs;
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(LoadOrSaveGame,
 /// {0, 1, CTs processed, TMGetTime(), 1, 0, name}), 15000, 12)`; the record's string a UWideString of `name`, a C
@@ -44,28 +44,28 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
 
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
     fn load_rts(&mut self) -> fs::Result<()> {
-        fs::Error::check(sys::physics_load(self.physics, self.file, self.world))
+        sys::physics_load(self.physics, self.file, self.world)
     }
     fn save_rts(&mut self) -> fs::Result<()> {
-        fs::Error::check(sys::physics_save(self.physics, self.file, self.world.gameplay_seed()))
+        sys::physics_save(self.physics, self.file, self.world.gameplay_seed())
     }
 }
 
 pub(super) fn begin_load(
     physics: &EePhysicsObject,
     destination: &mut ee_sim::World,
-) -> Result<EeUnitsPhysicsSaved, i32> {
-    let saved = physics.timing_snapshot_in(destination)?;
+) -> fs::Result<EeUnitsPhysicsSaved> {
+    let saved = physics.timing_snapshot(destination)?;
     destination.set_loaded_seed(None);
     Ok(saved)
 }
 
 /// Read the trailing network counters before committing the pending seed.
 /// The clock and RTS fields retain their legacy partial-read behavior.
-pub(super) fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> Result<[u32; 8], i32> {
+pub(super) fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> fs::Result<[u32; 8]> {
     let mut counters = [0; 8];
     for counter in &mut counters {
-        file.read_ulong(counter).map_err(fs::Error::code)?;
+        file.read_ulong(counter)?;
     }
     Ok(counters)
 }
@@ -76,10 +76,10 @@ pub(crate) fn load_multiplayer(
     version: (u32, u32),
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> Result<[u32; 8], i32> {
+) -> fs::Result<[u32; 8]> {
     let owner = p.owner;
     if !std::sync::Arc::ptr_eq(&owner.shared(), destination) {
-        return Err(fs::Error::Failed.code());
+        return Err(fs::Error::Failed);
     }
     // Copy the physics fields before reading the RTS block into this world.
     let mut saved = begin_load(p, sim_world)?;
@@ -89,20 +89,17 @@ pub(crate) fn load_multiplayer(
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
     p.install_loaded_clock(c.world, saved)?;
 
-    result.map_err(fs::Error::code)?;
+    result?;
     let counters = network_counters(&mut c)?;
     sim_world.set_loaded_seed(Some(sim_world.gameplay_seed()));
     Ok(counters)
 }
 
 /// `EEPhysics::Save`: the physics record preceding the network counters.
-pub fn physics_save(p: &EePhysicsObject, file: &mut fs::GameFile, sim_world: &mut ee_sim::World) -> i32 {
+pub fn physics_save(p: &EePhysicsObject, file: &mut fs::GameFile, sim_world: &mut ee_sim::World) -> fs::Result<()> {
     let mut c = SaveFile { world: sim_world, physics: p, file };
-    let saved = match p.timing_snapshot(c.world) {
-        Ok(saved) => saved,
-        Err(status) => return status,
-    };
-    ee_sim::units::physics_save::save(&mut c, &saved).code()
+    let saved = p.timing_snapshot(c.world)?;
+    ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
 /// `AutoSave`: with autosaves on, names the file "AutoSave <date - time>", records it in the preferences and sends
