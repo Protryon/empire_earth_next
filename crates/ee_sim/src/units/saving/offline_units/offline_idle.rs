@@ -254,22 +254,17 @@ pub(super) struct Idle {
 }
 
 impl Idle {
-    pub(super) fn retired_storage(&self) -> bool {
-        !self.status.ghost
-            && self.built
-            && self.paid
-            && self.deletable
-            && !self.foundation
-            && self.jobs.is_none()
-            && self.worker.as_deref().is_some_and(Worker::dead)
+    // Row::remains checks the terminal command and lifetime first.
+    pub(super) fn retired_building(&self) -> bool {
+        self.built && self.paid && self.deletable && !self.foundation && self.jobs.is_none()
+    }
+
+    pub(super) fn retired_ship(&self) -> bool {
+        self.detached && self.deletable && self.built && self.paid
     }
 
     pub(super) fn retired_from_combat(&self) -> bool {
-        !self.status.ghost
-            && !self.commandable
-            && self.detached
-            && self.deletable
-            && self.worker.as_deref().is_some_and(Worker::dead)
+        !self.commandable && self.detached && self.deletable
     }
 
     pub(super) fn check_behavior(&self, world: &crate::World) -> std::result::Result<(), &'static str> {

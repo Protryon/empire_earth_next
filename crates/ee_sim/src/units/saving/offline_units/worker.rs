@@ -437,12 +437,11 @@ impl Worker {
         .into_iter()
         .any(|id| id == kind)
     }
-    /// Deletion can leave the final command in a depleted fish or a
-    /// destroyed store. The movement model still has to match its class.
+    /// Even the final command needs the correct ship and citizen fields.
     pub(super) fn dead_motion(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
         unit_type != known::unit::PATHPOINT
             && self.ship.is_some() == has_ship_motion(category)
-            && !self.citizen
+            && self.citizen == (category == EEUnitCategory::kUnitCategoryLandCitizen)
             && self.dead()
     }
 
