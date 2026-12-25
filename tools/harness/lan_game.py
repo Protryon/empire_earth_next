@@ -1380,36 +1380,42 @@ def lost_host(a, host, joiner, third, summary):
         check_checksums(a, ends, summary, None)
 
 
-def skip_cinematic(host, joiner, summary):
-    """--skip-cinematic: the scenario opens with a cinematic. The joiner's Escape must leave it running at both ends, the
-    host's must end it at both."""
+def cinematic_key(g, key):
+    """Send a real key through the window queue, including when an OK notice covers the HUD."""
+    fixture_driver.focus_game(g, take=True)
+    form = g.state()['form']
+    if form != GAME and fixture_game.modal_dialog_view(g.raw()) != 'modal_dialog:message':
+        raise RuntimeError(f'cinematic: expected the HUD or an OK notice, got form {form}')
+    g.note(f'CINEMATIC {key} on form {form}')
+    fixture_driver.hold_key(g, form, key, 150)
+
+
+def skip_cinematic(host, joiner, summary, key):
+    """In a scenario with a long opening cinematic, only the host can skip it for everyone."""
     def cinematic(g):
         return g.state()['telemetry'].get('cinematic') == 1
 
-    def escape(g):
-        fixture_driver.focus_game(g, take=True)
-        fixture_driver.hold_key(g, GAME, 'escape', 80)
-
+    summary['cinematic_key'] = key
     for g in (host, joiner):
         g.wait(lambda s: s['telemetry'].get('cinematic') == 1, 'the cinematic', 60)
     time.sleep(3)
     host.capture('cinematic')
-    escape(joiner)
+    cinematic_key(joiner, key)
     end = time.monotonic() + 8
     while time.monotonic() < end:
         if not (cinematic(host) and cinematic(joiner)):
-            raise RuntimeError('the joiner\'s Escape ended the cinematic')
+            raise RuntimeError(f"the joiner's {key} ended the cinematic")
         time.sleep(0.2)
-    joiner.note('CINEMATIC goes on after the joiner\'s Escape')
+    joiner.note(f"CINEMATIC goes on after the joiner's {key}")
     began = time.monotonic()
-    escape(host)
+    cinematic_key(host, key)
     seconds = summary['cinematic_skipped'] = {}
     while len(seconds) < 2:
         for g in (host, joiner):
             if g.label not in seconds and not cinematic(g):
                 seconds[g.label] = round(time.monotonic() - began, 1)
         if time.monotonic() - began > 20:
-            raise RuntimeError(f'20 s after the host\'s Escape the cinematic ended only at {list(seconds)}')
+            raise RuntimeError(f"20 s after the host's {key} the cinematic ended only at {list(seconds)}")
         time.sleep(0.1)
     host.note(f'CINEMATIC skipped by the host, gone after {seconds} s')
     host.capture('cinematic-skipped')
@@ -1960,7 +1966,7 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.skip_cinematic:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
-        skip_cinematic(host, joiner, summary)
+        skip_cinematic(host, joiner, summary, a.skip_cinematic)
     if a.joiner_orders:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -2139,9 +2145,9 @@ def main():
                          'gets from the host\'s lobby')
     ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
                     help='play this scenario (.scn, with two open players) instead of a random map')
-    ap.add_argument('--skip-cinematic', action='store_true',
-                    help='with --scenario, which opens with a cinematic of over 20 s: only the host\'s Escape may end it, '
-                         'at both ends')
+    ap.add_argument('--skip-cinematic', nargs='?', choices=('escape', 'f1'), const='escape', type=str.lower,
+                    help="with --scenario and a cinematic of over 20 s, test the joiner's and host's skip key "
+                         "(default Escape). Only the host may end it, at both ends")
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')

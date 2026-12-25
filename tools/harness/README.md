@@ -200,8 +200,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--close-window room-joiner|room-host|play-joiner|play-host[-silent]`: the joiner or the host closes its window, in the
   room or after 15 s of play; with `-silent` the other one is stopped and answers nothing. The closed program must have
   ended by itself within 2 s, and in the room the other one must see it go. `leaves` above and below checks the time too.
-- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic` it must open with a
-  cinematic of over 20 s: the joiner's Escape must leave it running at both ends, the host's must end it at both.
+- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic [escape|f1]` it must open
+  with a cinematic lasting over 20 s. The joiner's key must leave it running at both ends and the host's key must
+  end it at both, even with an OK notice over the game. The default key is Escape.
 - `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
   Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are

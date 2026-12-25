@@ -1065,7 +1065,7 @@ def orders(g, form, names=tuple(ORDER_KINDS)):
                 skipped={r['step']: r['skipped'] for r in steps if r['skipped']})
 
 
-DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A, escape=0x01)   # ']' zooms in, '[' out
+DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A, escape=0x01, f1=0x3B)   # ']' zooms in, '[' out
 
 
 def camera(g):
