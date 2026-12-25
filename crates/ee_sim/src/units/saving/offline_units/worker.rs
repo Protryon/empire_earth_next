@@ -424,6 +424,12 @@ impl Worker {
         .into_iter()
         .any(|id| id == kind)
     }
+    /// An exhausted fishing site keeps its naval physics until the last
+    /// reference is released. It cannot be a fishing boat or a path marker.
+    pub(super) fn dead_fish(&self, unit_type: ClassId) -> bool {
+        unit_type != known::unit::PATHPOINT && self.ship.is_some() && !self.citizen && self.dead()
+    }
+
     pub(super) fn dead(&self) -> bool {
         matches!(self.command, Some((EEUnitActionID::kActionDead, _)))
     }
