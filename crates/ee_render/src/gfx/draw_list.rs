@@ -535,7 +535,7 @@ impl DrawList<'_> {
     }
     pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.state().blending = (source, destination);
-        self.note(|| format!("blend {} {}", source as u32, destination as u32));
+        self.note(|| format!("blend {source:?} {destination:?}"));
     }
     pub fn set_shading_source(&mut self, source: ShadingSource) {
         self.state().shading = source;

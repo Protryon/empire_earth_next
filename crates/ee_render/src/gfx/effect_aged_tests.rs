@@ -106,7 +106,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 4 5",
+            "blend SrcAlpha InvSrcAlpha",
             "shading 0",
             "lighting Unit",
             "texture",
@@ -143,7 +143,7 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "fogfactor 7 8 9 1",

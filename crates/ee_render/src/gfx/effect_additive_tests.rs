@@ -129,7 +129,7 @@ fn the_draw_redraws_the_unit_model_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "fogfactor 4 0 0 1",

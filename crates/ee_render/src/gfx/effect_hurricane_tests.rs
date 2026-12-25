@@ -222,7 +222,7 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
             "culling 1",
             "alpharef 0.5",
             "zbuffer 3",
-            "blend 4 5",
+            "blend SrcAlpha InvSrcAlpha",
             "shading 0",
             "lighting Unit",
             "transform 5 6 7",

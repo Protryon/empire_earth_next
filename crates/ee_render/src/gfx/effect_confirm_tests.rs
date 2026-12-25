@@ -258,7 +258,15 @@ fn the_ring_queues_in_2_and_draws_in_pass_4() {
     assert_eq!(pictures.take_asked(), ["command texture Click"]);
     assert_eq!(
         calls[..7],
-        ["fog 0", "alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting White", "zcompare 1"]
+        [
+            "fog 0",
+            "alpharef 0.25",
+            "zbuffer 2",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 0",
+            "lighting White",
+            "zcompare 1"
+        ]
     );
     assert!(calls.iter().any(|c| c.starts_with("frame")));
     assert_eq!(calls.last().unwrap(), "draw 1");

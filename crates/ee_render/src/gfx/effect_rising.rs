@@ -261,7 +261,7 @@ mod tests {
             [
                 "alpharef 0.25",
                 "zbuffer 3",
-                "blend 4 5",
+                "blend SrcAlpha InvSrcAlpha",
                 "shading 0",
                 "lighting White",
                 "alphatest 0",

@@ -112,7 +112,7 @@ fn the_draw_swells_and_fades() {
         [
             "alpharef 0.5".to_string(),
             "zbuffer 2".into(),
-            "blend 1 1".into(),
+            "blend One One".into(),
             "shading 0".into(),
             "lighting White".into(),
             "texture".into(),

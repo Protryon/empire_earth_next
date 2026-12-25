@@ -162,7 +162,7 @@ fn the_draw_stretches_the_model() {
         [
             "alpharef 0.75",
             "zbuffer 2",
-            "blend 4 5",
+            "blend SrcAlpha InvSrcAlpha",
             "shading 0",
             "lighting White",
             "own texture",
@@ -176,7 +176,7 @@ fn the_draw_stretches_the_model() {
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(
         &x.calls[..7],
-        ["alpharef 0", "zbuffer 2", "blend 1 1", "shading 0", "lighting White", "own texture", "fogfactor 3 4 0 1"]
+        ["alpharef 0", "zbuffer 2", "blend One One", "shading 0", "lighting White", "own texture", "fogfactor 3 4 0 1"]
     );
 }
 

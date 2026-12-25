@@ -166,7 +166,7 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
     let g = EeGfxGraphicFacts { flag1: true, ..g };
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, &r, &g, &pictures());
-    assert!(x.calls.contains(&"blend 1 1".to_string()), "{:?}", x.calls);
+    assert!(x.calls.contains(&"blend One One".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"ambient 0.2 0.2 0.2".to_string()), "{:?}", x.calls);
 }
 

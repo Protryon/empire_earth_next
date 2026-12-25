@@ -203,7 +203,14 @@ fn the_queue_copies_the_drops_for_the_draw() {
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 3);
     assert_eq!(
         &x.calls[..6],
-        ["alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting Cloud", "lighting SceneFog"]
+        [
+            "alpharef 0.25",
+            "zbuffer 2",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 0",
+            "lighting Cloud",
+            "lighting SceneFog"
+        ]
     );
     assert_eq!(x.calls[6], "transform 0 1 2");
 }

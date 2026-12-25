@@ -196,7 +196,15 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
-        ["depth 0 1", "alpharef 0.25", "zbuffer 3", "blend 4 5", "shading 1", "lighting Terrain", "draw 1"]
+        [
+            "depth 0 1",
+            "alpharef 0.25",
+            "zbuffer 3",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 1",
+            "lighting Terrain",
+            "draw 1"
+        ]
     );
 }
 

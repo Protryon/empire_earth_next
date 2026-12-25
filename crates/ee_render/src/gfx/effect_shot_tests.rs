@@ -140,7 +140,7 @@ fn the_ball_draws_itself_and_its_glow_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "texture",

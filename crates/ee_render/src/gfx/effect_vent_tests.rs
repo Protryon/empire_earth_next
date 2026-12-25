@@ -273,11 +273,11 @@ fn the_vent_queues_and_draws_its_jets() {
     assert_eq!((jet.draw_length, jet.draw_frame, own!(r, Vent).draw_count), (jet.length, jet.frame, 1));
     let pictures = TestPictures { texture: EeGfxTexture::for_test(0x31), frames: h.frames, ..Default::default() };
     let calls = draw(&r, &facts(), &pictures);
-    assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting White"]);
+    assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "blend SrcAlpha InvSrcAlpha", "shading 0", "lighting White"]);
     assert!(calls.contains(&format!("own texture at {}", jet.draw_frame)));
     assert_eq!(calls.last().unwrap(), "draw 1");
     let additive = draw(&r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &pictures);
-    assert!(additive.contains(&"blend 1 1".to_string()));
+    assert!(additive.contains(&"blend One One".to_string()));
     assert!(additive.iter().any(|c| c.starts_with("fogfactor")));
 }
 

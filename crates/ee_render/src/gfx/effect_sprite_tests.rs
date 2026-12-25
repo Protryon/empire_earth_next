@@ -218,7 +218,7 @@ fn impact_queues_and_draws() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "frame 3",
@@ -298,7 +298,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "texture",
