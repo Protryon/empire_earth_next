@@ -55,7 +55,7 @@ physical references and loader waits outside the rule path.
 
 ### Area icons and saved counters
 
-The [unit rebuild](../../crates/ee_sim/src/units/cu_world.rs) resets
+The [unit rebuild](../../crates/ee_sim/src/units/unit/cu_world/mod.rs) resets
 `mNumAreaEffects` and increments it once per installed template. Initial
 placement skips that increment. Running saves restore the archived counter
 after rebuilding. The counter can remain positive without a corresponding
@@ -100,7 +100,7 @@ when other visual effects allocate handles between shots.
 
 `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Three dependencies need checks.
 
-1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
+1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/unit/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
 2. **Handle sequence.** S/world/effects.rs:149–170 reserves handles for retained effects before delivery and also supports unreserved emissions. R/gfx/manager_obj.rs:352 activates the manager with the session counter. S/world/effect_store.rs:159–198 draws new handles from it. Skipping allocations for local effects can shift later reserved IDs. Separate local visual IDs from saved identities and test old saves, two sessions and late destruction. A different handle alone does not prove combat drift.
 3. **Projectile timing.** Since `bdd0e04c8c`, [ShotFlight and ProjectileHit](../../crates/ee_sim/src/world/effect_store/tracer.rs) calculate flight and apply recoil to the retained unit generation. Since `fbfde6db02`, the simulation store advances shot and beam deadlines after queued cancellations, before drawing. The live manager still owns the store and decides when to create and step effects. Launch geometry uses the weapon tag and model endpoint. Linked effects are created before recoil draws. Keep that order while separating impact settlement from presentation delivery. Test a stale target, a beam on a tick boundary and two draws on an eligible hit.
 

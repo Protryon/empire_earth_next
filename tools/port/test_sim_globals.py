@@ -282,7 +282,7 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(set(note.split(', ')), required)
 
     def test_output_records_do_not_carry_immediate_reply_slots(self):
-        for source in ('world/outputs.rs', 'units/audio.rs'):
+        for source in ('world/outputs.rs', 'units/unit/audio.rs'):
             raw = (sim['ROOT'] / SRC / source).read_text(encoding='utf-8')
             code = sim['clean'](raw)
             tests = list(sim['test_ranges'](code, raw))

@@ -21,6 +21,7 @@
 //! tile rings and directions, the units on tiles, the wall lines, the placement tests) are `uu_tiles` (the pure
 //! geometry) and `uu` over its host.
 
+#[path = "unit/actions/mod.rs"]
 pub mod actions;
 #[path = "groups/ag/mod.rs"]
 pub mod ag;
@@ -39,6 +40,7 @@ pub mod atc;
 #[path = "saving/atc_save.rs"]
 pub mod atc_save;
 pub mod atc_views;
+#[path = "unit/audio.rs"]
 pub mod audio;
 #[path = "orders/boarding.rs"]
 pub mod boarding;
@@ -82,21 +84,35 @@ pub mod cls_status_host;
 pub mod cls_transport;
 #[path = "orders/commands.rs"]
 pub mod commands;
+#[path = "unit/cu_body/mod.rs"]
 pub mod cu_body;
+#[path = "unit/cu_cargo/mod.rs"]
 pub mod cu_cargo;
+#[path = "unit/cu_dump.rs"]
 pub mod cu_dump;
+#[path = "unit/cu_fwd_view.rs"]
 pub mod cu_fwd_view;
+#[path = "unit/cu_inline.rs"]
 pub mod cu_inline;
+#[path = "unit/cu_life/mod.rs"]
 pub mod cu_life;
+#[path = "unit/cu_misc.rs"]
 pub mod cu_misc;
+#[path = "unit/cu_more.rs"]
 pub mod cu_more;
+#[path = "unit/cu_records/mod.rs"]
 mod cu_records;
 pub(crate) use cu_records::FinalRelease;
+#[path = "unit/cu_small.rs"]
 pub mod cu_small;
+#[path = "unit/cu_transition.rs"]
 mod cu_transition;
 #[cfg(not(test))]
+#[path = "unit/cu_view.rs"]
 pub(crate) mod cu_view;
+#[path = "unit/cu_wheel.rs"]
 pub mod cu_wheel;
+#[path = "unit/cu_world/mod.rs"]
 pub mod cu_world;
 pub mod dm_body;
 pub mod dm_dop;
@@ -110,9 +126,13 @@ mod dop_records;
 pub mod dop_repair;
 pub mod dop_save;
 pub mod dry;
+#[path = "unit/eu_body.rs"]
 pub mod eu_body;
+#[path = "unit/eu_describe.rs"]
 pub mod eu_describe;
+#[path = "unit/eu_hit.rs"]
 pub mod eu_hit;
+#[path = "unit/eu_more.rs"]
 pub mod eu_more;
 #[path = "goals/explore/mod.rs"]
 pub mod explore;
@@ -142,6 +162,7 @@ pub mod goal_split;
 pub(crate) mod goal_view;
 #[path = "goals/goals/mod.rs"]
 pub mod goals;
+#[path = "unit/graphics_needed.rs"]
 pub mod graphics_needed;
 #[path = "groups/group.rs"]
 pub mod group;
@@ -158,6 +179,7 @@ mod grp_fwd_view;
 #[path = "orders/hack.rs"]
 pub mod hack;
 mod header_consts;
+#[path = "unit/hidden.rs"]
 pub mod hidden;
 #[path = "goals/host/mod.rs"]
 pub mod host;
@@ -180,6 +202,7 @@ pub mod map_save;
 pub mod motion;
 pub mod msvc_sort;
 pub mod notes;
+#[path = "unit/obj_fields.rs"]
 pub mod obj_fields;
 #[path = "saving/offline_units/mod.rs"]
 pub(crate) mod offline_units;
@@ -250,6 +273,7 @@ pub mod pm_note;
 mod pm_tests;
 #[path = "orders/rally.rs"]
 pub mod rally;
+#[path = "unit/rec.rs"]
 pub mod rec;
 #[path = "orders/research.rs"]
 pub mod research;
@@ -269,7 +293,9 @@ pub mod sight;
 pub mod sight_host;
 #[path = "players/stats.rs"]
 pub mod stats;
+#[path = "unit/step.rs"]
 pub mod step;
+#[path = "unit/store.rs"]
 pub mod store;
 pub mod sweep_game;
 #[path = "saving/sync_checksum.rs"]
@@ -285,7 +311,9 @@ pub mod tile_sight_host;
 pub mod town_save;
 #[path = "players/town_split.rs"]
 pub mod town_split;
+#[path = "unit/turret.rs"]
 pub mod turret;
+#[path = "unit/u12a_small.rs"]
 pub mod u12a_small;
 #[path = "orders/uai_cond.rs"]
 pub mod uai_cond;
@@ -341,17 +369,22 @@ pub mod ucs_shots;
 pub mod ucx_transports;
 #[path = "goals/uh_body.rs"]
 pub mod uh_body;
+#[path = "unit/unit_bulk.rs"]
 pub mod unit_bulk;
+#[path = "unit/unit_calls.rs"]
 pub mod unit_calls;
 #[path = "classes/unit_class_fields.rs"]
 pub mod unit_class_fields;
+#[path = "unit/unit_fields.rs"]
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
 #[path = "saving/unit_file.rs"]
 pub mod unit_file;
+#[path = "unit/unit_geom.rs"]
 pub mod unit_geom;
 #[path = "saving/unit_load.rs"]
 pub mod unit_load;
+#[path = "unit/unit_queries.rs"]
 pub(crate) mod unit_queries;
 pub use unit_queries::UnitMembership;
 #[path = "groups/shared_formations.rs"]

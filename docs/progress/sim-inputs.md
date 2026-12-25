@@ -311,8 +311,8 @@ count the effects of a game callback that reenters the simulation.
 | [Retained effect](../../crates/ee_sim/src/world/effects.rs) | Admission and handle reservation precede presentation. |
 | [Graphic media](../../crates/ee_sim/src/geom/graphic_store.rs) | Queue media changes. For a saved model, the host supplies the frame count or failure explicitly. |
 | [Sound media](../../crates/ee_sim/src/units/players/upgrade_media.rs) | Queue media changes. Apply a load failure to its originating upgrade slot only. |
-| [Referenced sound](../../crates/ee_sim/src/units/audio.rs) | The simulation assigns a logical voice ID and tracks holders. |
-| [Voice state](../../crates/ee_sim/src/units/audio.rs) | Read sample identity and looping intent from the session. The game tracks actual playback. |
+| [Referenced sound](../../crates/ee_sim/src/units/unit/audio.rs) | The simulation assigns a logical voice ID and tracks holders. |
+| [Voice state](../../crates/ee_sim/src/units/unit/audio.rs) | Read sample identity and looping intent from the session. The game tracks actual playback. |
 
 The [Age of AI settings](../../data/ai/ageofai/settings.lua) disable the
 language model by default. Its Lua code supports dialogue and optional
