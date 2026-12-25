@@ -917,49 +917,6 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
-    // A gatherer can hold an exhausted source until the load reaches storage.
-    // Fish keep their naval movement record, hunted animals their land record.
-    fn retired_food(&self) -> bool {
-        use EEUnitCategory::{kUnitCategoryLand, kUnitCategoryNaval};
-        self.retired
-            && self.hit_points <= 0
-            && self.amount == 0
-            && ResourceType::from_saved(self.resource) == ResourceType::FOOD
-            && self.binding.class.as_ref().is_some_and(|c| matches!(c.category, kUnitCategoryLand | kUnitCategoryNaval))
-            && self
-                .idle
-                .as_ref()
-                .is_some_and(|cx| !cx.status.ghost && cx.worker.as_deref().is_some_and(worker::Worker::dead))
-    }
-
-    fn retired_attacker(&self) -> bool {
-        self.retired
-            && self.hit_points == 0
-            && self.amount == 0
-            && ResourceType::from_saved(self.resource) == ResourceType::NONE
-            && self.binding.class.as_ref().is_some_and(|c| c.category == EEUnitCategory::kUnitCategoryLand)
-            && self.idle.as_ref().is_some_and(Idle::retired_from_combat)
-    }
-
-    fn can_be_dying(&self) -> bool {
-        // A holder can keep a removed arena entry in Dying. The ghost
-        // validation also checks its tile, registration and incoming links.
-        if self.is_ghost() {
-            self.retired_food() || self.retired_attacker()
-        } else {
-            self.valid && self.idle.is_some() && self.binding.registered
-        }
-    }
-
-    fn valid_movement_class(&self) -> bool {
-        let Some(movement) = self.idle.as_ref().and_then(|cx| cx.worker.as_deref()) else { return true };
-        let Some(class) = &self.binding.class else { return false };
-        if class.category == EEUnitCategory::kUnitCategoryNaval && self.retired_food() {
-            return movement.dead_fish(class.kind);
-        }
-        movement.accepts_class(class.kind, class.category)
-    }
-
     fn is_ghost(&self) -> bool {
         self.retired || self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
     }

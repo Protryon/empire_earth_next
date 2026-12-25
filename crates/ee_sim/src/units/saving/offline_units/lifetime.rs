@@ -1,6 +1,6 @@
 //! A detached tile lookup does not make a retained unit a spatial member.
 //! A live unit, an activity list or a saved terrain image must hold its ID.
-use super::{Row, SavedUnitId, UnitArchive, World};
+use super::{worker, EEUnitCategory, Idle, ResourceType, Row, SavedUnitId, UnitArchive, World};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -92,6 +92,62 @@ impl Mark {
     }
 }
 
+impl Row {
+    // A gatherer can hold an exhausted source until the load reaches storage.
+    // Fish keep their naval movement record, hunted animals their land record.
+    fn retired_food(&self) -> bool {
+        use EEUnitCategory::{kUnitCategoryLand, kUnitCategoryNaval};
+        self.retired
+            && self.hit_points <= 0
+            && self.amount == 0
+            && ResourceType::from_saved(self.resource) == ResourceType::FOOD
+            && self.binding.class.as_ref().is_some_and(|c| matches!(c.category, kUnitCategoryLand | kUnitCategoryNaval))
+            && self
+                .idle
+                .as_ref()
+                .is_some_and(|cx| !cx.status.ghost && cx.worker.as_deref().is_some_and(worker::Worker::dead))
+    }
+
+    fn retired_attacker(&self) -> bool {
+        self.retired
+            && self.hit_points == 0
+            && self.amount == 0
+            && ResourceType::from_saved(self.resource) == ResourceType::NONE
+            && self.binding.class.as_ref().is_some_and(|c| c.category == EEUnitCategory::kUnitCategoryLand)
+            && self.idle.as_ref().is_some_and(Idle::retired_from_combat)
+    }
+
+    // A town center or settlement can remain in another player's last
+    // terrain image after deletion. It no longer accepts a resource load.
+    fn retired_storage(&self) -> bool {
+        self.retired
+            && self.hit_points == 0
+            && self.amount == 0
+            && ResourceType::from_saved(self.resource) == ResourceType::ANY
+            && self.binding.class.as_ref().is_some_and(|c| c.category == EEUnitCategory::kUnitCategoryBuilding)
+            && self.idle.as_ref().is_some_and(Idle::retired_storage)
+    }
+
+    pub(super) fn can_be_dying(&self) -> bool {
+        // A holder can keep a removed arena entry in Dying. The ghost
+        // validation also checks its tile, registration and incoming links.
+        if self.is_ghost() {
+            self.retired_food() || self.retired_attacker() || self.retired_storage()
+        } else {
+            self.valid && self.idle.is_some() && self.binding.registered
+        }
+    }
+
+    pub(super) fn valid_movement_class(&self) -> bool {
+        let Some(movement) = self.idle.as_ref().and_then(|cx| cx.worker.as_deref()) else { return true };
+        let Some(class) = &self.binding.class else { return false };
+        if (class.category == EEUnitCategory::kUnitCategoryNaval && self.retired_food()) || self.retired_storage() {
+            return movement.dead_motion(class.kind, class.category);
+        }
+        movement.accepts_class(class.kind, class.category)
+    }
+}
+
 impl UnitArchive {
     pub(super) fn check_detached_tiles(&self, world: &World) -> Result<(), &'static str> {
         for row in self.rows.values().filter(|row| row.retired || row.ghost_tile) {
@@ -138,7 +194,7 @@ impl UnitArchive {
                         continue;
                     }
                     (kUnitCategoryResource, None) => {}
-                    _ if row.retired_food() => {}
+                    _ if row.retired_food() || row.retired_storage() => {}
                     _ if row.retired_attacker() => {
                         // A victim may still name the dead attacker after
                         // its removal from the arena's live index.
@@ -213,21 +269,26 @@ mod tests {
 
     const FISH: ClassId = ClassId::new(315);
 
-    fn sea(owner: PlayerId) -> World {
+    fn coast(owner: PlayerId, kind: ClassId) -> World {
         let mut world = World::new();
         let mut p = Box::new(Player::new());
         p.rts.player_id = owner;
         world.set_player(owner, p);
         let mut class = UnitClass::new();
-        class.fields.category = EEUnitCategory::kUnitCategoryNaval;
-        class.fields.unit_type = FISH;
-        class.fields.domains = Domains::SEA;
+        if kind == FISH {
+            class.fields.category = EEUnitCategory::kUnitCategoryNaval;
+            class.fields.domains = Domains::SEA;
+            class.links.physics_model = Some(pm::Kind::Naval);
+        } else {
+            class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+            class.links.physics_model = Some(pm::Kind::Building);
+        }
+        class.fields.unit_type = kind;
         class.fields.is_complex = 1;
         let mut commands = Box::<script::Script>::default();
         commands.actions.insert(kActionDead, Box::new(script::Action::new(kActionDead)));
-        class.links.ai_script = Some(commands.install(&mut world, b"spent fish"));
-        class.links.physics_model = Some(pm::Kind::Naval);
-        world.unit_classes_mut().insert(FISH, class);
+        class.links.ai_script = Some(commands.install(&mut world, b"removed"));
+        world.unit_classes_mut().insert(kind, class);
         let mut map = Box::new(Map::new(1.0));
         map.rts.size = 4;
         map.reserve_tiles(1);
@@ -241,27 +302,51 @@ mod tests {
 
     #[test]
     fn only_a_retained_exhausted_fish_can_keep_its_dead_naval_motion() {
+        round_trip(FISH);
+    }
+
+    #[test]
+    fn only_a_completed_storage_building_can_leave_this_terrain_image() {
+        round_trip(ee_data::known::unit::B_TOWN_CENTER);
+        round_trip(ee_data::known::unit::B_SETTLEMENT);
+    }
+
+    fn round_trip(kind: ClassId) {
         let owner = PlayerId::new(0).unwrap();
         let id = SavedUnitId::from_parts(owner, 7);
-        let mut source = sea(owner);
-        let mut fish = Box::new(Unit::new(true));
-        fish.rts.player = Some(owner);
-        fish.rts.unit_id = id.raw();
-        fish.rts.object_kind = ObjectKind::ComplexUnit;
-        fish.rts.tile_xy = Some([2, 1]);
-        fish.rts.tile = Some(TilePos::new(2, 1));
-        fish.rts.is_queued_for_delete = true;
-        fish.unit.unit_class = Some(FISH);
-        fish.unit.resource_type = ResourceType::FOOD;
-        fish.complex.command = script::class_action(&source, source.class(FISH).unwrap(), kActionDead);
-        fish.complex.f220 = 1.5;
-        let (key, handle) = source.units_mut().insert(fish, false);
+        let mut source = coast(owner, kind);
+        let mut removed = Box::new(Unit::new(true));
+        removed.rts.player = Some(owner);
+        removed.rts.unit_id = id.raw();
+        removed.rts.object_kind = ObjectKind::ComplexUnit;
+        removed.rts.tile_xy = Some([2, 1]);
+        removed.rts.tile = Some(TilePos::new(2, 1));
+        removed.rts.is_queued_for_delete = true;
+        removed.unit.unit_class = Some(kind);
+        if kind == FISH {
+            removed.unit.resource_type = ResourceType::FOOD;
+            removed.complex.f220 = 1.5;
+        } else {
+            removed.unit.resource_type = ResourceType::ANY;
+            removed.complex.is_paid_for = true;
+            removed.complex.is_deletable = true;
+        }
+        removed.complex.command = script::class_action(&source, source.class(kind).unwrap(), kActionDead);
+        let bob = removed.complex.f220;
+        let (key, handle) = source.units_mut().insert(removed, false);
         let unit = source.units_mut().get_mut(key).unwrap();
         unit.unit.complex_unit = Some(key);
         unit.tile_node = Some(Default::default());
         unit.rts.tile_node = Some(key);
         source.unit_ids.register(id.raw(), handle);
         let capture = |w: &World| UnitArchive::capture_for_match(w, MatchUnits::All, [], [], [], &[id]);
+        if kind != FISH {
+            assert_eq!(capture(&source).err(), Some("wrong movement class"));
+            source.units_mut().get_mut(key).unwrap().complex.is_built = true;
+            source.units_mut().get_mut(key).unwrap().unit.hit_points = 1;
+            assert_eq!(capture(&source).err(), Some("wrong movement class"));
+            source.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
+        }
         source.units_mut().get_mut(key).unwrap().unit.resource_amount = 1;
         assert_eq!(capture(&source).err(), Some("wrong movement class"));
         source.units_mut().get_mut(key).unwrap().unit.resource_amount = 0;
@@ -273,7 +358,7 @@ mod tests {
             // Only the paired terrain image accounts for the last reference.
             assert_eq!(UnitArchive::decode(&bytes).err(), Some("unretained ghost"));
             let saved = UnitArchive::decode_for_terrain(&bytes).unwrap();
-            let mut target = sea(owner);
+            let mut target = coast(owner, kind);
             assert_eq!(saved.install(&mut target), Err("unretained ghost"));
             assert!(target.units().is_empty());
             saved.install_with_images(&mut target, [id]).unwrap();
@@ -283,7 +368,7 @@ mod tests {
             assert_eq!(target.units().life(restored), Some(life));
             assert!(target.units().id_by_saved(id).is_none());
             assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
-            assert_eq!(target.units().get(restored).unwrap().complex.f220, 1.5);
+            assert_eq!(target.units().get(restored).unwrap().complex.f220, bob);
             assert_eq!(capture(&target).unwrap().unwrap().encode().unwrap(), bytes);
         }
     }

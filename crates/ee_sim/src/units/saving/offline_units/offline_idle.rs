@@ -254,6 +254,16 @@ pub(super) struct Idle {
 }
 
 impl Idle {
+    pub(super) fn retired_storage(&self) -> bool {
+        !self.status.ghost
+            && self.built
+            && self.paid
+            && self.deletable
+            && !self.foundation
+            && self.jobs.is_none()
+            && self.worker.as_deref().is_some_and(Worker::dead)
+    }
+
     pub(super) fn retired_from_combat(&self) -> bool {
         !self.status.ghost
             && !self.commandable

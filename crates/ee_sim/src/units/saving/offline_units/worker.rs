@@ -437,10 +437,13 @@ impl Worker {
         .into_iter()
         .any(|id| id == kind)
     }
-    /// An exhausted fishing site keeps its naval physics until the last
-    /// reference is released. It cannot be a fishing boat or a path marker.
-    pub(super) fn dead_fish(&self, unit_type: ClassId) -> bool {
-        unit_type != known::unit::PATHPOINT && self.ship.is_some() && !self.citizen && self.dead()
+    /// Deletion can leave the final command in a depleted fish or a
+    /// destroyed store. The movement model still has to match its class.
+    pub(super) fn dead_motion(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
+        unit_type != known::unit::PATHPOINT
+            && self.ship.is_some() == has_ship_motion(category)
+            && !self.citizen
+            && self.dead()
     }
 
     pub(super) fn dead(&self) -> bool {
