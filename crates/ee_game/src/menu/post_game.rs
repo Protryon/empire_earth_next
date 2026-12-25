@@ -215,6 +215,8 @@ pub trait PostGameHost {
 }
 
 pub(super) const EPOCHS: u32 = 12;
+pub(crate) const UNITS_KILLED: u32 = 3;
+pub(crate) const UNITS_LOST: u32 = 4;
 const MILITARY: u32 = 13;
 const CITIZENS: u32 = 14;
 const POPULATION: u32 = 23;
@@ -356,8 +358,8 @@ fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
         return;
     };
     for (record, report) in (1..history.records).zip(&mut reports) {
-        report.units_killed = history_series(h, record, 3).range().max_y;
-        report.units_lost = history_series(h, record, 4).range().max_y;
+        report.units_killed = history_series(h, record, UNITS_KILLED).range().max_y;
+        report.units_lost = history_series(h, record, UNITS_LOST).range().max_y;
     }
     send_reports(h, &server, &game, &reports);
 }

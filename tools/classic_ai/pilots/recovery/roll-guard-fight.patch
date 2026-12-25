@@ -1,0 +1,16 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -993,8 +993,13 @@
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")
++        -- A battery escort can still fight a sortie while a soldier
++        -- pulls back. A group move here would cancel those attacks
++        -- and send the gun forward during the withdrawal.
++        local h = siege and g.shelter
+         local others = false
+         for _, u in ipairs(recs) do
++            if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] then return end
+             if g.aims[u.id] == nil then
+                 others = true
+             end

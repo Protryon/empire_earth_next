@@ -1,0 +1,21 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -494,14 +494,11 @@
+     end
+     if towers<2 or foes==0 then return end
+-    local len=math.max(1,math.sqrt(dx*dx+dy*dy))
+-    local x,y=gun.x+round(5*dx/len),gun.y+round(5*dy/len)
+-    local tile=x>=0 and y>=0 and ai.tile(x,y)
+-    if not tile or not tile.explored or G.defended(G.defences_near(x,y,24,2),x,y)
+-            or not ai.reach(gun.x,gun.y,x,y) then return end
++    local x,y=g.home_x,g.home_y
++    if not x or x<0 then x,y=view.town_x,view.town_y end
++    if not x or x<0 or not ai.reach(gun.x,gun.y,x,y) then return end
+     print(string.format("classic_lua fort.reform group=%d gun=%d target=%d at=%d,%d back=%d,%d towers=%d foes=%d",
+         g.id,gun.id,t.id,gun.x,gun.y,x,y,towers,foes))
+     g.aims,g.line,g.shelter,g.way_t = {},nil,nil,0
+-    g.pause = {x=x,y=y,gx=g.x,gy=g.y,task=g.task,until_ms=now+14000}
+-    g.renew=now+45000
++    g.task,g.x,g.y = "retreat",x,y
+     return "advance",x,y
+ end

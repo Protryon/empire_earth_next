@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::iced_ui::ScreenId;
-use crate::menu::post_game::{dispatch, StatsServer};
+use crate::menu::post_game::{dispatch, StatsServer, UNITS_KILLED, UNITS_LOST};
 use crate::ui_host::golden_record::field;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use std::collections::BTreeMap;
@@ -75,6 +75,10 @@ struct Recorded {
     server: Option<StatsServer>,
     campaign: Vec<u8>,
     campaign_loads: bool,
+    /// The point that [`PostGameHost::series`] hands out.
+    point: [EeUnitsStatPoint; 1],
+    /// The players whose reports were sent.
+    reports: u32,
     done: Vec<String>,
 }
 
@@ -100,8 +104,16 @@ impl PostGameHost for Recorded {
     fn stats_server(&mut self) -> Option<StatsServer> {
         self.server.clone()
     }
+    /// The form of the recording's driver had no control for the units killed (their `?` in a row), and the original
+    /// took a report's number from that control's bar: its reports say 0. Ours say what the match has.
     fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
-        self.did(format!("send {} {} {}", hex(&server.host), server.port, hex(message)));
+        let mut message = message.to_vec();
+        if message.starts_with(&1001_i32.to_le_bytes()) {
+            self.reports += 1;
+            let killed = std::mem::take(message[12..].first_chunk_mut::<4>().unwrap());
+            assert_eq!(u32::from_le_bytes(killed), self.records[&self.reports].values[UNITS_KILLED as usize]);
+        }
+        self.did(format!("send {} {} {}", hex(&server.host), server.port, hex(&message)));
     }
     fn clear_scenario(&mut self) {
         self.did("forget-scenario");
@@ -141,8 +153,14 @@ impl PostGameHost for Recorded {
     fn player_name(&mut self, index: u32) -> Vec<u8> {
         self.names.get(&index).cloned().unwrap_or_default()
     }
-    fn series(&mut self, _: u32, _: u32) -> &[EeUnitsStatPoint] {
-        &[]
+    /// The two counts of a report, each a single point as in a game. The recording has no points for the graphs.
+    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
+        if !matches!(index, UNITS_KILLED | UNITS_LOST) {
+            return &[];
+        }
+        let value = self.records.get(&record).map_or(0, |record| record.values[index as usize]);
+        self.point = [EeUnitsStatPoint { value, time: 0 }];
+        &self.point
     }
 }
 

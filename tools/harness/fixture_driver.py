@@ -17,6 +17,7 @@ EE-GAME lines) is the second source. The lobby options, the dismiss table and th
   game_log(directory)              the newest EE-GAME log there, summarised
 """
 import json
+import math
 import os
 import pathlib
 import re
@@ -851,8 +852,10 @@ ORDER_REQUIRED = ('gather', 'repair', 'repair-queued')
 
 def order_state(text):
     """The fixture's order lines (rust/crates/ee_game/src/fixture/orders.rs) -> dict(order=dict(seq, kind, phase, type, target, point,
-    queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)])."""
-    out = dict(order=None, units=[])
+    queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)], attacking=(seq, the
+    units seen firing or reloading at the ordered point, the shots seen on their way to it) or None, watch=[dict(seq, id,
+    at, action)], the units of a move or an attack-ground order by now)."""
+    out = dict(order=None, units=[], attacking=None, watch=[])
     for line in text.splitlines():
         p = line.split()
         try:
@@ -862,6 +865,10 @@ def order_state(text):
                                     ok=int(p[19]), bad=int(p[21]), skip=int(p[23]), note=p[25])
             elif p[:1] == ['orderunit'] and len(p) == 6:
                 out['units'].append(dict(seq=int(p[1]), id=int(p[2]), verdict=p[3], expected=p[4], found=p[5]))
+            elif p[:1] == ['orderattacking'] and len(p) == 4:
+                out['attacking'] = (int(p[1]), int(p[2]), int(p[3]))
+            elif p[:1] == ['orderwatch'] and len(p) == 6:
+                out['watch'].append(dict(seq=int(p[1]), id=int(p[2]), at=(float(p[3]), float(p[4])), action=p[5]))
         except (IndexError, ValueError):
             pass
     return out
@@ -908,7 +915,53 @@ def order_step(g, form, name, timeout=None):
         raise RuntimeError(f'order {name}: the fixture says {verdict!r}, phase {o.get("phase")} note {o.get("note")}: {row}')
     if row['bad'] or not row['ok']:
         raise RuntimeError(f'order {name}: {row["bad"]} units differ from the original rule, {row["ok"]} agree: {row}')
+    if name == 'attack-ground':
+        row['attacking'] = attack_seen(g, seq, row['ok'])
+    if name == 'move':
+        row['moved'] = moved_seen(g, seq, [u['id'] for u in units if u['verdict'] == 'ok'])
     return row
+
+
+def moved_seen(g, seq, ids, timeout=30, least=0.5):
+    """The units of a move order leave their places: a unit can have its goal and its path and still never be stepped.
+    -> the ids seen at least `least` tiles from where the first poll had them (all of `ids`, or those by `timeout`
+    seconds); raises when nobody moved."""
+    first, moved = {}, set()
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and not moved.issuperset(ids):
+        g.check_alive()
+        for u in order_state(g.raw())['watch']:
+            if u['seq'] == seq and u['id'] in ids:
+                if math.dist(first.setdefault(u['id'], u['at']), u['at']) >= least:
+                    moved.add(u['id'])
+        time.sleep(0.25)
+    g.note(f'ORDER move: {len(moved)} of {len(ids)} units moved')
+    if not moved:
+        raise RuntimeError(f'order move: none of the units {ids} moved within {timeout} s; they stand at {first}')
+    return sorted(moved)
+
+
+def attack_seen(g, seq, units, timeout=120):
+    """The order's units walked into range and fire at the ordered point: every one was seen firing or reloading there,
+    and at least as many shots as units were seen in the air on their way to it -> dict(units, shots); raises after
+    `timeout` seconds."""
+    end = time.monotonic() + timeout
+    n, shots, seen = 0, 0, {}
+    while time.monotonic() < end:
+        g.check_alive()
+        state = order_state(g.raw())
+        at, n, shots = state['attacking'] or (None, 0, 0)
+        for u in state['watch']:   # what each unit does, said when it changes
+            if seen.get(u['id']) != u['action']:
+                seen[u['id']] = u['action']
+                g.note(f'ORDER attack-ground: unit {u["id"]} at {u["at"][0]:.2f},{u["at"][1]:.2f} {u["action"]}')
+        if at == seq and n >= units and shots >= units:
+            g.note(f'ORDER attack-ground: {n} of {units} units fire at the point, {shots} shots seen')
+            return dict(units=n, shots=shots)
+        time.sleep(0.25)
+    raise RuntimeError(f'order attack-ground: {n} of {units} units fired at the ordered point within {timeout} s, '
+                       f'{shots} shots seen; '
+                       f'at the end: {state["watch"]}')
 
 
 def press_key(g, key):

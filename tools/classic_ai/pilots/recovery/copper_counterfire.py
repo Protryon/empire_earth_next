@@ -16,7 +16,8 @@ play = escort.play
 panel = confirm.panel
 audit = panel.audit
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
-             "safeplant": ("units.lua", "siege.lua"),
+             "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
+             "catSight": ("units.lua", "siege.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
 
 
