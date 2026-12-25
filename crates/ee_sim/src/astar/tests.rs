@@ -298,7 +298,7 @@ impl World {
 }
 
 impl Host for World {
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
+    fn accept_tile(&mut self, TilePoint { x, y }: TilePoint, flag: bool) -> bool {
         self.accepts.push((x, y, flag));
         let ok = self.open(x, y);
         if ok {
@@ -322,13 +322,13 @@ impl Host for World {
             ((from.x - to.x).abs() + (from.y - to.y).abs()) * 10
         }
     }
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool {
         match node {
             None => true,
-            Some(t) => !self.flood && t == self.goal,
+            Some(t) => !self.flood && t == self.goal_tile(),
         }
     }
-    fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
+    fn search_done(&mut self, current: Option<TilePoint>, has_open: bool) {
         if current.is_none() && !has_open && !self.flood {
             self.failed = true;
         }
@@ -348,11 +348,11 @@ impl Host for World {
     fn is_cheaper(&mut self, cost: u32, old: u32) -> bool {
         !self.flood && old > cost
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        self.start
+    fn start_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.start.0, y: self.start.1 }
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        self.goal
+    fn goal_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.goal.0, y: self.goal.1 }
     }
     fn state(&mut self) -> MachineState {
         self.state

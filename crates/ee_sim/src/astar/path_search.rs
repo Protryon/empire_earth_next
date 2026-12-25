@@ -165,8 +165,7 @@ impl PathHost<'_> {
         EeAStarPathGoal {
             bounded: self.bounded,
             bounds: if self.bounded { g.bounds } else { AStarRect::default() },
-            goal_x: g.goal.x,
-            goal_y: g.goal.y,
+            target: g.goal,
             walker: self.view.world.units().id_of_handle(g.unit),
             modifier: self.modifier,
             continent_id: g.continent,
@@ -181,10 +180,10 @@ impl PathHost<'_> {
 }
 
 impl Host for PathHost<'_> {
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
+    fn accept_tile(&mut self, tile: TilePoint, at_goal: bool) -> bool {
         let s = self.goal_state();
-        let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
-        self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
+        let result = path_goals::accept_tile(&s, &mut self.view, tile, at_goal);
+        self.view.notes.flag(NoteKind::Accept, [tile.x, tile.y, i32::from(at_goal), 0, 0], result)
     }
     fn get_cost(&mut self, step: TileStep) -> i32 {
         let goal = self.goal_state();
@@ -201,7 +200,7 @@ impl Host for PathHost<'_> {
             .wrapping_mul(10);
         self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], estimate)
     }
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool {
         let s = self.goal_state();
         let result = path_goals::is_goal_node(&s, &mut self.view, node);
         if self.bounded {
@@ -209,10 +208,10 @@ impl Host for PathHost<'_> {
                 plan.check_node(self.goal, node);
             }
         }
-        let (x, y) = node.unwrap_or((0, 0));
+        let TilePoint { x, y } = node.unwrap_or_default();
         self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], result)
     }
-    fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
+    fn search_done(&mut self, current: Option<TilePoint>, has_open: bool) {
         let mut s = self.goal_state();
         path_goals::search_done(&mut s, &mut self.view, current, has_open);
         self.goal.flags[FAILED] = s.search_failed;
@@ -241,13 +240,11 @@ impl Host for PathHost<'_> {
     fn is_cheaper(&mut self, cost: u32, old: u32) -> bool {
         old > cost
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        let g = &self.goal;
-        (g.start.x, g.start.y)
+    fn start_tile(&mut self) -> TilePoint {
+        self.goal.start
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        let g = &self.goal;
-        (g.goal.x, g.goal.y)
+    fn goal_tile(&mut self) -> TilePoint {
+        self.goal.goal
     }
     fn state(&mut self) -> MachineState {
         *self.m

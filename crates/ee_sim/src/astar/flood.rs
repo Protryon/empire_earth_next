@@ -161,7 +161,7 @@ impl FloodHost<'_> {
 }
 
 impl Host for FloodHost<'_> {
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
+    fn accept_tile(&mut self, TilePoint { x, y }: TilePoint, flag: bool) -> bool {
         let result = self.accept(x, y);
         self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
@@ -171,11 +171,11 @@ impl Host for FloodHost<'_> {
     fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
         self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], 1)
     }
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
-        let (x, y) = node.unwrap_or((0, 0));
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool {
+        let TilePoint { x, y } = node.unwrap_or_default();
         self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
     }
-    fn search_done(&mut self, _current: Option<(i32, i32)>, _has_open: bool) {
+    fn search_done(&mut self, _current: Option<TilePoint>, _has_open: bool) {
         // the flood goals' SearchDone is the base's empty one; their search never fails, never takes the nearest
         self.view.notes.answer(NoteKind::SearchDone, [0, 0, 0, 0, 0], 0);
     }
@@ -194,11 +194,11 @@ impl Host for FloodHost<'_> {
     fn is_cheaper(&mut self, _cost: u32, _old: u32) -> bool {
         false
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        self.start
+    fn start_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.start.0, y: self.start.1 }
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        self.goal
+    fn goal_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.goal.0, y: self.goal.1 }
     }
     fn state(&mut self) -> MachineState {
         *self.m

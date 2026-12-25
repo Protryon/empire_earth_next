@@ -1,6 +1,7 @@
 //! The path goals' and modifiers' tests: a small world behind the views, logging every query, so each test pins both
 //! the answer and the C++'s order of questions.
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::goals::View;
 use crate::astar::machine::test_step;
 use crate::astar::machine::TileStep;
@@ -387,8 +388,7 @@ fn path_goal(bounded: bool, modifier: bool) -> EeAStarPathGoal {
     EeAStarPathGoal {
         bounded,
         bounds: rect(1, 1, 4, 4),
-        goal_x: 4,
-        goal_y: 4,
+        target: TilePoint { x: 4, y: 4 },
         walker: W,
         modifier: modifier.then(wall_plan),
         continent_id: 3,
@@ -407,25 +407,25 @@ fn path_accept_default_modifier_and_window() {
         vec![b".......", b".~.....", b"..X....", b".......", b".......", b".......", b"......."];
     let mut v = World::new(rows);
     let g = path_goal(false, false);
-    assert!(!path_goals::accept_tile(&g, &mut v, 7, 0, false));
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 7, y: 0 }, false));
     assert_eq!(v.q, ["has 7 0"]);
-    assert!(!path_goals::accept_tile(&g, &mut v, 0, 3, false)); // edge
-    assert!(!path_goals::accept_tile(&g, &mut v, 1, 1, false)); // water
-    assert!(!path_goals::accept_tile(&g, &mut v, 2, 2, false)); // a unit
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 0, y: 3 }, false)); // edge
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 1, y: 1 }, false)); // water
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 2, y: 2 }, false)); // a unit
     v.q.clear();
-    assert!(path_goals::accept_tile(&g, &mut v, 5, 5, false));
+    assert!(path_goals::accept_tile(&g, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5", "edge 5 5", "terrain 5 5", "move 0", "pass 5 5 None"]);
     // bounded: outside the window, nothing more is asked
     let b = path_goal(true, false);
     v.q.clear();
-    assert!(!path_goals::accept_tile(&b, &mut v, 5, 5, false));
+    assert!(!path_goals::accept_tile(&b, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5"]);
-    assert!(path_goals::accept_tile(&b, &mut v, 4, 4, false));
+    assert!(path_goals::accept_tile(&b, &mut v, TilePoint { x: 4, y: 4 }, false));
     // a modifier decides alone
     let m = path_goal(false, true);
     v.q.clear();
     v.enterable = false;
-    assert!(!path_goals::accept_tile(&m, &mut v, 5, 5, false));
+    assert!(!path_goals::accept_tile(&m, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5", "enter 5 5 false"]);
 }
 
@@ -469,23 +469,22 @@ fn path_goal_node_and_corners() {
     let mut v = World::new(rows);
     let mut g = path_goal(false, false);
     assert!(path_goals::is_goal_node(&g, &mut v, None));
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 4))));
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 4))));
+    assert!(!path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 2, y: 4 })));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 4, y: 4 })));
     assert!(v.q.is_empty());
     // A diagonal approach requires both tiles flanking the blocked destination.
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 4, y: 3 })));
     v.q.clear();
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })));
     assert_eq!(
         v.q.iter().filter(|q| q.starts_with("has")).cloned().collect::<Vec<_>>(),
         ["has 4 4", "has 4 3", "has 3 4"]
     );
     g.check_corners = false;
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })));
     // an enterable goal: its neighbours do not end the search
-    g.goal_x = 1;
-    g.goal_y = 1;
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 2))));
+    g.target = TilePoint { x: 1, y: 1 };
+    assert!(!path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 2, y: 2 })));
 }
 
 #[test]
@@ -498,14 +497,14 @@ fn path_search_done_flags() {
     assert!(g.search_failed && g.took_nearest);
     // next to an enterable goal: not failed, until the revs reach the limit (-1: unlimited)
     let mut g = path_goal(false, false);
-    path_goals::search_done(&mut g, &mut v, Some((3, 3)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 3, y: 3 }), false);
     assert!(!g.search_failed && g.took_nearest);
     g.revs = 100;
-    path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 1, y: 1 }), false);
     assert!(g.search_failed);
     let mut g = path_goal(false, false);
     g.max_revs = -1;
-    path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 1, y: 1 }), false);
     assert!(!g.search_failed && !g.took_nearest);
 }
 
@@ -514,8 +513,18 @@ fn routing_blocked_goal_checks_the_two_flanking_tiles() {
     let g = path_goal(false, false);
     for (row, expected) in [(b".......", true), (b"....X..", false)] {
         let mut v = World::new(vec![b".......", b".......", b".......", row, b"....X..", b".......", b"......."]);
-        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))), expected);
+        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })), expected);
     }
+}
+
+#[test]
+fn a_blocked_first_corner_does_not_probe_the_second() {
+    let mut view = World::new(vec![b".......", b".......", b".......", b"....X..", b"....X..", b".......", b"......."]);
+    let goal = path_goal(false, false);
+    let tile = TilePoint { x: 3, y: 3 };
+    assert!(!path_goals::is_goal_node(&goal, &mut view, Some(tile)));
+    let probes: Vec<_> = view.q.iter().map(String::as_str).filter(|q| q.starts_with("has ")).collect();
+    assert_eq!(probes, ["has 4 4", "has 4 3"]);
 }
 
 #[test]
@@ -524,7 +533,7 @@ fn routing_arrival_wins_on_the_last_expansion_or_without_a_limit() {
         let mut g = path_goal(false, false);
         g.max_revs = limit;
         g.revs = 10;
-        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some((4, 4)), true);
+        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some(TilePoint { x: 4, y: 4 }), true);
         assert!(!g.search_failed, "limit {limit}");
     }
 }

@@ -7,6 +7,7 @@
 //! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::kinds::MachineType;
@@ -224,14 +225,13 @@ impl TileQuery<'_> {
 impl TilePlan {
     /// The bounded modifier's `CheckNode` (slot +0x0c; its result unused): the attackable modifier moves the
     /// destination and the goal tile onto a node within range of the destination.
-    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<(i32, i32)>) -> bool {
+    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<TilePoint>) -> bool {
         match self.0 {
             Kind::Attackable { range_squared, .. } => {
-                let Some((x, y)) = node else { return true };
-                if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
-                    g.destination.x = x;
-                    g.destination.y = y;
-                    g.goal = g.destination;
+                let Some(tile) = node else { return true };
+                if distance_squared_f(tile.x, tile.y, g.destination.x, g.destination.y) <= range_squared {
+                    g.destination = tile;
+                    g.goal = tile;
                     return true;
                 }
                 false
