@@ -16,7 +16,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `campaign_editor_ffi` | [`menu::campaign_editor_ffi`](../../crates/ee_game/src/menu/campaign_editor_ffi.rs) |
 | `campaign_model` | [`menu::campaign_model`](../../crates/ee_game/src/menu/campaign_model.rs) |
 | `campaign_model_calls` | [`menu::campaign_model_calls`](../../crates/ee_game/src/menu/campaign_model_calls.rs) |
-| `campaign_model_ffi` | [`menu::campaign_model_ffi`](../../crates/ee_game/src/menu/campaign_model_ffi.rs) |
+| `campaign_model_ffi` | [`iced_ui::with_campaign_editor`](../../crates/ee_game/src/iced_ui/models.rs) |
 | `chat` | [`menu::chat`](../../crates/ee_game/src/menu/chat.rs) |
 | `chat_ffi` | [`menu::chat_ffi`](../../crates/ee_game/src/menu/chat_ffi.rs) |
 | `chat_log` | [`menu::chat_log`](../../crates/ee_game/src/menu/chat_log.rs) |
