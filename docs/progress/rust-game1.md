@@ -78,7 +78,7 @@ graphics thread's requests".)
 
 | Who holds what | For how long |
 |---|---|
-| `game_actions_ffi.rs` `reconnect`, the World | 7 s asleep, then a connect. **Stays.** Not a hang: the connect waits for no thread that needs the World, so the game freezes and goes on. Changing it is not safe without a test: with the World released, the old host's late messages would run in the middle of the migration, and the LAN driver plays two machines while this needs three |
+| `game_actions_ffi.rs` `reconnect`, the World | Seven seconds asleep, then a connection attempt. Releasing the World here would let late messages from the old host run during the transfer. See [the three-player checks](#the-change-of-host). |
 | `persist_save.rs` `mute`, the World | 642 ms asleep |
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
