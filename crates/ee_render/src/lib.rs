@@ -1,7 +1,6 @@
 //! The renderer: the wgpu renderer (`renderer`), the scene recorded for it (`scene`, `effects`), the game window, the
 //! loaded models' cache and the open formats (glTF, PNG).
 
-#![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
 /// The game's camera: its record, and the view the frames and the simulation read.

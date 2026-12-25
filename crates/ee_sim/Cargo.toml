@@ -52,5 +52,5 @@ required-features = ["test-rng"]
 name = "standalone_physics"
 test = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

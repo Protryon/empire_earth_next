@@ -2,8 +2,6 @@
 //! while game pacing (`native::time`, `native::wait_any`) stays on the scaled sim clock.
 //! Own test binary because `PlatSimSetTimeFactor` is process-wide.
 
-#![forbid(unsafe_code)]
-
 use std::time::{Duration, Instant};
 
 use ee_net::net::native;

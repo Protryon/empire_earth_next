@@ -23,7 +23,6 @@
 //!   emit            the changed tables as text
 //!   computers       the computer players it adds
 //!   media, texture  its models, pictures and sounds in the forms the game reads
-#![forbid(unsafe_code)]
 
 mod civilizations;
 pub mod computers;
