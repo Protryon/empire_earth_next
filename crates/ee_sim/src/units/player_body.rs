@@ -1057,11 +1057,11 @@ impl PulseTargets {
             Self::Exploration { player, unit } => {
                 let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.unit_type);
                 if !matches!(kind, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL))
-                    || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
+                    || !super::player_civ::has_power_in(world, player, known::civ_power::EXPLORATION)
                 {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
                 }
-                let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.amount);
+                let amount = world.tech().civ.power(known::civ_power::EXPLORATION).map_or(0., |p| p.amount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.unit_id);
                 let handle = super::uu_cases::world_unit_in(world, id);
                 units.extend(handle);
@@ -1999,8 +1999,7 @@ pub mod game {
         type Output = Option<UnitSetHandle>;
         fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             // The power table also has entries for unloaded slots.
-            let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
-            let index = (id - crate::tech::civ::POWER_FIRST) as usize;
+            let index = known::civ_power::CAMOUFLAGE.row() as usize;
             w.tech()
                 .civ
                 .powers
@@ -2096,7 +2095,7 @@ pub mod game {
                 }
                 fn apply_camouflage(&mut self,player: PlayerHandle, on: bool, sim_world: &mut crate::World) {
                     { let world = sim_world;
-                        let power=crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+                        let power=known::civ_power::CAMOUFLAGE;
                         if crate::units::player_civ::has_power_in(world,player,power) {
                             Camouflage {player,on}.apply_in(world);
                         }
@@ -3079,7 +3078,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     );
     let targets = PulseTargets::Exploration { player: handle, unit: source };
     assert!(targets.collect(&world).advance(&mut world).is_none());
-    super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
+    super::player_civ::grant_for_test(&mut world, handle, known::civ_power::EXPLORATION);
     assert!(targets.collect(&world).advance(&mut world).is_none());
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = known::unit::B_TOWN_CENTER;

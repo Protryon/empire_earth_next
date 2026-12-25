@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{ClassId, PlayerId};
+use crate::ids::{CivUpgrade, ClassId, PlayerId};
 use crate::scenario::event::{EeScenarioEvEffect, EeScenarioEvent, EvTable, EventRoster};
 use ee_data::tables::SimulationData;
 
@@ -79,7 +79,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     };
     let mods = CivilizationMods {
         traits: vec![guards, late],
-        premades: vec![("Austria".into(), vec![5]), ("England".into(), vec![5, 9])],
+        premades: vec![("Austria".into(), vec![upgrade(5)]), ("England".into(), vec![upgrade(5), upgrade(9)])],
         ..Default::default()
     };
     world.install_data(SimulationData { civilizations: mods.into(), ..Default::default() }.into());
@@ -87,11 +87,15 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     let slot = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
     player.objects.technologies = Some(tree);
-    player.civilization.purchased_upgrades.push(9);
-    player.civilization.purchased_upgrades.push(5);
+    player.civilization.purchased_upgrades.push(upgrade(9));
+    player.civilization.purchased_upgrades.push(upgrade(5));
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
     (world, handle, tree)
+}
+
+fn upgrade(level: u32) -> CivUpgrade {
+    CivUpgrade::new(0, level)
 }
 
 fn replaced() -> ReplacedUnit {
@@ -111,7 +115,7 @@ fn the_first_trait_of_the_civilization_s_tags_replaces_a_unit_once() {
     // another civilization has not the tag
     let civilization = &mut world.player_by_handle_mut(player).unwrap().civilization;
     civilization.replaced_units.clear();
-    civilization.purchased_upgrades.push(6);
+    civilization.purchased_upgrades.push(upgrade(6));
     assert!(asked(&world).is_empty());
 }
 

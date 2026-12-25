@@ -9,7 +9,7 @@
 pub use super::lists::ScenarioElementKind;
 use super::save;
 use super::store::ScenarioStore;
-use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::ids::{ClassId, ScenarioElementId, ScenarioManagerId};
 use crate::save_versions::LoadSource;
 use ee_base::fs::{Error, FsFile, FsWrite, GameFile, MemoryBuffer};
 
@@ -169,7 +169,7 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         let fields = self.store.manager(id).expect("live manager").messages.items[index].fields;
         let mut n = save::MessageNumbers {
             scroll_speed: fields.scroll_speed,
-            unit_type: fields.unit_type,
+            unit_type: fields.unit_type.raw().into(),
             duration: fields.duration,
             unit_id: fields.unit_id,
             cinematic: fields.is_cinematic,
@@ -185,7 +185,7 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         if !save {
             let fields = &mut self.store.manager_mut(id).expect("live manager").messages.items[index].fields;
             fields.scroll_speed = n.scroll_speed;
-            fields.unit_type = n.unit_type;
+            fields.unit_type = ClassId::from_saved(n.unit_type.cast_signed());
             fields.duration = n.duration;
             fields.unit_id = n.unit_id;
             fields.is_cinematic = n.cinematic;
@@ -957,7 +957,7 @@ mod tests {
                 m.messages.resize(1);
                 let msg = &mut m.messages.as_mut_slice()[0];
                 msg.text.assign_str("dialog");
-                msg.fields.unit_type = 97;
+                msg.fields.unit_type = ClassId::new(97);
                 msg.fields.is_cinematic = true;
             }
             assert_eq!(s.messages(true), 0);
@@ -970,7 +970,7 @@ mod tests {
             let msgs = &s.store.manager(mid).unwrap().messages.items;
             assert_eq!(msgs.len(), 3);
             assert_eq!(msgs[0].text.bytes(), b"dialog");
-            assert_eq!(msgs[0].fields.unit_type, 97);
+            assert_eq!(msgs[0].fields.unit_type, ClassId::new(97));
             assert!(msgs[0].fields.is_cinematic);
             assert_eq!(msgs[2].fields.scroll_speed, -1);
         });

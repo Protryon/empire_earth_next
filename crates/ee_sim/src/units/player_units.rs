@@ -264,9 +264,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
 }
-/// `kCivPowerExploration`, `kCivPowerSlavery`
-pub(super) const POWER_EXPLORATION: i32 = 0x2c;
-pub(super) const POWER_SLAVERY: i32 = 0x27;
 
 /// Resolve just one link of the player's unit list in the caller's arena.
 /// Do not retain a cursor across host calls that can remove the next unit.
@@ -1651,7 +1648,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return;
         }
         #[cfg(test)]
-        if !self.h.civ_power(POWER_EXPLORATION) {
+        if !self.h.civ_power(known::civ_power::EXPLORATION) {
             return;
         }
         self.h.changes().pulse(unit, sim_world);
@@ -2087,7 +2084,7 @@ impl FreeUnitPower {
         loop {
             self = match self {
                 Self::Tick => {
-                    if !super::player_civ::has_power_in(world, player, POWER_SLAVERY) {
+                    if !super::player_civ::has_power_in(world, player, known::civ_power::SLAVERY) {
                         return None;
                     }
                     let saved = &mut world.player_by_handle_mut(player).expect("free unit owner").saved;
